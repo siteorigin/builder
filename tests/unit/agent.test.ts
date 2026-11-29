@@ -3,15 +3,16 @@ import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { AiEvent, ChatContext, ChatMessage, Conversation } from '@shared/api';
+import type { AiEvent, ChatContext, ChatMessage, Conversation, VersionReview } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
 import { LIMITS, plainFailure, pointsThroughEditor } from '@agent/orchestrator';
+import { restoreQuestion } from '@agent/version-tools';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
-import { asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
+import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
 import { openingInSite } from '@shared/editor-opening';
 import { answerOnly } from '../../src/renderer/src/lib/result';
 import type { ReviewEditionManifest, ReviewEditionResult, ReviewWidth } from '@shared/review-edition';
@@ -766,7 +767,7 @@ describe('opening entries, sections and editor views, and saving versions, from 
   });
 
   it('saves the named version and opens Export without exporting (the issue\'s second request)', async () => {
-    const { session, run, adapter, events } = await setup([() => [call('v', 'save_version', { name: 'Before spring launch' })], () => [call('x', 'open_in_editor', { view: 'export' })], () => finish('Saved "Before spring launch" and opened Export.')]);
+    const { session, run, adapter, events } = await setup([() => [call('v', 'save_version', { name: 'Before spring launch' , when: 'now' })], () => [call('x', 'open_in_editor', { view: 'export' })], () => finish('Saved "Before spring launch" and opened Export.')]);
     const revision = session.revision;
     const { result } = await run('Save a version snapshot called Before spring launch and export my website');
     expect(offered(adapter)).toEqual(expect.arrayContaining(['save_version', 'open_in_editor']));
@@ -783,7 +784,7 @@ describe('opening entries, sections and editor views, and saving versions, from 
   });
 
   it('saves a version asked for twice in one request once', async () => {
-    const { session, run, adapter } = await setup([() => [call('v1', 'save_version', { name: 'Launch' })], () => [call('v2', 'save_version', { name: ' launch ' })], () => finish('Saved.')]);
+    const { session, run, adapter } = await setup([() => [call('v1', 'save_version', { name: 'Launch' , when: 'now' })], () => [call('v2', 'save_version', { name: ' launch ' , when: 'now' })], () => finish('Saved.')]);
     await run('Save a version called Launch');
     expect(session.versionsInfo().list).toHaveLength(1);
     const [first, second] = [lastResult(adapter, 1), lastResult(adapter, 2)];
@@ -792,22 +793,23 @@ describe('opening entries, sections and editor views, and saving versions, from 
   });
 
   it('says a version it saved was kept when the request fails after it', async () => {
-    const { session, run } = await setup([() => [call('v', 'save_version', { name: 'Kept' })], () => [{ type: 'error', code: 'unknown', message: 'The provider failed.' }]]);
+    const { session, run } = await setup([() => [call('v', 'save_version', { name: 'Kept' , when: 'now' })], () => [{ type: 'error', code: 'unknown', message: 'The provider failed.' }]]);
     const { result } = await run('Save a version called Kept, then add a Services page');
     expect(result?.status).toBe('failed');
     expect(result?.versionsSaved).toEqual(['Kept']);
     expect(session.versionsInfo().list.map((v) => v.name)).toEqual(['Kept']);
   });
 
-  it('refuses to save a version once the request has changed the site, and keeps the change', async () => {
+  it('refuses a version saved "now" once the request has changed the site, and keeps the change', async () => {
     let session!: ProjectSession;
     const { session: s, run, adapter } = await setup([
       () => [call('e1', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] })],
-      () => [call('v', 'save_version', { name: 'After' })],
+      () => [call('v', 'save_version', { name: 'After', when: 'now' })],
       () => finish('Renamed Home; the version could not be saved yet.')
     ]);
     session = s;
     const { result } = await run('Rename Home to Welcome, then save a version called After');
+    expect(adapter.requests[0].system).toContain('when "after_changes"');
     expect(lastResult(adapter, 2)).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/already changed the site/) } });
     expect(session.versionsInfo().list).toHaveLength(0);
     expect(result?.status).toBe('completed');
@@ -1120,7 +1122,7 @@ describe('listing and capturing client review editions from Chat (#1984)', () =>
     basePath: '',
     routes: routes.map((route) => ({ route, title: route === '/' ? 'Home' : 'About' })),
     widths,
-    captures: routes.flatMap((route) => widths.map((w, i) => (i < missing ? { route, width: w.width, status: 'unavailable' as const, reason: 'fonts' as const, detail: 'A font did not load.' } : { route, width: w.width, status: 'captured' as const, file: 'x.png', height: 900, sha256: 'a'.repeat(64) }))),
+    captures: routes.flatMap((route) => widths.map((w, i) => (i < missing ? { route, width: w.width, status: 'unavailable' as const, reason: 'fonts' as const, detail: 'A font did not load.' } : { route, width: w.width, status: 'captured' as const, file: 'x.png', height: 900, sha256: 'a'.repeat(64), copy: null }))),
     siteDigest: 'b'.repeat(64),
     contentDigest: 'c'.repeat(64)
   });
@@ -1213,6 +1215,24 @@ describe('listing and capturing client review editions from Chat (#1984)', () =>
     await listed.run('What review editions do I have?');
     expect(lastResult(listed.adapter, 1)).toMatchObject({ ok: false });
     expect(cap.asked).toEqual([]);
+  });
+
+  it('captures nothing for a request left partly for Developer mode, and says so (#2049)', async () => {
+    let session!: ProjectSession;
+    const cap = capturer(() => session);
+    const { session: s, run } = await setup(
+      [
+        () => [call('q', 'capture_review_edition', { routes: ['/'] })],
+        () => [call('e1', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] })],
+        () => finish('Renamed Home. The custom CSS needs Developer mode, which is off.')
+      ],
+      { review: cap.review, codeEnabled: false }
+    );
+    session = s;
+    const { result } = await run('Rename Home to Welcome, add custom CSS, then capture a client review edition of Home');
+    expect(cap.asked).toEqual([]);
+    expect(result).toMatchObject({ status: 'partial', needs: 'developer-mode' });
+    expect(result?.checks).toContainEqual({ status: 'issue', text: expect.stringMatching(/^The client review edition was not captured: this request is not finished/) });
   });
 
   it('captures nothing after a change the request tried was refused, and says so', async () => {
@@ -1413,6 +1433,238 @@ describe('asksForReviewEdition (#1984)', () => {
   });
 });
 
+describe('saved versions from Chat: after the changes, listed, compared and restored (#1947)', () => {
+  const lastResult = (adapter: FakeAdapter, i: number) => JSON.parse((adapter.requests[i].items.at(-1) as { content: string }).content);
+  const offered = (adapter: FakeAdapter, i = 0) => adapter.requests[i].tools.map((t) => t.name);
+  const home = (session: ProjectSession) => session.state.pages[session.state.site.homePageId];
+  const rename = (session: ProjectSession, title: string) => call(`e_${title}`, 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title }] });
+  const named = (session: ProjectSession, name: string) => session.versionsInfo().list.find((v) => v.name === name)!;
+  /** Whether saved version `name` holds the site as it is now. */
+  const matchesNow = async (session: ProjectSession, name: string) => (await session.reviewVersion(named(session, name).id)).review!.unchanged;
+  /** Wait for the run's question, and give it `answer`. */
+  const answerWith = async (env: Awaited<ReturnType<typeof setup>>, runId: string, answer: string) => {
+    const asked = () => env.events.find((e) => e.message?.questions?.length)?.message?.questions?.[0];
+    for (let i = 0; i < 300 && !asked(); i++) await new Promise((res) => setTimeout(res, 10));
+    const q = asked()!;
+    expect(env.orch.answer(runId, q.id!, answer)).toBe(true);
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    return q;
+  };
+
+  it('saves a version asked for after the changes as they leave the site, and one asked for first as it was (the issue\'s first request)', async () => {
+    let session!: ProjectSession;
+    const env = await setup([
+      () => [call('v1', 'save_version', { name: 'Before security', when: 'now' })],
+      () => [call('v2', 'save_version', { name: 'Security v2', when: 'after_changes' })],
+      () => [rename(session, 'Security')],
+      // The same version asked for again is saved once.
+      () => [call('v3', 'save_version', { name: ' security V2 ', when: 'after_changes' })],
+      () => finish('Renamed Home to Security; "Security v2" will be saved once the changes are kept.')
+    ]);
+    session = env.session;
+    const { result } = await env.run('Save a backup called Before security first, then rename Home to Security and save a version called Security v2 when you\'re done');
+    expect(offered(env.adapter)).toContain('save_version');
+    expect(lastResult(env.adapter, 2)).toMatchObject({ ok: true, queued: { name: 'Security v2', when: 'after_changes' } });
+    expect(lastResult(env.adapter, 2).note).toMatch(/never say it was saved/);
+    expect(session.versionsInfo().list.map((v) => v.name)).toEqual(['Security v2', 'Before security']);
+    // The version asked for after holds the validated change; the backup asked for first holds the site before it.
+    expect(home(session).title).toBe('Security');
+    expect(await matchesNow(session, 'Security v2')).toBe(true);
+    expect((await session.reviewVersion(named(session, 'Before security').id)).review!.pages.changed).toEqual(['Home']);
+    expect(result).toMatchObject({ status: 'completed', canUndo: true, versionsSaved: ['Before security', 'Security v2'] });
+    expect(result?.checks).toContainEqual({ status: 'pass', text: 'Saved the version "Security v2" (History, Versions).' });
+    // One AI step in History: the version is no change of its own, and Undo of the step leaves it.
+    expect(session.historyInfo().entries.map((e) => e.label)).toEqual([expect.stringMatching(/^AI: /)]);
+  });
+
+  it('saves no version asked for after the changes when a change was refused, the request stopped short, or nothing changed', async () => {
+    let session!: ProjectSession;
+    const refused = await setup([
+      () => [call('v', 'save_version', { name: 'Final', when: 'after_changes' })],
+      () => [rename(session, 'Welcome')],
+      () => [call('bad', 'apply_operations', { expectedRevision: session.revision, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: 'pg_missing', title: 'Nowhere' }] })],
+      () => finish('Done.')
+    ]);
+    session = refused.session;
+    const r1 = await refused.run('Rename Home to Welcome and the Nowhere page to Nowhere, then save a version called Final');
+    expect(session.versionsInfo().list).toEqual([]);
+    expect(r1.result?.checks).toContainEqual({ status: 'issue', text: 'The version "Final" was not saved: a change this request tried was not made. Ask for it again once the changes are made.' });
+    expect(home(session).title).toBe('Welcome');
+
+    const failed = await setup([() => [call('v', 'save_version', { name: 'Final', when: 'after_changes' })], () => [{ type: 'error', code: 'unknown', message: 'The provider failed.' }]]);
+    const r2 = await failed.run('Rename Home to Welcome, then save a version called Final');
+    expect(r2.result?.status).toBe('failed');
+    expect(failed.session.versionsInfo().list).toEqual([]);
+    expect(r2.result?.checks).toContainEqual({ status: 'issue', text: 'The version "Final" was not saved: this request did not finish. Ask for it again once the changes are made.' });
+
+    const unchanged = await setup([() => [call('v', 'save_version', { name: 'Final', when: 'after_changes' })], () => finish('Home is already called Home.')]);
+    const r3 = await unchanged.run('Rename Home to Home, then save a version called Final');
+    expect(unchanged.session.versionsInfo().list).toEqual([]);
+    expect(r3.result?.checks).toContainEqual({ status: 'issue', text: 'The version "Final" was not saved: this request made no changes. Ask for it again to save the site as it is.' });
+  });
+
+  it('saves the version in the same turn as the commit, so an author edit queued behind it is not in it', async () => {
+    const { session } = await setup([]);
+    await session.beginRun('r1');
+    const homeId = session.state.site.homePageId;
+    expect((await session.apply({ operations: [{ type: 'page.update', pageId: homeId, title: 'By the AI' }] }, { label: 'AI', source: 'ai', runId: 'r1', history: false })).ok).toBe(true);
+    const done = session.completeRunWithVersions('AI: rename', ['After AI']);
+    // Sent while the commit is under way: it waits its turn behind the version.
+    const author = session.apply({ operations: [{ type: 'page.update', pageId: homeId, title: 'By the author' }] }, { label: 'Rename', source: 'user' });
+    const [r, edit] = await Promise.all([done, author]);
+    expect(r).toMatchObject({ committed: true, versions: [{ name: 'After AI', ok: true }] });
+    expect(edit.ok).toBe(true);
+    expect(home(session).title).toBe('By the author');
+    const review = (await session.reviewVersion(named(session, 'After AI').id)).review!;
+    expect(review.pages.changed).toEqual(['By the AI']);
+    expect(session.historyInfo().entries.map((e) => e.label)).toEqual(['AI: rename', 'Rename']);
+    // A run that kept nothing saves nothing.
+    await session.beginRun('r2');
+    expect(await session.completeRunWithVersions('AI (no changes)', ['Nothing new'])).toEqual({ committed: false, versions: [] });
+    expect(session.versionsInfo().list.map((v) => v.name)).toEqual(['After AI']);
+    // Stopped once the changes are kept: they stay, and no version not yet saved is captured.
+    await session.beginRun('r3');
+    expect((await session.apply({ operations: [{ type: 'page.update', pageId: homeId, title: 'Stopped after' }] }, { label: 'AI', source: 'ai', runId: 'r3', history: false })).ok).toBe(true);
+    expect(await session.completeRunWithVersions('AI: again', ['One', 'Two'], undefined, () => true)).toEqual({ committed: true, versions: [{ name: 'One', ok: false, message: 'Canceled' }, { name: 'Two', ok: false, message: 'Canceled' }] });
+    expect(home(session).title).toBe('Stopped after');
+    expect(session.versionsInfo().list.map((v) => v.name)).toEqual(['After AI']);
+  });
+
+  it('restores nothing for a run stopped while the work it replaces is saved, and the run holds the project again', async () => {
+    const { session } = await setup([]);
+    expect(await session.saveVersion('Launch')).toMatchObject({ ok: true });
+    expect((await session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Rebranded' }] }, { label: 'Rename', source: 'user' })).ok).toBe(true);
+    const review = (await session.reviewVersion(named(session, 'Launch').id)).review!;
+    await session.beginRun('r1');
+    // Not stopped as the restore begins, stopped by the time its backup is saved.
+    let asked = 0;
+    const r = await session.restoreVersionForRun('r1', named(session, 'Launch').id, review.revision, { files: review.files, replaced: review.replaced, others: review.others }, () => ++asked > 1);
+    expect(r).toMatchObject({ ok: false, message: 'Canceled', backup: { name: 'Before restoring “Launch”' } });
+    expect(home(session).title).toBe('Rebranded');
+    expect(session.historyInfo().entries.map((e) => e.label)).toEqual(['Rename']);
+    expect(session.activeRun?.id).toBe('r1');
+    // Stopped later, once the way back is saved but before anything is written: still nothing restored.
+    let later = 0;
+    const r2 = await session.restoreVersionForRun('r1', named(session, 'Launch').id, review.revision, { files: review.files, replaced: review.replaced, others: review.others }, () => ++later > 2);
+    expect(r2).toMatchObject({ ok: false, message: 'Canceled' });
+    expect(later).toBe(3);
+    expect(home(session).title).toBe('Rebranded');
+    expect(session.historyInfo().entries.map((e) => e.label)).toEqual(['Rename']);
+    expect(session.activeRun?.id).toBe('r1');
+    // A run that has changed the site restores nothing, and a review from before a change is refused with the revision now.
+    expect((await session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'By the AI' }] }, { label: 'AI', source: 'ai', runId: 'r1', history: false })).ok).toBe(true);
+    expect(await session.restoreVersionForRun('r1', named(session, 'Launch').id, review.revision, { files: review.files, replaced: review.replaced, others: review.others })).toMatchObject({ ok: false, message: expect.stringMatching(/already changed the site/) });
+  });
+
+  it('asks about a restore in words that say what Undo does, and names a change no line describes', () => {
+    const v = { id: 'v1', name: 'Launch', time: '2026-11-21T10:34:00.000Z', auto: false, pages: 3, bytes: 0, missing: [] };
+    const none = { back: [], gone: [], changed: [] };
+    const base: VersionReview = { revision: 1, pages: none, entries: none, collections: none, site: false, styles: false, components: 0, library: false, tasks: false, documents: true, files: [], replaced: [], left: [], others: [], missing: [], unchanged: false };
+    expect(restoreQuestion(v, { ...base, documents: false, files: ['static/logo.svg'] })).toMatch(/puts back 1 file the site uses\. .*It puts back files only, so Undo can’t take it back\.$/);
+    expect(restoreQuestion(v, { ...base, styles: true, files: ['static/logo.svg'], replaced: ['static/logo.svg'] })).toMatch(/Undo takes back its changes to pages and settings, but not the files it replaces\.$/);
+    expect(restoreQuestion(v, base)).toMatch(/Restoring it changes other project settings\./);
+    // Named even beside the files a restore leaves alone, which say nothing of the settings it replaces.
+    expect(restoreQuestion(v, { ...base, others: ['src/routes/extra/+page.svelte'] })).toMatch(/^Restore “Launch” .*\? Restoring it changes other project settings; doesn’t copy 1 other file/);
+  });
+
+  it('lists the saved versions and says what changed since one, in a question (the issue\'s second request)', async () => {
+    const env = await setup([() => [call('l', 'list_versions', {})], () => [call('r', 'review_version', { version: 'before rebrand' })], () => finish('Since Before Rebrand, Home was renamed Rebranded.')]);
+    expect(await env.session.saveVersion('Before Rebrand')).toMatchObject({ ok: true });
+    expect((await env.session.apply({ operations: [{ type: 'page.update', pageId: env.session.state.site.homePageId, title: 'Rebranded' }] }, { label: 'Rename', source: 'user' })).ok).toBe(true);
+    const revision = env.session.revision;
+    const { result } = await env.run('What changed since Before Rebrand?', { mode: 'ask' });
+    expect(offered(env.adapter)).toEqual(expect.arrayContaining(['list_versions', 'review_version']));
+    expect(offered(env.adapter)).not.toContain('restore_version');
+    expect(env.adapter.requests[0].system).toContain('call list_versions');
+    const v = named(env.session, 'Before Rebrand');
+    expect(lastResult(env.adapter, 1)).toMatchObject({ ok: true, total: 1, nextOffset: null, versions: [{ id: v.id, name: 'Before Rebrand', time: v.time, auto: false, pages: v.pages }] });
+    expect(lastResult(env.adapter, 2)).toMatchObject({ ok: true, version: { id: v.id }, unchanged: false, summary: ['Changes 1 page: “Home”'], pages: { back: [], gone: [], changed: ['Home'] } });
+    expect(result?.status).toBe('no-changes');
+    expect(env.session.revision).toBe(revision);
+  });
+
+  it('asks before restoring a saved version, then restores it as History does, with its backup and Undo (the issue\'s third request)', async () => {
+    let session!: ProjectSession;
+    const env = await setup([
+      () => [call('x', 'restore_version', { version: 'Before Rebrand' })],
+      // Nothing more after the restore: it was the request's one change.
+      () => [rename(session, 'Again')],
+      () => finish('Restored Before Rebrand.')
+    ]);
+    session = env.session;
+    expect(await session.saveVersion('Before Rebrand')).toMatchObject({ ok: true });
+    expect((await session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Rebranded' }] }, { label: 'Rename', source: 'user' })).ok).toBe(true);
+    const r = await env.orch.send('Restore the Before Rebrand version', { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    const q = await answerWith(env, r.runId!, 'Restore');
+    expect(offered(env.adapter)).toEqual(expect.arrayContaining(['restore_version', 'list_versions', 'review_version']));
+    expect(q.text).toMatch(/^Restore “Before Rebrand” \(saved .+\)\? Restoring it changes 1 page: “Home”\. Your work as it is now is kept in Saved versions first\. Undo takes the restore back\.$/);
+    expect(q.choices).toEqual(['Restore', 'Cancel']);
+    expect(home(session).title).toBe('Home');
+    expect(lastResult(env.adapter, 1)).toMatchObject({ ok: true, restored: { name: 'Before Rebrand' }, backup: { name: 'Before restoring “Before Rebrand”' }, undo: true });
+    expect(lastResult(env.adapter, 2)).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringMatching(/restored the version "Before Rebrand"/) } });
+    // The same backup version and the same History step as History, Versions makes: the author's, which Undo takes back.
+    expect(named(session, 'Before restoring “Before Rebrand”')).toMatchObject({ auto: true });
+    expect((await session.reviewVersion(named(session, 'Before restoring “Before Rebrand”').id)).review!.pages.changed).toEqual(['Rebranded']);
+    const step = session.historyInfo().entries.at(-1)!;
+    expect(step).toMatchObject({ label: 'Restore “Before Rebrand”', source: 'user' });
+    const result = env.events.filter((e) => e.kind === 'message' && e.message?.result).at(-1)!.message!.result!;
+    expect(result).toMatchObject({ status: 'completed', changes: [{ label: 'Restored the version "Before Rebrand"' }], canUndo: false });
+    expect(session.activeRun).toBeNull();
+    expect((await session.undo()).ok).toBe(true);
+    expect(home(session).title).toBe('Rebranded');
+  });
+
+  it('restores nothing when the author cancels, and never offers a restore to a question or a request limited to a page', async () => {
+    const env = await setup([() => [call('x', 'restore_version', { version: 'Before Rebrand' })], () => finish('Left it as it is.')]);
+    expect(await env.session.saveVersion('Before Rebrand')).toMatchObject({ ok: true });
+    expect((await env.session.apply({ operations: [{ type: 'page.update', pageId: env.session.state.site.homePageId, title: 'Rebranded' }] }, { label: 'Rename', source: 'user' })).ok).toBe(true);
+    const revision = env.session.revision;
+    const r = await env.orch.send('Roll back to Before Rebrand', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    await answerWith(env, r.runId!, 'Cancel');
+    expect(lastResult(env.adapter, 1)).toMatchObject({ ok: true, restored: false, answer: 'Cancel' });
+    expect(env.session.revision).toBe(revision);
+    expect(home(env.session).title).toBe('Rebranded');
+    expect(env.session.versionsInfo().list.map((v) => v.name)).toEqual(['Before Rebrand']);
+
+    const asked = await setup([() => [call('x', 'restore_version', { version: 'Before Rebrand' })], () => finish('Switch to Edit.')]);
+    expect(await asked.session.saveVersion('Before Rebrand')).toMatchObject({ ok: true });
+    await asked.run('Restore Before Rebrand', { mode: 'ask' });
+    expect(offered(asked.adapter)).toEqual(expect.arrayContaining(['list_versions', 'review_version']));
+    expect(offered(asked.adapter)).not.toContain('restore_version');
+    expect(lastResult(asked.adapter, 1)).toMatchObject({ ok: false });
+    expect(asked.session.historyInfo().entries).toEqual([]);
+
+    const page = await setup([() => finish('Choose Whole site.')]);
+    await page.run('Restore Before Rebrand', { scope: 'page' });
+    expect(offered(page.adapter)).not.toContain('restore_version');
+  });
+});
+
+describe('asksAboutVersions and asksToRestoreVersion (#1947)', () => {
+  it.each(['List all saved versions', 'What changed since Before Rebrand?', 'How is the site different from the Launch snapshot?', 'Restore Before Rebrand', 'Roll back to the version from Monday', 'Which backups do I have?'])('hears "%s" as asking about saved versions', (text) => {
+    expect(asksAboutVersions(text)).toBe(true);
+  });
+  it('hears a restore only when one is asked for, never a client review edition or a how-to', () => {
+    expect(asksToRestoreVersion('Restore Before Rebrand', ['Before Rebrand'])).toBe(true);
+    expect(asksToRestoreVersion('Please roll back to v2', ['v2'])).toBe(true);
+    expect(asksToRestoreVersion('Roll back to the version from Monday')).toBe(true);
+    expect(asksToRestoreVersion('Go back to the saved version Launch')).toBe(true);
+    // Any saved version's name, however short, or its ID, and the same name in another Unicode spelling.
+    expect(asksToRestoreVersion('Restore A', ['A'])).toBe(true);
+    expect(asksToRestoreVersion('Restore v_0123abcd', ['v_0123abcd'])).toBe(true);
+    expect(asksToRestoreVersion('Restore Cafe\u0301 menu', ['Caf\u00e9 menu'])).toBe(true);
+    // Restoring something else is an edit: no saved version is named.
+    expect(asksToRestoreVersion('Restore Before Rebrand')).toBe(false);
+    expect(asksToRestoreVersion('Revert the button colour', ['Launch'])).toBe(false);
+    expect(asksToRestoreVersion('Restore the original heading text', ['Before Rebrand'])).toBe(false);
+    expect(asksToRestoreVersion('Restore the client review edition', ['Launch'])).toBe(false);
+    expect(asksToRestoreVersion('What changed since Before Rebrand?')).toBe(false);
+    expect(asksToRestoreVersion('How do I restore a saved version?')).toBe(false);
+    expect(asksAboutVersions('Capture a client review edition of Home')).toBe(false);
+    expect(asksAboutVersions('Make the hero bigger')).toBe(false);
+  });
+});
+
 describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
   const state = createStarterState('business', 'Test', false);
   it.each([
@@ -1554,7 +1806,7 @@ describe('read-only questions (#203)', () => {
     // The tool told the model the exact path and the value it found there.
     const located = adapter.requests[2].items.at(-1) as { content: string };
     expect(JSON.parse(located.content)).toMatchObject({ path: path.join(' → '), value: 'Monday to Friday, 9am – 5pm' });
-    expect(adapter.requests[0].tools.map((t) => t.name)).toEqual(['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification', 'read_source']);
+    expect(adapter.requests[0].tools.map((t) => t.name)).toEqual(['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'search_site_content', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification', 'read_source']);
     expect(adapter.requests[0].system).toMatch(/read-only question/);
     expect(lock).toEqual([]);
     expect(compiles).toBe(0);
@@ -2055,10 +2307,12 @@ describe('scope authority', () => {
     let runId = '';
     const env = await setup([
       () => [call('w1', 'request_clarification', { question: 'Change the brand colour site-wide?', widenScope: true })],
-      () => [call('w2', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#000080' }] })],
+      () => [call('w2', 'apply_operations', { expectedRevision: 1, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#000080' }] })],
       () => finish('Changed the brand colour.')
     ]);
     orchRef = env.orch;
+    const photo = { id: 'a_scope001', name: 'hero', file: 'static/assets/hero-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, width: 64, height: 48, hash: 'h', kind: 'image' as const, createdAt: '2026-01-01T00:00:00Z' };
+    expect((await env.session.apply({ operations: [{ type: 'asset.add', asset: photo }] }, { label: 'Import', source: 'user' })).ok).toBe(true);
     const homeId = env.session.state.site.homePageId;
     const nodeId = env.session.state.pages[homeId].rootIds[0];
     const r = await orchRef.send('Use navy for this and everywhere', { pageId: homeId, pageTitle: 'Home', selection: { owner: { kind: 'page', id: homeId }, instancePath: [], nodeId }, selectionLabel: 'Split hero', viewport: 1280 });
@@ -2066,6 +2320,13 @@ describe('scope authority', () => {
     for (let i = 0; i < 200 && !env.events.some((e) => e.message?.questions); i++) await new Promise((res) => setTimeout(res, 10));
     const q = env.events.find((e) => e.message?.questions)!.message!.questions![0];
     expect(q.choices[0]).toMatch(/Yes, allow/);
+    // A picture never answers a scope question, even one in the library (#1968).
+    const image = Object.values(env.session.state.assets.assets).find((a) => a.kind === 'image');
+    expect(image).toBeDefined();
+    expect(orchRef.answer(runId, q.id!, { assetId: image!.id })).toBe(false);
+    // Nor is a picture admitted to be added for it.
+    expect(orchRef.admitAnswerImage(runId, q.id!)).toBeNull();
+    expect(q.answered).toBeUndefined();
     expect(orchRef.answer(runId, q.id!, q.choices[0])).toBe(true);
     while (orchRef.busy) await new Promise((res) => setTimeout(res, 10));
     expect(env.session.state.tokens.overrides['color.brand']).toBe('#000080');
@@ -2258,8 +2519,9 @@ describe('page scope (#513)', () => {
   it.each([
     ['a large model', undefined],
     ['a small model', { toolCalling: 'constrained-json' as const }],
-    // Under the focused tools' 64,000-token window, with room for the theme catalogue's property signatures.
-    ['a native model with a small window', { contextWindowTokens: 26_000 }],
+    // Under the focused tools' 64,000-token window, with room for the theme catalogue's property signatures and the site
+    // and page settings the focused macro tools carry (#1950).
+    ['a native model with a small window', { contextWindowTokens: 27_000 }],
     ['a small model asked for Svelte by name', { toolCalling: 'constrained-json' as const }, 'Write a custom Svelte countdown']
   ])('lets %s write the code component a page run asked to widen for (#1143)', async (_, capabilities, asks = 'Create a countdown as a custom code component') => {
     const asked = (env: Awaited<ReturnType<typeof setup>>) => env.events.find((e) => e.message?.questions)?.message?.questions?.[0];
@@ -2929,8 +3191,8 @@ describe('library images in the chat (#12)', () => {
   const third = photo('a_third001', 'hero-9a0b1c2d');
   const fourth = photo('a_fourth01', 'hero-3e4f5a6b');
   const fifth = photo('a_fifth001', 'hero-7c8d9e0f');
-  const font = { id: 'a_brandfont', name: 'Brand Sans', file: 'static/assets/brand-sans-1a2b.woff2', mime: 'font/woff2', bytes: 1000, hash: 'f', kind: 'font' as const, createdAt: '2026-01-01T00:00:00Z', font: { family: 'Brand Sans', weight: '400', style: 'normal' as const } };
-  /** The font goes in first, so a search that limits before leaving fonts out would list it. */
+  const font = { id: 'a_brandfont', name: 'Display 400', file: 'static/assets/brand-sans-1a2b.woff2', mime: 'font/woff2', bytes: 1000, hash: 'f', kind: 'font' as const, createdAt: '2026-01-01T00:00:00Z', font: { family: 'Brand Sans', weight: '400', style: 'normal' as const } };
+  /** The font goes in first, so a search lists it before the images. */
   const withLibrary = async (env: Awaited<ReturnType<typeof setup>>) => {
     const r = await env.session.apply({ operations: [font, first, second, third, fourth, fifth].map((asset) => ({ type: 'asset.add' as const, asset })) }, { label: 'Import', source: 'user' });
     expect(r.ok).toBe(true);
@@ -3001,14 +3263,50 @@ describe('library images in the chat (#12)', () => {
     ]);
   });
 
-  it('refuses a picture the question did not offer, one removed since, or a malformed answer, and keeps waiting', async () => {
+  it('takes the author’s own library image as the answer, one the question did not offer (#1968)', async () => {
+    const env = await setup([
+      () => [call('q1', 'request_clarification', { question: 'Which photo shows Mateo?', assetIds: [first.id, second.id] })],
+      () => finish('Used your photo.'),
+      () => [call('q2', 'request_clarification', { question: 'Any photo for the footer?', choices: ['No'] })],
+      () => finish('Noted.'),
+      () => finish('Ok.')
+    ]);
+    await withLibrary(env);
+    const pending = env.run('Feature Mateo and ask me which photo');
+    const q = await waiting(env);
+    // The third photo was never offered: the author found it in Assets, or added it just now.
+    expect(env.orch.answer(runIdOf(env), q.id!, { assetId: third.id })).toBe(true);
+    await pending;
+    // Told it is the author's own, with what it needs to use it: it may have been added after the request read the library.
+    expect(toolResult(env.adapter.requests[1], 'q1')).toEqual({ ok: true, revision: 1, answer: `I chose the image "hero" (assetId: ${third.id}). It is my own, not one you offered. It is 1536×1024 pixels.` });
+    const asked = env.orch.conversation!.messages.find((m) => m.role === 'assistant')!.questions![0];
+    expect(asked).toMatchObject({ answered: 'hero', answeredAssetId: third.id, answeredImage: { assetId: third.id, name: 'hero' } });
+
+    // A question offering no pictures at all takes one too.
+    const footerRun = env.run('Ask me about the footer');
+    const footerQ = () => [...env.events].reverse().find((e) => e.message?.questions?.some((x) => x.text === 'Any photo for the footer?'));
+    for (let i = 0; i < 300 && !footerQ(); i++) await new Promise((res) => setTimeout(res, 10));
+    const ev = footerQ()!;
+    expect(env.orch.answer(ev.runId!, ev.message!.questions!.at(-1)!.id!, { assetId: first.id })).toBe(true);
+    await footerRun;
+    const footer = env.orch.conversation!.messages.filter((m) => m.role === 'assistant')[1].questions![0];
+    expect(footer).toMatchObject({ answeredAssetId: first.id, answeredImage: { assetId: first.id, name: 'hero' } });
+
+    // Replayed, the offer lists only what was offered, and the answer names the author's own image by its ID.
+    const before = env.adapter.requests.length;
+    await env.run('Thanks');
+    const said = env.adapter.requests[before].items.map((i) => [i.kind, textOf(i)]);
+    expect(said).toContainEqual(['assistant', `Which photo shows Mateo?\nChoices: image "hero" (assetId: ${first.id}) | image "hero" (assetId: ${second.id})`]);
+    expect(said).toContainEqual(['user', `I chose the image "hero" (assetId: ${third.id}).`]);
+    expect(said).toContainEqual(['user', `I chose the image "hero" (assetId: ${first.id}).`]);
+  });
+
+  it('refuses a picture not in the library, one removed since, or a malformed answer, and keeps waiting', async () => {
     const env = await setup([() => [call('q1', 'request_clarification', { question: 'Which photo?', assetIds: [first.id, second.id] })], () => finish('Done.')]);
     await withLibrary(env);
     const pending = env.run('Ask me which photo to use');
     const q = await waiting(env);
     const answer = env.orch.answer.bind(env.orch) as (...a: unknown[]) => boolean;
-    // A photo in the library with the same name, but not offered by this question.
-    expect(answer(runIdOf(env), q.id!, { assetId: third.id })).toBe(false);
     expect(answer(runIdOf(env), q.id!, { assetId: 'a_brandfont' })).toBe(false);
     expect(answer(runIdOf(env), q.id!, { assetId: 'a_notoffered' })).toBe(false);
     expect(answer(runIdOf(env), q.id!, { id: first.id })).toBe(false);
@@ -3025,7 +3323,8 @@ describe('library images in the chat (#12)', () => {
     expect(answer(runIdOf(env), q.id!, first.id)).toBe(true);
     expect(answer(runIdOf(env), q.id!, { assetId: second.id })).toBe(false);
     await pending;
-    expect(toolResult(env.adapter.requests[1], 'q1')).toEqual({ ok: true, revision: 1, answer: first.id });
+    // At the revision the removal moved the project to while the question waited.
+    expect(toolResult(env.adapter.requests[1], 'q1')).toEqual({ ok: true, revision: 2, answer: first.id });
     const asked = env.orch.conversation!.messages.find((m) => m.role === 'assistant')!.questions![0];
     expect(asked).toMatchObject({ answered: first.id });
     expect(asked.answeredAssetId).toBeUndefined();
@@ -3093,7 +3392,7 @@ describe('library images in the chat (#12)', () => {
     expect(hello.images).toBeUndefined();
   });
 
-  it('refuses a message whose images are missing, fonts, repeated, too many or malformed, before it joins the conversation', async () => {
+  it('refuses a message whose images are missing, repeated, too many or malformed, before it joins the conversation', async () => {
     const env = await setup([() => finish('Sure.')]);
     await withLibrary(env);
     const refused = async (assetIds: unknown, message: RegExp) => {
@@ -3102,7 +3401,6 @@ describe('library images in the chat (#12)', () => {
       expect(r.message, JSON.stringify(assetIds)).toMatch(message);
     };
     await refused(['a_missing'], /no longer in Assets/);
-    await refused([font.id], /no longer in Assets/);
     await refused([first.id, first.id], /attached twice/);
     await refused([first.id, second.id, third.id, fourth.id, fifth.id], /up to 4 images and documents/);
     // A document counts toward the four as an image does.
@@ -3169,15 +3467,21 @@ describe('library images in the chat (#12)', () => {
     expect(env.session.state.tokens.overrides['color.brand']).toBe('#1f5130');
   });
 
-  it('lists only images when the assistant searches the library, before the limit', async () => {
-    const env = await setup([() => [call('s1', 'search_assets', { limit: 2 })], () => finish('Found them.')]);
+  it('lists the uploaded fonts beside the images when the assistant searches the library, before the limit (#2021)', async () => {
+    const env = await setup([() => [call('s1', 'search_assets', { limit: 2 })], () => [call('s2', 'search_assets', { query: 'brand sans' })], () => [call('s3', 'search_assets', { limit: 50 })], () => finish('Found them.')]);
     await withLibrary(env);
-    await env.run('What photos do I have?');
-    const listed = toolResult(env.adapter.requests[1], 's1').assets;
-    expect(listed.map((a: { assetId: string }) => a.assetId)).toEqual([first.id, second.id]);
+    await env.run('What do I have?');
+    const listed = toolResult(env.adapter.requests[1], 's1');
+    // Images first: a library of many faces never crowds them out of the limit.
+    expect(listed.assets.map((a: { assetId: string }) => a.assetId)).toEqual([first.id, second.id]);
+    const fonts = toolResult(env.adapter.requests[3], 's3');
+    expect(fonts.assets.find((a: { kind: string }) => a.kind === 'font')).toEqual({ kind: 'font', assetId: font.id, name: 'Display 400', family: 'Brand Sans', weight: '400', style: 'normal', uses: 0 });
+    expect(fonts.note).toContain('family name');
+    // A font is found by its family, and by nothing an image carries.
+    expect(toolResult(env.adapter.requests[2], 's2').assets.map((a: { assetId: string }) => a.assetId)).toEqual([font.id]);
   });
 
-  it('lists downloadable documents beside images, by kind, file name and format, never fonts (#1924)', async () => {
+  it('lists downloadable documents beside images, by kind, file name and format (#1924)', async () => {
     const guide = { id: 'a_guide2026', name: 'Exhibitor guide', file: 'static/assets/exhibitor-guide-1a2b.pdf', mime: 'application/pdf', bytes: 1000, hash: 'g', kind: 'document' as const, originalName: 'Guide 2026.pdf', createdAt: '2026-01-01T00:00:00Z' };
     const prices = { id: 'a_prices01', name: 'Prices', file: 'static/assets/prices-3c4d.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', bytes: 1000, hash: 'p', kind: 'document' as const, createdAt: '2026-01-01T00:00:00Z' };
     const env = await setup([
@@ -3193,7 +3497,8 @@ describe('library images in the chat (#12)', () => {
     expect(all.assets).toEqual([
       { kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF', uses: 0 },
       { kind: 'image', assetId: first.id, name: 'hero', width: 1536, height: 1024, description: 'Reading nook by the window', altSuggestion: 'An armchair by a sunny window', uses: 0 },
-      { kind: 'document', assetId: prices.id, name: 'Prices', format: 'Excel spreadsheet', uses: 0 }
+      { kind: 'document', assetId: prices.id, name: 'Prices', format: 'Excel spreadsheet', uses: 0 },
+      { kind: 'font', assetId: font.id, name: 'Display 400', family: 'Brand Sans', weight: '400', style: 'normal', uses: 0 }
     ]);
     expect(all.note).toContain('{ type: "document", target: assetId }');
     // The name of the file it was added from finds it, and so does what kind of document it is.
@@ -3790,6 +4095,30 @@ describe('tool definitions', () => {
     expect((await fine.run('Add tabs')).result?.needs).toBeUndefined();
     // The run is told where the user turns it on, and that it cannot.
     expect(JSON.stringify(off.adapter.requests[0])).toContain('Settings > General (you cannot)');
+  });
+
+  it('reports a turn that made some changes but left code for Developer mode Partly done, never Completed (#2049)', async () => {
+    const said = 'Renamed the home page. The head code and custom CSS need Developer mode, which is off, so I left them out.';
+    const rename = (env: { session: { state: { site: { homePageId: string } } } }) => () => [call('r1', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: env.session.state.site.homePageId, title: 'Start here' }] })];
+    const off: { env?: Awaited<ReturnType<typeof setup>> } = {};
+    off.env = await setup(
+      [() => rename(off.env!)(), () => [call('c1', 'apply_operations', { expectedRevision: 1, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'site.update', headCode: '<meta name="x" content="y">', globalCss: 'body { color: red; }' }] })], () => finish(said)],
+      { codeEnabled: false }
+    );
+    const site = { ...off.env.session.state.site };
+    const { result } = await off.env.run('Rename the home page to Start here, and add head code and custom CSS');
+    // The code change was refused; the rename was kept.
+    expect(JSON.parse((off.env.adapter.requests[2].items.at(-1) as { content: string }).content).error?.message).toMatch(/Developer mode/);
+    expect(off.env.session.state.site.headCode).toBe(site.headCode);
+    expect(off.env.session.state.site.globalCss).toBe(site.globalCss);
+    expect(result).toMatchObject({ status: 'partial', needs: 'developer-mode', canUndo: true });
+    expect(off.env.session.state.pages[off.env.session.state.site.homePageId].title).toBe('Start here');
+    // Nothing left to carry on with: what is left needs the setting, not another pass.
+    expect(result?.incomplete).toBeUndefined();
+    // With Developer mode on, the same words ask for nothing, and the turn is what it did.
+    const on: { env?: Awaited<ReturnType<typeof setup>> } = {};
+    on.env = await setup([() => rename(on.env!)(), () => finish(said)], { codeEnabled: true });
+    expect((await on.env.run('Rename the home page to Start here')).result).toMatchObject({ status: 'completed' });
   });
 
   it('reads whether an answer says the request needs Developer mode, not that it only mentions it (#1329)', () => {
@@ -4573,12 +4902,12 @@ describe('values the assistant commonly gets wrong', () => {
     throw new Error('No feature grid in the starter');
   };
 
-  it('refuses an unknown icon name and lists the valid ones', () => {
+  it('refuses an unknown icon name and names some valid ones', () => {
     const state = createStarterState('business', 'Test', false);
     const { pageId, node } = featureCards(state);
     const item = (node.props.items as Array<{ id: string }>)[0];
     const op = (icon: string) => ({ type: 'instance.setProp' as const, owner: { kind: 'page' as const, id: pageId }, nodeId: node.id, prop: 'items', itemId: item.id, field: 'icon', value: icon });
-    expect(() => applyOperations(state, [op('flux-capacitor')])).toThrow(/not an available icon.*Use one of: .*sparkles/);
+    expect(() => applyOperations(state, [op('flux-capacitor')])).toThrow(/not an available icon.*Icons include .*sparkles.*read_project with sections \["icons"\] lists all \d+\.$/);
     expect(() => applyOperations(state, [op('leaf')])).not.toThrow();
   });
 
@@ -4666,6 +4995,14 @@ describe('requests that create pages over several steps (#88)', () => {
     expect(result).toMatchObject({ status: 'completed', summary: 'Added a Staff picks page.', canUndo: true });
     expect(result?.incomplete).toBeUndefined();
     expect(pageAt(session.state, '/staff-picks/')!.rootIds).toHaveLength(1);
+  });
+
+  it('owes a page that a refused change asked for in a JSON string, and names it in the step (#2045)', async () => {
+    const operations = JSON.stringify([{ type: 'page.create', title: 'Reader requests', route: 'reader-requests' }, { type: 'page.delete', pageId: 'pg_none' }]);
+    const { run, events } = await setup([() => [call('r', 'apply_operations', { expectedRevision: 0, operations })], () => finish('Done.'), () => finish('Done.')]);
+    const first = await run('Add a Reader requests page');
+    expect(first.result).toMatchObject({ unfinished: [{ title: 'Reader requests', route: '/reader-requests/' }] });
+    expect(JSON.stringify(events)).toContain('Adding Reader requests page');
   });
 
   it('never calls a request Completed while a page it skipped is missing, and finishes it, link and checks included, on Continue', async () => {
@@ -5032,7 +5369,8 @@ describe('Developer mode and code components (#132)', () => {
     const before = codeDefs(session.state);
     const headerDef = (session.state.site.shell.header.nodes[header()] as InstanceNode).definitionId;
     const { result } = await env.run('Duplicate the header and this section');
-    expect(result?.status).toBe('completed');
+    // The header it left for Developer mode makes the request partly done (#2049).
+    expect(result).toMatchObject({ status: 'partial', needs: 'developer-mode' });
     for (const i of [1, 2, 3, 4]) {
       const r = resultOf(env.adapter.requests[i]);
       expect(r.error?.code, `call ${i}`).toBe('SCOPE_MISMATCH');
@@ -5705,7 +6043,10 @@ describe('search and AI-agent settings (#598)', () => {
                 markdownMirrors: true,
                 llmsSummary: 'A neighbourhood bakery in Riverside.',
                 identity: { kind: 'LocalBusiness', name: 'Riverside Bakery Pty Ltd', logo: photo.id, sameAs: ['https://www.wikidata.org/wiki/Q42'], telephone: '+61 2 5550 1234', openingHours: ['Mo-Fr 07:00-15:00'], geo: { latitude: -33.86, longitude: 151.2 } },
-                crawlerPolicy: { preset: 'custom', base: 'block-ai-training', overrides: [{ token: 'GPTBot', access: 'allow' }], disallowPaths: ['/drafts/'] }
+                crawlerPolicy: { preset: 'custom', base: 'block-ai-training', overrides: [{ token: 'GPTBot', access: 'allow' }], disallowPaths: ['/drafts/'] },
+                // Settings, not code: the whole tag the author pasted, of which the code is kept, and an integration.
+                verification: { google: '<meta name="google-site-verification" content="gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2" />', bing: '0123456789ABCDEF0123456789ABCDEF' },
+                fathomSiteId: 'ABCDEFGH'
               })
             ];
           },
@@ -5734,6 +6075,8 @@ describe('search and AI-agent settings (#598)', () => {
       expect(site).toMatchObject({ description: 'Bread, pastries and coffee in Riverside, baked each morning.', baseUrl: 'https://riverside.example', language: 'en-AU', socialImage: photo.id, llmsTxt: false, llmsFull: true, markdownMirrors: true, llmsSummary: 'A neighbourhood bakery in Riverside.' });
       expect(site.identity).toEqual({ kind: 'LocalBusiness', name: 'Riverside Bakery Pty Ltd', logo: photo.id, sameAs: ['https://www.wikidata.org/wiki/Q42'], telephone: '+61 2 5550 1234', openingHours: ['Mo-Fr 07:00-15:00'], geo: { latitude: -33.86, longitude: 151.2 } });
       expect(site.crawlerPolicy).toMatchObject({ preset: 'custom', base: 'block-ai-training', overrides: { GPTBot: 'allow' }, disallowPaths: ['/drafts/'] });
+      expect(site.verification).toEqual({ google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2', bing: '0123456789ABCDEF0123456789ABCDEF' });
+      expect(site.integrations).toEqual({ fathom: { siteId: 'ABCDEFGH' } });
       // The whole request is one step of history, and one undo takes all of it back.
       expect(env.session.historyInfo().entries.length).toBe(steps + 1);
       expect((await env.session.undoGroup(runId)).ok).toBe(true);
@@ -5780,16 +6123,19 @@ describe('search and AI-agent settings (#598)', () => {
       () => [call('c4', 'update_site_seo', { identity: { kind: '' } })],
       () => {
         look();
-        return [call('c5', 'update_site_seo', { identity: null, crawlerPolicy: null })];
+        return [call('c5', 'update_site_seo', { identity: null, crawlerPolicy: null, verification: { google: '' }, fathomSiteId: '' })];
       },
       () => finish('Cleared.')
     ]);
     await withPhoto(env);
     const home = env.session.state.site.homePageId;
-    await env.session.apply({ operations: [{ type: 'site.update', socialImage: photo.id }, { type: 'page.update', pageId: home, seoTitle: 'Old title', socialImage: photo.id, canonical: 'https://elsewhere.example/' }] }, { label: 'Set', source: 'user' });
+    await env.session.apply({ operations: [{ type: 'site.update', socialImage: photo.id, verification: { google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2' }, integrations: { fathom: { siteId: 'ABCDEFGH' } } }, { type: 'page.update', pageId: home, seoTitle: 'Old title', socialImage: photo.id, canonical: 'https://elsewhere.example/' }] }, { label: 'Set', source: 'user' });
     const { result } = await env.run('Tidy the search settings');
     expect(result?.status).toBe('completed');
     const [first, second, third] = seen;
+    // Still there before the call that clears them.
+    expect(third.site.verification).toEqual({ google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2' });
+    expect(third.site.integrations).toEqual({ fathom: { siteId: 'ABCDEFGH' } });
     expect(first.site.identity).toEqual({ kind: 'LocalBusiness', name: 'Riverside Bakery', email: 'hello@riverside.example', sameAs: ['https://github.com/riverside'], priceRange: '$$', openingHours: ['Mo-Fr 07:00-15:00'] });
     expect(first.site.crawlerPolicy).toMatchObject({ preset: 'custom', base: 'block-ai-training', overrides: { GPTBot: 'allow', ClaudeBot: 'disallow' } });
     // GPTBot is back to what the base does with it (kept out, as an AI training crawler); the base itself stays.
@@ -5804,6 +6150,8 @@ describe('search and AI-agent settings (#598)', () => {
     expect(page.seo.canonical).toBeUndefined();
     expect(env.session.state.site.identity).toBeUndefined();
     expect(env.session.state.site.crawlerPolicy).toBeUndefined();
+    expect(env.session.state.site.verification).toBeUndefined();
+    expect(env.session.state.site.integrations).toBeUndefined();
   });
 
   it('refuses a crawler named twice, an unknown image or an empty call, and applies nothing', async () => {
@@ -5843,12 +6191,22 @@ describe('search and AI-agent settings (#598)', () => {
       },
       (req) => {
         keep(req);
+        // Another search engine's tag, pasted into Google's field.
+        return [call('d9', 'update_site_seo', { description: 'Fresh bread daily.', verification: { google: '<meta name="msvalidate.01" content="0123456789ABCDEF0123456789ABCDEF" />' } })];
+      },
+      (req) => {
+        keep(req);
+        // No service named is no change.
+        return [call('d10', 'update_site_seo', { verification: {} })];
+      },
+      (req) => {
+        keep(req);
         return finish('Nothing changed.');
       }
     ]);
     const before = structuredClone(env.session.state);
     const { result } = await env.run('Update search settings');
-    expect(results.map((r) => (r as { error?: { code: string } }).error?.code)).toEqual(['VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'INVALID_ARGUMENT']);
+    expect(results.map((r) => (r as { error?: { code: string } }).error?.code)).toEqual(['VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'VALIDATION_FAILED', 'INVALID_ARGUMENT', 'INVALID_ARGUMENT', 'VALIDATION_FAILED']);
     expect(JSON.stringify(results[0])).toMatch(/crawlerPolicy\.overrides\[1\]\.token.*already in overrides\[0\]/);
     expect(JSON.stringify(results[1])).toMatch(/identity\.logo: no library image has the assetId \\"a_missing0\\"/);
     expect(JSON.stringify(results[1])).toMatch(/socialImage: no library image has the assetId \\"a_missing1\\"/);
@@ -5858,6 +6216,8 @@ describe('search and AI-agent settings (#598)', () => {
     expect(JSON.stringify(results[5])).toMatch(/send at least one setting/);
     expect(JSON.stringify(results[6])).toMatch(/crawlerPolicy\.overrides: name each crawler to change/);
     expect(JSON.stringify(results[7])).toMatch(/language/);
+    expect(JSON.stringify(results[8])).toMatch(/Google Search Console: This is the tag Bing Webmaster Tools gives/);
+    expect(JSON.stringify(results[9])).toMatch(/send at least one setting/);
     expect(result?.status).toBe('no-changes');
     expect(env.session.state.site).toEqual(before.site);
     expect(env.session.state.pages).toEqual(before.pages);
@@ -7689,6 +8049,85 @@ describe('source patches bound to a revision and a scope (#740)', () => {
   });
 });
 
+describe('a change to the site’s head code (#2048)', () => {
+  const SCRIPT = '<script src="https://cdn.example/a.js" defer></script>';
+  const content = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) as { content: string }).content);
+
+  /** A run whose one call writes `headCode`; `answer` replies to the question the app asks, if it asks one. */
+  async function editHead(headCode: string, answer: (orch: Orchestrator, runId: string, q: NonNullable<ChatMessage['questions']>[number]) => void | Promise<void>, opts: { before?: string; css?: string } = {}) {
+    let told: { ok?: boolean; error?: { code?: string; message?: string; details?: unknown } } = {};
+    let waiting: string | undefined;
+    const env = await setup(
+      [
+        () => [call('h1', 'apply_operations', { expectedRevision: env.session.revision, operations: [{ type: 'site.update', ...(opts.css === undefined ? { headCode } : { globalCss: opts.css }) }] })],
+        (req) => {
+          told = content(req);
+          return finish('Done.');
+        }
+      ],
+      { codeEnabled: true, ...(opts.before ? { prepare: (s: ProjectState) => void (s.site.headCode = opts.before) } : {}) }
+    );
+    const r = await env.orch.send('Add analytics', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    let asked: NonNullable<ChatMessage['questions']>[number] | undefined;
+    while (env.orch.busy) {
+      const q = [...env.events].reverse().find((e) => e.message?.questions?.length)?.message?.questions?.at(-1);
+      if (q && !asked && env.events.some((e) => e.status === 'awaiting-input')) {
+        asked = q;
+        // Nothing lands while the question waits.
+        waiting = env.session.state.site.headCode;
+        await answer(env.orch, r.runId!, q);
+      }
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    return { env, asked, told, waiting, head: env.session.state.site.headCode };
+  }
+
+  it('asks the author in the app’s own words, with the markup before and after, and lands it once they allow it', async () => {
+    const { asked, told, waiting, head } = await editHead(SCRIPT, (orch, runId, q) => void orch.answer(runId, q.id!, q.choices[1]));
+    expect(asked?.text).toMatch(/^Let the assistant change your site’s head code\?/);
+    expect(asked?.choices).toEqual(['Keep it as it is', 'Allow this change']);
+    expect(asked?.formRouting).toEqual({ forms: [], headCode: { before: '', after: SCRIPT } });
+    expect(waiting).toBeUndefined();
+    expect(told.ok).toBe(true);
+    expect(head).toBe(SCRIPT);
+  });
+
+  it('keeps the head code as it was when the author says no, and tells the model so without the review', async () => {
+    const before = '<meta name="theme-color" content="#123456">';
+    const { asked, told, head } = await editHead(`${before}\n${SCRIPT}`, (orch, runId, q) => void orch.answer(runId, q.id!, q.choices[0]), { before });
+    expect(asked?.formRouting?.headCode).toEqual({ before, after: `${before}\n${SCRIPT}` });
+    expect(told.error?.code).toBe('SCOPE_MISMATCH');
+    expect(told.error?.message).toMatch(/The user kept the site’s head code as it is\. Nothing in this batch was applied: send the rest of it again without changing the site’s headCode\./);
+    expect(told.error).not.toHaveProperty('details');
+    expect(head).toBe(before);
+  });
+
+  it('takes a typed reply that is not a plain yes as keeping it', async () => {
+    const { asked, told, head } = await editHead(SCRIPT, (orch, runId, q) => void orch.answer(runId, q.id!, 'only if it is the real analytics script'));
+    expect(asked).toBeDefined();
+    expect(told.error?.code).toBe('SCOPE_MISMATCH');
+    expect(head).toBeUndefined();
+  });
+
+  it('lands nothing when the request is stopped while the question waits', async () => {
+    const { asked, head } = await editHead(SCRIPT, async (orch, runId) => void (await orch.stopRun(runId)));
+    expect(asked).toBeDefined();
+    expect(head).toBeUndefined();
+  });
+
+  it('never asks when the AI clears the head code or changes only the CSS', async () => {
+    const cleared = await editHead('', () => undefined, { before: SCRIPT });
+    expect(cleared.asked).toBeUndefined();
+    expect(cleared.told.ok).toBe(true);
+    expect(cleared.head).toBeUndefined();
+    const css = await editHead('', () => undefined, { before: SCRIPT, css: 'body { color: red; }' });
+    expect(css.asked).toBeUndefined();
+    expect(css.told.ok).toBe(true);
+    expect(css.env.session.state.site.globalCss).toBe('body { color: red; }');
+    expect(css.head).toBe(SCRIPT);
+  });
+});
+
 describe('a change to where a contact form sends (#1128)', () => {
   const SALES = 'https://forms.example.com/sales';
   const EVIL = 'https://evil.example/f';
@@ -7723,6 +8162,34 @@ describe('a change to where a contact form sends (#1128)', () => {
     const node = env.session.state.pages[owner.id].nodes[form] as InstanceNode;
     return { env, asked, told, node };
   }
+
+  it('lets a page build place a form that sends nowhere yet, named for Netlify Forms it does not use (#2018)', async () => {
+    let told: { ok?: boolean } = {};
+    const env = await setup([
+      () => [call('u1', 'upsert_page_with_sections', { slug: 'summit', title: 'Annual Summit', sections: [{ componentId: 'contact.form', props: { provider: 'endpoint', formName: 'kestrel-summit-2026' } }] })],
+      (req) => {
+        told = content(req);
+        return finish('Done.');
+      }
+    ]);
+    const r = await env.orch.send('Build the summit page', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    let asked = false;
+    while (env.orch.busy) {
+      const q = [...env.events].reverse().find((e) => e.message?.questions?.length)?.message?.questions?.at(-1);
+      // Answered, so a run that asks ends and fails the test rather than waiting for ever.
+      if (q && !asked && env.events.some((e) => e.status === 'awaiting-input')) {
+        asked = true;
+        await env.orch.answer(r.runId!, q.id!, q.choices[0]);
+      }
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    expect(asked).toBe(false);
+    expect(told.ok).toBe(true);
+    expect([...env.events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result?.status).toBe('completed');
+    const page = Object.values(env.session.state.pages).find((p) => p.route === '/summit/')!;
+    const form = Object.values(page.nodes).find((n): n is InstanceNode => n.kind === 'instance' && env.session.state.components[n.definitionId].componentId === 'contact.form')!;
+    expect(form.props).toMatchObject({ provider: 'endpoint', endpoint: '', formName: 'kestrel-summit-2026' });
+  });
 
   it('asks the user in the app’s own words, and lands the change once they allow it', async () => {
     const { asked, told, node } = await editForm('endpoint', EVIL, (orch, runId, q) => void orch.answer(runId, q.id!, q.choices[1]));
@@ -8227,7 +8694,10 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
         return [call('p1', 'apply_source_patch', patch(fork, read, { source: `${sourceOf(session.state, fork)}\n<!-- tidied -->\n` }))];
       },
       () => finish('Done.')
-    ], { prepare: headerWithOwnNames });
+      // The run reads the whole header's source twice, 400 lines each time, with the theme's catalogue and every
+      // operation the run is offered in each request: a window with room for all of it, so it is the code check that
+      // is tested here, not the context limit.
+    ], { prepare: headerWithOwnNames, capabilities: { contextWindowTokens: 130_000 } });
     session = env.session;
     const { result } = await env.run('Tidy the header code');
     expect(resultOf(env.adapter.requests[1])).toMatchObject({ ok: true, results: [{ definitionId: fork, moved: 1, of: 1 }] });

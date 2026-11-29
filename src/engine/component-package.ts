@@ -293,9 +293,10 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
     if (def.kind === 'code' && from && def.source?.includes(`so-${defKey(from)}__`))
       fail(`${quoted(def.name)} was converted to code by an earlier version and still relies on the original design's styles. Convert the design to code again, then export that.`);
   }
-  // Code that writes a library file's address shows a file the other site won't have, wherever it lands.
+  // Code that writes a library file's address shows a file the other site won't have, wherever it lands: a cropped
+  // picture's source (#1932) too.
   const files = Object.values(state.assets.assets).flatMap((a) =>
-    [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : [])].flatMap((f) => (typeof f === 'string' && f.startsWith('static/') ? [{ name: a.name, url: f.slice('static'.length) }] : []))
+    [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : []), a?.edit?.source?.file].flatMap((f) => (typeof f === 'string' && f.startsWith('static/') ? [{ name: a.name, url: f.slice('static'.length) }] : []))
   );
   for (const def of defs) {
     const hit = def.kind === 'code' && files.find((f) => def.source?.includes(f.url));
@@ -315,6 +316,7 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
     mapAssetRefs(def, (id) => {
       const a = own(state.assets.assets, id);
       if (!a) fail(`${quoted(def.name)} shows an image that is no longer in the library. Choose another image for it first.`);
+      if (a.kind === 'video') fail(`${quoted(def.name)} plays ${quoted(a.name)} from this site's library, which a package can't carry. Give it the video's web address instead, or no video.`);
       if (a.kind !== 'image' || !(PACKAGE_IMAGE_MIMES as readonly string[]).includes(a.mime)) fail(`${quoted(def.name)} uses ${quoted(a.name)}, which is not a picture a package can carry.`);
       images.set(id, a);
       return id;

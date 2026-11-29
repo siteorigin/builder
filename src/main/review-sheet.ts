@@ -2,8 +2,8 @@
  * A review edition's offline sheet (#1134): one HTML file a client can open from Downloads by double-clicking it, with
  * no Builder, no server and no network. A static build needs HTTP to route between its pages, and a live preview stops
  * when the author's laptop closes; the sheet needs neither. It holds every picture of the edition in the file itself,
- * each page's title and address, the name and width of each picture, and the edition's ID and digest, so a client's
- * reply can name exactly what they saw. It is a set of pictures: the note at its top says that links, menus and forms
+ * each page's title and address, the name and width of each picture, the text each page shows (#1863), and the
+ * edition's ID and digest, so a client's reply can name exactly what they saw. It is a set of pictures: the note at its top says that links, menus and forms
  * only work in a live preview.
  *
  * The file runs no script and loads nothing: its content policy allows only its own styles and the pictures it embeds.
@@ -13,13 +13,16 @@ import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { escapeHtml } from '@shared/status-page';
 import { renameReplacing, syncDir } from './project/fsutil';
-import { REVIEW_REASON_WORDS, type ReviewCapture, type ReviewEditionManifest } from '@shared/review-edition';
+import { REVIEW_REASON_WORDS, type ReviewCapture, type ReviewCopy, type ReviewEditionManifest, type ReviewWidth } from '@shared/review-edition';
 
 /** A captured picture of the edition. */
 type Captured = Extract<ReviewCapture, { status: 'captured' }>;
 
 /** What the sheet says about pictures and live pages, at its top. */
 export const REVIEW_SHEET_NOTE = 'These are pictures of each page. Links, menus, forms and anything else that moves or responds only work in a live preview of the website.';
+
+/** What the sheet says beside a draft page (#1848): the page was a draft when it was captured. */
+export const REVIEW_DRAFT_WORDS = 'Draft';
 
 /** When the edition was made, said the same way wherever the sheet is opened (UTC). */
 function madeAt(iso: string): string {
@@ -46,6 +49,8 @@ nav ol{margin:0 0 32px;padding-left:24px}
 nav a{color:inherit}
 .page{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;margin:0 0 32px}
 .page-head{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin:0 0 16px}
+.draft{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;background:var(--note);border:1px solid var(--note-line);border-radius:999px;padding:1px 8px}
+nav .draft{margin-left:6px}
 .route{color:var(--soft);font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 .shots{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
 figure{margin:0;flex:0 1 auto;max-width:100%}
@@ -53,6 +58,12 @@ figcaption{font-weight:600;margin:0 0 8px}
 figcaption span{color:var(--soft);font-weight:400}
 figure img{display:block;max-width:100%;height:auto;border:1px solid var(--line);border-radius:4px;background:#fff}
 .missing{background:var(--miss);border:1px dashed var(--line);border-radius:4px;padding:24px 16px;color:var(--soft);max-width:100%}
+.copy{border-top:1px solid var(--line);margin:24px 0 0;padding:16px 0 0;max-width:72ch}
+.copy-from{color:var(--soft);margin:0 0 12px}
+.copy-from strong{color:var(--ink)}
+.copy h3,.copy h4,.copy h5,.copy h6{margin:16px 0 4px;line-height:1.3}
+.copy h3{font-size:19px}.copy h4{font-size:17px}.copy h5,.copy h6{font-size:15px}
+.copy p,.copy ul{margin:0 0 8px}
 .ident{color:var(--soft);border-top:1px solid var(--line);padding-top:16px;font-size:13px}
 `;
 
@@ -67,14 +78,59 @@ async function figure(c: ReviewCapture, label: string, title: string, picture: (
   return `<figure style="width:${Math.min(c.width, 480)}px">${caption}<div class="missing">Not pictured. ${escapeHtml(REVIEW_REASON_WORDS[c.reason] ?? REVIEW_REASON_WORDS.failed)}</div></figure>`;
 }
 
+/** A page's own heading level, placed under the page's title on the sheet (an h2): its h1 is an h3, down to h6. */
+const sheetLevel = (level: number) => Math.min(6, level + 2);
+
+/**
+ * The text a page shows (#1863), as headings, paragraphs and lists a reader can select, search and hear, after its
+ * pictures: as laid out at the first width it was pictured at with any text read (a page can show other words at
+ * another width, so the width is named), since that is the picture it stands beside first. Each width's text is read
+ * (`readCopy`) only when it is needed.
+ */
+async function pageCopy(i: number, title: string, captures: ReviewCapture[], widths: ReviewWidth[], readCopy: (c: Captured) => Promise<ReviewCopy | null>): Promise<string> {
+  const open = `<div class="copy" role="region" aria-labelledby="copy-${i}">`;
+  const label = `<strong id="copy-${i}">Text of ${escapeHtml(title)}</strong>`;
+  // Each width's text is read only until one has any; the first width pictured stands in when none has.
+  let chosen: { at: number; copy: ReviewCopy | null } | null = null;
+  for (const [j, c] of captures.entries()) {
+    if (c.status !== 'captured') continue;
+    const copy = await readCopy(c);
+    if (!chosen || (copy?.blocks.length && !chosen.copy?.blocks.length)) chosen = { at: j, copy };
+    if (copy?.blocks.length) break;
+  }
+  if (!chosen) return `${open}<p class="copy-from">${label}: not recorded, as no picture of this page could be taken.</p></div>`;
+  const { copy } = chosen;
+  const width = `${escapeHtml(widths[chosen.at].label)} · ${widths[chosen.at].width} px`;
+  if (!copy) return `${open}<p class="copy-from">${label}: its text could not be read at ${width}. The picture shows it.</p></div>`;
+  if (!copy.blocks.length && copy.complete) return `${open}<p class="copy-from">${label}: no text was found in the page’s main content at ${width}.</p></div>`;
+  let out = `${open}<p class="copy-from">${label}, as shown at ${width}:</p>`;
+  /** The list open, by its count on the page and its tag. */
+  let list: { at: number; tag: 'ol' | 'ul' } | null = null;
+  for (const b of copy.blocks) {
+    if (list && (b.type !== 'item' || b.list !== list.at)) {
+      out += `</${list.tag}>`;
+      list = null;
+    }
+    if (b.type === 'item' && !list) {
+      list = { at: b.list, tag: b.ordered ? 'ol' : 'ul' };
+      out += `<${list.tag}>`;
+    }
+    const text = escapeHtml(b.text);
+    if (b.type === 'heading') out += `<h${sheetLevel(b.level)}>${text}</h${sheetLevel(b.level)}>`;
+    else out += b.type === 'item' ? `<li>${text}</li>` : `<p>${text}</p>`;
+  }
+  return `${out}${list ? `</${list.tag}>` : ''}${copy.complete ? '' : '<p class="copy-from">The page has more text than this edition keeps. The picture shows all of it.</p>'}</div>`;
+}
+
 /**
  * The sheet's HTML, in pieces to write one after another, titled with the site's name when the edition was made:
- * each captured picture is read (`picture`) only when its place comes, so no more than one is held at a time.
+ * each captured picture, and its text, is read (`picture`, `readCopy`) only when its place comes, so no more than one
+ * picture is held at a time.
  */
-export async function* reviewSheet(m: ReviewEditionManifest, picture: (c: Captured) => Promise<Buffer>): AsyncGenerator<string> {
+export async function* reviewSheet(m: ReviewEditionManifest, picture: (c: Captured) => Promise<Buffer>, readCopy: (c: Captured) => Promise<ReviewCopy | null>): AsyncGenerator<string> {
   const name = m.siteName.trim() || 'Website';
   const shots = m.captures.filter((c) => c.status === 'captured').length;
-  const toc = m.routes.length > 1 ? `<nav aria-label="Pages"><ol>${m.routes.map((p, i) => `<li><a href="#page-${i + 1}">${escapeHtml(p.title || p.route)}</a></li>`).join('')}</ol></nav>` : '';
+  const toc = m.routes.length > 1 ? `<nav aria-label="Pages"><ol>${m.routes.map((p, i) => `<li><a href="#page-${i + 1}">${escapeHtml(p.title || p.route)}</a>${p.draft ? '<span class="draft">Draft</span>' : ''}</li>`).join('')}</ol></nav>` : '';
   yield [
     '<!doctype html>',
     '<html lang="en">',
@@ -97,9 +153,9 @@ export async function* reviewSheet(m: ReviewEditionManifest, picture: (c: Captur
   const n = m.widths.length;
   for (const [i, p] of m.routes.entries()) {
     const title = p.title || p.route;
-    yield `\n<section class="page" id="page-${i + 1}"><div class="page-head"><h2>${escapeHtml(title)}</h2><span class="route">${escapeHtml(p.route)}</span></div><div class="shots">`;
+    yield `\n<section class="page" id="page-${i + 1}"><div class="page-head"><h2>${escapeHtml(title)}</h2>${p.draft ? `<span class="draft">${escapeHtml(REVIEW_DRAFT_WORDS)}</span>` : ''}<span class="route">${escapeHtml(p.route)}</span></div><div class="shots">`;
     for (const [j, w] of m.widths.entries()) yield await figure(m.captures[i * n + j], w.label, title, picture);
-    yield '</div></section>\n';
+    yield `</div>${await pageCopy(i + 1, title, m.captures.slice(i * n, i * n + n), m.widths, readCopy)}</section>\n`;
   }
   yield [
     `<p class="ident">Edition <code>${escapeHtml(m.editionId)}</code> · revision ${m.revision} · content digest <code>${escapeHtml(m.contentDigest)}</code>. Quote the edition ID when you reply, so your notes are matched to exactly these pictures.</p>`,

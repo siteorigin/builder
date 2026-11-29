@@ -13,6 +13,13 @@ const archiveRedirects = (plan: PostImportPlan) => ({
   lost: plan.archiveRedirectsLost.map(({ from, reason }) => ({ from, reason }))
 });
 
+/** The new pages' old addresses: kept at the page itself or sent on to it (pending while it is a draft), or lost. */
+function pageAddresses(plan: PostImportPlan): PostImportPreview['pageAddresses'] {
+  const fresh = plan.pages.filter((p) => !p.existing && p.oldPath);
+  const kept = fresh.filter((p) => !p.lostAddress);
+  return { kept: kept.length, pending: kept.filter((p) => p.draft).length, lost: fresh.length - kept.length };
+}
+
 /**
  * The review of `plan`: every post, those already in the project marked, and the rest as importing with them skipped
  * (the default) brings it. With posts already here, `update` says what updating them instead brings.
@@ -27,7 +34,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     kind: plan.source.kind,
     source: plan.source.label,
     ...(plan.source.site ? { site: plan.source.site } : {}),
-    collection: { name: plan.collection.name, route: plan.collection.route, create: plan.collection.create },
+    collection: { id: plan.collection.id, name: plan.collection.name, route: plan.collection.route, create: plan.collection.create },
     posts: plan.posts.map((p) => ({
       title: p.title,
       from: p.from,
@@ -44,6 +51,19 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       tags: labels('tags', p.terms.tags),
       notes: p.notes
     })),
+    pages: plan.pages.map((p) => ({
+      title: p.title,
+      from: p.from,
+      route: p.route,
+      draft: p.draft,
+      ...(p.draftReason ? { draftReason: p.draftReason } : {}),
+      ...(p.oldPath ? { oldPath: p.oldPath } : {}),
+      ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),
+      ...(p.lostAddress ? { lostAddress: p.lostAddress } : {}),
+      ...(p.existing ? { existing: true } : {}),
+      notes: p.notes
+    })),
+    pageAddresses: pageAddresses(plan),
     existing,
     pictures: pictures(skip),
     missing: missing(skip),

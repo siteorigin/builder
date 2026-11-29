@@ -12,6 +12,10 @@
  *   the one `collection.update` that says so, and nothing else, while the collection has an index and no layout yet.
  * - archive: its archive tool (update_archive_seo, #1962): a collection's index (its description and the collection's
  *   name) or one category's or tag's archive (a category's description, and the term's name with its address kept).
+ * - order: its reorder tool (reorder_collection_entries, #1953): one collection's editorial order.
+ * - term: its term tool (update_collection_term, #1953): one term renamed with its ID kept, or removed.
+ * - textReplace: the replace tool (replace_site_text, #1948): exactly the batch it planned, whose entry edits change only
+ *   the words of entries outside a synced collection (their title, excerpt, text, search settings and custom fields).
  * The model never sets a grant: only the tool's own call, or the run's own authority, does, so a raw batch of
  * operations reaches no collection.
  */
@@ -46,7 +50,10 @@ export type CollectionWriteGrant =
     }
   | { kind: 'layout'; owner: LayoutOwner }
   | { kind: 'indexLayout'; collectionId: string }
-  | { kind: 'archive'; collectionId: string; term?: { taxonomy: 'categories' | 'tags'; id: string } };
+  | { kind: 'archive'; collectionId: string; term?: { taxonomy: string; id: string } }
+  | { kind: 'order'; collectionId: string; /** The whole order the tool planned, or null for newest first. */ entryIds: string[] | null }
+  | { kind: 'term'; collectionId: string; taxonomyId: string; termId: string; action: 'rename' | 'remove'; /** A rename's new name. */ label?: string }
+  | { kind: 'textReplace'; operations: EditOperation[] };
 
 /** What define_collection was asked to remove of a collection (#1909), by field name, option value and grouping ID. */
 export interface SchemaRemoval {
@@ -55,8 +62,12 @@ export interface SchemaRemoval {
   taxonomies?: string[];
 }
 
-/** Fields the entry tool never sends: a new address and an old one kept working reach the site's addresses. */
-const NEVER_SENT = ['slug', 'redirectFrom', 'entryId'] as const;
+/**
+ * Fields the entry tool never sends: an old address kept working for a new entry reaches the site's addresses, and a new
+ * entry's ID is the project's to choose. A new slug is the tool's (#1953): the engine keeps a published entry's old
+ * address working and refuses one another address holds.
+ */
+const NEVER_SENT = ['redirectFrom', 'entryId'] as const;
 
 /** Settings the collection tool never sends: a sync is detached, and a layout is edited, only by the author or in the layout itself. */
 const NEVER_SET = ['sourceId', 'archiveTemplate'] as const;
@@ -88,7 +99,7 @@ function entryRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWr
   const c = collectionIn(collections, grant.collectionId);
   if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
   // An update names its entry, which the check above holds to the grant; nothing else of these is the tool's.
-  if (NEVER_SENT.some((k) => k in write && (k !== 'entryId' || write.type === 'entry.create') && (write as Record<string, unknown>)[k] !== undefined)) return 'The entry tool never changes an entry’s address.';
+  if (NEVER_SENT.some((k) => k in write && (k !== 'entryId' || write.type === 'entry.create') && (write as Record<string, unknown>)[k] !== undefined)) return 'The entry tool never keeps an old address working, nor chooses a new entry’s ID.';
   for (const op of terms) {
     if (op.type !== 'collection.createTerm' || op.collectionId !== grant.collectionId) return 'The entry tool may add only terms of the entry’s own collection.';
     // A term the entry is not filed under would be one the tool was never asked for.
@@ -249,8 +260,8 @@ function indexLayoutRefusal(ops: readonly EditOperation[], grant: Extract<Collec
 
 /**
  * What the archive tool sends of one index or archive: for an index, one `collection.update` of the collection's
- * description or name; for a category, one of its description; for a category or a tag, its rename, which keeps its ID
- * and so its address. Nothing else of the collection, its other terms or its entries.
+ * description or name; for a term, one of what its archive tells search engines (termSearch, of that term alone), and
+ * its rename, which keeps its ID and so its address. Nothing else of the collection, its other terms or its entries.
  */
 function archiveRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'archive' }>, collections: Collections): string | null {
   const c = collectionIn(collections, grant.collectionId);
@@ -259,7 +270,7 @@ function archiveRefusal(ops: readonly EditOperation[], grant: Extract<Collection
   if (!ops.length) return 'The archive tool sent nothing to change.';
   const term = grant.term;
   const refused = 'The archive tool may change only the one index or archive it was asked to: its description and its name.';
-  const allowed = term ? (term.taxonomy === 'categories' ? ['categoryDescription'] : []) : ['description', 'name'];
+  const allowed = term ? ['termSearch'] : ['description', 'name'];
   // At most one of each, as the tool sends them.
   if (ops.length > 2 || ops.filter((o) => o.type === 'collection.update').length > 1 || ops.filter((o) => o.type === 'collection.renameTerm').length > 1) return refused;
   for (const op of ops) {
@@ -267,7 +278,7 @@ function archiveRefusal(ops: readonly EditOperation[], grant: Extract<Collection
     if (op.type === 'collection.update') {
       const keys = Object.keys(op).filter((k) => k !== 'type' && k !== 'collectionId' && (op as Record<string, unknown>)[k] !== undefined);
       if (!keys.length || keys.some((k) => !allowed.includes(k))) return refused;
-      if (term && op.categoryDescription?.termId !== term.id) return refused;
+      if (term && (op.termSearch?.taxonomyId !== term.taxonomy || op.termSearch.termId !== term.id)) return refused;
       continue;
     }
     if (op.type === 'collection.renameTerm' && term && op.taxonomyId === term.taxonomy && op.termId === term.id && op.newTermId === term.id) continue;
@@ -276,13 +287,59 @@ function archiveRefusal(ops: readonly EditOperation[], grant: Extract<Collection
   return null;
 }
 
+/** The one `entry.reorder` of the collection the reorder tool was asked about, and nothing else. */
+function orderRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'order' }>, collections: Collections): string | null {
+  const [op, ...rest] = ops;
+  if (!op || rest.length || op.type !== 'entry.reorder' || op.collectionId !== grant.collectionId) return 'The reorder tool may change only the order of the one collection it was asked about.';
+  if (op.entryIds === null ? grant.entryIds !== null : grant.entryIds === null || op.entryIds.length !== grant.entryIds.length || op.entryIds.some((id, i) => id !== grant.entryIds![i])) return 'The reorder tool may set only the order it planned.';
+  const c = collectionIn(collections, grant.collectionId);
+  if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
+  return null;
+}
+
+/**
+ * The one term the term tool was asked about: renamed with its ID kept (so its archive keeps its address), or removed.
+ * Nothing else of the collection, its other terms or its entries.
+ */
+function termRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'term' }>, collections: Collections): string | null {
+  const [op, ...rest] = ops;
+  const refused = 'The term tool may change only the one term it was asked about, as it was asked to.';
+  if (!op || rest.length || (op as { collectionId?: unknown }).collectionId !== grant.collectionId) return refused;
+  if (op.type !== 'collection.renameTerm' && op.type !== 'collection.removeTerm') return refused;
+  if ((grant.action === 'rename') !== (op.type === 'collection.renameTerm') || op.taxonomyId !== grant.taxonomyId || op.termId !== grant.termId) return refused;
+  if (op.type === 'collection.renameTerm' && (op.newTermId !== grant.termId || op.label !== grant.label)) return refused;
+  const c = collectionIn(collections, grant.collectionId);
+  if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
+  return null;
+}
+
 /**
  * Why a batch is not what the grant allows, or null when it is. `collections`: the project's collections as the batch
  * finds them, which an entry or schema grant is checked against (a synced collection's are read-only, and an update
  * keeps every field, option and term it was not asked to remove).
  */
+/** What an entry edit of the replace tool may change: the words it shows, never its address, terms, order or state. */
+const REPLACED_ENTRY_KEYS = new Set(['type', 'collectionId', 'entryId', 'title', 'excerpt', 'body', 'seoTitle', 'description', 'values']);
+
+/** The replace tool's batch is the one it planned, and reaches a collection only to change its entries' words. */
+function textReplaceRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'textReplace' }>, collections: Collections): string | null {
+  if (canonical(ops) !== canonical(grant.operations)) return 'The replace tool may make only the edits it planned.';
+  for (const op of ops) {
+    if (op.type.startsWith('collection.') || (op.type.startsWith('entry.') && op.type !== 'entry.update')) return `${op.type} changes a collection itself, which the replace tool never does.`;
+    if (op.type !== 'entry.update') continue;
+    const extra = Object.keys(op).filter((k) => !REPLACED_ENTRY_KEYS.has(k) && (op as Record<string, unknown>)[k] !== undefined);
+    if (extra.length) return `The replace tool changes only an entry's words, not its ${extra.join(' or ')}.`;
+    const c = collectionIn(collections, op.collectionId);
+    if (!c || !Object.hasOwn(c.entries, op.entryId)) return 'The replace tool changes only entries the project has.';
+    if (isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
+  }
+  return null;
+}
+
 export function collectionGrantRefusal(ops: readonly EditOperation[], grant: CollectionWriteGrant, collections?: Collections): string | null {
   switch (grant.kind) {
+    case 'textReplace':
+      return textReplaceRefusal(ops, grant, collections);
     case 'entry':
       return entryRefusal(ops, grant, collections);
     case 'schema':
@@ -293,5 +350,9 @@ export function collectionGrantRefusal(ops: readonly EditOperation[], grant: Col
       return indexLayoutRefusal(ops, grant, collections);
     case 'archive':
       return archiveRefusal(ops, grant, collections);
+    case 'order':
+      return orderRefusal(ops, grant, collections);
+    case 'term':
+      return termRefusal(ops, grant, collections);
   }
 }

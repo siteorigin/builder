@@ -150,7 +150,7 @@ export function App() {
         // Notices (an error stays until dismissed) belong to the project that closed.
         // A request still ending holds the app until it ends, but is filed in no thread of the project opened next.
         // An open from Welcome still on its way ends here too: its project closed before it could show.
-        setState({ toasts: [], screen: 'welcome', openingProject: null, openingSince: null, openingPage: false, frameReady: false, previewIssue: null, snapshot: null, selection: null, pagePlaces: {}, previewReturn: null, seoSubject: null, conversation: null, chatDrafts: {}, chatImages: {}, chatTextFiles: {}, chatAnswer: { key: '', text: '' }, chatSiteGrants: {}, chatRequest: null, definitionMode: null, templateMode: null, heldEdits: [], aiOutcome: null, ...detachedRun(), inspectorFocus: null, styleCopy: null, renameOffer: null, shareOpen: false, ...openingModalsClosed() });
+        setState({ toasts: [], screen: 'welcome', openingProject: null, openingSince: null, openingPage: false, frameReady: false, previewIssue: null, snapshot: null, selection: null, pagePlaces: {}, previewReturn: null, seoSubject: null, conversation: null, chatDrafts: {}, chatImages: {}, chatTextFiles: {}, chatAnswer: { key: '', text: '' }, chatSiteGrants: {}, chatRequest: null, chatQueue: {}, definitionMode: null, templateMode: null, heldEdits: [], aiOutcome: null, ...detachedRun(), inspectorFocus: null, styleCopy: null, renameOffer: null, shareOpen: false, ...openingModalsClosed() });
       }),
       // Before the project is closed, switched or the app quits: save what is being typed, or ask the author.
       api.on('lifecycle:request', ({ requestId }) => {
@@ -375,6 +375,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     previewIssue: null,
     snapshot: snap,
     runtime: snap.runtime,
+    // A follow-up queued in the project that was open is never sent into this one (#1998).
+    chatQueue: {},
     pageId,
     // Its sidebar, panel widths and page, as the outline from a click on its card already drew them (Welcome).
     ...restoreLayout(local),
@@ -434,12 +436,12 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
 }
 
 /**
- * Paste style reviews what was copied in one opening, onto it, and a removal review the placements of one opening:
- * another opening never shows either.
+ * Paste style reviews what was copied in one opening, onto it, a removal review the placements of one opening, and a
+ * record import a file read for one opening: another opening never shows any of them, nor keeps what they hold.
  */
 function openingModalsClosed(): { modal?: null } {
   const kind = getState().modal?.kind;
-  return kind === 'paste-style' || kind === 'removal-review' ? { modal: null } : {};
+  return kind === 'paste-style' || kind === 'removal-review' || kind === 'record-import' ? { modal: null } : {};
 }
 
 /** The main process's requests to leave the project that this page has not answered yet. */

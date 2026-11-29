@@ -1,0 +1,253 @@
+/**
+ * The consent banner (#1946) in a real headless Chromium: a page with the published head of a site that asks
+ * (generator/privacy-consent.ts), its banner and Privacy settings button as the layout writes them, in English, and
+ * its trackers answered locally. Nothing reaches a tracker before the visitor accepts; Accept loads what waits in
+ * order (each blocking script, then the deferred ones) and is remembered; Reject loads nothing; withdrawing, in this
+ * tab or another, reloads the page without them, even where the browser will not store the withdrawal; a choice made
+ * for other services, or storage the browser refuses, asks again.
+ */
+import { existsSync } from 'node:fs';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { publishedHead } from '@generator/index';
+import { CONSENT_BANNER, CONSENT_CSS, CONSENT_SETTINGS, consentStorageKey } from '@generator/privacy-consent';
+import { builtInVisitorText } from '@shared/visitor-text';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://consent.test';
+const TRACKER = 'https://tracker.test';
+
+/** A site asking for consent, with Fathom and head code whose inline script needs the slow script before it. */
+function site(): ProjectState {
+  const ops: EditOperation[] = [
+    {
+      type: 'site.update',
+      privacyConsent: true,
+      integrations: { fathom: { siteId: 'ABCDEFGH' } },
+      headCode: `<meta name="google-site-verification" content="abc">\n<script src="${TRACKER}/slow.js"></script>\n<script>window.order.push(typeof slow === 'function' ? 'inline after slow' : 'inline too early');</script>`
+    }
+  ];
+  return applyOperations(createStarterState('blank', 'Riverside Studio', false), ops).state;
+}
+
+/** The layout's Svelte markup as a page in English shows it. */
+const words = builtInVisitorText('en') as Record<string, string>;
+const plain = (svelte: string) => svelte.replace(/ lang=\{textLang\('\w+'\)\}/g, '').replace(/\{text\(\)\.(\w+)\}/g, (_, k: string) => words[k]);
+
+const page = (head: string) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Home</title><style>${CONSENT_CSS}</style><script>window.order = [];</script>\n${head}</head><body><a class="so-skip-link" href="#main">Skip</a>\n${plain(CONSENT_BANNER)}\n<header><a href="/">Home</a></header><main id="main"><h1>Riverside</h1><p>Content</p></main><footer>Footer</footer>\n${plain(CONSENT_SETTINGS)}</body></html>`;
+
+describe.skipIf(!browserInstalled)('the consent banner on the published website', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let context: BrowserContext;
+  let tab: Page;
+  let state: ProjectState;
+  let requests: string[];
+  let errors: string[];
+
+  beforeAll(async () => {
+    browser = await chromium.launch({ headless: true });
+    state = site();
+  }, 60_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  const open = async (options: { javaScriptEnabled?: boolean; init?: string; head?: string } = {}) => {
+    context = await browser.newContext({ viewport: { width: 800, height: 600 }, javaScriptEnabled: options.javaScriptEnabled ?? true });
+    context.setDefaultTimeout(5_000);
+    if (options.init) await context.addInitScript(options.init);
+    tab = await context.newPage();
+    tab.on('pageerror', (e) => errors.push(e.message));
+    await context.route(`${SITE}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: page(options.head ?? publishedHead(state)) }));
+    await context.route(`${TRACKER}/**`, async (route) => {
+      const url = route.request().url();
+      requests.push(url);
+      // A deferred initialiser arrives at once; everything else is slow, so a script after it that needs it would run
+      // first if it were not waited for.
+      if (url.endsWith('/init.js')) return route.fulfill({ contentType: 'text/javascript', body: `window.order.push(window.lib ? 'init after lib' : 'init too early');` });
+      await new Promise((done) => setTimeout(done, 300));
+      await route.fulfill({ contentType: 'text/javascript', body: url.endsWith('/lib.js') ? `window.lib = true; window.order.push('lib');` : `window.slow = () => {}; window.order.push('slow');` });
+    });
+    await context.route('https://cdn.usefathom.com/**', (route) => (requests.push(route.request().url()), route.fulfill({ contentType: 'text/javascript', body: `window.order.push('fathom');` })));
+    await tab.goto(`${SITE}/`, { waitUntil: 'load' });
+  };
+  // expect.poll calls with arguments of its own: these read the tab given, or the first.
+  const uiIn = (on: Page) => on.evaluate<string | null>(`document.documentElement.getAttribute('data-so-consent-ui')`);
+  const orderIn = (on: Page) => on.evaluate<string[]>('window.order');
+  const ui = () => uiIn(tab);
+  const order = () => orderIn(tab);
+  const focused = () => tab.evaluate<string | undefined>(`document.activeElement?.id || document.activeElement?.getAttribute('data-so-consent') || document.activeElement?.tagName`);
+  const settle = () => tab.waitForTimeout(400);
+
+  beforeEach(() => {
+    requests = [];
+    errors = [];
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  it('asks before anything reaches a tracker, with Accept and Reject alike', async () => {
+    await open();
+    await settle();
+    expect(requests).toEqual([]);
+    expect(await order()).toEqual([]);
+    expect(await ui()).toBe('choose');
+    const region = tab.getByRole('region', { name: 'Privacy choices' });
+    expect(await region.isVisible()).toBe(true);
+    expect(await tab.getByRole('button', { name: 'Privacy settings' }).isVisible()).toBe(false);
+    const accept = await tab.getByRole('button', { name: 'Accept' }).boundingBox();
+    const reject = await tab.getByRole('button', { name: 'Reject' }).boundingBox();
+    expect([accept?.width, accept?.height]).toEqual([reject?.width, reject?.height]);
+    // The skip link stays the first thing a keyboard reaches; the banner's controls come next.
+    await tab.keyboard.press('Tab');
+    expect(await tab.evaluate<string | undefined>('document.activeElement?.className')).toBe('so-skip-link');
+    await tab.keyboard.press('Tab');
+    expect(await focused()).toBe('accept');
+  });
+
+  it('loads what waits once accepted, each script after the one before it, and remembers the choice', async () => {
+    await open();
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('inline after slow');
+    expect((await order()).filter((o) => o !== 'fathom')).toEqual(['slow', 'inline after slow']);
+    expect(requests.sort()).toEqual(['https://cdn.usefathom.com/script.js', `${TRACKER}/slow.js`]);
+    expect(await ui()).toBe('saved');
+    expect(await tab.getByRole('region', { name: 'Privacy choices' }).isVisible()).toBe(false);
+    expect(await tab.getByRole('button', { name: 'Privacy settings' }).isVisible()).toBe(true);
+    expect(await focused()).toBe('main');
+    // The next page asks nothing and loads them at once.
+    requests = [];
+    await tab.reload({ waitUntil: 'load' });
+    expect(await ui()).toBe('saved');
+    await expect.poll(order).toContain('inline after slow');
+    expect(requests).toHaveLength(2);
+  });
+
+  it('loads nothing once rejected, and stops what loaded when consent is withdrawn', async () => {
+    await open();
+    await tab.getByRole('button', { name: 'Reject' }).click();
+    await settle();
+    expect(requests).toEqual([]);
+    expect(await ui()).toBe('saved');
+    // The next page remembers the answer.
+    await tab.reload({ waitUntil: 'load' });
+    await settle();
+    expect([await ui(), await order(), requests]).toEqual(['saved', [], []]);
+    // Opened again from its button, the banner takes focus; a choice made there gives it back.
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    expect(await ui()).toBe('choose');
+    expect(await focused()).toBe('so-consent-title');
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('inline after slow');
+    expect(await focused()).toBe('settings');
+    // Withdrawn, the page reloads without them, and the next pages load none.
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    requests = [];
+    await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
+    await settle();
+    expect(await order()).toEqual([]);
+    expect(requests).toEqual([]);
+    expect(await ui()).toBe('saved');
+    // Back on the button it was withdrawn from.
+    await expect.poll(focused).toBe('settings');
+  });
+
+  it('runs deferred scripts after the page’s blocking ones, in their order, as the page itself would', async () => {
+    const deferred = applyOperations(state, [{ type: 'site.update', headCode: `<script defer src="${TRACKER}/lib.js"></script>\n<script defer src="${TRACKER}/init.js"></script>` }]).state;
+    await open({ head: publishedHead(deferred) });
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('init after lib');
+    expect((await order()).filter((o) => o !== 'fathom')).toEqual(['lib', 'init after lib']);
+  });
+
+  it('never holds the rest up for a script the browser ignores, and runs an inline module after the scripts before it', async () => {
+    const odd = applyOperations(state, [
+      { type: 'site.update', headCode: `<script type=" " src="${TRACKER}/ignored.js"></script>\n<script src="${TRACKER}/slow.js" onload="event.stopImmediatePropagation()"></script>\n<script type="module">window.order.push(window.slow ? 'module after slow' : 'module too early');</script>\n<link rel="modulepreload" href="${TRACKER}/m.js">` }
+    ]).state;
+    await open({ head: publishedHead(odd) });
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('module after slow');
+    expect((await order()).filter((o) => o !== 'fathom')).toEqual(['slow', 'module after slow']);
+    // Nothing after the slow script, whose own handler stops its load event, was held up for good.
+    await expect.poll(() => requests.some((r) => r.endsWith('/m.js'))).toBe(true);
+  });
+
+  it('follows a choice made in another tab, and asks again when it is cleared there', async () => {
+    await open();
+    const other = await context.newPage();
+    other.on('pageerror', (e) => errors.push(e.message));
+    await other.goto(`${SITE}/`, { waitUntil: 'load' });
+    await other.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(ui).toBe('saved');
+    await expect.poll(order).toContain('inline after slow');
+    await Promise.all([tab.waitForEvent('load'), other.evaluate('localStorage.clear()')]);
+    await settle();
+    expect([await ui(), await order()]).toEqual(['choose', []]);
+  });
+
+  it('stops trackers in every tab when consent is withdrawn in one', async () => {
+    await open();
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('inline after slow');
+    const other = await context.newPage();
+    other.on('pageerror', (e) => errors.push(e.message));
+    await other.goto(`${SITE}/`, { waitUntil: 'load' });
+    await expect.poll(() => orderIn(other)).toContain('inline after slow');
+    await other.getByRole('button', { name: 'Privacy settings' }).click();
+    await Promise.all([tab.waitForEvent('load'), other.waitForEvent('load'), other.getByRole('button', { name: 'Reject' }).click()]);
+    await settle();
+    expect([await ui(), await order(), await uiIn(other), await orderIn(other)]).toEqual(['saved', [], 'saved', []]);
+  });
+
+  it('never takes an earlier yes back after a withdrawal the browser would not store', async () => {
+    const record = JSON.stringify({ choice: 'accept', policy: /POLICY = "([0-9a-f]+)"/.exec(publishedHead(state))![1], expires: Date.now() + 864e5 });
+    // The yes is stored; from then on the browser reads storage but changes nothing in it.
+    await open({ init: `localStorage.setItem(${JSON.stringify(consentStorageKey(state))}, ${JSON.stringify(record)}); Storage.prototype.setItem = Storage.prototype.removeItem = () => { throw new DOMException('Full', 'QuotaExceededError'); };` });
+    await expect.poll(order).toContain('inline after slow');
+    await tab.getByRole('button', { name: 'Privacy settings' }).click();
+    requests = [];
+    await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
+    await settle();
+    expect([await ui(), await order(), requests]).toEqual(['saved', [], []]);
+    // Reloaded again, or any page of the site opened, the visitor's no holds.
+    await tab.reload({ waitUntil: 'load' });
+    await settle();
+    expect([await order(), requests]).toEqual([[], []]);
+    const other = await context.newPage();
+    other.on('pageerror', (e) => errors.push(e.message));
+    await other.goto(`${SITE}/`, { waitUntil: 'load' });
+    await other.waitForTimeout(400);
+    expect([await uiIn(other), await orderIn(other), requests]).toEqual(['saved', [], []]);
+  });
+
+  it('asks again when what waits has changed since the choice, or the choice has run out', async () => {
+    const key = consentStorageKey(state);
+    for (const record of [{ choice: 'accept', policy: 'another', expires: Date.now() + 864e5 }, { choice: 'accept', policy: /POLICY = "([0-9a-f]+)"/.exec(publishedHead(state))![1], expires: Date.now() - 1 }]) {
+      await open({ init: `localStorage.setItem(${JSON.stringify(key)}, ${JSON.stringify(JSON.stringify(record))})` });
+      await settle();
+      expect(await ui()).toBe('choose');
+      expect(requests).toEqual([]);
+      await context.close();
+    }
+  });
+
+  it('works for the page it is on when the browser refuses storage, and shows nothing without JavaScript', async () => {
+    await open({ init: `Object.defineProperty(window, 'localStorage', { get() { throw new DOMException('Refused', 'SecurityError'); } });` });
+    expect(await ui()).toBe('choose');
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    await expect.poll(order).toContain('inline after slow');
+    await context.close();
+    requests = [];
+    await open({ javaScriptEnabled: false });
+    expect(await tab.getByRole('region', { name: 'Privacy choices' }).isVisible()).toBe(false);
+    expect(await tab.getByRole('button', { name: 'Privacy settings' }).isVisible()).toBe(false);
+    expect(requests).toEqual([]);
+  });
+});

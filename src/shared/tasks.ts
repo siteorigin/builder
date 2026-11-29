@@ -2,7 +2,9 @@
  * The project's to-do list (#1927): the follow-up work an author keeps track of while building the site (replace the
  * placeholder quotes, wire the form, finish the legal pages), each task optionally leading to the page, section, entry
  * or site setting it is about. Like the brief it is private to the project: kept in a document of its own, carried by
- * Duplicate project and saved versions, and left out of the website, every export, a live session's guests and the AI.
+ * Duplicate project and saved versions, and left out of the website, every export and a live session's guests. The
+ * author's own AI requests read its open tasks as background and change it with update_project_tasks when the author
+ * asks (#1928, agent/task-tools.ts); a guest's request never reads or changes it.
  */
 import { z } from 'zod';
 import type { ProjectState, ProjectTask, ProjectTaskTarget, TaskSiteField } from './types';
@@ -87,7 +89,7 @@ export function tasksDocProblem(doc: unknown): string | null {
   return null;
 }
 
-/** The operations that change the to-do list: the editor's alone, never a live session guest's or the AI's. */
+/** The operations that change the to-do list: the editor's, and an AI run's only as its task tool composed them. */
 export const TASK_OPERATIONS = ['task.add', 'task.update', 'task.setDone', 'task.move', 'task.remove', 'task.clearCompleted'] as const;
 export type TaskOperationType = (typeof TASK_OPERATIONS)[number];
 export const isTaskOp = (op: { type: string }): boolean => (TASK_OPERATIONS as readonly string[]).includes(op.type);
@@ -125,4 +127,23 @@ export function sameTaskTarget(a: ProjectTaskTarget | undefined, b: ProjectTaskT
     case 'site':
       return a.field === (b as typeof a).field;
   }
+}
+
+/**
+ * What one batch of an AI run may change of the to-do list (#1928): exactly the operations update_project_tasks
+ * composed, in order. Given by that tool's own call, never by the model; the project refuses every other task change
+ * from a run, and every operation the tool never composes (a move, clearing the done tasks).
+ */
+export interface TaskWriteGrant {
+  ops: readonly { type: string }[];
+}
+
+/** The task operations update_project_tasks composes. */
+const GRANTABLE = new Set<string>(['task.add', 'task.update', 'task.setDone', 'task.remove']);
+
+/** Why a batch asks for more than its task grant allows, or null. */
+export function taskWriteRefusal(ops: readonly { type: string }[], grant: TaskWriteGrant): string | null {
+  if (!ops.length || !ops.every(isTaskOp)) return 'The task tool changes the project’s to-do list alone.';
+  if (ops.length !== grant.ops.length || ops.some((o, i) => !GRANTABLE.has(o.type) || JSON.stringify(o) !== JSON.stringify(grant.ops[i]))) return 'The task tool writes only the changes it composed.';
+  return null;
 }

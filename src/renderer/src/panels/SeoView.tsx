@@ -21,9 +21,9 @@ import { previewArchive, type DocumentPreview } from '../lib/seo-preview';
 import { StructuredDataFields } from '../components/StructuredDataFields';
 import { PageSearchFields } from './PageSearchFields';
 import { pageUpdater } from '../lib/page-settings';
-import { DraftInput, Field, LockedFields, useLockedFields } from '../components/ui';
+import { DraftInput, Field, LockedFields, SwitchRow, useLockedFields } from '../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { defaultArchiveDescription } from '@shared/archives';
+import { archiveNoindex, defaultArchiveDescription } from '@shared/archives';
 import { postAt } from '../lib/posts';
 import { savePostSeo } from '../lib/post-seo';
 import { PostSearchFields } from './PostSearchFields';
@@ -111,7 +111,7 @@ export function SeoPanel() {
                       </span>
                       <span className="seo-row-meta">
                         <span className="seo-row-address ellipsis">{d.address}</span>
-                        {d.subject.kind === 'archive' && <span className="badge">{archiveLabel(d.subject)}</span>}
+                        {d.subject.kind === 'archive' && <span className="badge">{d.archiveKind}</span>}
                         {d.draft && <span className="badge amber">Draft</span>}
                       </span>
                     </button>
@@ -139,14 +139,12 @@ function LevelMark({ level, draft }: { level: SeoOverviewLevel | undefined; draf
   return null;
 }
 
-/** An archive in a word or two, as its row's badge says it: a collection's index, or a category's or tag's archive. */
-const archiveLabel = (s: ArchiveViewSubject) => (!s.term ? 'Index' : s.term.taxonomy === 'tags' ? 'Tag' : 'Category');
 
 /** What a document is, in words: the home page, a page, an entry of its collection, or one of its archives. */
 function kindOf(d: SeoDocument, collectionName: string | undefined): string {
   if (d.subject.kind === 'page') return d.home ? 'Home page' : d.draft ? 'Draft page' : 'Page';
   const of = collectionName ? ` in ${collectionName}` : '';
-  if (d.subject.kind === 'archive') return !d.subject.term ? `Index${collectionName ? ` of ${collectionName}` : ''}` : `${d.subject.term.taxonomy === 'tags' ? 'Tag' : 'Category'} archive${of}`;
+  if (d.subject.kind === 'archive') return !d.subject.term ? `Index${collectionName ? ` of ${collectionName}` : ''}` : `${d.archiveKind} archive${of}`;
   return `${d.draft ? 'Draft' : 'Published'}${of}`;
 }
 
@@ -582,7 +580,9 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
   const termLabel = term ? (doc.title || term.id) : '';
   const description = archiveOwnDescription(state, subject);
   const fallback = defaultArchiveDescription(state, collectionId, term);
-  const titleFrom = !term ? `The collection’s name, “${name}”, and the site’s. Rename the collection to change it.` : `The ${term.taxonomy === 'tags' ? 'tag' : 'category'}’s name, “${termLabel}”, and the site’s. Rename the ${term.taxonomy === 'tags' ? 'tag' : 'category'} to change it.`;
+  const hidden = !!term && archiveNoindex(state, { collectionId, term });
+  const termKind = term?.taxonomy === 'tags' ? 'tag' : term?.taxonomy === 'categories' ? 'category' : 'term';
+  const titleFrom = !term ? `The collection’s name, “${name}”, and the site’s. Rename the collection to change it.` : `The ${termKind}’s name, “${termLabel}”, and the site’s. Rename the ${termKind} to change it.`;
   return (
     <div className="seo-doc" data-seo-doc={doc.key}>
       <Hideable hidden={!shown}>
@@ -634,35 +634,31 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
               <Field label="Search title" hint={<LengthMeter kind="title" doc={preview} />} info={titleFrom}>
                 <p className="seo-archive-value">{preview?.meta.title}</p>
               </Field>
-              {term?.taxonomy === 'tags' ? (
-                <Field label="Description" hint={<LengthMeter kind="description" doc={preview} />} info="Tags have no description of their own: search results and link previews show the wording written for each one.">
-                  <p className="seo-archive-value">{preview?.meta.description}</p>
-                </Field>
-              ) : (
-                <Field label="Description" hint={<LengthMeter kind="description" doc={preview} />} info={`For search results and link previews of ${doc.address}. Left empty, they get the wording shown.`}>
-                  <DraftInput
-                    id="seo-view-description"
-                    multiline
-                    quietCount
-                    limit={TEXT_LIMITS.pageDescription}
-                    // A place of its own: the Pages panel's index settings stay mounted while hidden, and two controls of one
-                    // place on screen at once could each put back or drop what the other kept.
-                    keep={term ? `seo:collection:${collectionId}:category:${term.id}:description` : `seo:collection:${collectionId}:description`}
-                    // Only while the website still publishes this archive, the one place its draft can be taken up again: once
-                    // it goes (its last entry unpublished, its pages turned off), the draft is offered to copy.
-                    keepWhile={() => !!seoDocument(getState().snapshot?.state, subject)}
-                    value={description}
-                    placeholder={fallback}
-                    onCommit={(v) =>
-                      commitOps(
-                        [term ? { type: 'collection.update', collectionId, categoryDescription: { termId: term.id, description: v } } : { type: 'collection.update', collectionId, description: v }],
-                        term ? `Change the “${termLabel}” archive description` : `Change the ${name} index description`
-                      )
-                    }
-                  />
-                </Field>
-              )}
-              <Field label="Sharing image" info="Every collection index and category or tag archive is shared with the site’s sharing image.">
+              <Field label="Description" hint={<LengthMeter kind="description" doc={preview} />} info={`For search results and link previews of ${doc.address}. Left empty, they get the wording shown.`}>
+                <DraftInput
+                  id="seo-view-description"
+                  multiline
+                  quietCount
+                  limit={TEXT_LIMITS.pageDescription}
+                  // A place of its own: the Pages panel's index settings stay mounted while hidden, and two controls of one
+                  // place on screen at once could each put back or drop what the other kept.
+                  keep={term ? `seo:collection:${collectionId}:${term.taxonomy === 'tags' ? 'tag' : term.taxonomy === 'categories' ? 'category' : `terms:${term.taxonomy}`}:${term.id}:description` : `seo:collection:${collectionId}:description`}
+                  // Only while the website still publishes this archive, the one place its draft can be taken up again: once
+                  // it goes (its last entry unpublished, its pages turned off), the draft is offered to copy.
+                  keepWhile={() => !!seoDocument(getState().snapshot?.state, subject)}
+                  value={description}
+                  placeholder={fallback}
+                  onCommit={(v) =>
+                    commitOps(
+                      [
+                        term ? { type: 'collection.update', collectionId, termSearch: { taxonomyId: term.taxonomy, termId: term.id, description: v } } : { type: 'collection.update', collectionId, description: v }
+                      ],
+                      term ? `Change the “${termLabel}” archive description` : `Change the ${name} index description`
+                    )
+                  }
+                />
+              </Field>
+              <Field label="Sharing image" info="Every collection index and term archive is shared with the site’s sharing image.">
                 <div className="field-hint seo-image-status">
                   <span>{preview?.card.image ? 'The site’s sharing image' : 'None: the site has no sharing image'}</span>
                   {!locked && (
@@ -672,9 +668,18 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
                   )}
                 </div>
               </Field>
-              <Field label="Search engines" info="While the website publishes it, search engines may list it. Turn the collection’s index or its category and tag pages off in its settings to leave it out of the website.">
-                <p className="seo-archive-value">Can be listed</p>
-              </Field>
+              {term?.taxonomy === 'tags' ? (
+                <SwitchRow
+                  checked={hidden}
+                  onChange={(v) => commitOps([{ type: 'collection.update', collectionId, termSearch: { taxonomyId: 'tags', termId: term.id, noindex: v } }], v ? `Hide the “${termLabel}” tag archive from search engines` : `Let search engines list the “${termLabel}” tag archive`)}
+                  label="Hide from search engines"
+                  hint="When on, search engines are asked not to list this archive, and the sitemap leaves it out. Visitors can still open it and follow its links."
+                />
+              ) : (
+                <Field label="Search engines" info="While the website publishes it, search engines may list it. Turn the collection’s index or its term archives off in its settings to leave it out of the website.">
+                  <p className="seo-archive-value">Can be listed</p>
+                </Field>
+              )}
             </section>
           </div>
         </LockedFields>

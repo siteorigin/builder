@@ -824,7 +824,12 @@ export function keepViewValid(state: ProjectState, view: View): { pageId: string
  * Where a selected shared header or footer shows: on how many pages, and whether the page on screen is one. An Undo
  * or the AI can hide it on that page while it stays selected, and edits to it still reach the pages that show it.
  */
-export function shellReach(state: ProjectState, part: string, pageId: string | null): { pages: number; here: boolean } {
+export function shellReach(state: ProjectState, part: string, pageId: string | null, nodeId?: string): { pages: number; here: boolean } {
+  // A node of a language's own version shows on that language's pages alone (shared/shell-languages.ts).
+  if (nodeId !== undefined && isShellPart(part)) {
+    const pages = pagesShowing(state, part, nodeId);
+    return { pages: pages.length, here: !!pageId && pages.some((p) => p.id === pageId) };
+  }
   const here = !!pageId && Object.hasOwn(state.pages, pageId) && isShellPart(part) && showsPart(state.pages[pageId], part);
   return { pages: pagesUsingShell(state, part), here };
 }
@@ -837,8 +842,8 @@ const inWords = (items: string[]) => (items.length < 2 ? (items[0] ?? '') : `${i
  * the rest ("Home, About and 4 more"), and `all` names every one, for a tooltip. A draft is marked, since the
  * website leaves it out; a page without a title goes by its address.
  */
-export function shellPageNames(state: ProjectState, part: string, max = 5): { text: string; all: string } {
-  const names = isShellPart(part) ? pagesShowing(state, part).map((p) => `${p.title?.trim() || p.route}${isDraftPage(state, p) ? ' (draft)' : ''}`) : [];
+export function shellPageNames(state: ProjectState, part: string, max = 5, nodeId?: string): { text: string; all: string } {
+  const names = isShellPart(part) ? pagesShowing(state, part, nodeId).map((p) => `${p.title?.trim() || p.route}${isDraftPage(state, p) ? ' (draft)' : ''}`) : [];
   const listed = names.length > max ? [...names.slice(0, max - 1), `${names.length - max + 1} more`] : names;
   return { text: inWords(listed), all: inWords(names) };
 }

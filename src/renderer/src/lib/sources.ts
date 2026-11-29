@@ -6,7 +6,7 @@
 import type { CollectionDoc, ProjectState, SourceAdapterId, SourceDoc, SourceMapping, SourcePagination, SourceRemoval } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { SourceSettingsDraft, SourceSyncResult } from '@shared/api';
-import { droppedLinksText, SOURCE_ADAPTERS, sourceSecretNames } from '@shared/sources';
+import { droppedLinksText, freeSourceId, SOURCE_ADAPTERS, sourceOfCollection, sourceSecretNames } from '@shared/sources';
 
 export const ADAPTER_IDS = Object.keys(SOURCE_ADAPTERS) as SourceAdapterId[];
 
@@ -86,19 +86,7 @@ export function convert(items, helpers) {
 }
 `;
 
-/** The source a collection is synced from, or is set up to be synced from on its first sync. */
-export function sourceOfCollection(state: ProjectState, collectionId: string): SourceDoc | undefined {
-  const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
-  const sources = Object.values(state.sources ?? {});
-  return (c?.settings.sourceId ? sources.find((s) => s.id === c.settings.sourceId) : undefined) ?? sources.find((s) => s.collectionId === collectionId);
-}
-
-/** A source ID for a new source of collection `collectionId`: the collection's own, numbered past any other source's. */
-export function freeSourceId(state: ProjectState, collectionId: string): string {
-  const taken = new Set(Object.keys(state.sources ?? {}));
-  if (!taken.has(collectionId)) return collectionId;
-  for (let n = 2; ; n++) if (!taken.has(`${collectionId.slice(0, 55)}-${n}`)) return `${collectionId.slice(0, 55)}-${n}`;
-}
+export { freeSourceId, sourceOfCollection } from '@shared/sources';
 
 const pairs = (m: Record<string, string> | undefined): PairRow[] => Object.entries(m ?? {}).map(([name, value]) => ({ name, value }));
 

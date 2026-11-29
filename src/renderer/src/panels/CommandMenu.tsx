@@ -3,13 +3,13 @@ import type { ReactElement } from 'react';
 import { runsOnNode } from '@shared/deploy-target';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightLeft, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
+import { ArrowRightLeft, BadgeCheck, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
 import { useDialogFocus, sendCommand, openSection } from '../components/ui';
 import { closeProject } from '../lib/leave';
 import { api, projectHistory, setState, setViewport, toast, useStore } from '../store';
 import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
-import { insert, revealSection, selectPage, askAiAbout, chooseMode, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner } from '../lib/actions';
+import { insert, revealSection, selectPage, askAiAbout, aiConversationCommand, aiChatMode, openSeoChat, chooseMode, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner } from '../lib/actions';
 import { showProjectTasks } from '../lib/project-tasks';
 import { copiedHere, copySelection, pasteFromMenu } from '../lib/clipboard';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
@@ -23,7 +23,8 @@ import { insertChoices, insertLanding } from '../lib/command-inserts';
 import { useAskAiKeys } from '../lib/ask-ai-key';
 import { LEFT_TABS } from './LeftTabs';
 import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
-import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
+import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, remoteRightTabs, shellRole } from '../lib/remote-session';
+import { guestCanSend } from '../lib/seoHandoff';
 import type { ContentField } from '../lib/find-content';
 
 interface Cmd {
@@ -171,7 +172,8 @@ const PANEL_WORDS: Record<string, string> = {
 /** Site styles' site-level sections, each opened from the menu by its own name and the words people use for it (#1858). */
 const SITE_SECTIONS: { id: string; label: string; keywords: string; section: string; focus?: string; icon: ReactElement; gate?: 'deployment' | 'endpoints' }[] = [
   { id: 'site-languages', label: 'Languages', keywords: 'language multilingual rtl right to left direction locale site details', section: 'site-settings', focus: 'input.ss-lang', icon: <Languages /> },
-  { id: 'site-integrations', label: 'Integrations', keywords: 'analytics plausible umami fathom tracking stats scripts', section: 'site-integrations', icon: <PlugZap /> },
+  { id: 'site-verification', label: 'Search engine verification', keywords: 'google search console bing webmaster tools verify ownership site verification meta tag msvalidate', section: 'site-verification', icon: <BadgeCheck /> },
+  { id: 'site-integrations', label: 'Integrations', keywords: 'analytics plausible umami fathom cloudflare google analytics ga4 gtag tracking stats scripts cookie consent banner gdpr privacy', section: 'site-integrations', icon: <PlugZap /> },
   { id: 'site-code', label: 'Custom code', keywords: 'head html custom css snippet scripts embed', section: 'site-code', icon: <Code2 /> },
   { id: 'site-search', label: 'Site search', keywords: 'searchsocket search box find visitors', section: 'site-search', icon: <SearchCode /> },
   { id: 'site-agents', label: 'AI agents', keywords: 'llms.txt llms markdown mirrors webmcp bots ai crawlers', section: 'site-agents', icon: <Bot /> },
@@ -241,6 +243,11 @@ export function CommandMenu() {
         .map((d) => ({ id: `studio:${d.id}`, label: `Open ${d.name} in Component Studio`, keywords: 'component studio design variants edit everywhere', action: 'Open in Component Studio', group: 'Your components', icon: <SquareDashed />, run: () => void openComponentStudio(d.id) })),
       { id: 'newcomponent', label: 'Create component…', keywords: 'new component reusable design build ai', action: 'Start a new component, blank or built by AI', group: 'Insert', icon: <Component />, run: () => setState({ modal: { kind: 'new-component' } }) },
       { id: 'ai', kbd: keyEdits ? undefined : askKey, label: 'Open AI chat', keywords: 'ask edit ai assistant', action: 'Open the AI chat', group: 'AI', icon: <Sparkles />, run: () => askAiAbout(null) },
+      // The guest's menu has only Open AI chat (guestCommand); its typed requests go to the host's AI below.
+      { id: 'ai:new', label: 'New AI conversation', keywords: 'chat assistant fresh start clear', action: 'Start a new AI conversation', group: 'AI', icon: <Plus />, run: () => aiConversationCommand('new') },
+      { id: 'ai:manage', label: 'Find, rename or delete AI conversations…', keywords: 'chat assistant earlier history search manage', action: 'Manage AI conversations', group: 'AI', icon: <History />, run: () => aiConversationCommand('manage') },
+      { id: 'ai:ask', label: 'Ask AI a question…', keywords: 'chat assistant question help how where', action: 'Ask the AI a question', group: 'AI', icon: <MessageSquareText />, run: () => aiChatMode('ask') },
+      ...(snap.readOnly ? [] : [{ id: 'ai:site', label: 'Edit whole site with AI…', keywords: 'chat assistant change everywhere all pages', action: 'Edit the whole site with the AI', group: 'AI', icon: <Sparkles />, run: () => aiChatMode('site') }]),
       // Get started, once hidden, comes back from here (#951): only in a project that has the list.
       ...(getStartedHidden ? [{ id: 'getstarted', label: 'Show Get started', keywords: 'first steps checklist help onboarding start', action: 'Show the Get started list in Pages', group: 'View', icon: <ListChecks />, run: () => showGetStarted() }] : []),
       { id: 'styles', label: 'Site styles', keywords: 'colors colours fonts typography spacing theme', action: 'Open site styles', group: 'View', icon: <Palette />, run: () => openSiteStyles() },
@@ -348,7 +355,7 @@ export function CommandMenu() {
             const st = useStore.getState();
             // The header or footer shows on the current page when it has it; else on the first page that does.
             const now = st.snapshot?.state ?? snap.state;
-            const pageId = x.pageId ?? (x.ref.owner.kind === 'shell' ? pageShowing(now, x.ref.owner.id, st.pageId) : undefined) ?? null;
+            const pageId = x.pageId ?? (x.ref.owner.kind === 'shell' ? pageShowing(now, x.ref.owner.id, st.pageId, x.ref.instancePath[0] ?? x.ref.nodeId) : undefined) ?? null;
             if (!pageId) return toast(`No page shows ${partName(x.ref.owner.id)}.`, 'info');
             // Shown on the page, also when it is selected already and has been scrolled away from (issue #902).
             revealSection(pageId, x.ref);
@@ -450,7 +457,15 @@ export function CommandMenu() {
   // A search long enough has the row only when the content holds it (for a guest, perhaps only where Find and replace
   // reaches it), which is worth offering beside any command.
   const onSite = found.filter((c) => c.id !== 'find:all' || found.length > 1 || !matched.length || q.trim().length >= 2);
-  const ranked = exactPage.length ? exactPage : [...exactName, ...onSite, ...matched.filter((c) => !exactName.includes(c))];
+  // Whatever is typed can be handed to the AI as a request or a question, put in its message box to read and send (#2057).
+  const typedText = q.trim();
+  const handoff: Cmd[] = typedText
+    ? [
+        ...(readOnly ? [] : [{ id: 'handoff:edit', label: `Edit with AI: “${typedText}”`, action: 'Put it in the AI chat as a change to make', keywords: '', group: 'AI', icon: <Sparkles />, rank: 5, run: () => void openSeoChat({ mode: 'edit', scope: 'site', text: typedText }) }]),
+        { id: 'handoff:ask', label: `Ask AI: “${typedText}”`, action: 'Put it in the AI chat as a question', keywords: '', group: 'AI', icon: <MessageSquareText />, rank: 5, run: () => void openSeoChat({ mode: 'ask', text: typedText }) }
+      ].filter((c) => !role || (remoteRightTabs(role).has('chat') && (c.id === 'handoff:ask' || guestCanSend({ mode: 'edit', scope: 'site', text: '' }))))
+    : [];
+  const ranked = exactPage.length ? exactPage : [...exactName, ...onSite, ...matched.filter((c) => !exactName.includes(c)), ...handoff];
   // Past the row cap, the weakest answers are the ones left out, wherever they would have been listed.
   const kept = ranked.length <= MAX_ROWS ? ranked : new Set(ranked.map((c, i) => ({ c, i, r: exactName.includes(c) ? -1 : rankOf(c) })).sort((a, b) => a.r - b.r || a.i - b.i).slice(0, MAX_ROWS).map((x) => x.c));
   const shown = Array.isArray(kept) ? kept : ranked.filter((c) => kept.has(c));

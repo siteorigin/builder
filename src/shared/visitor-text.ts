@@ -1,6 +1,5 @@
 import type { SiteDoc } from './types';
 import { siteLanguage } from './languages';
-import { clipText } from './not-found';
 import { builtInLanguage, BUILT_IN_LANGUAGES, type BuiltInLanguage } from './built-in-language';
 import { DE, ES, FR, IT, JA, KO, NL, PT, ZH, ZH_HANT } from './visitor-text-translations';
 
@@ -30,6 +29,8 @@ export const VISITOR_TEXT_KEYS = [
   'mainNav',
   'submenu',
   'home',
+  'searchLink',
+  'breadcrumb',
   'themeToggle',
   'formSubmit',
   'formSending',
@@ -41,6 +42,7 @@ export const VISITOR_TEXT_KEYS = [
   'formDuplicateNames',
   'formNoChoices',
   'formChoose',
+  'formChooseSome',
   'searchLandmark',
   'searchLabel',
   'searchButton',
@@ -69,8 +71,17 @@ export const VISITOR_TEXT_KEYS = [
   'filterOne',
   'filterMany',
   'videoPlay',
+  'videoPause',
   'videoFrom',
   'videoLoads',
+  'mapShow',
+  'mapOf',
+  'mapLoads',
+  'mapDirections',
+  'embedShow',
+  'embedFrom',
+  'embedLoads',
+  'embedOpen',
   'tableRegion',
   'redirect',
   'readingTime',
@@ -114,7 +125,16 @@ export const VISITOR_TEXT_KEYS = [
   'browseOne',
   'browseMany',
   'browseMore',
-  'archiveTagDescription'
+  'archiveTagDescription',
+  'archiveTermDescription',
+  'notFoundHeading',
+  'notFoundMessage',
+  'notFoundLinkLabel',
+  'consentTitle',
+  'consentMessage',
+  'consentAccept',
+  'consentReject',
+  'consentSettings'
 ] as const;
 
 export type VisitorTextKey = (typeof VISITOR_TEXT_KEYS)[number];
@@ -122,6 +142,35 @@ export type VisitorText = Record<VisitorTextKey, string>;
 
 /** The longest wording an author can set for one of them. */
 export const VISITOR_TEXT_LIMIT = 300;
+
+/**
+ * The not-found page's wording (heading, message and link home), kept with the rest of what the site says in each
+ * language but edited in Site styles > Not-found page, so it is in no group of VISITOR_TEXT_GROUPS.
+ */
+export const NOT_FOUND_TEXT_KEYS = ['notFoundHeading', 'notFoundMessage', 'notFoundLinkLabel'] as const;
+export type NotFoundTextKey = (typeof NOT_FOUND_TEXT_KEYS)[number];
+
+/** The longest wording an author can set for each piece of the not-found page. */
+export const NOT_FOUND_LIMITS: Record<NotFoundTextKey, number> = { notFoundHeading: 120, notFoundMessage: 400, notFoundLinkLabel: 60 };
+
+/** Whether a piece of visitor text is the not-found page's. */
+export const isNotFoundTextKey = (key: string): key is NotFoundTextKey => (NOT_FOUND_TEXT_KEYS as readonly string[]).includes(key);
+
+/** The longest wording an author can set for a piece. */
+export const visitorTextLimit = (key: string): number => (isNotFoundTextKey(key) ? NOT_FOUND_LIMITS[key] : VISITOR_TEXT_LIMIT);
+
+/** The longest any piece can be: what site.update's schema lets through before each piece's own limit. */
+export const VISITOR_TEXT_MAX = Math.max(VISITOR_TEXT_LIMIT, ...Object.values(NOT_FOUND_LIMITS));
+
+/** `text` cut to at most `limit` UTF-16 units (what the operation's schema counts) without splitting a character. */
+export function clipText(text: string, limit: number): string {
+  let out = '';
+  for (const ch of text) {
+    if (out.length + ch.length > limit) break;
+    out += ch;
+  }
+  return out;
+}
 
 /** The fields as Site styles lists them, in groups. */
 export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextField[] }> = [
@@ -133,6 +182,8 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'mainNav', label: 'Main navigation', hint: 'The name screen readers give the header’s links.' },
       { key: 'submenu', label: 'Submenu button', hint: 'The button beside a header link that shows the links under it.', fills: ['link'] },
       { key: 'home', label: 'Home link', hint: 'The name of the logo’s link on a header without a site name, whose logo has no alternative text.' },
+      { key: 'searchLink', label: 'Search link', hint: 'The name of the header’s search link, on a header set to show search.' },
+      { key: 'breadcrumb', label: 'Breadcrumb', hint: 'The name screen readers give the trail of links back to Home, on a page introduction set to show it.' },
       { key: 'themeToggle', label: 'Light and dark switch', hint: 'The header’s button that switches between the light and dark colors, on a site whose visitors can switch (Site styles > Colors).' }
     ]
   },
@@ -148,7 +199,8 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'formNotConnected', label: 'Not connected', hint: 'Shown on a form that has no form service yet.' },
       { key: 'formDuplicateNames', label: 'Fields share a name', hint: 'Shown on a form with two fields of the same name.' },
       { key: 'formNoChoices', label: 'Question without answers', hint: 'Shown on a form with a choice question that has no answers.' },
-      { key: 'formChoose', label: 'Dropdown prompt', hint: 'What a dropdown shows until the visitor picks an answer, on a dropdown without a placeholder of its own.' }
+      { key: 'formChoose', label: 'Dropdown prompt', hint: 'What a dropdown shows until the visitor picks an answer, on a dropdown without a placeholder of its own.' },
+      { key: 'formChooseSome', label: 'No answer ticked', hint: 'Shown under a required group of checkboxes when the visitor sends the form without ticking any.' }
     ]
   },
   {
@@ -202,10 +254,24 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
     label: 'Video, tables and moved pages',
     fields: [
       { key: 'videoPlay', label: 'Play video', hint: 'The video’s play button.' },
+      { key: 'videoPause', label: 'Pause video', hint: 'The button that pauses a looping video file.' },
       { key: 'videoFrom', label: 'Untitled video', hint: 'The name of a video without a title.', fills: ['host'] },
       { key: 'videoLoads', label: 'Player note', hint: 'Under the play button, saying where the player comes from.', fills: ['host'] },
       { key: 'tableRegion', label: 'Table', hint: 'The name screen readers give a table without a caption or heading.' },
       { key: 'redirect', label: 'Moved page', hint: 'The link on an old address, for browsers that do not go on by themselves.' }
+    ]
+  },
+  {
+    label: 'Maps and embedded content',
+    fields: [
+      { key: 'mapShow', label: 'Show map', hint: 'The button that loads a map.' },
+      { key: 'mapOf', label: 'Map name', hint: 'The name of a map without a title of its own.', fills: ['place'] },
+      { key: 'mapLoads', label: 'Map note', hint: 'Under the Show map button, saying where the map comes from.', fills: ['host'] },
+      { key: 'mapDirections', label: 'Get directions', hint: 'The link beside a map to directions on the map’s site.' },
+      { key: 'embedShow', label: 'Show content', hint: 'The button that loads embedded content, such as a booking calendar.' },
+      { key: 'embedFrom', label: 'Untitled content', hint: 'The name of embedded content without a title.', fills: ['host'] },
+      { key: 'embedLoads', label: 'Content note', hint: 'Under the Show content button, saying where the content comes from.', fills: ['host'] },
+      { key: 'embedOpen', label: 'Open on its site', hint: 'The link under embedded content to the same content on its own site.', fills: ['host'] }
     ]
   },
   {
@@ -225,7 +291,8 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'archiveEmpty', label: 'Nothing published', hint: 'On a blog’s index before anything is published.' },
       { key: 'archiveDescription', label: 'Index description', hint: 'What a blog’s index says of itself to search engines and link previews, when neither it nor the site has a description.', fills: ['collection', 'site'] },
       { key: 'archiveCategoryDescription', label: 'Category description', hint: 'What a category’s archive says of itself to search engines and link previews, when the category has no description.', fills: ['collection', 'category', 'site'] },
-      { key: 'archiveTagDescription', label: 'Tag description', hint: 'What a tag’s archive says of itself to search engines and link previews, when the tag has no description.', fills: ['collection', 'tag', 'site'] }
+      { key: 'archiveTagDescription', label: 'Tag description', hint: 'What a tag’s archive says of itself to search engines and link previews, when the tag has no description.', fills: ['collection', 'tag', 'site'] },
+      { key: 'archiveTermDescription', label: 'Term description', hint: 'What the archive of a term of another grouping says of itself to search engines and link previews, when the term has no description.', fills: ['collection', 'term', 'grouping', 'site'] }
     ]
   },
   {
@@ -259,6 +326,16 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'browseMany', label: 'Several matches', hint: 'Announced when several entries match.', fills: ['count'] },
       { key: 'browseMore', label: 'Show more', hint: 'The button under the matches that shows the next ones.' }
     ]
+  },
+  {
+    label: 'Privacy',
+    fields: [
+      { key: 'consentTitle', label: 'Consent heading', hint: 'The heading of the banner that asks visitors before analytics and marketing load, on a site that asks (Site styles > Integrations).' },
+      { key: 'consentMessage', label: 'Consent question', hint: 'What the banner asks. Name the services and what they are for, and say where your privacy policy is.' },
+      { key: 'consentAccept', label: 'Accept', hint: 'The banner’s button that lets analytics and marketing load.' },
+      { key: 'consentReject', label: 'Reject', hint: 'The banner’s button that keeps them from loading. It looks the same as Accept.' },
+      { key: 'consentSettings', label: 'Privacy settings button', hint: 'The button after the footer that opens the banner again, to change the choice.' }
+    ]
   }
 ];
 
@@ -268,6 +345,8 @@ const EN: VisitorText = {
   mainNav: 'Main',
   submenu: '{link} submenu',
   home: 'Home',
+  searchLink: 'Search this site',
+  breadcrumb: 'Breadcrumb',
   themeToggle: 'Dark mode',
   formSubmit: 'Send message',
   formSending: 'Sending…',
@@ -279,6 +358,7 @@ const EN: VisitorText = {
   formDuplicateNames: 'Two fields of this form have the same name, so it cannot be sent.',
   formNoChoices: 'A question in this form has no answers to choose from yet, so it cannot be sent.',
   formChoose: 'Choose an answer',
+  formChooseSome: 'Choose at least one answer.',
   searchLandmark: 'Site search',
   searchLabel: 'Search for',
   searchButton: 'Search',
@@ -307,8 +387,17 @@ const EN: VisitorText = {
   filterOne: '1 item showing',
   filterMany: '{count} items showing',
   videoPlay: 'Play video',
+  videoPause: 'Pause video',
   videoFrom: 'Video from {host}',
   videoLoads: 'Loads the player from {host}',
+  mapShow: 'Show map',
+  mapOf: 'Map of {place}',
+  mapLoads: 'Loads the map from {host}',
+  mapDirections: 'Get directions',
+  embedShow: 'Show content',
+  embedFrom: 'Content from {host}',
+  embedLoads: 'Loads from {host}',
+  embedOpen: 'Open on {host}',
   tableRegion: 'Table',
   redirect: 'This page has moved. Continue to its new address.',
   readingTime: '{count} min read',
@@ -352,7 +441,16 @@ const EN: VisitorText = {
   browseOne: '1 match',
   browseMany: '{count} matches',
   browseMore: 'Show more',
-  archiveTagDescription: '{collection} tagged {tag}, from {site}.'
+  archiveTagDescription: '{collection} tagged {tag}, from {site}.',
+  archiveTermDescription: '{collection} in {term} ({grouping}), from {site}.',
+  notFoundHeading: 'Page not found',
+  notFoundMessage: 'Sorry, there is no page at this address. It may have moved, or the address may be mistyped.',
+  notFoundLinkLabel: 'Go to the home page',
+  consentTitle: 'Privacy choices',
+  consentMessage: 'May we use optional analytics and marketing tools, which may store cookies? You can change your choice at any time.',
+  consentAccept: 'Accept',
+  consentReject: 'Reject',
+  consentSettings: 'Privacy settings'
 };
 
 const AR: VisitorText = {
@@ -361,6 +459,8 @@ const AR: VisitorText = {
   mainNav: 'القائمة الرئيسية',
   submenu: 'قائمة {link} الفرعية',
   home: 'الصفحة الرئيسية',
+  searchLink: 'ابحث في الموقع',
+  breadcrumb: 'مسار التنقل',
   themeToggle: 'الوضع الداكن',
   formSubmit: 'إرسال الرسالة',
   formSending: 'جارٍ الإرسال…',
@@ -372,6 +472,7 @@ const AR: VisitorText = {
   formDuplicateNames: 'في هذا النموذج حقلان بالاسم نفسه، لذا لا يمكن إرساله.',
   formNoChoices: 'في هذا النموذج سؤال ليست له إجابات للاختيار منها بعد، لذا لا يمكن إرساله.',
   formChoose: 'اختر إجابة',
+  formChooseSome: 'اختر إجابة واحدة على الأقل.',
   searchLandmark: 'البحث في الموقع',
   searchLabel: 'ابحث عن',
   searchButton: 'بحث',
@@ -400,8 +501,17 @@ const AR: VisitorText = {
   filterOne: 'يظهر عنصر واحد',
   filterMany: 'عدد العناصر الظاهرة: {count}',
   videoPlay: 'تشغيل الفيديو',
+  videoPause: 'إيقاف الفيديو مؤقتًا',
   videoFrom: 'فيديو من {host}',
   videoLoads: 'يُحمَّل المشغّل من {host}',
+  mapShow: 'عرض الخريطة',
+  mapOf: 'خريطة {place}',
+  mapLoads: 'تُحمَّل الخريطة من {host}',
+  mapDirections: 'الاتجاهات',
+  embedShow: 'عرض المحتوى',
+  embedFrom: 'محتوى من {host}',
+  embedLoads: 'يُحمَّل من {host}',
+  embedOpen: 'فتح على {host}',
   tableRegion: 'جدول',
   redirect: 'نُقلت هذه الصفحة. تابع إلى عنوانها الجديد.',
   readingTime: 'وقت القراءة: {count} دقيقة',
@@ -445,7 +555,16 @@ const AR: VisitorText = {
   browseOne: 'نتيجة واحدة مطابقة',
   browseMany: 'عدد النتائج المطابقة: {count}',
   browseMore: 'عرض المزيد',
-  archiveTagDescription: '{collection} بالوسم {tag}، من {site}.'
+  archiveTagDescription: '{collection} بالوسم {tag}، من {site}.',
+  archiveTermDescription: '{collection} في {term} ({grouping})، من {site}.',
+  notFoundHeading: 'الصفحة غير موجودة',
+  notFoundMessage: 'عذرًا، لا توجد صفحة على هذا العنوان. ربما نُقلت، أو ربما كُتب العنوان بشكل خاطئ.',
+  notFoundLinkLabel: 'الانتقال إلى الصفحة الرئيسية',
+  consentTitle: 'خيارات الخصوصية',
+  consentMessage: 'هل تسمح لنا باستخدام أدوات اختيارية للتحليلات والتسويق قد تحفظ ملفات تعريف الارتباط؟ يمكنك تغيير اختيارك في أي وقت.',
+  consentAccept: 'قبول',
+  consentReject: 'رفض',
+  consentSettings: 'إعدادات الخصوصية'
 };
 
 const HE: VisitorText = {
@@ -454,6 +573,8 @@ const HE: VisitorText = {
   mainNav: 'תפריט ראשי',
   submenu: 'תפריט המשנה של {link}',
   home: 'דף הבית',
+  searchLink: 'חיפוש באתר',
+  breadcrumb: 'פירורי לחם',
   themeToggle: 'מצב כהה',
   formSubmit: 'שליחת ההודעה',
   formSending: 'בשליחה…',
@@ -465,6 +586,7 @@ const HE: VisitorText = {
   formDuplicateNames: 'לשני שדות בטופס הזה יש אותו שם, ולכן אי אפשר לשלוח אותו.',
   formNoChoices: 'לשאלה בטופס הזה עדיין אין תשובות לבחירה, ולכן אי אפשר לשלוח אותו.',
   formChoose: 'בחירת תשובה',
+  formChooseSome: 'יש לבחור תשובה אחת לפחות.',
   searchLandmark: 'חיפוש באתר',
   searchLabel: 'חיפוש',
   searchButton: 'חיפוש',
@@ -493,8 +615,17 @@ const HE: VisitorText = {
   filterOne: 'מוצג פריט אחד',
   filterMany: 'פריטים מוצגים: {count}',
   videoPlay: 'הפעלת הסרטון',
+  videoPause: 'השהיית הסרטון',
   videoFrom: 'סרטון מ-{host}',
   videoLoads: 'הנגן נטען מ-{host}',
+  mapShow: 'הצגת המפה',
+  mapOf: 'מפה של {place}',
+  mapLoads: 'המפה נטענת מ-{host}',
+  mapDirections: 'הוראות הגעה',
+  embedShow: 'הצגת התוכן',
+  embedFrom: 'תוכן מ-{host}',
+  embedLoads: 'נטען מ-{host}',
+  embedOpen: 'פתיחה ב-{host}',
   tableRegion: 'טבלה',
   redirect: 'הדף הזה הועבר. אפשר להמשיך לכתובת החדשה שלו.',
   readingTime: '{count} דק׳ קריאה',
@@ -538,7 +669,16 @@ const HE: VisitorText = {
   browseOne: 'התאמה אחת',
   browseMany: 'התאמות: {count}',
   browseMore: 'הצגת עוד',
-  archiveTagDescription: '{collection} עם התגית {tag}, מאת {site}.'
+  archiveTagDescription: '{collection} עם התגית {tag}, מאת {site}.',
+  archiveTermDescription: '{collection} תחת {term} ({grouping}), מאת {site}.',
+  notFoundHeading: 'הדף לא נמצא',
+  notFoundMessage: 'מצטערים, אין דף בכתובת הזו. ייתכן שהוא הועבר, או שהכתובת הוקלדה בטעות.',
+  notFoundLinkLabel: 'מעבר לדף הבית',
+  consentTitle: 'אפשרויות פרטיות',
+  consentMessage: 'האם אפשר להשתמש בכלי ניתוח ושיווק אופציונליים, שעשויים לשמור קובצי Cookie? אפשר לשנות את הבחירה בכל עת.',
+  consentAccept: 'אישור',
+  consentReject: 'דחייה',
+  consentSettings: 'הגדרות פרטיות'
 };
 
 /** Built-in wording by language (built-in-language.ts says which a code reads). Hebrew is also known by its old code. */
@@ -553,9 +693,9 @@ export const visitorTextLanguage = (code: string): string => code.toLowerCase();
 /** Characters that show nothing: spaces, and the zero-width and other invisible formatting characters. */
 const INVISIBLE = /^[\s\p{Cf}ᅟᅠ⠀ㅤﾠ]*$/u;
 
-/** The author's wording as it is used: trimmed and within the limit, or empty when it shows nothing. */
-export function ownVisitorText(value: unknown): string {
-  const text = typeof value === 'string' ? clipText(value.trim(), VISITOR_TEXT_LIMIT).trim() : '';
+/** The author's wording for a piece as it is used: trimmed and within the piece's limit, or empty when it shows nothing. */
+export function ownVisitorText(value: unknown, key?: string): string {
+  const text = typeof value === 'string' ? clipText(value.trim(), key ? visitorTextLimit(key) : VISITOR_TEXT_LIMIT).trim() : '';
   return INVISIBLE.test(text) ? '' : text;
 }
 
@@ -578,7 +718,7 @@ function ownFor(site: Pick<SiteDoc, 'visitorText'>, language: string): Partial<R
   for (const k of keys) {
     const own = all[k];
     if (!own || typeof own !== 'object' || Array.isArray(own)) continue;
-    for (const piece of VISITOR_TEXT_KEYS) if (Object.hasOwn(own, piece) && !ownVisitorText(out[piece]) && ownVisitorText(own[piece])) out[piece] = own[piece];
+    for (const piece of VISITOR_TEXT_KEYS) if (Object.hasOwn(own, piece) && !ownVisitorText(out[piece], piece) && ownVisitorText(own[piece], piece)) out[piece] = own[piece];
   }
   return out;
 }
@@ -588,7 +728,7 @@ export function ownVisitorTextFor(site: Pick<SiteDoc, 'visitorText'>, language: 
   const own = ownFor(site, visitorTextLanguage(language));
   const out: Partial<Record<VisitorTextKey, string>> = {};
   for (const key of VISITOR_TEXT_KEYS) {
-    const text = ownVisitorText(own[key]);
+    const text = ownVisitorText(own[key], key);
     if (text) out[key] = text;
   }
   return out;
@@ -618,7 +758,7 @@ export function resolveVisitorText(site: Pick<SiteDoc, 'visitorText'>, language:
   const words = {} as VisitorText;
   const english: VisitorTextKey[] = [];
   for (const key of VISITOR_TEXT_KEYS) {
-    const own = ownVisitorText(exact[key]) || ownVisitorText(general[key]);
+    const own = ownVisitorText(exact[key], key) || ownVisitorText(general[key], key);
     words[key] = own || builtIn[key];
     if (!own && fallsBackToEnglish) english.push(key);
   }

@@ -20,8 +20,9 @@ import { sourceHash, walkOperations } from '@engine/apply';
 import { normalizeProp } from '@engine/values';
 import { codeTextField, parseCodeTextPath } from '@shared/code-text';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
-import type { SourceWriteGrant } from '@shared/sources';
+import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import type { BriefWriteGrant } from '@shared/brief';
+import type { TaskWriteGrant } from '@shared/tasks';
 
 /** A part selected inside a placement: the run may change only what that part shows. */
 export interface PartAuthority {
@@ -68,7 +69,8 @@ function hasValue(value: unknown): boolean {
  * - page: one page's sections (adding, changing, reordering and removing them) and its own settings, never another
  *   page, the shared header and footer (apart from a menu link to this page that the page tool adds), site styles or a
  *   component's design.
- * - selection: one element and what is inside it; with `part`, only what that part of a placement shows.
+ * - selection: one element and what is inside it; with `part`, only what that part of a placement shows. With `others`,
+ *   the layers selected together with it in Layers (#2064): each of them and what is inside it, never a part.
  * - component: one component's whole design, edited everywhere: every node of it (all its top-level nodes) and its
  *   own contract (properties, defaults, parts, variants and slots). Every change applies to every placement.
  * - entry: one post of a collection, open in the Posts workspace: its own words and details, filed under categories
@@ -80,10 +82,42 @@ function hasValue(value: unknown): boolean {
 export type Authority =
   | { kind: 'site' }
   | { kind: 'page'; pageId: string; label: string }
-  | { kind: 'selection'; owner: OwnerRef; nodeId: string; label: string; part?: PartAuthority }
+  | { kind: 'selection'; owner: OwnerRef; nodeId: string; label: string; part?: PartAuthority; others?: string[] }
   | { kind: 'component'; definitionId: string; label: string }
   | { kind: 'entry'; collectionId: string; entryId: string; label: string }
   | { kind: 'template'; owner: LayoutOwner; label: string };
+
+/** The elements a selection authority is limited to: the selected one, and the layers selected together with it. */
+export const selectionRoots = (authority: Extract<Authority, { kind: 'selection' }>): string[] => [authority.nodeId, ...(authority.others ?? [])];
+
+/**
+ * Why the layers a request says were selected together (ChatContext.additionalSelections, #2064) cannot be its target,
+ * or null when they can: whole layers beside the selection, in one list of the same page or component design, as
+ * Layers selects them. 'unreadable' for a shape no editor sends; 'gone' when one of them has gone, or moved out of
+ * that list, since the request was written.
+ */
+export function selectionGroupProblem(state: ProjectState, selection: ElementRef | null, others: unknown): 'unreadable' | 'gone' | null {
+  if (others === undefined) return null;
+  if (!selection || !Array.isArray(others) || !others.length) return 'unreadable';
+  const whole = (r: ElementRef) => Array.isArray(r.instancePath) && !r.instancePath.length && r.partId === undefined && r.itemPath === undefined && r.slot === undefined;
+  if (!whole(selection) || (selection.owner.kind !== 'page' && selection.owner.kind !== 'component')) return 'unreadable';
+  const ids = [selection.nodeId];
+  for (const r of others as unknown[]) {
+    const ref = r as ElementRef | null;
+    if (!ref || typeof ref !== 'object' || typeof ref.nodeId !== 'string' || !ref.owner || typeof ref.owner !== 'object' || ref.owner.kind !== selection.owner.kind || ref.owner.id !== selection.owner.id || !whole(ref)) return 'unreadable';
+    if (ids.includes(ref.nodeId)) return 'unreadable';
+    ids.push(ref.nodeId);
+  }
+  let tree;
+  try {
+    tree = getTree(state, selection.owner);
+  } catch {
+    return 'gone';
+  }
+  const here = findParent(tree, selection.nodeId);
+  if (!here) return 'gone';
+  return ids.every((id) => here.list.includes(id)) ? null : 'gone';
+}
 
 /** How a page is named where a run's limit is said: "the About page". */
 export const pageLabel = (title: unknown) => `the ${(typeof title === 'string' && title.trim()) || 'current'} page`;
@@ -116,7 +150,10 @@ export function liveEntry(state: ProjectState, collectionId: string, entryId: st
  * What a request may change as it starts, from what it was sent with. A request that chose its scope says so; one
  * saved before scopes could be chosen means what it meant then: its selection, its component, or the whole site.
  */
-export function requestAuthority(ctx: Pick<ChatContext, 'pageId' | 'pageTitle' | 'selection' | 'selectionLabel' | 'component' | 'scope' | 'post' | 'template'> | undefined, state: ProjectState): Authority {
+export function requestAuthority(ctx: Pick<ChatContext, 'pageId' | 'pageTitle' | 'selection' | 'selectionLabel' | 'additionalSelections' | 'component' | 'scope' | 'post' | 'template'> | undefined, state: ProjectState): Authority {
+  // The whole site, chosen by the author: from a page, whatever else it carries, or with a post, a layout or a
+  // component's design open (nothing selected in it), which stays what the request is about (#1961).
+  if (ctx?.scope === 'site' && !(ctx.component && ctx.selection)) return { kind: 'site' };
   // A collection layout open on the canvas: the request is about it, never the page behind it.
   if (ctx?.template && !ctx.component && !ctx.post) {
     const owner: LayoutOwner = { kind: ctx.template.archive ? 'archive' : 'template', id: ctx.template.collectionId };
@@ -132,8 +169,10 @@ export function requestAuthority(ctx: Pick<ChatContext, 'pageId' | 'pageTitle' |
     const live = Object.hasOwn(state.pages, ctx.pageId) ? state.pages[ctx.pageId].title : ctx.pageTitle;
     return { kind: 'page', pageId: ctx.pageId, label: pageLabel(live) };
   }
-  if (ctx?.scope === 'site' && !ctx.component) return { kind: 'site' };
-  return authorityFor(ctx?.selection ?? null, ctx?.selectionLabel ?? null, ctx?.component, state);
+  const one = authorityFor(ctx?.selection ?? null, ctx?.selectionLabel ?? null, ctx?.component, state);
+  // Layers selected together are whole layers beside the selection (selectionGroupProblem), so never a part.
+  const others = ctx?.additionalSelections?.map((r) => r.nodeId) ?? [];
+  return one.kind === 'selection' && others.length && !one.part ? { ...one, others } : one;
 }
 
 /**
@@ -413,6 +452,9 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'redirect.add': 'wider',
   'redirect.update': 'wider',
   'redirect.remove': 'wider',
+  // A language's own header or footer: what every page in that language shows.
+  'shell.localize': 'wider',
+  'shell.unlocalize': 'wider',
   'node.insert': 'insert',
   'node.remove': 'node',
   // One node, whose content takes its place in the same list: checkOne keeps the selection itself from it.
@@ -495,6 +537,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'asset.remove': 'wider',
   'asset.replace': 'wider',
   'asset.relink': 'wider',
+  'asset.edit': 'wider',
   // Collections are the editor's only, for now: the session refuses them from an AI run.
   'collection.create': 'wider',
   'collection.update': 'wider',
@@ -660,9 +703,16 @@ export interface AuthorityGrants {
   /** The one source mapping or converter the source tool's call tested (see agent/source-tools.ts): the project
    *  refuses every other source change from a run. */
   sourceWrite?: SourceWriteGrant;
+  /** The one source's settings connect_external_source tested (#1964), once the author allowed where they are read. */
+  sourceConnect?: SourceConnectGrant;
+  /** The one source remove_external_source removes (#1964), as it read it. */
+  sourceRemove?: SourceRemoveGrant;
   /** The one brief field update_project_brief composed (see agent/brief-tools.ts): the project refuses every other
    *  brief change from a run. */
   briefWrite?: BriefWriteGrant;
+  /** The to-do list changes update_project_tasks composed (see agent/task-tools.ts): the project refuses every other
+   *  task change from a run. */
+  taskWrite?: TaskWriteGrant;
 }
 
 /**
@@ -774,7 +824,8 @@ function checkOne(state: ProjectState, op: EditOperation, authority: Extract<Aut
   let allowed: Set<string>;
   try {
     const tree = getTree(state, authority.owner);
-    allowed = new Set(subtreeIds(tree, authority.nodeId));
+    // Layers selected together reach each one and what is inside it. One the batch has removed reaches nothing more.
+    allowed = new Set(selectionRoots(authority).flatMap((id) => subtreeIds(tree, id)));
   } catch {
     return 'The selected element no longer exists.';
   }
@@ -792,7 +843,7 @@ function checkOne(state: ProjectState, op: EditOperation, authority: Extract<Aut
   // new container around it, or what it held put beside it, would be outside it), and inside the selected part.
   if (op.type === 'node.wrap' || op.type === 'node.unwrap') {
     if (!sameOwner(op.owner) || !op.nodeIds.every((id) => allowed.has(id))) return `${op.type} targets something outside ${authority.label}.`;
-    if (op.nodeIds.includes(authority.nodeId)) return `${op.type} would change what holds ${authority.label}, which is outside it.`;
+    if (selectionRoots(authority).some((id) => op.nodeIds.includes(id))) return `${op.type} would change what holds ${authority.label}, which is outside it.`;
     if (part) {
       const placed = slotContent(state, authority.owner, part);
       if (!op.nodeIds.every((id) => placed.has(id))) return `${op.type} changes content of ${authority.label} outside the selected part.`;
@@ -805,10 +856,12 @@ function checkOne(state: ProjectState, op: EditOperation, authority: Extract<Aut
       const o = op as unknown as { owner: OwnerRef; nodeId: string; parentId?: string | null };
       if (!sameOwner(o.owner) || !allowed.has(o.nodeId)) return `${op.type} targets something outside ${authority.label}.`;
       if (op.type === 'node.move' && (!o.parentId || !allowed.has(o.parentId))) return `node.move would move content outside ${authority.label}.`;
-      if (op.type === 'node.move' && o.nodeId === authority.nodeId) return `node.move would move ${authority.label} itself.`;
-      if (op.type === 'node.duplicate' && o.nodeId === authority.nodeId) return `node.duplicate would add a new section outside ${authority.label}.`;
+      // Each of the layers selected together is the selected element itself, for what follows.
+      const root = selectionRoots(authority).includes(o.nodeId);
+      if (op.type === 'node.move' && root) return `node.move would move ${authority.label} itself.`;
+      if (op.type === 'node.duplicate' && root) return `node.duplicate would add a new section outside ${authority.label}.`;
       // What the selected element holds would take its place, beside it: outside it.
-      if (op.type === 'node.removeKeepContent' && o.nodeId === authority.nodeId) return `node.removeKeepContent would put what ${authority.label} holds outside it.`;
+      if (op.type === 'node.removeKeepContent' && root) return `node.removeKeepContent would put what ${authority.label} holds outside it.`;
       if (part) {
         if (o.nodeId === authority.nodeId) return outsidePart(state, op, part, authority.label);
         // Content placed in a slot the part renders is inside it, and may move only within such content.
@@ -902,6 +955,14 @@ export function requestedAuthority(state: ProjectState, requested: RequestedScop
   const wider = (what: string) => ({ code: 'SCOPE_MISMATCH' as const, message: `This call asks to change ${what}, which is more than ${authorityLabel(run)}.` });
   if (requested.kind === 'site') return run.kind === 'site' ? { authority: run } : wider('the whole site');
   const ids = requested.targetIds ?? [];
+  // Layers selected together (#2064): a call may name several of them, or all, and is limited to those it names.
+  if (requested.kind === 'selection' && run.kind === 'selection' && run.others?.length && ids.length > 1) {
+    const roots = selectionRoots(run);
+    if (!ids.every((id) => typeof id === 'string' && roots.includes(id)) || new Set(ids).size !== ids.length)
+      return { code: 'INVALID_ARGUMENT', message: `scope.targetIds: a selection scope names one node ID, or several of the layers selected together (${roots.join(', ')}).` };
+    const [first, ...rest] = ids;
+    return { authority: { kind: 'selection', owner: run.owner, nodeId: first, label: run.label, others: rest } };
+  }
   if (ids.length !== 1 || typeof ids[0] !== 'string' || !ids[0].trim()) return { code: 'INVALID_ARGUMENT', message: `scope.targetIds: a ${requested.kind} scope names exactly one ${requested.kind === 'page' ? 'page ID' : requested.kind === 'component' ? 'definitionId' : 'node ID'}.` };
   const id = ids[0];
   if (requested.kind === 'page') {
@@ -919,7 +980,8 @@ export function requestedAuthority(state: ProjectState, requested: RequestedScop
     return run.kind === 'component' && run.definitionId === id ? { authority: run } : wider(`the ${label} component`);
   }
   // An element: found in the tree the run is limited to, or anywhere in the site for a run that may change it all.
-  if (run.kind === 'selection' && run.nodeId === id) return { authority: run };
+  // The selected element itself; one of several selected together is that one alone, never the rest with it.
+  if (run.kind === 'selection' && run.nodeId === id && !run.others?.length) return { authority: run };
   const owners: OwnerRef[] =
     run.kind === 'site'
       ? allTrees(state).flatMap((t) => (Object.hasOwn(t.tree.nodes, id) ? [t.owner] : []))
@@ -951,7 +1013,8 @@ export function requestedAuthority(state: ProjectState, requested: RequestedScop
   // Inside a selection: an element in it. A part is named by its placement, or by content placed in a slot it renders.
   if (run.kind === 'selection') {
     const part = run.part ? selectedPart(state, run) : null;
-    const inside = run.part ? !!part && slotContent(state, run.owner, part).has(id) : subtreeIds(getTree(state, run.owner), run.nodeId).includes(id);
+    const tree = getTree(state, run.owner);
+    const inside = run.part ? !!part && slotContent(state, run.owner, part).has(id) : selectionRoots(run).some((root) => subtreeIds(tree, root).includes(id));
     if (!inside) return wider(label);
   }
   return { authority: { kind: 'selection', owner, nodeId: id, label } };
@@ -969,7 +1032,7 @@ function checkEntryAuthority(state: ProjectState, ops: EditOperation[], authorit
     if (op.type === 'collection.createTerm') return `Adding the ${op.taxonomyId === 'categories' ? 'category' : op.taxonomyId === 'tags' ? 'tag' : 'term'} “${op.label}” changes the ${op.taxonomyId === 'categories' ? 'categories' : 'terms'} every entry of the collection can be filed under: more than ${label}.`;
     if (op.type === 'entry.create') return `Creating a new post changes more than ${label}.`;
     if (op.type !== 'entry.update' || op.collectionId !== authority.collectionId || op.entryId !== authority.entryId) return `${op.type} changes something outside ${label}.`;
-    // A new address keeps the old one working site-wide; the post tool never sends one, but the check stays honest.
+    // A new address keeps the old one working site-wide: the post tool sends one only once the request is widened.
     if (op.slug !== undefined) return `A new address for ${label} changes the site's addresses: more than the post.`;
   }
   return null;

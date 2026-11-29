@@ -13,10 +13,12 @@ import { agentDiscovery } from '@shared/llms';
 import { webMcpOn } from '@shared/webmcp';
 import { SEARCH_PROVIDERS, searchProvider } from '@shared/site-search';
 import { CRAWLER_PRESET_LABELS, crawlerRules } from '@shared/crawler-policy';
+import { VERIFICATION_SERVICES, verificationSet } from '@shared/site-verification';
 import { ENTITY_KIND_LABELS, isEntityKind } from '@shared/site-identity';
 import { PAGE_STRUCTURED_TYPE_LABELS, inspectPageStructuredData } from '@shared/page-structured-data';
 import { ENTRY_STRUCTURED_TYPE_LABELS, entryType } from '@shared/entry-structured-data';
 import { effectiveTokens } from '@generator/index';
+import { cellText, columnTitle, readTable, rowTitle as tableRowTitle } from './table';
 
 /** A content field of a placed component, named by IDs. */
 export type FieldTarget = Omit<Extract<EditorDestination, { kind: 'prop' }>, 'kind'>;
@@ -64,7 +66,8 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
   } else if (owner?.kind === 'shell' && (owner.id === 'header' || owner.id === 'footer')) {
     tree = state.site.shell[owner.id];
     // The page being viewed when it shows this part, else the first page that does: pages choose each on its own.
-    pageId = pageShowing(state, owner.id, currentPageId);
+    // A language's own version shows on that language's pages (shared/shell-languages.ts).
+    pageId = pageShowing(state, owner.id, currentPageId, nodeId);
     if (!pageId) return { ok: false, message: `No page shows ${partName(owner.id)}.` };
     where = owner.id === 'header' ? 'Header' : 'Footer';
     gone = `in the shared ${owner.id}`;
@@ -118,6 +121,27 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
     if (!f) return { ok: false, message: `${schema.label} has no field "${target.field}".`, hint: `Its fields: ${Object.keys(schema.fields).join(', ')}.` };
     const fieldValue = objectValue && typeof objectValue === 'object' && Object.hasOwn(objectValue, target.field) ? (objectValue as Record<string, unknown>)[target.field] : f.default;
     return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...head, entry.label ?? schema.label, f.label], value: fieldValue, ...shownAs(f, fieldValue) };
+  }
+  if (schema.type === 'table') {
+    // A table shows its rows, each a disclosure holding one field per column, then its columns' names: a cell is
+    // named by its row (itemId) and column (field), a column's name by field alone.
+    const table = readTable(has(node.props, prop) ?? schema.default, schema.default);
+    const at = [...head, entry.label ?? schema.label];
+    if (target.itemId === undefined && target.field === undefined) return { ok: true, ...(pageId ? { pageId } : {}), owner, path: at, value: table };
+    // Names cut short, so a full table's every ID fits in the reply.
+    const short = (s: string) => (s.length > 40 ? `${s.slice(0, 39)}…` : s);
+    const listed = `Rows: ${table.rows.map((r, i) => `${r.id} (${short(tableRowTitle(table, r, i))})`).join(', ') || 'none'}. Columns: ${table.columns.map((c, i) => `${c.id} (${short(columnTitle(c, i))})`).join(', ') || 'none'}.`;
+    const ci = target.field === undefined ? -1 : table.columns.findIndex((c) => c.id === target.field);
+    if (target.field !== undefined && ci < 0) return { ok: false, message: `${schema.label} in ${name} no longer has that column.`, hint: `Give field as a column ID, and itemId as a row ID for one cell. ${listed}` };
+    const column = table.columns[ci];
+    if (target.itemId === undefined) return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...at, 'Columns', columnTitle(column, ci)], value: typeof column.label === 'string' ? column.label : '' };
+    const ri = table.rows.findIndex((r) => r.id === target.itemId);
+    if (ri < 0) return { ok: false, message: `${schema.label} in ${name} no longer has that row.`, hint: `Give itemId as a row ID, and field as a column ID for one cell. ${listed}` };
+    const row = table.rows[ri];
+    const rowAt = [...at, 'Rows', tableRowTitle(table, row, ri)];
+    // A whole row: each column's text in order, by the name its field shows (two columns may share a name).
+    if (!column) return { ok: true, ...(pageId ? { pageId } : {}), owner, path: rowAt, value: table.columns.map((c, i) => ({ column: columnTitle(c, i), text: cellText(row, c.id) })) };
+    return { ok: true, ...(pageId ? { pageId } : {}), owner, path: [...rowAt, columnTitle(column, ci)], value: cellText(row, column.id) };
   }
   if (schema.type !== 'list') {
     if (target.itemId !== undefined || target.field !== undefined) return { ok: false, message: `${schema.label} is a single field, not a list.`, hint: 'Leave out itemId and field.' };
@@ -190,6 +214,11 @@ function siteSetting(state: ProjectState, field: SiteField): { path: string[]; v
     case 'redirects':
       // The list holds the redirects the site keeps for addresses its pages had too, so no count is given here.
       return { path: ['Redirects'], value: null };
+    case 'verification': {
+      // Which search engines have a code: the codes themselves are on the way there.
+      const set = verificationSet(site).map((id) => VERIFICATION_SERVICES.find((s) => s.id === id)!.name);
+      return { path: ['Search engine verification'], value: set.length ? set.join(', ') : null };
+    }
     case 'headCode':
       return { path: ['Custom code', 'Head code'], value: clipped(typeof site.headCode === 'string' ? site.headCode : '') };
     case 'search': {
@@ -213,7 +242,7 @@ const PAGE_SETTINGS: Record<PageField, [section: string, label: string]> = {
   canonical: ['Search & sharing', 'Canonical URL'],
   structuredData: ['Structured data', 'Page type']
 };
-export const SITE_FIELDS: readonly SiteField[] = ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'webmcp', 'crawlerPolicy', 'redirects', 'search', 'headCode'];
+export const SITE_FIELDS: readonly SiteField[] = ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'webmcp', 'crawlerPolicy', 'redirects', 'search', 'headCode', 'verification'];
 export const PAGE_FIELDS = Object.keys(PAGE_SETTINGS) as PageField[];
 export const ENTRY_FIELDS: readonly EntryField[] = ['title', 'excerpt', 'seoTitle', 'seoDescription', 'canonical', 'structuredType', 'body'];
 
@@ -329,8 +358,9 @@ export function isLocatedDestination(v: unknown): v is LocatedDestination {
     case 'prop': {
       const owner = record(d.owner);
       const owned = OWNER_KINDS.includes(owner.kind as string) && isText(owner.id) && (owner.kind !== 'shell' || owner.id === 'header' || owner.id === 'footer');
-      // A list item's field names both; an object's field names only the field.
-      const at = d.itemId === undefined ? d.field === undefined || isText(d.field) : isText(d.itemId) && isText(d.field);
+      // Each is optional on its own: a list item's field names both, an object's field or a table's column only the
+      // field, a table's row only the item.
+      const at = (d.itemId === undefined || isText(d.itemId)) && (d.field === undefined || isText(d.field));
       return owned && at && isText(d.nodeId) && isText(d.prop);
     }
     default:

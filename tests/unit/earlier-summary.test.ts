@@ -77,6 +77,9 @@ describe('the summary of the earlier conversation', () => {
     const images = [{ assetId: 'as_1', name: 'hero' }, { assetId: 'as_2', name: 'hero' }];
     const picked = summarizeEarlier(exchange('Pick one', { questions: [{ id: 'q', text: 'Which image?', choices: [], images, answered: 'hero', answeredAssetId: 'as_2' }] }), 2)!;
     expect(summaryText(picked)).toContain('the author answered "image "hero" (assetId: as_2)"');
+    // The author's own image, one the question never offered (#1968), is named by its ID the same way.
+    const own = summarizeEarlier(exchange('Pick one', { questions: [{ id: 'q', text: 'Which image?', choices: [], images, answered: 'mateo', answeredAssetId: 'as_9', answeredImage: { assetId: 'as_9', name: 'mateo' } }] }), 2)!;
+    expect(summaryText(own)).toContain('the author answered "image "mateo" (assetId: as_9)"');
   });
 
   it('lists at most eight changes, and says how many more', () => {

@@ -1,4 +1,4 @@
-import type { ChatChange, ChatCheck } from '@shared/api';
+import type { ChatChange, ChatChangeView, ChatCheck, SiteStylesSection } from '@shared/api';
 import { propBindingValue } from '@shared/bindings';
 import type { EditOperation } from '@shared/ops';
 import type { AltReview, GraphNode, ImageValue, OwnerRef, ProjectState, PropSchema } from '@shared/types';
@@ -8,12 +8,14 @@ import { findEntry, hasArchivePages, hasDetailPages } from '@shared/collections'
 import { entryFieldLabel } from '@shared/entry-fields';
 import { STYLE_PROPS } from '@shared/styles';
 import { catalogueComponent, getTheme } from '@catalogue/index';
-import { declaredTokens } from '@engine/tokens';
+import { declaredTokens, styleSection } from '@engine/tokens';
 import { displayName, getTree, instancesOf } from '@engine/tree';
 import { altStillToCheck } from '@engine/alt-review';
 import type { HomeChange } from '@engine/apply';
 import type { CheckCount, InspectionChecks } from '@shared/inspection';
 import { shellPageLinks } from '@generator/checks';
+import { projectTasks } from '@shared/tasks';
+import { englishLanguageName } from '@shared/shell-languages';
 
 // ---------------------------------------------------------------------------
 // Changes: what the run did, in words an author can act on
@@ -21,12 +23,46 @@ import { shellPageLinks } from '@generator/checks';
 
 const PRIMITIVES: Record<string, string> = { richtext: 'rich text', repeat: 'repeated items', slot: 'content area' };
 const CONTENT_FIELDS: Record<string, string> = { text: 'text', link: 'link', label: 'button text', appearance: 'button style', icon: 'icon', tag: 'heading level', anchor: 'anchor', collapseEmpty: 'hiding when empty', interactionGroup: 'interaction group', appear: 'entrance', appearStagger: 'staggered entrances', webmcpToolName: 'agent tool name', webmcpToolDescription: 'agent tool description' };
-const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundHeading: 'not-found page heading', notFoundMessage: 'not-found page message', notFoundLinkLabel: 'not-found page link', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', search: 'site search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations' };
+const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundSearch: 'not-found page search box', notFoundLinks: 'not-found page recovery links', notFoundLinkText: 'not-found page recovery link label', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', search: 'search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', languageSwitcher: 'language switcher', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations', privacyConsent: 'consent banner', verification: 'search engine verification' };
+/** The section of Site styles each site field is edited in (see SiteStyles). The header menu order is set on the shared header, so it has none. */
+const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
+  name: 'site-settings',
+  language: 'site-settings',
+  direction: 'site-settings',
+  languageSwitcher: 'site-settings',
+  description: 'site-settings',
+  baseUrl: 'site-settings',
+  favicon: 'site-settings',
+  socialImage: 'site-settings',
+  identity: 'site-settings',
+  visitorText: 'site-visitor-text',
+  notFoundSearch: 'site-not-found',
+  notFoundLinks: 'site-not-found',
+  notFoundLinkText: 'site-not-found',
+  llmsTxt: 'site-agents',
+  llmsFull: 'site-agents',
+  markdownMirrors: 'site-agents',
+  llmsSummary: 'site-agents',
+  webmcp: 'site-agents',
+  search: 'site-search',
+  crawlerPolicy: 'site-crawlers',
+  redirectHost: 'site-redirects',
+  deployTarget: 'site-deployment',
+  headCode: 'site-code',
+  globalCss: 'site-code',
+  integrations: 'site-integrations',
+  privacyConsent: 'site-integrations',
+  verification: 'site-verification'
+};
 const PAGE_FIELDS: Record<string, string> = { title: 'title', route: 'address', navLabel: 'menu label', seoTitle: 'search title', description: 'description', noindex: 'search visibility', searchHidden: 'site search visibility', draft: 'draft status', showHeader: 'shared header', showFooter: 'shared footer', preferStaticHtml: 'static HTML preference', socialImage: 'sharing image', canonical: 'canonical URL', updatedAt: 'revision date', language: 'language', linkTranslationTo: 'translations', articleDate: 'publication date', byline: 'byline', excerpt: 'excerpt', newsHidden: 'news list visibility', article: 'article status', structuredData: 'structured data' };
 
 /** A property label as it reads inside a sentence: "Title" becomes "title", "CTA link" stays. */
 const inSentence = (label: string) => (/^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label);
 const quoted = (s: string) => `“${s}”`;
+/** A task's title as a change names it: its first words, when it is long. */
+const cutTitle = (t: string) => (t.length > 80 ? `${t.slice(0, 79).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…` : t);
+/** Where a change to the to-do list opens: the Project tab. */
+const TASKS_LINK = { view: { kind: 'tasks' } } as const;
 /** "a", "a and b", "a, b and c". */
 export function joinWords(items: string[]): string {
   if (items.length < 2) return items[0] ?? '';
@@ -143,6 +179,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
     return parts.length ? parts : [label];
   };
   const tokenLabel = (id: string) => [...declaredTokens(after), ...declaredTokens(before)].find((t) => t.id === id)?.label ?? id;
+  const view = (v: ChatChangeView): Draft['link'] => ({ view: v });
+  /** Site styles at a style, in the section it is edited in after the run (or before it, for one gone since). */
+  const styleView = (tokenId: string, scheme?: 'light' | 'dark'): Draft['link'] =>
+    view({ kind: 'siteStyles', section: styleSection(after, tokenId) ?? styleSection(before, tokenId) ?? 'tok-custom', tokenId, ...(scheme === 'dark' ? { scheme } : {}) });
+  const redirects = view({ kind: 'siteStyles', section: 'site-redirects' });
   const assetName = (id: string | null | undefined) => (id ? (after.assets.assets[id]?.name ?? before.assets.assets[id]?.name ?? 'an image') : 'an image');
   const entryTitle = (cid: string, id: string) => after.collections[cid]?.entries[id]?.title ?? before.collections[cid]?.entries[id]?.title ?? id;
   /** "Posts categories": a collection's grouping, by the names they had before the change. */
@@ -166,6 +207,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
     if ('$item' in b) return 'a field of the repeated item';
     return 'a property';
   };
+  /** A task's title, wherever the run's changes left it: as it is now, as it was, or as the run added it. */
+  const taskTitle = (id: string): string =>
+    projectTasks(after).find((t) => t.id === id)?.title ?? projectTasks(before).find((t) => t.id === id)?.title ?? ops.find((o): o is Extract<EditOperation, { type: 'task.add' }> => o.type === 'task.add' && o.taskId === id)?.title ?? 'a task';
+  /** The run's last operation of a type on a task. */
+  const lastOp = <T extends 'task.setDone' | 'task.update'>(type: T, id: string) => ops.findLast((o): o is Extract<EditOperation, { type: T }> => o.type === type && (o as { taskId?: string }).taskId === id);
   const plain = (op: EditOperation, label: string, link: Draft['link'] = {}) => add(op, `plain:${label}:${JSON.stringify(link)}`, () => label, link);
   const items = (n: number) => (n === 1 ? 'an item' : `${n} items`);
 
@@ -354,32 +400,47 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return add(op, `${op.type}:${op.action}:${ownerKey(op.owner)}:${op.nodeId}:${op.prop}`, (_d, n) => `${what(n)} of ${name(op.owner, op.nodeId)} on ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
       }
       case 'token.set':
-        if (op.scheme === 'dark') return plain(op, `${op.value === null ? 'Reset' : 'Changed'} the dark palette's ${quoted(tokenLabel(op.tokenId))}`);
-        return plain(op, `${op.value === null ? 'Reset' : 'Changed'} the site style ${quoted(tokenLabel(op.tokenId))}`);
+        if (op.scheme === 'dark') return plain(op, `${op.value === null ? 'Reset' : 'Changed'} the dark palette's ${quoted(tokenLabel(op.tokenId))}`, styleView(op.tokenId, 'dark'));
+        return plain(op, `${op.value === null ? 'Reset' : 'Changed'} the site style ${quoted(tokenLabel(op.tokenId))}`, styleView(op.tokenId));
       case 'token.setColorScheme':
-        return plain(op, op.mode === 'single' ? 'Gave the site one color palette' : `Gave the site a dark palette${op.mode === 'toggle' ? ' with a Light/Dark switch in the header' : ' that follows the visitor\'s device'}${op.regenerate ? ', made afresh' : ''}`);
+        // Colors, in the dark palette the site now has.
+        return plain(
+          op,
+          op.mode === 'single' ? 'Gave the site one color palette' : `Gave the site a dark palette${op.mode === 'toggle' ? ' with a Light/Dark switch in the header' : ' that follows the visitor\'s device'}${op.regenerate ? ', made afresh' : ''}`,
+          view({ kind: 'siteStyles', section: 'tok-color', ...(op.mode === 'single' ? {} : { scheme: 'dark' as const }) })
+        );
       case 'token.create':
-        return plain(op, `Added the site style ${quoted(op.label)}`);
+        return plain(op, `Added the site style ${quoted(op.label)}`, typeof res.tokenId === 'string' ? styleView(res.tokenId) : view({ kind: 'siteStyles', section: 'tok-custom' }));
       case 'token.rename':
-        return plain(op, `Renamed the site style ${quoted(declaredTokens(before).find((t) => t.id === op.tokenId)?.label ?? op.tokenId)} to ${quoted(op.label)}`);
+        // A name is edited in the author's own styles, where only they are renamed.
+        return plain(op, `Renamed the site style ${quoted(declaredTokens(before).find((t) => t.id === op.tokenId)?.label ?? op.tokenId)} to ${quoted(op.label)}`, view({ kind: 'siteStyles', section: 'tok-custom', tokenId: op.tokenId }));
       case 'token.remove':
-        return plain(op, `Removed the site style ${quoted(tokenLabel(op.tokenId))}`);
+        // Only the author's own styles are removed: their list is where it went.
+        return plain(op, `Removed the site style ${quoted(tokenLabel(op.tokenId))}`, view({ kind: 'siteStyles', section: 'tok-custom' }));
       case 'token.replace':
-        return plain(op, `Replaced the site style ${quoted(tokenLabel(op.tokenId))} with ${quoted(tokenLabel(op.withTokenId))}`);
+        return plain(op, `Replaced the site style ${quoted(tokenLabel(op.tokenId))} with ${quoted(tokenLabel(op.withTokenId))}`, styleView(op.withTokenId));
       case 'redirect.add':
       case 'redirect.update': {
         const from = typeof res.from === 'string' ? res.from : op.from;
         // Said as it was kept: the address as routes spell it, and nothing about whether anything is there yet.
         const target = op.pageId !== undefined ? quoted(after.pages[op.pageId]?.title ?? op.pageId) : op.entryId !== undefined ? quoted(findEntry(after, op.entryId)?.entry.title ?? findEntry(before, op.entryId)?.entry.title ?? op.entryId) : (res.to ?? op.to ?? '');
-        return plain(op, `${op.type === 'redirect.add' ? 'Added a redirect from' : 'Changed the redirect from'} ${from} to ${target}`);
+        return plain(op, `${op.type === 'redirect.add' ? 'Added a redirect from' : 'Changed the redirect from'} ${from} to ${target}`, redirects);
       }
       case 'redirect.remove':
-        return plain(op, `Removed the redirect from ${typeof res.from === 'string' ? res.from : op.from}`);
+        return plain(op, `Removed the redirect from ${typeof res.from === 'string' ? res.from : op.from}`, redirects);
+      case 'shell.localize':
+        return plain(op, `Gave the ${op.part} a version of its own for ${englishLanguageName(op.language)} pages`);
+      case 'shell.unlocalize':
+        return plain(op, `Removed the ${op.part}'s own version for ${englishLanguageName(op.language)} pages`);
       case 'site.update': {
+        // One entry for each section of Site styles the fields are in, linked to it; a field with none has its own.
         const render = (d: string[]) => `Changed the site ${d.length ? joinWords(d) : 'settings'}`;
         const fields = Object.keys(SITE_FIELDS).filter((f) => (op as Record<string, unknown>)[f] !== undefined);
         if (!fields.length) return add(op, 'site', render);
-        return fields.forEach((f) => add(op, 'site', render, {}, SITE_FIELDS[f]));
+        return fields.forEach((f) => {
+          const section = SITE_SECTIONS[f];
+          add(op, `site:${section ?? ''}`, render, section ? view({ kind: 'siteStyles', section }) : {}, SITE_FIELDS[f]);
+        });
       }
       case 'component.create':
         return plain(op, `Created the component ${quoted(op.name.trim())}`, designLink(res.definitionId));
@@ -505,11 +566,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(op, `Updated the ${list} component${names.length === 1 ? '' : 's'} to the theme's newer version`);
       }
       case 'asset.add':
-        return plain(op, `Added the ${op.asset.kind === 'font' ? 'font' : 'image'} ${quoted(op.asset.name)} to the library`);
+        return plain(op, `Added the ${op.asset.kind === 'font' ? 'font' : 'image'} ${quoted(op.asset.name)} to the library`, view({ kind: 'assets', assetId: op.asset.id }));
       case 'asset.update':
-        return plain(op, `Changed the details of ${quoted(assetName(op.assetId))} in the library`);
+        return plain(op, `Changed the details of ${quoted(assetName(op.assetId))} in the library`, view({ kind: 'assets', assetId: op.assetId }));
       case 'asset.remove':
-        return plain(op, `Removed ${quoted(assetName(op.assetId))} from the library`);
+        return plain(op, `Removed ${quoted(assetName(op.assetId))} from the library`, view({ kind: 'assets' }));
       case 'asset.replace': {
         // Uses whose alt text was the author's own, or went with no suggestion to replace it, are worth a look: those
         // the run has not changed or removed since.
@@ -517,10 +578,12 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const n = Array.isArray(review) ? altStillToCheck(after, op.withAssetId, review as AltReview[]).length : 0;
         const check = n ? `; check the alt text in ${n === 1 ? 'one place' : `${n} places`}` : '';
         const where = op.uses ? `in ${op.uses.length === 1 ? 'one chosen place' : `${op.uses.length} chosen places`}` : 'wherever it was used';
-        return plain(op, `Replaced ${quoted(assetName(op.assetId))} with ${quoted(assetName(op.withAssetId))} ${where}${check}`);
+        return plain(op, `Replaced ${quoted(assetName(op.assetId))} with ${quoted(assetName(op.withAssetId))} ${where}${check}`, view({ kind: 'assets', assetId: op.withAssetId }));
       }
       case 'asset.relink':
-        return plain(op, `Gave ${quoted(assetName(op.assetId))} a new image file`);
+        return plain(op, `Gave ${quoted(assetName(op.assetId))} a new image file`, view({ kind: 'assets', assetId: op.assetId }));
+      case 'asset.edit':
+        return plain(op, op.edit ? `Cropped or turned ${quoted(assetName(op.assetId))}` : `Showed ${quoted(assetName(op.assetId))} as it was before it was cropped or turned`, view({ kind: 'assets', assetId: op.assetId }));
       case 'collection.create':
         return plain(op, `Added the ${quoted(after.collections[op.collectionId]?.settings.name ?? op.collectionId)} collection`, collectionLink(op.collectionId));
       case 'collection.update':
@@ -545,15 +608,24 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(op, `Deleted the entry ${quoted(before.collections[op.collectionId]?.entries[op.entryId]?.title ?? op.entryId)}`, collectionLink(op.collectionId));
       case 'brief.update':
         // Never what it says: the brief is the author's own.
-        return plain(op, 'Changed the project brief');
+        return plain(op, 'Changed the project brief', view({ kind: 'brief' }));
+      // The to-do list (#1928): each task by its title, linked to the Project tab, where the list is.
       case 'task.add':
-      case 'task.update':
+        return add(op, `task:add:${op.taskId}`, () => `Added task ${quoted(cutTitle(op.title))}`, TASKS_LINK);
+      // Ticked off and opened again, or a note cleared and rewritten, in one run: the card says where the task ended up.
       case 'task.setDone':
-      case 'task.move':
+        return add(op, `task:done:${op.taskId}`, () => `${lastOp('task.setDone', op.taskId)?.done ? 'Ticked off' : 'Reopened'} task ${quoted(cutTitle(taskTitle(op.taskId)))}`, TASKS_LINK);
+      case 'task.update':
+        return add(op, `task:update:${op.taskId}`, () => {
+          const last = lastOp('task.update', op.taskId)!;
+          return `${last.title === undefined && last.target === undefined ? (last.note ? 'Changed the note on' : 'Removed the note from') : 'Changed'} task ${quoted(cutTitle(taskTitle(op.taskId)))}`;
+        }, TASKS_LINK);
       case 'task.remove':
+        return add(op, `task:remove:${op.taskId}`, () => `Removed task ${quoted(cutTitle(taskTitle(op.taskId)))}`, TASKS_LINK);
+      case 'task.move':
       case 'task.clearCompleted':
-        // Never reached (a run can't change the to-do list), and never what a task says.
-        return plain(op, 'Changed the project’s to-do list');
+        // Never sent by a run (update_project_tasks composes neither), and never what a task says.
+        return plain(op, 'Changed the project’s to-do list', TASKS_LINK);
       case 'source.upsert':
         return plain(op, `Changed the external source ${quoted(op.name)}`);
       case 'source.remove':

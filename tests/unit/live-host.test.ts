@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AiEvent, ChatMessage, LiveHostState, LiveJoinRequest, LivePresence, LiveRun } from '../../src/shared/api';
 import type { RunDelegation } from '../../src/agent/orchestrator';
-import { LIVE_AI_SETUP_PROBLEM, type LiveAiContext } from '../../src/shared/live/ai';
+import { LIVE_AI_SETUP_PROBLEM, type LiveAiAnswerValue, type LiveAiContext } from '../../src/shared/live/ai';
 import { LIVE_CLOSE_CODES } from '../../src/shared/live/close-codes';
 import { newNonce, newRoomId, verifyHostChallenge } from '../../src/shared/live/crypto';
 import type { GuestRole } from '../../src/shared/live/limits';
@@ -1198,7 +1198,7 @@ describe('spotlights, edits and connections in the editor (#768)', () => {
 function withAi(h: ReturnType<typeof editor>) {
   const sends: Array<{ opening: string; text: string; context: LiveAiContext; delegation: RunDelegation; start: (runId?: string) => string | null }> = [];
   const stops: string[] = [];
-  const answers: Array<[string, string, string]> = [];
+  const answers: Array<[string, string, LiveAiAnswerValue]> = [];
   h.manager.ai = {
     send: (opening, text, context, delegation) =>
       new Promise((resolve) => {
@@ -1316,7 +1316,7 @@ describe('the host’s AI for collaborators (#769)', () => {
     // A reply that ends part way through a path has that end taken out.
     h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', 'Done at /Users/host/site. Copied to /Volumes/Priv', { result: { status: 'completed', summary: 'Made it bigger.', changes: [{ label: 'Heading size', operations: ['node.setStyle'] }], validation: [], canUndo: true } }) }));
     const last = aiEvents(socket, 'ai:turn').at(-1)!.payload;
-    expect(last).toMatchObject({ kind: 'turn', turn: { reply: 'Done at …. Copied to …', result: { status: 'completed', summary: 'Made it bigger.', changes: ['Heading size'] } } });
+    expect(last).toMatchObject({ kind: 'turn', turn: { reply: 'Done at …. Copied to …', result: { status: 'completed', summary: 'Made it bigger.', changes: [{ label: 'Heading size' }] } } });
     expect(JSON.stringify(last)).not.toContain('node.setStyle');
     const count = aiEvents(socket, 'ai:turn').length;
     h.manager.aiEvent(event('run-1', { kind: 'text', text: 'late' }));
@@ -1389,7 +1389,7 @@ describe('the host’s AI for collaborators (#769)', () => {
     h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', 'Done.', { result: { status: 'completed', summary: 'Done.', changes: [{ label: 'Heading' }], validation: [], canUndo: true } }) }));
     const turns = aiEvents(socket, 'ai:turn').map((f) => f.payload);
     expect(JSON.stringify(turns)).not.toContain('progress after the stop');
-    expect(turns.at(-1)).toMatchObject({ kind: 'turn', turn: { runId: 'run-1', result: { status: 'completed', changes: ['Heading'] } } });
+    expect(turns.at(-1)).toMatchObject({ kind: 'turn', turn: { runId: 'run-1', result: { status: 'completed', changes: [{ label: 'Heading' }] } } });
     // A stop that was only a stop keeps the reason the guest was given.
     const again = await running();
     expect(again.h.manager.setRole(again.run, 'g1', 'viewer')).toEqual({ ok: true });
@@ -1410,7 +1410,7 @@ describe('the host’s AI for collaborators (#769)', () => {
     next.receive(ready(roomId));
     next.receive(roster('collaborator'));
     await until(() => aiEvents(next, 'ai:turn').length, 'the ending sent again');
-    expect(aiEvents(next, 'ai:turn').at(-1)!.payload).toMatchObject({ kind: 'turn', turn: { runId: 'run-1', result: { status: 'completed', changes: ['Heading'] } } });
+    expect(aiEvents(next, 'ai:turn').at(-1)!.payload).toMatchObject({ kind: 'turn', turn: { runId: 'run-1', result: { status: 'completed', changes: [{ label: 'Heading' }] } } });
   });
 
   it('never lets a guest start a request while the host is away from the relay', async () => {
@@ -1426,7 +1426,7 @@ describe('the host’s AI for collaborators (#769)', () => {
   });
 
   it('lets a guest stop or answer only its own request while it runs', async () => {
-    const { socket, ai } = await running();
+    const { socket, ai, h } = await running();
     aiCall(socket, 'q1', 'ai.stop', ['run-host']);
     expect(await answerTo(socket, 'q1')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
     aiCall(socket, 'q2', 'ai.answer', ['run-host', 'qn', 'Yes']);
@@ -1434,6 +1434,18 @@ describe('the host’s AI for collaborators (#769)', () => {
     aiCall(socket, 'q3', 'ai.answer', ['run-1', 'qn', 'Yes']);
     expect(await answerTo(socket, 'q3')).toMatchObject({ ok: true, result: true });
     expect(ai.answers).toEqual([['run-1', 'qn', 'Yes']]);
+    // A picture answers only from those the question offered (#2029): never another of the host's images, nor one for a
+    // question that offered none, nor a document it listed.
+    h.manager.aiEvent(event('run-1', { kind: 'message', message: reply('run-1', '', { questions: [{ id: 'qn', text: 'Which photo?', choices: [], images: [{ assetId: 'img-1', name: 'Hero' }, { assetId: 'img-2', name: 'Hero' }, { assetId: 'doc-1', name: 'Menu', kind: 'document' }] }, { id: 'qt', text: 'Which?', choices: ['A'] }] }) }));
+    aiCall(socket, 'q3b', 'ai.answer', ['run-1', 'qn', { assetId: 'img-2' }]);
+    expect(await answerTo(socket, 'q3b')).toMatchObject({ ok: true, result: true });
+    for (const [id, args] of [['q3c', ['run-1', 'qn', { assetId: 'img-9' }]], ['q3d', ['run-1', 'qn', { assetId: 'doc-1' }]], ['q3e', ['run-1', 'qt', { assetId: 'img-1' }]], ['q3f', ['run-1', 'qx', { assetId: 'img-1' }]]] as const) {
+      aiCall(socket, id, 'ai.answer', [...args]);
+      expect(await answerTo(socket, id), id).toMatchObject({ ok: true, result: false });
+    }
+    aiCall(socket, 'q3g', 'ai.answer', ['run-host', 'qn', { assetId: 'img-2' }]);
+    expect(await answerTo(socket, 'q3g')).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(ai.answers).toEqual([['run-1', 'qn', 'Yes'], ['run-1', 'qn', { assetId: 'img-2' }]]);
     aiCall(socket, 'q4', 'ai.stop', ['run-1']);
     expect(await answerTo(socket, 'q4')).toMatchObject({ ok: true });
     expect(ai.stops).toEqual(['run-1']);

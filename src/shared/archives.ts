@@ -1,38 +1,32 @@
 /**
  * Collection archives: the pages that list a collection's published entries, newest first, a page size at a time.
  * Each collection has an index at its own address (`/blog/`, then `/blog/page/2/`, `/blog/page/3/`...) and, unless it
- * says otherwise, each of its categories and tags with a published entry has an archive (`/blog/category/news/`, then
- * `/blog/category/news/page/2/`...; `/blog/tag/nitrogen/`...). They are static pages the generator writes from these lists: nothing is looked up
+ * says otherwise, each term of its groupings with a published entry has an archive (`/blog/category/news/`, then
+ * `/blog/category/news/page/2/`...; `/blog/tag/nitrogen/`...; `/routes/massif/valais/` for a grouping of its own, in
+ * a folder named after it). They are static pages the generator writes from these lists: nothing is looked up
  * in the visitor's browser. Which pages exist is decided here, once, so every file, Previous/Next link and sitemap
  * line agrees about it.
  */
 import type { Collection, EntryDoc, ProjectState } from './types';
-import { archivePageSize, findEntry, hasArchivePages, hasTermArchives, isDraftEntry, isTermId, siteEntries } from './collections';
+import { ARCHIVE_FOLDERS, archivePageSize, findEntry, groupingFolder, hasArchivePages, hasTermArchives, isArchiveGrouping, isDraftEntry, isTermId, siteEntries } from './collections';
 import { hasTerm, publishedEntries } from './entry-feed';
 import { validateRoute } from './routes';
 import { siteLanguage } from './languages';
 import { visitorTextFor } from './visitor-text';
 
-/** The groupings whose terms have archives of their own, each with the folder under the collection's address they are in. */
-export const ARCHIVE_TAXONOMIES = { categories: 'category', tags: 'tag' } as const;
-export type ArchiveTaxonomy = keyof typeof ARCHIVE_TAXONOMIES;
-
-/** Whether a grouping's terms have archives of their own. */
-export const isArchiveTaxonomy = (id: unknown): id is ArchiveTaxonomy => id === 'categories' || id === 'tags';
-
-/** A term whose archive a page is of: its grouping and its ID there. */
+/** A term whose archive a page is of: its grouping (categories, tags, or one of the collection's own) and its ID there. */
 export interface ArchiveTerm {
-  taxonomy: ArchiveTaxonomy;
+  taxonomy: string;
   id: string;
 }
 
 /** Whether two archive pages are of the same series: both the index (no term), or both of one term of one grouping. */
 export const sameTerm = (a: ArchiveTerm | undefined, b: ArchiveTerm | undefined): boolean => (a && b ? a.taxonomy === b.taxonomy && a.id === b.id : !a && !b);
 
-/** One page of a collection's index or of one of its category or tag archives. */
+/** One page of a collection's index or of one of its terms' archives. */
 export interface ArchivePage {
   collectionId: string;
-  /** The category or tag the page lists; absent on the collection's index. */
+  /** The term the page lists; absent on the collection's index. */
   term?: ArchiveTerm;
   /** Its number in its series, from 1. */
   page: number;
@@ -46,22 +40,28 @@ export interface ArchivePage {
   entryIds: string[];
 }
 
-/** The address of page `n` of a collection's index (no `term`) or of one category's or tag's archive. */
+/** The address of page `n` of a collection's index (no `term`) or of one term's archive. */
 export function archiveRoute(prefix: string, term: ArchiveTerm | undefined, n: number): string {
-  const first = term ? `${prefix}${ARCHIVE_TAXONOMIES[term.taxonomy]}/${term.id}/` : prefix;
+  const first = term ? `${prefix}${groupingFolder(term.taxonomy)}/${term.id}/` : prefix;
   return n <= 1 ? first : `${first}page/${n}/`;
 }
 
-/** The path after the collection's prefix in a possible generated archive address. */
-export function archivePathTail(prefix: string, route: string): string | null {
+/**
+ * The path after the collection's prefix in a possible generated archive address, for a collection with these archive
+ * `folders` (archiveFolders of its settings; the built-in ones unless given).
+ */
+export function archivePathTail(prefix: string, route: string, folders: readonly string[] = ARCHIVE_FOLDERS): string | null {
   if (!route.toLowerCase().startsWith(prefix.toLowerCase())) return null;
-  const tail = route.slice(prefix.length);
-  return /^(?:page\/\d+\/|(?:category|tag)\/[a-z0-9-]+\/(?:page\/\d+\/)?)?$/.test(tail.toLowerCase()) ? tail : null;
+  const tail = route.slice(prefix.length).toLowerCase();
+  if (/^(?:page\/\d+\/)?$/.test(tail)) return route.slice(prefix.length);
+  const m = /^([a-z0-9-]+)\/[a-z0-9-]+\/(?:page\/\d+\/)?$/.exec(tail);
+  return m && m[1] !== 'page' && folders.includes(m[1]) ? route.slice(prefix.length) : null;
 }
 
 /** The terms of one of a collection's groupings, by ID, in the order they are offered: only those a valid address can name. */
-export function archiveTerms(collection: Collection, taxonomy: ArchiveTaxonomy): Array<{ id: string; label: string }> {
-  const terms = collection.settings?.taxonomies?.[taxonomy]?.terms;
+export function archiveTerms(collection: Collection, taxonomy: string): Array<{ id: string; label: string }> {
+  const taxonomies = collection.settings?.taxonomies;
+  const terms = taxonomies && Object.hasOwn(taxonomies, taxonomy) ? taxonomies[taxonomy]?.terms : undefined;
   if (!terms || typeof terms !== 'object') return [];
   return Object.keys(terms)
     .filter((id) => isTermId(id))
@@ -69,9 +69,26 @@ export function archiveTerms(collection: Collection, taxonomy: ArchiveTaxonomy):
 }
 
 /**
- * Every archive page of the site, collections by ID, each one's index first, then its categories and then its tags,
- * each in the order they are offered. A collection's index always has its first page, even with nothing to list yet;
- * a category's or tag's archive exists only while it has a published entry. An archive page never takes an address something the website
+ * The groupings of a collection whose terms can have archives, in the order their archives come: categories, tags,
+ * then its own in the order it has them (see isArchiveGrouping).
+ */
+export function archiveGroupings(collection: Collection): string[] {
+  const taxonomies = collection.settings?.taxonomies;
+  if (!taxonomies || typeof taxonomies !== 'object') return [];
+  const ids = Object.keys(taxonomies).filter((id) => isArchiveGrouping(id) && !!taxonomies[id] && typeof taxonomies[id] === 'object');
+  return [...ids.filter((id) => id === 'categories'), ...ids.filter((id) => id === 'tags'), ...ids.filter((id) => id !== 'categories' && id !== 'tags')];
+}
+
+/** What a grouping is called: its own name, else its ID. */
+export const groupingName = (collection: Collection | undefined, taxonomy: string): string => {
+  const t = collection?.settings?.taxonomies && Object.hasOwn(collection.settings.taxonomies, taxonomy) ? collection.settings.taxonomies[taxonomy] : undefined;
+  return typeof t?.label === 'string' && t.label.trim() ? t.label.trim() : taxonomy;
+};
+
+/**
+ * Every archive page of the site, collections by ID, each one's index first, then its categories, its tags and its
+ * other groupings' terms (archiveGroupings), each in the order they are offered. A collection's index always has its first page, even with nothing to list yet;
+ * a term's archive exists only while it has a published entry. An archive page never takes an address something the website
  * has holds (a page, an entry, an old address kept working, another collection's own address, another archive page,
  * as a project made before archives or edited by hand may have): its series stops before it, so no Previous or Next
  * link leads somewhere else. A draft holds nothing here: the website leaves it out, and its archive page shows there.
@@ -132,7 +149,7 @@ export function archivePages(state: ProjectState): ArchivePage[] {
     };
     series(undefined, all);
     if (!hasTermArchives(collection.settings)) continue;
-    for (const taxonomy of Object.keys(ARCHIVE_TAXONOMIES) as ArchiveTaxonomy[]) {
+    for (const taxonomy of archiveGroupings(collection)) {
       for (const { id: term } of archiveTerms(collection, taxonomy)) {
         const listed = all.filter((e) => hasTerm(e, taxonomy, term));
         if (listed.length) series({ taxonomy, id: term }, listed);
@@ -146,7 +163,7 @@ export function archivePages(state: ProjectState): ArchivePage[] {
 export const termArchiveKey = (collectionId: string, term: ArchiveTerm): string => `${collectionId}\n${term.taxonomy}\n${term.id}`;
 
 /**
- * The address of the first page of every category's and tag's archive the website has, by termArchiveKey: a plain
+ * The address of the first page of every term's archive the website has, by termArchiveKey: a plain
  * record, so a cached run sees the same addresses as the same value.
  */
 export function termArchiveRoutes(pages: readonly ArchivePage[]): Record<string, string> {
@@ -163,9 +180,9 @@ export const fillWords = (text: string, values: Record<string, string | number>)
 const ownText = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : '');
 
 /**
- * What an index (no `term`) or a category's or tag's archive says of itself when the author has not said: an index the
- * site's description, else a sentence naming the collection and the site; a category or tag a sentence naming it, the
- * collection and the site, in the site's language.
+ * What an index (no `term`) or a term's archive says of itself when the author has not said: an index the site's
+ * description, else a sentence naming the collection and the site; a term a sentence naming it (and its grouping, for
+ * one of the collection's own), the collection and the site, in the site's language.
  */
 export function defaultArchiveDescription(state: Pick<ProjectState, 'site' | 'collections'>, collectionId: string, term?: ArchiveTerm): string {
   const site = state.site;
@@ -175,14 +192,26 @@ export function defaultArchiveDescription(state: Pick<ProjectState, 'site' | 'co
   if (!term) return ownText(site.description) || fillWords(words.archiveDescription, fills);
   const found = collection ? archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id) : undefined;
   const label = found?.label ?? term.id;
-  return term.taxonomy === 'tags' ? fillWords(words.archiveTagDescription, { ...fills, tag: label }) : fillWords(words.archiveCategoryDescription, { ...fills, category: label });
+  if (term.taxonomy === 'tags') return fillWords(words.archiveTagDescription, { ...fills, tag: label });
+  if (term.taxonomy === 'categories') return fillWords(words.archiveCategoryDescription, { ...fills, category: label });
+  return fillWords(words.archiveTermDescription, { ...fills, term: label, grouping: groupingName(collection, term.taxonomy) });
+}
+
+/** Whether an archive asks search engines not to list it: only a tag's archive can, by its tag's own setting. */
+export function archiveNoindex(state: Pick<ProjectState, 'collections'>, archive: Pick<ArchivePage, 'collectionId' | 'term'>): boolean {
+  const term = archive.term;
+  if (!term || term.taxonomy !== 'tags') return false;
+  const collection = Object.hasOwn(state.collections ?? {}, archive.collectionId) ? state.collections[archive.collectionId] : undefined;
+  const found = collection ? archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id) : undefined;
+  const stored = found ? collection!.settings.taxonomies?.[term.taxonomy]?.terms?.[found.id] : undefined;
+  return stored?.noindex === true;
 }
 
 /**
  * What one archive page is called and says of itself, in the site's language: its heading (the collection's name, or
- * the category's or tag's), its name in a trail (the heading, then its page number after the first), its browser
- * title (that name and the site's), and its description for search engines and link previews: the collection's, the
- * category's or the tag's own, else the default (defaultArchiveDescription). Every page of a series says the same.
+ * the term's), its name in a trail (the heading, then its page number after the first), its browser title (that name
+ * and the site's), and its description for search engines and link previews: the collection's or the term's own,
+ * else the default (defaultArchiveDescription). Every page of a series says the same.
  */
 export function archiveWords(state: Pick<ProjectState, 'site' | 'collections'>, archive: Pick<ArchivePage, 'collectionId' | 'term' | 'page' | 'pages'>): { heading: string; name: string; title: string; description: string } {
   const site = state.site;

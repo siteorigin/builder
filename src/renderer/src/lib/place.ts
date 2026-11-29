@@ -4,7 +4,7 @@ import { api, commitIfUnchanged, errorText, getState, setState, toast, useStore 
 import { trackApply, type ApplyOutcome } from './pending';
 import { reviewImport } from './import-review';
 
-/** Asks the Assets panel to open on one image or document. `detail`: { opening, assetId }. */
+/** Asks the Assets panel to open on one image or document, or (with no `assetId`) on its library. `detail`: { opening, assetId? }. */
 export const SHOW_ASSET_EVENT = 'builder-show-asset';
 
 /**
@@ -24,7 +24,7 @@ export function takeShowAsset(): { opening: string; assetId: string } | null {
 }
 
 /**
- * Open the Assets panel on an image, document or font, if it is still in the opening of the project it was offered in. A
+ * Open the Assets panel on an image, document, video or font, if it is still in the opening of the project it was offered in. A
  * panel already built hears it as SHOW_ASSET_EVENT; one built by this showing takes it from `takeShowAsset` as it
  * mounts. Either way the panel checks the opening again, so a request left over from another opening does nothing.
  */
@@ -32,10 +32,22 @@ export function showAsset(opening: string, assetId: string): void {
   const snap = getState().snapshot;
   if (snap?.workspaceKey !== opening) return;
   const kind = Object.hasOwn(snap.state.assets.assets, assetId) ? snap.state.assets.assets[assetId]?.kind : undefined;
-  if (kind !== 'image' && kind !== 'document' && kind !== 'font') return toast('That file is no longer in Assets.', 'info');
+  if (kind !== 'image' && kind !== 'document' && kind !== 'video' && kind !== 'font') return toast('That file is no longer in Assets.', 'info');
   unshown = { opening, assetId };
   setState({ leftTab: 'assets' });
   window.dispatchEvent(new CustomEvent(SHOW_ASSET_EVENT, { detail: { opening, assetId } }));
+}
+
+/**
+ * Open the Assets panel on its library, closing any file's details it had open, in the opening of the project it was
+ * offered in.
+ */
+export function showLibrary(opening: string): void {
+  if (getState().snapshot?.workspaceKey !== opening) return;
+  // A file asked for earlier and not yet shown gives way to the library.
+  unshown = null;
+  setState({ leftTab: 'assets' });
+  window.dispatchEvent(new CustomEvent(SHOW_ASSET_EVENT, { detail: { opening } }));
 }
 
 /** none: no image arrived. placed: the image is in the field. kept: it is in Assets, and not in the field. */

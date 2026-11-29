@@ -7,7 +7,8 @@ import { toolOverrides, webMcpOn } from '@shared/webmcp';
 import { searchService } from '@shared/site-search';
 import { hasCode } from '@shared/site-code';
 import { inspectPageStructuredData } from '@shared/page-structured-data';
-import { fathomSiteId } from '@shared/integrations';
+import { asksConsent, usableIntegrations } from '@shared/integrations';
+import { verificationCodes } from '@shared/site-verification';
 import { crawlerRules, storedCrawlerPolicy } from '@shared/crawler-policy';
 import type { CollectionFieldSchema, ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, SlotDef } from '@shared/types';
 import { isBinding, slotChildren } from '@shared/types';
@@ -18,15 +19,21 @@ import { childLists, displayName, enclosingRepeatProp, getTree, subtreeIds } fro
 import { slotDecl } from '@engine/slots';
 import { shownSlots } from '@engine/theme-updates';
 import { TABLE_LIMITS } from '@engine/table';
-import { effectiveTokens, isDraftPage } from '@generator/index';
+import { effectiveTokens, isDraftPage, notFoundLanguageSections, publishedState } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict } from '@generator/static-pages';
 import { hasDarkPalette } from '@shared/color-scheme';
+import { familyUses, projectFontFamilies } from '@shared/fonts';
 import { catalogueEntries, getTheme } from '@catalogue/index';
 import { hasCollections } from '@shared/entry-feed';
-import { collectionHasBody, collectionKind, hasArchivePages, hasDetailPages, inSiteFeed, isSyncedCollection, keptPublishedAddresses, pagesPrefix } from '@shared/collections';
+import { collectionHasBody, collectionKind, hasArchivePages, hasDetailPages, inSiteFeed, isDraftEntry, isSyncedCollection, keptPublishedAddresses, pagesPrefix, siteEntries } from '@shared/collections';
+import { loopText, redirectRecord, VIA_SHOWN, redirectSourceProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
+import { redirectHost } from '@generator/host-redirects';
+import { MAX_RESULT_CHARS } from './result';
+import { archivePages } from '@shared/archives';
 import { teaserFields } from '@shared/page-teasers';
 import { pageParents } from '@shared/page-tree';
-import { notFoundCopy } from '@shared/not-found';
+import { notFoundCopy, notFoundLinks, notFoundSearch } from '@shared/not-found';
+import { searchPageRoute } from '@generator/structured-data';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { isLanguageCode, pageLanguage, siteDirection, siteLanguage, translationPeers } from '@shared/languages';
 import { builtInLanguage } from '@shared/built-in-language';
@@ -136,6 +143,12 @@ function pageLanguageSummary(state: ProjectState, p: PageDoc): { language?: stri
   return { ...(isLanguageCode(p.language) ? { language: p.language } : {}), ...(peers.length ? { translations: peers.map((t) => t.id) } : {}) };
 }
 
+/** What the not-found page says in the site's language, and in each language section it changes to (see notFoundLanguageSections). */
+function notFoundPageSummary(state: ProjectState) {
+  const sections = notFoundLanguageSections(state).map((s) => ({ under: s.route, language: s.language, ...notFoundCopy(state.site, s.language) }));
+  return { ...notFoundCopy(state.site), ...(sections.length ? { sections } : {}) };
+}
+
 /** The pieces of visitor text with the author's own wording, by language, or nothing when there are none. */
 function visitorTextSummary(state: ProjectState): { visitorTextSet?: Record<string, string[]> } {
   const all = state.site.visitorText;
@@ -150,7 +163,7 @@ function visitorTextSummary(state: ProjectState): { visitorTextSet?: Record<stri
 }
 
 /** How much visitor wording one read_project result holds before it leaves the rest to a read of its own. */
-const VISITOR_TEXT_READ_CHARS = 14000;
+const VISITOR_TEXT_READ_CHARS = 16500;
 /** The longest language code the read names, as the tool's `language` argument takes it. */
 export const VISITOR_TEXT_CODE_LIMIT = 100;
 /** How many characters of left-out language codes one result names; past that it counts the rest. */
@@ -220,12 +233,120 @@ export function visitorTextRead(state: ProjectState, language?: string, keys?: r
 const libraryHasImage = (state: ProjectState, id: unknown) => typeof id === 'string' && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id]?.kind === 'image';
 
 /**
- * The site's own sharing image and icon (whether it has them) and how many old addresses it keeps. What the audit
- * makes of them, and of everything else, is audit_seo's to say.
+ * The site's own sharing image and icon (whether it has them), how many old addresses it keeps, and the host their
+ * redirect rules are written for, once it keeps any or the author chose one (read_project sections ["redirects"] lists
+ * them). What the audit makes of them, and of everything else, is audit_seo's to say.
  */
 function siteSeoSummary(state: ProjectState) {
-  const redirects = (Array.isArray(state.site.redirects) ? state.site.redirects.length : 0) + keptPublishedAddresses(state).length;
-  return { socialImageSet: libraryHasImage(state, state.site.socialImage), faviconSet: libraryHasImage(state, state.site.favicon), ...(redirects ? { redirectCount: redirects } : {}) };
+  // Counted as the redirects section lists them: a damaged one is no redirect.
+  const redirects = (Array.isArray(state.site.redirects) ? state.site.redirects.filter((r) => redirectRecord(r)).length : 0) + keptPublishedAddresses(state).length;
+  const host = redirects || state.site.redirectHost !== undefined ? { redirectHost: redirectHost(state.site) } : {};
+  return { socialImageSet: libraryHasImage(state, state.site.socialImage), faviconSet: libraryHasImage(state, state.site.favicon), ...(redirects ? { redirectCount: redirects } : {}), ...host };
+}
+
+/** The most old addresses one read of read_project's redirects section lists; the next read goes on from nextOffset. */
+export const REDIRECTS_LISTED = 100;
+
+/** Why an old address sends visitors nowhere, in words. */
+function redirectProblemText(p: Exclude<RedirectProblem, { kind: 'chain' }>): string {
+  if (p.kind === 'loop') {
+    // A loop of however many old addresses takes as little room as a chain does: its first few are named.
+    const round = loopText(p.cycle, p.from).split(' → ');
+    return `goes round in a loop: ${round.length > VIA_SHOWN + 1 ? `${round.slice(0, VIA_SHOWN).join(' → ')} → … (${p.cycle.length} addresses in all)` : round.join(' → ')}`;
+  }
+  if (p.kind === 'missing') return `leads to ${p.to}, which the site does not have`;
+  if (p.kind === 'self') return 'leads to itself';
+  return 'leads to something that is not an address of the site';
+}
+
+/**
+ * Every old address the site keeps, as read_project's redirects section gives it: the author's and the ones moves
+ * recorded (site.redirects), then each address an export delivered for a page or entry that has left it since, each
+ * with what it names (pageId, entryId or to) and where it sends visitors on the website now, worked out as the website
+ * does (resolveRedirects, publishedState): a draft holds no address there, and a redirect ending at one is left out
+ * until it is published. One that sends visitors nowhere says why; one the website leaves out says that instead. Each
+ * is changed or removed by its from, whichever kind it is. A long list comes a part at a time, from `offset`, each part
+ * at most REDIRECTS_LISTED and as much as one result holds.
+ */
+export function redirectsRead(state: ProjectState, offset = 0, room = MAX_RESULT_CHARS - 1000) {
+  const stored = Array.isArray(state.site.redirects) ? state.site.redirects.flatMap((r) => redirectRecord(r) ?? []) : [];
+  const published = keptPublishedAddresses(state);
+  const { live, problems } = resolveRedirects(state, 'website');
+  const liveAt = new Map(live.map((l) => [l.from.toLowerCase(), l]));
+  const problemAt = new Map(problems.flatMap((p) => (p.kind === 'chain' ? [] : [[p.from.toLowerCase(), p] as const])));
+  // The places that hold their addresses on the website, as resolveRedirects has them there: no draft page among them.
+  const holders = Object.values(state.pages).filter((p) => !isDraftPage(state, p));
+  const pageAt = new Set(holders.map((p) => p.route.toLowerCase()));
+  const entries = siteEntries({ ...state, pages: Object.fromEntries(holders.map((p) => [p.id, p])) });
+  const entryAt = new Map(entries.map((e) => [e.route.toLowerCase(), e]));
+  const entryIds = new Set(entries.map((e) => e.entry.id));
+  // What an export serves when the site has drafts: publishedState works the redirects out again without them, and
+  // can leave out one the first pass kept (an archive page back at its address once a draft's redirect is gone).
+  const site = publishedState(state);
+  const exported = site === state ? null : new Set(resolveRedirects(site, 'website').live.map((l) => l.from.toLowerCase()));
+  const held = new Set<string>();
+  // A collection's archive pages, by address, worked out only when a redirect to another address might be at one.
+  let archiveAt: Set<string> | undefined;
+  const all = [...stored.map((rule) => ({ rule, kept: false })), ...published.map((rule) => ({ rule, kept: true }))];
+  const rows = all.map(({ rule, kept }) => {
+    const key = rule.from.toLowerCase();
+    const row: Record<string, unknown> = {
+      from: rule.from,
+      ...(rule.pageId !== undefined ? { pageId: rule.pageId } : rule.entryId !== undefined ? { entryId: rule.entryId } : { to: rule.to }),
+      source: kept ? 'published' : rule.custom ? 'author' : 'move',
+      ...(rule.archiveOf !== undefined ? { archiveOf: rule.archiveOf } : {})
+    };
+    // Left out as resolveRedirects leaves it out, in its order: the first one it keeps at an address wins it, so one
+    // before it that leads to nothing leaves the address to the next.
+    const bad = redirectSourceProblem(rule.from);
+    const inactive = bad
+      ? `not an old address the website can keep: ${bad}`
+      : pageAt.has(key)
+        ? 'a page has this address now, so visitors get the page'
+        : entryAt.has(key)
+          ? isDraftEntry(entryAt.get(key)!.entry)
+            ? 'a draft entry has this address, and the website leaves this redirect out with it'
+            : 'an entry has this address now, so visitors get the entry'
+          : held.has(key)
+            ? 'an earlier redirect has this address (update and remove change the first one kept at an address)'
+            : rule.pageId !== undefined && !Object.hasOwn(state.pages, rule.pageId)
+              ? 'the page it leads to is gone'
+              : rule.entryId !== undefined && !entryIds.has(rule.entryId)
+                ? 'the entry it leads to is gone or has no page of its own'
+                : rule.to !== undefined && (archiveAt ??= new Set(archivePages(state).map((p) => p.route.toLowerCase()))).has(key)
+                  ? "a collection's archive page has this address, so visitors get that page"
+                  : null;
+    if (inactive) row.inactive = inactive;
+    else {
+      held.add(key);
+      const at = liveAt.get(key);
+      const problem = problemAt.get(key);
+      if (at) {
+        Object.assign(row, { leadsTo: at.to, title: at.title, ...(at.hops ? { via: at.via } : {}) });
+        if ((at.page && isDraftPage(state, at.page)) || (at.entry && isDraftEntry(at.entry.entry))) row.inactive = 'it leads to a draft, so the website leaves it out until that is published';
+        else if (exported && !exported.has(key)) row.inactive = 'the published website has something else at this address, so it leaves this redirect out';
+      } else if (problem) row.problem = redirectProblemText(problem);
+    }
+    return row;
+  });
+  const start = Math.min(Math.max(0, Math.floor(offset)), rows.length);
+  const part: Array<Record<string, unknown>> = [];
+  let size = 0;
+  for (let i = start; i < rows.length && part.length < REDIRECTS_LISTED; i++) {
+    const len = JSON.stringify(rows[i]).length + 1;
+    // Always at least one, however long, so a read never stops short of where it was sent.
+    if (part.length && size + len > room) break;
+    size += len;
+    part.push(rows[i]);
+  }
+  const next = start + part.length;
+  return {
+    redirectHost: redirectHost(state.site),
+    count: rows.length,
+    ...(start ? { offset: start } : {}),
+    redirects: part,
+    ...(next < rows.length ? { nextOffset: next, note: `Shows ${start + 1}-${next} of ${rows.length}: read the rest with read_project sections ["redirects"] and offset ${next}.` } : {})
+  };
 }
 
 /**
@@ -255,6 +376,19 @@ export function pageIdFor(state: ProjectState, ref: string): string | null {
 }
 
 /**
+ * The not-found page's search box and recovery links, once the author has set either: whether the box was asked for
+ * and the page it sends words to (null while no published page runs the site's search, so the box is left out), and
+ * each link's label and target.
+ */
+function notFoundRecoverySummary(state: ProjectState): { search?: { on: true; searchPage: string | null }; links?: Array<{ label: string; link: { type: string; target: string } }> } {
+  const links = notFoundLinks(state.site);
+  return {
+    ...(notFoundSearch(state.site) ? { search: { on: true as const, searchPage: searchPageRoute(state) } } : {}),
+    ...(links.length ? { links } : {})
+  };
+}
+
+/**
  * The site's agentic discovery settings, only while they differ from the defaults (llms.txt on, the full text and
  * Markdown copies off, the summary taken from the description), so a site that left them alone stays small.
  */
@@ -267,22 +401,59 @@ function agentDiscoverySummary(site: ProjectState['site']): { agentDiscovery?: R
 }
 
 /**
- * The site's own code and integrations, only while it has some: how long each piece of code is (read_project with the
- * siteCode section gives it in full) and each integration's settings.
+ * The site's own code, only while it has some: how long each piece is (read_project with the siteCode section gives it
+ * in full).
  */
 function siteCodeSummary(site: ProjectState['site']): { siteCode?: Record<string, unknown> } {
   const out: Record<string, unknown> = {};
   if (hasCode(site.headCode)) out.headCode = { characters: site.headCode.length };
   if (hasCode(site.globalCss)) out.globalCss = { characters: site.globalCss.length };
-  const fathom = fathomSiteId(site);
-  if (fathom) out.integrations = { fathom: { siteId: fathom } };
   return Object.keys(out).length ? { siteCode: out } : {};
+}
+
+/**
+ * The site's integrations and search engine verification codes as the website uses them, each only while it has some,
+ * in the shape site.update takes them (update_site_seo takes Fathom's as fathomSiteId).
+ */
+function integrationsSummary(site: ProjectState['site']): { integrations?: Record<string, unknown>; privacyConsent?: true; verification?: Record<string, string> } {
+  const integrations = usableIntegrations(site);
+  const verification = verificationCodes(site);
+  return {
+    ...(integrations.length ? { integrations: Object.fromEntries(integrations.map(({ integration, settings }) => [integration.id, settings])) } : {}),
+    // Whether visitors are asked before the integrations and the head code's scripts load (site.update privacyConsent).
+    ...(asksConsent(site) ? { privacyConsent: true as const } : {}),
+    ...(verification ? { verification: { ...verification } } : {})
+  };
 }
 
 /** The site's crawler policy as the website follows it, only while it differs from the default (every crawler let in). */
 function crawlerPolicySummary(site: ProjectState['site']): { crawlerPolicy?: ReturnType<typeof storedCrawlerPolicy> } {
   const policy = storedCrawlerPolicy(crawlerRules(site));
   return policy ? { crawlerPolicy: policy } : {};
+}
+
+/**
+ * The fonts uploaded to the project (#2021), by family: each file's asset ID, weight and style, and the font tokens
+ * and text styles that use the family now (an empty list: none does yet). Absent while the project has none.
+ */
+export function projectFontsSummary(state: ProjectState) {
+  const families = projectFontFamilies(state);
+  if (!families.length) return {};
+  const fontTokens = new Set(getTheme(state.site.themeId).tokens.filter((t) => t.group === 'font').map((t) => t.id));
+  return {
+    projectFonts: families.map(({ family, faces, category }) => {
+      const uses = familyUses(state, family, fontTokens);
+      const tokens = uses.flatMap((u) => (u.kind === 'token' ? [u.tokenId] : []));
+      return {
+        family,
+        ...(category ? { category } : {}),
+        faces: faces.map((a) => ({ assetId: a.id, weight: a.font!.weight, style: a.font!.style })),
+        used: uses.length > 0,
+        ...(tokens.length ? { usedByTokens: tokens } : {}),
+        ...(uses.length > tokens.length ? { otherUses: uses.length - tokens.length } : {})
+      };
+    })
+  };
 }
 
 export function projectSummary(state: ProjectState, revision: number) {
@@ -301,7 +472,13 @@ export function projectSummary(state: ProjectState, revision: number) {
       seo: siteSeoSummary(state),
       // Who publishes the site, as its pages tell search engines (site.update identity changes it).
       ...(state.site.identity ? { identity: state.site.identity } : {}),
-      notFoundPage: notFoundCopy(state.site),
+      // The header menu's links to the site's other languages, while on (site.update languageSwitcher).
+      ...(state.site.languageSwitcher === true ? { languageSwitcher: true } : {}),
+      // The not-found page's wording (visitor text notFoundHeading, notFoundMessage, notFoundLinkLabel) in the site's
+      // language, and in each language section's: at a missing address under a translated Home it reads in that Home's
+      // language and leads to it.
+      // Its ways on (site.update notFoundSearch, notFoundLinks): the search box shows only while a published page runs the site's search.
+      notFoundPage: { ...notFoundPageSummary(state), ...notFoundRecoverySummary(state) },
       // What the website offers AI agents beside its pages (site.update llmsTxt, llmsFull, markdownMirrors, llmsSummary, webmcp).
       ...agentDiscoverySummary(state.site),
       // Which search Site search runs, once it is not the site's own index (site.update search).
@@ -310,7 +487,9 @@ export function projectSummary(state: ProjectState, revision: number) {
       ...crawlerPolicySummary(state.site),
       // Which pieces of visitor text have the author's own wording, by language; their words are not repeated here (read_project sections ["visitorText"] has them).
       ...visitorTextSummary(state),
-      // The site's own head code and CSS, and its integrations (site.update headCode, globalCss, integrations).
+      // Its integrations and search engine verification codes (update_site_seo or site.update integrations, verification).
+      ...integrationsSummary(state.site),
+      // The site's own head code and CSS (site.update headCode, globalCss: Developer mode).
       ...siteCodeSummary(state.site)
     },
     theme: { id: theme.id, name: theme.name },
@@ -329,6 +508,8 @@ export function projectSummary(state: ProjectState, revision: number) {
       .map((d) => ({ definitionId: d.id, name: d.name, kind: d.kind, description: d.description })),
     // Installed theme components the theme has a newer version of: what each adds, and whether this project can take it.
     ...withThemeUpdates(state),
+    // The fonts uploaded to Assets, beside the theme's: which families they are and whether a style uses them (#2021).
+    ...projectFontsSummary(state),
     // What each collection holds and how it is shaped: what a post section, a connected list or a loop can name.
     ...(hasCollections(state) ? { collections: collectionsSummary(state) } : {}),
     // The external sources the author connected, by ID: what the source tools read and write (#680).
@@ -400,6 +581,11 @@ export function collectionsSummary(state: ProjectState) {
         ...(isSyncedCollection(s) ? { sourceId: s.sourceId, readOnly: true } : {}),
         entries: entries.length,
         published: entries.filter((e) => e?.draft === false).length,
+        // Its entries in an order of their own (reorder_collection_entries sets it), and its index's settings when not the default.
+        ...(Array.isArray(s?.entryOrder) ? { order: 'manual' } : {}),
+        ...(typeof s?.pageSize === 'number' ? { pageSize: s.pageSize } : {}),
+        ...(s?.termArchives === false ? { termArchives: false } : {}),
+        ...(typeof s?.description === 'string' && s.description ? { description: s.description } : {}),
         ...(fields.length ? { fields } : {}),
         // What its entries' pages are about for search engines, and the fields that state each type's facts
         // (define_collection's structuredData replaces it whole).
@@ -493,6 +679,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
   const n = tree.nodes[id];
   if (!n) return { id, missing: true };
   const base: Record<string, unknown> = { id: n.id, name: displayName(state, n) };
+  // A language's own header or footer (shell.localize): its top-level nodes show on that language's pages alone.
+  if (typeof n.language === 'string' && n.language) base.language = n.language;
   switch (n.kind) {
     case 'instance': {
       const def = state.components[n.definitionId];

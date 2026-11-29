@@ -30,6 +30,9 @@ import { isFormContract } from '@shared/form-contract';
 import { selectedVariants } from '@shared/variants';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { shippedOutline } from './shipped-outlines';
+import { mapDirectionsUrl, readMap } from '@shared/map';
+import { visitorTextFor } from '@shared/visitor-text';
+import { pageLanguage } from '@shared/languages';
 
 /** What the Markdown of one document is written for. */
 export interface MarkdownContext {
@@ -465,7 +468,7 @@ export function pageMarkdown(ctx: MarkdownContext, page: PageDoc): string {
     addPlain(props.note);
   };
 
-  /** What the theme's own code components show: their words around the table, form or video, and a table's cells. */
+  /** What the theme's own code components show: their words around the table, form, video or recording, and a table's cells. */
   const code = (def: ComponentDefinition, props: Record<string, unknown>, n: InstanceNode, scope: Scope) => {
     // Hidden whole by its placement inside a design (a page's own placements are left out before they are walked).
     if (codePartsHidden(def, n, ['root'])) return;
@@ -473,13 +476,38 @@ export function pageMarkdown(ctx: MarkdownContext, page: PageDoc): string {
     const which = shippedCode(state, def);
     // The compact video's only words are its caption.
     if (which === 'block.video') return void addPlain(props.caption);
-    if (which !== 'data.table' && !isFormContract(which) && which !== 'media.video') return;
+    // A map's place: its address and a link to directions, which work without the map. An embed's content is
+    // another site's, so only the words around it.
+    const place = () => {
+      const at = readMap(props);
+      if (!at) return;
+      if (at.address) addPlain(at.address);
+      // In the page's words for it, as the map's link says it.
+      add(`[${inline(visitorTextFor(state.site, pageLanguage(state.site, page)).mapDirections)}](${mapDirectionsUrl(at)})`);
+    };
+    // As the compact map shows them: the map's address and link, then its caption.
+    if (which === 'block.map') return void (place(), addPlain(props.caption));
+    if (which === 'block.embed') return void addPlain(props.caption);
+    const audio = which === 'media.audio' || which === 'block.audio';
+    if (which !== 'data.table' && !isFormContract(which) && which !== 'media.video' && which !== 'media.map' && which !== 'media.embed' && !audio) return;
     const words = (key: string) => (Array.isArray(props[key]) ? addRich(props[key]) : addPlain(props[key]));
-    words('eyebrow');
-    // The release's own sections take their heading's level from their placement; another theme's form keeps its code's.
-    const fixed = which === 'block.signup' ? 3 : 2;
-    addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || fixed);
-    words('lead');
+    if (which !== 'block.audio') {
+      words('eyebrow');
+      // The release's own sections take their heading's level from their placement; another theme's form keeps its code's.
+      const fixed = which === 'block.signup' ? 3 : 2;
+      addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || fixed);
+      words('lead');
+    }
+    // A recording (#1945) is read as its title, who made it, and what is said in it: the transcript visitors can open.
+    if (audio) {
+      addPlain(props.title);
+      addPlain(props.artist);
+      if (Array.isArray(props.transcript)) addRich(props.transcript);
+      return;
+    }
+    if (which === 'media.map') place();
+    // A form's privacy notice, with its links: what its answers are used for.
+    if (isFormContract(which)) return words('privacyNotice');
     if (which !== 'data.table') return;
     const caption = typeof props.caption === 'string' ? inline(props.caption) : '';
     if (caption) add(`**${caption}**`);

@@ -80,6 +80,35 @@ export function isEndpointFile(file: unknown): file is string {
   return typeof file === 'string' && file.length <= 400 && ENDPOINT_FILE.test(file) && !file.split('/').some((p) => p === '.' || p === '..');
 }
 
+/** Where the assistant's endpoints live (#1974): the site's own /api/ folder, never a page's route or a group above it. */
+export const API_ENDPOINT_DIR = 'src/routes/api/';
+
+/**
+ * Whether `file` is an endpoint the assistant may read and write: an endpoint file under src/routes/api/, through no
+ * folder whose name starts with a dot.
+ */
+export function isApiEndpointFile(file: unknown): file is string {
+  return isEndpointFile(file) && file.startsWith(API_ENDPOINT_DIR) && !file.split('/').some((p) => p.startsWith('.'));
+}
+
+/**
+ * The origins (scheme, host and any port) of every absolute web address written in an endpoint's text, as
+ * `https://api.example.com`: comments and strings included, so a check that compares them errs towards asking. An
+ * address an endpoint builds from an environment variable at run time is not in its text, and is the author's to set.
+ */
+export function endpointOrigins(text: string): string[] {
+  const found = new Set<string>();
+  for (const m of text.matchAll(/\b(?:https?|wss?):\/\/[^\s'"`<>()\\{}[\]]+/gi)) {
+    try {
+      const url = new URL(m[0]);
+      if (url.hostname) found.add(url.origin.toLowerCase());
+    } catch {
+      // Not an address after all: nothing it could reach.
+    }
+  }
+  return [...found].sort();
+}
+
 /** An endpoint file's route: its folders below src/routes, groups left out. */
 export function endpointRoute(file: string): string {
   const parts = file.split('/').slice(2, -1);
@@ -155,10 +184,20 @@ export const GET${handler} = ({ url }) => {
 export const POST${handler} = async ({ request }) => {
 	const type = request.headers.get('content-type') ?? '';
 	const form = type.startsWith('multipart/form-data') || type.startsWith('application/x-www-form-urlencoded');
-	const body = form ? Object.fromEntries(await request.formData()) : await request.json().catch(() => null);
+	const body = form ? answers(await request.formData()) : await request.json().catch(() => null);
 	if (body === null) return json({ error: 'Send a JSON body or a form.' }, { status: 400 });
 	return json({ received: body }, { status: 201 });
 };
+
+/** A form's answers: a question with several (a group of checkboxes) as a list, and a file by its name, size and type. */
+function answers(data${ts ? ': FormData' : ''}) {
+	return Object.fromEntries(
+		[...new Set(data.keys())].map((key) => {
+			const values = data.getAll(key).map((value) => (typeof value === 'string' ? value : { name: value.name, size: value.size, type: value.type }));
+			return [key, values.length === 1 ? values[0] : values];
+		})
+	);
+}
 `;
 }
 

@@ -42,10 +42,12 @@ const EXEMPT: { file: string; text: RegExp; why: string }[] = [
   { file: '*', text: /^app:catalogue$|\["catalogue"\]|^@catalogue\//, why: 'the catalogue’s name in the tool, channel and module contracts' },
   { file: 'src/agent/', text: /^catalogue$/, why: 'a section name the assistant’s tools take' },
   { file: 'src/main/project/image-variants.ts', text: /^centre$/, why: 'a position name sharp defines' },
+  { file: 'src/renderer/src/panels/ExportModal.tsx', text: /^export-cancelled$/, why: 'a class name and test id' },
   { file: 'src/renderer/src/panels/CommandMenu.tsx', text: /\bcolors colours\b/, why: 'a search word, so either spelling finds the command' },
   { file: 'src/renderer/src/panels/PropEditors.tsx', text: /\b(?:favourite favorite|colour color)\b/, why: 'search words, so either spelling finds the icon' },
   { file: 'src/renderer/src/lib/chatSuggestions.ts', text: /^(?:enquiry|enquiries)$/, why: 'words matched in what the author wrote' },
   { file: 'src/renderer/src/lib/gallery-picks.ts', text: /^Studio, Harbour Lane$/, why: 'an earlier sample caption, matched exactly' },
+  { file: 'src/shared/visitor-text-translations.ts', text: /\butiliser\b|\b[Aa]nalyse-/, why: 'French, German and Dutch words in the consent banner’s translations' },
   {
     file: 'src/main/export.ts',
     text: /^The Foundation theme is licensed under GPL-3\.0-or-later\. Icons come from Lucide \(ISC licence\)\. Fonts are licensed under the SIL Open Font License 1\.1 and are installed from npm \(@fontsource-variable\)\. Sample images from the Business starter, where still used, are described in NOTICE\.md\.$/,

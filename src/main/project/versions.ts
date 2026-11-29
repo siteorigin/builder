@@ -19,8 +19,7 @@ import { GENERATED_MANIFEST } from './snapshot-inventory';
 
 /** The format of versions.json. A newer one is left alone: nothing is saved, deleted or collected. */
 export const VERSIONS_FORMAT = 1;
-/** The longest name a version can have. */
-export const VERSION_NAME_MAX = 80;
+export { VERSION_NAME_MAX } from '@shared/version-review';
 /** A media file a version can hold: a public file of the site, anywhere under static/, by a plain relative path. */
 export function isVersionMedia(path: string): boolean {
   const parts = path.split('/');

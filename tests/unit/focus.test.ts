@@ -280,8 +280,8 @@ describe('where Image focus is offered', () => {
     expect(def('hero.split').kind).toBe('code');
     expect(partStyleControls(def('hero.split'), 'media')).toEqual(['aspectRatio', 'objectPosition', 'radius', 'shadow']);
     expect(partStyleControls(def('content.media'), 'media')).toContain('objectPosition');
-    expect(partStyleControls(def('media.gallery'), 'image')).toEqual(['aspectRatio', 'objectPosition', 'radius']);
-    expect(partStyleControls(def('team.grid'), 'portrait')).toEqual(['aspectRatio', 'objectPosition', 'radius']);
+    expect(partStyleControls(def('media.gallery'), 'image')).toEqual(['aspectRatio', 'objectPosition', 'radius', 'scale', 'transition', 'transitionDuration', 'transitionEasing']);
+    expect(partStyleControls(def('team.grid'), 'portrait')).toEqual(['aspectRatio', 'objectPosition', 'radius', 'scale', 'transition', 'transitionDuration', 'transitionEasing']);
     // The inspector offers what the part does.
     expect(placementStyleControls(def('hero.split'), 'media', true)).toEqual(['aspectRatio', 'objectPosition', 'radius', 'shadow', 'hidden']);
   });

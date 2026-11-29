@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { RUNTIME_DIR, defFile, generateProject } from '@generator/index';
+import { AFTER_NAVIGATE_STUB, ASSET_STUB, clientRichRuntime } from './form-runtime';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
@@ -54,9 +55,11 @@ window.mountForm = (props) => {
     '\0form': compile(source, { filename: 'ContactForm.svelte', generate: 'client', css: 'injected', runes: true }).js.code,
     '../runtime/visitor-text.js': files.get(`${RUNTIME_DIR}/visitor-text.js`)!,
     '../runtime/util.js': files.get(`${RUNTIME_DIR}/util.js`)!,
+    ...clientRichRuntime(files),
     // The page the router is on, which a hidden field sends when it has no value of its own.
     '$app/state': 'export const page = { get url() { return new URL(location.href); } };',
-    '$app/paths': 'export const resolve = (route) => route;'
+    '$app/paths': `export const resolve = (route) => route; ${ASSET_STUB}`,
+    '$app/navigation': AFTER_NAVIGATE_STUB
   };
   const out = (await build({
     configFile: false,
@@ -497,6 +500,52 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       },
       { provider: 'netlify', formName: 'contact' }
     );
+  }, 30_000);
+
+  it('practises a Netlify form with a page after sending, whose answers are only a file and ticked boxes (issue #1914)', async () => {
+    // The action names the page Netlify shows after a send without JavaScript; the form still posts to its own page,
+    // and nothing in what it sends is text the practice could recognise it by.
+    const fields = [
+      { id: 'f1', label: 'Floor plan', name: 'plan', type: 'file', required: true, placeholder: '' },
+      { id: 'f2', label: 'Rooms', name: 'rooms', type: 'checkboxes', required: true, placeholder: '', options: [{ id: 'r1', label: 'Kitchen', value: 'Kitchen' }] }
+    ];
+    await withPreview(
+      async ({ frame, field, service, results, preview, button }) => {
+        expect(await frame.locator('form.so-form__form').getAttribute('action')).toBe('/thanks/');
+        await preview();
+        await field('Floor plan').setInputFiles({ name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') });
+        await frame.getByRole('checkbox', { name: 'Kitchen' }).check();
+        await button.click();
+        await expect.poll(async () => (await results()).map((r) => r.result), { timeout: 5000 }).toEqual(['sending', 'success']);
+        // Then the preview goes where a visitor would.
+        await expect.poll(() => new URL(frame.url()).pathname, { timeout: 5000 }).toBe('/thanks/');
+        expect(service.requests).toHaveLength(0);
+      },
+      { provider: 'netlify', formName: 'brief', fields, redirect: { href: '/thanks/' } }
+    );
+  }, 30_000);
+
+  it('lets the page’s own write to a Netlify form’s page after sending through, when no form was sent (issue #1914)', async () => {
+    await withPreview(
+      async ({ frame, service, preview }) => {
+        await preview();
+        expect(await frame.evaluate<number>(`fetch('/thanks/', { method: 'POST', body: 'unrelated' }).then((r) => r.status)`)).toBe(404);
+        expect(service.requests.map((r) => new URL(r.url).pathname)).toEqual(['/thanks/']);
+      },
+      { provider: 'netlify', formName: 'contact', redirect: { href: '/thanks/' } }
+    );
+  }, 30_000);
+
+  it('practises a Netlify form of the page’s own code that sends only a file to its action (issue #1914)', async () => {
+    await withPreview(async ({ frame, service, preview, addCustomForm, submitCustom, customResult }) => {
+      await preview();
+      await addCustomForm('upload', `${SITE}/uploads/`, `return (await fetch('${SITE}/uploads/', { method: 'POST', body: new FormData(form) })).status;`, '<input type="file" name="plan">');
+      await frame.evaluate(`(() => { const form = document.getElementById('upload'); form.setAttribute('data-netlify', 'true'); form.setAttribute('name', 'upload'); })()`);
+      await frame.locator('#upload input[type="file"]').setInputFiles({ name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') });
+      await submitCustom('upload');
+      await expect.poll(() => customResult('upload'), { timeout: 5000 }).toBe(200);
+      expect(service.requests).toHaveLength(0);
+    });
   }, 30_000);
 
   it('practises a form whose own code waits, then sends somewhere other than its action', async () => {

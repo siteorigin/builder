@@ -52,6 +52,8 @@
   .insp-scope.shared, .insp-scope.definition { padding: 7px 10px; border-radius: var(--r-sm); color: var(--text); }
   .insp-scope.shared { background: var(--green-soft); }
   .insp-scope.shared > svg { color: var(--green); }
+  /* A language's own header or footer: made, or given up, under the line that says where it shows. */
+  .insp-scope-action { margin-top: 6px; }
   .insp-scope.definition { background: var(--plum-soft); }
   .insp-scope.definition > svg { color: var(--plum); }
   /* Several layers selected: quiet like the page scope, with the selection blue on its icon alone. */
@@ -219,6 +221,8 @@
   .insp-link-aside { flex: none; align-self: flex-start; gap: 4px; margin-left: -6px; padding-inline: 6px; color: var(--text-2); }
   .insp-link-aside svg { width: 14px; height: 14px; }
   .insp-link-import { align-self: flex-start; }
+  /* An audio property: its source, what it is, and the way to add one, stacked. */
+  .insp-audio { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   /* A web address or an email wraps rather than hiding its end, and stays one line when it fits. */
   .input.sm.insp-link-address { display: block; height: auto; min-height: 26px; padding: 4px 9px; font: inherit; font-size: 12px; line-height: 16px; resize: none; overflow: hidden; field-sizing: content; overflow-wrap: anywhere; }
   .insp-link-file { margin: 0; font-size: 12px; line-height: 1.4; color: var(--text-2); overflow-wrap: anywhere; }

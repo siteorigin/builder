@@ -99,6 +99,19 @@ describe('change descriptions', () => {
     expect(changes[1].operations).toEqual(['node.setStyle']);
   });
 
+  it('names search engine verification and integrations among the site settings a turn changed', () => {
+    const { state } = project();
+    const { changes } = run(state, [() => [{ type: 'site.update', verification: { google: 'gH3kQ9rT2vXw7yZ1aB4cD5eF6gH7iJ8kL9mN0pQ1rS2' }, integrations: { fathom: { siteId: 'ABCDEFGH' } } }]]);
+    // Each in its own entry, opening its own section of Site styles.
+    expect(changes.map((c) => [c.label, c.view])).toEqual([
+      ['Changed the site integrations', { kind: 'siteStyles', section: 'site-integrations' }],
+      ['Changed the site search engine verification', { kind: 'siteStyles', section: 'site-verification' }]
+    ]);
+    // Each named only when it changed.
+    expect(run(state, [() => [{ type: 'site.update', verification: { bing: '0123456789ABCDEF0123456789ABCDEF' } }]]).changes.map((c) => c.label)).toEqual(['Changed the site search engine verification']);
+    expect(run(state, [() => [{ type: 'site.update', integrations: { fathom: null } }]]).changes.map((c) => c.label)).toEqual(['Changed the site integrations']);
+  });
+
   it('describes properties by their labels, and shared header edits with a link to the element', () => {
     const { state } = project();
     const header = { kind: 'shell' as const, id: 'header' };
@@ -128,6 +141,100 @@ describe('change descriptions', () => {
     expect(labels[3]).toBe('Changed the site name and language');
     expect(labels[4]).toBe('Changed the search title of page Home');
     for (const l of labels) expect(l).not.toMatch(RAW);
+  });
+
+  it('says “site” once when the search service changes, alone or with other settings (#2044)', () => {
+    const { state } = project();
+    const labels = (op: EditOperation) => run(state, [() => [op]]).changes.map((c) => c.label);
+    expect(labels({ type: 'site.update', search: { provider: 'searchsocket' } })).toEqual(['Changed the site search service']);
+    expect(labels({ type: 'site.update', search: null })).toEqual(['Changed the site search service']);
+    // With other settings, each section of Site styles is its own entry (#2046), and each still says “site” once.
+    expect(labels({ type: 'site.update', name: 'New name', language: 'en', search: null })).toEqual(['Changed the site name and language', 'Changed the site search service']);
+  });
+
+  it('links site styles, site settings, redirects, library files and the brief to where each is seen (#2046)', () => {
+    const { state } = project();
+    const { changes, after } = run(state, [
+      () => [
+        { type: 'token.setColorScheme', mode: 'system' },
+        { type: 'token.set', tokenId: 'color.brand', value: '#123456' },
+        { type: 'token.set', tokenId: 'color.background', value: '#101010', scheme: 'dark' },
+        { type: 'token.set', tokenId: 'font.body', value: null },
+        { type: 'token.set', tokenId: 'text.h1', value: null },
+        { type: 'token.set', tokenId: 'space.md', value: null },
+        { type: 'token.set', tokenId: 'radius.button', value: null },
+        { type: 'token.create', group: 'color', label: 'Sky', value: '#00aaff' },
+        { type: 'token.create', group: 'space', label: 'Gap', value: '3rem' }
+      ],
+      (_s, results): EditOperation[] => {
+        const [sky, gap] = results.slice(-2).map((r) => (r as { tokenId: string }).tokenId);
+        return [
+          { type: 'token.rename', tokenId: sky, label: 'Sea' },
+          { type: 'token.remove', tokenId: gap },
+          { type: 'site.update', name: 'New name', language: 'en', llmsTxt: false, crawlerPolicy: { preset: 'block-ai-training' }, search: { scrollToText: false }, visitorText: { language: 'en', text: { notFoundHeading: 'Lost?' } }, globalCss: 'body { margin: 0 }', headerMenuOrder: 'follow' },
+          { type: 'redirect.add', from: '/old/', to: '/' },
+          { type: 'redirect.remove', from: '/old/' },
+          { type: 'token.replace', tokenId: sky, withTokenId: 'color.accent' },
+          { type: 'asset.update', assetId: 'as_office', name: 'Office' },
+          { type: 'brief.update', description: 'A firm of architects' }
+        ];
+      }
+    ]);
+    const viewOf = (label: RegExp) => {
+      const c = changes.find((x) => label.test(x.label));
+      expect(c, `a change saying ${label}`).toBeDefined();
+      return c!.view;
+    };
+    expect(viewOf(/^Gave the site a dark palette/)).toEqual({ kind: 'siteStyles', section: 'tok-color', scheme: 'dark' });
+    expect(viewOf(/^Changed the site style “Brand”$/)).toEqual({ kind: 'siteStyles', section: 'tok-color', tokenId: 'color.brand' });
+    expect(viewOf(/^Changed the dark palette's/)).toEqual({ kind: 'siteStyles', section: 'tok-color', tokenId: 'color.background', scheme: 'dark' });
+    // Each style at the section it is edited in: fonts in Basics, the theme's button corners in Buttons.
+    const reset = changes.filter((c) => c.label.startsWith('Reset the site style')).map((c) => c.view);
+    expect(reset).toEqual([
+      { kind: 'siteStyles', section: 'tok-basics', tokenId: 'font.body' },
+      { kind: 'siteStyles', section: 'tok-text', tokenId: 'text.h1' },
+      { kind: 'siteStyles', section: 'tok-layout', tokenId: 'space.md' },
+      { kind: 'siteStyles', section: 'tok-buttons', tokenId: 'radius.button' }
+    ]);
+    // A style made in the run is linked by the ID it was given; one removed since opens the author's own styles.
+    const sky = viewOf(/^Added the site style “Sky”$/);
+    expect(sky).toMatchObject({ kind: 'siteStyles', section: 'tok-color', tokenId: expect.any(String) });
+    // A name is edited in the author's own styles.
+    expect(viewOf(/^Renamed the site style .+ to “Sea”$/)).toEqual({ ...sky, section: 'tok-custom' });
+    expect(viewOf(/^Replaced the site style .+ with “Accent”$/)).toEqual({ kind: 'siteStyles', section: 'tok-color', tokenId: 'color.accent' });
+    expect(viewOf(/^Added the site style “Gap”$/)).toEqual({ kind: 'siteStyles', section: 'tok-custom', tokenId: expect.any(String) });
+    expect(viewOf(/^Removed the site style /)).toEqual({ kind: 'siteStyles', section: 'tok-custom' });
+    // Site settings are one entry for each section of Site styles they are in; the header menu order has none.
+    expect(viewOf(/^Changed the site name and language$/)).toEqual({ kind: 'siteStyles', section: 'site-settings' });
+    expect(viewOf(/^Changed the site llms\.txt$/)).toEqual({ kind: 'siteStyles', section: 'site-agents' });
+    expect(after.site.crawlerPolicy).toMatchObject({ preset: 'block-ai-training' });
+    expect(viewOf(/^Changed the site crawler policy$/)).toEqual({ kind: 'siteStyles', section: 'site-crawlers' });
+    expect(viewOf(/^Changed the site search service$/)).toEqual({ kind: 'siteStyles', section: 'site-search' });
+    expect(viewOf(/^Changed the site visitor text$/)).toEqual({ kind: 'siteStyles', section: 'site-visitor-text' });
+    expect(viewOf(/^Changed the site custom CSS$/)).toEqual({ kind: 'siteStyles', section: 'site-code' });
+    expect(viewOf(/^Changed the site header menu order$/)).toBeUndefined();
+    expect(viewOf(/^Added a redirect from \/old\/ to \/$/)).toEqual({ kind: 'siteStyles', section: 'site-redirects' });
+    expect(viewOf(/^Removed the redirect from \/old\/$/)).toEqual({ kind: 'siteStyles', section: 'site-redirects' });
+    expect(viewOf(/^Changed the details of “Office” in the library$/)).toEqual({ kind: 'assets', assetId: 'as_office' });
+    expect(viewOf(/^Changed the project brief$/)).toEqual({ kind: 'brief' });
+  });
+
+  it('links library files added, replaced and removed to Assets (#2046)', () => {
+    const { state } = project();
+    const photo = { ...state.assets.assets.as_office, id: 'as_new', name: 'New photo', file: 'static/assets/new-1a2b3c4e.jpg', hash: 'h2' };
+    const { changes } = run(state, [() => [{ type: 'asset.add', asset: photo }, { type: 'asset.replace', assetId: 'as_office', withAssetId: 'as_new' }, { type: 'asset.remove', assetId: 'as_office' }]]);
+    expect(changes.map((c) => c.view)).toEqual([{ kind: 'assets', assetId: 'as_new' }, { kind: 'assets', assetId: 'as_new' }, { kind: 'assets' }]);
+  });
+
+  it('links a cropped or turned library image to it in Assets', () => {
+    const { state } = project();
+    const office = state.assets.assets.as_office;
+    const edit = (e: { rotate: 90 } | null): EditOperation => ({ type: 'asset.edit', assetId: 'as_office', edit: e, file: office.file, mime: 'image/jpeg', bytes: 800, hash: '2'.repeat(64), width: 200, height: 100 });
+    const changes = describeOps([edit({ rotate: 90 }), edit(null)], state, state, [{}, {}]);
+    expect(changes.map((c) => [c.label, c.view])).toEqual([
+      ['Cropped or turned “Office photo”', { kind: 'assets', assetId: 'as_office' }],
+      ['Showed “Office photo” as it was before it was cropped or turned', { kind: 'assets', assetId: 'as_office' }]
+    ]);
   });
 
   it('names the shared header once when the edit is to the header itself', () => {

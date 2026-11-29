@@ -60,3 +60,10 @@ export function ownRouteFiles(dir: string, path: string, claimed: (path: string)
 
 /** Code the website runs, where a generated file kept as edited outside the app may add what needs scripts. */
 export const isSourceCode = (path: string): boolean => /^src\/.+\.(?:svelte|[cm]?[jt]s)$/i.test(path);
+
+/**
+ * Whether a project code file at `path` changes which files SiteOrigin Builder generates, by being there or not: a
+ * server or client hook under any name SvelteKit finds it by, or a page or layout file under src/routes (see
+ * ownRouteFiles and server-hook.ts). Creating, renaming or deleting one brings the generated files up to date.
+ */
+export const shapesGeneration = (path: string): boolean => /^src\/hooks\.(?:server|client)(?:\.[^/]*|\/index\.[^/]*)?$/i.test(path) || (/^src\/routes\//i.test(path) && PAGE_OR_LAYOUT.test(path.slice(path.lastIndexOf('/') + 1)));

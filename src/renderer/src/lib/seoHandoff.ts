@@ -12,7 +12,7 @@
  */
 import type { ElementRef, ProjectState } from '@shared/types';
 import type { Diagnostic } from '@shared/api';
-import type { ArchiveTerm } from '@shared/archives';
+import { groupingName, type ArchiveTerm } from '@shared/archives';
 import type { SeoFinding, SeoSubject } from '@shared/seo';
 import { seoText } from '@shared/seo';
 import { hasArchivePages } from '@shared/collections';
@@ -175,7 +175,8 @@ const ELEMENT_REQUESTS: Record<string, (where: string) => string> = {
   EMPTY_HEADING: (where) => `Give the empty heading in ${where} words that describe what follows it`,
   LINK_NAME_MISSING: (where) => `Give the link with no name in ${where} words, or an accessible name, that say where it goes`,
   BUTTON_NAME_MISSING: (where) => `Give the button with no name in ${where} a label, or an accessible name, that says what it does`,
-  VIDEO_TITLE_MISSING: (where) => `Give the video in ${where} a title that says what it shows`
+  VIDEO_TITLE_MISSING: (where) => `Give the video in ${where} a title that says what it shows`,
+  EMBED_TITLE_MISSING: (where) => `Give the embedded content in ${where} a title that says what it is`
 };
 
 const SAMPLE_TEXT_CODES: ReadonlySet<string> = new Set(['SAMPLE_STARTER_COPY', 'SAMPLE_DEFAULT', 'SAMPLE_ELEMENT_STUB']);
@@ -256,14 +257,15 @@ function forHeading(state: ProjectState, d: Diagnostic): SeoHandoff | null {
   return row?.fix ? edit(`Make ${named(row.heading.text)} ${on} a Heading ${row.fix}, so its headings skip no level`, row) : null;
 }
 
-/** An index's or a category's description, which the AI writes with its archive tool; a tag has none of its own. */
-export function archiveHandoff(state: ProjectState, collectionId: string, term: ArchiveTerm | { taxonomy: 'categories' | 'tags'; id: string } | undefined): SeoHandoff | null {
+/** An index's or a term's description (a category's, or a term of another grouping), which the AI writes with its archive tool; a tag has none of its own. */
+export function archiveHandoff(state: ProjectState, collectionId: string, term: ArchiveTerm | undefined): SeoHandoff | null {
   const collection = writable(state, collectionId);
   if (!collection || term?.taxonomy === 'tags') return null;
   const name = quoted(seoText(collection.settings.name) || collection.settings.id);
-  const category = term ? own(collection.settings.taxonomies?.categories?.terms, term.id) : undefined;
-  if (term && !category) return null;
-  const what = category ? `the ${quoted(category.label)} category of ${name}` : `the ${name} index`;
+  const found = term ? own(own(collection.settings.taxonomies, term.taxonomy)?.terms, term.id) : undefined;
+  if (term && !found) return null;
+  const kind = term?.taxonomy === 'categories' ? 'category' : `${groupingName(collection, term?.taxonomy ?? '')} term`;
+  const what = found ? `the ${quoted(found.label)} ${kind} of ${name}` : `the ${name} index`;
   return siteSettings(`Write a meta description of ${SEO_DESCRIPTION_RANGE.min} to ${SEO_DESCRIPTION_RANGE.max} characters for ${what}`);
 }
 

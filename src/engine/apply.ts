@@ -2,6 +2,7 @@ import { propBindingSchema, withProp } from '@shared/bindings';
 import type {
   DividerNode,
   AltReview,
+  AssetEdit,
   AssetRecord,
   ComponentDefinition,
   ElementNode,
@@ -28,17 +29,21 @@ import type {
   RichText,
   VariantAxis
 } from '@shared/types';
-import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
+import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, NotFoundLink, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
+import { notFoundLinkLabel, notFoundLinks } from '@shared/not-found';
 import { withAuthoredRel } from '@shared/link-rel';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
+import { editProblem, editSourceOf, settleEdit, turnedSize } from '@shared/image-edit';
+import { copyMime, isCopyMime } from '@shared/picture-formats';
 import { normalizeColorText } from '@shared/color-names';
 import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
 import { pageParents, planRouteMove, routeFolder, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
-import { LANGUAGE_CODE_ERROR, isLanguageCode, linkedGroup, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
+import { LANGUAGE_CODE_ERROR, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
+import { englishLanguageName, isShellLanguageMark, shellLanguage, shellLanguageMark, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-ids';
@@ -51,7 +56,8 @@ import { checkCanonicalUrl } from '@shared/seo';
 import { isWebMcpForm, toolOverrides, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX, webMcpToolName } from '@shared/webmcp';
 import { checkSearchEndpoint, checkSearchPathPrefix } from '@shared/site-search';
 import { codeProblemText, globalCssProblem, hasCode, headCodeProblem } from '@shared/site-code';
-import { fathomIdText, fathomSiteIdProblem } from '@shared/integrations';
+import { integration, integrationFieldProblem, isIntegrationId } from '@shared/integrations';
+import { readVerification, VERIFICATION_SERVICES, verificationService } from '@shared/site-verification';
 import { feedRowFields } from '@shared/entry-feed';
 import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, collectionRouteOwner, findEntry, hasArchivePages, keptPublishedAddresses, siteEntries } from '@shared/collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
@@ -67,8 +73,13 @@ import { axesOf, findVariant, variantOptions } from '@shared/variants';
 import { teaserFields } from '@shared/page-teasers';
 import { dropFontFamily, familyUses, fontAssetUsages, isValidFontAsset, projectFontFamilies, renameFontFamily, sameFontFamily, siteChoosesFamily, stackLeadsWith, withoutFamily } from '@shared/fonts';
 import { documentFormat, isDocumentMime } from '@shared/document-files';
+import { isVideoMime, videoFormat } from '@shared/video-files';
+import { videoAssetId } from '@shared/video';
+import { audioFormat, isAudioMime } from '@shared/audio-files';
+import { audioAssetId } from '@shared/audio';
 import { getTheme, listThemes, themeLockEntry } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
+import { unknownIconMessage } from '@shared/icon-suggest';
 import { resolveFontStack } from '@catalogue/fonts';
 import { codeTakesBlocks, designHasMedia, effectiveTokens, generateStandaloneComponent, isDraftPage, variantProp, CUSTOM_DIR } from '@generator/index';
 import { slotsInsideCards } from '@generator/card-links';
@@ -79,7 +90,7 @@ import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
-import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuSlot, instancesOf, isSubItem, shellMenu, shellMenuRoom, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
+import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellFor, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -148,6 +159,10 @@ export interface Clipboard {
   assets: Record<string, string>;
   /** Library documents its links go to, by name. */
   documents?: Record<string, string>;
+  /** The library videos it plays (#1899), by ID, each with its name when copied. */
+  videos?: Record<string, string>;
+  /** The library recordings its audio players play (#1945), by ID, each with its name when copied. */
+  recordings?: Record<string, string>;
   /** Collections whose index its links go to, by name. */
   collections?: Record<string, string>;
 }
@@ -227,22 +242,28 @@ export function applyOperation(state: ProjectState, op: EditOperation, ctx: Appl
   const shown = headerTopLevelMarks(state);
   const result = applyOne(state, op, ctx);
   keepHeaderOrder(state, before);
-  // The menu's links as it now shows them, in their new order too, must not show more at its top level than it
-  // takes: the edit's own check counted them before the order was kept (#1931).
-  if (shown) {
-    const menu = headerMenu(state);
-    const links = menu?.node.props.links;
-    if (menu && Array.isArray(links)) refuseTopLevelGrowth(menu.schema, shown, links, `${state.components[menu.node.definitionId]?.name ?? 'Header'} → ${menu.schema.label}`);
+  // Each menu's links as it now shows them, in their new order too, must not show more at its top level than it
+  // takes: the edit's own check counted them before the order was kept (#1931). Each language's own header has its own.
+  for (const menu of shellMenus(state, 'header')) {
+    const was = shown.get(menu.node.id);
+    const links = menu.node.props.links;
+    if (was && Array.isArray(links)) refuseTopLevelGrowth(menu.schema, was, links, `${state.components[menu.node.definitionId]?.name ?? 'Header'} → ${menu.schema.label}`);
   }
   return result;
 }
 
-/** Which links of the header menu are marked to show under another, when its top level has a limit; null otherwise. */
-function headerTopLevelMarks(state: ProjectState): Array<{ sub: boolean }> | null {
-  const menu = headerMenu(state);
-  if (menu?.schema.maxTopLevel === undefined) return null;
-  const links = menu.node.props.links ?? menu.schema.default;
-  return Array.isArray(links) ? links.map((it) => ({ sub: isSubItem(it) })) : null;
+/**
+ * Which links of each header menu (by its placement's ID) are marked to show under another, for each whose top level
+ * has a limit.
+ */
+function headerTopLevelMarks(state: ProjectState): Map<string, Array<{ sub: boolean }>> {
+  const out = new Map<string, Array<{ sub: boolean }>>();
+  for (const menu of shellMenus(state, 'header')) {
+    if (menu.schema.maxTopLevel === undefined) continue;
+    const links = menu.node.props.links ?? menu.schema.default;
+    if (Array.isArray(links)) out.set(menu.node.id, links.map((it) => ({ sub: isSubItem(it) })));
+  }
+  return out;
 }
 
 function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): OpResult {
@@ -328,7 +349,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return keepingFormKeys(state, op, () => {
         const { node, schema } = listTarget(state, op.owner, op.nodeId, op.prop);
         // A link moved by hand in a menu that follows the pages would be put back by the next edit: it is refused.
-        if (followsPageOrder(state) && op.owner.kind === 'shell' && op.owner.id === 'header' && op.prop === 'links' && headerMenu(state)?.node.id === node.id)
+        if (followsPageOrder(state) && op.owner.kind === 'shell' && op.owner.id === 'header' && op.prop === 'links' && shellMenus(state, 'header').some((m) => m.node.id === node.id))
           fail('The header menu follows the page order, so its links move with the pages. Set the header menu order to "own" (site.update headerMenuOrder) to move its links by hand.');
         const list = [...((node.props[op.prop] as ListItem[]) ?? [])];
         const from = placedItemIndex(list, op.owner, node.id, op.itemId);
@@ -381,6 +402,10 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return redirectUpdate(state, op, ctx.entryAddressesAtStart);
     case 'redirect.remove':
       return redirectRemove(state, op.from, ctx.entryAddressesAtStart);
+    case 'shell.localize':
+      return shellLocalize(state, op);
+    case 'shell.unlocalize':
+      return shellUnlocalize(state, op);
     case 'brief.update':
       return briefUpdate(state, op);
     case 'task.add':
@@ -493,7 +518,17 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return themeRefresh(state, op);
     case 'asset.add': {
       if (state.assets.assets[op.asset.id]) fail(`Asset "${op.asset.id}" already exists.`);
-      if (op.asset.kind === 'document' ? !isDocumentFile(op.asset.file, op.asset.mime) : isDocumentMime(op.asset.mime) || !!documentFormat(op.asset.file)) fail(`"${op.asset.name}" is not ${op.asset.kind === 'document' ? 'a document the library takes' : `an ${op.asset.kind}`}.`);
+      // A document, a video or a recording is a file of its own formats, its name and MIME type agreeing; nothing else may be one.
+      const a = op.asset;
+      const fits =
+        a.kind === 'document'
+          ? isDocumentFile(a.file, a.mime) && a.duration === undefined
+          : a.kind === 'video'
+            ? isVideoFile(a.file, a.mime) && !a.width && !a.height && !a.variants?.length && a.duration === undefined
+            : a.kind === 'audio'
+              ? isAudioFile(a.file, a.mime) && a.width === undefined && a.height === undefined && !a.variants?.length && !a.font
+              : !isDocumentMime(a.mime) && !documentFormat(a.file) && !isVideoMime(a.mime) && !videoFormat(a.file) && !isAudioMime(a.mime) && !audioFormat(a.file) && a.duration === undefined;
+      if (!fits) fail(`"${a.name}" is not ${a.kind === 'document' ? 'a document the library takes' : a.kind === 'video' ? 'an MP4 or WebM video' : a.kind === 'audio' ? 'an MP3, M4A, Ogg or WAV recording' : `an ${a.kind}`}.`);
       // Only a picture's copies are made after it lands, and never beside copies it already has.
       if (op.asset.copiesPending && (op.asset.kind !== 'image' || op.asset.variants?.length)) fail(`"${op.asset.name}" has no copies to wait for.`);
       if (op.asset.fontSource && op.asset.kind !== 'font') fail(`"${op.asset.name}" is not a font.`);
@@ -531,8 +566,12 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       if (before !== undefined && after !== before) relabelIndexLinks(state, op.collectionId, indexNavLabel(op.collectionId, before), indexNavLabel(op.collectionId, after));
       return made;
     }
-    case 'collection.remove':
-      return collectionRemove(state, op, ctx.entryAddressesAtStart, ctx.archivesAtStart);
+    case 'collection.remove': {
+      const result = collectionRemove(state, op, ctx.entryAddressesAtStart, ctx.archivesAtStart);
+      // A collection made later with the same ID is another collection: the not-found page's link to this one goes.
+      dropNotFoundLinks(state, 'collection', op.collectionId);
+      return result;
+    }
     case 'collection.createTerm':
       return termCreate(state, op);
     case 'collection.renameTerm':
@@ -563,6 +602,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       const uses = batchAssetUsages(state, ctx)[op.assetId] ?? 0;
       const times = `${uses} time${uses === 1 ? '' : 's'}`;
       if (uses && removing!.kind === 'document') fail(`This document is linked ${times}. Point those links somewhere else first, or give the document a new file instead.`);
+      if (uses && removing!.kind === 'video') fail(`This video is used ${times}. Choose another video for those places first, or give the video a new file instead.`);
+      if (uses && removing!.kind === 'audio') fail(`This recording is used ${times}. Choose another recording for those players first, or give the recording a new file instead.`);
       if (uses) fail(`This ${removing!.kind === 'font' ? 'font' : 'image'} is used ${times}. Replace or remove those uses first.`);
       delete state.assets.assets[op.assetId];
       // Fonts are counted by family, from the records themselves: count again once one has gone.
@@ -578,6 +619,24 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         // Every link to the document goes to the other one instead.
         walkValues(state, (v) => {
           if (isDocumentLink(v) && v.target === op.assetId) v.target = op.withAssetId;
+        });
+        return {};
+      }
+      if (kind === 'video') {
+        if (state.assets.assets[op.withAssetId].kind !== 'video') fail('Only a video can replace a video.');
+        if (op.uses) fail('A video is replaced in every place it plays.');
+        // Every place that plays the video plays the other one instead.
+        walkValues(state, (v) => {
+          if (videoAssetId(v) === op.assetId) (v as { assetId: string }).assetId = op.withAssetId;
+        });
+        return {};
+      }
+      if (kind === 'audio') {
+        if (state.assets.assets[op.withAssetId].kind !== 'audio') fail('Only a recording can replace a recording.');
+        if (op.uses) fail('A recording is replaced in every player that plays it.');
+        // Every player of the recording plays the other one instead: only an audio value, { assetId } alone, names one.
+        walkValues(state, (v) => {
+          if (audioAssetId(v) === op.assetId) (v as { assetId: string }).assetId = op.withAssetId;
         });
         return {};
       }
@@ -658,19 +717,27 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       const a = own(state.assets.assets, op.assetId) ?? fail(`Asset "${op.assetId}" does not exist.`);
       if (a.kind === 'document') {
         // A document's new file is any document the library takes; it has no picture details.
-        if (!isDocumentFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length) fail(`The new file for "${a.name}" is not a document the library takes.`);
-      } else if (a.kind !== 'image' || !op.mime.startsWith('image/') || documentFormat(op.file)) fail(`"${a.name}" is not an image.`);
+        if (!isDocumentFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length || op.duration !== undefined) fail(`The new file for "${a.name}" is not a document the library takes.`);
+      } else if (a.kind === 'video') {
+        // A video's new file is any video the library takes, MP4 or WebM; it has no picture details.
+        if (!isVideoFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length || op.duration !== undefined) fail(`The new file for "${a.name}" is not an MP4 or WebM video.`);
+      } else if (a.kind === 'audio') {
+        // A recording's new file is any recording the library takes; it has no picture details.
+        if (!isAudioFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length) fail(`The new file for "${a.name}" is not an MP3, M4A, Ogg or WAV recording.`);
+      } else if (op.duration !== undefined) fail(`"${a.name}" is not a recording.`);
+      else if (a.kind !== 'image' || !op.mime.startsWith('image/') || documentFormat(op.file) || videoFormat(op.file) || audioFormat(op.file)) fail(`"${a.name}" is not an image.`);
       a.file = op.file;
       a.mime = op.mime;
       a.bytes = op.bytes;
       a.hash = op.hash;
       // Details the new file does not have are dropped, never left over from the old one: copies still being made of the
-      // old file are no longer this image's.
-      for (const k of ['width', 'height', 'variants', 'copiesPending', 'originalName'] as const) delete a[k];
+      // old file are no longer this image's, and a crop and turn (#1932) was made of another picture.
+      for (const k of ['width', 'height', 'variants', 'copiesPending', 'originalName', 'edit', 'duration'] as const) delete a[k];
       if (op.width !== undefined) a.width = op.width;
       if (op.height !== undefined) a.height = op.height;
       if (op.variants?.length) a.variants = clone(op.variants);
       if (op.originalName) a.originalName = op.originalName;
+      if (op.duration !== undefined) a.duration = op.duration;
       if (a.kind !== 'image') return {};
       // Another picture now shows wherever the image is used, so its suggested alt text, written for the old one, goes.
       // Every description a use carries over is listed for the author to check against the new picture (one with none
@@ -691,6 +758,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       }
       return { altReview };
     }
+    case 'asset.edit':
+      return editAsset(state, op);
   }
   fail(`Unsupported operation "${(op as { type: string }).type}".`);
 }
@@ -903,8 +972,52 @@ export function isDocumentLink(v: unknown): v is LinkValue & { type: 'document' 
   return !!v && typeof v === 'object' && (v as { type?: unknown }).type === 'document' && typeof (v as { target?: unknown }).target === 'string';
 }
 
+/**
+ * A library image cropped and turned in Assets (#1932), or (`edit` null) shown again as it was. The picture shown is the
+ * one the op names, already written. The picture it was made from is kept as the edit's source: the image's own file
+ * at its first edit, and that same source at every edit after, so no edit is ever made of another's result. Going back
+ * names that source again. Its uses, name, descriptions and alt text stay as they are: it is the same picture.
+ */
+function editAsset(state: ProjectState, op: Op<'asset.edit'>): Record<string, never> {
+  const a = own(state.assets.assets, op.assetId) ?? fail(`Asset "${op.assetId}" does not exist.`);
+  const name = a.name.trim() || 'This image';
+  if (a.kind !== 'image') fail(`"${name}" is not an image.`);
+  const source = editSourceOf(a);
+  if (!isCopyMime(source.mime) || !(source.width > 0) || !(source.height > 0)) fail(`${name} can't be cropped or turned: only a JPEG, PNG, WebP or AVIF picture of a known size can.`);
+  // The edited picture is written in its source's format, under a name that says so.
+  if (op.mime !== source.mime || copyMime(op.file) !== source.mime) fail(`The edited picture of ${name} must keep the format of the one it was made from.`);
+  let edit: AssetEdit | undefined;
+  if (op.edit === null) {
+    if (!a.edit) fail(`${name} has not been cropped or turned.`);
+    if (op.file !== source.file || op.hash !== source.hash || op.bytes !== source.bytes || op.width !== source.width || op.height !== source.height) fail(`${name} can only go back to the picture it was made from.`);
+  } else {
+    const problem = editProblem(op.edit, source);
+    if (problem) fail(problem);
+    const settled = settleEdit(op.edit, source) ?? fail(`That leaves ${name} as it was: show it as it was instead.`);
+    const shown = settled.crop ?? turnedSize(source, settled.rotate);
+    if (op.width !== shown.width || op.height !== shown.height) fail(`The edited picture of ${name} is not the size its crop and turn make.`);
+    edit = { ...settled, source: { ...source } };
+  }
+  a.file = op.file;
+  a.mime = op.mime;
+  a.bytes = op.bytes;
+  a.hash = op.hash;
+  a.width = op.width;
+  a.height = op.height;
+  // The copies of the picture shown before are not this one's: its own are made once it lands.
+  for (const k of ['variants', 'copiesPending', 'edit'] as const) delete a[k];
+  if (op.copiesPending) a.copiesPending = true;
+  if (edit) a.edit = edit;
+  return {};
+}
+
 /** Whether a file is one of the document formats, its name and MIME type agreeing. */
 const isDocumentFile = (file: string, mime: string) => isDocumentMime(mime) && documentFormat(file)?.mime === mime;
+
+/** Whether a file is an MP4 or WebM video, its name and MIME type agreeing. */
+const isVideoFile = (file: string, mime: string) => isVideoMime(mime) && videoFormat(file)?.mime === mime;
+/** Whether a file is an MP3, M4A, Ogg or WAV recording, its name and MIME type agreeing. */
+const isAudioFile = (file: string, mime: string) => isAudioMime(mime) && audioFormat(file)?.mime === mime;
 
 /**
  * How many places use each library asset. With `parts` (a session's validation keeper), each document's own count is
@@ -1233,6 +1346,10 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
   if (!op.draft) claimRoute(state, route);
   const id = op.pageId ?? newId('pg');
   const page: PageDoc = { schemaVersion: SCHEMA_VERSION, id, title: op.title.trim(), route, seo: {}, showHeader: true, showFooter: true, rootIds: [], nodes: {}, ...(op.draft ? { draft: true } : {}) };
+  // Its language comes first, so its menu links go to the header and footer pages in it show (shared/shell-languages.ts).
+  const language = op.language?.trim();
+  if (language && !isLanguageCode(language)) fail(LANGUAGE_CODE_ERROR);
+  if (language) page.language = language;
   // The starter's sections, from the components the theme has (see page-starters).
   if (op.starter) addPageStarter(state, page, op.starter);
   // An article is dated when it is made: the date given, or today for the article starter.
@@ -1251,9 +1368,10 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
  * none), while that list is the menu's own and has room at some level. Null when there is no such menu, it is filled
  * from somewhere else (a binding, or a list connected to a collection), or it is full.
  */
-function openMenu(state: ProjectState, part: 'header' | 'footer'): { node: InstanceNode; schema: NonNullable<ReturnType<typeof shellMenu>>['schema']; list: Array<Record<string, unknown>>; room: MenuRoom } | null {
-  const menu = shellMenu(state, part);
-  const room = shellMenuRoom(state, part);
+function openMenu(state: ProjectState, part: 'header' | 'footer', language?: string): { node: InstanceNode; schema: NonNullable<ReturnType<typeof shellMenu>>['schema']; list: Array<Record<string, unknown>>; room: MenuRoom } | null {
+  // The menu of the header or footer pages in `language` show (shared/shell-languages.ts), else the site's language.
+  const menu = shellMenu(state, part, language);
+  const room = shellMenuRoom(state, part, language);
   // The top level and the submenus have room of their own (#1931): each caller checks the level its link goes at.
   if (!menu || !room || !(room.top || room.sub)) return null;
   // A list still on its design's links starts from a copy of them: the design keeps its own.
@@ -1275,8 +1393,8 @@ function menuRow(state: ProjectState, schema: NonNullable<ReturnType<typeof shel
  * author asked to add to the site's menus. The footer keeps its own order. False (and nothing changed) when there is
  * no such list, it is full or filled from somewhere else, or its rows can't hold the link.
  */
-function addToFooterLinks(state: ProjectState, label: string, link: LinkValue): boolean {
-  const menu = openMenu(state, 'footer');
+function addToFooterLinks(state: ProjectState, label: string, link: LinkValue, language?: string): boolean {
+  const menu = openMenu(state, 'footer', language);
   if (!menu?.room.top) return false;
   const { node, schema, list } = menu;
   // A top-level link, whatever a new row of a list that groups links starts as.
@@ -1295,7 +1413,7 @@ function addToFooterLinks(state: ProjectState, label: string, link: LinkValue): 
 function addPageToMenus(state: ProjectState, page: PageDoc): { addedToNavigation: boolean; addedToFooter?: boolean } {
   const addedToNavigation = addToHeaderNavigation(state, page);
   if (pageParents(Object.values(state.pages)).get(page.id)) return { addedToNavigation };
-  return { addedToNavigation, addedToFooter: addToFooterLinks(state, page.navLabel || page.title, { type: 'page', target: page.id }) };
+  return { addedToNavigation, addedToFooter: addToFooterLinks(state, page.navLabel || page.title, { type: 'page', target: page.id }, pageLanguage(state.site, page)) };
 }
 
 /**
@@ -1304,15 +1422,16 @@ function addPageToMenus(state: ProjectState, page: PageDoc): { addedToNavigation
  * or its rows can't hold the link.
  */
 function addToHeaderNavigation(state: ProjectState, page: PageDoc): boolean {
-  const menu = openMenu(state, 'header');
+  // The menu of the header the page shows, in its language (shared/shell-languages.ts).
+  const menu = openMenu(state, 'header', pageLanguage(state.site, page));
   if (!menu) return false;
   const { node, schema, list, room } = menu;
   // A page inside another goes under the link to that page, when the menu has one and groups links.
-  const slot = headerMenuSlot(state, list, page.id);
+  const slot = headerMenuSlot(state, list, page.id, { node, schema });
   // The bar and its submenus have room of their own: a full bar still takes a link in a submenu (#1931).
   if (!(slot.sub ? room.sub : room.top)) return false;
   // A menu that follows the pages takes it at its place in their order, at that level.
-  const at = followsPageOrder(state) ? followingSlot(state, list, page.id, slot) : slot.index;
+  const at = followsPageOrder(state) ? followingSlot(state, list, page.id, slot, undefined, { node, schema }) : slot.index;
   const item = menuRow(state, schema, { label: page.navLabel || page.title, link: { type: 'page', target: page.id }, ...(slot.sub ? { sub: true } : {}) });
   if (!item) return false;
   node.props.links = [...list.slice(0, at), item, ...list.slice(at)];
@@ -1360,9 +1479,8 @@ function relabelIndexLinks(state: ProjectState, collectionId: string, from: stri
   if (from === to) return;
   // A menu label keeps a line break in a name as a space, so labels are compared word for word.
   const words = (t: string) => t.replace(/\s+/g, ' ').trim();
-  for (const part of ['header', 'footer'] as const) {
-    const menu = shellMenu(state, part);
-    if (!menu) continue;
+  // Every language's own header and footer too (shared/shell-languages.ts).
+  for (const menu of [...shellMenus(state, 'header'), ...shellMenus(state, 'footer')]) {
     const { node, schema } = menu;
     const list = node.props.links;
     // A menu filled from somewhere else shows no links of its own; one still on its design's defaults links no index.
@@ -1535,10 +1653,77 @@ function applyArticle(page: PageDoc, op: ArticleFields) {
   }
 }
 
+/**
+ * Give a shared part a version of its own for a language (src/shared/shell-languages.ts): a copy of the top-level nodes
+ * that language's pages show now, marked with it. The copy keeps their anchors, as no page shows both.
+ */
+function shellLocalize(state: ProjectState, op: Op<'shell.localize'>): OpResult {
+  const tree = state.site.shell[op.part];
+  const language = shellLanguageMark(op.language);
+  if (!isShellLanguageMark(language)) fail(LANGUAGE_CODE_ERROR);
+  const what = op.part === 'header' ? 'header' : 'footer';
+  const name = languageLabel(language);
+  if (languageKey(language) === languageKey(siteLanguage(state.site)))
+    fail(`Pages in the site's language (${siteLanguage(state.site)}) show the ${what} every language without one of its own shows: change that one instead.`);
+  if (!Object.values(state.pages).some((p) => shellMarkFor([language], pageLanguage(state.site, p), siteLanguage(state.site)) === language)) fail(`No page is in ${name} yet: set a page's language to it first (page.update language).`);
+  if (shellLanguages(tree).includes(language)) fail(`The ${what} already has a version of its own for ${name}. Edit that one.`);
+  const shown = shownShellRoots(tree, language, siteLanguage(state.site));
+  if (!shown.length) fail(`The ${what} has nothing for ${name} pages to show yet.`);
+  const groups = new Map<string, string>();
+  // Each node copied, by the ID it was copied from: the editor selects the copy of what was selected.
+  const copies = new Map<string, string>();
+  const nodeIds = shown.map((id) => {
+    const copy = copySubtree(tree, tree, id, state, groups, true, copies);
+    tree.nodes[copy].language = language;
+    return copy;
+  });
+  tree.rootIds.push(...nodeIds);
+  return { nodeIds, copies: Object.fromEntries(copies) };
+}
+
+/**
+ * After content moves in the shared header or footer: `roots` (now at its top level) show in `language` (none: in every
+ * language without its own), and the rest of `moved` sit inside other nodes, where nothing is marked.
+ */
+function markShellRoots(tree: NodeTree, roots: readonly string[], language: string | undefined, moved: readonly string[]) {
+  for (const id of moved) {
+    const node = own(tree.nodes, id);
+    if (!node) continue;
+    if (language && roots.includes(id)) node.language = language;
+    else delete node.language;
+  }
+}
+
+/** Remove a shared part's version of its own for a language: its pages show the one every other language shows again. */
+function shellUnlocalize(state: ProjectState, op: Op<'shell.unlocalize'>): OpResult {
+  const tree = state.site.shell[op.part];
+  const language = shellLanguageMark(op.language);
+  const marked = tree.rootIds.filter((id) => shellLanguage(own(tree.nodes, id)) === language);
+  if (!marked.length) fail(`The ${op.part} has no version of its own for ${languageLabel(language)}.`);
+  for (const id of marked) removeNode(tree, id);
+  // Its pages show the shared version now, beside the other part they showed: an anchor in both would be one ID twice.
+  const site = siteLanguage(state.site);
+  // Only languages with a page that shows both parts; the site's own on an entry's and the not-found page too.
+  const both = Object.values(state.pages).filter((p) => p.showHeader !== false && p.showFooter !== false);
+  for (const shown of new Set([site, ...both.map((p) => pageLanguage(state.site, p))])) {
+    const header = new Set(Object.values(shellFor(state.site.shell.header, shown, site).nodes).flatMap((n) => (n.anchor ? [n.anchor] : [])));
+    const twice = Object.values(shellFor(state.site.shell.footer, shown, site).nodes).find((n) => n.anchor && header.has(n.anchor));
+    if (twice) fail(`${englishLanguageName(shown)} pages would then show the anchor “${twice.anchor}” in both the header and the footer. Give one of them another anchor first.`);
+  }
+  return { removed: marked };
+}
+
+/** A language as an author reads it: "Spanish (es)", or the code alone. */
+function languageLabel(code: string): string {
+  const name = englishLanguageName(code);
+  return name !== code ? `${name} (${code})` : code;
+}
+
 /** Copy a node subtree from one tree into another, allocating new IDs. Returns the new root ID. */
-function copySubtree(from: NodeTree, to: NodeTree, nodeId: string, state: ProjectState, groups = new Map<string, string>()): string {
+function copySubtree(from: NodeTree, to: NodeTree, nodeId: string, state: ProjectState, groups = new Map<string, string>(), keepAnchors = false, copied?: Map<string, string>): string {
   const idMap = new Map<string, string>();
   for (const id of subtreeIds(from, nodeId)) idMap.set(id, newId('n'));
+  for (const [id, nid] of idMap) copied?.set(id, nid);
   // A copied detached gallery is a gallery of its own: its images move through the viewer together, apart. Copies made
   // together (a page's sections) share one map, so a gallery spread over them stays one.
   for (const [oldId, nid] of idMap) {
@@ -1549,8 +1734,9 @@ function copySubtree(from: NodeTree, to: NodeTree, nodeId: string, state: Projec
       if (!groups.has(group)) groups.set(group, `${newId('g')}${group.includes('|') ? group.slice(group.indexOf('|')) : ''}`);
       n.detachedFrom!.group = groups.get(group);
     }
-    // Copies never reuse an anchor: HTML IDs must stay unique.
-    if (from === to) delete n.anchor;
+    // Copies never reuse an anchor: HTML IDs must stay unique. A language's own header or footer keeps them, as no page
+    // shows it beside the one it was copied from (shellLocalize).
+    if (from === to && !keepAnchors) delete n.anchor;
     if (n.kind === 'element' || n.kind === 'repeat') n.children = n.children.map((c) => idMap.get(c) ?? c);
     if (n.kind === 'slot' && Array.isArray(n.children)) n.children = n.children.map((c) => idMap.get(c) ?? c);
     if (n.kind === 'instance') {
@@ -1689,6 +1875,8 @@ function pageRemove(state: ProjectState, op: Op<'page.remove'>): OpResult {
   // blank Home stands in the removed Home's place in the pages, so its menu links follow to it like every other link.
   // A page's own items in the header and footer menus leave with it, whatever order the header keeps. Home's stay as
   // the way in, pointed at the page that takes its place.
+  // The not-found page's recovery links to it go with it: they are a short list of ways on, not links to follow it.
+  dropNotFoundLinks(state, 'page', page.id);
   if (!isHome && !op.newHome) dropOwnMenuLinks(state, page.id);
   else if (followsPageOrder(state) && !op.newHome) dropHeaderLinks(state, page.id);
   // Removing Home: a menu with its own order that already links to the page taking its place drops Home's plain link
@@ -1819,7 +2007,7 @@ type PrimitiveStart = Pick<Op<'node.insert'>, 'text' | 'shape' | 'icon'>;
 function startIcon(icon: string | undefined): string | undefined {
   const name = icon?.trim();
   if (!name) return undefined;
-  if (!Object.hasOwn(ICONS, name)) fail(`"${name.slice(0, 40)}" is not an available icon. Use one of: ${Object.keys(ICONS).join(', ')}.`);
+  if (!Object.hasOwn(ICONS, name)) fail(unknownIconMessage(name));
   return name;
 }
 
@@ -2164,8 +2352,11 @@ function nodeMove(state: ProjectState, op: Op<'node.move'>): OpResult {
   const listsBefore = def ? new Map(listed.map((id) => [id, enclosingRepeatProp(def, id)])) : undefined;
   // A move within one slot changes nothing it holds; into another, the slot must take it.
   const landed = target === info.list ? () => {} : slotLanding(state, op.owner, tree, op.parentId, target);
+  // In the shared header or footer, what moves keeps showing in the language it showed in (shared/shell-languages.ts).
+  const language = op.owner.kind === 'shell' ? shellLanguage(own(tree.nodes, shellRootOf(tree, op.nodeId) ?? '')) : undefined;
   info.list.splice(info.index, 1);
   target.splice(Math.min(op.index, target.length), 0, op.nodeId);
+  if (op.owner.kind === 'shell') markShellRoots(tree, target === tree.rootIds ? [op.nodeId] : [], language, [op.nodeId]);
   landed([op.nodeId]);
   if (def && listsBefore) checkMovedItemFields(state, def, listsBefore);
   if (def && !settled) followRoot(def);
@@ -2419,6 +2610,8 @@ function nodeRemoveKeepContent(state: ProjectState, op: Op<'node.removeKeepConte
   } else {
     const landed = slotLanding(state, op.owner, tree, at.parentId, at.list);
     at.list.splice(at.index, 1, ...held);
+    // What the shared header's or footer's top-level node held shows in the language it showed in.
+    if (op.owner.kind === 'shell' && at.list === tree.rootIds) markShellRoots(tree, held, shellLanguage(n), held);
     delete tree.nodes[n.id];
     try {
       landed(held);
@@ -2538,7 +2731,11 @@ export function captureClipboard(state: ProjectState, pageId: string, nodeIds: s
     if (!v || typeof v !== 'object') return;
     const o = v as Record<string, unknown>;
     if (o.type === 'page' && typeof o.target === 'string') clip.pages[o.target] = own(state.pages, o.target)?.title ?? o.target;
-    if (typeof o.assetId === 'string') clip.assets[o.assetId] = own(state.assets.assets, o.assetId)?.name ?? o.assetId;
+    // A library video a video property plays, or a recording an audio player plays; a lone { assetId } is a background
+    // picture too, so the library says which.
+    if (videoAssetId(o) !== undefined && own(state.assets.assets, o.assetId as string)?.kind === 'video') (clip.videos ??= {})[o.assetId as string] = state.assets.assets[o.assetId as string].name;
+    else if (audioAssetId(o) !== undefined && own(state.assets.assets, o.assetId as string)?.kind === 'audio') (clip.recordings ??= {})[o.assetId as string] = state.assets.assets[o.assetId as string].name;
+    else if (typeof o.assetId === 'string') clip.assets[o.assetId] = own(state.assets.assets, o.assetId)?.name ?? o.assetId;
     if (isDocumentLink(o)) (clip.documents ??= {})[o.target] = own(state.assets.assets, o.target)?.name ?? o.target;
     if (o.type === 'collection' && typeof o.target === 'string') (clip.collections ??= {})[o.target] = own(state.collections ?? {}, o.target)?.settings.name ?? o.target;
     Object.values(o).forEach(walk);
@@ -2564,7 +2761,9 @@ function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipboard | 
   }
   for (const [id, title] of Object.entries(clip.pages)) if (!own(state.pages, id)) gone(`links to the "${title}" page`);
   for (const [id, name] of Object.entries(clip.assets)) if (!own(state.assets.assets, id)) gone(`shows the image "${name}"`);
+  for (const [id, name] of Object.entries(clip.recordings ?? {})) if (own(state.assets.assets, id)?.kind !== 'audio') gone(`plays the recording "${name}"`);
   for (const [id, name] of Object.entries(clip.documents ?? {})) if (own(state.assets.assets, id)?.kind !== 'document') gone(`links to the document "${name}"`);
+  for (const [id, name] of Object.entries(clip.videos ?? {})) if (own(state.assets.assets, id)?.kind !== 'video') gone(`plays the video "${name}"`);
   // An index turned off since would show the pasted link as words alone, which the next edit of them on the page drops.
   const indexes = clip.collections ? collectionIndexRoutes(state) : {};
   for (const [id, name] of Object.entries(clip.collections ?? {})) if (!Object.hasOwn(indexes, id)) gone(`links to the ${name} index`);
@@ -3673,6 +3872,55 @@ function setSiteSearch(s: ProjectState['site'], patch: NonNullable<Op<'site.upda
   else delete s.search;
 }
 
+/**
+ * One recovery link's label, changed alone: the link to that target keeps its place, and the other links stay as they
+ * are, whatever changed them since the label was typed.
+ */
+function relabelNotFoundLink(state: ProjectState, change: NonNullable<Op<'site.update'>['notFoundLinkText']>) {
+  const label = notFoundLinkLabel(change.label);
+  if (!label) fail('A not-found page link needs a label.');
+  const links = notFoundLinks(state.site);
+  const at = links.findIndex((l) => l.link.type === change.link.type && l.link.target === change.link.target);
+  if (at < 0) fail('The not-found page no longer has that link.');
+  links[at] = { ...links[at], label };
+  state.site.notFoundLinks = links;
+}
+
+/** Takes the not-found page's recovery links to a page or collection that is going out of the list. */
+function dropNotFoundLinks(state: ProjectState, type: NotFoundLink['link']['type'], target: string) {
+  const links = notFoundLinks(state.site);
+  const kept = links.filter((l) => !(l.link.type === type && l.link.target === target));
+  if (kept.length === links.length) return;
+  if (kept.length) state.site.notFoundLinks = kept;
+  else delete state.site.notFoundLinks;
+}
+
+/**
+ * The not-found page's recovery links, replaced whole. A new link must lead somewhere the website has: a published
+ * page, or a collection with an index. A link to a target the list already had stays even if its page has since become
+ * a draft (the page leaves it out meanwhile), so editing another link, or its own label, never fails on it.
+ */
+function setNotFoundLinks(state: ProjectState, rows: NonNullable<Op<'site.update'>['notFoundLinks']>) {
+  const kept = notFoundLinks(state.site);
+  const next: NotFoundLink[] = rows.map((row, i) => {
+    const label = notFoundLinkLabel(row.label);
+    const at = `Not-found page link ${i + 1}`;
+    if (!label) fail(`${at} needs a label.`);
+    const link: NotFoundLink = { label, link: { type: row.link.type, target: row.link.target } };
+    if (kept.some((k) => k.link.type === link.link.type && k.link.target === link.link.target)) return link;
+    if (link.link.type === 'page') {
+      const page = own(state.pages, link.link.target);
+      if (!page) fail(`${at}: page "${link.link.target.slice(0, 60)}" does not exist.`);
+      if (isDraftPage(state, page)) fail(`${at}: "${page.title}" is a draft, so visitors can't open it. Publish it first, or choose another page.`);
+    } else if (!Object.hasOwn(collectionIndexRoutes(state), link.link.target)) {
+      fail(`${at}: the website has no index page for collection "${link.link.target.slice(0, 60)}".`);
+    }
+    return link;
+  });
+  if (next.length) state.site.notFoundLinks = next;
+  else delete state.site.notFoundLinks;
+}
+
 function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
   const s = state.site;
   // The site's business details as its sections show them before the change (the hours are written in its language).
@@ -3723,10 +3971,13 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (op.socialImage && own(state.assets.assets, op.socialImage)?.kind !== 'image') fail('Social image asset not found.');
     s.socialImage = op.socialImage;
   }
-  // Empty text restores the default wording.
-  if (op.notFoundHeading !== undefined) s.notFoundHeading = op.notFoundHeading.trim() || undefined;
-  if (op.notFoundMessage !== undefined) s.notFoundMessage = op.notFoundMessage.trim() || undefined;
-  if (op.notFoundLinkLabel !== undefined) s.notFoundLinkLabel = op.notFoundLinkLabel.trim() || undefined;
+  // The not-found page's search box (shared/not-found.ts) is stored only while on; it waits for a search page if none.
+  if (op.notFoundSearch !== undefined) {
+    if (op.notFoundSearch) s.notFoundSearch = true;
+    else delete s.notFoundSearch;
+  }
+  if (op.notFoundLinks !== undefined) setNotFoundLinks(state, op.notFoundLinks);
+  if (op.notFoundLinkText) relabelNotFoundLink(state, op.notFoundLinkText);
   // Agentic discovery (shared/llms.ts): each setting is stored only while it differs from its default.
   if (op.llmsTxt !== undefined) {
     if (op.llmsTxt) delete s.llmsTxt;
@@ -3769,6 +4020,14 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     }
   }
   if (op.integrations !== undefined) setIntegrations(s, op.integrations);
+  if (op.privacyConsent === true) s.privacyConsent = true;
+  else if (op.privacyConsent === false) delete s.privacyConsent;
+  if (op.verification !== undefined) setVerification(s, op.verification);
+  // The header's links to the site's other languages (shared/language-switcher.ts), stored only while on.
+  if (op.languageSwitcher !== undefined) {
+    if (op.languageSwitcher) s.languageSwitcher = true;
+    else delete s.languageSwitcher;
+  }
   // The header menu keeps its own order unless it follows the pages (engine/header-order.ts): stored only then.
   if (op.headerMenuOrder !== undefined) {
     if (op.headerMenuOrder === 'follow') s.headerMenuOrder = 'follow';
@@ -3807,19 +4066,61 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
 }
 
 /**
- * Adds, changes or removes the integrations given (shared/integrations.ts), leaving the others as they are. The
- * integrations are stored only while one is added.
+ * Adds, changes or removes the integrations given (shared/integrations.ts), leaving the others as they are. Of one
+ * given, only the settings given change, each checked: a new one needs every setting it cannot work without, and an
+ * optional one given as "" is left out. One a hand edit left unusable keeps its other settings as they are, so they
+ * can be corrected one at a time (the diagnostics say which). The integrations are stored only while one is added.
  */
 function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site.update'>['integrations']>): void {
-  const next: SiteIntegrations = site.integrations && typeof site.integrations === 'object' ? { ...site.integrations } : {};
-  if (patch.fathom === null) delete next.fathom;
-  else if (patch.fathom !== undefined) {
-    const problem = fathomSiteIdProblem(patch.fathom.siteId);
-    if (problem) fail(`Fathom Analytics: ${problem}`);
-    next.fathom = { siteId: fathomIdText(patch.fathom.siteId) };
+  const next: Record<string, unknown> = site.integrations && typeof site.integrations === 'object' && !Array.isArray(site.integrations) ? { ...site.integrations } : {};
+  for (const [id, given] of Object.entries(patch)) {
+    if (!isIntegrationId(id) || given === undefined) continue;
+    if (given === null) {
+      delete next[id];
+      continue;
+    }
+    const { name, fields } = integration(id);
+    const existing = !!next[id] && typeof next[id] === 'object' && !Array.isArray(next[id]);
+    const before = existing ? (next[id] as Record<string, unknown>) : {};
+    // Its own settings as stored, broken ones too (each corrected on its own); any it does not have (a hand edit's
+    // misspelling) go, so correcting it in Site settings leaves nothing behind that keeps it from running.
+    const settings: Record<string, unknown> = Object.fromEntries(fields.filter((f) => before[f.key] !== undefined).map((f) => [f.key, before[f.key]]));
+    for (const field of fields) {
+      if (given[field.key] === undefined) {
+        // Not given: kept as stored. A new one needs every setting it cannot work without; one already added (a hand
+        // edit left without one) is corrected a setting at a time, in any order.
+        if (before[field.key] === undefined && !field.optional && !existing) fail(`${name}: ${integrationFieldProblem(field, '')}`);
+        continue;
+      }
+      const problem = integrationFieldProblem(field, given[field.key]);
+      if (problem) fail(`${name}: ${problem}`);
+      const kept = field.text(given[field.key]);
+      if (kept) settings[field.key] = kept;
+      else delete settings[field.key];
+    }
+    next[id] = settings;
   }
-  if (Object.keys(next).length) site.integrations = next;
+  if (Object.keys(next).length) site.integrations = next as SiteIntegrations;
   else delete site.integrations;
+}
+
+/**
+ * Sets or removes the search engine verification codes given (shared/site-verification.ts), leaving the others as they
+ * are. A pasted <meta> tag keeps only its code. The codes are stored only while one is set.
+ */
+function setVerification(site: ProjectState['site'], patch: NonNullable<Op<'site.update'>['verification']>): void {
+  const own: unknown = site.verification;
+  const next: Record<string, string> = own && typeof own === 'object' && !Array.isArray(own) ? { ...(own as Record<string, string>) } : {};
+  for (const { id } of VERIFICATION_SERVICES) {
+    const input = patch[id];
+    if (input === undefined) continue;
+    const read = readVerification(id, input);
+    if ('problem' in read) fail(`${verificationService(id).name}: ${read.problem}`);
+    else if (read.code) next[id] = read.code;
+    else delete next[id];
+  }
+  if (Object.keys(next).length) site.verification = next;
+  else delete site.verification;
 }
 
 /**
@@ -3838,7 +4139,7 @@ function setVisitorText(site: ProjectState['site'], language: string, text: Reco
   for (const key of Object.keys(all)) if (visitorTextLanguage(key) === code) delete all[key];
   for (const key of VISITOR_TEXT_KEYS) {
     if (!Object.hasOwn(text, key) || text[key] === undefined) continue;
-    const value = ownVisitorText(text[key]);
+    const value = ownVisitorText(text[key], key);
     if (value) own[key] = value;
     else delete own[key];
   }
@@ -4039,6 +4340,9 @@ function createFromNode(state: ProjectState, op: Op<'component.createFromNode'>)
   // A component can be placed many times, so its root cannot hold a page-unique anchor: the placement keeps it.
   const anchor = rootNode.anchor;
   delete rootNode.anchor;
+  // So does a language's own header or footer: the placement shows on that language's pages (shared/shell-languages.ts).
+  const language = shellLanguage(rootNode);
+  delete rootNode.language;
   // The root's entrance stays with the placement too, so the section enters as before and the next one chooses its own.
   const appear = rootNode.kind === 'element' || rootNode.kind === 'instance' ? rootNode.appear : undefined;
   if (rootNode.kind === 'element' || rootNode.kind === 'instance') delete rootNode.appear;
@@ -4167,6 +4471,7 @@ function createFromNode(state: ProjectState, op: Op<'component.createFromNode'>)
   // Replace the subtree with an instance.
   const inst: InstanceNode = { id: newId('n'), kind: 'instance', definitionId: def.id, props };
   if (anchor) inst.anchor = anchor;
+  if (language) inst.language = language;
   if (appear) inst.appear = appear;
   if (Object.keys(instSlots).length) inst.slots = instSlots;
   const removed = new Set(subtreeIds(tree, op.nodeId));

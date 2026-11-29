@@ -71,7 +71,7 @@ function isDevServerRoute(segment: string, first: boolean): boolean {
 /**
  * Whether `target` is a path within the preview, with an optional query, as a request names it: one leading slash
  * and no authority, no fragment, no spaces or controls, no backslash, no segment that is or decodes to `.` or `..`
- * or holds an encoded slash, and none of the development server's own routes. Checked as written, so nothing a URL
+ * or holds an encoded slash, none of the development server's own routes, and not the library's document. Checked as written, so nothing a URL
  * parser or the preview server would normalize away is accepted for what it becomes. An empty segment inside the
  * path stays (Vite names some modules `/@fs//…`); only a leading `//`, which would name another host, is refused.
  */
@@ -79,6 +79,7 @@ export function isPreviewTarget(target: unknown): target is string {
   if (typeof target !== 'string' || target.length === 0 || target.length > MAX_PREVIEW_PATH_LENGTH) return false;
   if (!target.startsWith('/') || target.startsWith('//') || /[\s\u0000-\u001f\u007f\\#]/.test(target)) return false;
   const segments = target.split('?', 1)[0].split('/').slice(1);
+  let previous = '';
   for (const [i, segment] of segments.entries()) {
     let decoded: string;
     try {
@@ -88,6 +89,11 @@ export function isPreviewTarget(target: unknown): target is string {
     }
     if (decoded === '.' || decoded === '..' || /[/\\\u0000]/.test(decoded)) return false;
     if (isDevServerRoute(decoded, i === 0)) return false;
+    // Nor the library's own document, which names what a guest is never shown: files on the host's computer, and the
+    // originals cropped pictures were made from (#1932). In any case, as a disk may read it, and in any form Vite serves.
+    if (previous.toLowerCase() === 'siteorigin' && /^assets\.json/i.test(decoded)) return false;
+    // The server reads an empty segment as none (`/siteorigin//assets.json`), so it never parts the two.
+    if (decoded) previous = decoded;
   }
   return true;
 }

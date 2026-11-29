@@ -8,7 +8,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { routeUrl } from '@shared/routes';
-import { MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, REVIEW_MANIFEST, REVIEWS_DIR, isReviewEditionId, reviewDigestInput, reviewEditionId, type ReviewCapture, type ReviewCaptureReason, type ReviewEditionManifest, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
+import { MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, REVIEW_MANIFEST, REVIEWS_DIR, isReviewCopy, isReviewEditionId, reviewDigestInput, reviewEditionId, type ReviewCapture, type ReviewCaptureReason, type ReviewCopy, type ReviewEditionManifest, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openRegularFile, readAtMost } from './regular-file';
 import { replaceEmptyFolder } from './export';
 import type { ReviewShot } from './review-shot';
@@ -75,6 +75,7 @@ export async function writeReviewEdition(input: ReviewEditionInput): Promise<{ m
   const editionId = reviewEditionId(createdAt, randomBytes(4).toString('hex'));
   const assembled = join(input.work, editionId);
   await fs.mkdir(join(assembled, 'images'), { recursive: true });
+  await fs.mkdir(join(assembled, 'text'));
   const siteDigest = await reviewSiteDigest(input.site);
   const captures: ReviewCapture[] = [];
   const total = input.pages.length * input.widths.length;
@@ -93,7 +94,14 @@ export async function writeReviewEdition(input: ReviewEditionInput): Promise<{ m
       // By the page's place in the edition and the width: a route can hold any character, a file name cannot.
       const file = `images/${String(i + 1).padStart(3, '0')}-${width}.png`;
       await fs.writeFile(join(assembled, file), shot.png, { flag: 'wx' });
-      captures.push({ route: page.route, width, status: 'captured', file, height: shot.height, sha256: sha256(shot.png) });
+      // Its words in a file of their own, named as the picture is (#1863).
+      let copy: { file: string; sha256: string } | null = null;
+      if (shot.copy) {
+        const text = Buffer.from(`${JSON.stringify(shot.copy)}\n`);
+        copy = { file: `text/${String(i + 1).padStart(3, '0')}-${width}.json`, sha256: sha256(text) };
+        await fs.writeFile(join(assembled, copy.file), text, { flag: 'wx' });
+      }
+      captures.push({ route: page.route, width, status: 'captured', file, height: shot.height, sha256: sha256(shot.png), copy });
     }
   }
   signal?.throwIfAborted();
@@ -204,7 +212,7 @@ function isManifest(m: unknown, id: string): m is ReviewEditionManifest {
     hex(o.contentDigest) &&
     Array.isArray(o.routes) &&
     o.routes.length > 0 &&
-    o.routes.every((p) => text(p?.route) && text(p?.title)) &&
+    o.routes.every((p) => text(p?.route) && text(p?.title) && (p.draft === undefined || p.draft === true)) &&
     Array.isArray(o.widths) &&
     o.widths.length > 0 &&
     o.widths.every((w) => text(w?.label) && Number.isInteger(w?.width) && w.width >= MIN_REVIEW_WIDTH && w.width <= MAX_REVIEW_WIDTH) &&
@@ -213,12 +221,15 @@ function isManifest(m: unknown, id: string): m is ReviewEditionManifest {
     o.captures.every((c, i) => c?.route === o.routes![Math.floor(i / o.widths!.length)].route && c?.width === o.widths![i % o.widths!.length].width) &&
     // Each picture its own file, as the writer names them: one file shown as two pictures would be checked once.
     new Set(o.captures.flatMap((c) => (c?.status === 'captured' ? [c.file] : []))).size === o.captures.filter((c) => c?.status === 'captured').length &&
-    o.captures.every((c) => text(c?.route) && typeof c?.width === 'number' && (c.status === 'captured' ? text(c.file) && /^images\/\d{3,}-\d+\.png$/.test(c.file) && hex(c.sha256) && Number.isInteger(c.height) && c.height > 0 : c?.status === 'unavailable' && REASONS.includes(c.reason) && text(c.detail)))
+    // A picture's text is in the file named as the picture is, so it is as much its own as the picture.
+    o.captures.every((c) => text(c?.route) && typeof c?.width === 'number' && (c.status === 'captured' ? text(c.file) && /^images\/\d{3,}-\d+\.png$/.test(c.file) && hex(c.sha256) && Number.isInteger(c.height) && c.height > 0 && (c.copy === null || (!!c.copy && typeof c.copy === 'object' && Object.keys(c.copy).length === 2 && c.copy.file === c.file.replace(/^images\/(.*)\.png$/, 'text/$1.json') && hex(c.copy.sha256))) : c?.status === 'unavailable' && REASONS.includes(c.reason) && text(c.detail)))
   );
 }
 
 /** The largest single picture read for a sheet: far past the tallest, widest page a capture keeps. */
 const MAX_PICTURE = 256 * 1024 * 1024;
+/** The largest file of a picture's text read: far past what the most blocks and characters of one take as JSON. */
+const MAX_COPY_FILE = 8 * 1024 * 1024;
 
 /** Said when an edition no longer holds what it was captured with: a picture changed, gone or a link, or its manifest edited. */
 export const EDITION_CHANGED = 'That review edition has changed or lost pictures since it was captured. Capture the pages again.';
@@ -230,8 +241,11 @@ export class ReviewEditionChanged extends Error {
   }
 }
 
-/** An edition opened for its sheet: its manifest, and each captured picture read when it is needed. */
-export type OpenEdition = { ok: true; manifest: ReviewEditionManifest; picture: (c: Extract<ReviewCapture, { status: 'captured' }>) => Promise<Buffer> } | { ok: false; message: string };
+/** A captured picture of an edition. */
+type Captured = Extract<ReviewCapture, { status: 'captured' }>;
+
+/** An edition opened for its sheet: its manifest, and each captured picture, and its text, read when it is needed. */
+export type OpenEdition = { ok: true; manifest: ReviewEditionManifest; picture: (c: Captured) => Promise<Buffer>; copy: (c: Captured) => Promise<ReviewCopy | null> } | { ok: false; message: string };
 
 /** Whether the project has edition `id`, whole: read without its pictures, as the chooser is about to open. */
 export async function hasReviewEdition(projectDir: string, id: string): Promise<boolean> {
@@ -264,20 +278,36 @@ export async function openReviewEdition(projectDir: string, id: string): Promise
   const images = join(reviews, id, 'images');
   const st = await fs.lstat(images).catch(() => null);
   if (manifest.captures.some((c) => c.status === 'captured') && !st?.isDirectory()) return changed;
-  const picture = async (c: Extract<ReviewCapture, { status: 'captured' }>): Promise<Buffer> => {
-    let png: Buffer | null;
+  const texts = await fs.lstat(join(reviews, id, 'text')).catch(() => null);
+  if (manifest.captures.some((c) => c.status === 'captured' && c.copy) && !texts?.isDirectory()) return changed;
+  /** A file of the edition's own (never through a link) whose bytes are those the manifest records. */
+  const read = async (file: string, digest: string, max: number): Promise<Buffer> => {
+    let bytes: Buffer | null;
     try {
-      const { handle, stat } = await openRegularFile(join(reviews, id, ...c.file.split('/')));
+      const { handle, stat } = await openRegularFile(join(reviews, id, ...file.split('/')));
       try {
-        png = await readAtMost(handle, stat.size, MAX_PICTURE);
+        bytes = await readAtMost(handle, stat.size, max);
       } finally {
         await handle.close();
       }
     } catch {
       throw new ReviewEditionChanged();
     }
-    if (!png || sha256(png) !== c.sha256) throw new ReviewEditionChanged();
-    return png;
+    if (!bytes || sha256(bytes) !== digest) throw new ReviewEditionChanged();
+    return bytes;
   };
-  return { ok: true, manifest, picture };
+  const picture = (c: Captured) => read(c.file, c.sha256, MAX_PICTURE);
+  const copy = async (c: Captured): Promise<ReviewCopy | null> => {
+    if (!c.copy) return null;
+    const bytes = await read(c.copy.file, c.copy.sha256, MAX_COPY_FILE);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(bytes.toString('utf8'));
+    } catch {
+      throw new ReviewEditionChanged();
+    }
+    if (!isReviewCopy(parsed)) throw new ReviewEditionChanged();
+    return parsed;
+  };
+  return { ok: true, manifest, picture, copy };
 }

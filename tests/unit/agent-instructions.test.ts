@@ -74,7 +74,8 @@ describe('agent instructions match the tool definitions (#815)', () => {
   });
 
   it('names what a hover, focus or press may style the same way everywhere, from STATE_STYLE_PROPS', async () => {
-    const words = `${stateLabels.slice(0, -1).join(', ')} and ${stateLabels.at(-1)}`;
+    // Hover and focus may also lift or zoom the element (#2061); a press keeps to how it looks.
+    const words = `${stateLabels.slice(0, -1).join(', ')} and ${stateLabels.at(-1)}; hover and focus may also shift and scale it`;
     expect(stateLabels).toEqual(expect.arrayContaining(['background image', 'backdrop blur']));
     expect(SELECTION_DESCRIPTIONS.style_selected_element).toContain(`(${words})`);
     expect(DEFINITION_DESCRIPTIONS.style_definition_element).toContain(`(${words})`);
@@ -103,7 +104,7 @@ describe('agent instructions match the tool definitions (#815)', () => {
     const base = (await executeTool('read_project', '{}', host, 'c0')).content as Record<string, unknown>;
     expect(base.pages).toBeDefined();
     expect(base.shell).toBeDefined();
-    const field = { tokens: 'tokens', catalogue: 'catalogue', components: 'installedComponents', siteCode: 'siteCode', visitorText: 'visitorText' } as const;
+    const field = { tokens: 'tokens', catalogue: 'catalogue', icons: 'icons', components: 'installedComponents', redirects: 'redirects', siteCode: 'siteCode', visitorText: 'visitorText', tasks: 'tasks' } as const;
     for (const s of PROJECT_SECTIONS) {
       expect(base[field[s]], s).toBeUndefined();
       const read = await executeTool('read_project', JSON.stringify({ sections: [s] }), host, `c_${s}`);

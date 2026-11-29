@@ -1,6 +1,8 @@
 import type { ChatCheck } from '@shared/api';
 import { pageArticle } from '@shared/articles';
-import { pageDirection, siteDirection } from '@shared/languages';
+import { pageDirection, pageLanguage, siteDirection, siteLanguage } from '@shared/languages';
+import { pageShowing, showsPart } from '@shared/page-shell';
+import { shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import type { EditOperation, OperationType } from '@shared/ops';
 import { scopeForWidth } from '@shared/styles';
 import type { ProjectState } from '@shared/types';
@@ -11,6 +13,7 @@ import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { TAGLINE_PROP, followsSiteDescription, taglinePlacements } from '@shared/site-name';
 import { named } from './completeness';
 import type { Viewport } from './report';
+import { isNotFoundTextKey } from '@shared/visitor-text';
 
 /**
  * The preview check a changed run passes before it may finish (#742). The application, not the model, measures the
@@ -85,6 +88,9 @@ const LOOK: Record<OperationType, Look> = {
   'redirect.add': 'none',
   'redirect.update': 'none',
   'redirect.remove': 'none',
+  // What every page in a language shows around its content: one of those pages is checked (fieldsReach).
+  'shell.localize': 'fields',
+  'shell.unlocalize': 'fields',
   'node.insert': 'owner',
   'node.remove': 'owner',
   'node.removeKeepContent': 'owner',
@@ -158,6 +164,7 @@ const LOOK: Record<OperationType, Look> = {
   'asset.remove': 'none',
   'asset.replace': 'shared',
   'asset.relink': 'none',
+  'asset.edit': 'none',
   'collection.create': 'fields',
   'collection.update': 'lists',
   'collection.remove': 'lists',
@@ -180,9 +187,9 @@ const PAGE_LISTED = new Set(['description', 'socialImage']);
 /** page.update fields other pages show too: navigation, links to the page and News lists. */
 const PAGE_ELSEWHERE = new Set(['title', 'route', 'navLabel', 'articleDate', 'byline', 'excerpt', 'article', 'newsHidden']);
 /** site.update fields every page shows: the site's name, what the site says itself (a language counts once it turns the text) and its own CSS. */
-const SITE_SHOWN = new Set(['name', 'visitorText', 'globalCss']);
-/** site.update fields of the page shown at an address the site does not have, which no page check reaches. */
-const NOT_FOUND = new Set(['notFoundHeading', 'notFoundMessage', 'notFoundLinkLabel']);
+const SITE_SHOWN = new Set(['name', 'visitorText', 'globalCss', 'languageSwitcher']);
+/** site.update fields of the not-found page's ways on (its search box and recovery links), which no page check reaches. */
+const NOT_FOUND = new Set(['notFoundSearch', 'notFoundLinks', 'notFoundLinkText']);
 
 /** What a page check cannot measure: a collection's posts, and the not-found page. */
 export type Unreachable = 'posts' | 'index' | 'not-found';
@@ -279,6 +286,13 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
         else if (owner?.kind === 'archive') reach.unreachable.add('index');
         else if (owner?.kind !== 'component' || placed(owner.id)) {
           if (owner?.kind === 'component') reach.components.add(owner.id);
+          // A language's own header or footer shows on that language's pages alone: one of them is checked too.
+          const node = 'nodeId' in op && typeof op.nodeId === 'string' ? op.nodeId : 'parentId' in op && typeof op.parentId === 'string' ? op.parentId : undefined;
+          // Only a node of a language's own version: the shared one shows on the pages sampled for shared edits.
+          if (owner?.kind === 'shell' && node !== undefined && (owner.id === 'header' || owner.id === 'footer') && shellMarkOf(before.site.shell[owner.id], node)) {
+            const at = pageShowing(before, owner.id, null, node);
+            if (at) reach.pages.add(at);
+          }
           reach.shared = true;
         }
         break;
@@ -334,10 +348,23 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
         }
       }
     }
-    if (turned || set(op).some((k) => SITE_SHOWN.has(k))) reach.shared = true;
+    // The not-found page's wording is visitor text that no page shows, and no page check reaches.
+    const wording = op.visitorText ? Object.keys(op.visitorText.text) : [];
+    const notFoundOnly = wording.length > 0 && wording.every(isNotFoundTextKey);
+    if (turned || set(op).some((k) => SITE_SHOWN.has(k) && !(k === 'visitorText' && notFoundOnly))) reach.shared = true;
     // A new description shows in the footer while its tagline follows the old one (#1882).
     if (op.description !== undefined && op.description !== before.site.description && taglinePlacements(before).some((p) => followsSiteDescription(before, p.node, TAGLINE_PROP))) reach.shared = true;
+    if (wording.some(isNotFoundTextKey)) reach.unreachable.add('not-found');
     if (set(op).some((k) => NOT_FOUND.has(k))) reach.unreachable.add('not-found');
+  } else if (op.type === 'shell.localize' || op.type === 'shell.unlocalize') {
+    // What every page in that language shows: the first of them stands for the rest (shared/shell-languages.ts).
+    reach.shared = true;
+    const mark = shellLanguageMark(op.language);
+    const site = siteLanguage(before.site);
+    // A page that shows that version (or would, once made), beside every other version the part has.
+    const marks = [...new Set([...shellLanguages(before.site.shell[op.part]), mark])];
+    const page = before.site.pageOrder.find((id) => Object.hasOwn(before.pages, id) && showsPart(before.pages[id], op.part) && shellMarkFor(marks, pageLanguage(before.site, before.pages[id]), site) === mark);
+    if (page) reach.pages.add(page);
   } else if (op.type === 'collection.create') {
     // A collection made with links to its index shows in the shared menus; one made without them shows nowhere yet.
     if (op.addToNavigation) reach.shared = true;

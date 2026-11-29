@@ -1,18 +1,18 @@
 /**
  * The SEO view (#700): a workspace opened from the rail that takes the canvas's place, as the post writer does, where
- * the author chooses one of the site's documents (a page, a collection entry, or a collection's index or a category's
- * or tag's archive) to work on how it reads in search results and link previews. Plain functions over the project,
+ * the author chooses one of the site's documents (a page, a collection entry, or a collection's index or a term's
+ * archive) to work on how it reads in search results and link previews. Plain functions over the project,
  * tested without a renderer; the view and its list call them.
  */
 import type { SeoSubject } from '@shared/seo';
 import type { Collection, EntryDoc, ProjectState } from '@shared/types';
 import { entryRoute, orderedEntries } from '@shared/collections';
-import { archivePages, archiveWords, sameTerm, type ArchivePage, type ArchiveTerm } from '@shared/archives';
+import { archivePages, archiveWords, groupingName, sameTerm, type ArchivePage, type ArchiveTerm } from '@shared/archives';
 import { publishedState } from '@generator/index';
 import { readableState } from '@engine/readable-state';
 
 /**
- * A collection's index, or a category's or tag's archive (shared/archives.ts), as the view lists it: one row for its
+ * A collection's index, or a term's archive (shared/archives.ts), as the view lists it: one row for its
  * whole series, by its first page. It has no settings of its own: its words come from its collection or term.
  */
 export type ArchiveViewSubject = { kind: 'archive'; collectionId: string; term?: ArchiveTerm };
@@ -33,6 +33,17 @@ export interface SeoDocument {
   home: boolean;
   /** An archive's first page, as the website publishes it; absent for a page or an entry. */
   archive?: ArchivePage;
+  /** What an archive is of, in a word or two: "Index", "Category", "Tag", or the name of another grouping. */
+  archiveKind?: string;
+}
+
+/** What an archive is of, in a word or two: a collection's index, a category's or a tag's, or another grouping's term's (its name). */
+export function archiveKind(state: Pick<ProjectState, 'collections'>, subject: ArchiveViewSubject): string {
+  const term = subject.term;
+  if (!term) return 'Index';
+  if (term.taxonomy === 'categories') return 'Category';
+  if (term.taxonomy === 'tags') return 'Tag';
+  return groupingName(own(state.collections, subject.collectionId), term.taxonomy);
 }
 
 /** The site's pages, or one collection's entries, as the view lists them. */
@@ -71,8 +82,7 @@ function entryDocument(collection: Collection, entry: EntryDoc): SeoDocument | u
 const archivesByState = new WeakMap<ProjectState, ArchivePage[]>();
 
 /**
- * The first page of every archive series the website publishes (each collection's index, each category's and tag's
- * archive), in the website's order, worked out once per saved state: drafts are left out as the website leaves them out.
+ * The first page of every archive series the website publishes (each collection's index, each term's archive), in the website's order, worked out once per saved state: drafts are left out as the website leaves them out.
  */
 function publishedArchives(state: ProjectState): ArchivePage[] {
   let found = archivesByState.get(state);
@@ -91,11 +101,11 @@ function publishedArchives(state: ProjectState): ArchivePage[] {
 
 function archiveDocument(state: ProjectState, archive: ArchivePage): SeoDocument {
   const subject: ArchiveViewSubject = { kind: 'archive', collectionId: archive.collectionId, ...(archive.term ? { term: archive.term } : {}) };
-  return { subject, key: seoSubjectKey(subject), title: archiveWords(state, archive).heading, address: archive.route, draft: false, home: false, archive };
+  return { subject, key: seoSubjectKey(subject), title: archiveWords(state, archive).heading, address: archive.route, draft: false, home: false, archive, archiveKind: archiveKind(state, subject) };
 }
 
 /**
- * The description an archive's collection (its index) or term (a category's or tag's archive) has of its own, which
+ * The description an archive's collection (its index) or term (a term's archive) has of its own, which
  * search results and link previews show for it; empty when it has none and the website writes one for it.
  */
 export function archiveOwnDescription(state: ProjectState, subject: ArchiveViewSubject): string {
@@ -117,7 +127,7 @@ function listedCollections(state: ProjectState): Collection[] {
 
 /**
  * Every document of the site the view lists: the pages first, in the site's page order, then each collection's
- * published index and category and tag archives, then its entries in the collection's own order, drafts included. A
+ * published index and term archives, then its entries in the collection's own order, drafts included. A
  * collection with no index, no archives and no entries with pages of their own is left out.
  */
 export function seoDocuments(state: ProjectState): SeoDocumentGroup[] {

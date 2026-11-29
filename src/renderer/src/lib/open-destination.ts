@@ -1,4 +1,4 @@
-import type { EditorDestination } from '@shared/api';
+import type { ChatChangeView, EditorDestination, SiteStylesSection } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { getState, inspectorFocusRequest, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { openSection } from '../components/ui';
@@ -8,6 +8,9 @@ import { siteEntries } from '@generator/index';
 import { openComponentStudio, openLayout, openPost, openSiteStyles, selectPage, setMode, showArchiveLayout } from './actions';
 import { formDestinationField } from './destinations';
 import { treeFor } from './model';
+import { showAsset, showLibrary } from './place';
+import { runsOnNode } from '@shared/deploy-target';
+import { showProjectTasks } from './project-tasks';
 
 /** The section of Site styles each site field is in, and the control it is reached by (see SiteStyles): a site image's card, by its first button. */
 const SITE_FIELDS: Record<Extract<EditorDestination, { kind: 'site' }>['field'], { section: string; focus: string }> = {
@@ -26,7 +29,8 @@ const SITE_FIELDS: Record<Extract<EditorDestination, { kind: 'site' }>['field'],
   // The first redirect with a problem, by its Edit button.
   redirects: { section: 'site-redirects', focus: '.so-redirect:is(.has-error, .has-warning) .so-redirect-edit' },
   search: { section: 'site-search', focus: '#site-search-endpoint' },
-  headCode: { section: 'site-code', focus: '#site-head-code' }
+  headCode: { section: 'site-code', focus: '#site-head-code' },
+  verification: { section: 'site-verification', focus: '#site-verification-google' }
 };
 
 /** The control each Search & sharing field of a page is reached by (see the page Inspector). */
@@ -123,7 +127,7 @@ export function openEditorDestination(dest: EditorDestination) {
   } else {
     // The page on screen when it shows the shared part, else the first that does; else an entry, whose page shows both;
     // else a collection's index.
-    const pageId = pageShowing(snap.state, owner.id, s.definitionMode?.returnPageId ?? s.pageId);
+    const pageId = pageShowing(snap.state, owner.id, s.definitionMode?.returnPageId ?? s.pageId, nodeId);
     const entry = pageId ? undefined : siteEntries(snap.state)[0];
     // Chosen even when it is the page already open, so a collection layout or a component being edited closes.
     if (pageId) selectPage(pageId, ref);
@@ -133,6 +137,41 @@ export function openEditorDestination(dest: EditorDestination) {
   // The Inspector of the form takes the request: it opens Content (and a field's row) and focuses the setting once it shows.
   const at = field.itemId ? { itemId: field.itemId, field: field.field } : {};
   setState({ modal: null, selection: ref, rightTab: 'inspect', dockOpen: true, inspectorFocus: inspectorFocusRequest({ opening: snap.workspaceKey, owner, nodeId, prop: field.prop, ...at, label: field.label }) });
+}
+
+/** The control a style's row is reached by in each section of Site styles (as its jumpToToken has it). */
+const STYLE_FOCUS: Partial<Record<SiteStylesSection, string>> = {
+  'tok-buttons': ':is(select, input)',
+  'tok-basics': 'select',
+  'tok-text': '.ss-text-toggle',
+  'tok-layout': ':is(input, select, button:not(.reset-dot))',
+  'tok-custom': '.ss-custom-toggle'
+};
+
+/**
+ * Show where a site-level change from a result card is seen (see lib/result changeTarget), in the project it was
+ * offered in: Site styles at its section, a colour in its palette, or another style's row; Assets at a file; or the
+ * Project brief.
+ */
+export function openChangeView(view: ChatChangeView, opening: string) {
+  const snap = getState().snapshot;
+  if (snap?.workspaceKey !== opening) return;
+  if (view.kind === 'brief') return setState({ rightTab: 'project', dockOpen: true });
+  // The to-do list, scrolled into view in the Project tab (#1928).
+  if (view.kind === 'tasks') return showProjectTasks(false);
+  if (view.kind === 'assets') return view.assetId ? showAsset(opening, view.assetId) : showLibrary(opening);
+  // Colors shows one palette at a time: the change's own, at its colour.
+  if (view.section === 'tok-color') return openEditorDestination({ kind: 'colors', scheme: view.scheme ?? 'light', ...(view.tokenId ? { token: view.tokenId } : {}) });
+  openSiteStyles();
+  // Deployment shows only where it can change (see SiteStyles): otherwise Site styles opens, and says why it is not there.
+  const s = getState();
+  const guest = s.remote.phase === 'admitted';
+  if (view.section === 'site-deployment' && (guest || (!s.settings?.developerMode && !runsOnNode(snap.state.site)))) {
+    return toast(guest ? "Where the website is deployed is set on the project's own computer." : 'Where the website is deployed is set in Site styles with Developer mode on, in Settings > General.', 'info');
+  }
+  const control = STYLE_FOCUS[view.section];
+  const focus = view.tokenId && control ? `[data-token-id="${CSS.escape(view.tokenId)}"] ${control}` : undefined;
+  requestAnimationFrame(() => openSection(view.section, focus ? { focus } : {}));
 }
 
 /**
@@ -190,7 +229,7 @@ function showElement(state: ProjectState, dest: Extract<EditorDestination, { kin
     if (!openComponentStudio(owner.id)) return toast('That element is in a component that can no longer be edited here.', 'info');
   } else {
     // A page showing the shared part, else a post's page, else a collection's index.
-    const pageId = pageShowing(state, owner.id, s.definitionMode?.returnPageId ?? s.pageId);
+    const pageId = pageShowing(state, owner.id, s.definitionMode?.returnPageId ?? s.pageId, nodeId);
     const entry = pageId ? undefined : siteEntries(state)[0];
     if (pageId) selectPage(pageId, ref);
     else if (entry) openLayout(entry.collection.settings.id, entry.entry.id);

@@ -1,21 +1,37 @@
 import { z } from 'zod';
 import { FONT_FAMILY_RE, FONT_WEIGHT_RE, isUnicodeRange } from './fonts';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS } from './document-files';
+import { VIDEO_EXTENSIONS, VIDEO_FORMATS } from './video-files';
+import { AUDIO_EXTENSIONS, AUDIO_FORMATS } from './audio-files';
 import { sha256Hex } from './sha256';
 import { COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES } from './types';
 import { CONTAINER_SCOPE_HELP } from './styles';
 import { TEXT_LIMITS, tooLongMessage } from './text-limits';
 import { CANONICAL_URL_MAX } from './seo';
-import { VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT } from './visitor-text';
+import { NOT_FOUND_LIMITS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LIMIT, VISITOR_TEXT_MAX, visitorTextLimit } from './visitor-text';
 import { IDENTITY_LIMITS } from './site-identity';
 import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from './site-search';
+import { NOT_FOUND_LINK_LABEL_MAX, NOT_FOUND_LINKS_MAX } from './not-found';
 import { PAGE_STRUCTURED_TYPES, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
 import { checkCrawlerPath, checkCrawlerToken, CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS } from './crawler-policy';
 import { MAX_BROWSE_KEYS } from './collection-browse';
 import { ENTRY_STRUCTURED_TYPES, ENTRY_TYPE_FACTS, MAPPED_TYPES } from './entry-structured-data';
 import { GLOBAL_CSS_MAX, HEAD_CODE_MAX } from './site-code';
-import { FATHOM_ID_MAX } from './integrations';
+import { integration, type IntegrationId } from './integrations';
+import { VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES } from './site-verification';
 import { TASK_ID, TASK_NOTE, TASK_TARGET, TASK_TITLE } from './tasks';
+
+/**
+ * An integration's settings in site.update (shared/integrations.ts): each field it asks for, at most as long as it
+ * keeps, every one optional here, as only the fields given change; adding it needs its required ones (apply checks).
+ */
+function integrationOp(id: IntegrationId, describe: Record<string, string>) {
+  return z
+    .object(Object.fromEntries(integration(id).fields.map((f) => [f.key, z.string().max(f.max).optional().describe(describe[f.key])])))
+    .strict()
+    .nullable()
+    .optional();
+}
 
 /**
  * The single, versioned operation union used by manual editing and by the AI agent.
@@ -56,7 +72,7 @@ const scope = z.enum(STYLE_SCOPES).describe(`Responsive scope. "base" applies at
 const styleState = z
   .enum(STYLE_STATES)
   .describe(
-    '"hover", "focus" (keyboard) or "active" (pressed); omit for the resting style. A state sets only color, background, border, radius, shadow and opacity. "groupHover" and "groupFocus" follow the nearest interaction group around the element (a card marked with interactionGroup): hovered, or holding focus anywhere inside; they can also shift, scale and rotate it.'
+    '"hover", "focus" (keyboard) or "active" (pressed); omit for the resting style. A state sets only color, background, border, radius, shadow and opacity; hover and focus may also shift and scale it. "groupHover" and "groupFocus" follow the nearest interaction group around the element (a card marked with interactionGroup): hovered, or holding focus anywhere inside; they can also shift, scale and rotate it.'
   );
 /** A web font's face. The family becomes a CSS font-family name, so only plain characters are allowed. */
 const FONT_FACE = z.object({
@@ -96,7 +112,7 @@ export const MODEL_BINDING = z
 export const LAYOUT_BINDING = z
   .union([...contentBinding, z.object({ $state: z.string() }).strict(), z.object({ $entry: z.string().max(80) }).strict()])
   .nullable()
-  .describe('{"$entry": field} shows the entry the page is for: "title", "slug", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", "categories.links" or "tags.links" (rich text: each term a link to its archive page) or "field.<name>" (a custom field, from read_project collections fields). {"$item": field} inside a collection loop shows its row\'s entry; {"$prop": name} a placement\'s property; {"$state": name} (when, unless and variant only) UI state. null unbinds, keeping the current default.');
+  .describe('{"$entry": field} shows the entry the page is for: "title", "slug", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>" or "terms.<grouping>.links" (rich text: each term a link to its archive page) or "field.<name>" (a custom field, from read_project collections fields). {"$item": field} inside a collection loop shows its row\'s entry; {"$prop": name} a placement\'s property; {"$state": name} (when, unless and variant only) UI state. null unbinds, keeping the current default.');
 /** What a button does to its component's UI state (see `StateAction` in shared/types). */
 const stateAction = z.discriminatedUnion('op', [
   z.object({ state: z.string(), op: z.literal('set'), value: z.union([z.boolean(), z.string()]).describe('true or false for a yes/no state; one of the options of a choice.') }).strict(),
@@ -249,11 +265,18 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
 ]);
 
 /** Only files written by the importer, inside static/assets/. */
-const ASSET_FILE = z.string().regex(new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|webp|gif|avif|svg|woff2?|${DOCUMENT_EXTENSIONS.join('|')})$`));
-/** A library file's new type: a picture, or one of the document formats. */
-const RELINK_MIME = z.string().regex(new RegExp(`^(image/[a-z0-9.+-]+|${Object.values(DOCUMENT_FORMATS).map((f) => f.mime.replace(/[.+]/g, '\\$&')).join('|')})$`));
+const ASSET_FILE = z.string().regex(new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|webp|gif|avif|svg|woff2?|${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS, ...AUDIO_EXTENSIONS].join('|')})$`));
+/** A library file's new type: a picture, one of the document formats, a video format or an audio format. */
+const RELINK_MIME = z.string().regex(new RegExp(`^(image/[a-z0-9.+-]+|${[...Object.values(DOCUMENT_FORMATS), ...Object.values(VIDEO_FORMATS), ...Object.values(AUDIO_FORMATS)].map((f) => f.mime.replace(/[.+]/g, '\\$&')).join('|')})$`));
+/** How long a recording plays, in seconds (#1945). */
+const AUDIO_DURATION = z.number().positive().finite();
 /** A picture's responsive copies: each a width and an importer-named file, whose extension says its format. */
 const ASSET_VARIANTS = z.array(z.object({ width: z.number().int().positive(), file: z.string().regex(/^static\/assets\/[a-z0-9][a-z0-9-]*\.(jpg|png|webp|avif)$/) }));
+/** A crop and turn of a library image (shared/image-edit.ts): a quarter turn clockwise, then a crop of whole pixels. */
+const IMAGE_EDIT = z.object({
+  rotate: z.union([z.literal(0), z.literal(90), z.literal(180), z.literal(270)]),
+  crop: z.object({ x: z.number().int().nonnegative(), y: z.number().int().nonnegative(), width: z.number().int().positive(), height: z.number().int().positive() }).optional()
+});
 
 /** A dated article's details, as page.create and page.update take them (see shared/articles.ts). */
 const ARTICLE_FIELDS = {
@@ -307,12 +330,12 @@ const COLLECTION_SETTINGS = {
       z.string(),
       z.object({
         label: z.string().min(1).max(60),
-        terms: z.record(z.string(), z.object({ label: z.string().min(1).max(80), description: limited(TEXT_LIMITS.pageDescription).optional() })).optional()
+        terms: z.record(z.string(), z.object({ label: z.string().min(1).max(80), description: limited(TEXT_LIMITS.pageDescription).optional(), noindex: z.boolean().optional() })).optional()
       })
     )
     .optional()
     .describe(
-      'Every grouping, by stable ID ("categories", "tags"), each with its terms by stable ID. Replaces the whole set: a grouping or term left out is removed from every entry. A category\'s description is what its archive page tells search engines and link previews; a term given without one keeps the one it has.'
+      'Every grouping, by stable ID ("categories", "tags"), each with its terms by stable ID. Replaces the whole set: a grouping or term left out is removed from every entry. A category\'s description is what its archive page tells search engines and link previews; a term given without one keeps the one it has, and without noindex keeps whether its archive may be listed (true asks search engines not to list a tag\'s archive).'
     ),
   fields: z
     .record(z.string(), z.record(z.string(), z.unknown()))
@@ -424,6 +447,19 @@ const REDIRECT_TARGET = {
   to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.')
 };
 
+/**
+ * The search engine verification codes a site.update sets or removes (shared/site-verification.ts): the code, or the
+ * whole <meta> tag the service gives, of which only the code is kept.
+ */
+const SITE_VERIFICATION_PATCH = z
+  .object(
+    Object.fromEntries(
+      VERIFICATION_SERVICES.map((s) => [s.id, z.string().max(VERIFICATION_INPUT_MAX).optional()])
+    ) as Record<(typeof VERIFICATION_SERVICES)[number]['id'], z.ZodOptional<z.ZodString>>
+  )
+  .strict()
+  .describe('Google and Bing verification: the code or its <meta> tag. No Developer mode; "" removes one.');
+
 export const OPERATION_SCHEMAS = {
   'page.create': z.object({
     type: z.literal('page.create'),
@@ -439,6 +475,7 @@ export const OPERATION_SCHEMAS = {
       ),
     addToNavigation: z.boolean().optional().describe('Also add a link to the new page to the shared header navigation (a child page\'s link goes under its parent\'s) and, for a page at the top level, to the end of the shared footer\'s links. Each menu takes it while it has room; the result says which did (addedToNavigation, addedToFooter).'),
     draft: z.boolean().optional().describe('true makes the new page a draft: editable and previewed, but left out of the exported website. An old address kept working at its route keeps sending visitors on until it is published.'),
+    language: z.string().max(20).optional().describe('The language the page is written in ("es"), as page.update language; its menu links go to that language\'s own header and footer. Omitted: the site\'s.'),
     ...ARTICLE_FIELDS,
     newsHidden: z.boolean().optional().describe('Articles only. true keeps the new article out of every News list while the page is published.')
   }),
@@ -764,9 +801,27 @@ export const OPERATION_SCHEMAS = {
     baseUrl: z.string().max(200).optional(),
     favicon: z.string().nullable().optional(),
     socialImage: z.string().nullable().optional(),
-    notFoundHeading: z.string().max(120).optional().describe('Heading of the page shown at an address the site does not have. "" restores the default.'),
-    notFoundMessage: z.string().max(400).optional().describe('Message on that page, shown above its link to the Home page. "" restores the default.'),
-    notFoundLinkLabel: z.string().max(60).optional().describe('Text of that page\'s link to the Home page. "" restores the default.'),
+    notFoundSearch: z.boolean().optional().describe('Not-found page: a search box opening the site\'s search page (one showing Site search). Default false.'),
+    notFoundLinks: z
+      .array(
+        z
+          .object({
+            label: z.string().max(NOT_FOUND_LINK_LABEL_MAX),
+            link: z.object({ type: z.enum(['page', 'collection']), target: z.string().max(200) }).strict()
+          })
+          .strict()
+      )
+      .max(NOT_FOUND_LINKS_MAX)
+      .optional()
+      .describe('Not-found page: links after Home to published pages or collection indexes. Replaces the list.'),
+    notFoundLinkText: z
+      .object({
+        link: z.object({ type: z.enum(['page', 'collection']), target: z.string().max(200) }).strict(),
+        label: z.string().max(NOT_FOUND_LINK_LABEL_MAX)
+      })
+      .strict()
+      .optional()
+      .describe('Relabel one of those links.'),
     llmsTxt: z.boolean().optional().describe('llms.txt, the index of listed pages for AI agents. Default true.'),
     llmsFull: z.boolean().optional().describe('llms-full.txt, every listed page in one file. Default false.'),
     markdownMirrors: z.boolean().optional().describe('A Markdown copy beside each listed page. Default false.'),
@@ -775,6 +830,10 @@ export const OPERATION_SCHEMAS = {
       .enum(['own', 'follow'])
       .optional()
       .describe('The header menu\'s order. "own" (default): its links keep the order the author gave them, whatever the page order. "follow": its links to pages stay in the page order through every edit (a page.reorder, a page added to the menu), a deleted page\'s menu links are removed rather than pointed at its replacement, and its links cannot be moved by hand. Other links and submenus keep their places.'),
+    languageSwitcher: z
+      .boolean()
+      .optional()
+      .describe("Language switcher: the shared header's menu ends with a link to each of the site's other languages, from each page to its translation (page.update linkTranslationTo), else to that language's Home. Shown only while the site has pages in more than one language. Default false."),
     webmcp: z.boolean().optional().describe('WebMCP: declare each contact and signup form, and site search, as tools AI agents in visitors\' browsers can use. Default false.'),
     search: z
       .object({
@@ -791,7 +850,7 @@ export const OPERATION_SCHEMAS = {
       .string()
       .max(HEAD_CODE_MAX)
       .optional()
-      .describe('Developer mode only. The author\'s own markup for the <head> of every page of the published website (verification <meta> tags, <link> hints and stylesheets, analytics <script>s): only <meta>, <link>, <script> and <style> elements and comments, each closed. Never run in the editor\'s preview. Replaces it whole, kept as written; "" removes it.'),
+      .describe('Developer mode only. The author\'s own markup for the <head> of every page of the published website (<link> hints and stylesheets, analytics <script>s): only <meta>, <link>, <script> and <style> elements and comments, each closed. Never run in the editor\'s preview. Replaces it whole, kept as written; "" removes it.'),
     globalCss: z
       .string()
       .max(GLOBAL_CSS_MAX)
@@ -799,16 +858,20 @@ export const OPERATION_SCHEMAS = {
       .describe('Developer mode only. The site\'s own stylesheet, loaded after every other on every page (preview too): rules, @media and the like, no @import; url() must be https:, data: or a path from the site root. Replaces it whole, kept as written; "" removes it.'),
     integrations: z
       .object({
-        fathom: z
-          .object({ siteId: z.string().max(FATHOM_ID_MAX).describe('The site ID from Fathom\'s site settings, e.g. "ABCDEFGH".') })
-          .strict()
-          .nullable()
-          .optional()
-          .describe('Fathom Analytics: counts visits to the published website. null removes it.')
+        fathom: integrationOp('fathom', { siteId: 'Fathom site ID, e.g. "ABCDEFGH".' }).describe('Fathom Analytics (no cookies).'),
+        plausible: integrationOp('plausible', { site: 'Domain as added in Plausible ("example.com") or its snippet\'s script ID ("pa-…").', host: 'https:// origin of a self-hosted or proxied Plausible; "" for plausible.io.' }).describe('Plausible Analytics (no cookies).'),
+        umami: integrationOp('umami', { websiteId: 'Umami website ID (a UUID).', host: 'https:// origin of a self-hosted Umami; "" for Umami Cloud.' }).describe('Umami (no cookies).'),
+        cloudflare: integrationOp('cloudflare', { token: 'Token from its JS snippet (32 hex digits).' }).describe('Cloudflare Web Analytics (no cookies).'),
+        googleAnalytics: integrationOp('googleAnalytics', { measurementId: 'e.g. "G-XXXXXXXXXX".' }).describe('Google Analytics 4 (sets cookies).')
       })
       .strict()
       .optional()
-      .describe('Services the website works with, each added with its own settings. Only the integrations given change.'),
+      .describe('Analytics services. Only those given change, and of one only the fields given; adding one needs its required field; null removes it.'),
+    privacyConsent: z
+      .boolean()
+      .optional()
+      .describe('Ask visitors before analytics load: every integration and head-code script waits until they Accept a banner on the published website (shown only while something waits). Its words are visitor text consent*. Default false.'),
+    verification: SITE_VERIFICATION_PATCH.optional(),
     redirectHost: z
       .enum(['cloudflare', 'netlify', 'vercel'])
       .optional()
@@ -853,10 +916,20 @@ export const OPERATION_SCHEMAS = {
     visitorText: z
       .object({
         language: z.string().max(20).describe('Language code, e.g. "ar": pages in it use this wording.'),
-        text: z.record(z.string(), z.string().max(VISITOR_TEXT_LIMIT)).describe(`Wording by key (${VISITOR_TEXT_KEYS.join(', ')}). "" goes back to the wording used without it. {braced} names are filled in.`)
+        text: z
+          .record(z.string(), z.string().max(VISITOR_TEXT_MAX))
+          .superRefine((text, ctx) => {
+            for (const [key, value] of Object.entries(text))
+              if (value.length > visitorTextLimit(key)) ctx.addIssue({ code: 'custom', path: [key], message: `${key} can be at most ${visitorTextLimit(key)} characters.` });
+          })
+          .describe(
+            `Wording by key (${VISITOR_TEXT_KEYS.join(', ')}). At most ${VISITOR_TEXT_LIMIT} characters each, except notFoundHeading ${NOT_FOUND_LIMITS.notFoundHeading}, notFoundMessage ${NOT_FOUND_LIMITS.notFoundMessage} and notFoundLinkLabel ${NOT_FOUND_LIMITS.notFoundLinkLabel}. "" goes back to the wording used without it. {braced} names are filled in.`
+          )
       })
       .optional()
-      .describe('What the site says on its own (skip link, menu button, form progress, search, image viewer) in one language. Built in for en, ar, he, es, fr, de, pt, it, nl, ja, zh (Simplified and Traditional) and ko; read_project sections ["visitorText"] shows the wording now.'),
+      .describe(
+        'What the site says on its own (skip link, menu button, form progress, search, image viewer, and the not-found page\'s notFoundHeading, notFoundMessage and notFoundLinkLabel) in one language. Built in for en, ar, he, es, fr, de, pt, it, nl, ja, zh (Simplified and Traditional) and ko; read_project sections ["visitorText"] shows the wording now. The not-found page reads in the language of the translated Home a missing address is under, and in the site\'s language anywhere else.'
+      ),
     identity: z
       .object({
         kind: z.enum(['Organization', 'LocalBusiness', 'Person']).nullable().optional().describe('Who publishes the site. Unset: described as an organization named after the site.'),
@@ -895,6 +968,22 @@ export const OPERATION_SCHEMAS = {
       ...REDIRECT_TARGET
     })
     .describe('Send an old address somewhere else. Give exactly one of pageId, entryId or to; it replaces where it went.'),
+  'shell.localize': z
+    .object({
+      type: z.literal('shell.localize'),
+      part: z.enum(['header', 'footer']).describe('The shared part.'),
+      language: z.string().max(20).describe('A language some pages are in, as a code ("es", "ar"), not the site\'s own.')
+    })
+    .describe(
+      "Give the shared header or footer a version of its own for one language: a copy of the one that language's pages show now (anchors kept), shown on those pages instead of it, so its menu, action and words can be translated while every other language keeps its own. Edit the copy like any other part of the shell (owner {kind:'shell', id:part}, the node IDs this returns as nodeIds): its top-level nodes say the language (language). Every page in that language, \"es-MX\" for \"es\" too, shows it; Pages > Menu adds a new page in it to its menu."
+    ),
+  'shell.unlocalize': z
+    .object({
+      type: z.literal('shell.unlocalize'),
+      part: z.enum(['header', 'footer']).describe('The shared part.'),
+      language: z.string().max(20).describe('The language whose own version goes, as its top-level nodes say it.')
+    })
+    .describe("Remove the shared header's or footer's own version for one language (shell.localize): that language's pages show the one every other language without its own shows again."),
   'redirect.remove': z.object({ type: z.literal('redirect.remove'), from: z.string().max(REDIRECT_PATH_MAX).describe('The old address of a redirect the site keeps.') }).describe('Stop keeping an old address working: it then shows the not-found page.'),
   // Editor only: the project's private brief (#518), which never reaches the website. Only the fields given change;
   // "" clears one.
@@ -903,8 +992,8 @@ export const OPERATION_SCHEMAS = {
     description: limited(TEXT_LIMITS.projectDescription).optional(),
     notes: limited(TEXT_LIMITS.projectNotes).optional()
   }),
-  // Editor only: the project's private to-do list (#1927), which never reaches the website or the AI. Tasks are named
-  // by their IDs, which the editor makes when it adds one.
+  // The project's private to-do list (#1927), which never reaches the website. Tasks are named by their IDs, which the
+  // editor, or the assistant's update_project_tasks (#1928), makes when it adds one; never offered to a run as operations.
   'task.add': z
     .object({
       type: z.literal('task.add'),
@@ -1027,7 +1116,7 @@ export const OPERATION_SCHEMAS = {
       .record(z.string(), z.unknown())
       .optional()
       .describe(
-        'Property schema: { propName: { type, label, default } }. Types: string, richtext, number, boolean, enum (options), link, image, icon, choices, list (itemLabel, fields), table (default { columns, rows }). required: true marks a value the component cannot render without: neither its default nor any placement may leave it empty. A richtext property or list field reaches the code as one string per paragraph or list item with **bold** and *italic*, unless it declares codeForm: "blocks", which passes structured blocks to render with <RichText value={...} /> imported from "../runtime/RichText.svelte" (links, lists and headings included).'
+        'Property schema: { propName: { type, label, default } }. Types: string, richtext, number, boolean, enum (options), link, image, video, icon, choices, list (itemLabel, fields), table (default { columns, rows }). required: true marks a value the component cannot render without: neither its default nor any placement may leave it empty. A richtext property or list field reaches the code as one string per paragraph or list item with **bold** and *italic*, unless it declares codeForm: "blocks", which passes structured blocks to render with <RichText value={...} /> imported from "../runtime/RichText.svelte" (links, lists and headings included).'
       )
   }),
   'component.updateSource': z.object({
@@ -1156,11 +1245,16 @@ export const OPERATION_SCHEMAS = {
     type: z.literal('collection.update'),
     collectionId: z.string(),
     ...COLLECTION_SETTINGS,
-    categoryDescription: z
-      .object({ termId: z.string().max(60), description: limited(TEXT_LIMITS.pageDescription) })
+    termSearch: z
+      .object({
+        taxonomyId: z.string().max(60),
+        termId: z.string().max(60),
+        description: limited(TEXT_LIMITS.pageDescription).optional(),
+        noindex: z.boolean().optional()
+      })
       .strict()
       .optional()
-      .describe('What one category\'s archive page tells search engines and link previews, by the category\'s term ID. "" removes it: the archive then uses a sentence naming the category.'),
+      .describe('What one term\'s archive page tells search engines, by grouping ID ("categories", "tags" or its own) and term ID: `description` for search results and link previews ("" removes it: the archive then uses a sentence naming the term), and for a tag only, `noindex` true to ask search engines not to list it (it stays on the website and leaves the sitemap), false to allow it. Send only what changes.'),
     sourceId: z.null().optional().describe('null detaches it from the external source its entries are synced from, so they can be edited here. Attaching is done by a sync.')
   }),
   'collection.remove': z.object({ type: z.literal('collection.remove'), collectionId: z.string() }).describe('Delete a collection and every entry in it. Refused while anything outside it links to one of its entries.'),
@@ -1233,8 +1327,8 @@ export const OPERATION_SCHEMAS = {
     asset: z.object({
       id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/), name: z.string().max(200),
       file: ASSET_FILE, mime: z.string(), bytes: z.number(), width: z.number().optional(), height: z.number().optional(),
-      hash: z.string(), kind: z.enum(['image', 'font', 'document']), createdAt: z.string(), variants: ASSET_VARIANTS.optional(), copiesPending: z.literal(true).optional(), description: z.string().optional(), altSuggestion: z.string().optional(),
-      font: FONT_FACE.optional(), fontSource: FONT_SOURCE.optional(), originalName: z.string().max(255).optional()
+      hash: z.string(), kind: z.enum(['image', 'font', 'document', 'video', 'audio']), createdAt: z.string(), variants: ASSET_VARIANTS.optional(), copiesPending: z.literal(true).optional(), description: z.string().optional(), altSuggestion: z.string().optional(),
+      font: FONT_FACE.optional(), fontSource: FONT_SOURCE.optional(), originalName: z.string().max(255).optional(), duration: AUDIO_DURATION.optional()
     })
   }),
   'asset.update': z.object({
@@ -1264,7 +1358,15 @@ export const OPERATION_SCHEMAS = {
   // name and descriptions stay; the file details are replaced as a whole.
   'asset.relink': z.object({
     type: z.literal('asset.relink'), assetId: z.string(), file: ASSET_FILE, mime: RELINK_MIME, bytes: z.number(), hash: z.string(),
-    width: z.number().optional(), height: z.number().optional(), variants: ASSET_VARIANTS.optional(), originalName: z.string().max(255).optional()
+    width: z.number().optional(), height: z.number().optional(), variants: ASSET_VARIANTS.optional(), originalName: z.string().max(255).optional(), duration: AUDIO_DURATION.optional()
+  }),
+  // Editor only: a library image cropped and turned in Assets (#1932), or with `edit` null shown as it was before.
+  // The file details are the picture now shown, already written, whose copies are made once it lands (copiesPending);
+  // the picture it was made from is kept on the image. Its uses, name and descriptions stay.
+  'asset.edit': z.object({
+    type: z.literal('asset.edit'), assetId: z.string(), edit: IMAGE_EDIT.nullable(),
+    file: ASSET_FILE, mime: RELINK_MIME, bytes: z.number().int().nonnegative(), hash: z.string().regex(/^[a-f0-9]{64}$/), width: z.number().int().positive(), height: z.number().int().positive(),
+    copiesPending: z.literal(true).optional()
   })
 } as const;
 
@@ -1323,6 +1425,11 @@ export interface ApplyResult {
   entryId?: string;
   /** An Undo or Redo of one History step: that step's label, as History names it. */
   label?: string;
+  /**
+   * An Undo or Redo of AI steps (#1974): the API endpoint files it left as they were, saved outside the app in the moment
+   * before they moved. The rest of the change was made.
+   */
+  kept?: string[];
   error?: ToolError;
 }
 

@@ -10,6 +10,7 @@ import { render } from 'svelte/server';
 import type { Component } from 'svelte';
 import { chromium, type Browser } from 'playwright';
 import type { ComponentDefinition, GraphNode, InstanceNode, ListItem, ListProp, PageDoc, ProjectState } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
@@ -1208,6 +1209,45 @@ describe('structured data on a page with contact details and an FAQ', () => {
     const items = firstOf(s, contact, 'faq.list').props.items as Array<{ question: string; answer: string }>;
     const [faqPage] = ofType((await renderPage(s, contact)).head, 'FAQPage');
     expect(faqPage).toMatchObject({ '@type': ['WebPage', 'FAQPage'], '@id': `https://studio.example${contact.route}#webpage` });
+    expect(faqPage.mainEntity).toEqual(items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: i.answer } })));
+  });
+
+  it('says nothing of an FAQ whose placement leaves it out of the structured data, still showing its drawers (#1943)', async () => {
+    for (const [label, site] of [['shipped', publishedRelease], ['editor-built', published]] as const) {
+      const s = site();
+      const contact = byTitle(s, 'Contact');
+      const faq = firstOf(s, contact, 'faq.list');
+      const def = s.components[faq.definitionId];
+      // The release's code, read through its outline, or a design built in the editor, read from its own tree.
+      expect(def.kind, label).toBe(label === 'shipped' ? 'code' : 'managed');
+      expect(def.properties.structuredData, label).toMatchObject({ type: 'boolean', default: true });
+      const items = faq.props.items as Array<{ question: string; answer: string }>;
+      // A new placement stores the default, on; one without the value takes the property's default.
+      expect(faq.props.structuredData, label).toBe(true);
+      expect(ofType((await renderPage(s, contact)).head, 'FAQPage'), label).toHaveLength(1);
+      delete faq.props.structuredData;
+      expect(ofType((await renderPage(s, contact)).head, 'FAQPage'), label).toHaveLength(1);
+      faq.props.structuredData = false;
+      const { head, body } = await renderPage(s, contact);
+      expect(ofType(head, 'FAQPage'), label).toEqual([]);
+      expect(head, label).not.toContain('"Question"');
+      expect(shownText(body), label).toContain(items[0].question);
+      expect(shownText(body), label).toContain(items[0].answer);
+    }
+  });
+
+  it('keeps the FAQ structured data of one placement when another on the page leaves its own out', async () => {
+    const s = publishedRelease();
+    const contact = byTitle(s, 'Contact');
+    const faq = firstOf(s, contact, 'faq.list');
+    const items = faq.props.items as Array<{ question: string; answer: string }>;
+    const result = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: contact.id }, componentId: 'faq.list', index: 0 } as EditOperation]);
+    const t = result.state;
+    const syllabus = t.pages[contact.id].nodes[result.results[0].nodeId as string] as InstanceNode;
+    syllabus.props = { ...syllabus.props, structuredData: false, items: [{ id: 'm1', question: 'Week 1: Clay bodies', answer: 'Wedging, throwing and trimming.' }] };
+    const { head, body } = await renderPage(t, t.pages[contact.id] as PageDoc);
+    expect(shownText(body)).toContain('Week 1: Clay bodies');
+    const [faqPage] = ofType(head, 'FAQPage');
     expect(faqPage.mainEntity).toEqual(items.map((i) => ({ '@type': 'Question', name: i.question, acceptedAnswer: { '@type': 'Answer', text: i.answer } })));
   });
 

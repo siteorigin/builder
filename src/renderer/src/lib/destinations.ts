@@ -51,6 +51,8 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
     const schema = def && Object.hasOwn(def.properties, d.prop) ? def.properties[d.prop] : undefined;
     return schema?.type === 'token' ? { kind: 'prop', owner, nodeId: d.nodeId, prop: d.prop } : null;
   }
+  // A verification code the website cannot use is corrected in Search engine verification.
+  if (!d.owner && d.code === 'VERIFICATION_INVALID') return { kind: 'site', field: 'verification' };
   // An old address that sends visitors nowhere, or not straight there, is fixed in its row of Redirects.
   if (!d.owner && d.site?.startsWith('redirect:')) return { kind: 'site', field: 'redirects' };
   // A placement missing a value its component requires: its field, in the Inspector.
@@ -141,7 +143,7 @@ export function destinationLabel(dest: EditorDestination): string {
     case 'form':
       return 'Go to form';
     case 'site':
-      return { name: 'Go to Site name', description: 'Go to Default description', baseUrl: 'Go to Public URL', favicon: 'Go to site icon', socialImage: 'Go to sharing image', identity: 'Go to Published by', publisherUrl: 'Go to publisher’s web address', logo: 'Go to logo', sameAs: 'Go to profiles', llmsTxt: 'Go to AI agents', webmcp: 'Go to WebMCP', crawlerPolicy: 'Go to Crawlers', redirects: 'Go to Redirects', search: 'Go to Site search', headCode: 'Go to Head code' }[dest.field];
+      return { name: 'Go to Site name', description: 'Go to Default description', baseUrl: 'Go to Public URL', favicon: 'Go to site icon', socialImage: 'Go to sharing image', identity: 'Go to Published by', publisherUrl: 'Go to publisher’s web address', logo: 'Go to logo', sameAs: 'Go to profiles', llmsTxt: 'Go to AI agents', webmcp: 'Go to WebMCP', crawlerPolicy: 'Go to Crawlers', redirects: 'Go to Redirects', search: 'Go to Site search', headCode: 'Go to Head code', verification: 'Go to Search engine verification' }[dest.field];
     case 'pageSeo':
       return dest.field === 'structuredData' ? 'Go to Structured data' : dest.field === 'pageTitle' ? 'Go to page title' : dest.field === 'canonical' ? 'Go to canonical URL' : 'Go to Search & sharing';
     case 'entry':

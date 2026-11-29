@@ -236,6 +236,8 @@
   .doc-body { display: flex; flex-direction: column; gap: 12px; padding: 2px 8px 10px; container-type: inline-size; }
   /* The note is a band of the body, which spaces it. */
   .doc-body > .asset-note { margin: 0; }
+  /* A recording heard before it is placed: the native player, as wide as the row. */
+  .doc-audio { display: block; width: 100%; height: 36px; }
   .doc-file { color: var(--text); overflow-wrap: anywhere; }
   .doc-places h5 { margin: 0 0 2px; font-size: 12px; font-weight: 600; color: var(--text); }
   .doc-places ul { display: flex; flex-direction: column; margin: 0 -6px; padding: 0; list-style: none; }

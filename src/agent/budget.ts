@@ -10,6 +10,7 @@ import { estimateTokens } from '@shared/tokens';
 import type { CanonicalItem, ContextOverflow, ModelCapabilities, ToolDefinition } from './types';
 import { envelopeInstructions } from './constrained';
 import { layoutScope } from './layout-targets';
+import { readsBriefNotes } from './brief-tools';
 
 export { estimateTokens };
 
@@ -77,7 +78,7 @@ interface ReadInfo {
 }
 
 /** What read_project adds to the summary on request; pages and the shared header and footer come with every read. */
-export const PROJECT_SECTIONS = ['tokens', 'catalogue', 'components', 'siteCode', 'visitorText'] as const;
+export const PROJECT_SECTIONS = ['tokens', 'catalogue', 'icons', 'components', 'redirects', 'siteCode', 'visitorText', 'tasks'] as const;
 const PROJECT_EXTRAS: readonly string[] = PROJECT_SECTIONS;
 
 function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, index: number, args: Record<string, any>): ReadInfo | null {
@@ -109,8 +110,15 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
   if (item.name === 'read_project') {
     // A read of the site's own code holds that alone (tools.ts): it stands in only for another such read, never a summary.
     if (Array.isArray(args.sections) && args.sections.includes('siteCode')) return { ...base, target: 'project:siteCode', extras: [] };
+    // The icon names are read alone as well: they stand in only for another read of them.
+    if (Array.isArray(args.sections) && args.sections.includes('icons')) return { ...base, target: 'project:icons', extras: [] };
     // The site's visitor wording is read alone too, by language: a read of one language never stands in for another's.
     if (Array.isArray(args.sections) && args.sections.includes('visitorText')) return { ...base, target: `project:visitorText:${typeof args.language === 'string' ? args.language.toLowerCase() : ''}:${Array.isArray(args.keys) ? [...new Set(args.keys)].sort().join(',') : ''}`, extras: [] };
+    // The old addresses are read alone, a part at a time: a part stands in only for a read of the same part.
+    if (Array.isArray(args.sections) && args.sections.includes('redirects')) return { ...base, target: `project:redirects:${Number(args.offset ?? 0)}`, extras: [] };
+    // The to-do list is read alone, a page at a time: a read stands in only for another of the same page.
+    // The tasks it returned, from its offset to where the next read would start: a read of fewer never stands in for it.
+    if (Array.isArray(args.sections) && args.sections.includes('tasks')) return { ...base, target: `project:tasks:${Number(args.offset ?? 0)}:${Array.isArray(body?.tasks?.items) ? body.tasks.items.length : 0}:${body?.tasks?.nextOffset ?? 'end'}`, extras: [] };
     const extras = PROJECT_EXTRAS.filter((s) => Array.isArray(args.sections) && args.sections.includes(s));
     return { ...base, target: 'project', extras };
   }
@@ -159,6 +167,10 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     // One custom field read a part at a time is its own read too, never one of the text.
     const field = body?.field ?? args.field;
     return entryId ? { ...base, target: `entry:${JSON.stringify([collectionId, entryId, offset, ...(typeof field === 'string' ? [field] : [])])}`, collectionId, entryId } : null;
+  }
+  if (readsBriefNotes(item.name, args)) {
+    // Each page of the notes is its own read; a later read of the same page, or a change to the notes, replaces it.
+    return { ...base, target: `brief-notes:${Number(body?.offset ?? args.offset ?? 0)}`, ...(typeof body?.version === 'string' ? { hash: body.version } : {}) };
   }
   if (item.name === 'audit_seo') {
     // The page it was narrowed to as the result names it (a route and its page's ID are one page), the pillar, and
@@ -221,6 +233,7 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     const more = list.length > 12 ? `, and ${list.length - 12} more` : '';
     return `read_page ${id}${title}${rev}.${sections ? ` Sections: ${sections}${more}.` : ''} Read it again before relying on its content.`;
   }
+  if (readsBriefNotes(read.name, args)) return `update_project_brief read_notes from offset ${Number(body?.offset ?? args.offset ?? 0)}${rev}. Read the notes again before copying find from them.`;
   if (read.name === 'read_component') return `read_component ${args.definitionId ?? args.componentId ?? body?.definitionId}. Read it again if you need its contract.`;
   // The hash is left out: only a fresh read gives one a patch can use.
   if (read.name === 'read_source') {
@@ -282,6 +295,13 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     const counts = body?.counts && typeof body.counts === 'object' ? ` ${n(body.counts.warning, 'warning')}, ${n(body.counts.info, 'note')}.` : typeof body?.total === 'number' ? ` ${n(body.total, 'finding')}.` : '';
     return `audit_performance ${scope}${offset ? ` from offset ${offset}` : ''}${rev}, measured at revision ${String(body?.measuredRevision ?? '?')}${body?.stale ? ' (changed since)' : ''}.${counts} Audit again for details.`;
   }
+  if (read.name === 'read_project' && body?.tasks && typeof body.tasks === 'object') {
+    // How much of the list it read, never what a task says.
+    const t = body.tasks as Record<string, unknown>;
+    const at = Number(t.offset ?? 0);
+    const shown = Array.isArray(t.items) ? t.items.length : 0;
+    return `read_project (tasks)${rev}: tasks ${shown ? `${at + 1}–${at + shown}` : 'none'} of ${Number(t.total ?? 0)}, ${Number(t.open ?? 0)} open.${t.nextOffset !== undefined ? ` The next read starts at offset ${Number(t.nextOffset)}.` : ''} Read it again (offset ${at}) for their details.`;
+  }
   const pages = Array.isArray(body?.pages) ? body!.pages : [];
   const list = pages.slice(0, 12).map((p: Record<string, unknown>) => `${p.id} ${p.route ?? ''}`.trim()).join(', ');
   const more = pages.length > 12 ? `, and ${pages.length - 12} more` : '';
@@ -307,6 +327,8 @@ export function applyContextBudget(
     tools: ToolDefinition[];
     capabilities: Pick<ModelCapabilities, 'contextWindowTokens' | 'maxOutputTokens'> & Partial<Pick<ModelCapabilities, 'toolCalling'>>;
     isMutation: (toolName: string) => boolean;
+    /** A call's arguments as its tool read them, where that differs from the text the model sent. */
+    argumentsOf?: (call: { name: string; arguments: string }) => string;
     /** The project's revision now. Some changes (links connected when a page is created) are not a tool's result. */
     revision?: number;
     /**
@@ -327,7 +349,7 @@ export function applyContextBudget(
     items.forEach((it, i) => {
       if (it.kind !== 'assistant') return;
       assistants.push(i);
-      for (const c of it.toolCalls) argsByCall.set(c.id, parse(c.arguments) ?? {});
+      for (const c of it.toolCalls) argsByCall.set(c.id, parse(opts.argumentsOf?.(c) ?? c.arguments) ?? {});
     });
     // Results of the latest turns are still being worked from (the very latest have not been read yet).
     const protectedFrom = assistants.length ? assistants[Math.max(0, assistants.length - PROTECTED_TURNS)] : 0;
@@ -336,13 +358,24 @@ export function applyContextBudget(
     const changes: Array<{ index: number; text: string }> = [];
     /** Each post a write landed on, as its result names it: never words in a post that happen to name another. */
     const entryWrites: Array<{ index: number; collectionId: string; entryId: string }> = [];
+    /** Each collection whose order, or one of whose terms, a change set (#1953), as its result names it. */
+    const collectionWrites: Array<{ index: number; collectionId: string; kind: 'order' | 'term' }> = [];
+    /** The version of the notes each brief result gives: a read's, or the one a change of them left. */
+    const noteVersions: Array<{ index: number; version: string }> = [];
     items.forEach((it, i) => {
       if (it.kind !== 'tool_result') return;
-      if (!it.isError && opts.isMutation(it.name)) {
+      if (!it.isError && opts.isMutation(it.name) && !readsBriefNotes(it.name, argsByCall.get(it.callId))) {
         lastMutation = i;
         changes.push({ index: i, text: `${JSON.stringify(argsByCall.get(it.callId) ?? {})} ${it.content}` });
         const written = it.name === 'upsert_collection_entry' ? parse(it.content) : null;
         if (written?.ok === true && typeof written.collectionId === 'string' && typeof written.entryId === 'string') entryWrites.push({ index: i, collectionId: written.collectionId, entryId: written.entryId });
+        const kind = it.name === 'reorder_collection_entries' ? 'order' : it.name === 'update_collection_term' ? 'term' : null;
+        const changed = kind ? parse(it.content) : null;
+        if (kind && changed?.ok === true && typeof changed.collectionId === 'string') collectionWrites.push({ index: i, collectionId: changed.collectionId, kind });
+      }
+      if (!it.isError && it.name === 'update_project_brief') {
+        const version = parse(it.content)?.version;
+        if (typeof version === 'string') noteVersions.push({ index: i, version });
       }
       const read = describeRead(it, i, argsByCall.get(it.callId) ?? {});
       if (read) reads.push(read);
@@ -369,9 +402,14 @@ export function applyContextBudget(
     const stale = (r: ReadInfo): boolean => {
       const changedAfter = (id: string) => changes.some((c) => c.index > r.index && c.text.includes(id));
       if (r.name === 'read_page') return changedAfter(r.pageId!);
+      // A page of the notes, once a later read or change of them gives another version: nothing else changes them.
+      if (r.target.startsWith('brief-notes:')) return noteVersions.some((v) => v.index > r.index && v.version !== r.hash);
       // A post goes out of date when a later write lands on it, and a list of a collection when one lands on any of its posts.
-      if (r.name === 'read_collection_entry') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.entryId === r.entryId);
-      if (r.name === 'list_collection_entries') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId);
+      // So does a post's read when one of its collection's terms is renamed or removed (it names its terms), and a list
+      // when its collection is reordered.
+      const collectionChanged = (kind: 'order' | 'term') => collectionWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.kind === kind);
+      if (r.name === 'read_collection_entry') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.entryId === r.entryId) || collectionChanged('term');
+      if (r.name === 'list_collection_entries') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId) || collectionChanged('order');
       // A patch names its component; a later read with another hash shows a change made some other way.
       if (r.name === 'read_source') return changedAfter(r.definitionId!) || (!!r.hash && reads.some((n) => n.index > r.index && n.target === r.target && !!n.hash && n.hash !== r.hash));
       // A measurement, an element's props, an audit and the project summary all describe the revision they were read at:

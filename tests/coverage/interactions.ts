@@ -472,7 +472,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'rename it Portfolio from Pages: the heading and header link are offered' },
-      { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'update both: the heading and header link follow, the address stays' },
+      { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'update all three: the heading and menu links follow, the address stays' },
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'rename from the inspector, choosing only the heading' },
       { test: 'tests/e2e/text-limits.mjs', kind: 'e2e', step: 'an inline rename over the limit keeps the old title' },
       { test: 'tests/unit/page-navigation.test.ts', kind: 'unit' },
@@ -2207,7 +2207,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Ask the assistant to change the element I have selected',
     start: 'Business site, the Split hero selected, a scripted model connected',
-    routes: ['chat:Message', 'command:ai', 'key:askAi', 'item:Canvas:Edit with AI…', 'item:Layers:Edit with AI…'],
+    routes: ['chat:Message', 'command:ai', 'key:askAi', 'item:Canvas:Edit with AI…', 'item:Layers:Edit with AI…', 'item:Layers:Edit * with AI…'],
     outcome: 'The composer names the selection; the edit lands on the element that was selected when the message was sent, even if the selection changes mid-run, and is saved in the page document and shown in the preview',
     scenario: 'business-v1 · scripted',
     proof: [
@@ -2217,7 +2217,29 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/chat-target.test.ts', kind: 'unit' },
       { test: 'tests/unit/driver-assistant.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'The configurable Edit with AI shortcut, Open AI chat in the command menu and Edit with AI… in the canvas and Layers menus are never chosen by an e2e script', owner: 'assistant' }]
+    gaps: [{ missing: 'The configurable Edit with AI shortcut, Open AI chat in the command menu and Edit with AI… in the canvas and Layers menus (for one layer or several) are never chosen by an e2e script', owner: 'assistant' }]
+  },
+  {
+    id: 'assistant.commands',
+    area: 'assistant',
+    intent: 'Start, find or steer an AI conversation from the command menu, or hand it what I typed there',
+    start: 'Business site, the command menu open',
+    routes: ['command:ai:new', 'command:ai:manage', 'command:ai:ask', 'command:ai:site', 'command:handoff:edit', 'command:handoff:ask'],
+    outcome: 'New AI conversation opens the chat on a fresh conversation; Ask AI a question switches the chat to Ask and Edit whole site with AI to Edit on the whole site; typed text that matches nothing is offered to the AI as a change or a question and lands in its message box to send',
+    scenario: 'unit fixtures · none',
+    proof: [{ test: 'tests/unit/command-menu-ai-browser.test.ts', kind: 'unit' }],
+    gaps: [{ missing: 'No e2e script chooses these commands, and no test chooses Find, rename or delete AI conversations…', owner: 'assistant' }]
+  },
+  {
+    id: 'assistant.edit-page',
+    area: 'assistant',
+    intent: 'Ask the assistant to change one page or post, from its menu in Pages or Posts',
+    start: 'Business site with a published post, a model connected',
+    routes: ['item:Pages:Edit with AI…', 'item:Posts:Edit with AI…'],
+    outcome: 'The page opens and the chat becomes an edit of that page alone, nothing selected and the message box ready; from Posts the entry opens in the writer (the one being written saved first) and the chat becomes an edit of that entry',
+    scenario: 'unit fixtures · none',
+    proof: [{ test: 'tests/unit/edit-with-ai.test.ts', kind: 'unit', step: 'opens the page chosen from the pages list as an edit of that page, with nothing selected' }],
+    gaps: [{ missing: 'No test chooses Edit with AI… from the Pages or Posts menu, and nothing proves the Posts one hands the chat the entry it opened', owner: 'assistant' }]
   },
   {
     id: 'assistant.ask',
@@ -2288,6 +2310,22 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/chat-attach-documents.test.ts', kind: 'unit', step: 'offers the attach button whatever Assets holds' }
     ],
     gaps: [{ missing: 'Browse in Assets… in the composer’s image menu is never chosen by a test', owner: 'assistant' }]
+  },
+  {
+    id: 'assistant.answer-image',
+    area: 'assistant',
+    intent: 'Answer the assistant’s question with a photo of my own, from my library or my computer',
+    start: 'The AI waits on a question about which photo to use, and the photo is not among those it offered',
+    routes: ['item:Chat:Add an image from your computer…'],
+    outcome: 'A library photo picked from the answer box’s image menu, or one image dropped, pasted or added from the computer, answers the question; a new one is imported into Assets beside the waiting request, kept when it is stopped, and never attached to the next message; the model gets its asset ID, size and alt suggestion; a question about scope or where forms send, or one already answered, takes no image (issue #1968)',
+    scenario: 'Blank starter · scripted model',
+    proof: [
+      { test: 'tests/unit/chat-renders-browser.test.ts', kind: 'unit', step: 'answers a waiting question with a library image, or with a picture pasted into the answer box (#1968)' },
+      { test: 'tests/unit/chat-drop-documents.test.ts', kind: 'unit', step: 'opens the chooser for one file, and adds none when more than one was chosen' },
+      { test: 'tests/unit/save-while-asking-run.test.ts', kind: 'unit', step: 'imports a new photo during an edit request, answers with it, and keeps it when the request is stopped' },
+      { test: 'tests/unit/agent.test.ts', kind: 'unit', step: 'takes the author’s own library image as the answer, one the question did not offer (#1968)' }
+    ],
+    gaps: [{ missing: 'Add an image from your computer… is never chosen in the built app by an e2e script; the chooser path is proved only with the review mocked', owner: 'assistant' }]
   },
   {
     id: 'assistant.text-files',
@@ -2545,6 +2583,21 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/posts-import.test.ts', kind: 'unit' },
       { test: 'tests/unit/posts-import-readers.test.ts', kind: 'unit' }
     ]
+  },
+  {
+    id: 'posts.records-file',
+    area: 'posts',
+    intent: 'Fill a collection of records (team members, products) from a spreadsheet, and take its entries out to one',
+    start: 'A collection of records, a .csv or .json file of rows',
+    routes: ['item:Posts:Import from a spreadsheet or JSON file…', 'item:Posts:Reading…', 'item:Posts:Export as a spreadsheet (.csv)…'],
+    outcome: 'The review reads the file column by column and imports it as one change of drafts and updates; a synced collection exports its entries but imports nothing; the export holds every entry, drafts too, and reads back as the same records',
+    scenario: 'unit fixtures · none',
+    proof: [
+      { test: 'tests/unit/collection-import-menu-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/record-file-controller.test.ts', kind: 'unit' },
+      { test: 'tests/unit/record-import.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'No e2e script imports or exports a spreadsheet from the Content panel, and no test holds the import item disabled as Reading… while a file is read', owner: 'posts' }]
   },
   {
     id: 'posts.feed',

@@ -142,6 +142,27 @@ describe.skipIf(!browserInstalled)('the app’s dialog for where forms send (#11
     expect(await dialog().count()).toBe(0);
   });
 
+  it('shows head code whole, as text, before and after, with Keep focused (#2048)', async () => {
+    const before = '<script>window.before = 1;</script>';
+    const after = `<meta name="theme-color" content="#123456">\n<script src="https://cdn.example/a.js" defer></script>\n<script>window.injected = 1; /* ${'x'.repeat(3000)} */ var end = "\u202Eevil";</script>`;
+    await setState(waiting({ text: 'Let the assistant change your site’s head code?', formRouting: { forms: [], headCode: { before, after } } }));
+    const head = page.getByRole('dialog', { name: 'Change published head code?' });
+    await expect.poll(() => head.isVisible()).toBe(true);
+    expect(await head.locator('[data-side="before"] pre').textContent()).toBe(before);
+    // Whole, with a character that would reorder the text around it shown by name.
+    expect(await head.locator('[data-side="after"] pre').textContent()).toBe(after.replace('\u202E', '<U+202E>'));
+    // A long script scrolls in its own box, and the dialog never grows wider than the window.
+    const box = await page.evaluate<{ scroll: boolean; width: number }>('(() => { const el = document.querySelector("[role=dialog] [data-side=after] pre"); return { scroll: el.scrollHeight > el.clientHeight, width: el.getBoundingClientRect().right }; })()');
+    expect(box.scroll).toBe(true);
+    expect(box.width).toBeLessThanOrEqual(1000);
+    // The markup is text in the dialog, never elements the editor loads or runs.
+    expect(await page.evaluate<number>('document.querySelectorAll("[role=dialog] script, [role=dialog] meta").length')).toBe(0);
+    expect(await page.evaluate<unknown>('window.injected ?? window.before')).toBeUndefined();
+    await expect.poll(() => page.evaluate<string>('document.activeElement?.textContent ?? ""')).toBe('Keep it as it is');
+    await page.keyboard.press('Escape');
+    await expect.poll(answers).toEqual(['run_1 | q_1 | Keep it as it is']);
+  });
+
   it('allows the change only from Allow, once, and asks nothing again for the same question', async () => {
     await setState(waiting({ formRouting: REVIEW }));
     await dialog().getByRole('button', { name: 'Allow this change' }).click();

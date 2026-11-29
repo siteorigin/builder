@@ -1,9 +1,9 @@
 import { app, BrowserWindow, clipboard, dialog, ipcMain, nativeImage, nativeTheme, protocol, net, session as electronSession, shell, Menu, utilityProcess, webFrameMain } from 'electron';
-import type { BaseWindow, KeyboardEvent, MenuItem } from 'electron';
+import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions } from 'electron';
 import { join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { availableParallelism, release } from 'node:os';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, open as fsOpen, rm } from 'node:fs/promises';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
 import { PERF_ARG, PERF_GLOBAL } from '@shared/perf';
@@ -13,7 +13,8 @@ import type { ComponentPreviewMeasure, ComponentPreviewResult, ComponentPreviewS
 import type { PreviewControlRequest, PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
 import { editorBackground, editorScheme } from '@shared/appearance';
 import { externalLink } from '@shared/links';
-import { Controller, resourcesDir, suggestedProjectsFolder } from './controller';
+import { parseImageEdit } from '@shared/image-edit';
+import { Controller, isInside, resourcesDir, suggestedProjectsFolder } from './controller';
 import { installedCatalogue, loadInstalledPacks, packPreview, packRoots } from './packs/installed';
 import { createPacksGate } from './packs/gate';
 import { createCloudProviders } from './cloud-providers';
@@ -59,6 +60,8 @@ import { setEditorHandOff } from './external-editor';
 import { chromePlatformArgs } from '@shared/chrome-platform';
 import { PastedImages } from './pasted-images';
 import { readChosenTextFiles, TEXT_FILE_FILTERS } from './chat-text-files';
+import { saveGeneratedFile } from './chat-downloads';
+import { atomicWrite } from './project/fsutil';
 import { installSourceTestHosts } from './sources/test-hosts';
 import { sweepSpools } from './sources/spool';
 import { installAiJournal } from './ai-journal';
@@ -574,7 +577,8 @@ const orchestrator = new Orchestrator({
   reviewEditions: () => controller.reviewEditions(),
   captureReviewEdition: (runId, request, signal) => controller.captureReviewEdition(request, { runId, signal }),
   inspectComponent: (steps, signal, scheme) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) }, signal),
-  sources: (signal) => controller.agentSources(signal),
+  sources: (signal, runId) => controller.agentSources(signal, runId),
+  endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
   onBusyChange: (busy) => {
     perf.mark(busy ? 'ai.runStart' : 'ai.runEnd');
     controller.broadcast();
@@ -595,6 +599,7 @@ aiJournal?.onSpent(() => {
 controller.aiBusy = () => orchestrator.editing;
 controller.aiRunId = () => (orchestrator.editing ? orchestrator.runId : null);
 controller.admitSave = (runId) => orchestrator.admitSave(runId);
+controller.admitAnswerImage = (runId, questionId) => orchestrator.admitAnswerImage(runId, questionId);
 controller.onSessionOpened = async (s) => {
   orchestrator.reset();
   // Another app took the project over: stop the assistant (the session already refuses its writes).
@@ -631,12 +636,17 @@ controller.live.ai = liveHostAi({
 
 /** An import review's confirmed choices from the renderer, kept only as far as they are well formed. */
 function importChoices(v: unknown): ImportChoices | undefined {
-  const c = v as { opening?: unknown; files?: unknown } | null | undefined;
+  const c = v as { opening?: unknown; files?: unknown; answering?: { runId?: unknown; questionId?: unknown } | null } | null | undefined;
+  // An answer's image is never added as an ordinary import, however malformed the rest: no project opening matches ''.
+  if (c && typeof c === 'object' && c.answering !== undefined && (typeof c.opening !== 'string' || !Array.isArray(c.files))) return { opening: '', files: [], answering: { runId: '', questionId: '' } };
   if (!c || typeof c.opening !== 'string' || !Array.isArray(c.files)) return undefined;
   const files = c.files.flatMap((f: { path?: unknown; fingerprint?: unknown; webCopy?: unknown }) =>
     f && typeof f.path === 'string' && typeof f.fingerprint === 'string' ? [{ path: f.path, fingerprint: f.fingerprint, webCopy: f.webCopy === true }] : []
   );
-  return { opening: c.opening, files };
+  if (c.answering === undefined) return { opening: c.opening, files };
+  // A malformed one still names a question, which none matches: the image is never added as an ordinary import.
+  const { runId, questionId } = c.answering && typeof c.answering === 'object' ? c.answering : {};
+  return { opening: c.opening, files, answering: typeof runId === 'string' && typeof questionId === 'string' ? { runId, questionId } : { runId: '', questionId: '' } };
 }
 // Let a running request finish reverting, and its turn be saved, before the project lock is released.
 controller.onSessionClosing = () => orchestrator.close();
@@ -932,9 +942,9 @@ function registerIpc() {
       ? learnHistory('history', () => controller.stepHistory(entryId, direction, expected, key))
       : { ok: false, revision: controller.session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to step to.', recoverable: false } }
   );
-  const kindOf = (only: unknown) => (only === 'image' || only === 'font' || only === 'document' ? only : undefined);
+  const kindOf = (only: unknown) => (only === 'image' || only === 'font' || only === 'document' || only === 'video' || only === 'audio' ? only : undefined);
   const pathList = (paths: unknown) => (Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : undefined);
-  handle('project:reviewImport', (paths?: unknown, only?: unknown) => controller.reviewImport(pathList(paths), kindOf(only)));
+  handle('project:reviewImport', (paths?: unknown, only?: unknown, single?: unknown) => controller.reviewImport(pathList(paths), kindOf(only), single === true));
   handle('project:importAssets', (paths?: unknown, only?: unknown, choices?: unknown) => {
     const files = pathList(paths);
     // A pasted picture being imported stays on disk until the importer has read it, whatever happens to the editor.
@@ -957,11 +967,21 @@ function registerIpc() {
     if (typeof id !== 'string' || typeof digest !== 'string' || !at || typeof opening !== 'string' || !Number.isInteger(revision)) return { ok: false, message: 'That place can’t take a component.' };
     return controller.insertSavedComponent(id, digest, at, opening, revision as number);
   });
-  handle('project:reviewPostImport', (kind: unknown, opening: unknown) => controller.reviewPostImport(kind === 'markdown' ? 'markdown' : 'wordpress', String(opening ?? '')));
+  handle('project:reviewPostImport', (kind: unknown, opening: unknown, collectionId: unknown) =>
+    // Null makes Posts when the project has none; anything else names a collection, which must be there.
+    controller.reviewPostImport(kind === 'markdown' ? 'markdown' : 'wordpress', String(opening ?? ''), collectionId === null ? null : String(collectionId ?? ''))
+  );
   handle('project:commitPostImport', (id: unknown, opening: unknown, addToNavigation: unknown, existing: unknown) =>
     controller.commitPostImport(String(id ?? ''), String(opening ?? ''), addToNavigation === true, existing === 'update' ? 'update' : 'skip')
   );
   handle('project:cancelPostImport', (id: unknown) => controller.cancelPostImport(String(id ?? '')));
+  // Records from a spreadsheet or JSON file, and a collection out to a spreadsheet (#1917): the editor plans and commits the import.
+  handle('project:readRecordFile', (opening: unknown, collectionId: unknown) =>
+    typeof opening === 'string' && typeof collectionId === 'string' ? controller.readRecordFile(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
+  );
+  handle('project:exportCollectionCsv', (opening: unknown, collectionId: unknown) =>
+    typeof opening === 'string' && typeof collectionId === 'string' ? controller.exportCollectionCsv(opening, collectionId) : { ok: false, message: 'That collection is no longer in the project.' }
+  );
   handle('project:fontFile', (assetId: unknown, opening: unknown) => (typeof assetId === 'string' && typeof opening === 'string' ? controller.fontFile(assetId, opening) : null));
   // The font library (#1916): the editor names a family; the main process alone decides which files and hosts that means.
   const libraryRef = (r: unknown): LibraryFontRef | null => {
@@ -996,6 +1016,17 @@ function registerIpc() {
   handle('project:makeWebCopy', (assetId: unknown, opts: unknown) => {
     const o = (opts ?? {}) as { replace?: unknown; opening?: unknown };
     return typeof assetId === 'string' && typeof o.opening === 'string' ? controller.makeWebCopy(assetId, { replace: o.replace === true, opening: o.opening }) : { ok: false };
+  });
+  handle('project:editImage', (assetId: unknown, opts: unknown) => {
+    const o = (opts ?? {}) as { edit?: unknown; expected?: { hash?: unknown; edit?: unknown; source?: unknown } | null; opening?: unknown };
+    const edit = parseImageEdit(o.edit);
+    const expected = o.expected && typeof o.expected === 'object' ? { hash: o.expected.hash, edit: parseImageEdit(o.expected.edit), source: o.expected.source } : null;
+    if (typeof assetId !== 'string' || typeof o.opening !== 'string' || edit === undefined || !expected || typeof expected.hash !== 'string' || expected.edit === undefined || typeof expected.source !== 'string') return { ok: false };
+    return controller.editImage(assetId, { edit, expected: { hash: expected.hash, edit: expected.edit, source: expected.source }, opening: o.opening });
+  });
+  handle('project:locateEditSource', (assetId: unknown, expected: unknown) => {
+    const e = (expected ?? {}) as { file?: unknown; hash?: unknown };
+    return typeof assetId === 'string' && typeof e.file === 'string' && typeof e.hash === 'string' ? controller.locateEditSource(assetId, { file: e.file, hash: e.hash }) : { ok: false };
   });
   handle('project:photoMetadata', (assetId: unknown) => (typeof assetId === 'string' ? controller.photoMetadata(assetId) : null));
   handle('project:locateAsset', (assetId: string, path?: string) => controller.locateAsset(String(assetId), typeof path === 'string' && path ? path : undefined));
@@ -1050,8 +1081,8 @@ function registerIpc() {
   handle('project:reviewEditions', () => controller.reviewEditions());
   handle('project:captureReviewEdition', (request: unknown) => {
     if (readOnlyReason()) return { ok: false, message: readOnlyReason() };
-    const r = request && typeof request === 'object' ? (request as { routes?: unknown; widths?: unknown; id?: unknown }) : {};
-    return controller.captureReviewEdition({ routes: r.routes, ...(r.widths === undefined ? {} : { widths: r.widths }), ...(r.id === undefined ? {} : { id: r.id }) });
+    const r = request && typeof request === 'object' ? (request as { routes?: unknown; widths?: unknown; id?: unknown; drafts?: unknown }) : {};
+    return controller.captureReviewEdition({ routes: r.routes, ...(r.widths === undefined ? {} : { widths: r.widths }), ...(r.id === undefined ? {} : { id: r.id }), ...(r.drafts === undefined ? {} : { drafts: r.drafts }) });
   });
   handle('project:stopReviewCapture', (id: unknown) => controller.stopReviewCapture(id));
   handle('project:exportReviewSheet', (editionId: unknown) => controller.exportReviewSheet(editionId));
@@ -1066,6 +1097,9 @@ function registerIpc() {
   handle('project:codeFiles', (opening: string) => controller.codeFiles(opening));
   handle('project:readCodeFile', (opening: string, path: string) => controller.readCodeFile(opening, path));
   handle('project:saveCodeFile', (opening: string, path: string, text: string, expectedHash: string) => controller.saveCodeFile(opening, path, text, expectedHash));
+  handle('project:createCodeFile', (opening: unknown, path: unknown) => controller.createCodeFile(opening, path));
+  handle('project:renameCodeFile', (opening: unknown, from: unknown, to: unknown, expectedHash: unknown) => controller.renameCodeFile(opening, from, to, expectedHash));
+  handle('project:deleteCodeFile', (opening: unknown, path: unknown, expectedHash: unknown) => controller.deleteCodeFile(opening, path, expectedHash));
   handle('project:openInEditor', (opening: string, target: unknown) => controller.openInEditor(opening, target));
   handle('project:runCheck', (opening: string, task: unknown) => controller.runProjectCheck(opening, task));
   handle('project:stopCheck', (opening: string, runId: string) => controller.stopProjectCheck(opening, runId));
@@ -1229,6 +1263,46 @@ function registerIpc() {
   handle('ai:chooseTextFiles', async () => {
     const r = await dialog.showOpenDialog(win!, { title: 'Attach text files', properties: ['openFile', 'multiSelections'], filters: TEXT_FILE_FILTERS });
     return r.canceled || !r.filePaths.length ? null : readChosenTextFiles(r.filePaths);
+  });
+  // A copy of a file a turn made (#1926), found by its conversation and ID, saved where the author chooses; only in the
+  // opening it was asked from. Saving reads the project, so a read-only view can save one too.
+  handle('ai:saveGeneratedFile', async (conversationId: unknown, fileId: unknown, key?: unknown) => {
+    const session = controller.session;
+    if (typeof key !== 'string' || key !== controller.openingKey || !session) return { ok: false, message: 'The project changed, so the file was not saved.' };
+    return saveGeneratedFile({
+      find: () => orchestrator.generatedFile(conversationId, fileId),
+      choose: async (options) => {
+        const r = await dialog.showSaveDialog(win!, options as SaveDialogOptions);
+        return r.canceled || !r.filePath ? null : r.filePath;
+      },
+      documents: app.getPath('documents'),
+      projectDir: session.dir,
+      isInside,
+      stillOpen: () => controller.openingKey === key && controller.session === session,
+      write: async (path, data, fresh) => {
+        const open = () => controller.openingKey === key && controller.session === session;
+        if (!fresh) return (await atomicWrite(path, data, { beforeReplace: async () => open(), retryCheck: async () => open() })) ? 'written' : 'closed';
+        if (!open()) return 'closed';
+        let handle: Awaited<ReturnType<typeof fsOpen>>;
+        try {
+          handle = await fsOpen(path, 'wx');
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === 'EEXIST') return 'exists';
+          throw e;
+        }
+        // The file created here is this save's: one it could not finish is taken back, never left half written.
+        try {
+          await handle.writeFile(data);
+          await handle.close();
+        } catch (e) {
+          await handle.close().catch(() => undefined);
+          await rm(path, { force: true }).catch(() => undefined);
+          throw e;
+        }
+        return 'written';
+      },
+      saved: (path) => controller.allowReveal(path)
+    });
   });
   handle('ai:send', (text: string, ctx, conversationId?: string, recipient?: unknown) => sendAi(text, ctx, typeof conversationId === 'string' ? conversationId : undefined, recipient));
   // With a request ID, stop exactly that request and answer once it has ended and its changes are rolled back.
@@ -1416,7 +1490,8 @@ async function createWindow() {
   const previewNavigationAllowed = (target: string) => navigationAllowed(target, previewUrl());
   win.webContents.on('will-frame-navigate', (e) => {
     if (e.isMainFrame) return;
-    // A video section's player, which a press of Play in Preview adds to the previewed page. Its redirects are not.
+    // A video section's player or a map, which a press of Play or Show map in Preview adds to the previewed page. Its
+    // redirects are not.
     if (playerFrameAllowed(e.url, e.frame, editorContents.mainFrame, previewUrl())) return;
     if (!previewNavigationAllowed(e.url)) e.preventDefault();
   });

@@ -1,4 +1,5 @@
 import type { ChatContext } from '@shared/api';
+import type { LiveAiAnswerValue } from '@shared/live/ai';
 import type { ProjectState } from '@shared/types';
 import type { RunDelegation } from '@agent/orchestrator';
 import type { LiveHostAi } from './host';
@@ -12,7 +13,7 @@ export interface LiveHostAiDeps {
   /** Send a request to the assistant, with the same checks and limits as the author's own (index.ts sendAi). */
   send(text: string, context: ChatContext, delegation: RunDelegation): Promise<{ ok: boolean; runId?: string; message?: string }>;
   stop(runId: string): Promise<unknown>;
-  answer(runId: string, questionId: string, answer: string): boolean;
+  answer(runId: string, questionId: string, answer: LiveAiAnswerValue): boolean;
 }
 
 /**
@@ -36,6 +37,8 @@ export function liveHostAi(deps: LiveHostAiDeps): LiveHostAi {
         pageTitle: page.title,
         selection: context.selection,
         selectionLabel: context.selectionLabel ?? null,
+        // The layers selected together with it (#2064), which the assistant checks are still beside it.
+        ...(context.additionalSelections?.length ? { additionalSelections: context.additionalSelections } : {}),
         viewport: context.viewport,
         mode: ask ? 'ask' : 'edit',
         ...(ask ? {} : { scope: context.scope })

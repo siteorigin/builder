@@ -143,6 +143,13 @@
   :is(.result-body, .reply) .locations { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
   :is(.result-body, .reply) .locations li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; font-size: 13px; }
   .location-path { min-width: 0; font-weight: 550; overflow-wrap: anywhere; }
+  /* Files a turn made to save (#1926): name over format and size, Save… beside them, wrapping under them when narrow. */
+  :is(.result-body, .reply) .generated-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+  :is(.result-body, .reply) .generated-files li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; padding: 6px 8px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--panel-2); }
+  .generated-file-icon { width: 16px; height: 16px; flex: none; color: var(--text-3); }
+  .generated-file-text { display: flex; flex-direction: column; flex: 1 1 120px; min-width: 0; }
+  .generated-file-name { font-size: 13px; font-weight: 550; color: var(--text); overflow-wrap: anywhere; }
+  .generated-file-meta { font-size: 12px; color: var(--text-3); }
   .result-body ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; }
   .result-body .changes { gap: 0; }
   /* Each change: its marker in a column of its own and the label beside it, so a long label wraps under itself and the
@@ -212,6 +219,8 @@
   /* Site-wide, in the house's site-wide amber, with its icon and words. */
   .question-scope svg { flex: none; width: 13px; height: 13px; margin-top: 1.5px; color: var(--amber); }
   .question-text { flex: none; font-size: 13px; font-weight: 600; line-height: 1.45; color: var(--text); border-radius: var(--r-xs); overflow-wrap: anywhere; }
+  /* What the app asks the author to allow (#1974): the code or request exactly as written, scrolled within the card. */
+  .question-detail { flex: none; max-height: 240px; margin: 0; padding: 8px 10px; overflow: auto; border-radius: var(--r-sm); background: var(--panel-2); font-family: var(--mono); font-size: 12px; line-height: 1.5; color: var(--text); white-space: pre; tab-size: 2; user-select: text; }
   .question-card .choices { display: flex; flex-direction: column; align-items: stretch; gap: 6px; }
   /* Each answer is a quiet filled row, as the empty chat's suggestions are: a soft --panel-2 face marks it as something
      to press without the 3:1 edge of a form control, so the answers never read as text fields beside the composer. */
@@ -354,6 +363,9 @@
   .send-btn:hover:not(:disabled) { background: var(--accent-fill-hover); }
   .send-btn:disabled { background: var(--disabled-fill); color: var(--disabled-ink); box-shadow: inset 0 0 0 1px var(--border-strong); }
   .send-btn svg { width: 15px; height: 15px; }
+  /* While this conversation's request runs, the button queues the message (#1998), and says so in words. */
+  .send-btn.queue-btn { width: auto; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; font-size: 12px; font-weight: 600; }
+  .send-btn.queue-btn svg { width: 13px; height: 13px; }
   /* The empty conversation: a heading, one line, and starters as quiet rows that sit just above the box they fill.
      Left-aligned with the rows' text, so the eye runs heading → starter → composer without a centred detour. */
   .chat-empty { margin-top: auto; padding: 0 0 4px; display: flex; flex-direction: column; gap: 14px; align-items: stretch; text-align: left; }
@@ -390,6 +402,17 @@
   .run-strip.stopping .spinner { animation-iteration-count: 7; }
   /* A provider warning sits in the panel's gutter, like the strip and the composer. */
   .chat > .scope-note { flex: none; margin: 8px 12px 0; border-radius: var(--r-md); }
+  /* A follow-up queued behind the running request: its words, what goes with it, and what can be done with it. */
+  .chat > .scope-note.queued-message { background: var(--panel-2); }
+  .queued-message > svg { color: var(--text-2); }
+  .queued-message.held > svg { color: var(--accent-text); }
+  .queued-message > span { display: grid; gap: 2px; min-width: 0; }
+  .queued-head { color: var(--text-2); }
+  .queued-head strong { color: var(--text); }
+  .queued-text { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .queued-target { font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
+  .queued-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 2px; }
+  .queued-actions .link:disabled { color: var(--disabled-ink); text-decoration: none; }
   /* The step in the panel's body size and ink, whole: it wraps rather than clip, so a long step is read without a hover. */
   .run-phase { grid-area: 1 / 2 / 2 / 4; min-width: 0; padding-right: 6px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; text-wrap: pretty; }
   /* What the request may change starts under the glyph, not under the phase, so it takes the glyph's track too and
@@ -457,4 +480,12 @@
   .composer textarea:focus-visible { box-shadow: none; }
   .md code { font-family: var(--mono); font-size: 12px; padding: 1px 4px; border-radius: var(--r-xs); background: var(--active); }
   .md pre code { padding: 0; border-radius: 0; background: none; }
+  /* The `@` menu (#1999) opens over the composer, as wide as it, with the cursor still in the message. */
+  .composer { position: relative; }
+  .mention-menu { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); max-width: none; max-height: min(300px, 50vh); overscroll-behavior: contain; cursor: default; }
+  .mention-menu .menu-item { cursor: pointer; }
+  .mention-menu .menu-label { position: sticky; top: -4px; z-index: 1; background: var(--raised); }
+  .mention-empty { padding: 8px 10px; font-size: 13px; color: var(--text-2); }
+  /* An item a sent message names with `@`: its name, set apart from the words around it. */
+  .mention-chip { padding: 0 4px; border-radius: var(--r-xs); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); color: var(--accent-text); font-weight: 500; overflow-wrap: anywhere; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 }

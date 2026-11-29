@@ -5,6 +5,7 @@
  * refusals (a second change in one step, a tool not offered, a write in a question, a stopped run) are held to it too.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -26,10 +27,13 @@ import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapa
 import { executeTool, MUTATING_TOOLS, serializeResult, TOOL_ARGS, type ToolHost, type ToolName } from '@agent/tools';
 import { newMacroMemory } from '@agent/macros';
 import { BRIEF_ACTIONS } from '@agent/brief-tools';
+import { TASK_ACTIONS } from '@agent/task-tools';
 import { applyFailure, MAX_RESULT_CHARS, stamp, toolError, type ToolResult } from '@agent/result';
 import { applyContextBudget } from '@agent/budget';
 import { ProjectSession } from '../../src/main/project/session';
 import type { SourceToolHost } from '@agent/source-tools';
+import type { EndpointToolHost } from '@agent/endpoint-tools';
+import type { EndpointFile } from '@shared/endpoints';
 import { sourceConversionKey, sourceFingerprint } from '@shared/sources';
 
 /**
@@ -147,6 +151,15 @@ const NOTES_FILE = { id: 'tf_notes1', name: 'notes.md', text: '# Notes\n\nOpenin
 /** The author's own change, for step_history to undo. */
 const authorEdit = (session: ProjectSession) => session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Welcome' }] }, { label: 'Rename Home', source: 'user' });
 
+/** A category the author adds to the blog, for the term tool to rename. */
+const addNewsCategory = (session: ProjectSession) => session.apply({ operations: [{ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News', termId: 'news' }] }, { label: 'Add News', source: 'user' });
+
+/** A saved version, then the author's own change after it, for review_version and restore_version (#1947) to find a difference. */
+const savedThenEdited = async (session: ProjectSession) => {
+  expect(await session.saveVersion('Launch')).toMatchObject({ ok: true });
+  return authorEdit(session);
+};
+
 /** The editor's answer to set_preview, as its toolbar would give it at phone width. */
 const previewAnswer = async (): Promise<PreviewControlResult> => ({ now: { width: 390, preset: 'phone', scheme: 'system', mode: 'edit', darkPalette: false }, changed: ['viewport'], refused: [] });
 
@@ -162,6 +175,9 @@ const CASES = {
   search_components: { where: 'site', ok: () => ({ query: 'pricing' }), fail: () => ({ query: 'pricing', limit: 99 }), code: 'INVALID_ARGUMENT' },
   read_component: { where: 'site', ok: () => ({ componentId: 'features.grid' }), fail: () => ({ componentId: 'nothing.here' }), code: 'INVALID_ARGUMENT' },
   search_assets: { where: 'site', ok: () => ({ query: 'kiln' }), fail: () => ({ limit: 0 }), code: 'INVALID_ARGUMENT' },
+  // Words across the whole site (#1948): the site's name is found wherever it shows, and replaced in one batch.
+  search_site_content: { where: 'site', request: 'Find Envelope everywhere', ok: () => ({ query: 'Envelope' }), fail: () => ({ query: '' }), code: 'INVALID_ARGUMENT' },
+  replace_site_text: { where: 'site', request: 'Replace Envelope with Parcel everywhere', ok: () => ({ query: 'Envelope', replacement: 'Parcel' }), fail: () => ({ query: 'Envelope', replacement: 'Parcel', matchIds: ['not-a-match'] }), code: 'INVALID_ARGUMENT' },
   apply_operations: {
     where: 'site',
     ok: (s, revision) => ({ expectedRevision: revision, operations: [{ type: 'page.update', pageId: s.site.homePageId, title: 'Start here' }] }),
@@ -193,7 +209,7 @@ const CASES = {
   update_page_seo: { where: 'site', ok: (s) => ({ pageId: s.site.homePageId, description: 'Handmade pots from the river.' }), fail: (s) => ({ pageId: s.site.homePageId, socialImage: 'a_missing0' }), code: 'VALIDATION_FAILED' },
   update_site_seo: { where: 'site', ok: () => ({ language: 'en-NZ' }), fail: () => ({ socialImage: 'a_missing0' }), code: 'VALIDATION_FAILED' },
   update_archive_seo: { where: 'site', ok: () => ({ collectionId: 'posts', description: 'Notes from the studio.' }), fail: () => ({ collectionId: 'nothing', description: 'Notes.' }), code: 'VALIDATION_FAILED' },
-  // A small model's page and redirect tools (#1909): a large one sends page.remove and redirect.* as operations.
+  // A small model's page and redirect tools (#1909, #1950): a large one sends page.* and redirect.* as operations.
   delete_page: {
     where: 'site',
     small: true,
@@ -202,6 +218,7 @@ const CASES = {
     fail: () => ({ pageId: '/nothing-here/' }),
     code: 'VALIDATION_FAILED'
   },
+  manage_pages: { where: 'site', small: true, ok: () => ({ action: 'duplicate', pageId: '/' }), fail: () => ({ action: 'duplicate', pageId: '/nothing-here/' }), code: 'VALIDATION_FAILED' },
   manage_redirects: { where: 'site', small: true, ok: () => ({ action: 'add', from: '/old-home/', to: '/' }), fail: () => ({ action: 'remove', from: '/never-kept/' }), code: 'INVALID_ARGUMENT' },
   upsert_managed_component: {
     where: 'site',
@@ -212,6 +229,14 @@ const CASES = {
   list_collection_entries: { where: 'site', ok: () => ({ collectionId: 'posts' }), fail: () => ({ collectionId: 'nothing' }), code: 'VALIDATION_FAILED' },
   read_collection_entry: { where: 'site', ok: () => ({ collectionId: 'posts', entryId: 'en_spring' }), fail: () => ({ collectionId: 'posts', entryId: 'en_gone' }), code: 'VALIDATION_FAILED' },
   upsert_collection_entry: { where: 'site', ok: () => ({ collectionId: 'posts', entryId: 'en_spring', excerpt: 'Twenty makers open their doors.' }), fail: () => ({ collectionId: 'posts', entryId: 'en_spring', publishedAt: 'April 1st' }), code: 'VALIDATION_FAILED' },
+  reorder_collection_entries: { where: 'site', ok: () => ({ collectionId: 'posts', entryIds: ['en_spring'] }), fail: () => ({ collectionId: 'posts', entryIds: ['en_gone'] }), code: 'VALIDATION_FAILED' },
+  update_collection_term: {
+    where: 'site',
+    seed: addNewsCategory,
+    ok: () => ({ collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', label: 'Studio news' }),
+    fail: () => ({ collectionId: 'posts', taxonomyId: 'categories', termId: 'gone', action: 'remove' }),
+    code: 'VALIDATION_FAILED'
+  },
   define_collection: {
     where: 'site',
     ok: () => ({ action: 'create', collectionId: 'team', name: 'Team', kind: 'structured', fields: [{ name: 'role', type: 'string', label: 'Role' }] }),
@@ -231,7 +256,18 @@ const CASES = {
     fail: () => ({ sourceId: 'team-api', mapping: { title: 'headline' }, converter: 'export function convert(items) { return items; }' }),
     code: 'INVALID_ARGUMENT'
   },
+  connect_external_source: {
+    where: 'site',
+    request: 'Connect the Posts collection to my JSON feed',
+    ok: () => ({ collectionId: 'posts', adapter: 'rest', settings: { url: 'https://feed.example.test/posts.json' } }),
+    fail: () => ({ collectionId: 'nothing', adapter: 'rest', settings: { url: 'https://feed.example.test/posts.json' } }),
+    code: 'INVALID_ARGUMENT'
+  },
+  sync_external_source: { where: 'site', request: 'Sync the Team API source now', ok: () => ({ sourceId: 'team-api' }), fail: () => ({ sourceId: 'nothing' }), code: 'INVALID_ARGUMENT' },
+  // Removed, the project has no source left to offer it for: the failure goes in the same step.
+  remove_external_source: { where: 'site', request: 'Remove the Team API source', ok: () => ({ sourceId: 'team-api' }), fail: () => ({ sourceId: 'nothing' }), code: 'INVALID_ARGUMENT', sameStep: {} },
   update_project_brief: { where: 'site', request: 'Add to my project brief notes that we specialise in historic limestone estates.', ok: () => ({ action: 'add_note', text: 'We specialise in historic limestone estates.' }), fail: () => ({ action: 'add_note', text: ' ' }), code: 'INVALID_ARGUMENT' },
+  update_project_tasks: { where: 'site', request: 'Add a task to the project to-do list to replace the placeholder quotes.', ok: () => ({ changes: [{ action: 'add', title: 'Replace the placeholder quotes' }] }), fail: () => ({ changes: [{ action: 'add', title: '   ' }] }), code: 'INVALID_ARGUMENT' },
   read_layout: { where: 'layout', ok: () => ({}), fail: () => ({ nodeId: 'n_missing' }), code: 'INVALID_ARGUMENT' },
   edit_collection_layout: {
     where: 'site',
@@ -255,15 +291,43 @@ const CASES = {
   insert_definition_node: { where: 'design', ok: () => ({ parentId: 'content', primitive: 'paragraph', text: 'Made by hand' }), fail: () => ({ parentId: 'heading', primitive: 'icon' }), code: 'VALIDATION_FAILED' },
   remove_definition_node: { where: 'design', ok: () => ({ nodeId: 'secondary' }), fail: () => ({ nodeId: 'node_gone' }), code: 'VALIDATION_FAILED' },
   set_preview: { where: 'ask', ok: () => ({ viewport: 'phone' }), fail: () => ({}), code: 'INVALID_ARGUMENT' },
-  step_history: { where: 'site', seed: authorEdit, ok: () => ({ direction: 'undo' }), fail: () => ({ direction: 'sideways' }), code: 'INVALID_ARGUMENT' },
+  // Asked in so many words: a "go on" carries on a request, and never steps History again (#2012).
+  step_history: { where: 'site', seed: authorEdit, request: 'Undo my last change', ok: () => ({ direction: 'undo' }), fail: () => ({ direction: 'sideways' }), code: 'INVALID_ARGUMENT' },
   open_in_editor: { where: 'ask', request: 'Open Site Styles', ok: () => ({ view: 'site_styles' }), fail: () => ({ view: 'entry', target: 'Nowhere at all' }), code: 'INVALID_ARGUMENT' },
   read_attached_file: { where: 'ask', context: { textFiles: [NOTES_FILE] }, ok: () => ({ fileId: NOTES_FILE.id }), fail: () => ({ fileId: 'tf_missing' }), code: 'INVALID_ARGUMENT' },
-  save_version: { where: 'site', request: 'Save a version called Before launch', ok: () => ({ name: 'Before launch' }), fail: () => ({ name: '   ' }), code: 'INVALID_ARGUMENT' },
+  // A file the author asked to save (#1926), made from a question as from an edit: JSON that does not parse is refused.
+  create_download: { where: 'ask', request: 'Export the pages as a JSON file I can download', ok: () => ({ filename: 'pages', format: 'json', content: '[{"title":"Home"}]' }), fail: () => ({ filename: 'pages', format: 'json', content: '[{"title":' }), code: 'INVALID_ARGUMENT' },
+  save_version: { where: 'site', request: 'Save a version called Before launch', ok: () => ({ name: 'Before launch', when: 'now' }), fail: () => ({ name: '   ', when: 'now' }), code: 'INVALID_ARGUMENT' },
+  list_versions: { where: 'ask', seed: (session) => session.saveVersion('Launch'), request: 'Which saved versions do I have?', ok: () => ({}), fail: () => ({ offset: -1 }), code: 'INVALID_ARGUMENT' },
+  review_version: { where: 'ask', seed: savedThenEdited, request: 'What changed since Launch?', ok: () => ({ version: 'Launch' }), fail: () => ({ version: 'Nowhere' }), code: 'INVALID_ARGUMENT' },
+  restore_version: { where: 'site', seed: savedThenEdited, request: 'Restore the version Launch', ok: () => ({ version: 'Launch' }), fail: () => ({ version: 'Nowhere' }), code: 'INVALID_ARGUMENT' },
   list_review_editions: { where: 'site', request: 'Which client review editions do I have?', ok: () => ({}), fail: () => 'all of them', code: 'INVALID_ARGUMENT' },
   capture_review_edition: { where: 'site', request: 'Capture a client review edition of Home', ok: () => ({ routes: ['/'] }), fail: () => ({ routes: ['/nowhere/'] }), code: 'INVALID_ARGUMENT' },
   save_component_to_library: { where: 'site', request: 'Save the Split hero to my component library', ok: (_s, _r, ids) => ({ definitionId: ids.design }), fail: () => ({ definitionId: 'def_gone' }), code: 'INVALID_ARGUMENT' },
-  insert_saved_component: { where: 'site', request: 'Insert the saved hero from my library on the home page', ok: (s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: s.site.homePageId }), fail: (_s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: 'page_gone' }), code: 'INVALID_ARGUMENT' }
+  insert_saved_component: { where: 'site', request: 'Insert the saved hero from my library on the home page', ok: (s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: s.site.homePageId }), fail: (_s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: 'page_gone' }), code: 'INVALID_ARGUMENT' },
+  // The site's own API endpoints (#1974), as a project with one answers them, offered to a request about them.
+  list_endpoints: { where: 'site', request: 'Which API endpoints does the site have?', ok: () => ({}), fail: () => ({ file: SEARCH_ENDPOINT }), code: 'INVALID_ARGUMENT' },
+  read_endpoint: { where: 'site', request: 'Show me the /api/search endpoint', ok: () => ({ file: SEARCH_ENDPOINT }), fail: () => ({ file: 'src/routes/api/nothing/+server.ts' }), code: 'INVALID_ARGUMENT' },
+  create_endpoint: { where: 'site', seed: siteRenamed, request: 'Add a /api/quote endpoint', ok: () => ({ route: '/api/quote', language: 'ts' }), fail: () => ({ route: '/api/Not A Route', language: 'ts' }), code: 'INVALID_ARGUMENT' },
+  update_endpoint: {
+    where: 'site',
+    seed: siteRenamed,
+    request: 'Make the /api/search endpoint answer with one result',
+    ok: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE), edits: [{ find: '"[]"', replace: '"[1]"' }] }),
+    fail: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE), text: 'export const GET = () => new Response("late");' }),
+    code: 'STALE_REVISION'
+  },
+  declare_endpoint_variables: { where: 'site', seed: siteRenamed, request: 'Declare SEARCH_KEY for the /api/search endpoint', ok: () => ({ names: ['SEARCH_KEY'] }), fail: () => ({ names: ['PUBLIC_KEY'] }), code: 'INVALID_ARGUMENT' },
+  test_endpoint: { where: 'site', request: 'Test the /api/search endpoint', ok: () => ({ method: 'GET', path: '/api/search?q=chairs' }), fail: () => ({ method: 'GET', path: '/api/nothing' }), code: 'VALIDATION_FAILED' }
 } satisfies Record<ToolName, Case>;
+
+/** A document change first, so a file write that reports a revision of its own (none moves it) is told apart. */
+function siteRenamed(session: ProjectSession) {
+  return session.apply({ operations: [{ type: 'site.update', name: 'Riverside Studio' }], expectedRevision: session.revision }, { label: 'Rename the site' });
+}
+
+/** Endpoint tools change project files, never a document: the revision stays as it was. */
+const FILE_WRITES = new Set<ToolName>(['create_endpoint', 'update_endpoint', 'declare_endpoint_variables']);
 
 /** A measured case, as the component preview reports one with nothing wrong. */
 const measured = (step: ComponentPreviewStep): ComponentPreviewResult => ({ state: 'ready', width: step.width, definitionId: 'x', bounds: null, text: '', report: { viewportWidth: step.width, issues: [], runtimeErrors: [], checks: { contrast: { checked: 3, failed: 0, unverified: 0 } }, gaps: [] } } as ComponentPreviewResult);
@@ -281,15 +345,66 @@ async function sessionFor() {
   return { session: await ProjectSession.create(dir, state), ids: { note, design } };
 }
 
-/** The main process's side of the source tools, as a source that has one record answers them. */
-const sourcesOf = (session: ProjectSession): SourceToolHost => ({
+const SEARCH_ENDPOINT = 'src/routes/api/search/+server.ts';
+const SEARCH_CODE = 'export const GET = () => new Response("[]");\n';
+function hashOf(text: string) {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+/** The main process's side of the endpoint tools, as a project with one endpoint answers them (#1974). */
+function endpointsOf(): EndpointToolHost {
+  const files = new Map([[SEARCH_ENDPOINT, SEARCH_CODE]]);
+  const ep = (file: string): EndpointFile => ({ file, route: file.slice('src/routes'.length, file.lastIndexOf('/')), language: 'ts', methods: ['GET'] });
+  const environment = { variables: [{ name: 'SEARCH_KEY', local: false, declared: true }], declarations: 'managed' as const };
+  return {
+    list: async () => ({ ok: true, endpoints: [...files.keys()].map(ep), environment }),
+    read: async (file) => (files.has(file) ? { ok: true, text: files.get(file)!, hash: hashOf(files.get(file)!) } : { ok: false, message: `${file} is not an endpoint of the site.` }),
+    check: () => ({ ok: true }),
+    create: async (route, language, text) => {
+      const file = `src/routes${route}/+server.${language}`;
+      if (files.has(file)) return { ok: false, message: `${route} already has an endpoint.` };
+      files.set(file, text);
+      return { ok: true, hash: hashOf(text), endpoint: ep(file) };
+    },
+    save: async (file, text, expected) => {
+      if (hashOf(files.get(file) ?? '') !== expected) return { ok: false, conflict: true, message: `${file} changed since it was read.` };
+      files.set(file, text);
+      return { ok: true, hash: hashOf(text), endpoint: ep(file) };
+    },
+    declare: async (names) => ({ ok: true, declared: names, environment }),
+    test: async (req) => (req.path.startsWith('/api/search') ? { ok: true, status: 200, ms: 3, contentType: 'json', bytes: 2, truncated: false, json: true, checks: [] } : { ok: false, message: `No endpoint of the site answers at ${req.path}.` }),
+    changes: () => []
+  };
+}
+
+/**
+ * The main process's side of the source tools, as a source that has one record answers them: a connection asks the
+ * author and is tested as sent (#1964), and a sync lands that record as the main process's sync does, under run `runId`.
+ */
+const sourcesOf = (session: ProjectSession, runId?: string): SourceToolHost => ({
   inspect: async () => ({ ok: true, raw: [{ uuid: 'u1', headline: 'Ana Ruiz', job: 'Potter' }], total: 1 }),
   verify: async (sourceId, change) => {
     const saved = session.state.sources![sourceId];
     const operation = { type: 'source.upsert', sourceId, name: saved.name, adapter: saved.adapter, collectionId: saved.collectionId, config: saved.config, ...change } as EditOperation;
     return { ok: true, operation, grant: { sourceId, base: sourceFingerprint(saved), change: sourceConversionKey(change) }, ticket: 't1', records: [], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 };
   },
-  approve: async () => true
+  approve: async () => true,
+  connect: async (change, confirm) => {
+    const draft = { sourceId: change.collectionId, name: change.name ?? 'Feed', adapter: change.adapter ?? 'rest', collectionId: change.collectionId, config: change.config ?? {} };
+    if (!(await confirm({ collection: change.collectionId, kind: 'REST / JSON API', created: true, after: { host: 'feed.example.test', where: String(draft.config.url) }, secrets: [], missing: [], changes: [] }))) return { ok: false, code: 'declined', message: 'Declined.', recoverable: false };
+    const operation = { ...draft, type: 'source.upsert' } as EditOperation;
+    return { ok: true, operation, grant: { sourceId: draft.sourceId, base: sourceFingerprint(null), candidate: sourceFingerprint(draft as never) }, ticket: 'c1', sourceId: draft.sourceId, isNew: true, asked: true, records: [], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 };
+  },
+  approveConnect: async () => true,
+  sync: async (sourceId) => {
+    const saved = session.state.sources![sourceId];
+    const provenance = { en_synced1: { sourceId, externalId: 'u1', syncedAt: '2026-11-01T00:00:00.000Z', contentHash: 'h1' } };
+    const r = await session.apply(
+      { operations: [{ type: 'entry.create', collectionId: saved.collectionId, entryId: 'en_synced1', title: 'Ana Ruiz' }] as EditOperation[] },
+      { label: `Sync ${saved.name}`, source: 'system', history: false, sourceSync: { sourceId, collectionId: saved.collectionId, provenance }, stillWanted: () => true, ...(runId && session.activeRun?.id === runId ? { runId } : {}) }
+    );
+    return r.ok ? { ok: true, revision: r.revision, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0, images: 0 } : { ok: false, message: r.error?.message ?? 'Not synced.' };
+  }
 });
 
 const SAVED_DIGEST = 'a'.repeat(24);
@@ -321,14 +436,22 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     state: () => session.state,
     revision: () => session.revision,
     attachedFile: (id) => (id === NOTES_FILE.id ? NOTES_FILE : null),
+    makeDownload: (f) => ({ ok: true, file: { id: 'gf_envelope', name: f.name, format: f.format, bytes: f.bytes } }),
     diagnostics: () => session.diagnostics(),
-    apply: (operations, expectedRevision, label, key, grants) => session.apply({ operations, expectedRevision }, { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}) }),
+    apply: (operations, expectedRevision, label, key, grants) =>
+      session.apply(
+        { operations, expectedRevision },
+        { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.sourceConnect ? { sourceConnect: grants.sourceConnect } : {}), ...(grants?.sourceRemove ? { sourceRemove: grants.sourceRemove } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}) }
+      ),
     briefWrite: () => ({ actions: BRIEF_ACTIONS }),
+    taskWrite: () => ({ actions: TASK_ACTIONS }),
     sources: sourcesOf(session),
+    endpoints: endpointsOf(),
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [], images: { total: 0, loaded: 0, failed: 0, unverified: 0 } }),
     inspectComponent: async (steps) => steps.map(measured),
     ask: async (_q, choices) => choices[0] ?? 'Yes',
+    confirm: async (_q, choices) => choices[0] ?? 'Yes',
     controlPreview: previewAnswer,
     // As a run that has changed nothing steps History (the orchestrator's host holds the run it began).
     stepHistory: async (direction, steps) => {
@@ -339,6 +462,13 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     saveVersion: async (name) => {
       if (session.activeRun?.id !== 'run_envelope') await session.beginRun('run_envelope');
       return session.saveVersionForRun('run_envelope', name);
+    },
+    // As the author's own run reads and restores saved versions (#1947).
+    versions: () => session.versionsInfo(),
+    reviewVersion: (id) => session.reviewVersion(id),
+    restoreVersion: async (id, _name, review) => {
+      if (session.activeRun?.id !== 'run_envelope') await session.beginRun('run_envelope');
+      return session.restoreVersionForRun('run_envelope', id, review.revision, { files: review.files, replaced: review.replaced, others: review.others });
     },
     // As a run the author asked for a client review edition lists and queues one (#1984).
     reviewEditions: async () => [],
@@ -393,7 +523,7 @@ describe('one result envelope for every tool (#744)', () => {
     // it read, with what it found beside it.
     const writes = MUTATING_TOOLS.has(name as never);
     expect(!!ok.mutated, `${name} changes the project`).toBe(writes);
-    expect(session.revision).toBe(writes ? before + 1 : before);
+    expect(session.revision).toBe(writes && !FILE_WRITES.has(name) ? before + 1 : before);
     expect(ok.content.revision).toBe(session.revision);
     if (!writes) expect(Object.keys(ok.content).length, `${name} says what it found`).toBeGreaterThan(2);
     const at = session.revision;
@@ -444,6 +574,7 @@ describe('one result envelope for every tool (#744)', () => {
     expectEnvelope(okBody, true, `${name} ok`);
     // A change's receipt may be its revision alone; a read, check or question says what it found.
     if (!MUTATING_TOOLS.has(name as never)) expect(Object.keys(okBody).length, `${name} says what it found`).toBeGreaterThan(2);
+    else if (FILE_WRITES.has(name)) expect(okBody.revision, `${name} leaves the revision as it was`).toBe(session.revision);
     else expect(okBody.revision, `${name} reports the revision it made`).toBeGreaterThan(0);
     expect(ok.isError).toBeFalsy();
     const badBody = JSON.parse(bad.content);
@@ -498,7 +629,8 @@ function runner(session: ProjectSession, turns: Array<(req: CanonicalModelReques
     inspectComponent: async (steps) => steps.map(measured),
     codeEnabled: async () => true,
     onBusyChange: () => undefined,
-    sources: () => sourcesOf(session),
+    sources: (_signal, runId) => sourcesOf(session, runId),
+    endpoints: () => endpointsOf(),
     controlPreview: previewAnswer,
     reviewEditions: async () => [],
     captureReviewEdition: async () => ({ ok: false, message: 'Review pages cannot be captured here.' }),

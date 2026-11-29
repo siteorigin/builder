@@ -30,4 +30,9 @@ describe('the client review’s IPC', () => {
     const at = main.indexOf(`handle('project:captureReviewEdition'`);
     expect(main.slice(at, main.indexOf('handle(', at + 1))).toContain('{ id: r.id }');
   });
+
+  it('hands the controller the draft pages a capture shows (#1848)', () => {
+    const at = main.indexOf(`handle('project:captureReviewEdition'`);
+    expect(main.slice(at, main.indexOf('handle(', at + 1))).toContain('{ drafts: r.drafts }');
+  });
 });

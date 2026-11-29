@@ -16,12 +16,12 @@ import type { InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
-import { RUNTIME_DIR, STYLES_DIR, generateProject, routeId } from '@generator/index';
+import { NOT_FOUND_COMPONENT, RUNTIME_DIR, STYLES_DIR, generateProject, notFoundLanguageSections, routeId, type LanguageSection } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { languageDirection, pageDirection, siteDirection } from '@shared/languages';
-import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LANGUAGES, builtInVisitorText, resolveVisitorText, visitorTextFor } from '@shared/visitor-text';
+import { NOT_FOUND_TEXT_KEYS, VISITOR_TEXT_GROUPS, VISITOR_TEXT_KEYS, VISITOR_TEXT_LANGUAGES, builtInVisitorText, resolveVisitorText, visitorTextFor } from '@shared/visitor-text';
 import { BUILT_IN_LANGUAGES, builtInLanguage } from '@shared/built-in-language';
-import { notFoundCopy } from '@shared/not-found';
+import { NOT_FOUND_DEFAULTS, notFoundCopy } from '@shared/not-found';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const apply = (s: ProjectState, ...ops: Parameters<typeof applyOperations>[1]) => applyOperations(s, ops).state;
@@ -56,7 +56,9 @@ describe('the way a language is written', () => {
 describe('visitor text', () => {
   it('has every piece in every built-in language, with the same names to fill', () => {
     const fields = VISITOR_TEXT_GROUPS.flatMap((g) => g.fields);
-    expect(fields.map((f) => f.key).sort()).toEqual([...VISITOR_TEXT_KEYS].sort());
+    // Every piece but the not-found page's, which Site styles > Not-found page edits.
+    expect(fields.map((f) => f.key).sort()).toEqual(VISITOR_TEXT_KEYS.filter((k) => !(NOT_FOUND_TEXT_KEYS as readonly string[]).includes(k)).sort());
+    for (const code of BUILT_IN_LANGUAGES) for (const key of NOT_FOUND_TEXT_KEYS) expect(builtInVisitorText(code)[key].trim(), `${code} ${key}`).not.toBe('');
     for (const code of BUILT_IN_LANGUAGES) {
       const text = builtInVisitorText(code);
       for (const f of fields) {
@@ -158,7 +160,7 @@ describe('visitor text', () => {
   it('gives the not-found page its default wording in the site’s language', () => {
     expect(notFoundCopy({ language: 'ar' }).heading).toBe('الصفحة غير موجودة');
     expect(notFoundCopy({ language: 'he-IL' }).linkLabel).toBe('מעבר לדף הבית');
-    expect(notFoundCopy({ language: 'ar', notFoundHeading: 'لا شيء هنا' }).heading).toBe('لا شيء هنا');
+    expect(notFoundCopy({ language: 'ar', visitorText: { ar: { notFoundHeading: 'لا شيء هنا' } } }).heading).toBe('لا شيء هنا');
     expect(notFoundCopy({ language: 'fr' }).heading).toBe('Page introuvable');
     expect(notFoundCopy({ language: 'sv' }).heading).toBe('Page not found');
   });
@@ -204,11 +206,15 @@ describe('the generated wording', () => {
     const english = (s: ProjectState) => JSON.parse(/const ENGLISH = (.*);/.exec(generateProject(s).get(`${RUNTIME_DIR}/visitor-text.js`)!)![1]) as Record<string, string[]>;
     let s = apply(fresh(), { type: 'site.update', language: 'sv', visitorText: { language: 'sv', text: { menu: 'Menu' } } });
     s = apply(s, { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'ur' }, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'en-GB' });
-    const all = (drop: string[]) => VISITOR_TEXT_KEYS.filter((k) => !drop.includes(k));
-    // No Light/Dark switch on this site, so its name goes nowhere, English or not.
+    const consent = ['consentTitle', 'consentMessage', 'consentAccept', 'consentReject', 'consentSettings'];
+    const all = (drop: string[], banner = false) => VISITOR_TEXT_KEYS.filter((k) => !drop.includes(k) && (banner || !consent.includes(k)));
+    // No Light/Dark switch and no consent banner on this site, so their words go nowhere, English or not.
     expect(english(s)).toEqual({ sv: all(['menu', 'themeToggle']), ur: all(['themeToggle']) });
     s = apply(s, { type: 'token.setColorScheme', mode: 'toggle' });
     expect(english(s)).toEqual({ sv: all(['menu']), ur: all([]) });
+    // A site that shows the consent banner says its words too.
+    const asking = apply(s, { type: 'site.update', privacyConsent: true, integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } });
+    expect(english(asking)).toEqual({ sv: all(['menu'], true), ur: all([], true) });
     // Languages with wording of their own say none of it in English, and the export carries their words.
     s = apply(s, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'es' }, { type: 'page.update', pageId: Object.values(s.pages).find((p) => !['About', 'Contact'].includes(p.title))!.id, language: 'zh-TW' });
     expect(english(s)).toEqual({ sv: all(['menu']), ur: all([]) });
@@ -256,14 +262,19 @@ export const page = { get route() { return { id }; }, get url() { return new URL
 export function go(next) { id = next; }`;
 
 /**
- * The layout around the home page, compiled for the browser; `window.go(routeId)` moves to another page. `base` is
- * the sub-path the site is published under, which resolve() from $app/paths puts before an address.
+ * The layout around the home page (or `body`, which can show `NotFound` and read `page`), starting at route `start`,
+ * compiled for the browser; `window.go(routeId)` moves to another page. `base` is the sub-path the site is published under, which resolve() from $app/paths puts
+ * before an address.
  */
-async function bundleSite(files: Map<string, string>, base = ''): Promise<string> {
+async function bundleSite(files: Map<string, string>, base = '', start: string | null = '/', body = '<Page />'): Promise<string> {
   const src = new Map<string, string>();
   for (const [path, text] of files) src.set(`\0site/${path}`, text);
-  src.set('\0site/Entry.svelte', `<script>import Layout from './src/routes/+layout.svelte'; import Page from './src/routes/+page.svelte';</script><Layout><Page /></Layout>`);
+  src.set(
+    '\0site/Entry.svelte',
+    `<script>import { page } from '$app/state'; import Layout from './src/routes/+layout.svelte'; import Page from './src/routes/+page.svelte'; import NotFound from './${NOT_FOUND_COMPONENT}';</script><Layout>${body}</Layout>`
+  );
   const entry = `import { flushSync, mount } from 'svelte'; import { go } from '$app/state'; import Entry from '\\0site/Entry.svelte';
+go(${JSON.stringify(start)});
 mount(Entry, { target: document.getElementById('app') });
 flushSync();
 window.go = (id) => { go(id); flushSync(); };`;
@@ -774,5 +785,194 @@ describe('Home in each language, as the export writes it (issue #1845)', () => {
     expect(run(apply(s, { type: 'page.update', pageId: ar, draft: true }))).toEqual({ he: '/he/', iw: '/he/' });
     expect(run(apply(s, { type: 'page.update', pageId: ar, linkTranslationTo: null }))).toEqual({ he: '/he/', iw: '/he/' });
     expect(run(apply(s, { type: 'page.update', pageId: ar, route: '/arabic/' }))).toEqual({ ar: '/arabic/', he: '/he/', iw: '/he/' });
+  });
+});
+
+describe('the not-found page in each language section (issue #1910)', () => {
+  /** A section as the generated runtime lists it. */
+  const sections = (files: Map<string, string>) => JSON.parse(/\nconst SECTIONS = (\[[\s\S]*?\]);\n/.exec(files.get(`${RUNTIME_DIR}/visitor-text.js`)!)![1]) as LanguageSection[];
+
+  it('makes a section of each published, linked translation of Home, deepest first, in a cached run too', () => {
+    const cache = new GenerationCache();
+    const run = (s: ProjectState) => {
+      const out = generateProject(s, {}, cache);
+      expect(sections(out)).toEqual(sections(generateProject(s)));
+      expect(sections(out)).toEqual(notFoundLanguageSections(s));
+      return sections(out);
+    };
+    const { s } = translatedHomeSite();
+    const ar = { route: '/ar/', language: 'ar', dir: 'rtl' };
+    const ur = { route: '/ur/', language: 'ur', dir: 'rtl' };
+    expect(run(s)).toEqual([ar, ur]);
+    // A translated page that is not Home makes no section.
+    const swedish = Object.values(s.pages).find((p) => p.route === '/sv/equipe/')!.id;
+    expect(run(apply(s, { type: 'page.update', pageId: swedish, linkTranslationTo: byTitle(s, 'About').id }))).toEqual([ar, ur]);
+    const arHome = Object.values(s.pages).find((p) => p.route === '/ar/')!.id;
+    // A Home drafted or unlinked is no section; a translated inner page (Swedish) never makes one.
+    expect(run(apply(s, { type: 'page.update', pageId: arHome, draft: true }))).toEqual([ur]);
+    expect(run(apply(s, { type: 'page.update', pageId: arHome, linkTranslationTo: null }))).toEqual([ur]);
+    expect(run(apply(s, { type: 'page.update', pageId: arHome, route: '/arabic/' }))).toEqual([{ ...ar, route: '/arabic/' }, ur]);
+    // A deeper section comes first, so an address under both is in the deeper one.
+    const res = applyOperations(s, [{ type: 'page.duplicate', pageId: s.site.homePageId, title: 'الرئيسية مصر' }]);
+    const eg = (res.results[0] as { pageId: string }).pageId;
+    expect(run(apply(res.state, { type: 'page.update', pageId: eg, route: '/ar/eg/', language: 'ar-EG', linkTranslationTo: s.site.homePageId }))).toEqual([{ route: '/ar/eg/', language: 'ar-EG', dir: 'rtl' }, ar, ur]);
+    // A site in one language has none.
+    expect(run(fresh())).toEqual([]);
+  });
+
+  it('finds the section a missing address is under, whole segment by whole segment, under the site’s sub-path', async () => {
+    const { s } = translatedHomeSite();
+    const arHome = Object.values(s.pages).find((p) => p.route === '/ar/')!.id;
+    const unicode = apply(s, { type: 'page.update', pageId: arHome, route: '/عربي/' });
+    mkdirSync(resolve('.tmp'), { recursive: true });
+    const dir = mkdtempSync(join(resolve('.tmp'), 'not-found-sections-'));
+    try {
+      const load = async (state: ProjectState, name: string) => {
+        const file = join(dir, `${name}.mjs`);
+        writeFileSync(file, generateProject(state).get(`${RUNTIME_DIR}/visitor-text.js`)!);
+        return (await import(pathToFileURL(file).href)) as { missingSection: (path: string, resolve: (p: string) => string) => LanguageSection | null };
+      };
+      const { missingSection } = await load(s, 'site');
+      const under = (path: string, base = '/exchange') => missingSection(path, (p) => base + p)?.language ?? null;
+      expect(under('/exchange/ar/sessions/missing')).toBe('ar');
+      expect(under('/exchange/ur/sessions/missing/')).toBe('ur');
+      expect(under('/exchange/ar')).toBe('ar');
+      // Not under a section: a longer segment, another sub-path, outside the sub-path, or a slash that is part of a segment.
+      expect(under('/exchange/ar-news/missing')).toBeNull();
+      expect(under('/exchange2/ar/missing')).toBeNull();
+      expect(under('/ar/missing')).toBeNull();
+      expect(under('/exchange/ar%2Fmissing')).toBeNull();
+      expect(under('/exchange/missing')).toBeNull();
+      // At the root, and as SvelteKit's resolve() gives an address relative to the page.
+      expect(under('/ur/x', '')).toBe('ur');
+      expect(under('/ur/x', '.')).toBe('ur');
+      // Under two sections, the deeper one; an empty segment inside the path is part of the address.
+      const res = applyOperations(s, [{ type: 'page.duplicate', pageId: s.site.homePageId, title: 'الرئيسية مصر' }]);
+      const eg = (res.results[0] as { pageId: string }).pageId;
+      const nested = await load(apply(res.state, { type: 'page.update', pageId: eg, route: '/ar/eg/', language: 'ar-EG', linkTranslationTo: s.site.homePageId }), 'nested');
+      const nestedUnder = (path: string) => nested.missingSection(path, (p) => '/exchange' + p)?.language ?? null;
+      expect(nestedUnder('/exchange/ar/eg/missing')).toBe('ar-EG');
+      expect(nestedUnder('/exchange/ar/egypt/missing')).toBe('ar');
+      expect(nestedUnder('/exchange/ar//eg/missing')).toBe('ar');
+      // A section whose address is not ASCII matches the address as browsers send it, encoded.
+      const other = await load(unicode, 'unicode');
+      expect(other.missingSection(`/exchange/${encodeURIComponent('عربي')}/missing`, (p) => '/exchange' + p)?.language).toBe('ar');
+      expect(other.missingSection('/exchange/%E0%A4%A/missing', (p) => '/exchange' + p)).toBeNull();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('marks the built-in English pieces of a language without built-in wording, and none of the author’s own', () => {
+    let { s } = translatedHomeSite();
+    const marked = (state: ProjectState) => JSON.parse(/const ENGLISH = (.*);/.exec(generateProject(state).get(NOT_FOUND_COMPONENT)!)![1]);
+    const all = ['notFoundHeading', 'notFoundMessage', 'notFoundLinkLabel'];
+    expect(marked(s)).toEqual({ ur: all, sv: all });
+    s = apply(s, { type: 'site.update', visitorText: { language: 'ur', text: { notFoundHeading: 'صفحہ نہیں ملا' } } });
+    expect(marked(s)).toEqual({ ur: ['notFoundMessage', 'notFoundLinkLabel'], sv: all });
+    // The layout listens for the section, and turns the document's language and direction with it.
+    const layout = generateProject(s).get('src/routes/+layout.svelte')!;
+    expect(layout).toContain('hearMissing((section) => (missing = section));');
+    expect(layout).toContain('const language = $derived(missing ? missing.language :');
+    expect(layout).toContain('document.documentElement.dir = missing ? missing.dir :');
+  });
+
+  describe.skipIf(!browserInstalled)('in a browser, at a missing address under the site’s sub-path', () => {
+    let browser: Browser;
+    let script: string;
+    let site: ReturnType<typeof translatedHomeSite>;
+
+    beforeAll(async () => {
+      site = translatedHomeSite();
+      // The author's own Urdu heading; Urdu has no built-in wording for the rest.
+      site.s = apply(site.s, { type: 'site.update', visitorText: { language: 'ur', text: { notFoundHeading: 'صفحہ نہیں ملا' } } });
+      site.files = generateProject(site.s);
+      // As 404.html starts at a missing address: no route, the not-found page inside the layout, until the visitor
+      // moves on to a page.
+      const [bundled, launched] = await Promise.allSettled([bundleSite(site.files, '/exchange', null, '{#if page.route.id === null}<NotFound />{:else}<Page />{/if}'), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+      if (launched.status === 'fulfilled') browser = launched.value;
+      if (bundled.status === 'rejected') throw bundled.reason;
+      if (launched.status === 'rejected') throw launched.reason;
+      script = bundled.value;
+    }, 60_000);
+    afterAll(() => browser?.close());
+
+    /** The not-found page as a visitor sees it once it has started at `path`, and, with `then`, after moving to that route. */
+    async function visit(path: string, then?: string) {
+      const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+      try {
+        await page.route('https://site.test/**', (route) =>
+          route.fulfill({ status: 404, contentType: 'text/html', body: `<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><style>${site.css}</style></head><body><div id="app"></div></body></html>` })
+        );
+        const response = await page.goto(`https://site.test${path}`);
+        await page.addScriptTag({ content: script });
+        await page.waitForFunction(`!!document.querySelector('.so-not-found__heading')`);
+        if (then !== undefined) {
+          await page.evaluate(`window.go(${JSON.stringify(then)})`);
+          return await page.evaluate(`({ lang: document.documentElement.lang, dir: document.documentElement.dir, notFound: !!document.querySelector('.so-not-found'), brand: document.querySelector('a.so-header__brand')?.getAttribute('href') })`);
+        }
+        return {
+          status: response?.status(),
+          url: page.url(),
+          ...((await page.evaluate(`(() => {
+            const link = document.querySelector('.so-not-found a');
+            const phrase = (el) => (el.firstElementChild ? el.firstElementChild.getAttribute('lang') + ':' + el.firstElementChild.getAttribute('dir') + ':' : '') + el.textContent;
+            return {
+              lang: document.documentElement.lang,
+              dir: document.documentElement.dir,
+              title: document.title,
+              noindex: document.querySelector('meta[name="robots"]')?.getAttribute('content'),
+              heading: phrase(document.querySelector('.so-not-found__heading')),
+              message: phrase(document.querySelector('.so-not-found__message')),
+              link: phrase(link),
+              href: link.getAttribute('href'),
+              brand: document.querySelector('a.so-header__brand')?.getAttribute('href')
+            };
+          })()`)) as Record<string, string | null>)
+        };
+      } finally {
+        await page.close();
+      }
+    }
+
+    it('reads in the section’s language and direction, and leads to its Home, keeping the address and its 404', async () => {
+      const ar = notFoundCopy({}, 'ar');
+      expect(await visit('/exchange/ar/sessions/missing')).toEqual({
+        status: 404,
+        url: 'https://site.test/exchange/ar/sessions/missing',
+        lang: 'ar',
+        dir: 'rtl',
+        title: `${ar.heading} · Test Studio`,
+        noindex: 'noindex',
+        heading: ar.heading,
+        message: ar.message,
+        link: ar.linkLabel,
+        href: '/exchange/ar/',
+        brand: '/exchange/ar/'
+      });
+      // Urdu: the author's heading, and the built-in English pieces marked as English, left to right.
+      expect(await visit('/exchange/ur/sessions/missing')).toMatchObject({
+        lang: 'ur',
+        dir: 'rtl',
+        title: 'صفحہ نہیں ملا · Test Studio',
+        heading: 'صفحہ نہیں ملا',
+        message: `en:ltr:${NOT_FOUND_DEFAULTS.message}`,
+        link: `en:ltr:${NOT_FOUND_DEFAULTS.linkLabel}`,
+        href: '/exchange/ur/',
+        brand: '/exchange/ur/'
+      });
+    });
+
+    it('gives the page the visitor moves on to its own language again', async () => {
+      expect(await visit('/exchange/ar/sessions/missing', '/')).toEqual({ lang: 'en', dir: 'ltr', notFound: false, brand: '/exchange/' });
+    });
+
+    it('reads in the site’s language and leads to the default Home anywhere else', async () => {
+      for (const path of ['/exchange/sessions/missing', '/exchange/ar-news/missing', '/exchange/sv/missing'])
+        expect([path, await visit(path)]).toEqual([
+          path,
+          expect.objectContaining({ status: 404, url: `https://site.test${path}`, lang: 'en', dir: 'ltr', title: `${NOT_FOUND_DEFAULTS.heading} · Test Studio`, heading: NOT_FOUND_DEFAULTS.heading, link: NOT_FOUND_DEFAULTS.linkLabel, href: '/exchange/', brand: '/exchange/' })
+        ]);
+    });
   });
 });

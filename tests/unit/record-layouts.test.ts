@@ -175,7 +175,10 @@ describe('a records layout', () => {
     const row = named(t, 'Cruising regions') as ElementNode;
     expect(row).toMatchObject({ tag: 'div', when: { $entry: 'terms.region' } });
     expect(t.nodes[row.children[0]]).toMatchObject({ tag: 'dt', text: 'Cruising regions' });
-    expect(t.nodes[row.children[1]]).toMatchObject({ tag: 'dd', text: { $entry: 'terms.region' } });
+    // Its terms, each a link to its archive while it has one (#1874).
+    const value = t.nodes[row.children[1]] as ElementNode;
+    expect(value).toMatchObject({ kind: 'element', tag: 'dd' });
+    expect(value.children.map((id) => t.nodes[id])).toMatchObject([{ kind: 'text', tag: 'div', rich: true, text: { $entry: 'terms.region.links' } }]);
     expect(isDefaultLayout(s, s.collections.properties.settings)).toBe(true);
     expect(validateState(s).filter((d) => d.owner?.kind === 'template' && d.severity !== 'info')).toEqual([]);
     const html = generateProject(publishedState(s)).get('src/routes/properties/bastide-de-lourmarin/+page.svelte')!;
@@ -202,6 +205,7 @@ describe('a records layout', () => {
     s = run(s, { type: 'collection.update', collectionId: 'properties', taxonomies: rest });
     t = s.collections.properties.settings.template;
     expect(reads(t).has('terms.region')).toBe(false);
+    expect(reads(t).has('terms.region.links')).toBe(false);
     expect((named(t, 'Details') as ElementNode).children.map((id) => t.nodes[id].name)).toEqual(['Guide price', 'Bedrooms', 'Availability', 'Tags']);
     expect(isDefaultLayout(s, s.collections.properties.settings)).toBe(true);
   });

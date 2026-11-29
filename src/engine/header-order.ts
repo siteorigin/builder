@@ -7,7 +7,10 @@
  * stays where the author put it, and every submenu stays whole.
  */
 import { isBinding, type InstanceNode, type LinkValue, type ProjectState } from '@shared/types';
-import { headerMenu, isSubItem, menuGroups, shellMenu, shownUnder } from './tree';
+import { headerMenu, isSubItem, menuGroups, shellMenus, shownUnder } from './tree';
+
+/** A shared part's menu: its placement, and the list it shows. */
+type Menu = NonNullable<ReturnType<typeof headerMenu>>;
 
 export type MenuItem = Record<string, unknown>;
 
@@ -65,10 +68,10 @@ function grouped(items: MenuItem[], groups: boolean): MenuItem[][] {
 /**
  * The header menu's rows reordered to follow Pages. A top-level link moves with the links under it, and a link in a
  * submenu moves only within that submenu, so no link joins or leaves one. Null when there is no menu, or its list is
- * set from elsewhere.
+ * set from elsewhere. `menu` is the menu of a language's own header (shared/shell-languages.ts), else the header pages in
+ * the site's language show.
  */
-export function headerOrder(state: ProjectState): HeaderOrder | null {
-  const menu = headerMenu(state);
+export function headerOrder(state: ProjectState, menu: Menu | null = headerMenu(state)): HeaderOrder | null {
   const items = menu && menuItems(menu);
   if (!menu || !items) return null;
   const rank = new Map(state.site.pageOrder.map((id, i) => [id, i]));
@@ -97,12 +100,23 @@ export interface MenuBefore {
 
 const shownIn = (groups: boolean, list: ReadonlyArray<MenuItem>) => (groups ? shownUnder(list) : list.map(() => false));
 
-/** The header menu as an edit finds it, for `keepHeaderOrder` to compare with after it; null while it keeps its own order. */
-export function menuBefore(state: ProjectState): MenuBefore | null {
+/**
+ * Each header menu as an edit finds it, by its placement's ID (one for each language's own header, see
+ * shared/shell-languages.ts), for `keepHeaderOrder` to compare with after it; null while the menus keep their own order.
+ */
+export function menuBefore(state: ProjectState): Map<string, MenuBefore> | null {
   if (!followsPageOrder(state)) return null;
-  const menu = headerMenu(state);
-  const items = menu && menuItems(menu);
-  if (!menu || !items) return null;
+  const out = new Map<string, MenuBefore>();
+  for (const menu of shellMenus(state, 'header')) {
+    const found = oneMenuBefore(state, menu);
+    if (found) out.set(menu.node.id, found);
+  }
+  return out;
+}
+
+function oneMenuBefore(state: ProjectState, menu: Menu): MenuBefore | null {
+  const items = menuItems(menu);
+  if (!items) return null;
   const movable = sortable(items, new Map(state.site.pageOrder.map((id, i) => [id, i])));
   const under = shownIn(menuGroups(menu.schema), items);
   const head = new Map<string, string | null>();
@@ -137,11 +151,15 @@ function peers(under: boolean[], at: number): number[] {
  * before the edit; the rest then sort among the places they hold. A menu shown from its definition's list gets a list
  * of its own only when it moves.
  */
-export function keepHeaderOrder(state: ProjectState, before?: MenuBefore | null): void {
+export function keepHeaderOrder(state: ProjectState, before?: ReadonlyMap<string, MenuBefore> | null): void {
   if (!followsPageOrder(state)) return;
-  const menu = headerMenu(state);
-  let items: MenuItem[] | null = menu && menuItems(menu);
-  if (!menu || !items) return;
+  // Each language's own header keeps its menu in Pages order too (shared/shell-languages.ts).
+  for (const menu of shellMenus(state, 'header')) keepMenuOrder(state, menu, before ? (before.get(menu.node.id) ?? null) : undefined);
+}
+
+function keepMenuOrder(state: ProjectState, menu: Menu, before: MenuBefore | null | undefined): void {
+  let items: MenuItem[] | null = menuItems(menu);
+  if (!items) return;
   const inherited = menu.node.props.links === undefined;
   const start = items;
   if (before) {
@@ -180,12 +198,12 @@ export function keepHeaderOrder(state: ProjectState, before?: MenuBefore | null)
         place = at;
         while (place < rest.length && left[place]) place++;
       }
-      const index = followingSlot(state, rest, targetOf(row, rank)!, { index: place, sub: under[at] }, movable);
+      const index = followingSlot(state, rest, targetOf(row, rank)!, { index: place, sub: under[at] }, movable, menu);
       items = [...rest.slice(0, index), ...items.slice(at, end), ...rest.slice(index)];
     }
     if (items.some((it, i) => it !== start[i])) menu.node.props.links = inherited ? structuredClone(items) : items;
   }
-  const order = headerOrder(state);
+  const order = headerOrder(state, menu);
   if (!order?.changed) return;
   order.node.props.links = order.node.props.links === undefined ? structuredClone(order.desired) : order.desired;
 }
@@ -196,8 +214,7 @@ export function keepHeaderOrder(state: ProjectState, before?: MenuBefore | null)
  * before the first one whose page comes later in Pages, else after the last one. The level never changes. `movable`
  * says which rows sort when that was counted on the whole menu, before a row was lifted out of it.
  */
-export function followingSlot(state: ProjectState, items: ReadonlyArray<MenuItem>, pageId: string, slot: { index: number; sub: boolean }, movable?: (it: MenuItem) => boolean): number {
-  const menu = headerMenu(state);
+export function followingSlot(state: ProjectState, items: ReadonlyArray<MenuItem>, pageId: string, slot: { index: number; sub: boolean }, movable?: (it: MenuItem) => boolean, menu: Menu | null = headerMenu(state)): number {
   const rank = new Map(state.site.pageOrder.map((id, i) => [id, i]));
   const mine = rank.get(pageId);
   if (!menu || mine === undefined || items.some((it) => targetOf(it, rank) === pageId)) return slot.index;
@@ -230,7 +247,8 @@ export function followingSlot(state: ProjectState, items: ReadonlyArray<MenuItem
  * nothing changes, when the menu would end up with fewer links than it must hold.
  */
 export function dropHeaderLinks(state: ProjectState, pageId: string, duplicateOf?: string): string[] {
-  return dropMenuLinks(headerMenu(state), pageId, duplicateOf);
+  // From every language's own header too (shared/shell-languages.ts).
+  return shellMenus(state, 'header').flatMap((menu) => dropMenuLinks(menu, pageId, duplicateOf));
 }
 
 /**
@@ -239,9 +257,10 @@ export function dropHeaderLinks(state: ProjectState, pageId: string, duplicateOf
  * follows the pages drops every link to it, as `dropHeaderLinks` does. Returns the header's and the footer's labels.
  */
 export function dropOwnMenuLinks(state: ProjectState, pageId: string): { header: string[]; footer: string[] } {
+  // From every language's own header and footer too (shared/shell-languages.ts).
   return {
-    header: dropMenuLinks(headerMenu(state), pageId, undefined, !followsPageOrder(state)),
-    footer: dropMenuLinks(shellMenu(state, 'footer'), pageId, undefined, true)
+    header: shellMenus(state, 'header').flatMap((menu) => dropMenuLinks(menu, pageId, undefined, !followsPageOrder(state))),
+    footer: shellMenus(state, 'footer').flatMap((menu) => dropMenuLinks(menu, pageId, undefined, true))
   };
 }
 

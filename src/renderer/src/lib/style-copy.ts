@@ -21,7 +21,7 @@ import { itemReachKey } from './item-reach';
 
 export const STYLE_SCOPES: ResponsiveScope[] = ['base', 'phone', 'tablet', 'desktop'];
 export const SCOPE_LABELS: Record<ResponsiveScope, string> = { base: 'All sizes', phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' };
-export const STATE_LABELS: Record<StyleState, string> = { groupHover: 'group hover', groupFocus: 'group focus', hover: 'hover', focus: 'focus', active: 'pressed' };
+export const STATE_LABELS: Record<StyleState, string> = { groupHover: 'group hover', groupFocus: 'group focus', hover: 'hover', selected: 'selected', focus: 'focus', active: 'pressed' };
 /** A size's resting rule and then its state rules: every rule a paste for that size writes. */
 const keysAt = (scope: StyleScope): StyleScopeKey[] => [scope, ...STYLE_STATES.map((st) => styleScopeKey(scope, st))];
 /** Every rule a set of styles can hold, in the order a paste lists them: the screen sizes', then the container widths'. */

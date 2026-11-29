@@ -91,8 +91,8 @@ describe('authoring a pack', () => {
     const alt = findTheme('foundation-alt')!;
     expect(foundation.components.map((c) => c.componentId)).toEqual([
       'shell.header', 'shell.footer', 'hero.centered', 'hero.split', 'hero.screenshot', 'intro.page', 'content.article', 'logos.strip', 'features.grid', 'features.bento', 'content.media', 'features.alternating', 'tabs.showcase', 'content.steps-media', 'content.steps', 'content.text', 'stats.row',
-      'testimonials.grid', 'team.grid', 'pricing.plans', 'pricing.toggle', 'pricing.compare', 'data.table', 'faq.list', 'content.pages', 'content.news', 'blog.featured', 'blog.grid', 'blog.list', 'media.gallery', 'media.carousel', 'media.video', 'cta.banner', 'contact.details', 'contact.form', 'site.search', 'layout.section', 'layout.split',
-      'block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video'
+      'testimonials.grid', 'team.grid', 'pricing.plans', 'pricing.toggle', 'pricing.compare', 'data.table', 'faq.list', 'content.pages', 'content.news', 'blog.featured', 'blog.grid', 'blog.list', 'media.gallery', 'media.carousel', 'media.video', 'media.audio', 'media.map', 'media.embed', 'cta.banner', 'contact.details', 'contact.form', 'site.search', 'layout.section', 'layout.split',
+      'block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed'
     ]);
     expect(alt.components.map((c) => c.componentId)).toEqual(foundation.components.map((c) => c.componentId));
     for (const c of foundation.components) expect([c.id, c.provenance?.pack, c.provenance?.packVersion, c.license]).toEqual([`foundation.${c.componentId}`, 'foundation', '0.1.0', 'MIT-0']);
@@ -104,7 +104,7 @@ describe('authoring a pack', () => {
     }
     // The blocks (#664) insert as elements in every theme, so a theme switch keeps where Insert puts them.
     for (const pack of [foundation, alt])
-      expect(pack.components.filter((c) => c.insertAs === 'element').map((c) => c.componentId), pack.id).toEqual(['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video']);
+      expect(pack.components.filter((c) => c.insertAs === 'element').map((c) => c.componentId), pack.id).toEqual(['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed']);
     expect(foundation.components.filter((c) => c.insertAs !== undefined && c.insertAs !== 'element')).toEqual([]);
     expect(listThemes().map((p) => [p.id, !!p.devOnly])).toEqual([
       ['foundation', false],

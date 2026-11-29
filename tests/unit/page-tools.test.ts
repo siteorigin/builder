@@ -56,18 +56,36 @@ describe('the page and redirect tools a small model is offered', () => {
     const names = (r: ReturnType<typeof toolsForRun>) => r.tools.map((t) => t.name);
     const small = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
     expect([small.mode, small.focused]).toEqual(['site', true]);
-    expect(names(small)).toEqual(expect.arrayContaining(['delete_page', 'manage_redirects']));
+    expect(names(small)).toEqual(expect.arrayContaining(['delete_page', 'manage_pages', 'manage_redirects']));
     expect(names(small)).not.toContain('apply_operations');
     // A large model sends page.remove and redirect.* as operations; a page run asks to widen first.
     for (const other of [toolsForRun({ state, selection: null, capabilities: native, codeEnabled: false, definitionOps: true }), toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false, page: { route: '/about/' } })]) {
       expect(names(other)).not.toContain('delete_page');
       expect(names(other)).not.toContain('manage_redirects');
+      expect(names(other)).not.toContain('manage_pages');
     }
-    for (const t of small.tools.filter((x) => x.name === 'delete_page' || x.name === 'manage_redirects')) {
+    for (const t of small.tools.filter((x) => x.name === 'delete_page' || x.name === 'manage_pages' || x.name === 'manage_redirects')) {
       expect(findForbiddenShapes(toStrictSchema(t.parameters)), t.name).toEqual([]);
       expect(t.brief, t.name).toBeTruthy();
     }
     for (const compact of [false, true]) expect(findForbiddenShapes(envelopeSchema(small.tools, { compact }))).toEqual([]);
+  });
+
+  it('offers the site and page settings in the macro tools to a focused run alone (#1950)', () => {
+    const state = createStarterState('business', 'Riverside Studio', false);
+    const props = (r: ReturnType<typeof toolsForRun>, name: string) => Object.keys((r.tools.find((t) => t.name === name)!.parameters as { properties: Record<string, unknown> }).properties);
+    const settings = { update_site_brand: ['colorScheme', 'regenerateDarkPalette', 'favicon', 'direction', 'headerMenuOrder', 'notFoundHeading'], update_site_seo: ['favicon', 'search'], upsert_page_with_sections: ['showHeader', 'showFooter', 'searchHidden', 'preferStaticHtml'] };
+    const small = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
+    // A large model sends them as operations, so its window keeps the room for reads.
+    const large = toolsForRun({ state, selection: null, capabilities: native, codeEnabled: true, definitionOps: true });
+    expect([small.focused, large.focused]).toEqual([true, false]);
+    for (const [name, fields] of Object.entries(settings)) {
+      expect(props(small, name), name).toEqual(expect.arrayContaining(fields));
+      for (const field of fields) expect(props(large, name), `${name}.${field}`).not.toContain(field);
+    }
+    expect(small.tools.find((t) => t.name === 'update_site_brand')!.description).toContain('colorScheme');
+    expect(large.tools.find((t) => t.name === 'update_site_brand')!.description).not.toContain('colorScheme');
+    expect(large.tools.find((t) => t.name === 'update_site_seo')!.description).not.toContain('favicon');
   });
 });
 
@@ -156,5 +174,114 @@ describe('manage_redirects', () => {
     await refused({ action: 'remove', from: '/old-home/', to: '/' }, /remove takes only from/);
     await tool(h, 'manage_redirects', { action: 'add', from: '/old-contact/', pageId: '/contact/' });
     await refused({ action: 'remove', from: '/never-kept/' }, /not an old address the site keeps\. Old addresses it keeps: \/old-home\/ → \/, \/old-contact\/ → \/contact\//);
+  });
+});
+
+describe('manage_pages', () => {
+  it('duplicates a page beside the original, with the title and draft asked for, and undo removes the copy', async () => {
+    const session = await sessionFor();
+    const h = hostFor(session);
+    const about = byRoute(session.state, '/about/')!;
+    const copied = await tool(h, 'manage_pages', { action: 'duplicate', pageId: '/about/', title: 'About the team', draft: true });
+    const content = copied.content as unknown as { ok: boolean; pageId: string; route: string };
+    expect(content, JSON.stringify(content)).toMatchObject({ ok: true, pageId: expect.any(String), route: expect.stringMatching(/^\/about-the-team\/?$/), draft: true });
+    const copy = session.state.pages[content.pageId];
+    expect(copy).toMatchObject({ title: 'About the team', draft: true, route: content.route });
+    // Its sections come with it.
+    expect(copy.rootIds.length).toBe(session.state.pages[about].rootIds.length);
+    expect(copy.rootIds.length).toBeGreaterThan(0);
+    expect(session.state.site.pageOrder.indexOf(content.pageId)).toBe(session.state.site.pageOrder.indexOf(about) + 1);
+    expect((await session.undo()).ok).toBe(true);
+    expect(Object.hasOwn(session.state.pages, content.pageId)).toBe(false);
+  });
+
+  it('reorders every page, by ID or route, and refuses a list that leaves a page out', async () => {
+    const session = await sessionFor();
+    const h = hostFor(session);
+    const before = session.state.site.pageOrder;
+    const contact = byRoute(session.state, '/contact/')!;
+    const about = byRoute(session.state, '/about/')!;
+    // A partial list would move the pages it names ahead of the rest, Home included: it is refused, naming the others.
+    const partial = await tool(h, 'manage_pages', { action: 'reorder', pageIds: ['/contact/', about] });
+    expect(partial.content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/name every page once, in its new order\. Not named: .*\(\/\)/) } });
+    expect(session.state.site.pageOrder).toEqual(before);
+    const next = [contact, about, ...before.filter((id) => id !== contact && id !== about)];
+    const moved = await tool(h, 'manage_pages', { action: 'reorder', pageIds: next.map((id) => (id === contact ? '/contact/' : id)) });
+    expect(moved.content, JSON.stringify(moved.content)).toMatchObject({ ok: true, pages: next.map((id) => session.state.pages[id].route) });
+    expect(session.state.site.pageOrder).toEqual(next);
+    // The same order again changes nothing.
+    const revision = session.revision;
+    expect((await tool(h, 'manage_pages', { action: 'reorder', pageIds: next })).content).toMatchObject({ ok: true, note: expect.stringMatching(/already in that order/) });
+    expect(session.revision).toBe(revision);
+  });
+
+  it('makes a published page Home, moving the previous Home to an address of its own', async () => {
+    const session = await sessionFor();
+    const h = hostFor(session);
+    const home = session.state.site.homePageId;
+    const about = byRoute(session.state, '/about/')!;
+    const made = await tool(h, 'manage_pages', { action: 'setHome', pageId: '/about/' });
+    expect(made.content, JSON.stringify(made.content)).toMatchObject({ ok: true, homePageId: about, previousHome: { pageId: home, route: expect.not.stringMatching(/^\/$/) } });
+    expect(session.state.site.homePageId).toBe(about);
+    expect(session.state.pages[about].route).toBe('/');
+    expect((await tool(h, 'manage_pages', { action: 'setHome', pageId: '/' })).content).toMatchObject({ ok: true, note: expect.stringMatching(/already the Home page/) });
+  });
+
+  it('refuses fields another action takes, pages it does not have, a page named twice, and a draft made Home', async () => {
+    const session = await sessionFor();
+    const h = hostFor(session);
+    const start = session.state;
+    const refused = async (args: Record<string, unknown>, message: RegExp) => expect((await tool(h, 'manage_pages', args)).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(message) } });
+    await refused({ action: 'reorder', pageId: '/about/' }, /pageId: reorder takes only pageIds/);
+    await refused({ action: 'reorder' }, /reorder takes the pages in their new order/);
+    await refused({ action: 'setHome', pageId: '/about/', title: 'Home' }, /title: setHome takes only pageId, keepOldAddress/);
+    await refused({ action: 'duplicate' }, /duplicate takes the page/);
+    await refused({ action: 'duplicate', pageId: '/about/', keepOldAddress: false }, /keepOldAddress: duplicate takes only pageId, title, draft/);
+    await refused({ action: 'duplicate', pageId: '/services/' }, /there is no page "\/services\/"/);
+    await refused({ action: 'reorder', pageIds: ['/about/', '/about/'] }, /pageIds\[1\]: "\/about\/" is already in the list/);
+    const about0 = byRoute(session.state, '/about/')!;
+    await refused({ action: 'reorder', pageIds: ['/about/', about0] }, /pageIds\[1\]: ".*" is already in the list/);
+    // A field another action takes is refused even when the page is Home already.
+    await refused({ action: 'setHome', pageId: '/', title: 'Other' }, /title: setHome takes only pageId, keepOldAddress/);
+    expect(session.state).toBe(start);
+    const about = byRoute(session.state, '/about/')!;
+    await session.apply({ operations: [{ type: 'page.update', pageId: about, draft: true }], expectedRevision: session.revision }, { label: 'Draft' });
+    await refused({ action: 'setHome', pageId: '/about/' }, /is a draft\. Publish it before making it the Home page/);
+  });
+
+  it('is refused in a run limited to one page', async () => {
+    const session = await sessionFor();
+    const about = byRoute(session.state, '/about/')!;
+    const h = hostFor(session, { kind: 'page', pageId: about, label: 'the About page' });
+    expect((await tool(h, 'manage_pages', { action: 'duplicate', pageId: '/about/' })).content).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+  });
+});
+
+describe('upsert_page_with_sections page settings', () => {
+  it("sets a page's header, footer, site search and plain-HTML settings, also in a run limited to that page", async () => {
+    const session = await sessionFor();
+    const about = byRoute(session.state, '/about/')!;
+    const h = hostFor(session, { kind: 'page', pageId: about, label: 'the About page' });
+    const set = await tool(h, 'upsert_page_with_sections', { slug: '/about/', showHeader: false, showFooter: false, searchHidden: true, preferStaticHtml: true });
+    expect(set.content, JSON.stringify(set.content)).toMatchObject({ ok: true });
+    expect(session.state.pages[about]).toMatchObject({ showHeader: false, showFooter: false, preferStaticHtml: true, seo: { searchHidden: true } });
+    await tool(h, 'upsert_page_with_sections', { slug: '/about/', showHeader: true });
+    expect(session.state.pages[about].showHeader).toBe(true);
+    const small = toolsForRun({ state: session.state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
+    const upsert = small.tools.find((t) => t.name === 'upsert_page_with_sections')!;
+    expect(Object.keys((upsert.parameters as { properties: object }).properties)).toEqual(expect.arrayContaining(['showHeader', 'showFooter', 'searchHidden', 'preferStaticHtml']));
+  });
+});
+
+describe('manage_pages duplicate of a draft', () => {
+  it('keeps a draft copy a draft when draft is false, and says so', async () => {
+    const session = await sessionFor();
+    const h = hostFor(session);
+    const about = byRoute(session.state, '/about/')!;
+    await session.apply({ operations: [{ type: 'page.update', pageId: about, draft: true }], expectedRevision: session.revision }, { label: 'Draft' });
+    const copied = await tool(h, 'manage_pages', { action: 'duplicate', pageId: '/about/', draft: false });
+    const content = copied.content as unknown as { pageId: string; draft: boolean };
+    expect(content, JSON.stringify(content)).toMatchObject({ ok: true, draft: true });
+    expect(session.state.pages[content.pageId].draft).toBe(true);
   });
 });

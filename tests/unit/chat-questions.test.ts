@@ -3,7 +3,7 @@
  * with the composer's text, and how a turn's earlier questions and answers are shown.
  */
 import { describe, expect, it } from 'vitest';
-import type { ChatMessage, Conversation } from '@shared/api';
+import { answeredImage, type ChatMessage, type Conversation } from '@shared/api';
 import { chatBusy, clearRefusal, composerAction, isClearCommand, imageLabels, isPaused, isStarting, offeredImages, questionHint, shownQuestions, waitingQuestion } from '../../src/renderer/src/lib/chatQuestions';
 
 const t = '2026-11-20T09:00:00.000Z';
@@ -34,10 +34,19 @@ describe('the question the composer answers', () => {
   it('answers on Enter when the box has text, and sends nothing for an empty box', () => {
     expect(composerAction({ text: 'Calm and understated', waiting: true, running: true })).toBe('answer');
     expect(composerAction({ text: '   \n', waiting: true, running: true })).toBe('none');
-    // Back to ordinary chat once the question is answered: held while the run works, sent after it ends.
+    // Back to ordinary chat once the question is answered: queued while this conversation's run works (#1998), held
+    // while another conversation's does, sent after it ends.
+    expect(composerAction({ text: 'Now the footer', waiting: false, running: true, queue: true })).toBe('queue');
     expect(composerAction({ text: 'Now the footer', waiting: false, running: true })).toBe('hold');
     expect(composerAction({ text: 'Now the footer', waiting: false, running: false })).toBe('send');
     expect(composerAction({ text: '', waiting: false, running: false })).toBe('none');
+  });
+
+  it('never queues the message that comes back with the Enter that sent an answer (#1998)', () => {
+    // The run resumes at once after a typed answer: the same key press is not a follow-up.
+    expect(composerAction({ text: 'Now the footer', waiting: false, running: true, queue: true, sinceAnswerMs: 200 })).toBe('none');
+    expect(composerAction({ text: 'Now the footer', waiting: false, running: true, queue: true, sinceAnswerMs: 5000 })).toBe('queue');
+    expect(composerAction({ text: 'Now the footer', waiting: false, running: false, sinceAnswerMs: 200 })).toBe('none');
   });
 
   it('takes `/clear` on its own as the command, never as a message or an answer (#1356)', () => {
@@ -186,11 +195,24 @@ describe('questions that offer library images (#12)', () => {
 
   it('says how a picture question is answered, and keeps the other hints', () => {
     const img = [{ assetId: 'a_1', name: 'hero' }];
-    expect(questionHint({ choices: [], images: img })).toBe('Open a picture to see it larger. The Choose button under a picture answers with it. You can also type your own answer below.');
-    expect(questionHint({ choices: ['Keep it'], images: img })).toBe('Open a picture to see it larger. The Choose button under a picture answers with it. You can also pick an option or type your own answer below.');
+    expect(questionHint({ choices: [], images: img })).toBe('Open a picture to see it larger. The Choose button under a picture answers with it. You can also type your own answer below, or answer with another image from the image button.');
+    expect(questionHint({ choices: ['Keep it'], images: img })).toBe('Open a picture to see it larger. The Choose button under a picture answers with it. You can also pick an option, type your own answer below, or answer with another image from the image button.');
     expect(questionHint({ choices: ['A'] })).toBe('Choose an option, or type your own answer below.');
     expect(questionHint({ choices: [] })).toBe('Type your answer below.');
     expect(questionHint({ choices: ['Yes', 'No'], widen: true })).toBe('Choose an option, or type a reply below. A typed “yes” or “OK” allows it too.');
+  });
+
+  it('finds the image that answered: one offered, or the author’s own (#1968), never a malformed one', () => {
+    const offered = [{ assetId: 'a_1', name: 'hero' }, { assetId: 'a_2', name: 'hero' }];
+    expect(answeredImage({ answeredAssetId: 'a_2' }, offered)).toEqual({ assetId: 'a_2', name: 'hero' });
+    expect(answeredImage({ answeredAssetId: 'a_9', answeredImage: { assetId: 'a_9', name: 'mateo' } }, offered)).toEqual({ assetId: 'a_9', name: 'mateo' });
+    expect(answeredImage({}, offered)).toBeNull();
+    // An offered image is the answer as offered, whatever a stored own image under its ID says.
+    expect(answeredImage({ answeredAssetId: 'a_2', answeredImage: { assetId: 'a_2', name: 'other' } }, offered)).toEqual({ assetId: 'a_2', name: 'hero' });
+    expect(answeredImage({ answeredAssetId: 'a_9', answeredImage: { assetId: 'a_9', name: 7 } as never }, offered)).toBeNull();
+    // A transcript read back from disk: an own image that names another ID, or no name, is not the answer.
+    expect(answeredImage({ answeredAssetId: 'a_9', answeredImage: { assetId: 'a_8', name: 'mateo' } }, offered)).toBeNull();
+    expect(answeredImage({ answeredAssetId: 'a_9', answeredImage: { assetId: 'a_9' } as never }, offered)).toBeNull();
   });
 
   it('shows an answered picture question in the turn like any other', () => {

@@ -4,7 +4,7 @@ import { Check, CircleAlert, Globe, Link2, RotateCcw, TriangleAlert } from 'luci
 import type { EntityKind, ProjectState, SiteIdentity, TextStyleValue, TokenDef } from '@shared/types';
 import { followToken, followedText, textMetrics, tokenVar } from '@shared/styles';
 import { buttonStyleIds, tokenFollowers } from '@shared/button-styles';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens, notFoundLanguageSections } from '@generator/index';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { ColorSchemeControls } from './ColorSchemeControls';
 import { PaletteHarmony } from './PaletteHarmony';
@@ -22,7 +22,7 @@ import { settleEdits } from '../lib/leave';
 import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { useJumpMark } from '../lib/use-jump-mark';
-import { ChoiceField, Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, openSection, type DraftHandle, type DraftProblem } from '../components/ui';
+import { ChoiceField, Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, SwitchRow, openSection, type DraftHandle, type DraftProblem } from '../components/ui';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CustomTokens } from './CustomTokens';
@@ -31,14 +31,16 @@ import { FontSelect, familyName } from './FontSelect';
 import { usePreviewStack } from '../lib/editor-fonts';
 import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, useContrastStatus } from './ContrastNotes';
 import type { ContrastPair, ForegroundSuggestion } from '@shared/contrast';
-import { NOT_FOUND_ENGLISH, NOT_FOUND_LIMITS, clipText, notFoundCopy, notFoundDefaults, notFoundEnglish } from '@shared/not-found';
-import { VisitorTextFields, WordingField, visitorTextScope, type Wording } from './VisitorText';
-import { directionHint, languageCodeFor, namedLanguage, notFoundScope, ownWording, siteDetailsScope } from './site-details';
+import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, notFoundCopy, notFoundEnglish } from '@shared/not-found';
+import { NOT_FOUND_LIMITS, clipText, ownVisitorTextFor, visitorTextFor, visitorTextLanguage, type NotFoundTextKey } from '@shared/visitor-text';
+import { VisitorTextFields, WordingField, languageName, visitorTextScope, type Wording } from './VisitorText';
+import { directionHint, languageCodeFor, namedLanguage, notFoundScope, siteDetailsScope } from './site-details';
 import { AgentDiscoveryFields, agentsScope } from './AgentDiscovery';
 import { SiteSearchFields, siteSearchScope } from './SiteSearchFields';
 import { CrawlerPolicyFields } from './CrawlerPolicy';
 import { RedirectsFields } from './RedirectsManager';
-import { IntegrationFields, SiteCodeFields, integrationsScope, siteCodeScope } from './SiteCode';
+import { NotFoundRecoveryFields } from './NotFoundRecovery';
+import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScope, siteCodeScope, verificationScope } from './SiteCode';
 import { EndpointsPanel } from './EndpointsPanel';
 import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget, runsOnNode } from '@shared/deploy-target';
 import { redirectRecords } from '@shared/redirects';
@@ -572,46 +574,84 @@ function siteNameCheck(state: ProjectState) {
 }
 
 /** The not-found page's three wordings, in page order: each falls back to the built-in wording when left empty. */
-const NOT_FOUND_FIELDS: Array<Wording & { key: 'notFoundHeading' | 'notFoundMessage' | 'notFoundLinkLabel'; limit: number; copy: 'heading' | 'message' | 'linkLabel' }> = [
-  { key: 'notFoundHeading', copy: 'heading', label: 'Heading', hint: 'The page’s main heading.', limit: NOT_FOUND_LIMITS.heading },
-  { key: 'notFoundMessage', copy: 'message', label: 'Message', hint: 'Under the heading: what happened, and where to go.', limit: NOT_FOUND_LIMITS.message },
-  { key: 'notFoundLinkLabel', copy: 'linkLabel', label: 'Home link', hint: 'The link at the end of the page, to your home page.', limit: NOT_FOUND_LIMITS.linkLabel }
+const NOT_FOUND_FIELDS: Array<Wording & { key: NotFoundTextKey; copy: keyof typeof NOT_FOUND_PIECES }> = [
+  { key: 'notFoundHeading', copy: 'heading', label: 'Heading', hint: 'The page’s main heading.' },
+  { key: 'notFoundMessage', copy: 'message', label: 'Message', hint: 'Under the heading: what happened, and where to go.' },
+  { key: 'notFoundLinkLabel', copy: 'linkLabel', label: 'Home link', hint: 'The link at the end of the page, to your home page.' }
 ];
 
+/** A language as the not-found page's picker names it: "Arabic (ar)", or the code alone when it has no name. */
+const pickerName = (code: string) => (languageName(code) !== code ? `${languageName(code)} (${code})` : code);
+
 /**
- * The page visitors see at an address the site does not have: its wording, each the author's own or the built-in
- * wording (shown while the field is empty, and under it once it holds text), and the page as it reads with them.
+ * The page visitors see at an address the site does not have: its wording in the site's language and in each language
+ * section's (a translated Home's address, under which a missing address shows the page in that Home's language), each
+ * the author's own or the wording used without it (shown while the field is empty, and under it once it holds text),
+ * and the page as it reads with them.
  */
-function NotFoundFields({ site, onCommit }: { site: ProjectState['site']; onCommit: (patch: Record<string, string>) => unknown }) {
+function NotFoundFields({ state, onCommit }: { state: ProjectState; onCommit: (language: string, key: NotFoundTextKey, value: string) => unknown }) {
   const say = useContext(SayContext);
-  const defaults = notFoundDefaults(siteLanguage(site));
-  const shown = notFoundCopy(site);
-  const language = siteLanguage(site);
+  const { site } = state;
+  const siteCode = siteLanguage(site);
+  // The site's language first, for every address outside a section, then each section's language, once.
+  const sections = notFoundLanguageSections(state);
+  const choices: Array<{ language: string; under: string[]; dir: 'ltr' | 'rtl' }> = [{ language: siteCode, under: [], dir: siteDirection(site) }];
+  for (const s of sections) {
+    const known = choices.find((c) => visitorTextLanguage(c.language) === visitorTextLanguage(s.language));
+    if (known) known.under.push(s.route);
+    else choices.push({ language: s.language, under: [s.route], dir: s.dir });
+  }
+  const [chosen, setChosen] = useState(siteCode);
+  const choice = choices.find((c) => visitorTextLanguage(c.language) === visitorTextLanguage(chosen)) ?? choices[0];
+  const { language } = choice;
+  const code = visitorTextLanguage(language);
+  const isSite = choice === choices[0];
+  // The author's wording for the language, and what each field says while it is empty: the wording for the language
+  // without the author's own for it (their wording for its primary language, or the built-in wording).
+  const own = ownVisitorTextFor(site, code);
+  const all = site.visitorText && typeof site.visitorText === 'object' && !Array.isArray(site.visitorText) ? site.visitorText : {};
+  const fallback = visitorTextFor({ visitorText: Object.fromEntries(Object.entries(all).filter(([k]) => visitorTextLanguage(k) !== code)) }, language);
+  const shown = notFoundCopy(site, language);
   // Marked as the website marks it: built-in English reads as English, left to right.
-  const english = notFoundEnglish(site);
+  const english = isSite ? notFoundEnglish(site) : notFoundEnglish(site, language, choice.dir);
   const phrase = (key: keyof typeof shown) => (english[key] ? <span {...NOT_FOUND_ENGLISH}>{shown[key]}</span> : shown[key]);
+  const under = (routes: string[]) => routes.map((r) => `${r.replace(/\/$/, '')}/…`).join(', ');
   return (
     <>
       <p className="agents-intro">Visitors see this page, with your header and footer, at any address your site doesn’t have. Leave a field empty to use the wording shown.</p>
+      {choices.length > 1 && (
+        <Field
+          label="Language"
+          hint={`At a missing address under a translated Home (${under(sections.map((s) => s.route))}), the page reads in that Home’s language and its link leads there, once it has started in the visitor’s browser. Everywhere else it reads in ${languageName(siteCode)}.`}
+        >
+          <select className="select" value={language} onChange={(e) => setChosen(e.target.value)}>
+            {choices.map((c, i) => (
+              <option key={c.language} value={c.language}>
+                {pickerName(c.language)} · {i === 0 ? 'everywhere else' : `under ${under(c.under)}`}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
       {NOT_FOUND_FIELDS.map((f) => (
         <WordingField
-          key={f.key}
+          key={`${code}:${f.key}`}
           f={f}
-          limit={f.limit}
-          own={ownWording(site[f.key])}
-          fallback={defaults[f.copy]}
+          limit={NOT_FOUND_LIMITS[f.key]}
+          own={own[f.key] ?? ''}
+          fallback={fallback[f.key]}
           onCommit={(v) => {
-            const text = clipText(v.trim(), f.limit);
-            const saved = onCommit({ [f.key]: text });
+            const text = clipText(v.trim(), NOT_FOUND_LIMITS[f.key]);
+            const saved = onCommit(language, f.key, text);
             // Putting a wording back is said once it has saved: a refused save says nothing.
-            if (!text && ownWording(site[f.key])) void Promise.resolve(saved).then((ok) => ok !== null && ok !== false && say(`${f.label} is back to “${defaults[f.copy]}”.`));
+            if (!text && own[f.key]) void Promise.resolve(saved).then((ok) => ok !== null && ok !== false && say(`${f.label} is back to “${fallback[f.key]}”.`));
             return saved;
           }}
         />
       ))}
       <figure className="nf-preview" aria-label="How the page reads">
         <figcaption className="ss-group-label">How the page reads</figcaption>
-        <div className="nf-page" lang={language} dir={siteDirection(site)}>
+        <div className="nf-page" lang={language} dir={choice.dir}>
           <div className="nf-heading">{phrase('heading')}</div>
           <p className="nf-message">{phrase('message')}</p>
           <span className="nf-link">{phrase('linkLabel')}</span>
@@ -2343,6 +2383,14 @@ export function SiteStyles() {
             hint={directionHint(site, shownPageId && Object.hasOwn(st.pages, shownPageId) ? st.pages[shownPageId] : null)}
             onChange={(direction) => updSite({ direction })}
           />
+          <SwitchRow
+            id="site-language-switcher"
+            checked={site.languageSwitcher === true}
+            onChange={(v) => updSite({ languageSwitcher: v })}
+            label="Language switcher in the header"
+            infoLabel="Language switcher in the header"
+            info="The header’s menu ends with a link to each of the site’s other languages, named in its own language: from each page to its translation, else to that language’s home page. It shows once pages are in more than one language."
+          />
         </div>
         <div className="ss-group sd-group" role="group" aria-labelledby="site-details-images">
           <div className="ss-group-label" id="site-details-images">
@@ -2367,6 +2415,11 @@ export function SiteStyles() {
       <Section title="Crawlers" id="site-crawlers" defaultOpen={false} keepMounted>
         {/* Keyed by the project's opening: lines typed in one project are never previewed in the next. */}
         <CrawlerPolicyFields key={`crawlers-${snap?.workspaceKey}`} state={st} onChange={updSite} />
+      </Section>
+
+      <Section title="Search engine verification" id="site-verification" defaultOpen={false} keepMounted scope={verificationScope(site)}>
+        {/* Keyed by the project's opening: a code typed in one project is never offered in the next. */}
+        <VerificationFields key={`verification-${snap?.workspaceKey}`} site={site} onChange={(patch, label) => applyOps([{ type: 'site.update', ...patch }], label)} />
       </Section>
 
       <Section title="Integrations" id="site-integrations" defaultOpen={false} keepMounted scope={integrationsScope(site)}>
@@ -2410,7 +2463,9 @@ export function SiteStyles() {
       </Section>
 
       <Section title="Not-found page" id="site-not-found" defaultOpen={false} keepMounted scope={notFoundScope(site)}>
-        <NotFoundFields site={site} onCommit={(patch) => applyOps([{ type: 'site.update', ...patch }], 'Update site settings')} />
+        {/* Its saves report back, so a wording put back is said only once it has saved. */}
+        <NotFoundFields state={st} onCommit={(language, key, value) => applyOps([{ type: 'site.update', visitorText: { language, text: { [key]: value } } }], 'Update site settings')} />
+        <NotFoundRecoveryFields state={st} onCommit={(patch, revision) => applyOps([{ type: 'site.update', ...patch }], 'Update the not-found page', undefined, revision)} />
       </Section>
     </div>
     </SayContext.Provider>

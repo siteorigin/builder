@@ -4,7 +4,7 @@
  * never hold a credential: a credential is named (`{ "$secret": "team-read" }`) and its value is kept in the user's
  * own `source-secrets.json`, outside the project (see main/sources/secrets.ts).
  */
-import type { SourceDoc, SourceMapping, SourceRemoval } from './types';
+import type { ProjectState, SourceConfig, SourceDoc, SourceMapping, SourceRemoval } from './types';
 import type { SourceDroppedLinks } from './api';
 import { isCollectionId } from './collections';
 import { interpolatedSecretNames, isPath, secretTemplateProblem } from './source-paths';
@@ -497,3 +497,157 @@ export const SOURCE_SYNC_FAILURES: Readonly<Record<string, string>> = {
 
 /** The code a failed sync is kept under: its own when SOURCE_SYNC_FAILURES has words for it, else `failed`. */
 export const sourceSyncFailureCode = (code: string | undefined): string => (code && Object.hasOwn(SOURCE_SYNC_FAILURES, code) ? code : 'failed');
+
+/** The source collection `collectionId` is synced from, or the one saved for it before its first sync. */
+export function sourceOfCollection(state: ProjectState, collectionId: string): SourceDoc | undefined {
+  const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
+  const sources = Object.values(state.sources ?? {});
+  return (c?.settings.sourceId ? sources.find((s) => s.id === c.settings.sourceId) : undefined) ?? sources.find((s) => s.collectionId === collectionId);
+}
+
+/** A source ID for a new source of collection `collectionId`: the collection's own, numbered past any other source's. */
+export function freeSourceId(state: ProjectState, collectionId: string): string {
+  const taken = new Set(Object.keys(state.sources ?? {}));
+  if (!taken.has(collectionId)) return collectionId;
+  // Cut where it leaves no hyphen of its own before the number's: "a--2" is no source's ID.
+  const stem = collectionId.slice(0, 55).replace(/-+$/, '');
+  for (let n = 2; ; n++) if (!taken.has(`${stem}-${n}`)) return `${stem}-${n}`;
+}
+
+/**
+ * What a source sends, and where (#1964): its kind and every setting a request is made of, which secret goes in which
+ * place among them, and its converter, which may read its own way. Where in a reply its records are (`itemsPath`), its
+ * name, its mapping and its removal policy are what is done with what comes back, never what is sent; except that pages
+ * by number or by offset ask for the next page by how many records the last one held, read at `itemsPath`.
+ */
+export function sourceSendingKey(doc: Pick<SourceDoc, 'adapter' | 'config'> & { converter?: unknown }): string {
+  const counted = doc.config?.pagination?.type === 'page' || doc.config?.pagination?.type === 'offset';
+  const { itemsPath: where, ...rest } = doc.config ?? {};
+  const config = counted && where !== undefined ? { ...rest, itemsPath: where } : rest;
+  const converter = typeof doc.converter === 'string' ? doc.converter : ((doc.converter as { code?: unknown } | undefined)?.code ?? null);
+  return sourceFingerprint({ adapter: doc.adapter, config, converter } as unknown as SourceDoc);
+}
+
+/** Text from a source's settings as a question shows it: one line, nothing a terminal acts on, cut at a character. */
+function shown(v: unknown, max = 2600): string {
+  const chars = Array.from(String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, ' ').trim());
+  return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : chars.join('');
+}
+
+/** `base` with `path` after it, as the app's adapters read under a site's own address. */
+function under(base: string, path: string): string {
+  try {
+    const u = new URL(base);
+    u.pathname = `${u.pathname.replace(/\/+$/, '')}/${path.replace(/^\/+/, '')}`;
+    return u.href;
+  } catch {
+    return `${base.replace(/\/+$/, '')}/${path}`;
+  }
+}
+
+/**
+ * Where a source's records are read, as the author is asked about it (#1964): the address a request goes to, with the
+ * host first, or, for a CMS, its server and which of its accounts. Never a secret's value: settings only name those.
+ */
+export function sourceEndpoint(doc: Pick<SourceDoc, 'adapter' | 'config'>): { host: string; where: string } {
+  const c = doc.config ?? {};
+  const hostOf = (url: string) => {
+    try {
+      return new URL(url).host;
+    } catch {
+      return shown(url, 80);
+    }
+  };
+  switch (doc.adapter) {
+    case 'rest':
+    case 'graphql': {
+      const url = typeof c.url === 'string' ? c.url : '';
+      let where = url;
+      if (doc.adapter === 'rest' && c.query && Object.keys(c.query).length) {
+        try {
+          const u = new URL(url);
+          for (const [k, v] of Object.entries(c.query)) u.searchParams.set(k, v);
+          where = u.href;
+        } catch {
+          // Shown as written.
+        }
+      }
+      // A GraphQL query is always sent with POST.
+      return { host: hostOf(url), where: shown(`${doc.adapter === 'graphql' || c.method === 'POST' ? 'POST ' : ''}${where}`) };
+    }
+    case 'wordpress':
+      return { host: hostOf(String(c.url ?? '')), where: shown(under(String(c.url ?? ''), `wp-json/wp/v2/${c.resource ?? 'posts'}`)) };
+    case 'strapi':
+      return { host: hostOf(String(c.url ?? '')), where: shown(under(String(c.url ?? ''), `api/${c.resource ?? ''}`)) };
+    case 'contentful':
+      return { host: 'cdn.contentful.com', where: shown(`cdn.contentful.com, space ${c.spaceId ?? ''}, environment ${c.environment ?? 'master'}, content type ${c.contentType ?? ''}`) };
+    case 'sanity': {
+      const host = `${c.projectId ?? ''}.${c.credentials?.token ? 'api' : 'apicdn'}.sanity.io`;
+      return { host: shown(host, 80), where: shown(`${host}, dataset ${c.dataset ?? ''}`) };
+    }
+    default:
+      return { host: shown(doc.adapter, 40), where: shown(doc.adapter, 40) };
+  }
+}
+
+/** What a question names of the parts of a request (#1964), by the setting each is. */
+const REQUEST_PARTS: ReadonlyArray<[keyof SourceConfig | 'converter', string]> = [
+  ['url', 'its address'],
+  ['method', 'how it is asked (GET or POST)'],
+  ['headers', 'its headers'],
+  ['query', 'its query parameters'],
+  ['body', 'what it sends with POST'],
+  ['pagination', 'how it reads page after page'],
+  ['itemsPath', 'where its records are in a reply'],
+  ['graphql', 'its GraphQL query'],
+  ['variables', 'its GraphQL variables'],
+  ['spaceId', 'its space'],
+  ['environment', 'its environment'],
+  ['contentType', 'its content type'],
+  ['projectId', 'its project'],
+  ['dataset', 'its dataset'],
+  ['groq', 'its GROQ query'],
+  ['resource', 'what it reads'],
+  ['credentials', 'the secret it signs in with'],
+  ['converter', 'its converter']
+];
+
+/**
+ * What changes in what a source sends (#1964), between its saved settings and others, as the author is told: each part
+ * of a request that differs, a header or query parameter by its name (its value may name a secret, never hold one).
+ */
+export function sourceRequestChanges(before: Pick<SourceDoc, 'adapter' | 'config'> & { converter?: unknown }, after: Pick<SourceDoc, 'adapter' | 'config'> & { converter?: unknown }): string[] {
+  if (before.adapter !== after.adapter) return [`its kind, from ${shown(before.adapter, 40)} to ${shown(after.adapter, 40)}`];
+  const code = (d: { converter?: unknown }) => (typeof d.converter === 'string' ? d.converter : ((d.converter as { code?: unknown } | undefined)?.code ?? null));
+  const at = (d: typeof before, k: (typeof REQUEST_PARTS)[number][0]) => (k === 'converter' ? code(d) : (d.config ?? {})[k]);
+  const out: string[] = [];
+  for (const [k, label] of REQUEST_PARTS) {
+    const [a, b] = [at(before, k), at(after, k)];
+    if (sourceFingerprint(a as never) === sourceFingerprint(b as never)) continue;
+    if ((k === 'headers' || k === 'query') && (a || b)) {
+      const [x, y] = [(a ?? {}) as Record<string, string>, (b ?? {}) as Record<string, string>];
+      const names = [...new Set([...Object.keys(x), ...Object.keys(y)])].filter((n) => x[n] !== y[n]).map((n) => shown(n, 60));
+      out.push(`${label} (${names.join(', ')})`);
+    } else out.push(label);
+  }
+  return out;
+}
+
+/**
+ * What one batch of an AI run may save of a source's settings (#1964): exactly the settings connect_external_source
+ * tested, over exactly the settings it read (`base`, sourceFingerprint; that of null for a new source). Given by the
+ * tool's own call once the main process tested them, and once the author allowed where they are read when that is
+ * new to them, never by the model.
+ */
+export interface SourceConnectGrant {
+  sourceId: string;
+  base: string;
+  /** The settings as tested (sourceFingerprint of the `source.upsert` without its type): only they may be saved. */
+  candidate: string;
+}
+
+/** What one batch of an AI run may remove of the project's sources (#1964): the one source named, as it was read. */
+export interface SourceRemoveGrant {
+  sourceId: string;
+  base: string;
+}

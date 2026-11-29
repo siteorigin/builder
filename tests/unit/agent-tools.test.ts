@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { ICONS } from '@shared/icons';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,16 +9,17 @@ import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent, getTheme, listThemes } from '@catalogue/index';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolDefinition } from '@agent/types';
-import { executeTool, FOCUSED_PAGE_OPERATIONS, PAGE_OPERATIONS, toolsForRun } from '@agent/tools';
+import { decodedArguments, executeTool, FOCUSED_PAGE_OPERATIONS, PAGE_OPERATIONS, toolsForRun } from '@agent/tools';
 import { ASK_TOOLS } from '@agent/tools';
 import { inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget } from '@agent/component-inspection';
 import { InspectionLog } from '@agent/report';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
-import { checkProps, connectPendingLinks, newMacroMemory, runUpsert, upsertToolSchema, withStoredFields } from '@agent/macros';
+import { checkProps, connectPendingLinks, newMacroMemory, runUpsert, UPSERT_BRIEF, upsertToolSchema, withStoredFields } from '@agent/macros';
 import { checkAuthority, type Authority } from '@agent/scope';
 import type { ToolHost } from '@agent/tools';
 import { applyOperations } from '@engine/apply';
-import { VISITOR_TEXT_KEYS } from '@shared/visitor-text';
+import { VISITOR_TEXT_KEYS, ownVisitorTextFor, visitorTextLimit } from '@shared/visitor-text';
+import { siteLanguage } from '@shared/languages';
 import type { EditOperation } from '@shared/ops';
 import { compactPropsSchema, hasOpenSchema, propsJsonSchema } from '@agent/propschema';
 import { pageDetail, projectSummary, propSchemaSummary } from '@agent/context';
@@ -224,6 +226,31 @@ describe('upsert_page_with_sections', () => {
     const schema = upsertToolSchema(session.state) as { properties: Record<string, { type?: string }>; required: string[] };
     expect(schema.properties.draft.type).toBe('boolean');
     expect(schema.required).not.toContain('draft');
+  });
+
+  it('builds a page whose sections arrive as a JSON string, without sending the call again (#2045)', async () => {
+    const { session, adapter, run } = await setup([() => [call('j1', 'upsert_page_with_sections', { ...services, sections: JSON.stringify(services.sections) })], () => finish()]);
+    await run('Add a services page');
+    expect(lastResult(adapter.requests[1]).ok).toBe(true);
+    expect(adapter.requests).toHaveLength(2);
+    expect(componentsOn(session.state, '/services/')).toEqual(['intro.page', 'features.grid', 'cta.banner']);
+    // The history keeps the call as the model sent it.
+    const sent = adapter.requests[1].items.flatMap((i) => (i.kind === 'assistant' ? i.toolCalls : []));
+    expect(JSON.parse(sent[0].arguments).sections).toBe(JSON.stringify(services.sections));
+  });
+
+  it('names the one form service that reads each of a contact form’s settings, and nothing else’s (#2018)', () => {
+    const schema = upsertToolSchema(createStarterState('blank', 'Forms', false)) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] }; props: { properties: Record<string, { type?: string; description?: string }> } } }> } } } };
+    const propsOf = (id: string) => schema.properties.sections.items.oneOf.find((o) => o.properties.componentId.enum[0] === id)!.properties.props.properties;
+    const form = propsOf('contact.form');
+    expect(form.formName).toEqual({ type: 'string', description: 'Set only when provider is "netlify"; leave it out otherwise.' });
+    expect(form.endpoint.description).toBe('Set only when provider is "endpoint"; leave it out otherwise.');
+    expect(form.accessKey.description).toBe('Set only when provider is "web3forms"; leave it out otherwise.');
+    expect(form.heading.description).toBeUndefined();
+    // Any other section keeps its types alone.
+    expect(JSON.stringify(propsOf('intro.page'))).not.toContain('description');
+    // A constrained run's grammar keeps no descriptions: its brief says the same of the name.
+    expect(UPSERT_BRIEF).toContain('A contact form reads formName only when provider is "netlify": leave it out otherwise.');
   });
 
   it('puts a child page’s header link under its parent’s link, and leaves the footer flat (#169)', async () => {
@@ -989,6 +1016,42 @@ describe('update_site_brand', () => {
     expect(session.state.tokens.overrides['font.body']).toBe("'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace");
   });
 
+  it('lists every icon name in an icons section of its own, whole when read alone, and points the system prompt at it (#1915)', async () => {
+    const { adapter, run } = await setup([() => [call('p1', 'read_project', { sections: ['icons'] })], () => finish()], {}, 'business');
+    await run('Which icons can the feature cards use?');
+    const result = lastResult(adapter.requests[1]);
+    expect(result.icons).toEqual(Object.keys(ICONS));
+    expect(result.icons).toEqual(expect.arrayContaining(['tiktok', 'bluesky', 'whatsapp', 'rss']));
+    expect(adapter.requests[0].system).toContain('read_project with sections ["icons"]');
+  });
+
+  it('reads the icon names alone, so no project summary beside them can cut them short (#1915)', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 7 } as unknown as ToolHost;
+    const alone = await executeTool('read_project', JSON.stringify({ sections: ['icons'] }), host, 'i1');
+    expect(alone.content).toEqual({ ok: true, revision: 7, icons: Object.keys(ICONS) });
+    const mixed = (await executeTool('read_project', JSON.stringify({ sections: ['catalogue', 'icons'] }), host, 'i2')).content as { error?: { code: string; message: string } };
+    expect(mixed.error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(/Read icons on its own/) });
+    expect((await executeTool('read_project', JSON.stringify({ sections: ['catalogue'] }), host, 'i3')).content).not.toHaveProperty('icons');
+  });
+
+  it('lists the uploaded font families with their faces and whether a style uses them, and names them in the system prompt (#2021)', async () => {
+    const face = (id: string, family: string, weight: string) => ({ id, name: `${family} ${weight}`, file: `static/assets/${id}-1a2b3c4d.woff2`, mime: 'font/woff2', bytes: 1000, hash: `hash-${id}`, kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family, weight, style: 'normal' as const } });
+    const { adapter, run } = await setup([() => [call('p1', 'read_project', {})], () => finish()], {}, 'business', (s) => {
+      s.assets.assets.reg = face('reg', 'Brand Sans', '400');
+      s.assets.assets.bold = face('bold', 'Brand Sans', '700');
+      s.assets.assets.idle = face('idle', 'Idle Serif', '400');
+      s.tokens.overrides['font.display'] = "'Brand Sans', system-ui, sans-serif";
+    });
+    await run('Which fonts did I upload?');
+    const fonts = lastResult(adapter.requests[1]).projectFonts;
+    expect(fonts).toEqual([
+      { family: 'Brand Sans', faces: [{ assetId: 'reg', weight: '400', style: 'normal' }, { assetId: 'bold', weight: '700', style: 'normal' }], used: true, usedByTokens: ['font.display'] },
+      { family: 'Idle Serif', faces: [{ assetId: 'idle', weight: '400', style: 'normal' }], used: false }
+    ]);
+    expect(adapter.requests[0].system).toMatch(/only these font families are installed: [^.]*Brand Sans, Idle Serif/);
+  });
+
   it("keeps the fallback an author chose for an imported font the brand names again (#1490)", async () => {
     const lora = { id: 'lora', name: 'Lora', file: 'static/assets/lora-1a2b3c4d.woff2', mime: 'font/woff2', bytes: 1000, hash: 'hash-lora', kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family: 'Lora', weight: '400', style: 'normal' as const } };
     const { session, run } = await setup([() => [call('b1', 'update_site_brand', { siteName: 'Renamed', bodyFont: 'Lora' })], () => finish()], {}, 'business', (s) => {
@@ -1171,7 +1234,7 @@ describe('update_site_brand', () => {
     expect(session.state.tokens.darkOverrides!['color.brand']).toBe('#a7c7e7');
     expect(colors(session.state)).toEqual(darkBefore);
     expect(unreadable(session.state, 'dark')).toEqual(failingBefore);
-    expect(lastResult(adapter.requests[1]).warnings).toEqual(['The dark palette kept its colors. token.setColorScheme with regenerate: true makes the dark colors again from the new palette.']);
+    expect(lastResult(adapter.requests[1]).warnings).toEqual(['The dark palette kept its colors. regenerateDarkPalette: true makes the dark colors again from the new palette.']);
     await session.undo();
     expect(session.state.tokens.darkOverrides!['color.brand']).toBeUndefined();
   });
@@ -1190,8 +1253,116 @@ describe('update_site_brand', () => {
     const failing = unreadable(session.state, 'dark');
     expect(failing).toEqual(['eyebrow-background', 'eyebrow-surface-alt']);
     expect(lastResult(adapter.requests[1]).warnings).toEqual([
-      'The dark palette kept its colors, and 2 pairs there are now hard to read (eyebrow labels on the page, eyebrow labels on alternate sections). token.setColorScheme with regenerate: true makes the dark colors again from the new palette.'
+      'The dark palette kept its colors, and 2 pairs there are now hard to read (eyebrow labels on the page, eyebrow labels on alternate sections). regenerateDarkPalette: true makes the dark colors again from the new palette.'
     ]);
+  });
+
+  // The dark palette the engine makes from a state's light colors, as turning it on for the first time does.
+  const madeDark = (s: ProjectState) => {
+    const light = structuredClone(s);
+    delete light.tokens.colorSchemeMode;
+    delete light.tokens.darkOverrides;
+    delete light.tokens.darkPending;
+    return applyOperations(light, [{ type: 'token.setColorScheme', mode: 'system' }]).state.tokens.darkOverrides;
+  };
+
+  it('turns on a dark palette with a header switch, made from the new colors sent in the same call (#1950)', async () => {
+    const { session, adapter, run } = await setup([() => [call('d1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral', colorScheme: 'toggle' })], () => finish()], { contextWindowTokens: 8000, toolCalling: 'constrained-json', maxOutputTokens: 2000 });
+    expect(session.state.tokens.colorSchemeMode).toBeUndefined();
+    const brandBefore = effectiveTokens(session.state).find((t) => t.id === 'color.brand')!.value;
+    await run('Navy, with a dark mode switch');
+    expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
+    // The light colors changed, and the dark palette was made from them, not from the ones before.
+    expect(effectiveTokens(session.state).find((t) => t.id === 'color.brand')!.value).not.toBe(brandBefore);
+    expect(session.state.tokens.colorSchemeMode).toBe('toggle');
+    expect(session.state.tokens.darkOverrides).toEqual(madeDark(session.state));
+    expect(lastResult(adapter.requests[1]).warnings ?? []).toEqual([]);
+    // One step undoes the colors and the dark palette together.
+    await session.undo();
+    expect(session.state.tokens.colorSchemeMode).toBeUndefined();
+  });
+
+  it('remakes a dark palette of its own from the new colors when asked, pinning nothing (#1950)', async () => {
+    const { session, adapter, run } = await setup([() => [call('d1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral', regenerateDarkPalette: true })], () => finish()], {}, 'business', (s) => {
+      Object.assign(s, applyOperations(s, [{ type: 'token.setColorScheme', mode: 'system' }]).state);
+      s.tokens.darkOverrides!['color.background'] = '#000000';
+    });
+    const brandBefore = effectiveTokens(session.state).find((t) => t.id === 'color.brand')!.value;
+    await run('Navy, and remake the dark colors');
+    expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
+    expect(effectiveTokens(session.state).find((t) => t.id === 'color.brand')!.value).not.toBe(brandBefore);
+    expect(session.state.tokens.darkOverrides!['color.background']).not.toBe('#000000');
+    expect(session.state.tokens.colorSchemeMode).toBe('system');
+    expect(session.state.tokens.darkOverrides).toEqual(madeDark(session.state));
+    expect(lastResult(adapter.requests[1]).warnings ?? []).toEqual([]);
+  });
+
+  it('turns the dark palette off, and refuses a remake on a site left with one palette, changing nothing (#1950)', async () => {
+    const { session, adapter, run } = await setup(
+      [() => [call('d1', 'update_site_brand', { siteName: 'Kept Out', colorScheme: 'single', regenerateDarkPalette: true })], () => [call('d2', 'update_site_brand', { colorScheme: 'single' })], () => [call('d3', 'update_site_brand', { colorScheme: 'system' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        Object.assign(s, applyOperations(s, [{ type: 'token.setColorScheme', mode: 'toggle' }]).state);
+        // A dark color of the author's own, which a remake would replace.
+        s.tokens.darkOverrides!['color.background'] = '#000000';
+      }
+    );
+    const before = structuredClone(session.state);
+    await run('No dark mode');
+    expect(lastResult(adapter.requests[1]).error.details.fields).toEqual([expect.objectContaining({ field: 'regenerateDarkPalette', message: expect.stringContaining('no dark palette to make') })]);
+    expect(lastResult(adapter.requests[2])).toMatchObject({ ok: true });
+    // Back on, it brings the colors it had, and says how to make them again.
+    expect(lastResult(adapter.requests[3]).warnings).toEqual(["The dark palette came back with its own colors from when it was last on; any it takes from the light palette show today's. regenerateDarkPalette: true makes them all again from the light ones."]);
+    expect(session.state.site.name).toBe(before.site.name);
+    expect(session.state.tokens.colorSchemeMode).toBe('system');
+    expect(session.state.tokens.darkOverrides).toEqual(before.tokens.darkOverrides);
+  });
+
+  it('keeps the dark palette turned off in the same call as a recolor showing what it did when it comes back (#1950)', async () => {
+    const { session, adapter, run } = await setup([() => [call('p1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral', colorScheme: 'single' })], () => finish()], {}, 'business', (s) => {
+      s.tokens.overrides['color.brand'] = '#a7c7e7';
+      Object.assign(s, applyOperations(s, [{ type: 'token.setColorScheme', mode: 'system' }]).state);
+      delete s.tokens.darkOverrides!['color.brand'];
+    });
+    await run('Navy, and no dark mode');
+    expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
+    expect(session.state.tokens.colorSchemeMode).toBeUndefined();
+    // The brand it took from the light palette is pinned at the pastel, so turning it on again shows what it showed.
+    expect(session.state.tokens.darkOverrides!['color.brand']).toBe('#a7c7e7');
+    expect(lastResult(adapter.requests[1]).warnings ?? []).toEqual([]);
+  });
+
+  it('sets the favicon, text direction, header menu order and not-found wording, and "" restores each (#1950)', async () => {
+    const icon = 'a_icon0001';
+    let set: ProjectState | null = null;
+    const { session, adapter, run } = await setup(
+      [
+        () => [call('s1', 'update_site_brand', { favicon: icon, direction: 'rtl', headerMenuOrder: 'follow', notFoundHeading: 'Lost?', notFoundMessage: 'That page moved.', notFoundLinkLabel: 'Take me home' })],
+        () => {
+          set = structuredClone(session.state);
+          return [call('s2', 'update_site_brand', { favicon: '', direction: 'auto', headerMenuOrder: 'own', notFoundHeading: '', notFoundMessage: '', notFoundLinkLabel: '' })];
+        },
+        () => [call('s3', 'update_site_brand', { direction: 'auto', headerMenuOrder: 'own', notFoundHeading: '  ', favicon: '' })],
+        () => [call('s4', 'update_site_brand', { favicon: 'a_missing0', siteName: 'Kept Out' })],
+        () => finish()
+      ],
+      { contextWindowTokens: 8000, toolCalling: 'constrained-json', maxOutputTokens: 2000 },
+      'business',
+      (s) => {
+        s.assets.assets[icon] = { id: icon, name: 'Icon', file: `static/assets/${icon}.svg`, mime: 'image/svg+xml', bytes: 1, width: 64, height: 64, hash: 'x', kind: 'image', createdAt: '' };
+      }
+    );
+    await run('Site settings');
+    expect(set!.site).toMatchObject({ favicon: icon, direction: 'rtl', headerMenuOrder: 'follow' });
+    // The not-found page's wording is the site language's own visitor text.
+    expect(ownVisitorTextFor(set!.site, siteLanguage(set!.site))).toMatchObject({ notFoundHeading: 'Lost?', notFoundMessage: 'That page moved.', notFoundLinkLabel: 'Take me home' });
+    const site = session.state.site;
+    expect([site.favicon ?? null, site.direction, site.headerMenuOrder]).toEqual([null, undefined, undefined]);
+    expect(ownVisitorTextFor(site, siteLanguage(site))).toEqual({});
+    expect(lastResult(adapter.requests[3])).toMatchObject({ ok: true, note: 'The brand already matches.' });
+    expect(lastResult(adapter.requests[4]).error.details.fields).toEqual([expect.objectContaining({ field: 'favicon', message: expect.stringContaining('no library image has the assetId "a_missing0"') })]);
+    expect(session.state.site.name).toBe('Test Studio');
   });
 
   it('refuses a theme that is not offered, naming the field, and changes nothing else in the call', async () => {
@@ -1588,24 +1759,25 @@ describe('selection tools', () => {
     );
     await run('Darken it on hover and press', heroRef(session.state));
     const tool = adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
-    // The starter's hero holds no interaction group, so the group states are not offered.
+    // The starter's hero holds no interaction group, so the group states are not offered, nor any button to choose.
     expect((tool?.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual(['hover', 'focus', 'active']);
-    expect(tool?.description).toContain('Add state "hover", "focus" (keyboard focus) or "active" (while pressed)');
+    expect(tool?.description).toContain('Add state "hover", "focus" (keyboard) or "active" (pressed)');
+    expect(tool?.description).toContain('hover and focus may also shift and scale it');
     expect(tool?.description).not.toContain('groupHover');
     // Padding on hover would move what is around it: the whole call is refused before anything is applied, naming the field.
     const refused = JSON.stringify(lastResult(adapter.requests[1]));
     expect(refused).toContain('styles[1].property');
-    expect(refused).toContain('cannot change on hover, focus or press');
+    expect(refused).toContain('cannot change on hover, focus, press or selection');
     const root = nodeAt(session.state, 0).overrides?.root;
     expect(root?.['base:hover']).toEqual({ background: { token: 'color.brand' } });
     expect(root?.['phone:active']).toEqual({ shadow: { token: 'shadow.sm' } });
     expect(root?.base).toBeUndefined();
   });
 
-  it('nudges a part while its card is hovered, a shift its own hover refuses (#349)', async () => {
+  it('nudges a part while its card is hovered, a shift its own press refuses (#349)', async () => {
     const { session, adapter, run } = await setup(
       [
-        () => [call('g1', 'style_selected_element', { partId: 'heading', scope: 'base', state: 'hover', styles: [{ property: 'translateY', value: '-4px' }] })],
+        () => [call('g1', 'style_selected_element', { partId: 'heading', scope: 'base', state: 'active', styles: [{ property: 'translateY', value: '-4px' }] })],
         () => [call('g2', 'style_selected_element', { partId: 'heading', scope: 'base', state: 'groupHover', styles: [{ property: 'translateY', value: '-4px' }] })],
         () => finish()
       ],
@@ -1623,9 +1795,24 @@ describe('selection tools', () => {
     expect((tool?.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual(['groupHover', 'groupFocus', 'hover', 'focus', 'active']);
     expect(tool?.description).toContain('state "groupHover" or "groupFocus" styles it while the nearest interaction group around it');
     const refused = JSON.stringify(lastResult(adapter.requests[1]));
-    expect(refused).toContain('cannot change on hover, focus or press');
+    expect(refused).toContain('cannot change while pressed');
     expect(refused).toContain('A group state (its card hovered or focused) can change it.');
     expect(nodeAt(session.state, 0).overrides?.heading).toEqual({ 'base:groupHover': { translateY: '-4px' } });
+  });
+
+  it('offers the selected state only on a component whose buttons can be chosen', () => {
+    const s = createStarterState('business', 'Test', false);
+    const def = s.components[designOnHome(s, HERO_DESIGN, 0).definitionId];
+    const offered = () => {
+      const tool = selectionTools(s, { owner: { kind: 'page', id: s.site.homePageId }, nodeId: pageAt(s, '/')!.rootIds[0] })!.find((t) => t.name === 'style_selected_element');
+      return (tool?.parameters as { properties: Record<string, { enum?: string[]; description?: string }> }).properties.state;
+    };
+    expect(offered().enum).toEqual(['hover', 'focus', 'active']);
+    expect(offered().description).not.toContain('selected');
+    // Its design declares UI state, which its buttons set: a chosen tab or an on toggle can be styled.
+    def.state = { open: { type: 'boolean', label: 'Open', initial: false } };
+    expect(offered().enum).toEqual(['hover', 'focus', 'active', 'selected']);
+    expect(offered().description).toContain('selected (a chosen tab or an on toggle)');
   });
 
   it('lifts and animates the selection with the typed motion properties (#351)', async () => {
@@ -2268,6 +2455,16 @@ describe('context budget', () => {
       applyContextBudget(narrowed, optsWith(8000));
       expect(at(narrowed, 'n1')).toBe('[Superseded inspect_layout pg_a phone, 2 elements only. Measure it again if you need it.]');
       for (const id of ['w1', 'n2', 'n3', 'n4']) expect(at(narrowed, id), id).toBe(at(kept, id));
+      // Elements named in a JSON string are still chosen elements, never the whole page (#2045).
+      const encoded: CanonicalItem[] = [
+        ...read('w1', { pageId: 'pg_a', viewport: 'phone' }, layout('pg_a', 'phone'), 'inspect_layout'),
+        ...read('s1', { pageId: 'pg_a', viewport: 'phone', refs: JSON.stringify([hero]) }, layout('pg_a', 'phone'), 'inspect_layout'),
+        ...filler('f1'),
+        ...filler('f2')
+      ];
+      const whole1 = at(encoded, 'w1');
+      applyContextBudget(encoded, { ...optsWith(2000), argumentsOf: decodedArguments });
+      expect(at(encoded, 'w1')).toBe(whole1);
       // A whole-page check replaces every earlier check of that page at that width, narrowed or not.
       const whole: CanonicalItem[] = [
         ...read('w1', { pageId: 'pg_a', viewport: 'phone' }, layout('pg_a', 'phone'), 'inspect_layout'),
@@ -3545,7 +3742,7 @@ describe('a run limited to one page (#513)', () => {
     expect(relisted).not.toContain('features.grid');
     // The catalogue and a search say which components are blocks.
     const catalogue = (await executeTool('read_project', JSON.stringify({ sections: ['catalogue'] }), host, 'r1')).content as unknown as { catalogue: Array<{ componentId: string; block?: boolean }> };
-    expect(catalogue.catalogue.filter((c) => c.block).map((c) => c.componentId)).toEqual(['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video']);
+    expect(catalogue.catalogue.filter((c) => c.block).map((c) => c.componentId)).toEqual(['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed']);
     const found = (await executeTool('search_components', JSON.stringify({ query: 'stat card statistics' }), host, 's1')).content as unknown as { results: Array<{ componentId?: string; block?: boolean }> };
     expect(found.results.find((r) => r.componentId === 'block.stat')).toMatchObject({ block: true });
     expect(found.results.find((r) => r.componentId === 'stats.row')).toBeDefined();
@@ -3872,6 +4069,53 @@ describe('search settings on the page and brand tools (#598)', () => {
 });
 
 
+describe('favicon and Site search in the site search tool (#1950)', () => {
+  it('sets and removes the favicon, and points Site search at a service and back at its own index', async () => {
+    const icon = 'a_icon0001';
+    let set: ProjectState | null = null;
+    const { session, adapter, run } = await setup(
+      [
+        () => [call('s1', 'update_site_seo', { favicon: icon, search: { provider: 'searchsocket', endpoint: 'https://search.example.org/api/search', pathPrefix: '/docs/', scrollToText: false } })],
+        () => {
+          set = structuredClone(session.state);
+          return [call('s2', 'update_site_seo', { favicon: '', search: null })];
+        },
+        () => [call('s3', 'update_site_seo', { favicon: 'a_missing0', description: 'Kept out.' })],
+        () => [call('s4', 'update_site_seo', { search: {} })],
+        () => [call('s5', 'update_site_seo', { search: { provider: 'searchsocket' }, description: 'Kept out.' })],
+        () => finish()
+      ],
+      { contextWindowTokens: 8000, toolCalling: 'constrained-json', maxOutputTokens: 2000 },
+      'business',
+      (s) => {
+        s.assets.assets[icon] = { id: icon, name: 'Icon', file: `static/assets/${icon}.png`, mime: 'image/png', bytes: 1, width: 64, height: 64, hash: 'x', kind: 'image', createdAt: '' };
+      }
+    );
+    await run('Favicon and search');
+    expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
+    expect(set!.site).toMatchObject({ favicon: icon, search: { provider: 'searchsocket', endpoint: 'https://search.example.org/api/search', pathPrefix: '/docs/', scrollToText: false } });
+    expect(session.state.site.favicon ?? null).toBeNull();
+    expect(session.state.site.search).toBeUndefined();
+    expect(lastResult(adapter.requests[3])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('favicon: no library image has the assetId "a_missing0"') } });
+    expect(lastResult(adapter.requests[4])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('send at least one setting') } });
+    // SearchSocket with nowhere to ask is refused, with the rest of the call.
+    expect(lastResult(adapter.requests[5])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('search.endpoint: SearchSocket needs the address') } });
+    expect(session.state.site.description).not.toBe('Kept out.');
+    expect(session.state.site.search).toBeUndefined();
+  });
+});
+
+describe('Site search settings staged before their address (#1950)', () => {
+  it('keeps a path set while SearchSocket waits for its address', async () => {
+    const { session, adapter, run } = await setup([() => [call('s1', 'update_site_seo', { search: { pathPrefix: '/docs/' } })], () => finish()], {}, 'business', (s) => {
+      s.site.search = { provider: 'searchsocket' };
+    });
+    await run('Only search the docs');
+    expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
+    expect(session.state.site.search).toEqual({ provider: 'searchsocket', pathPrefix: '/docs/' });
+  });
+});
+
 describe('read_project visitorText section', () => {
   type Entry = { language: string; builtIn: string | null; custom: Record<string, string>; defaults: Record<string, string>; moreKeys?: string[] };
   type Out = { revision?: number; pages?: unknown; error?: { code: string; message: string }; visitorText?: { builtInLanguages: string[]; languages: Entry[]; notShown?: string[]; notShownMore?: number; note?: string } };
@@ -3924,7 +4168,8 @@ describe('read_project visitorText section', () => {
     ]).state;
     // Hand-edited entries that say nothing are no language here, and neither is a code too long to ask for.
     state.site.visitorText = { ...state.site.visitorText, de: [], ja: { menu: 7 }, [`x${'a'.repeat(120)}`]: { menu: 'x' } } as never;
-    const langs = (await read(state, { sections: ['visitorText'] })).visitorText!.languages;
+    // Two pieces each, so all four languages fit one result: which languages it lists is what this is about.
+    const langs = (await read(state, { sections: ['visitorText'], keys: ['menu', 'skipLink'] })).visitorText!.languages;
     expect(langs.map((l) => [l.language, l.builtIn])).toEqual([['en', 'en'], ['ES', 'es'], ['en-GB', 'en'], ['sv', null]]);
     expect(langs.find((l) => l.language === 'sv')).toMatchObject({ custom: { menu: 'Meny' }, defaults: { skipLink: 'Skip to content' } });
     expect(langs.find((l) => l.language === 'ES')).toMatchObject({ custom: { menu: 'Menú nuevo' }, defaults: { menu: 'Menú' } });
@@ -3974,7 +4219,8 @@ describe('read_project visitorText section', () => {
   });
 
   it('pages one language that is too long for a result by its pieces, so every piece can be read', async () => {
-    const long = Object.fromEntries(VISITOR_TEXT_KEYS.map((k) => [k, 'ü'.repeat(300)]));
+    // Each piece as long as it can be: the not-found page's have their own limits.
+    const long = Object.fromEntries(VISITOR_TEXT_KEYS.map((k) => [k, 'ü'.repeat(visitorTextLimit(k))]));
     const state = stateIn('en', { type: 'site.update', visitorText: { language: 'en', text: long } });
     const seen = new Set<string>();
     let keys: string[] | undefined;
@@ -3985,7 +4231,7 @@ describe('read_project visitorText section', () => {
       expect(JSON.stringify(out).length).toBeLessThan(24000);
       expect(Object.keys(entry.defaults).sort()).toEqual(Object.keys(entry.custom).sort());
       for (const k of Object.keys(entry.custom)) {
-        expect(entry.custom[k]).toBe('ü'.repeat(300));
+        expect(entry.custom[k]).toBe(long[k]);
         seen.add(k);
       }
       if (!entry.moreKeys) break;

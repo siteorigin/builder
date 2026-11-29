@@ -15,6 +15,8 @@
 import type { ComponentDefinition, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { isAppearPreset, isBinding, slotFallback } from '@shared/types';
 import { showsPart, type ShellPart } from '@shared/page-shell';
+import { pageLanguage, siteLanguage } from '@shared/languages';
+import { shellFor } from '@engine/tree';
 import { isFormDefinition } from '@shared/form-contract';
 import { sha256Hex } from '@shared/sha256';
 import { siteEntries } from '@shared/collections';
@@ -59,28 +61,28 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   'foundation.hero.centered': ['c6faf57b71670f091572bd3389043f32588c1cd828dace42bea0e0be36f84fea', '0c1a6f6586a9b18fba51e3deb1f51d4e455a71058e26e73218a496bcbd1b566e'],
   'foundation.hero.split': ['6e98286832e2e15f22bee32a5bd3455d7ade7ee41885403c3791e37224ff8214', '3adc804f83e05c8da7a313146762aa065f36de8951c358bdfa293eb76c2dcd57'],
   'foundation.hero.screenshot': ['89694fb662c202f4fcfb4a687bd3f4e2cf54f6a5abea64de9df7ef795f97f29f', '225c6841b8461e55dadaa96bcfeb48b8fd40a31bb8db0fbf5a452293cd3d896c'],
-  'foundation.intro.page': ['5bcbc729da290f2897d9433bfed879b64f16018a1c320cf161ec949f1103ba2c', '9b8e7823abe333e11e403a147ff966f8d2f222d87e2cb427fe6a55a246468597'],
+  'foundation.intro.page': ['8f61514129fa0f8acfdd3d0685ef71f919b03cfa407fbf2e4adbbd8dfcceb28c', '41a8dd89675136a08fedc2b8c1b1c3051278f236aa0444e88bb68ae7b989ce82'],
   'foundation.content.text': ['3e48ad8808d88494b62f1eac246106098c15ff32bc62ee6d0be1e1ff4ad84a78', '4a819288230bcc5da1fbf598ed8bcfd38a2da47f9abf8c1788d52f2eaac31280'],
   'foundation.content.media': ['3479246fe766996fb43a15b322b674eed81cb8be203e6106ee16af8494f8fa9c', '2b82ce15a43db5bb1b5b743b157cdf06e04d8a70fff583070b6dd97eae357918'],
   'foundation.content.article': ['8f7f98c470ffff32e854871e6658dfddd28bb9ec67e84b39fc53200aa6b3382d', 'd23d3541f1fd90a549c4ce694ef433e1ef7d2929fcfb15891f517e0a5ee20155'],
   'foundation.content.steps': ['cec235e376f847137ca0ece86c845a9bc20a586c7c06b5dd15b33988a67c6a94', '806a84af822e4bab79b4752c5eb7cc2c2a24596d3af269b8e236d7fb399aae13'],
-  'foundation.content.news': ['1a28394cfba327ff077120aa6702a683dbe6ac3a23972a6e31e02fe505506dbf', '72c7d7e245c0fb1882335d3d55492adc4d8b1fe9db78a8bc56686d70e760819a'],
+  'foundation.content.news': ['0c81eedd66cc49ff4898bf7333e1a4bed7948acc241086726df08bafea233b86', '3f9c56eea0d628d44ed157b1b727a261abc2a223e0b7482a316b3133dc6ea985'],
   'foundation.features.grid': ['71a4407e7e0adea77b196f50184719ac9abfc71f65ee2dcdfceac83a38d0b330', 'b499c1c41c8607450fedb76656462919ea49606e62e2033f3cd01161323da04b'],
   'foundation.features.bento': ['a2dc1a675e7418d5c2556ea52a7e806e6161269555ad64e897e0233e6ba3f3e5', '0f9112f1b4ddfe8c565af9dd11aea2401eb8452eeada5fe5a91055c226b5f3d0'],
   'foundation.features.alternating': ['2e2f6b05a1f2df6ae0ba7d036b162ace6c2463cdfe29be53bc1231369fd724a3', '00a641742de72d64b89c6ba9aa26dfe63d16873afb947b67f0cd2406ac79286c'],
   'foundation.stats.row': ['c826e415e3747af69aa3eb25d8978e00bfb575464e3da5635df90eeb5c517c03', 'f98a3c002f2c3bca7687389a7231a6b4096f3d00c57ec3244c5315cbd51bc628'],
   'foundation.testimonials.grid': ['ec8c331b18014c645a2c73b38847a9361603acb10addd92653265ba59a72c5eb', 'b39b21255059b07315fcde969c648d2c471a0a1a69028ff879617b1fc6636a91'],
-  'foundation.team.grid': ['f7b3ba2ea13fdd9c449b401fdf3ec2567df8c43091605fd944521385912356a1', '78e38e4744572a7c06979377807916b818f1246eb8e01715a88a2ce45240b05a'],
+  'foundation.team.grid': ['cb65192d84460865509e280c9e8eae96d1737c118e1b0b5a28b5390ea1bdf46e', '50b7ceb72b907eaa24f7600236ae39eea429930d8a28bc420052ca6dc5ca490d'],
   'foundation.logos.strip': ['14d2b218928d3b8f205421606cf5ac70414ad1138777473f190edd2489be7422', '308aa615e8a61c8330b5bc56813af6855238e33966bfb287f7777da99d1219e2'],
   'foundation.cta.banner': ['e3a9359428088caf03ffe1670fe6e202ea90fda0079dd98066ba5a72cb08c6e7', 'fe3c3cf77e8e427172348651549db1a7b12e532995bc342e002eddbc419151f2'],
-  'foundation.contact.details': ['1a679aba4624ec36328cd8b63c20ed9474222cdf659161efb405116e3c817d85', 'f991b97a23d784116ddd0239532beb4a9ad88aa56f155a77053e161fbfd37594'],
+  'foundation.contact.details': ['b4e2738e81d80d8ec1b344ed650e9774a38c19160d925310faa7db3ad728e4f2', '5b1143e2f1290d7914cafb90811158e69ef33fdd2f544c9b9f937c0e95d8f106'],
   'foundation.pricing.plans': ['9048dd0c21381e11b9a6a352e6ceaaeccd8bd6670afc9806d7f4ad3179466c84', '25838a469ed5734ac70f19d7f4d3a9efa03b4337e881265e1e21c1448cb76d93'],
   'foundation.pricing.compare': ['094577cbb9ed1264bfa24056ab4d371b76a73cf66a97c206f5295fca5221bdc8', 'addefdeb2490d99eb0e20deda92d93f53cbb75f273e546a9d8b79944f79f574c'],
   'foundation.data.table': ['fa52787d1be9e06fa279bd87f54c41d4bbff63db7e5bb3de39c5ad78a8612d0f', '2d3ba8bb143b9091ec92c9860c4e3a14d959398f8b5cf4e01c4145f8fbdf3e78'],
-  'foundation.faq.list': ['5174eb0c3f00db35183ac1b66241bab39a10591735db454c47885e59d6680088', 'bb1fc95b30dd2d50da30cc7022193795c317cec5de0f612b5d0df5c66f1aaa0c'],
-  'foundation.blog.featured': ['e8806d505fc10699144fbc933865c6bbc85dbacdf41bbfc982b100c83af66198', '983d0f6b5be08d5217cedc7270268e55e131c910fa31be39ee06502cdffcdca0'],
-  'foundation.blog.grid': ['c9dcef0f40ce573dcd41bdb3415a6be85f1d57ec357962eaa5898b608f2f8fc8', '2476d86566e866af1c69997dbe6e94ae6123c3bb30a0d8f6f34d3d0d6c765327'],
-  'foundation.blog.list': ['d0146002092c22618ea2dc67ddbac323f10457d9a6d67c71500fa0eb6f9ee65b', 'a352186a83625059e1f60a84a601b617e3cc05adb3ac78a9f1c589763a6270a7'],
+  'foundation.faq.list': ['62a09467a2629a8c4583b260bd29df33418cb28636c9cd3df7f96eae3fc00c10', '15312dcb291fdb06990df960a8daaf8588d6fd41dff8b7a87044f248af2b4ca8'],
+  'foundation.blog.featured': ['5a557af583a707aecaff2a3bd57f6705e635149cdd31c84e88283cd8e60537e1', '0da7e9574d1f1e76f91ad9786bf3de3cde676803f28d9584d771aa61d3f13382'],
+  'foundation.blog.grid': ['ae0bc1a6465ea340f9d7320a72053db67e7df9480fca835e7af39a73689a47c2', '3a9b61fca4b5db1eb8d3be5e0526cb35d39e3db5d67e9cebeee8e01ba5ce3162'],
+  'foundation.blog.list': ['fd46130f7336e32e1511854809b32734e11b94d466376f24e8a50d25f6ab8243', '4b6844e492cfc90b05f6f9d0d0aacb5f2618010836e4aa4eb051023560e34e2f'],
   'foundation.layout.section': ['94d79c7c608f74ba7572a2d32f87f9c7e88b2f49d36d400afc617515317fceee', '94d79c7c608f74ba7572a2d32f87f9c7e88b2f49d36d400afc617515317fceee'],
   'foundation.layout.split': ['6a3f781067bec0bf6a9018cbd14efdeae59c35bdb9b98e47f49a4435a0a03eae', '6a3f781067bec0bf6a9018cbd14efdeae59c35bdb9b98e47f49a4435a0a03eae'],
   'foundation.block.feature': ['e4e393e72f830dd1c6ebb5f1a408bc3ebd0fd001073c12e0a655fd243bd3dae0', 'cc173d5901a941bf6166cedc89ae78eed8ac1fe25f7e9a9412731582939f957a'],
@@ -89,6 +91,9 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
   'foundation.block.callout': ['d3fa64ead5107696e802520114b8340ba9402d6bb950bc62b07e11a621dd72a9', 'f87223fe9a661e51787e25366a496a8ad55d7cfaf7d090874467d27087a98578'],
   'foundation.block.download': ['50c7679a218a74bb8f8fefebc0946d0c067844aa01ed5d21c1de7cbfb6ff29bb', '740c4ab97aa016ac5740f58e72d1e478c8dacf47ad9a6b6c0bf7c55e70ae11a8'],
   'foundation.block.facts': ['058227e4cc1f92d06f65e7acec3fbfe5de146bdf87a4e96332a6842bde1bd320', '143fb46282d5a14bae33c7311673a704dd7182c85bf416028187df6887e800d0'],
+  // The browser's own audio player and transcript disclosure (#1945) need no script.
+  'foundation.media.audio': ['866cf15259267d9b73e3988a494d7dca2f06ec23796ac2ca15f608d845d788b6', 'eae326dd1087c30e8ee8dcbbc2fdd9de9665de6588d5ccf05b9322d10eb8fcf3'],
+  'foundation.block.audio': ['f1967c8e302b63feea10e6614f4ec597be1e35ed947fed6fd929a8b80f969f2d', 'd5e83bbd5d24bfc4092a842969b5252fc3e8adeddd25a287af9b278d86a61fc4'],
   'foundation.shell.footer': ['d70661c2a533ffc71d162dab1bb75707aead2ad1b78d26236e3b7bfac345a19e', 'dd60fd0df240fc2a81c4835043bed2282fcef336556ef06397b63bcc05d10d3c']
 };
 
@@ -101,17 +106,19 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
  * no notice while it sticks (headerNotice).
  */
 export const HEADER_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
-  'foundation.shell.header': ['8105a7dbf7c63077b79bdba2092d9bc38fbadeb1939d2ad29a78087efb95c097', '5c2ff40e7c0875d2da11917d3ee939fdcf61220579628f0be883e0698433ff32']
+  'foundation.shell.header': ['38bae4abc503364201308ec842a95781d85565dc845f3a5a852b77a7560fccff', 'da6586a09076be3c364f1911e1534b9430c1b14236c271c91e0ff2940e408429']
 };
 /**
  * What the checked header's script does for its phone menu, for a page served as plain HTML that shows the header
  * (staticHeaderPageIds), where that script never runs: choosing a link in the header closes the menu before the browser
  * follows it, so a section on the same page is not left under it (a link in its menu or notice, as the script's own
  * choice does: the brand, which that script leaves alone, keeps it open); Escape closes it, back to its button from inside the
- * header (or from nowhere); a press or focus outside the header closes it. One classic script in the page's head,
+ * header (or from nowhere); a press or focus outside the header closes it. Cmd+K or Ctrl+K outside a field follows the
+ * header's search link, as its script does, heard on the window after the page's own listeners. One classic script in
+ * the page's head,
  * listening on the document, so it needs no markup of its own and does nothing on a page where no menu is open.
  */
-export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h)=>{const m=h.querySelector('details.so-header__menu[open]');if(m)m.open=false;return m;};const outside=(e)=>{for(const h of d.querySelectorAll('.so-header'))if(!(e.target instanceof Node&&h.contains(e.target)))close(h);};d.addEventListener('click',(e)=>{const h=e.target instanceof Element?e.target.closest('.so-header__nav a[href], .so-header__notice a[href]')?.closest('.so-header'):null;if(h)close(h);});d.addEventListener('keydown',(e)=>{if(e.key!=='Escape')return;const f=d.activeElement;for(const h of d.querySelectorAll('.so-header')){const m=close(h);if(m&&(!f||f===d.body||h.contains(f)))m.querySelector('summary')?.focus();}});d.addEventListener('pointerdown',outside);d.addEventListener('focusin',outside);})();</script>`;
+export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h)=>{const m=h.querySelector('details.so-header__menu[open]');if(m)m.open=false;return m;};const outside=(e)=>{for(const h of d.querySelectorAll('.so-header'))if(!(e.target instanceof Node&&h.contains(e.target)))close(h);};d.addEventListener('click',(e)=>{const h=e.target instanceof Element?e.target.closest('.so-header__nav a[href], .so-header__notice a[href]')?.closest('.so-header'):null;if(h)close(h);});d.addEventListener('keydown',(e)=>{if(e.key!=='Escape')return;const f=d.activeElement;for(const h of d.querySelectorAll('.so-header')){const m=close(h);if(m&&(!f||f===d.body||h.contains(f)))m.querySelector('summary')?.focus();}});d.addEventListener('pointerdown',outside);d.addEventListener('focusin',outside);addEventListener('keydown',(e)=>{if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.shiftKey||!(e.key==='k'||e.key==='K')||e.ctrlKey===e.metaKey||e.composedPath().some((t)=>t instanceof Element&&t.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="searchbox"]')))return;const seen=(el)=>typeof el.checkVisibility==='function'?el.checkVisibility({visibilityProperty:true}):el.getClientRects().length>0;const a=[...d.querySelectorAll('.so-header__search')].find(seen);if(!a||[...d.querySelectorAll('dialog[open], [aria-modal="true"]')].some(seen))return;e.preventDefault();a.click();});})();</script>`;
 
 const STATIC_DIGESTS: ReadonlySet<string> = new Set(Object.values(STATIC_CODE).flat());
 const HEADER_DIGESTS: ReadonlySet<string> = new Set(Object.values(HEADER_CODE).flat());
@@ -254,12 +261,14 @@ class Checker {
     const site = this.siteBlocker();
     if (site) return site;
     if (this.addressesTaken().has(pageFile(page))) return { static: false, blocker: 'address' };
-    // In the order the page shows them: the header, the page's own content, the footer.
+    // In the order the page shows them: the header, the page's own content, the footer, each in the page's language
+    // (src/shared/shell-languages.ts).
     const shell = state.site?.shell;
+    const shown = (tree: NodeTree | undefined) => (tree && typeof tree === 'object' && Array.isArray(tree.rootIds) && tree.nodes && typeof tree.nodes === 'object' ? shellFor(tree, pageLanguage(state.site, page), siteLanguage(state.site)) : tree);
     const trees: Array<[NodeTree | undefined, ShellPart | undefined]> = [
-      [shell?.header, 'header'],
+      [shown(shell?.header), 'header'],
       [page, undefined],
-      [shell?.footer, 'footer']
+      [shown(shell?.footer), 'footer']
     ];
     for (const [tree, part] of trees) {
       if (part && !showsPart(page, part)) continue;

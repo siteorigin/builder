@@ -100,6 +100,7 @@ const MORE: Record<string, string> = {
   inspect_element: 'Read one field at a time with prop (and offset for a long one).',
   search_components: 'Search with a lower limit or narrower words.',
   search_assets: 'Search with a lower limit or narrower words.',
+  search_site_content: 'Search on from nextOffset with a lower limit.',
   list_collection_entries: 'List the rest from a later offset.',
   read_collection_entry: 'Read the rest from a later offset.',
   read_layout: 'Read one section at a time with read_layout and its nodeId.',

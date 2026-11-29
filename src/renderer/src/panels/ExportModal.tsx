@@ -110,7 +110,7 @@ function openDraftLink(l: DraftLink) {
     return;
   }
   if (l.owner.kind === 'shell') {
-    if (!goToShellPart(l.owner.id)) return toast(`No page shows the shared ${l.owner.id}, so the link is not on any page.`, 'info');
+    if (!goToShellPart(l.owner.id, l.nodeId)) return toast(`No page shows the shared ${l.owner.id}, so the link is not on any page.`, 'info');
   } else if (pageOutOfSight(s, l.owner.id)) selectPage(l.owner.id);
   setState({ modal: null, mode: 'edit', selection: { owner, instancePath: [], nodeId: l.nodeId }, rightTab: 'inspect', dockOpen: true, definitionMode: null });
   setTimeout(() => openSection('content'), 50);
@@ -1252,7 +1252,7 @@ export function ExportModal() {
             {health && <HealthSummary notes={health} disabled={locked} />}
             {plan && pagesText?.long && <PageLists published={plan.published} drafts={plan.drafts} />}
             {history}
-            {state && <ClientReview key={workspaceKey} state={state} startOpen={reviewFirst.current} workspaceKey={workspaceKey} blocked={websiteUnavailable} otherBusy={!!busy} busy={reviewBusy} onBusy={setReviewBusy} />}
+            {state && <ClientReview key={workspaceKey} state={state} startOpen={reviewFirst.current} workspaceKey={workspaceKey} blocked={blocked || toolsSettingUp} otherBusy={!!busy} busy={reviewBusy} onBusy={setReviewBusy} />}
           </>
         )}
       </div>

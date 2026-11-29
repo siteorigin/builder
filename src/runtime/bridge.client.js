@@ -1869,6 +1869,11 @@ for (const t of ['pointerdown', 'mousedown', 'touchstart']) {
 }
 document.addEventListener('keydown', (e) => {
   if (editing) return;
+  // Cmd+K and Ctrl+K open the editor's command menu in Preview as in Edit, so the page's own use of them away from a
+  // field (the header's search link) never acts on the same press. Text being edited, and a field the page's own code
+  // handles them in, keep them (Cmd+K adds a link there).
+  const field = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || e.target instanceof HTMLSelectElement || (e.target instanceof HTMLElement && e.target.isContentEditable);
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && (e.key === 'k' || e.key === 'K') && !field) e.stopPropagation();
   if (mode !== 'edit') return;
   // A component's tabs choose their panel from the keyboard in Preview only. In Edit a click on one selects it, and the
   // arrows, Home and End would otherwise change what the canvas shows behind the author's back.
@@ -1944,6 +1949,12 @@ function targetOf(url) {
 }
 /** Where a form posts: its action, or the page itself when it has none (as Netlify Forms do). */
 const postsTo = (form) => destinationOf(formAttr(form, 'action') || location.href);
+/**
+ * Whether a write to `to` is the just-submitted form's: to where it posts, or for a Netlify form to the page itself too,
+ * where the theme's form sends from its code while its action names the page Netlify shows after a send without
+ * JavaScript.
+ */
+const postsHere = (form, to) => postsTo(form) === to || (isNetlify(form) && destinationOf(location.href) === to);
 /**
  * Where a form would send a live test: an address of its own on another site, or one of this site's own API endpoints
  * (/api/…, #1879), which the preview's server runs, from a theme form that says it sends to one (data-project-endpoint)
@@ -2061,8 +2072,9 @@ function sendingForm(url, method, body) {
   // Still counted once the form has left the page or the visitor has moved on: its code may be sending yet.
   const recent = lastSubmit && Date.now() - lastSubmit.at < SUBMIT_WINDOW ? lastSubmit : null;
   if (write) {
-    if (recent && postsForm(recent.form) && postsTo(recent.form) === to) return recent.form;
-    const posting = to && formsOnPage().find((f) => postsTo(f) === to);
+    if (recent && postsForm(recent.form) && postsHere(recent.form, to)) return recent.form;
+    // A Netlify form posts to its page, whatever its action names (the page Netlify shows after a send without JavaScript).
+    const posting = to && formsOnPage().find((f) => (isNetlify(f) ? destinationOf(location.href) : postsTo(f)) === to);
     if (posting) return posting;
   } else if (!to || new URL(to).origin === location.origin) return null;
   return recent && carriesAnswers(recent, url, body) ? recent.form : null;
@@ -5415,12 +5427,11 @@ let forced = null;
 /** The elements marked now. */
 const forcedEls = new Set();
 const FORCE_ATTR = 'data-so-force-state';
-const FORCE_STATES = ['hover', 'focus', 'active', 'groupHover', 'groupFocus'];
+const FORCE_STATES = ['hover', 'selected', 'focus', 'active', 'groupHover', 'groupFocus'];
 /**
- * The pseudo-classes a mark stands in for. `:focus-within` stands for an interaction group with focus inside it (its
- * own mark, `within`), so showing an element focused never shows the groups around it as holding focus.
+ * The marks the pseudo-classes a mark stands in for take. `:focus-within` stands for an interaction group with focus
+ * inside it (its own mark, `within`), so showing an element focused never shows the groups around it as holding focus.
  */
-const FORCE_PSEUDO = /(?<!\\):(hover|focus-visible|focus-within|focus|active)(?![\w-])/g;
 const FORCE_OF = { hover: 'hover', 'focus-visible': 'focus', 'focus-within': 'within', focus: 'focus', active: 'active' };
 /**
  * A group state is shown on the interaction groups around the selected element (`.so-group`), not on it: each is
@@ -5428,26 +5439,27 @@ const FORCE_OF = { hover: 'hover', 'focus-visible': 'focus', 'focus-within': 'wi
  * group around that one, up to a modal dialog, over the page, beyond which nothing counts as hovered.
  */
 const GROUP_MARK = { groupHover: 'hover', groupFocus: 'within' };
+/**
+ * What a selector is read for, in one pass so text between quotes is never taken for a state: a quoted string (text,
+ * `[title=":hover"]`), the attribute selectors a chosen tab, an on toggle or an open disclosure matches
+ * (`[aria-selected="true"]`, written so by the CSSOM), and the pseudo-classes of FORCE_OF.
+ */
+const FORCE_TOKEN = /("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')|\[(aria-(?:selected|pressed|expanded))=(?:"true"|'true'|true)\]|(?<!\\):(hover|focus-visible|focus-within|focus|active)(?![\w-])/g;
 
 /**
  * A selector whose interactive pseudo-classes an element marked as in that state also matches, or null when it has
- * none, or is already rewritten. `:is()` takes the weight of its heaviest argument, so the rule keeps its weight.
+ * none, or is already rewritten. `:is()` takes the weight of its heaviest argument, so the rule keeps its weight. An
+ * element marked as selected matches the attribute its own control carries, whatever its value now, so showing a tab
+ * selected never shows a disclosure's or a toggle's theme rules for the other two attributes.
  */
 function forcedSelector(sel) {
   if (!sel || sel.includes(FORCE_ATTR)) return null;
   let found = false;
-  // Quoted attribute values (`[title=":hover"]`) are text, never a state, and stay as they are.
-  const out = sel
-    .split(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*')/)
-    .map((part, i) =>
-      i % 2
-        ? part
-        : part.replace(FORCE_PSEUDO, (m, p) => {
-            found = true;
-            return `:is(${m}, [${FORCE_ATTR}="${FORCE_OF[p]}"])`;
-          })
-    )
-    .join('');
+  const out = sel.replace(FORCE_TOKEN, (m, quoted, attr, pseudo) => {
+    if (quoted) return m;
+    found = true;
+    return attr ? `:is(${m}, [${attr}]:where([${FORCE_ATTR}="selected"]))` : `:is(${m}, [${FORCE_ATTR}="${FORCE_OF[pseudo]}"])`;
+  });
   return found ? out : null;
 }
 function forceRules(rules) {
@@ -6151,6 +6163,9 @@ const style = document.createElement('style');
 // A placement's styles for a code component are important, so hiding takes the weight of an id no element has.
 style.textContent =
   'html[data-so-editing] a, html[data-so-editing] summary, html[data-so-editing] button { cursor: default; } html[data-so-editing] [contenteditable] { cursor: text; }' +
+  // A link a theme stretches over its card (`so-stretched-link`, a whole-card tap for touch) takes no click in Edit
+  // beyond its own box, so the card's picture and text stay pickable on a touch-screen computer too.
+  ' html[data-so-editing] .so-stretched-link::before, html[data-so-editing] .so-stretched-link::after { pointer-events: none; }' +
   ' html:not([data-so-editing]) :is([data-so-unlinked], [data-so-editor-only]):not(#so-editor) { display: none !important; }' +
   // A blog feed that lists nothing is left off the website (the theme's base styles); Edit shows it, to be changed.
   " html[data-so-editing] :is([class$='-blog-grid__root'], [class*='-blog-grid__root '], [class$='-blog-list__root'], [class*='-blog-list__root ']):not(:has(li)):not(#so-editor)," +

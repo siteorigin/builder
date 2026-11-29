@@ -473,12 +473,12 @@ describe('page languages in the website', () => {
       // The layout keeps <html lang> in step on client-side navigation, for every page in another language.
       const layout = files.get('src/routes/+layout.svelte')!;
       expect(layoutTable(layout)).toEqual({ '/de/ueber-uns': 'de', '/fr/a-propos': 'fr' });
-      expect(layout).toContain('const language = $derived(page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : "en");');
+      expect(layout).toContain('const language = $derived(missing ? missing.language : page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : "en");');
       expect(layout).toContain('document.documentElement.lang = language;');
       expect(layout).toContain('afterNavigate(updateLanguage);');
       // No page runs the other way, and every one runs the site's way.
       expect(layout).toContain('const pageDirections = {};');
-      expect(layout).toContain('document.documentElement.dir = id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : "ltr";');
+      expect(layout).toContain('document.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : "ltr";');
       expect(() => compile(layout, { generate: 'server', filename: 'src/routes/+layout.svelte', runes: true })).not.toThrow();
       expect(() => compile(layout, { generate: 'client', filename: 'src/routes/+layout.svelte', runes: true })).not.toThrow();
     }
@@ -502,7 +502,7 @@ describe('page languages in the website', () => {
       expect(render('/he/odot', ["<html DIR='ltr' lang=en>"])[0]).toBe('<html dir="rtl" lang="he">');
       const layout = files.get('src/routes/+layout.svelte')!;
       expect(layout).toContain('const pageDirections = {\n\t\t"/he/odot": "rtl"\n\t};');
-      expect(layout).toContain('document.documentElement.dir = id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : "ltr";');
+      expect(layout).toContain('document.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : "ltr";');
       expect(() => compile(layout, { generate: 'client', filename: 'src/routes/+layout.svelte', runes: true })).not.toThrow();
     }
     // An Arabic site runs right to left: its French page is the one that runs the other way.

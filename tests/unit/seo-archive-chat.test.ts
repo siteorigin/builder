@@ -93,13 +93,19 @@ describe('update_archive_seo', () => {
     expect((session.state.collections.journal.settings.taxonomies.categories.terms.materials as { description?: string }).description ?? '').toBe('');
   });
 
-  it('renames a tag but refuses its description, saying the website writes it', async () => {
+  it('sets a tag\'s description and whether search engines may list it, and refuses noindex elsewhere', async () => {
     const session = await open(journal());
     const h = sessionHost(session);
+    const terms = () => session.state.collections.journal.settings.taxonomies.tags.terms;
+    expect(await tool(h, { collectionId: 'journal', taxonomy: 'tags', termId: 'clay', description: 'All about clay.', noindex: true })).toMatchObject({ ok: true });
+    expect(terms().clay).toEqual({ label: 'Clay', description: 'All about clay.', noindex: true });
+    expect(await tool(h, { collectionId: 'journal', taxonomy: 'tags', termId: 'clay', noindex: false })).toMatchObject({ ok: true });
+    expect(terms().clay).toEqual({ label: 'Clay', description: 'All about clay.' });
+    expect(await tool(h, { collectionId: 'journal', taxonomy: 'tags', termId: 'clay', description: '' })).toMatchObject({ ok: true });
+    expect(terms().clay).toEqual({ label: 'Clay' });
     const before = structuredClone(session.state);
-    const refused = await tool(h, { collectionId: 'journal', taxonomy: 'tags', termId: 'clay', description: 'All about clay.' });
+    const refused = await tool(h, { collectionId: 'journal', taxonomy: 'categories', termId: 'materials', noindex: true });
     expect(refused.ok).toBe(false);
-    expect(JSON.stringify(refused.content)).toMatch(/tag's description cannot be changed/);
     expect(session.state).toEqual(before);
     expect(await tool(h, { collectionId: 'journal', termId: 'clay', name: 'Stoneware clay' })).toMatchObject({ ok: true });
     expect(session.state.collections.journal.settings.taxonomies.tags.terms.clay.label).toBe('Stoneware clay');
@@ -110,7 +116,7 @@ describe('update_archive_seo', () => {
     const h = sessionHost(session);
     expect(JSON.stringify((await tool(h, { collectionId: 'blog', description: 'x' })).content)).toMatch(/Collections: journal/);
     expect(JSON.stringify((await tool(h, { collectionId: 'journal', termId: 'glaze', description: 'x' })).content)).toMatch(/materials \(categories\).*clay \(tags\)/);
-    expect(JSON.stringify((await tool(h, { collectionId: 'journal', taxonomy: 'tags', description: 'x' })).content)).toMatch(/name the category or tag/);
+    expect(JSON.stringify((await tool(h, { collectionId: 'journal', taxonomy: 'tags', description: 'x' })).content)).toMatch(/name the term whose archive to change/);
     expect(JSON.stringify((await tool(h, { collectionId: 'journal' })).content)).toMatch(/at least one setting/);
     const before = structuredClone(session.state);
     expect(JSON.stringify((await tool(h, { collectionId: 'journal', description: 'Notes.', name: '  ' })).content)).toMatch(/a name has words/);
@@ -120,7 +126,7 @@ describe('update_archive_seo', () => {
   it('asks which one when a category and a tag share an ID, and changes the one named', async () => {
     const session = await open(applyOperations(journal(), [{ type: 'collection.createTerm', collectionId: 'journal', taxonomyId: 'tags', label: 'Materials tag', termId: 'materials' }]).state);
     const h = sessionHost(session);
-    expect(JSON.stringify((await tool(h, { collectionId: 'journal', termId: 'materials', name: 'Matter' })).content)).toMatch(/both a category and a tag/);
+    expect(JSON.stringify((await tool(h, { collectionId: 'journal', termId: 'materials', name: 'Matter' })).content)).toMatch(/materials.{1,4} is a term of more than one grouping of Journal \(categories, tags\): say which/);
     expect(await tool(h, { collectionId: 'journal', taxonomy: 'tags', termId: 'materials', name: 'Matter' })).toMatchObject({ ok: true });
     expect(session.state.collections.journal.settings.taxonomies.tags.terms.materials.label).toBe('Matter');
     expect(session.state.collections.journal.settings.taxonomies.categories.terms.materials.label).toBe('Materials');
@@ -135,17 +141,20 @@ describe('the archive grant', () => {
 
   it('lets through only what the tool sends for that one index or archive', () => {
     expect(collectionGrantRefusal([{ type: 'collection.update', collectionId: 'journal', description: 'd', name: 'N' }], index, collections)).toBeNull();
-    expect(collectionGrantRefusal([{ type: 'collection.update', collectionId: 'journal', categoryDescription: { termId: 'materials', description: 'd' } }, { type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'categories', termId: 'materials', label: 'M', newTermId: 'materials' }], category, collections)).toBeNull();
+    expect(collectionGrantRefusal([{ type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'categories', termId: 'materials', description: 'd' } }, { type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'categories', termId: 'materials', label: 'M', newTermId: 'materials' }], category, collections)).toBeNull();
     expect(collectionGrantRefusal([{ type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'tags', termId: 'clay', label: 'C', newTermId: 'clay' }], tag, collections)).toBeNull();
+    expect(collectionGrantRefusal([{ type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'tags', termId: 'clay', noindex: true } }], tag, collections)).toBeNull();
   });
 
   it('refuses anything else of the collection, another term, a new address, or another collection', () => {
     const refuse = (ops: EditOperation[], grant: typeof index | typeof category | typeof tag) => expect(collectionGrantRefusal(ops, grant, collections), JSON.stringify(ops)).toBeTruthy();
     refuse([{ type: 'collection.update', collectionId: 'journal', route: '/notes/' }], index);
-    refuse([{ type: 'collection.update', collectionId: 'journal', categoryDescription: { termId: 'materials', description: 'd' } }], index);
+    refuse([{ type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'categories', termId: 'materials', description: 'd' } }], index);
     refuse([{ type: 'collection.update', collectionId: 'journal', description: 'd' }], category);
-    refuse([{ type: 'collection.update', collectionId: 'journal', categoryDescription: { termId: 'other', description: 'd' } }], category);
-    refuse([{ type: 'collection.update', collectionId: 'journal', categoryDescription: { termId: 'clay', description: 'd' } }], tag);
+    refuse([{ type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'categories', termId: 'other', description: 'd' } }], category);
+    refuse([{ type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'categories', termId: 'clay', description: 'd' } }], tag);
+    refuse([{ type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'tags', termId: 'other', noindex: true } }], tag);
+    refuse([{ type: 'collection.update', collectionId: 'journal', termSearch: { taxonomyId: 'tags', termId: 'clay', noindex: true } }], category);
     refuse([{ type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'categories', termId: 'materials', label: 'M', newTermId: 'm' }], category);
     refuse([{ type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'categories', termId: 'materials', label: 'M' }], category);
     refuse([{ type: 'collection.renameTerm', collectionId: 'journal', taxonomyId: 'categories', termId: 'materials', label: 'M', newTermId: 'materials' }], index);
@@ -221,25 +230,26 @@ describe('a request sent from the SEO view with no page or post chosen', () => {
     expect(env.adapter.requests).toHaveLength(2);
   });
 
-  it('from a tag archive: the model is told a tag’s description is the website’s', async () => {
-    const env = await setup([() => finish('A tag’s description is written by the website.')]);
+  it('from a tag archive: the model is told it can change the description and the search-engine choice', async () => {
+    const env = await setup([() => finish('Done.')]);
     expect((await env.send('Change this tag’s description', { ...env.base, seo: { view: 'archive', collectionId: 'journal', term: { taxonomy: 'tags', id: 'clay' }, title: 'Clay' } })).ok).toBe(true);
     const ctx = editorContext(env.adapter.requests[0]);
     expect(ctx.seoView).toMatchObject({ open: 'archive', taxonomy: 'tags', termId: 'clay', description: null });
-    expect(ctx.seoView.note).toMatch(/A tag's description cannot be changed here: search results and link previews show writtenDescription/);
+    expect(ctx.seoView).toMatchObject({ noindex: false });
+    expect(ctx.seoView.note).toMatch(/changes its description, whether search engines may list it, and its name/);
   });
 
-  it('from a tag given a description when it was made: the model is told that one shows, and still cannot change it', async () => {
-    const env = await setup([() => finish('That tag keeps the description it came with.')]);
+  it('from a tag given a description and hidden from search engines: the model is told both', async () => {
+    const env = await setup([() => finish('Done.')]);
     const terms = env.session.state.collections.journal.settings.taxonomies.tags.terms;
     expect(terms.clay).toBeTruthy();
     // As an import can leave it: the tag's own description, which the website shows.
     const state = structuredClone(env.session.state);
-    (state.collections.journal.settings.taxonomies.tags.terms.clay as { description?: string }).description = 'Everything clay.';
+    Object.assign(state.collections.journal.settings.taxonomies.tags.terms.clay, { description: 'Everything clay.', noindex: true });
     const { seoViewGlance } = await import('@agent/seo-view-context');
     const glance = seoViewGlance(state, { view: 'archive', collectionId: 'journal', term: { taxonomy: 'tags', id: 'clay' }, title: 'Clay' });
-    expect(glance).toMatchObject({ description: 'Everything clay.' });
-    expect(glance.note).toMatch(/cannot be changed here: search results and link previews show description/);
+    expect(glance).toMatchObject({ description: 'Everything clay.', noindex: true });
+    expect(glance.note).toMatch(/are asked not to list it/);
   });
 
   it('from the Overview: the model is told the Overview is open, and may change the whole site', async () => {
@@ -262,7 +272,10 @@ describe('a request sent from the SEO view with no page or post chosen', () => {
     const unreadable = 'Your message could not be read. Try sending it again.';
     const seo = { view: 'archive' as const, collectionId: 'journal', title: 'Journal' };
     expect(await env.send('x', { ...env.base, seo: { view: 'nope' } as never })).toMatchObject({ ok: false, message: unreadable });
-    expect(await env.send('x', { ...env.base, seo: { ...seo, term: { taxonomy: 'departments', id: 'x' } } as never })).toMatchObject({ ok: false, message: unreadable });
+    expect(await env.send('x', { ...env.base, seo: { ...seo, term: { taxonomy: 'Not a grouping', id: 'x' } } as never })).toMatchObject({ ok: false, message: unreadable });
+    expect(await env.send('x', { ...env.base, seo: { ...seo, term: { taxonomy: 'page', id: 'x' } } as never })).toMatchObject({ ok: false, message: unreadable });
+    // A grouping the collection does not have is an archive that has gone, as a term it does not have is.
+    expect(await env.send('x', { ...env.base, seo: { ...seo, term: { taxonomy: 'departments', id: 'x' } } as never })).toMatchObject({ ok: false, message: 'Journal is no longer on the site. Choose something in the SEO list, then send again.' });
     expect(await env.send('x', { ...env.base, scope: 'page', seo })).toMatchObject({ ok: false, message: unreadable });
     expect(await env.send('x', { ...env.base, seo, post: { collectionId: 'journal', entryId: 'en_glaze', title: 'Glazing at home' } })).toMatchObject({ ok: false, message: unreadable });
     expect(await env.send('x', { ...env.base, seo, task: 'component' })).toMatchObject({ ok: false, message: unreadable });

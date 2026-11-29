@@ -192,16 +192,16 @@ await pause(300);
 
 // ---- Both closed with settings of the author's own ----
 await setOpen('Site details', false);
-await mustApply([{ type: 'site.update', notFoundHeading: 'We can’t find that page', notFoundMessage: 'It may have moved when we rebuilt the site. Try the menu, or start again from the home page.' }], 'Design capture: own not-found wording');
+await mustApply([{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: 'We can’t find that page', notFoundMessage: 'It may have moved when we rebuilt the site. Try the menu, or start again from the home page.' } } }], 'Design capture: own not-found wording');
 await shot('closed-set', headSel('Not-found page'), { themes: ['light', 'dark'], before: () => scrollToEl(details(), 40) });
-await mustApply([{ type: 'site.update', notFoundHeading: '', notFoundMessage: '' }], 'Design capture: not-found wording back');
+await mustApply([{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: '', notFoundMessage: '' } } }], 'Design capture: not-found wording back');
 
 // ---- The Not-found page open, built-in wording ----
 await setOpen('Not-found page', true);
 await shot('notfound-default', `${notFound()} .section-body`, { themes: ['light', 'dark'], before: () => scrollToEl(notFound()) });
 
 // ---- Wording of the author's own in two of its three fields ----
-await mustApply([{ type: 'site.update', notFoundHeading: 'We can’t find that page', notFoundMessage: 'It may have moved when we rebuilt the site. Try the menu, or start again from the home page.' }], 'Design capture: own not-found wording');
+await mustApply([{ type: 'site.update', visitorText: { language: 'en', text: { notFoundHeading: 'We can’t find that page', notFoundMessage: 'It may have moved when we rebuilt the site. Try the menu, or start again from the home page.' } } }], 'Design capture: own not-found wording');
 await shot('notfound-changed', `${notFound()} .section-body`, { themes: ['light', 'dark'], before: () => scrollToEl(notFound()) });
 
 // ---- The narrowest dock, Site details open at its top ----

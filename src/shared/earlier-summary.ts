@@ -5,7 +5,7 @@
  * messages always give the same summary: the main process stores and extends one with the conversation, and the
  * composer works out the same one from the messages it shows.
  */
-import { turnQuestions, type ChatMessage } from './api';
+import { answeredImage, turnQuestions, type ChatMessage } from './api';
 import { MAX_REPLAYED_ANSWER, REPLAYED_MESSAGES } from './turn-model';
 import { resultAsSaid, runStanding, withoutKeptClaims, type TurnHistory } from './turns';
 
@@ -65,7 +65,7 @@ function brief(raw: unknown, max: number): string {
 }
 
 function attachedNames(raw: unknown): string[] {
-  return Array.isArray(raw) ? raw.filter((i) => !!i && typeof i.name === 'string' && i.name.trim()).map((i) => brief(i.name, 60)) : [];
+  return Array.isArray(raw) ? raw.filter((i) => !!i && typeof i.name === 'string' && i.name.trim()).map((i) => (i.kind === 'font' && typeof i.format === 'string' && i.format.trim() ? `${brief(i.name, 60)} (font family ${brief(i.format, 60)}, assetId: ${brief(i.assetId, 40)})` : brief(i.name, 60))) : [];
 }
 
 /**
@@ -89,7 +89,7 @@ function askedOf(m: ChatMessage): string {
  */
 function answerOf(q: NonNullable<ChatMessage['questions']>[number]): string | undefined {
   if (typeof q.answered !== 'string') return undefined;
-  const picked = typeof q.answeredAssetId === 'string' && Array.isArray(q.images) ? q.images.find((i) => i?.assetId === q.answeredAssetId) : undefined;
+  const picked = answeredImage(q, Array.isArray(q.images) ? q.images : []);
   if (picked && typeof picked.name === 'string') return `image "${brief(picked.name, 60)}" (assetId: ${picked.assetId})`;
   return brief(q.answered.slice(0, MAX_REPLAYED_ANSWER), ANSWER_CHARS);
 }

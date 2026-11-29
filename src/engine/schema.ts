@@ -15,7 +15,7 @@ import { normalizeProp } from './values';
 import { declaredTokens } from './tokens';
 import { ICONS } from '@shared/icons';
 
-const PROP_TYPES = ['string', 'richtext', 'number', 'boolean', 'enum', 'link', 'image', 'icon', 'choices', 'token', 'list', 'table', 'object'] as const;
+const PROP_TYPES = ['string', 'richtext', 'number', 'boolean', 'enum', 'link', 'image', 'video', 'audio', 'icon', 'choices', 'token', 'list', 'table', 'object'] as const;
 /** The property types a live session's Copy Editor may be allowed to change (see engine/copy-editor.ts). */
 const COPY_EDITABLE_TYPES: readonly string[] = ['string', 'richtext', 'image'];
 /** Token groups a token property can choose from. A text style is several values at once, so no style can bind one. */
@@ -200,6 +200,10 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
       break;
     case 'image':
       out.default = { assetId: null, alt: '' };
+      break;
+    case 'video':
+    case 'audio':
+      out.default = { url: '' };
       break;
     case 'icon':
       out.default = 'sparkles';
@@ -514,6 +518,12 @@ export function bindingProblem(state: ProjectState, site: Pick<BindingSite, 'nod
         const from = Object.hasOwn(schema.fields, k) ? schema.fields[k] : undefined;
         if (f.type === 'token' && from && (from.type !== 'token' || from.tokenGroup !== f.tokenGroup))
           return `passes "${schema.label}" to "${to.label}" of "${nested!.name}", whose "${k}" takes ${f.tokenGroup} tokens, not ${from.type === 'token' ? `${from.tokenGroup} tokens` : `a ${from.type}`}.`;
+        // A recording reaches code as its address and download name (#1945): only an audio field takes one, and an
+        // audio field takes nothing else.
+        if (from && (f.type === 'audio') !== (from.type === 'audio')) {
+          const what = (t: string) => (t === 'audio' ? 'a recording' : `a ${t}`);
+          return `passes "${schema.label}" to "${to.label}" of "${nested!.name}", whose "${k}" takes ${what(f.type)}, not ${what(from.type)}.`;
+        }
       }
   }
   // Older fields are type-checked where they are bound; documents saved before these checks keep loading as they did.

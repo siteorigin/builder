@@ -4,7 +4,7 @@
  * width and colors, in a question too, without a revision or a History step.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
@@ -88,7 +88,7 @@ function runner(session: ProjectSession, turns: Array<(req: CanonicalModelReques
 }
 
 describe('ProjectSession.stepHistoryForRun', () => {
-  it("undoes the author's last change for a run that changed nothing, as the author's own step, and lets go of the project", async () => {
+  it("undoes the author's last change for a run that changed nothing, as the author's own step, and goes on holding the project from there", async () => {
     const session = await sessionFor();
     await rename(session, 'Welcome');
     const entries = session.historyInfo().entries.length;
@@ -97,19 +97,25 @@ describe('ProjectSession.stepHistoryForRun', () => {
     expect(r.ok, JSON.stringify(r.error)).toBe(true);
     expect(r.label).toBe('Rename Home to Welcome');
     expect(homeTitle(session)).toBe('Home');
-    const h = session.historyInfo();
-    // Nothing is added to History and nothing taken from it: the step can be redone, from the toolbar too.
-    expect(h.entries.length).toBe(entries);
-    expect(h.canRedo).toBe(true);
+    // Nothing is added to History and nothing taken from it, and the run holds the project from where the step left it
+    // (#2012): the toolbar offers neither Undo nor Redo until it finishes.
+    expect(session.historyInfo().entries.length).toBe(entries);
+    expect(session.activeRun).toMatchObject({ id: 'run_a', startRevision: session.revision, stepped: true });
+    expect(session.runChanged()).toBe(false);
+    expect(session.historyInfo().canRedo).toBe(false);
+    // Its marker names nothing: a crash now restores nothing, the step included.
+    expect(JSON.parse(readFileSync(session.local('sessions', 'active-run.json'), 'utf8'))).toEqual({ id: 'run_a', paths: {} });
+    // Finished with nothing changed after the step, it lets go: the step can be redone, from the toolbar too.
+    expect(await session.completeRun('AI (no changes)')).toBe(false);
     expect(session.activeRun).toBeNull();
     expect(existsSync(session.local('sessions', 'active-run.json'))).toBe(false);
-    expect(await session.completeRun('AI (no changes)')).toBe(false);
+    expect(session.historyInfo().canRedo).toBe(true);
     const redo = await session.redo();
     expect(redo.ok).toBe(true);
     expect(homeTitle(session)).toBe('Welcome');
   });
 
-  it('keeps a step that was saved when something after the save throws, never holding the project again over it', async () => {
+  it('keeps a step that was saved when something after the save throws, going on from where it left the project', async () => {
     const session = await sessionFor();
     await rename(session, 'Welcome');
     await session.beginRun('run_t');
@@ -118,11 +124,47 @@ describe('ProjectSession.stepHistoryForRun', () => {
     });
     const r = await session.stepHistoryForRun('run_t', 'undo', 1);
     expect(r).toMatchObject({ ok: true, label: 'Rename Home to Welcome' });
-    // Its rollback would otherwise write Welcome back under a cursor that says it is undone.
-    expect(session.activeRun).toBeNull();
-    expect((await session.abortRun()).restored).toBe(false);
+    // Its rollback restores the checkpoint the step left, never Welcome under a cursor that says it is undone.
+    expect(session.activeRun).toMatchObject({ id: 'run_t', stepped: true });
+    await session.abortRun();
     expect(homeTitle(session)).toBe('Home');
     expect((await session.redo()).ok).toBe(true);
+    expect(homeTitle(session)).toBe('Welcome');
+  });
+
+  it("records a change made after the step as the run's own History entry, which its rollback alone takes back (#2012)", async () => {
+    const session = await sessionFor();
+    await rename(session, 'Welcome');
+    const entries = session.historyInfo().entries.length;
+    const aiRename = (title: string) => session.apply({ operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title }] }, { label: 'AI', source: 'ai', runId: 'run_f', history: false });
+    await session.beginRun('run_f');
+    expect((await session.stepHistoryForRun('run_f', 'undo', 1)).ok).toBe(true);
+    // One step per run, though it changed nothing since.
+    const again = await session.stepHistoryForRun('run_f', 'redo', 1);
+    expect(again.error?.code).toBe('CONFLICT');
+    expect(again.error?.message).toMatch(/already stepped History once/);
+    expect(homeTitle(session)).toBe('Home');
+    expect((await aiRename('Start here')).ok).toBe(true);
+    // Nor once it has changed the site.
+    expect((await session.stepHistoryForRun('run_f', 'redo', 1)).error?.code).toBe('CONFLICT');
+    // Stopped: only the change after the step goes, and the undone rename can still be redone.
+    expect((await session.abortRun()).restored).toBe(true);
+    expect(homeTitle(session)).toBe('Home');
+    expect(session.historyInfo().canRedo).toBe(true);
+    expect(session.historyInfo().entries.length).toBe(entries);
+    expect(existsSync(session.local('sessions', 'active-run.json'))).toBe(false);
+    // Kept: the change is the run's entry, after the step, leaving the undone rename no longer redoable.
+    await session.beginRun('run_f');
+    expect((await session.stepHistoryForRun('run_f', 'redo', 1)).ok).toBe(true);
+    expect(homeTitle(session)).toBe('Welcome');
+    expect((await aiRename('Start here')).ok).toBe(true);
+    expect(await session.completeRun('AI: Start here')).toBe(true);
+    const h = session.historyInfo();
+    expect(h.entries.length).toBe(entries + 1);
+    expect(h.entries.at(-1)).toMatchObject({ label: 'AI: Start here', runId: 'run_f' });
+    expect(h.canRedo).toBe(false);
+    // Undo on the turn takes back the change after the step, and only that.
+    expect((await session.undoGroup('run_f')).ok).toBe(true);
     expect(homeTitle(session)).toBe('Welcome');
   });
 
@@ -170,20 +212,18 @@ describe('ProjectSession.stepHistoryForRun', () => {
 });
 
 describe('Chat undoes and redoes (#1405)', () => {
-  it('"Undo my last change" steps History once, reports it, and changes nothing more', async () => {
+  it('"Undo my last change" steps History once, reports it, and steps it no more', async () => {
     const session = await sessionFor();
     await rename(session, 'Welcome');
     const { adapter, run } = runner(session, [
       () => [call('c1', 'step_history', { direction: 'undo' })],
-      // The model tries to change something else too, and to step again: the request already made its one change.
-      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Again' }] })],
+      // The model tries to step again: one History step per request.
       () => [call('c3', 'step_history', { direction: 'undo' })],
       () => finish('I undid "Rename Home to Welcome".')
     ]);
     const result = await run('Undo my last change');
     expect(adapter.requests[0].tools.map((t) => t.name)).toContain('step_history');
     expect(resultOf(adapter, 'c1')).toMatchObject({ ok: true, direction: 'undo', label: 'Rename Home to Welcome' });
-    expect(resultOf(adapter, 'c2')).toMatchObject({ ok: false, error: { code: 'CONFLICT', recoverable: false } });
     expect(resultOf(adapter, 'c3')).toMatchObject({ ok: false, error: { code: 'CONFLICT', recoverable: false } });
     expect(resultOf(adapter, 'c3').error.message).toMatch(/already undid "Rename Home to Welcome"/);
     // The model is told what Undo would take back before it calls it, as data (a guest's edit may have named it), never
@@ -193,45 +233,256 @@ describe('Chat undoes and redoes (#1405)', () => {
     expect(JSON.stringify(adapter.requests[0].tools)).not.toContain('Rename Home to Welcome');
     expect(homeTitle(session)).toBe('Home');
     expect(result?.status).toBe('completed');
-    expect(result?.changes.map((c) => c.label)).toEqual(['Undid "Rename Home to Welcome"']);
+    expect(result?.changes).toEqual([{ label: 'Undid "Rename Home to Welcome"', historyStep: 'undo' }]);
     // The step is the author's in History, redone from the toolbar, never this turn's to undo.
     expect(result?.canUndo).toBe(false);
     expect(session.activeRun).toBeNull();
+    expect(existsSync(session.local('sessions', 'active-run.json'))).toBe(false);
     expect(session.historyInfo().canRedo).toBe(true);
     // The system prompt says to use the tool, not to point at a shortcut.
     expect(adapter.requests[0].system).toContain('call step_history');
     expect(adapter.requests[0].system).toContain('when they name a different change, do not call it');
   });
 
-  it('refuses for good a change sent beside the step in the same response, never asking for it again', async () => {
+  it('sends back a change sent beside the step in the same response, to make in the next step against what the step left (#2012)', async () => {
     const session = await sessionFor();
     await rename(session, 'Welcome');
     const both: ModelEvent = { type: 'done', stopReason: 'tool_use', text: '', toolCalls: [
       { id: 'c1', name: 'step_history', arguments: JSON.stringify({ direction: 'undo' }) },
-      { id: 'c2', name: 'apply_operations', arguments: JSON.stringify({ expectedRevision: session.revision + 1, operations: [{ type: 'page.create', title: 'Contact', route: '/contact/' }] }) }
+      { id: 'c2', name: 'apply_operations', arguments: JSON.stringify({ expectedRevision: session.revision + 1, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] }) }
     ] };
-    const { adapter, run } = runner(session, [() => [both], () => finish('Undid the rename; the Contact page needs a new message.')]);
-    const result = await run('Undo that, then create a Contact page');
-    expect(resultOf(adapter, 'c2')).toMatchObject({ ok: false, error: { code: 'CONFLICT', recoverable: false } });
-    expect(adapter.requests).toHaveLength(2);
+    const { adapter, run } = runner(session, [
+      () => [both],
+      () => [call('c3', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => finish('Undid the rename and renamed Home to Start here.')
+    ]);
+    const result = await run('Undo that, then rename Home to Start here');
+    expect(resultOf(adapter, 'c2')).toMatchObject({ ok: false, error: { code: 'STALE_REVISION', recoverable: true } });
+    expect(resultOf(adapter, 'c2').error.message).toMatch(/step_history undid "Rename Home to Welcome" earlier in this response/);
+    expect(resultOf(adapter, 'c3').ok, JSON.stringify(resultOf(adapter, 'c3'))).toBe(true);
+    expect(homeTitle(session)).toBe('Start here');
     expect(result?.status).toBe('completed');
-    expect(result?.changes.map((c) => c.label)).toEqual(['Undid "Rename Home to Welcome"']);
-    // The page the request also asked for is named as not made.
-    expect(result?.checks?.map((c) => c.text).join(' ')).toMatch(/Contact.*was not created/);
+    expect(result?.changes[0]).toEqual({ label: 'Undid "Rename Home to Welcome"', historyStep: 'undo' });
+    expect(result?.changes.length).toBeGreaterThan(1);
+    expect(result?.canUndo).toBe(true);
+  });
+
+  it('is partly done when the change asked for after the step is refused and never made (#2012)', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Welcome');
+    const { adapter, run } = runner(session, [
+      () => [call('c1', 'step_history', { direction: 'undo' })],
+      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: 'page_gone', title: 'Start here' }] })],
+      () => finish('I undid the rename and renamed the page.')
+    ]);
+    const result = await run('Undo that last change, and then rename the Services page to Start here');
+    expect(resultOf(adapter, 'c2').ok).toBe(false);
+    expect(homeTitle(session)).toBe('Home');
+    expect(result?.status).toBe('partial');
+    expect(result?.changes).toEqual([{ label: 'Undid "Rename Home to Welcome"', historyStep: 'undo' }]);
+    expect(result?.checks?.map((c) => c.text)).toContain('A change this request tried after that step was not made. Ask for it again in a new message.');
+    // Nothing of the run's own was kept, so there is nothing to undo or continue, and the step stays the author's.
+    expect(result?.canUndo).toBe(false);
+    expect(result?.incomplete).toBeUndefined();
+    expect(session.activeRun).toBeNull();
+    expect(session.historyInfo().canRedo).toBe(true);
+  });
+
+  it('rolls back only the change made after the step when the request is stopped, keeping the step and its Redo (#2012)', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Welcome');
+    const entries = session.historyInfo().entries.length;
+    const ref: { orch?: Orchestrator } = {};
+    const { adapter, run, orch } = runner(session, [
+      () => [call('c1', 'step_history', { direction: 'undo' })],
+      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => {
+        // The change landed; the author stops the request before it finishes.
+        expect(homeTitle(session)).toBe('Start here');
+        ref.orch!.stop();
+        return finish('Done.');
+      }
+    ]);
+    ref.orch = orch;
+    const result = await run('Undo that last change, and then rename Home to Start here');
+    expect(resultOf(adapter, 'c2').ok).toBe(true);
+    expect(homeTitle(session)).toBe('Home');
+    expect(result?.status).toBe('partial');
+    expect(result?.summary).toMatch(/^Undid "Rename Home to Welcome"\..*The changes made after it were undone\.$/);
+    expect(result?.changes).toEqual([{ label: 'Undid "Rename Home to Welcome"', historyStep: 'undo' }]);
+    expect(result?.canUndo).toBe(false);
+    const h = session.historyInfo();
+    expect(h.entries.length).toBe(entries);
+    expect(h.canRedo).toBe(true);
+    expect(session.activeRun).toBeNull();
+    expect(existsSync(session.local('sessions', 'active-run.json'))).toBe(false);
+    expect((await session.redo()).ok).toBe(true);
+    expect(homeTitle(session)).toBe('Welcome');
   });
 
   it('names a page the page tool could not build after the step', async () => {
     const session = await sessionFor();
     await rename(session, 'Welcome');
-    const { run } = runner(session, [
+    const { adapter, run } = runner(session, [
       () => [call('c1', 'step_history', { direction: 'undo' })],
-      () => [call('c2', 'upsert_page_with_sections', { slug: 'workshops', title: 'Workshops', sections: [{ componentId: 'intro.page', props: { heading: 'Make with us' } }] })],
+      () => [call('c2', 'upsert_page_with_sections', { slug: 'workshops', title: 'Workshops', sections: [{ componentId: 'no.such-component', props: { heading: 'Make with us' } }] })],
       () => finish('Undid the rename.')
     ]);
     const result = await run('Undo that, then build a Workshops page');
-    expect(result?.status).toBe('completed');
+    expect(resultOf(adapter, 'c2').ok).toBe(false);
+    // The page asked for after the step was not made: the request is partly done (#2012).
+    expect(result?.status).toBe('partial');
     expect(result?.checks?.map((c) => c.text).join(' ')).toMatch(/workshops/i);
     expect(Object.values(session.state.pages).some((p) => p.title === 'Workshops')).toBe(false);
+  });
+
+  it('undoes, then makes the follow-up change against the project as the step left it, in the same request (#2012)', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Welcome');
+    const entries = session.historyInfo().entries.length;
+    const { adapter, run, orch, events } = runner(session, [
+      () => [call('c1', 'step_history', { direction: 'undo' })],
+      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => finish('I undid "Rename Home to Welcome" and renamed Home to Start here.')
+    ]);
+    const result = await run('Undo that last change, and then rename Home to Start here');
+    expect(resultOf(adapter, 'c1')).toMatchObject({ ok: true, direction: 'undo', label: 'Rename Home to Welcome' });
+    expect(resultOf(adapter, 'c2').ok, JSON.stringify(resultOf(adapter, 'c2'))).toBe(true);
+    expect(homeTitle(session)).toBe('Start here');
+    expect(result?.status).toBe('completed');
+    expect(result?.changes.map((c) => c.label)).toContain('Undid "Rename Home to Welcome"');
+    expect(result?.changes.length).toBeGreaterThan(1);
+    // The follow-up is this turn's one History entry, recorded after the step: an edit after Undo, so the undone
+    // rename is no longer there to redo.
+    const h = session.historyInfo();
+    expect(h.entries.length).toBe(entries);
+    expect(h.canRedo).toBe(false);
+    expect(session.activeRun).toBeNull();
+    expect(existsSync(session.local('sessions', 'active-run.json'))).toBe(false);
+    // Undo on the turn takes back the follow-up only, leaving the step as it stands.
+    expect(result?.canUndo).toBe(true);
+    const runId = [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.runId;
+    expect((await orch.undoTurn(runId!)).ok).toBe(true);
+    expect(homeTitle(session)).toBe('Home');
+  });
+
+  it('never keeps the change made after the step once the request is stopped as it is kept, so the step can still be redone (#2012)', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Welcome');
+    const ref: { orch?: Orchestrator } = {};
+    const { run, orch } = runner(session, [
+      () => [call('c1', 'step_history', { direction: 'undo' })],
+      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => finish('Undid the rename and renamed Home to Start here.')
+    ]);
+    ref.orch = orch;
+    // The author stops the request as its checked changes are about to be kept.
+    const complete = session.completeRun.bind(session);
+    session.completeRun = (...args: Parameters<ProjectSession['completeRun']>) => {
+      ref.orch!.stop();
+      return complete(...args);
+    };
+    const result = await run('Undo that last change, and then rename Home to Start here');
+    expect(homeTitle(session)).toBe('Home');
+    expect(result?.status).toBe('partial');
+    expect(result?.canUndo).toBe(false);
+    expect(session.activeRun).toBeNull();
+    expect(session.historyInfo().canRedo).toBe(true);
+  });
+
+  it('never says the change made after the step was undone when its rollback could not be confirmed (#2012)', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Welcome');
+    const ref: { orch?: Orchestrator } = {};
+    const { run, orch } = runner(session, [
+      () => [call('c1', 'step_history', { direction: 'undo' })],
+      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => {
+        ref.orch!.stop();
+        return finish('Done.');
+      }
+    ]);
+    ref.orch = orch;
+    // As when another app took the project over: the rollback is reopening's to settle.
+    const abort = session.abortRun.bind(session);
+    session.abortRun = async () => ({ restored: false });
+    const result = await run('Undo that last change, and then rename Home to Start here');
+    expect(result?.status).toBe('failed');
+    expect(result?.summary).toMatch(/could not be confirmed undone/);
+    expect(result?.summary).not.toMatch(/were undone\./);
+    expect(result?.changes).toEqual([{ label: 'Undid "Rename Home to Welcome"', historyStep: 'undo' }]);
+    session.abortRun = abort;
+    await session.abortRun();
+  });
+
+  it('never says the change made after the step was undone when keeping it failed part way (#2012)', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Welcome');
+    const { run } = runner(session, [
+      () => [call('c1', 'step_history', { direction: 'undo' })],
+      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => finish('Undid the rename and renamed Home to Start here.')
+    ]);
+    // As when the journal that keeps the run could not be written: the session lets go of the run, and reopening decides.
+    session.completeRun = async () => {
+      session.activeRun = null;
+      throw new Error('The disk is full.');
+    };
+    const result = await run('Undo that last change, and then rename Home to Start here');
+    expect(result?.status).toBe('failed');
+    expect(result?.summary).toMatch(/could not be confirmed undone/);
+    expect(result?.changes).toEqual([{ label: 'Undid "Rename Home to Welcome"', historyStep: 'undo' }]);
+  });
+
+  it('offers Developer mode when what was asked after the step needs it (#2049, #2012)', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Welcome');
+    const { run } = runner(session, [() => [call('c1', 'step_history', { direction: 'undo' })], () => finish('I undid the rename. A working calculator needs Developer mode, which is off, so it was not added.')]);
+    const result = await run('Undo that last change, and then add a working solar calculator');
+    expect(result?.status).toBe('partial');
+    expect(result?.needs).toBe('developer-mode');
+    expect(result?.changes).toEqual([{ label: 'Undid "Rename Home to Welcome"', historyStep: 'undo' }]);
+    expect(result?.canUndo).toBe(false);
+  });
+
+  it('keeps the change made after the step when the model tries to step History again, however often (#2012)', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Welcome');
+    const { adapter, run } = runner(session, [
+      () => [call('c1', 'step_history', { direction: 'undo' })],
+      () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: session.state.site.homePageId, title: 'Start here' }] })],
+      () => [call('c3', 'step_history', { direction: 'undo' })],
+      () => [call('c4', 'step_history', { direction: 'undo' })],
+      () => finish('Undid the rename and renamed Home to Start here.')
+    ]);
+    const result = await run('Undo that last change, and then rename Home to Start here');
+    expect(resultOf(adapter, 'c4')).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+    expect(homeTitle(session)).toBe('Start here');
+    expect(result?.status).toBe('completed');
+    expect(result?.canUndo).toBe(true);
+  });
+
+  it('counts what the step brought back as the project as it was, never as a problem the change after it made (#2012)', async () => {
+    const session = await sessionFor();
+    await rename(session, 'Welcome');
+    const about = Object.values(session.state.pages).find((p) => p.title === 'About')!;
+    // The rename fixed a build error; undoing it brings the error back.
+    const broken = { severity: 'error' as const, code: 'COMPILE_FAILED', message: 'Home does not build.', owner: { kind: 'page', id: session.state.site.homePageId }, site: 'home' };
+    const { adapter, run } = runner(
+      session,
+      [
+        () => [call('c1', 'step_history', { direction: 'undo' })],
+        () => [call('c2', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'page.update', pageId: about.id, title: 'Our story' }] })],
+        () => finish('Undid the rename and renamed About to Our story.')
+      ],
+      { compileAll: async () => (homeTitle(session) === 'Home' ? [broken] : []) }
+    );
+    const result = await run('Undo that last change, and then rename About to Our story');
+    expect(resultOf(adapter, 'c2').ok).toBe(true);
+    // No repair is asked for: the error is the author's, from before the change.
+    expect(adapter.requests.some((r) => r.items.some((i) => i.kind === 'user' && i.text.startsWith('Validation found new errors')))).toBe(false);
+    expect(result?.status).toBe('completed');
+    expect(session.state.pages[about.id].title).toBe('Our story');
   });
 
   it('redoes in a later request', async () => {
@@ -256,6 +507,10 @@ describe('Chat undoes and redoes (#1405)', () => {
     const names = guest.adapter.requests[0].tools.map((t) => t.name);
     expect(names).not.toContain('step_history');
     expect(names).not.toContain('set_preview');
+    // Nor to a "continue", which carries on a request that may have stepped History already (#2012).
+    const more = runner(session, [() => finish('Done.')]);
+    await more.run('continue');
+    expect(more.adapter.requests[0].tools.map((t) => t.name)).not.toContain('step_history');
     expect(homeTitle(session)).toBe('Welcome');
   });
 });

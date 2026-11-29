@@ -659,8 +659,7 @@ describe('the project lets a run reach a collection only through the post tool',
     await refused([{ type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kilns', termId: 'kilns' }, { ...update, terms: { categories: ['kilns'] } }], { collectionId: 'posts', entryId: 'en_spring' });
     await refused([{ type: 'site.update', name: 'Other' }, update], { collectionId: 'posts', entryId: 'en_spring' });
     await refused([{ type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }], { collectionId: 'posts', entryId: 'en_spring' });
-    // Nor a new address, an old one kept working, or an ID chosen for a new post: the tool sends none of them.
-    await refused([{ ...update, slug: 'spring' }], { collectionId: 'posts', entryId: 'en_spring' });
+    // Nor an old address kept working, or an ID chosen for a new post: the tool sends neither. A new slug it may send (#1953).
     await refused([{ type: 'entry.create', collectionId: 'posts', title: 'New', redirectFrom: '/2019/old/' }], { collectionId: 'posts' });
     await refused([{ type: 'entry.create', collectionId: 'posts', title: 'New', entryId: 'en_chosen' }], { collectionId: 'posts' });
     // Inside a run, the run alone says it is the assistant's.
@@ -676,6 +675,11 @@ describe('the project lets a run reach a collection only through the post tool',
     );
     expect(ok.error).toBeUndefined();
     expect(entry(s.state, 'en_spring')).toMatchObject({ title: 'Spring', terms: { categories: ['news', 'events'], tags: ['glaze'] } });
+    // A new address for the published post lands under the same grant, and its old one keeps working (#1953).
+    const moved = await s.apply({ operations: [{ ...update, slug: 'spring-studio' }] as EditOperation[] }, { ...ai, collectionWrite: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' } });
+    expect(moved.error).toBeUndefined();
+    expect(entry(s.state, 'en_spring').slug).toBe('spring-studio');
+    expect(s.state.site.redirects).toContainEqual(expect.objectContaining({ entryId: 'en_spring', from: expect.stringMatching(/^\/blog\/spring-open-studio\/$/) }));
     await s.close();
   });
 });
@@ -858,12 +862,35 @@ describe('posts in an AI turn', () => {
     expect(entry(env.session.state, 'en_spring').terms.categories).toEqual(['news', 'events']);
   });
 
+  it('changes the whole site from an open post when the author chose it, with the post still what "this" means (#1961)', async () => {
+    const env = await setup([
+      (req) => {
+        const context = JSON.parse(String((req.items[0] as { text: string }).text.split('<editor_context>\n')[1].split('\n</editor_context>')[0]));
+        expect(context.allowedScope).toBe('whole site');
+        expect(context.currentPost).toMatchObject({ collectionId: 'posts', entryId: 'en_spring' });
+        expect(req.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['upsert_page_with_sections', 'upsert_collection_entry']));
+        return [call('u1', 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', categories: ['News', 'Events'] })];
+      },
+      (req) => (expect(result(req)).toContain('\\"ok\\":true'), [call('p1', 'upsert_page_with_sections', { slug: 'home', sections: [{ componentId: 'blog.list', props: { heading: 'Events', collection: 'posts', category: 'events', count: 3 } }] })]),
+      (req) => (expect(result(req)).toContain('\\"ok\\":true'), finish('Filed it under a new Events category and listed Events on Home.'))
+    ]);
+    await env.send('File this under a new Events category and list Events on Home.', { scope: 'site', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring open studio' } });
+    // No question was needed: the author had already allowed it.
+    expect(env.events.some((e) => e.message?.questions?.length)).toBe(false);
+    expect(entry(env.session.state, 'en_spring').terms.categories).toEqual(['news', 'events']);
+    const home = env.session.state.pages[env.home];
+    expect(home.rootIds.map((id) => (home.nodes[id] as InstanceNode).props)).toContainEqual(expect.objectContaining({ heading: 'Events', category: 'events' }));
+  });
+
   it('refuses a request about a post that has gone, or one that names more than the post', async () => {
     const env = await setup([]);
     const home = env.home;
     const base = { pageId: home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
     expect(await env.orch.send('Tighten it', { ...base, post: { collectionId: 'posts', entryId: 'en_gone', title: 'Old post' } })).toMatchObject({ ok: false, message: 'The post “Old post” is no longer in the site. Open a post, then send again.' });
-    expect(await env.orch.send('Tighten it', { ...base, scope: 'site', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring' } })).toMatchObject({ ok: false });
+    // The whole site may be chosen with the post open (#1961), but never its page alone, a selection with it, or a question.
+    expect(await env.orch.send('Tighten it', { ...base, scope: 'page', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring' } })).toMatchObject({ ok: false });
+    expect(await env.orch.send('Tighten it', { ...base, scope: 'selection', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring' } })).toMatchObject({ ok: false });
+    expect(await env.orch.send('Tighten it', { ...base, scope: 'site', mode: 'ask', post: { collectionId: 'posts', entryId: 'en_spring', title: 'Spring' } })).toMatchObject({ ok: false });
     expect(await env.orch.send('Tighten it', { ...base, post: { collectionId: 'posts', entryId: 7, title: 'Spring' } } as unknown as ChatContext)).toMatchObject({ ok: false });
   });
 });

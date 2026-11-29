@@ -47,19 +47,23 @@ import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNo
 import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { followNote } from '@shared/site-name';
 import { headerHiddenProps } from '@shared/header-logo';
-import { showsPart } from '@shared/page-shell';
+import { isShellPart, showsPart, type ShellPart } from '@shared/page-shell';
+import { englishLanguageName, shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import { pageParents, pageRows, pagesWithin, planRouteMove, routeLeaf } from '@shared/page-tree';
 import { validateRoute } from '@shared/routes';
 import { planPageAddress } from '@shared/page-address';
 import { wasPublishedFor } from '@shared/published';
-import { isVideoContract, videoFieldNotes, type VideoFieldNotes } from '@shared/video';
+import { checkVideoValue, isVideoContract, videoFieldNotes } from '@shared/video';
+import { isMapContract, mapFieldNotes } from '@shared/map';
+import { embedFieldNotes, isEmbedContract } from '@shared/embed';
 import { formatArticleDate, isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
 import { collectionHasBody, collectionKind, findEntry, hasDetailPages } from '@shared/collections';
 import { entryQuery, listsEntries } from '@shared/entry-feed';
 import { listedCollection, postAt, postShown } from '../lib/posts';
 import { entryNounLower, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
-import { fieldControl, recoverInspectorFocus } from '../lib/inspector-focus';
+import { recoverInspectorFocus } from '../lib/inspector-focus';
+import { findField, revealField } from '../lib/field-reveal';
 import { usePanelHidden } from '../lib/hideable';
 import { seoDocument } from '../lib/seo-view';
 import { STATE_WORDS, STYLE_BINDING_KINDS, cascadeStyles, columnLayoutPart, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
@@ -70,8 +74,8 @@ import { effectiveTokens, isDraftPage } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
 import type { UnlinkedButton } from '@generator/checks';
 import { catalogueComponent } from '@catalogue/index';
-import { formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
-import { anchorCapable, codeImportantProps, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, instancesOf, itemLinkPairs, shellMenu } from '@engine/tree';
+import { formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, isFormDefinition, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
+import { anchorCapable, codeImportantProps, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, instancesOf, itemLinkPairs, shellMenus } from '@engine/tree';
 import type { TableEdit } from '@engine/table';
 import { stateActionRuns } from '@engine/schema';
 import { inferredRole, placementRole, type InsertRole } from '@engine/insert-role';
@@ -167,8 +171,11 @@ function formServiceHint(service: FormServiceSetup, value: unknown, pick?: (rout
 /** A property choosing a heading's level (Heading 1 to 6): it sets the page outline, not the look. */
 const HEADING_LEVEL_HINT = 'Sets the page outline screen readers use, not the look. Use Heading 1 for the page title only.';
 
-/** A video field's hint, when it has one. */
-const videoHint = (note: VideoFieldNotes['url'] | VideoFieldNotes['title'] | undefined) => (note && 'hint' in note ? note.hint : undefined);
+/** What the inspector says at one field of a video, a map or an embed: an error replaces its description, a hint adds to it. */
+type FieldNote = { hint?: string; error?: string };
+
+/** A video, map or embed field's hint, when it has one. */
+const fieldHint = (note: FieldNote | undefined) => note?.hint;
 
 /**
  * Under the shared header's or footer's name and copyright line: whether it follows the site's name, which Site
@@ -195,8 +202,8 @@ const linkCount = (n: number) => `${n} link${n === 1 ? '' : 's'}`;
  * Under the shared footer's links: copy the header menu's top-level links into them, replacing the footer's own, as
  * one step with an Undo (#575). None when the header has no links to copy.
  */
-function footerCopyFill(state: ProjectState): ListFill | undefined {
-  const plan = footerCopyPlan(state);
+function footerCopyFill(state: ProjectState, footerId: string): ListFill | undefined {
+  const plan = footerCopyPlan(state, footerId);
   if (!plan || plan.op.type !== 'instance.setProp') return undefined;
   const replaces = plan.replaces === 1 ? 'Replaces the link here.' : plan.replaces ? `Replaces the ${plan.replaces} links here.` : null;
   const fits = plan.left ? `Only the first ${plan.count} fit.` : null;
@@ -205,7 +212,7 @@ function footerCopyFill(state: ProjectState): ListFill | undefined {
     label: 'Copy from header menu',
     note: [replaces, fits].filter(Boolean).join(' ') || null,
     blocked: plan.matches ? 'These links already match the header menu.' : null,
-    run: copyHeaderMenuToFooter
+    run: (refused) => copyHeaderMenuToFooter(refused, footerId)
   };
 }
 
@@ -221,16 +228,16 @@ const COPY_WAIT_MS = 5000;
  * the copy is then planned on the project as it is and applied only to it, and never to a project opened meanwhile.
  * A row's field that has refused its text by then keeps the rows as they are (see ListFill).
  */
-function copyHeaderMenuToFooter(refused: () => boolean): Promise<void> {
-  const key = getState().snapshot?.workspaceKey ?? '';
+function copyHeaderMenuToFooter(refused: () => boolean, footerId: string): Promise<void> {
+  const key = `${getState().snapshot?.workspaceKey ?? ''}|${footerId}`;
   if (copying?.key === key) return copying.run;
   const run: Promise<void> = (async () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([appliesLanded(), new Promise<void>((r) => (timer = setTimeout(r, COPY_WAIT_MS)))]);
     clearTimeout(timer);
     const now = getState().snapshot;
-    if (!now || now.workspaceKey !== key || refused()) return;
-    const plan = footerCopyPlan(now.state);
+    if (!now || `${now.workspaceKey}|${footerId}` !== key || refused()) return;
+    const plan = footerCopyPlan(now.state, footerId);
     if (!plan || plan.matches) return;
     const r = await commitOps([plan.op], COPY_HEADER_MENU, undefined, now.revision);
     if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
@@ -376,7 +383,7 @@ function styleResets(op: Omit<Extract<EditOperation, { type: 'node.resetStyles' 
   return states?.length ? states.map((st) => ({ ...op, scope, state: st })) : [{ ...op, scope }];
 }
 /** A reset's name: `words`, or with only some states reset, which ones ("Reset hover and focus styles"). */
-const RESET_STATE_WORDS: Record<StyleState, string> = { groupHover: 'group hover', groupFocus: 'group focus', hover: 'hover', focus: 'focus', active: 'active' };
+const RESET_STATE_WORDS: Record<StyleState, string> = { groupHover: 'group hover', groupFocus: 'group focus', hover: 'hover', selected: 'selected', focus: 'focus', active: 'active' };
 const resetWords = (words: string, states?: StyleState[]) => {
   const names = (states ?? []).map((st) => RESET_STATE_WORDS[st]);
   return names.length ? `Reset ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]} styles` : words;
@@ -437,33 +444,6 @@ function openList(parent: ElementRef, listProp: string, rowId: string | undefine
 const REVEAL_MS = 5000;
 const REVEAL_FIELD_MS = 1000;
 
-/** Bring a content field into view, put focus on its control and ring it briefly. Nothing is clicked or changed. */
-function revealField(slot: HTMLElement) {
-  // A `display: contents` wrapper has no box of its own: ring the field inside it. A field that is its own slot rings itself.
-  const box = getComputedStyle(slot).display === 'contents' ? ((slot.firstElementChild as HTMLElement | null) ?? slot) : slot;
-  const control = fieldControl(slot);
-  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  box.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
-  control?.focus({ preventScroll: true });
-  box.classList.remove('field-located');
-  // Restarts the ring when the same field is opened again.
-  void box.offsetWidth;
-  box.classList.add('field-located');
-  setTimeout(() => box.classList.remove('field-located'), 2600);
-}
-
-/** The field a request names in the Inspector: one of the component's own, or one of a list item's (once open). */
-function findField(req: InspectorFocus): HTMLElement | null {
-  const panel = document.getElementById('dock-panel-inspect');
-  const own = [...(panel?.querySelectorAll<HTMLElement>(`[data-field="${CSS.escape(req.prop)}"]`) ?? [])].find((el) => !el.parentElement?.closest('.list-editor-body'));
-  // One field of an object, inside the object's own fields.
-  if (own && !req.itemId && req.field !== undefined) return own.querySelector<HTMLElement>(`[data-object-field="${CSS.escape(req.field)}"]`) ?? own;
-  if (!own || !req.itemId) return own ?? null;
-  const body = own.querySelector<HTMLElement>(`#list-item-${CSS.escape(req.itemId)}`);
-  if (!body || body.hidden) return null;
-  return body.querySelector<HTMLElement>(`[data-field="${CSS.escape(req.field ?? '')}"]`);
-}
-
 /**
  * Take an "Open in inspector" request meant for this component: open Content (the list item opens through
  * `reveal`), then reveal the field once it shows. The request is used once, found or not.
@@ -485,7 +465,7 @@ function useFieldReveal(selection: ElementRef): InspectorFocus | null {
     const until = Date.now() + REVEAL_FIELD_MS;
     let frame = 0;
     const step = () => {
-      const el = findField(req);
+      const el = findField(document.getElementById('dock-panel-inspect'), req);
       if (el) {
         revealField(el);
         done();
@@ -976,15 +956,72 @@ function groupedItems(plan: ReturnType<typeof planLayers>, title: string, own: M
   return [...(ownItems.length ? [{ heading: title }, ...ownItems, { separator: true }] : []), { heading: groupCount(plan.group) }, ...batch];
 }
 
+/**
+ * A language's own version of the shared header or footer (shared/shell-languages.ts): on a page in another language
+ * than the site's that shows the shared one, a version of its own to translate; on a language's own, going back to the
+ * shared one. Nothing for a site in one language.
+ */
+function ShellLanguageAction({ state, part, nodeId, pageId }: { state: ProjectState; part: ShellPart; nodeId: string; pageId: string | null }) {
+  const tree = state.site.shell[part];
+  const mark = shellMarkOf(tree, nodeId);
+  if (mark === undefined) return null;
+  const site = siteLanguage(state.site);
+  const page = pageId && Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+  const shown = page && showsPart(page, part) ? pageLanguage(state.site, page) : undefined;
+  // The page on screen shows this version in a language that can have one of its own: not the site's, which shows the
+  // shared one, nor the version's own (pages in "es-MX" showing the Spanish one can have one of their own).
+  const own = shown !== undefined && shellMarkFor(shellLanguages(tree), shown, site) === mark && languageKey(shown) !== languageKey(site) && (!mark || languageKey(mark) !== languageKey(shown)) ? shown : undefined;
+  const unlocalize = mark ? `Use the shared ${part} on ${englishLanguageName(mark)} pages` : null;
+  const localize = own ? `Give ${englishLanguageName(own)} pages their own ${part}` : null;
+  if (!unlocalize && !localize) return null;
+  const makeOwn = async () => {
+    const before = getState().selection;
+    const results = await applyOps([{ type: 'shell.localize', part, language: shellLanguageMark(own!) }], localize!);
+    const copies = Array.isArray(results) ? (results[0] as { copies?: unknown } | undefined)?.copies : undefined;
+    const now = getState().selection;
+    // The copy of what was selected is selected in its place, ready to translate: only while nothing else has been
+    // chosen since. Its list items have IDs of their own, so a single item is given up for the element holding it.
+    if (!copies || typeof copies !== 'object' || !now || JSON.stringify(now) !== JSON.stringify(before) || now.owner.kind !== 'shell' || now.owner.id !== part) return;
+    const map = copies as Record<string, string>;
+    const top = now.instancePath[0] ?? now.nodeId;
+    if (!Object.hasOwn(map, top)) return;
+    const { itemPath: _items, ...ref } = now;
+    void _items;
+    setState({ selection: now.instancePath.length ? { ...ref, instancePath: [map[top], ...now.instancePath.slice(1)] } : { ...ref, nodeId: map[top] } });
+  };
+  return (
+    <div className="insp-scope-action">
+      {localize && (
+        <button type="button" className="btn btn-sm insp-inline-btn" title={`A copy of this ${part} that only ${englishLanguageName(own!)} pages show, to translate its links, action and words.`} onClick={() => void makeOwn()}>
+          {localize}
+        </button>
+      )}
+      {unlocalize && (
+        <button type="button" className="btn btn-sm insp-inline-btn" title={`Removes this ${englishLanguageName(mark)} version: those pages show the ${part} every other language shows.`} onClick={() => void applyOps([{ type: 'shell.unlocalize', part, language: mark }], unlocalize)}>
+          {unlocalize}
+        </button>
+      )}
+    </div>
+  );
+}
+
 function OwnerScope({ owner, state, aside }: { owner: OwnerRef; state: ProjectState; aside?: ReactNode }) {
   const pageId = useStore((s) => s.pageId);
+  const selection = useStore((s) => s.selection);
   if (owner.kind === 'shell') {
-    const { pages: n, here } = shellReach(state, owner.id, pageId);
+    // The selected node of this part, as its own tree holds it: a language's own version reaches that language's pages.
+    const nodeId = selection?.owner.kind === 'shell' && selection.owner.id === owner.id ? (selection.instancePath[0] ?? selection.nodeId) : undefined;
+    const { pages: n, here } = shellReach(state, owner.id, pageId, nodeId);
     // Which pages inherit it, by name: one edit here (a notice, a menu link) reaches every one of them.
-    const names = shellPageNames(state, owner.id);
+    const names = shellPageNames(state, owner.id, 5, nodeId);
+    const mark = isShellPart(owner.id) && nodeId !== undefined ? shellMarkOf(state.site.shell[owner.id], nodeId) : undefined;
     return (
       <Scope tone="shared" icon={<Users />} aside={aside}>
-        <strong>Shared {owner.id}.</strong> {here ? '' : 'Not shown on this page. '}
+        <strong>
+          Shared {owner.id}
+          {mark ? ` for ${englishLanguageName(mark)} pages` : ''}.
+        </strong>{' '}
+        {here ? '' : 'Not shown on this page. '}
         {n === 0 ? (
           'No page shows it.'
         ) : (
@@ -996,6 +1033,7 @@ function OwnerScope({ owner, state, aside }: { owner: OwnerRef; state: ProjectSt
             .
           </>
         )}
+        {isShellPart(owner.id) && nodeId !== undefined && <ShellLanguageAction state={state} part={owner.id} nodeId={nodeId} pageId={pageId} />}
       </Scope>
     );
   }
@@ -1054,10 +1092,12 @@ function clipboardActions(owner: OwnerRef, plan: ReturnType<typeof planLayers>):
 function SelectionActions({ title, selection, items, group, ask = true }: { title: string; selection: ElementRef; items: MenuItem[]; group?: string; ask?: boolean }) {
   const menu = useMenu();
   const askKeys = useAskAiKeys();
+  // A collection layout's request is about the whole layout, as one of its layers' is: never named as about these alone.
+  const together = !!group && selection.owner.kind !== 'template' && selection.owner.kind !== 'archive';
   return (
     <>
       {ask && (
-        <button className="icon-btn" aria-label={`Edit ${title} with AI…`} title={`Edit ${title} with AI… (${platformKeys(askKeys.hint)})`} onClick={() => askAiAbout(selection)}>
+        <button className="icon-btn" aria-label={`Edit ${together ? `the ${group} selected` : title} with AI…`} title={`Edit ${together ? `the ${group} selected` : title} with AI… (${platformKeys(askKeys.hint)})`} onClick={() => askAiAbout(selection, true)}>
           <Sparkles />
         </button>
       )}
@@ -1321,14 +1361,25 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   // Buttons whose link this placement cannot set (it comes from the design or a component inside it).
   const fixedUnlinked = unlinked.filter((b) => !b.link);
   // A video (the section or the compact block) says whether its address is a video visitors can play, where it loads
-  // from, and when it needs a title.
-  const video = isVideoContract(def.componentId) ? videoFieldNotes(node.props) : undefined;
+  // from, and when it needs a title. A map says whether its settings name a place it can show, and an embed whether
+  // its address is content it can show; both say where they load from.
+  // A field bound to data is read when the page renders, so nothing is said of a map or embed until then.
+  const bound = (...keys: string[]) => keys.some((k) => isBinding(node.props[k]));
+  const video = isVideoContract(def.componentId) ? videoFieldNotes(node.props, state.assets.assets) : undefined;
+  const map = isMapContract(def.componentId) && !bound('provider', 'address', 'latitude', 'longitude') ? mapFieldNotes(node.props) : undefined;
+  const embed = isEmbedContract(def.componentId) && !bound('url') ? embedFieldNotes(node.props) : undefined;
+  const mediaNotes = (video ?? map ?? embed) as Record<string, FieldNote | undefined> | undefined;
   // The shared footer's menu takes the header menu's links in one step (#575).
-  const footerMenuId = owner.kind === 'shell' && owner.id === 'footer' ? shellMenu(state, 'footer')?.node.id : undefined;
+  // Each language's own footer copies the menu of the header shown beside it (shared/shell-languages.ts).
+  const footerMenuId = owner.kind === 'shell' && owner.id === 'footer' ? shellMenus(state, 'footer').find((m) => m.node.id === node.id)?.node.id : undefined;
   // The shared header's menu chooses its order over its links: its own, or the Pages order (#749).
-  const headerMenuId = owner.kind === 'shell' && owner.id === 'header' ? shellMenu(state, 'header')?.node.id : undefined;
-  const videoNote = (key: string) => (key === 'url' || key === 'title' ? video?.[key as keyof VideoFieldNotes] : undefined);
-  const videoEmpty = !!video && !String(node.props.url ?? '').trim();
+  // Each language's own header has a menu too (shared/shell-languages.ts), and the order applies to every one.
+  const headerMenuId = owner.kind === 'shell' && owner.id === 'header' ? shellMenus(state, 'header').find((m) => m.node.id === node.id)?.node.id : undefined;
+  const fieldNote = (key: string) => (mediaNotes && Object.hasOwn(mediaNotes, key) ? mediaNotes[key] : undefined);
+  const videoEmpty = !!video && checkVideoValue(node.props.url, state.assets.assets).status === 'empty';
+  const mapEmpty = !!map && !['address', 'latitude', 'longitude'].some((k) => String(node.props[k] ?? '').trim());
+  const mapError = map && Object.entries(map).find(([, n]) => n?.error)?.[0];
+  const embedEmpty = !!embed && !String(node.props.url ?? '').trim();
   // A renamed section still says what it is: the name is the author's, the kind line the component's.
   const what = node.name && node.name !== def.name ? def.name : noun === 'component' ? 'Component' : shell ? `Shared ${owner.id}` : 'Section';
   const whole = `Whole ${noun}`;
@@ -1367,8 +1418,18 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
           </Problem>
         )}
         {video && (video.url?.error || videoEmpty) && (
-          <Problem onGo={() => goToField('url')} go={videoEmpty ? 'Add an address' : 'Go to address'}>
-            <strong>Visitors see no video yet.</strong> {videoEmpty ? 'Paste the address of a YouTube or Vimeo video.' : `The address isn’t one this ${noun} can play.`}
+          <Problem onGo={() => goToField('url')} go={videoEmpty ? 'Add a video' : 'Go to video'}>
+            <strong>Visitors see no video yet.</strong> {videoEmpty ? 'Choose a video from Assets, or paste the address of a YouTube or Vimeo video or an MP4 or WebM file.' : `The video isn’t one this ${noun} can play.`}
+          </Problem>
+        )}
+        {map && (mapError || mapEmpty) && (
+          <Problem onGo={() => goToField(mapError ?? (node.props.provider === 'google' ? 'address' : 'latitude'))} go={mapEmpty ? 'Add the place' : 'Go to the setting'}>
+            <strong>Visitors see no map yet.</strong> {mapEmpty ? (node.props.provider === 'google' ? 'Enter the address of the place.' : 'Enter the latitude and longitude of the place.') : `Its settings don’t name a place this ${noun} can show.`}
+          </Problem>
+        )}
+        {embed && (embed.url?.error || embedEmpty) && (
+          <Problem onGo={() => goToField('url')} go={embedEmpty ? 'Add an address' : 'Go to address'}>
+            <strong>Visitors see nothing embedded yet.</strong> {embedEmpty ? 'Paste the address or embed code of the content.' : `The address isn’t one this ${noun} can show.`}
           </Problem>
         )}
         {/* A button whose link this placement sets: one row each, straight to its link, a list item's row opened for it. */}
@@ -1414,7 +1475,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   name={key}
                   schema={asCodeTakes(state, def, key, isHeadingLevel(schema) ? { ...schema, description: HEADING_LEVEL_HINT } : schema)}
                   label={label}
-                  hint={service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : (videoHint(videoNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
+                  hint={service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : (fieldHint(fieldNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
                   value={node.props[key] ?? schema.default}
                   onChange={(v, edit) => claim(key, {}, () => set(key, v, edit))}
                   onField={(field, v, edit) => claim(key, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }], fieldLabel(state, schema.label, here), `${node.id}:${key}:${field}`))}
@@ -1429,12 +1490,13 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   openItem={reveal?.prop === key && reveal.itemId ? { seq: reveal.seq, itemId: reveal.itemId } : undefined}
                   annotate={notes(key)}
                   hiddenFields={key === 'fields' && offersFormChoices(def) ? formFieldSettingsHidden : undefined}
+                  sameTab={key === 'redirect' && isFormDefinition(def)}
                   linkPairs={schema.type === 'list' ? itemLinkPairs(def, key) : undefined}
-                  error={found ? unlinkedNote({ hide: own?.hide }) : videoNote(key)?.error}
+                  error={found ? unlinkedNote({ hide: own?.hide }) : fieldNote(key)?.error}
                   action={hideAction(own)}
                   place={schema.type === 'list' ? { ref: selection, list: key } : undefined}
                   pickImages={pickImagesField(def, key, schema)}
-                  fill={key === 'links' && footerMenuId === node.id ? footerCopyFill(state) : undefined}
+                  fill={key === 'links' && footerMenuId === node.id ? footerCopyFill(state, node.id) : undefined}
                   order={key === 'links' && headerMenuId === node.id ? { control: <HeaderMenuOrderSelect state={state} />, locked: followsPageOrder(state) ? FOLLOWING_MOVE_NOTE : null } : undefined}
                 />
               );
@@ -3718,7 +3780,7 @@ function SeoOverview({ state }: { state: ProjectState }) {
   const subject = useStore((s) => s.seoSubject);
   const doc = seoDocument(state, subject);
   const noun = !doc ? '' : doc.subject.kind === 'page' ? 'page' : doc.subject.kind === 'archive' ? (doc.subject.term ? 'archive' : 'index') : entryNounLower(state.collections[doc.subject.collectionId]);
-  const kind = !doc ? 'Nothing chosen' : doc.subject.kind === 'page' ? (doc.draft ? 'Draft page' : 'Page') : doc.subject.kind === 'archive' ? (doc.subject.term ? (doc.subject.term.taxonomy === 'tags' ? 'Tag archive' : 'Category archive') : 'Collection index') : `${doc.draft ? 'Draft' : 'Published'} ${noun}`;
+  const kind = !doc ? 'Nothing chosen' : doc.subject.kind === 'page' ? (doc.draft ? 'Draft page' : 'Page') : doc.subject.kind === 'archive' ? (doc.subject.term ? `${doc.archiveKind ?? 'Term'} archive` : 'Collection index') : `${doc.draft ? 'Draft' : 'Published'} ${noun}`;
   return (
     <div className="panel-body insp" key={`seo:${doc?.key ?? ''}`}>
       <Header title={doc?.title ?? 'SEO'} kind={kind} icon={<SearchCheck />} />

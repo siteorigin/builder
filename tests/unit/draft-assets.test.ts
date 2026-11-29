@@ -78,6 +78,22 @@ describe('files kept aside for drafts', () => {
     expect(await heldDraftAssetFiles(dir)).toEqual([]);
   });
 
+  it('puts back a cropped picture’s source with its record’s other files (#1932)', async () => {
+    const dir = temp();
+    write(dir, 'static/assets/team-5e6f7a8b.jpg', 'cropped');
+    write(dir, 'static/assets/team-1a2b3c4d.jpg', 'source');
+    mkdirSync(join(dir, 'siteorigin'));
+    await holdDraftAssets(dir, ['static/assets/team-5e6f7a8b.jpg', 'static/assets/team-1a2b3c4d.jpg']);
+    expect(there(dir, 'static/assets/team-1a2b3c4d.jpg')).toBe(false);
+    expect(read(dir, `${DRAFT_ASSETS_DIR}/team-1a2b3c4d.jpg`)).toBe('source');
+    const records = library('static/assets/team-5e6f7a8b.jpg');
+    records.a0.edit = { rotate: 0, crop: { x: 1, y: 1, width: 4, height: 4 }, source: { file: 'static/assets/team-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 6, hash: 'y', width: 10, height: 20 } };
+    expect(await restoreDraftAssets(dir, records)).toEqual([]);
+    expect(read(dir, 'static/assets/team-1a2b3c4d.jpg')).toBe('source');
+    expect(read(dir, 'static/assets/team-5e6f7a8b.jpg')).toBe('cropped');
+    expect(there(dir, DRAFT_ASSETS_DIR)).toBe(false);
+  });
+
   it('puts back only files of the library, never over one already there', async () => {
     const dir = temp();
     write(dir, `${DRAFT_ASSETS_DIR}/same-12345678.jpg`, 'same');

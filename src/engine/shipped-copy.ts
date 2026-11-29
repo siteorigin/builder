@@ -49,6 +49,10 @@ export const SHIPPED_COPY: Readonly<Record<string, readonly string[]>> = {
   'blog.list': INTRO,
   'media.gallery': INTRO,
   'media.video': INTRO,
+  // A recording's title also names its player, so only who made it is plain copy (#1945).
+  'media.audio': [...INTRO, 'artist'],
+  'media.map': INTRO,
+  'media.embed': INTRO,
   'cta.banner': INTRO,
   'contact.details': INTRO,
   // Their headings name the form and the search for screen readers (`aria-labelledby`).
@@ -59,6 +63,9 @@ export const SHIPPED_COPY: Readonly<Record<string, readonly string[]>> = {
   'block.testimonial': ['quote', 'name', 'role', 'initials', 'disclosure', 'portrait'],
   'block.callout': ['eyebrow', 'heading', 'text'],
   'block.video': ['caption'],
+  'block.audio': ['artist'],
+  'block.map': ['caption'],
+  'block.embed': ['caption'],
   'block.download': ['heading'],
   'block.facts': ['heading']
 };

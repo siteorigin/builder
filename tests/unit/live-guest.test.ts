@@ -321,6 +321,16 @@ describe('the host’s AI (#769)', () => {
     expect(answer).toMatchObject({ method: 'ai.answer', args: ['run-1', 'q1', 'The first'] });
     g.socket().receive({ type: 'rpc:response', requestId: answer.requestId, method: 'ai.answer', ok: true, result: true });
     expect(await answering).toBe(true);
+    // An offered picture goes by its ID alone, whatever else the panel passed; anything else is never sent (#2029).
+    const before = g.socket().sent.length;
+    for (const bad of [null, 3, {}, { assetId: '' }, { assetId: 7 }]) expect(await g.manager.aiAnswer(joinId, 'run-1', 'q1', bad)).toBe(false);
+    expect(g.socket().sent).toHaveLength(before);
+    const picking = g.manager.aiAnswer(joinId, 'run-1', 'q1', { assetId: 'img-2', name: 'Hero', src: 'file:///x' });
+    const picked = g.socket().last('rpc:request')!;
+    expect(picked).toMatchObject({ method: 'ai.answer', args: ['run-1', 'q1', { assetId: 'img-2' }] });
+    expect((picked as { args: unknown[] }).args[2]).toEqual({ assetId: 'img-2' });
+    g.socket().receive({ type: 'rpc:response', requestId: picked.requestId, method: 'ai.answer', ok: true, result: true });
+    expect(await picking).toBe(true);
     const stopping = g.manager.aiStop(joinId, 'run-1');
     const stop = g.socket().last('rpc:request')!;
     expect(stop).toMatchObject({ method: 'ai.stop', args: ['run-1'] });

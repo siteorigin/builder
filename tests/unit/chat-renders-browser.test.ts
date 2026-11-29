@@ -27,6 +27,7 @@ const ENTRY = [
   `import { applyAiEvent, getConfirm, pendingConfirms, useStore } from ${src('renderer/src/store')};`,
   "const time = '2026-11-24T00:00:00.000Z';",
   'window.mount = (state) => {',
+  'window.state = state;',
   "const context = { pageId: state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, mode: 'ask' };",
   'const messages = [];',
   `for (let i = 0; i < ${TURNS}; i++) {`,
@@ -70,6 +71,14 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: 'no-changes', summary: text, changes: [], validation: [], checks: [], canUndo: false, ask: true, needs: 'developer-mode' } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'ask' });",
   '  }),',
+  // A photo in the project's library, which the answer box can answer a question with (#1968).
+  "  library: () => flushSync(() => {",
+  "    const snap = useStore.getState().snapshot;",
+  "    const photo = { id: 'a_photo1', name: 'Mateo portrait', file: 'static/assets/mateo-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, width: 64, height: 48, hash: 'h', kind: 'image', createdAt: time };",
+  "    const added = { ...photo, id: 'a_new1', name: 'Pasted image', hash: 'h2' };",
+  "    useStore.setState({ snapshot: { ...snap, state: { ...snap.state, assets: { ...snap.state.assets, assets: { ...snap.state.assets.assets, a_photo1: photo, a_new1: added } } } } });",
+  '  }),',
+  "  chatImages: () => useStore.getState().chatImages,",
   // The live turn, an edit, captures the client review edition it queued (#1984), then ends with it captured.
   "  capturing: () => flushSync(() => {",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), activities: [{ id: 'a1', label: 'Capturing the client review edition', status: 'running', tool: 'review_capture' }] } });",
@@ -80,7 +89,34 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, activities: [{ id: 'a1', label: 'Capturing the client review edition', status: 'done', tool: 'review_capture' }], result: { status: 'no-changes', summary: text, changes: [], validation: [], checks: [{ status: 'pass', text: 'Captured a client review edition of Home at Desktop and Phone. Captured 2 pictures.' }], canUndo: false, reviewEdition: { editionId: '2026-11-29T10-00-00Z-0a1b2c3d', createdAt: '2026-11-29T10:00:00.000Z', captured: 2, total: 2 } } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'edit' });",
   '  }),',
+  // The live turn ends Partly done: it kept a change and says the rest needs Developer mode (#2049).
+  "  partlyDone: () => flushSync(() => {",
+  "    const text = 'Turned on Fathom Analytics. The head code and custom CSS need Developer mode, which is off.';",
+  "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: 'partial', summary: text, changes: [{ label: 'Turned on Fathom Analytics' }], validation: [], checks: [], canUndo: false, needs: 'developer-mode' } } });",
+  "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'partial', mode: 'edit' });",
+  '  }),',
+  // The live turn's end as main sends it (#1998): its status first, then the turn with its result.
+  "  ended: (status) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status, mode: 'ask' })),",
+  "  result: (result) => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text: 'Done.', model: { provider: 'local', id: 'test-model', label: 'Test model' }, result: { status: 'no-changes', summary: 'Done.', changes: [], validation: [], checks: [], canUndo: false, ask: true, ...result } } })),",
+  // The live turn names the model it went to, as main sends it once the model is set up.
+  "  reached: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), model: { provider: 'local', id: 'test-model', label: 'Test model' } } })),",
+  "  stopping: () => flushSync(() => applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'stopping', mode: 'ask' })),",
+  "  queued: () => useStore.getState().chatQueue.c_r ?? null,",
+  "  queueAll: () => useStore.getState().chatQueue,",
+  // The next message's model, as Settings choose it.
+  "  model: (id) => flushSync(() => useStore.setState({ settings: { ...useStore.getState().settings, ai: { ...useStore.getState().settings.ai, models: { local: id } } } })),",
+  // A request handed over from elsewhere in the editor (Build with AI).
+  "  hand: () => flushSync(() => useStore.setState({ chatRequest: { id: 'req1', text: 'Build a card', context: { pageId: window.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 }, workspaceKey: 'w' } })),",
+  // The run made a file to save (#1926): as a question's answer, or with a change on an edit's card.
+  "  madeFile: (edit) => flushSync(() => {",
+  "    const text = edit ? 'Renamed the site, and made a launch checklist.' : 'Here is a CSV of every page.';",
+  "    const files = edit ? [{ id: 'gf_check1', name: 'checklist.md', format: 'md', bytes: 620 }] : [{ id: 'gf_seo1', name: 'seo.csv', format: 'csv', bytes: 2048 }];",
+  "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: edit ? 'completed' : 'no-changes', summary: text, changes: edit ? [{ label: 'Renamed the site' }] : [], validation: [], checks: [], canUndo: !!edit, ...(edit ? {} : { ask: true }), files } } });",
+  "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: edit ? 'completed' : 'no-changes', mode: edit ? 'edit' : 'ask' });",
+  '  }),',
   "  modal: () => useStore.getState().modal,",
+  "  chatMode: () => useStore.getState().chatMode,",
+  "  scope: () => useStore.getState().chatContextEnabled.scope,",
   "  developerMode: () => flushSync(() => useStore.setState({ settings: { ...useStore.getState().settings, developerMode: true } })),",
   "  calls: (path) => window.calls.filter((c) => c[0] === path).map((c) => c[1]),",
   // The app's own question, as the dialog host shows it, and the answer given to it.
@@ -103,12 +139,13 @@ const BRIDGE = `
   window.perfRecords = [];
   window.calls = [];
   window.builderPerf = { send: (record) => window.perfRecords.push(record) };
-  const answers = { 'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null }, 'ai.localModels': { ok: true, models: ['test-model'] }, 'ai.providers': ${PROVIDERS}, 'ai.newConversation': { id: 'c_new', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'project.stagePastedImages': { ok: true, batch: 'b1', paths: ['/tmp/paste/Pasted image.png'] }, 'project.exportReviewSheet': { ok: true, path: '/tmp/review.html', message: 'Saved the review pages as one file.' } };
+  const answers = { 'ai.localContext': { server: 'http://127.0.0.1:9/v1', reportedWindow: null }, 'ai.localModels': { ok: true, models: ['test-model'] }, 'ai.providers': ${PROVIDERS}, 'ai.newConversation': { id: 'c_new', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'project.stagePastedImages': { ok: true, batch: 'b1', paths: ['/tmp/paste/Pasted image.png'] }, 'project.exportReviewSheet': { ok: true, path: '/tmp/review.html', message: 'Saved the review pages as one file.' }, 'ai.send': { ok: true, runId: 'run_next' }, 'ai.clearHistory': { id: 'c_clear', title: 'New conversation', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, 'ai.conversations': { active: { id: 'c_r', title: 'Renders', createdAt: '2026-11-24T00:00:00.000Z', messages: [] }, list: [{ id: 'c_r', title: 'Renders', createdAt: '2026-11-24T00:00:00.000Z', updatedAt: '2026-11-24T00:00:00.000Z', prompts: ['Question 0'], replies: [] }] }, 'ai.saveGeneratedFile': { ok: true, path: '/tmp/seo.csv', message: 'Saved “seo.csv”.' } };
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
     apply: (_, __, args) => (window.calls.push([path, args]), path === 'on' ? () => {} : path === 'pathForFile' ? '' : Promise.resolve(path === 'ai.openConversation' ? structuredClone(window.liveConv) : answers[path]))
   });
   window.builder = any('');
+  window.answers = answers;
 `;
 
 async function bundle(): Promise<string> {
@@ -199,6 +236,23 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await save.click();
     await expect.poll(() => page.evaluate('so.toasts()')).toContain('Saved the review pages as one file.');
     expect(await page.evaluate('so.calls("project.exportReviewSheet")')).toEqual([['2026-11-29T10-00-00Z-0a1b2c3d']]);
+  });
+
+  it('offers each file a turn made with its name, format, size and Save…, as an answer and on a card (#1926)', async () => {
+    await page.evaluate('so.madeFile(false)');
+    const live = page.locator('[data-message-id="m_live"]');
+    const files = live.getByRole('list', { name: 'Files to save' });
+    await files.waitFor();
+    // A question that made a file reads as its answer, with the file offered under it.
+    expect(await live.locator('.reply').count()).toBe(1);
+    expect(await files.getByRole('listitem').innerText()).toMatch(/seo\.csv\s+CSV · 2 KB/);
+    await live.getByRole('button', { name: 'Save seo.csv…' }).click();
+    await expect.poll(() => page.evaluate('so.toasts()')).toContain('Saved “seo.csv”.');
+    expect(await page.evaluate('so.calls("ai.saveGeneratedFile")')).toEqual([['c_r', 'gf_seo1', 'w']]);
+    // An edit's card offers its file beside its change.
+    await page.evaluate('so.madeFile(true)');
+    await live.locator('.result-body').getByRole('button', { name: 'Save checklist.md…' }).waitFor();
+    expect(await live.getByRole('list', { name: 'Files to save' }).getByRole('listitem').innerText()).toMatch(/checklist\.md\s+Markdown · 620 bytes/);
   });
 
   it('renders no message while the composer is typed in', async () => {
@@ -365,7 +419,36 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // Once it is on, the turn says to ask again instead.
     await page.evaluate('so.developerMode()');
     await expect.poll(() => offer.innerText()).toContain('Developer mode is on now. Ask again, as an edit, for what needs code.');
-    expect(await offer.getByRole('button').count()).toBe(0);
+    // One click puts the request back in the box, as an edit, once the draft there may be replaced (#2049).
+    expect(await offer.getByRole('button').count()).toBe(1);
+    await offer.getByRole('button', { name: 'Edit and try again' }).click();
+    await expect.poll(() => page.evaluate('so.confirming()')).toBe('Replace your draft?');
+    await page.evaluate('so.confirm(true)');
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await expect.poll(() => box.inputValue()).toBe('And the last one?');
+    expect(await page.evaluate('so.chatMode()')).toBe('edit');
+    // A question said no scope: as an edit it keeps to the page it was asked on, never the whole site unasked.
+    expect(await page.evaluate('so.scope()')).toBe('page');
+    await expect.poll(() => page.evaluate<boolean>("document.activeElement?.matches('.composer textarea') ?? false")).toBe(true);
+  });
+
+  it('heads a turn that kept changes beside what needs Developer mode Partly done, and puts its request back in one click once it is on (#2049)', async () => {
+    await page.evaluate('so.partlyDone()');
+    const turn = page.locator('[data-message-id="m_live"]');
+    await expect.poll(() => turn.locator('.result-title').innerText()).toBe('Partly done');
+    // What is left waits on the setting, not another pass: nothing to continue.
+    expect(await turn.getByRole('button', { name: 'Continue' }).count()).toBe(0);
+    const offer = turn.locator('.developer-mode-offer');
+    expect(await offer.getByRole('button', { name: 'Edit and try again' }).count()).toBe(0);
+    await page.evaluate('so.developerMode()');
+    await offer.getByRole('button', { name: 'Edit and try again' }).click();
+    // An empty box takes the request without asking, and nothing is sent: the author trims it first.
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await expect.poll(() => box.inputValue()).toBe('And the last one?');
+    expect(await page.evaluate('so.confirming()')).toBeNull();
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+    expect(await page.evaluate('so.chatMode()')).toBe('edit');
+    await expect.poll(() => page.evaluate<boolean>("document.activeElement?.matches('.composer textarea') ?? false")).toBe(true);
   });
 
   it('offers Settings under the user’s own waiting question that says the request needs Developer mode, never a guest’s (#1329)', async () => {
@@ -442,5 +525,194 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // Released only once the review has read it.
     const order = await page.evaluate<string[]>("window.calls.map((c) => c[0]).filter((p) => p.startsWith('project.'))");
     expect(order.indexOf('project.releasePastedImages')).toBeGreaterThan(order.indexOf('project.reviewImport'));
+  });
+
+  it('answers a waiting question with a library image, or with a picture pasted into the answer box (#1968)', async () => {
+    await page.evaluate('so.library()');
+    await page.evaluate("so.ask('Which photo shows Mateo?')");
+    await page.getByRole('textbox', { name: 'Your answer', exact: true }).waitFor();
+    // The image menu answers the question: the library photo, or one added from the computer.
+    await page.getByRole('button', { name: 'Answer with an image', exact: true }).click();
+    expect(await page.getByRole('menuitem', { name: 'Add an image from your computer…' }).count()).toBe(1);
+    await page.getByRole('menuitem', { name: 'Mateo portrait' }).click();
+    await page.waitForFunction("so.calls('ai.answer').length === 1");
+    expect(await page.evaluate("so.calls('ai.answer')")).toEqual([['run_live', 'q1', { assetId: 'a_photo1' }]]);
+    // A library choice puts the caret back in the answer box once the menu closes.
+    await page.waitForFunction("document.activeElement?.getAttribute('aria-label') === 'Your answer'");
+    // A picture pasted into the answer box is imported for that question and answers it, never joining the next message.
+    await page.evaluate(`Object.assign(window.answers, { 'project.reviewImport': { paths: ['/tmp/paste/Pasted image.png'], rows: [] }, 'project.importAssets': { ok: true, assetIds: ['a_new1'] } })`);
+    const prevented = await page.evaluate<boolean>(`(() => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'image.png', { type: 'image/png' }));
+      const e = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+      document.querySelector('.composer textarea').dispatchEvent(e);
+      return e.defaultPrevented;
+    })()`);
+    expect(prevented).toBe(true);
+    await page.waitForFunction("so.calls('ai.answer').length === 2");
+    const imported = await page.evaluate<Array<[string[], string, { answering?: unknown }]>>("so.calls('project.importAssets')");
+    expect(imported).toHaveLength(1);
+    expect(imported[0][0]).toEqual(['/tmp/paste/Pasted image.png']);
+    expect(imported[0][1]).toBe('image');
+    expect(imported[0][2].answering).toEqual({ runId: 'run_live', questionId: 'q1' });
+    // Answered with the image the import returned, never another in the library.
+    expect(await page.evaluate("so.calls('ai.answer')[1]")).toEqual(['run_live', 'q1', { assetId: 'a_new1' }]);
+    expect(await page.evaluate('so.chatImages()')).toEqual({});
+  });
+
+  describe('a follow-up queued while the request runs (#1998)', () => {
+    const box = () => page.getByRole('textbox', { name: 'Message', exact: true });
+    const card = () => page.locator('.queued-message');
+    const sends = () => page.evaluate<unknown[][]>("so.calls('ai.send')");
+    const queue = async (text = 'Now the footer') => {
+      await box().fill(text);
+      await box().press('Enter');
+      await card().waitFor();
+    };
+
+    it('queues the message with what goes with it, and sends it once the request has ended cleanly', async () => {
+      expect(await box().getAttribute('placeholder')).toBe('Queue a follow-up…');
+      await queue();
+      // Out of the box and onto its card, with Edit and Cancel; nothing is sent yet, and nothing is said to wait.
+      expect(await page.evaluate<string>('so.draft()')).toBe('');
+      expect(await card().innerText()).toContain('Now the footer');
+      expect(await card().locator('.queued-target').innerText()).toBe('Question · Home');
+      expect(await card().getByRole('button', { name: 'Edit' }).count()).toBe(1);
+      expect(await card().getByRole('button', { name: 'Cancel' }).count()).toBe(1);
+      expect(await card().getByRole('button', { name: 'Send now' }).count()).toBe(0);
+      expect(await page.evaluate<string[]>('so.toasts()')).toEqual([]);
+      // One at a time: the Queue button waits for this one to be edited or cancelled.
+      await box().fill('And the header');
+      expect(await page.getByRole('button', { name: 'Queue' }).isDisabled()).toBe(true);
+      await box().fill('');
+      // The request's status alone ends nothing: its checks come with its result.
+      await page.evaluate("so.ended('no-changes')");
+      expect(await sends()).toEqual([]);
+      await page.evaluate('so.result({})');
+      await expect.poll(sends).toHaveLength(1);
+      const [text, ctx, conversationId, recipient] = (await sends())[0] as [string, { mode?: string; pageTitle: string }, string, unknown];
+      expect([text, ctx.mode, ctx.pageTitle, conversationId, recipient]).toEqual(['Now the footer', 'ask', 'Home', 'c_r', { provider: 'local', model: 'test-model' }]);
+      await card().waitFor({ state: 'detached' });
+      expect(await page.evaluate('so.queued()')).toBeNull();
+      // Sent once, whatever renders after it.
+      await page.evaluate('so.idle()');
+      expect(await sends()).toHaveLength(1);
+    });
+
+    it('holds it when the request asks a question, and sends it only when the author says so', async () => {
+      await queue();
+      await page.evaluate('so.ask()');
+      await expect.poll(() => card().innerText()).toContain('The AI asked you something first.');
+      // Answered and finished cleanly: still the author's to send.
+      await page.evaluate("so.ended('no-changes')");
+      // The turn keeps its question.
+      await page.evaluate('so.result({})');
+      await card().getByRole('button', { name: 'Send now' }).waitFor();
+      expect(await sends()).toEqual([]);
+      await card().getByRole('button', { name: 'Send now' }).click();
+      await expect.poll(sends).toHaveLength(1);
+      await card().waitFor({ state: 'detached' });
+    });
+
+    it('holds it when the request is stopped, even if it then finishes cleanly', async () => {
+      await queue();
+      await page.evaluate('so.stopping()');
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate('so.result({})');
+      await expect.poll(() => card().innerText()).toContain('You stopped the request before it.');
+      await card().getByRole('button', { name: 'Send now' }).waitFor();
+      expect(await sends()).toEqual([]);
+    });
+
+    it('holds it when the request before it fails', async () => {
+      await queue();
+      await page.evaluate("so.ended('failed')");
+      await page.evaluate("so.result({ status: 'failed', summary: 'The server did not answer.' })");
+      await expect.poll(() => card().innerText()).toContain('The request before it did not succeed.');
+      expect(await sends()).toEqual([]);
+    });
+
+    it('holds it from the Stop press, even when the request ends cleanly before main hears it', async () => {
+      await queue();
+      await page.getByRole('button', { name: /^Stop/ }).click();
+      expect(await page.evaluate("so.calls('ai.stop')")).toEqual([['run_live']]);
+      // No stopping status: the request had already finished.
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate('so.result({})');
+      await expect.poll(() => card().innerText()).toContain('You stopped the request before it.');
+      expect(await sends()).toEqual([]);
+    });
+
+    it('holds it when queued while the request is stopping', async () => {
+      await page.evaluate('so.stopping()');
+      await queue();
+      expect(await card().innerText()).toContain('You stopped the request before it.');
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate('so.result({})');
+      await card().getByRole('button', { name: 'Send now' }).waitFor();
+      expect(await sends()).toEqual([]);
+    });
+
+    it('holds it when the model under the box changes after it was queued', async () => {
+      // Queued for another model than the request went to, then the box is set back: the earlier messages' model has
+      // them all, but the queued one, with what it carries, was written for the other.
+      await page.evaluate("so.model('other-model')");
+      await queue();
+      await page.evaluate("so.model('test-model')");
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate('so.result({})');
+      await expect.poll(() => card().innerText()).toContain('Your next message goes to another model now.');
+      expect(await sends()).toEqual([]);
+    });
+
+    it('treats `/clear` as the command from the Queue button too, never queuing it', async () => {
+      await box().fill('/clear');
+      await page.getByRole('button', { name: 'Queue' }).click();
+      expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual(expect.stringContaining('once the AI finishes'));
+      expect(await page.evaluate('so.queued()')).toBeNull();
+      expect(await page.evaluate("so.draft('c_r')")).toBe('/clear');
+    });
+
+    it('sends it before a request handed over while the request before it was ending', async () => {
+      await page.evaluate('so.reached()');
+      await queue();
+      // The request's status has ended it, but its result has not arrived: the handed request waits too.
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate('so.hand()');
+      expect(await sends()).toEqual([]);
+      await page.evaluate('so.result({})');
+      await expect.poll(sends).not.toHaveLength(0);
+      expect(((await sends())[0] as [string])[0]).toBe('Now the footer');
+    });
+
+    it('goes with the conversations Clear history deletes', async () => {
+      await page.evaluate('so.stopping()');
+      await queue();
+      await page.evaluate("so.ended('cancelled')");
+      await page.evaluate("so.result({ status: 'cancelled', summary: 'Stopped.' })");
+      await page.getByRole('button', { name: 'Earlier conversations' }).click();
+      // The bundle leaves the stylesheets out, so the menu is not placed on screen: the item is pressed where it is.
+      await page.getByRole('menuitem', { name: /Clear history/ }).dispatchEvent('click');
+      await page.waitForFunction('so.confirming() !== null');
+      await page.evaluate('so.confirm(true)');
+      await page.waitForFunction("so.shown() === 'c_clear'");
+      expect(await page.evaluate<number>('Object.keys(so.queueAll()).length')).toBe(0);
+    });
+
+    it('puts it back in the box with Edit, and drops it with Cancel', async () => {
+      await queue();
+      await card().getByRole('button', { name: 'Edit' }).click();
+      await card().waitFor({ state: 'detached' });
+      expect(await page.evaluate<string>('so.draft()')).toBe('Now the footer');
+      // Queued again, then cancelled: gone, and never sent.
+      await box().press('Enter');
+      await card().waitFor();
+      await card().getByRole('button', { name: 'Cancel' }).click();
+      await card().waitFor({ state: 'detached' });
+      expect(await page.evaluate<string>('so.draft()')).toBe('');
+      await page.evaluate("so.ended('no-changes')");
+      await page.evaluate('so.result({})');
+      expect(await sends()).toEqual([]);
+    });
   });
 });

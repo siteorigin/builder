@@ -1282,21 +1282,26 @@ setPageOpener((pageId) => selectPage(pageId));
  * own, so an element selected there would not be on the canvas. Editing a component everywhere ends, since the part
  * is then selected as itself. False when no page shows that part.
  */
-export function goToShellPart(part: string): boolean {
+export function goToShellPart(part: string, nodeId?: string): boolean {
   const s = getState();
   const st = s.snapshot?.state;
-  const pageId = st && pageShowing(st, part, s.definitionMode?.returnPageId ?? s.pageId);
+  // With `nodeId`, a page that shows that node: a language's own version shows on that language's pages alone.
+  const pageId = st && pageShowing(st, part, s.definitionMode?.returnPageId ?? s.pageId, nodeId);
   if (!pageId) return false;
   if (pageOutOfSight(s, pageId)) selectPage(pageId);
   return true;
 }
 
-export function askAiAbout(ref: ElementRef | null) {
+export function askAiAbout(ref: ElementRef | null, together = false) {
   // Edit with AI on a specific element is an edit scoped to it, whatever mode the chat was in; opening the chat
   // generically keeps the mode and scope the user chose.
   // Only a specific element is selected for it: the chat opened generically leaves the selection (and the layers
-  // selected with it) as they are.
-  setState({ rightTab: 'chat', dockOpen: true, ...(ref ? { selection: ref, chatMode: 'edit', chatContextEnabled: { page: true, scope: 'selection' } } : {}) });
+  // selected with it) as they are. Asked from what stands for the layers selected together (`together`: the shortcut,
+  // the toolbar, the Inspector, the group's menu in Layers), it is about all of them, which stay selected (#2064); a
+  // menu that names one element is about that element alone.
+  const s = getState();
+  const keep = together && !!ref && sameRef(s.selection, ref) && !!liveGroup(s);
+  setState({ rightTab: 'chat', dockOpen: true, ...(ref ? { selection: ref, ...(keep ? { layerSet: s.layerSet } : {}), chatMode: 'edit', chatContextEnabled: { page: true, scope: 'selection' } } : {}) });
   if (ref) saveLocal({ chatMode: 'edit' });
   setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50);
 }
@@ -1330,6 +1335,26 @@ export function writePageWithAi(pageId: string) {
   if (!s.snapshot || s.pageId !== pageId) return;
   setState({ selection: null, rightTab: 'chat', dockOpen: true, chatMode: 'edit', chatContextEnabled: { page: true, scope: 'page' }, chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId, at: Date.now() } });
   saveLocal({ chatMode: 'edit' });
+}
+
+/** Command Menu: open the AI chat on a new conversation, or on Find, rename or delete for the earlier ones (Chat carries them out). */
+export function aiConversationCommand(kind: 'new' | 'manage') {
+  const s = getState();
+  if (!s.snapshot) return;
+  setState({ rightTab: 'chat', dockOpen: true, chatCommand: { kind, workspaceKey: s.snapshot.workspaceKey, at: Date.now() } });
+}
+
+/** Command Menu: open the AI chat with the next message a question (`ask`), or a change to the whole site. The box takes focus. */
+export function aiChatMode(mode: 'ask' | 'site') {
+  const s = getState();
+  if (mode === 'ask') setState({ chatMode: 'ask' });
+  else {
+    // A component edited everywhere, a layout or a workspace would make the request about that, as in openSeoChat.
+    if (s.snapshot && (s.definitionMode || s.templateMode || activeWorkspace(s))) selectPage(keepPagesValid(s.snapshot.state, s.definitionMode?.returnPageId ?? s.pageId, null).pageId ?? s.snapshot.state.site.homePageId, null);
+    setState({ chatMode: 'edit', selection: null, chatContextEnabled: { page: true, scope: 'site' } });
+  }
+  saveLocal({ chatMode: mode === 'ask' ? 'ask' : 'edit' });
+  setState({ rightTab: 'chat', dockOpen: true, ...(s.snapshot && s.pageId ? { chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId: s.pageId, at: Date.now() } } : {}) });
 }
 
 /** A Fix with AI already opening its conversation: a second click waits for it rather than opening another. */
@@ -1760,6 +1785,11 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
   if (opening.kind === 'component') return void (openComponentStudio(opening.definitionId) || toast('That component can no longer be opened in Component Studio.', 'info'));
   if (opening.kind === 'layout') return void openLayoutFromChat(opening, still);
   if (opening.kind === 'pageSettings') return void opensLater(still, (m) => m.openEditorDestination({ kind: 'pageSeo', pageId: opening.pageId, field: opening.section === 'seo' ? 'title' : 'pageTitle' }));
+  if (opening.kind === 'sourceSettings') {
+    const workspaceKey = getState().snapshot?.workspaceKey;
+    return void (workspaceKey && chatDialog({ kind: 'source-settings', collectionId: opening.collectionId, opening: workspaceKey, ...(opening.draft ? { draft: opening.draft } : {}) }));
+  }
+  if (opening.kind === 'postImport') return void importPostsFromChat(opening, still);
   switch (opening.view) {
     case 'site_styles':
       return openSiteStyles();
@@ -1817,7 +1847,33 @@ function chatUnavailable(o: EditorOpening): string | null {
   if (o.kind === 'view' && (o.view === 'code_workspace' || o.view === 'client_review') && guest) return `${o.view === 'code_workspace' ? 'The code workspace' : 'Client review pages'} belong to the project's own computer, not a live session.`;
   if (o.kind === 'view' && o.view === 'code_workspace' && !developer) return 'The code workspace opens with Developer mode on, in Settings > General.';
   if (o.kind === 'component' && s.snapshot?.state.components[o.definitionId]?.kind === 'code' && !developer) return 'A code component opens in Component Studio with Developer mode on, in Settings > General.';
+  // The secrets a source signs in with, and the files posts are imported from, are the project's own computer's (#1964).
+  if ((o.kind === 'sourceSettings' || o.kind === 'postImport') && guest) return `${o.kind === 'sourceSettings' ? 'External sources' : 'Importing posts'} belong to the project's own computer, not a live session.`;
   return null;
+}
+
+/**
+ * The import of posts Chat opens (#1964), as Content's Import posts does: the entry open in the writer is saved first,
+ * then the author chooses the WordPress export or the folder, and reviews what it would import before anything is.
+ */
+async function importPostsFromChat(o: Extract<EditorOpening, { kind: 'postImport' }>, still: () => boolean) {
+  const open = getState().post;
+  const saved = !open || (await saveOpenPost());
+  // Asked again only after the save, and a frame later, as a dialog Chat itself just closed may still be on its way out.
+  // A frame, or a moment when the window draws none (hidden): either way the editor has let the dialog go by then.
+  if (open)
+    await new Promise((r) => {
+      requestAnimationFrame(() => r(undefined));
+      setTimeout(() => r(undefined), 50);
+    });
+  if (!still() || (open && dialogInTheWay())) return;
+  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open the import. See the note beside it.', 'error');
+  // Loaded once asked for, so this module never loads the review's components. A dialog opened meanwhile is the store's,
+  // and the review, once read, gives way to it.
+  const { reviewPostImport } = await import('../panels/PostImportReview');
+  const opening = getState().snapshot?.workspaceKey;
+  if (!still() || getState().modal || !opening) return;
+  await reviewPostImport(o.importKind, o.collectionId ?? null, opening);
 }
 
 /**
@@ -1864,6 +1920,8 @@ function chatOpeningName(o: EditorOpening): string {
   if (o.kind === 'component') return 'the component in Component Studio';
   if (o.kind === 'layout') return o.archive ? 'the index layout' : 'the layout';
   if (o.kind === 'pageSettings') return o.section === 'seo' ? 'Search & sharing' : "the page's settings";
+  if (o.kind === 'sourceSettings') return 'Connect external source';
+  if (o.kind === 'postImport') return 'the import of posts';
   const named: Partial<Record<typeof o.view, string>> = { export: 'Export', share: 'Share', client_review: 'Client review pages', code_workspace: 'the code workspace' };
   return named[o.view] ?? 'what Chat opened';
 }

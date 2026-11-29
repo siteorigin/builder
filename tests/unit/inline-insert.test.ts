@@ -503,7 +503,7 @@ describe('what each Add button offers', () => {
     expect(items.some((it) => it.kind === 'section')).toBe(false);
     // The blocks (#664), in a group of their own between the basic elements and the project's components.
     const blocks = items.filter((it) => it.kind === 'block');
-    expect(blocks.map((it) => it.spec.componentId)).toEqual(['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video']);
+    expect(blocks.map((it) => it.spec.componentId)).toEqual(['block.feature', 'block.stat', 'block.testimonial', 'block.callout', 'block.download', 'block.facts', 'block.signup', 'block.video', 'block.audio', 'block.map', 'block.embed']);
     expect(new Set(blocks.map((it) => it.group))).toEqual(new Set(['Blocks']));
     expect(items.findIndex((it) => it.kind === 'block')).toBeGreaterThan(items.findLastIndex((it) => it.kind === 'element'));
     expect(items.findIndex((it) => it.kind === 'component')).toBeGreaterThan(items.findLastIndex((it) => it.kind === 'block'));
@@ -516,7 +516,7 @@ describe('what each Add button offers', () => {
     const [inside] = addPoints(p.state, p.owner, ref(p.owner, p.empty));
     const at = resolvePoint(p.state, inside)!;
     const offered = offeredAt(p.state, at, 'element').filter((it) => it.kind === 'block');
-    expect(offered).toHaveLength(8);
+    expect(offered).toHaveLength(11);
     for (const it of offered) {
       const { state } = applyOperations(p.state, insertOps(at, it.spec, 'element', 'n_block'));
       expect((home(state).nodes[p.empty] as ElementNode).children).toEqual(['n_block']);

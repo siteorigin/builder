@@ -3,10 +3,28 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import type { ChatMessage } from '@shared/api';
 import type { InstanceNode, ListItem } from '@shared/types';
-import { saysUnchanged, answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, retryableId, standingNote, undoableId } from '../../src/renderer/src/lib/result';
+import { saysUnchanged, answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, ownChanges, resumableId, retryableId, standingNote, storedLocations, undoableId } from '../../src/renderer/src/lib/result';
 import { canCarryOn, resultAsSaid, runStanding, summaryNow, turnState, type TurnHistory } from '@shared/turns';
 
 describe('AI result card', () => {
+  it("lists a turn's own changes as undone without the History step it took for the author (#2012)", () => {
+    const step = { label: 'Undid "Rename Home to Welcome"', historyStep: 'undo' as const };
+    const edit = { label: 'Renamed Home to Start here', pageId: 'pg_home' };
+    expect(ownChanges([step, edit])).toEqual([edit]);
+    expect(ownChanges([step])).toEqual([]);
+    expect(ownChanges([edit])).toEqual([edit]);
+  });
+
+  it('keeps every located field it can open, a table row or column named by one ID alone (#2028)', () => {
+    const d = { kind: 'prop', owner: { kind: 'page', id: 'p_home' }, nodeId: 'n_table', prop: 'table' };
+    const path = ['Home', 'Data table', 'Content', 'Table'];
+    const at = (extra: object) => ({ destination: { ...d, ...extra }, path });
+    const kept = [at({}), at({ itemId: 'row_nine', field: 'col_host' }), at({ itemId: 'row_nine' }), at({ field: 'col_host' }), at({ owner: { kind: 'shell', id: 'footer' } })];
+    expect(storedLocations(kept)).toEqual(kept);
+    // Anything malformed is still left out.
+    expect(storedLocations([at({ itemId: 3 }), at({ field: null }), { destination: d, path: [] }, at({ owner: { kind: 'shell', id: 'sidebar' } })])).toEqual([]);
+  });
+
   it('counts only passing checks as passed, keeping unchecked ones apart from site problems', () => {
     const r = checksOf({
       validation: [],
@@ -100,6 +118,39 @@ describe('AI result card', () => {
     expect(changeTarget(removed, home, { label: 'x', owner: LAYOUT, collectionId: 'journal' })).toEqual({ error: 'That collection is no longer in the site.' });
   });
 
+  it('opens site styles, site settings, redirects, library files and the brief, and says when a style or file is gone (#2046)', () => {
+    let state = createStarterState('business', 'Test', false);
+    const home = state.site.homePageId;
+    const asset = { id: 'as_office', name: 'Office photo', file: 'static/assets/office-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, width: 1600, height: 900, hash: 'h', kind: 'image' as const, createdAt: '2026-01-01T00:00:00Z' };
+    state = applyOperations(state, [{ type: 'asset.add', asset }]).state;
+    const brand = { kind: 'siteStyles' as const, section: 'tok-color' as const, tokenId: 'color.brand' };
+    for (const view of [brand, { kind: 'siteStyles' as const, section: 'site-redirects' as const }, { kind: 'assets' as const, assetId: 'as_office' }, { kind: 'assets' as const }, { kind: 'brief' as const }]) {
+      expect(canOpen({ label: 'x', view })).toBe(true);
+      expect(changeTarget(state, home, { label: 'x', view })).toEqual({ view });
+    }
+    // A style opens where it is edited now, which a theme can have moved.
+    expect(changeTarget(state, home, { label: 'x', view: { kind: 'siteStyles', section: 'tok-layout', tokenId: 'font.body' } })).toEqual({ view: { kind: 'siteStyles', section: 'tok-basics', tokenId: 'font.body' } });
+    // A style gone since opens the section it was in, and says so; never another style.
+    expect(changeTarget(state, home, { label: 'x', view: { kind: 'siteStyles', section: 'tok-custom', tokenId: 'custom.gone' } })).toEqual({
+      view: { kind: 'siteStyles', section: 'tok-custom' },
+      note: 'That style is no longer in the site. Showing Site styles instead.'
+    });
+    // A dark palette turned off since opens the colour as it is now.
+    const dark = { kind: 'siteStyles' as const, section: 'tok-color' as const, tokenId: 'color.background', scheme: 'dark' as const };
+    expect(changeTarget(state, home, { label: 'x', view: dark })).toEqual({ view: { kind: 'siteStyles', section: 'tok-color', tokenId: 'color.background' }, note: 'The site no longer has a dark palette.' });
+    const dual = applyOperations(state, [{ type: 'token.setColorScheme', mode: 'system' }]).state;
+    expect(changeTarget(dual, home, { label: 'x', view: dark })).toEqual({ view: dark });
+    // A rename opens the author's own style at its name, while it is still theirs.
+    const own = applyOperations(state, [{ type: 'token.create', group: 'space', label: 'Gap', value: '3rem' }]);
+    const gap = (own.results[0] as { tokenId: string }).tokenId;
+    const rename = { kind: 'siteStyles' as const, section: 'tok-custom' as const, tokenId: gap };
+    expect(changeTarget(own.state, home, { label: 'x', view: rename })).toEqual({ view: rename });
+    expect(changeTarget(own.state, home, { label: 'x', view: { kind: 'siteStyles', section: 'tok-color', tokenId: gap } })).toEqual({ view: { kind: 'siteStyles', section: 'tok-layout', tokenId: gap } });
+    // A file gone since opens the library.
+    const removed = applyOperations(state, [{ type: 'asset.remove', assetId: 'as_office' }]).state;
+    expect(changeTarget(removed, home, { label: 'x', view: { kind: 'assets', assetId: 'as_office' } })).toEqual({ view: { kind: 'assets' }, note: 'That file is no longer in Assets. Showing the library instead.' });
+  });
+
   it('shows a raw operation name stored by an older version as technical detail, not as the change', () => {
     expect(changeText({ label: 'node.setContent' })).toEqual({ label: 'Made a change', operations: ['node.setContent'] });
     expect(changeText({ label: 'Added image to Home', operations: ['node.insert'] })).toEqual({ label: 'Added image to Home', operations: ['node.insert'] });
@@ -171,8 +222,13 @@ describe('continuing an unfinished request (#88)', () => {
     // With both gone, the first is named.
     const { state: neither } = applyOperations(noKitchen, [{ type: 'asset.remove', assetId: nook.id }]);
     expect(continueContext(request, neither, 1280)).toEqual({ error: 'The image “Reading nook” is no longer in Assets. Attach the images you want, then send "Continue".' });
-    // A font, or an ID the library never had, is not an image either.
-    expect(continueContext(user('u', { ...ctx, assetIds: [nook.id, font.id] }), both, 1280)).toEqual({ error: 'An image attached to that request is no longer in Assets. Attach the images you want, then send "Continue".' });
+    // An attached font goes with it too (#2021), and one removed since is named as a font.
+    const fontCtx = { ...ctx, assetIds: [nook.id, font.id] };
+    const fontRequest = { ...user('u', fontCtx), images: [{ assetId: nook.id, name: 'Reading nook' }, { assetId: font.id, name: 'Brand Sans', kind: 'font' as const }] };
+    expect(continueContext(fontRequest, both, 1280)).toEqual({ ctx: fontCtx });
+    const { state: noFont } = applyOperations(both, [{ type: 'asset.remove', assetId: font.id }]);
+    expect(continueContext(fontRequest, noFont, 1280)).toEqual({ error: 'The font “Brand Sans” is no longer in Assets. Attach the files you want, then send "Continue".' });
+    // An ID the library never had is not an image either.
     expect(continueContext(user('u', { ...ctx, assetIds: ['a_unknown'] }), both, 1280)).toEqual({ error: 'An image attached to that request is no longer in Assets. Attach the images you want, then send "Continue".' });
     // A downloadable document goes with it too (#1924), and one removed since is named as a document.
     const guide = { id: 'a_guide', name: 'Guide', file: 'static/assets/guide.pdf', mime: 'application/pdf', bytes: 1000, hash: 'g', kind: 'document' as const, createdAt: '2026-01-01T00:00:00Z' };

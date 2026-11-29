@@ -84,7 +84,9 @@ try {
   await message().waitFor();
   await eventually(async () => assert.match(await chips().locator('.chip.def').innerText(), /\bSplit hero\b/));
   assert.doesNotMatch(await chips().innerText(), /Home|Whole site/, 'no page chip and no whole-site choice');
-  assert.equal(await win.locator('.chat .suggestions').count(), 0, 'no page starters while a component is edited');
+  // Its starters name the component, never the page behind it (#2059).
+  await eventually(async () => assert.ok((await win.locator('.chat .suggestion').count()) >= 2, 'the component’s own starters'));
+  for (const text of await win.locator('.chat .suggestion').allInnerTexts()) assert.match(text, /“Split hero”/, `a starter about the component, not the page behind it: ${text}`);
   const [chipColor, plum] = await chips()
     .locator('.chip.def')
     .evaluate((el) => {
@@ -154,9 +156,9 @@ try {
   await frame.locator(`[data-so-ctx$="|${home.rootIds[0]}"] h1`).first().dispatchEvent('click');
   await eventually(async () => assert.equal(await win.locator('[role="tree"] [data-node="heading"]').getAttribute('aria-selected'), 'true', 'the heading of the design is selected'));
   await eventually(async () => assert.match(await chips().innerText(), /^Heading\b/));
-  // Its menu offers the element or the whole component, and never the whole site.
+  // Its menu offers the element or the whole component, and the whole site only when chosen (#1961).
   await chips().locator('.scope-chip').click();
-  assert.deepEqual(await win.getByRole('menuitemradio').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))), ['Only Heading 1, in Split hero everywhere it is used', 'All of Split hero, everywhere it is used']);
+  assert.deepEqual(await win.getByRole('menuitemradio').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))), ['Only Heading 1, in Split hero everywhere it is used', 'All of Split hero, everywhere it is used', 'Whole site · from Split hero']);
   await win.keyboard.press('Escape');
   const ask = async (text) => {
     let req;

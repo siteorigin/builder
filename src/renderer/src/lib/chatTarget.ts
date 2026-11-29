@@ -5,13 +5,15 @@
  * the page under the writer. While a collection's layout is open on the canvas: that layout, never the page behind it.
  * The chips show it and the message is sent with it, from one place.
  */
-import { CHAT_EDIT_SCOPES, type ChatContext, type ChatEditScope, type ChatMessage, type ChatSeoView, type ChatTextFile } from '@shared/api';
+import { CHAT_EDIT_SCOPES, type ChatContext, type ChatEditScope, type ChatMention, type ChatMessage, type ChatSeoView, type ChatTextFile } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { inDefinition, placementsOn, refExists, refLabel, studioRef, withoutSlot } from './model';
 import { NEW_STUDIO, type DefinitionMode } from './studio';
 import { postAt, type PostRef } from './posts';
 import { keepTemplateValid, type TemplateMode } from './template-view';
 import type { SeoDocument, SeoViewSubject } from './seo-view';
+import { groupOf, type LayerSet } from './layer-set';
+import { getTree } from '@engine/tree';
 
 export interface ComposerScope {
   /** The page the editor shows; while a component is edited everywhere, the page it is shown on. */
@@ -21,6 +23,9 @@ export interface ComposerScope {
   /** The element the next message can be limited to, and its label. */
   selection: ElementRef | null;
   selectionLabel: string | null;
+  /** The other layers selected together with `selection` in Layers (#2064), in their list's order: the next message
+   *  limited to the selection is about all of them. Absent for one element. */
+  additionalSelections?: ElementRef[];
   /** The post open in the Posts workspace (written or previewed), while it is: the next message is about it alone. */
   post?: { collectionId: string; entryId: string; title: string } | null;
   /**
@@ -80,7 +85,27 @@ export function requestComponentId(ctx: ChatContext | undefined): string | null 
  * `post`: the post the Posts workspace shows (lib/posts postShown), which the next message is about while it is there.
  * `seo`: the SEO view's Overview or archive, while the view is in front with no page or post chosen (#1962).
  */
-export function composerScope(state: ProjectState, view: { pageId: string | null; selection: ElementRef | null; definitionMode: DefinitionMode; post?: PostRef | null; writer?: boolean; seo?: ChatSeoView | null; template?: TemplateMode | null }): ComposerScope {
+/**
+ * The layers selected together with `selection` (#2064), as the editor has them (lib/actions liveGroup): their IDs in
+ * their list's order, the selection's among them, and how they are named together ("Gallery and Testimonials",
+ * "3 sections").
+ */
+export interface SelectedGroup {
+  ids: string[];
+  label: string;
+}
+
+/** The selection and the layers selected together with it, when `group` still stands for them: whole layers of the selection's tree, all still there. */
+function withGroup(state: ProjectState, selection: ElementRef, group: SelectedGroup | null | undefined): Pick<ComposerScope, 'selectionLabel' | 'additionalSelections'> | null {
+  if (!group || group.ids.length < 2 || selection.instancePath.length || selection.partId !== undefined || selection.itemPath !== undefined || !group.ids.includes(selection.nodeId)) return null;
+  const others = group.ids.filter((id) => id !== selection.nodeId).map((nodeId): ElementRef => ({ owner: { ...selection.owner }, instancePath: [], nodeId }));
+  return others.every((r) => resolves(state, r)) ? { selectionLabel: group.label, additionalSelections: others } : null;
+}
+
+/** Every element a request limited to its selection is about: the selection, then the layers selected together with it (#2064). */
+export const selectedRefs = (ctx: Pick<ChatContext, 'selection' | 'additionalSelections'> | Pick<ComposerScope, 'selection' | 'additionalSelections'>): ElementRef[] => (ctx.selection ? [ctx.selection, ...(ctx.additionalSelections ?? [])] : []);
+
+export function composerScope(state: ProjectState, view: { pageId: string | null; selection: ElementRef | null; group?: SelectedGroup | null; definitionMode: DefinitionMode; post?: PostRef | null; writer?: boolean; seo?: ChatSeoView | null; template?: TemplateMode | null }): ComposerScope {
   const p = view.pageId && Object.hasOwn(state.pages, view.pageId) ? state.pages[view.pageId] : null;
   const page = p ? { id: p.id, title: p.title } : null;
   // The writer covers the canvas: a selection or design behind it is never what the message is about.
@@ -99,7 +124,9 @@ export function composerScope(state: ProjectState, view: { pageId: string | null
     // component, and only a node inside it narrows it (#1980).
     const root = !!view.definitionMode?.studio && !view.selection?.instancePath.length && view.selection?.nodeId === def.tree?.rootIds[0];
     const selection = view.selection && !root && inDefinition(view.selection, def.id) && resolves(state, view.selection) ? view.selection : null;
-    return { page, component: { id: def.id, name: def.name }, selection, selectionLabel: selection ? refLabel(state, selection) : null };
+    // Layers of the design selected together: the next message may be about all of them (#2064).
+    const together = selection && selection.owner.kind === 'component' ? withGroup(state, selection, view.group) : null;
+    return { page, component: { id: def.id, name: def.name }, selection, selectionLabel: selection ? refLabel(state, selection) : null, ...together };
   }
   // A collection's layout open on the canvas covers the page behind it: the layout is what the message is about.
   const layout = keepTemplateValid(state, view.template ?? null);
@@ -111,7 +138,9 @@ export function composerScope(state: ProjectState, view: { pageId: string | null
   // canvas is about its placement, which the AI may change as a whole: it is offered and named as that placement.
   const picked = view.selection && withoutSlot(view.selection);
   const selection = picked && resolves(state, picked) ? picked : null;
-  return { page, component: null, selection, selectionLabel: selection ? refLabel(state, selection) : null };
+  // Sections or layers of the page selected together in Layers: the next message may be about all of them (#2064).
+  const together = selection && selection.owner.kind === 'page' ? withGroup(state, selection, view.group) : null;
+  return { page, component: null, selection, selectionLabel: selection ? refLabel(state, selection) : null, ...together };
 }
 
 /**
@@ -137,22 +166,45 @@ export function grantedScope(scope: Pick<ComposerScope, 'page' | 'selection' | '
 
 /**
  * A request carried on (Continue) in a conversation that has allowed the whole site since it was sent: an edit of its
- * page, with nothing selected, goes on from the whole site, as the composer's next one would (#1412). Anything
- * narrower, or a question, goes on as it was.
+ * page, with nothing selected, goes on from the whole site, as the composer's next one would (#1412). So does one about
+ * a post or a collection layout, which stays what it is about (#1961): the run it carries on may have been allowed to
+ * change more. Anything narrower, or a question, goes on as it was.
  */
 export function withGrant(ctx: ChatContext, wholeSite: boolean): ChatContext {
-  if (!wholeSite || ctx.scope !== 'page' || ctx.mode === 'ask' || ctx.selection || ctx.component || ctx.post || ctx.template) return ctx;
+  if (!wholeSite || ctx.mode === 'ask' || ctx.selection || ctx.component || ctx.scope === 'site') return ctx;
+  if ((ctx.post || ctx.template) && ctx.scope === undefined) return { ...ctx, scope: 'site' };
+  if (ctx.scope !== 'page' || ctx.post || ctx.template) return ctx;
   return { ...ctx, scope: 'site' };
+}
+
+/**
+ * The open post, collection layout or component design a message is about, by identity (#1961): what the composer's
+ * Whole site choice there is kept for (store chatTargetSite). Null on a page or with nothing open. A component's design
+ * is one target whatever is selected in it.
+ */
+export function targetKey(t: { post?: { collectionId: string; entryId: string } | null; template?: { collectionId: string; archive?: true } | null; component?: { id: string } | null } | null | undefined): string | null {
+  if (!t) return null;
+  if (t.post) return `post:${t.post.collectionId}/${t.post.entryId}`;
+  if (t.template) return `layout:${t.template.archive ? 'archive' : 'template'}:${t.template.collectionId}`;
+  if (t.component) return `component:${t.component.id}`;
+  return null;
 }
 
 /** The context a message is sent with, frozen at send time. `enabled` holds the composer's page switch and its scope choice. */
 /** The page on screen, sent when the request names another (its page context left out), for a section it asks to go to (#1406). */
 const shown = (scope: ComposerScope, sent: string) => (scope.page && scope.page.id !== sent ? { shownPageId: scope.page.id } : {});
 
-export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: { enabled: { page: boolean; scope: ChatEditScope }; viewport: number; assetIds?: string[]; textFiles?: ChatTextFile[]; ask?: boolean }): ChatContext {
+/** The items a message names, as its context carries them: none when it names none. */
+const mentionsOf = (mentions: ChatMention[] | undefined) => (mentions?.length ? { mentions: structuredClone(mentions) } : {});
+
+export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: { enabled: { page: boolean; scope: ChatEditScope }; viewport: number; assetIds?: string[]; textFiles?: ChatTextFile[]; mentions?: ChatMention[]; ask?: boolean; wide?: boolean }): ChatContext {
   const home = state.site.homePageId;
   const page = opts.enabled.page ? scope.page : null;
-  // A post names itself: no selection, component or scope, so nothing on the page under the writer is its target.
+  // Whole site, chosen with a post, a layout or a component's design open (#1961): it still names what is open, which
+  // "this" means, and nothing selected in it. A question changes nothing, so it never says so.
+  const wide = !!opts.wide && !opts.ask && !!targetKey(scope);
+  // A post names itself: no selection or component, and no scope unless the whole site was chosen, so nothing on the
+  // page under the writer is its target.
   if (scope.post)
     return {
       pageId: page ? page.id : home,
@@ -160,13 +212,15 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
       selection: null,
       selectionLabel: null,
       post: { ...scope.post },
+      ...(wide ? { scope: 'site' as const } : {}),
       ...shown(scope, page ? page.id : home),
       viewport: opts.viewport,
       ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
       ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
+      ...mentionsOf(opts.mentions),
       ...(opts.ask ? { mode: 'ask' as const } : {})
     };
-  // A layout names itself too: no selection, component or scope, so the page behind it is never its target.
+  // A layout names itself too, so the page behind it is never its target.
   if (scope.template)
     return {
       pageId: page ? page.id : home,
@@ -174,23 +228,27 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
       selection: null,
       selectionLabel: null,
       template: { ...scope.template },
+      ...(wide ? { scope: 'site' as const } : {}),
       ...shown(scope, page ? page.id : home),
       viewport: opts.viewport,
       ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
       ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
+      ...mentionsOf(opts.mentions),
       ...(opts.ask ? { mode: 'ask' as const } : {})
     };
   const chosen = editScope(scope, opts.enabled.scope);
-  const selection = chosen === 'selection' ? scope.selection : null;
+  const selection = !wide && chosen === 'selection' ? scope.selection : null;
   return {
     pageId: page ? page.id : home,
     pageTitle: page ? page.title : (state.pages[home]?.title ?? ''),
     selection: selection ? structuredClone(selection) : null,
     selectionLabel: selection ? scope.selectionLabel : null,
+    // The layers selected together with it go with it (#2064); a page or site request sends none.
+    ...(selection && scope.additionalSelections?.length ? { additionalSelections: structuredClone(scope.additionalSelections) } : {}),
     ...(scope.component ? { component: { ...scope.component } } : {}),
     // An edit on a page says how far it may reach. A question changes nothing, and a component edited everywhere says
     // it by what it carries.
-    ...(!opts.ask && !scope.component ? { scope: chosen } : {}),
+    ...(wide ? { scope: 'site' as const } : !opts.ask && !scope.component ? { scope: chosen } : {}),
     // What the SEO view showed, when it had no page or post chosen (#1962).
     ...(scope.seo ? { seo: structuredClone(scope.seo) } : {}),
     ...shown(scope, page ? page.id : home),
@@ -199,6 +257,8 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
     ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
     // Text files go whole (#1925): nothing else holds them.
     ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
+    // What the message names with `@` (#1999), by ID: about, never what it may change.
+    ...mentionsOf(opts.mentions),
     ...(opts.ask ? { mode: 'ask' as const } : {})
   };
 }
@@ -217,6 +277,8 @@ export function requestTarget(m: Pick<ChatMessage, 'context'> | undefined): stri
     c.scope ?? null,
     c.pageId ?? null,
     sel ? [sel.owner, sel.instancePath ?? [], sel.nodeId] : null,
+    // Two groups can share their selection and their label ("3 sections"): told apart by the layers in them.
+    ...(Array.isArray(c.additionalSelections) && c.additionalSelections.length ? [c.additionalSelections.map((r) => (typeof r?.nodeId === 'string' ? r.nodeId : '')).sort()] : []),
     typeof c.component?.id === 'string' ? c.component.id : null,
     c.post && typeof c.post === 'object' ? [c.post.collectionId, c.post.entryId] : null,
     ...(c.template && typeof c.template === 'object' ? [[c.template.collectionId, !!c.template.archive]] : []),
@@ -269,7 +331,20 @@ export function retryView(
   state: ProjectState,
   ctx: ChatContext | undefined,
   now: { pageId: string | null; definitionMode: DefinitionMode }
-): { pageId?: string; definitionMode: DefinitionMode; selection: ElementRef | null; scope: ChatEditScope; missing: string | null; post?: PostRef | null; template?: TemplateMode | null; seo?: { subject: SeoViewSubject | null } } {
+): { pageId?: string; definitionMode: DefinitionMode; selection: ElementRef | null; layerSet?: LayerSet | null; scope: ChatEditScope; missing: string | null; post?: PostRef | null; template?: TemplateMode | null; seo?: { subject: SeoViewSubject | null }; targetSite?: string } {
+  const view = retryTarget(state, ctx, now);
+  // Whole site chosen with its post, layout or component design open (#1961) comes back with it, while it is there.
+  const key = ctx?.scope === 'site' && ctx.mode !== 'ask' && !ctx.selection ? targetKey({ post: ctx.post, template: ctx.template, component: ctx.component }) : null;
+  const back = key && !view.missing && (view.post || view.template || view.definitionMode) ? key : null;
+  // The page's own choice starts narrow: the reach was the target's, never the page's.
+  return key ? { ...view, scope: 'selection', ...(back ? { targetSite: back } : {}) } : view;
+}
+
+function retryTarget(
+  state: ProjectState,
+  ctx: ChatContext | undefined,
+  now: { pageId: string | null; definitionMode: DefinitionMode }
+): { pageId?: string; definitionMode: DefinitionMode; selection: ElementRef | null; layerSet?: LayerSet | null; scope: ChatEditScope; missing: string | null; post?: PostRef | null; template?: TemplateMode | null; seo?: { subject: SeoViewSubject | null } } {
   const pageOk = !!ctx?.pageId && Object.hasOwn(state.pages, ctx.pageId);
   // The scope it was sent with. One sent before the scope could be chosen kept to its selection, or reached the whole
   // site; one read back damaged keeps to its selection, or its page.
@@ -325,22 +400,50 @@ export function retryView(
     const placed = [ctx.pageId, now.pageId, ...state.site.pageOrder].find(shows);
     const pageId = placed ?? fallback;
     const studio = (now.definitionMode?.definitionId === def.id ? now.definitionMode.studio : undefined) ?? (placed ? undefined : NEW_STUDIO);
+    const group = selOk ? restoredGroup(state, ctx.selection!, ctx.additionalSelections) : null;
     return {
       pageId,
       definitionMode: { definitionId: def.id, returnPageId: now.definitionMode?.returnPageId ?? now.pageId ?? pageId, ...(studio ? { studio } : {}) },
       // The studio shows the design's own items only: one of a placement's is the design's node, in every item.
       selection: selOk ? (studio ? studioRef(state, def.id, ctx.selection!) : ctx.selection) : null,
+      ...(group && group !== 'gone' ? { layerSet: group } : {}),
       scope,
-      missing: ctx.selection && !selOk ? (ctx.selectionLabel ?? 'The selected element') : null
+      missing: ctx.selection && !selOk ? (ctx.selectionLabel ?? 'The selected element') : group === 'gone' ? GROUP_GONE : null
     };
   }
   const selOk = pageOk && !!ctx?.selection && resolves(state, ctx.selection);
   const gone = (ctx?.selection && !selOk) || (ctx?.pageId && !pageOk);
+  const group = selOk ? restoredGroup(state, ctx!.selection!, ctx!.additionalSelections) : null;
   return {
     ...(pageOk ? { pageId: ctx!.pageId } : leave),
     definitionMode: null,
     selection: selOk ? ctx!.selection : null,
+    ...(group && group !== 'gone' ? { layerSet: group } : {}),
     scope,
-    missing: gone ? (ctx?.selectionLabel ?? ctx?.pageTitle ?? 'What this was about') : null
+    missing: gone ? (ctx?.selectionLabel ?? ctx?.pageTitle ?? 'What this was about') : group === 'gone' ? GROUP_GONE : null
   };
+}
+
+/** How a layer selected together with a request's selection that has gone since is named, as "… is no longer in the site". */
+const GROUP_GONE = 'One of the selected layers';
+
+/**
+ * The layers a request was sent about together with its selection (#2064), selected together again: null when it was
+ * about one element, 'gone' when one of them has gone or is no longer beside the selection (its selection alone is put
+ * back then, and the author chooses the rest again).
+ */
+export function restoredGroup(state: ProjectState, selection: ElementRef, others: unknown): LayerSet | null | 'gone' {
+  if (!Array.isArray(others) || !others.length) return null;
+  const ids = [selection.nodeId, ...others.map((r) => (r && typeof r === 'object' && typeof (r as ElementRef).nodeId === 'string' ? (r as ElementRef).nodeId : ''))];
+  // Whole layers of the selection's own tree, as Layers selects them: never a part, an item or a slot.
+  const whole = (r: ElementRef) => Array.isArray(r?.instancePath) && !r.instancePath.length && r.partId === undefined && r.itemPath === undefined && r.slot === undefined;
+  let group = null;
+  try {
+    const sameOwner = others.every((r) => (r as ElementRef)?.owner?.kind === selection.owner.kind && (r as ElementRef).owner.id === selection.owner.id && whole(r as ElementRef));
+    group = sameOwner && whole(selection) ? groupOf(getTree(state, selection.owner), selection.owner, ids) : null;
+  } catch {
+    group = null;
+  }
+  if (!group || group.ids.length !== ids.length) return 'gone';
+  return { owner: { ...selection.owner }, ids: group.ids, anchor: selection.nodeId };
 }

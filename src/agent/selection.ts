@@ -56,9 +56,11 @@ export const SELECTION_ARGS = {
 
 /** What style_selected_element says before and after the group states, which only a selection a group can reach is offered. */
 const STYLE_DESCRIPTION_HEAD =
-  'Style the selected element. Use scope "phone", "tablet" or "desktop" to change one screen size only, and prefer token values such as {"token":"space.lg"}. Add state "hover", "focus" (keyboard focus) or "active" (while pressed) to style how it looks in that state only (' + STATE_STYLE_WORDS + '); ';
+  'Style the selected element. Use scope "phone", "tablet" or "desktop" for one screen size, and prefer token values such as {"token":"space.lg"}. Add state "hover", "focus" (keyboard) or "active" (pressed) to style that state only (' + STATE_STYLE_WORDS + '); ';
 const STYLE_DESCRIPTION_TAIL =
   'set transition on the resting style to animate the change; null values clear the state\'s value. For a see-through surface, give color or background a color token at part strength, {"token":"color.surface","alpha":0.7} for 70% (a plain {"token"} is full strength again); add backdropBlur such as "12px" for frosted glass, "0" for none. For a cropped image, objectPosition takes the focal point as "X% Y%" across and down, each 0 to 100 with at most one decimal, such as "50% 20%". For a picture behind the content of a container or section, backgroundImage takes {"assetId": the ID of a library image, "size": "cover", "contain" or "tile" (repeat; "tileSize" is one tile\'s width in px), "position": "X% Y%", "scrim": a color such as "rgba(0, 0, 0, 0.55)" or one gradient}; give it a scrim whenever text sits on top. Motion: translateX and translateY take a length such as "-4px", scale a factor such as 1.03, rotate degrees such as -2, transformOrigin "center" or an edge or corner such as "top left", transition a preset (' + styleOptionWords('transition', ', ') + '), transitionDuration milliseconds such as 200 and transitionEasing ' + styleOptionWords('transitionEasing') + '. Grids: gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem", "2fr repeat(2, 1fr)" or "repeat(auto-fit, minmax(18rem, 1fr))" (as many columns as fit, each at least 18rem or the whole grid when narrower); a grid child starts on a column line with columnStart (1 to 12 or auto), spans columns with columnSpan (1 to 12 or full) and rows with rowSpan (1 to 6). Set for all sizes, a template, a start line and spans above 1 apply from tablet up, so phones keep their own columns unless scope "phone" sets them. On the grid itself, gridAutoFlow "dense" packs gaps tightly (a later item can show above an earlier one) and gridAutoRows takes one row height ("1fr" for equal rows, "minmax(12rem, auto)"). A repeated part (a card) is styled for every item unless itemId names the one item to style; that item then differs from its siblings, and null values return it to the shared style.';
+/** Code whose buttons can be chosen, which the selected state styles. */
+const SELECTABLE_CODE = /aria-(?:selected|pressed|expanded)/;
 const STYLE_DESCRIPTION_GROUP_STATES = 'state "groupHover" or "groupFocus" styles it while the nearest interaction group around it (a card) is hovered or holds focus, and may also shift, scale or rotate it; ';
 
 export const SELECTION_DESCRIPTIONS: Record<keyof typeof SELECTION_ARGS, string> = {
@@ -353,7 +355,10 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
   const placed = enclosingGroup(r.tree, target.nodeId) !== null;
   const lookups = new Map<string, (nodeId: string) => string | null>();
   const grouped = placed || (!!r.def && parts.some((p) => partInInteractionGroup(r.def, p, false, lookups)));
-  const states = grouped ? [...STYLE_STATES] : STYLE_STATES.filter((st) => !isGroupStyleState(st));
+  // "selected" likewise, only on a component whose buttons can be chosen: a managed design that declares UI state, or
+  // code that sets aria-selected, aria-pressed or aria-expanded.
+  const selectable = r.def?.kind === 'managed' ? Object.keys(r.def.state ?? {}).length > 0 : typeof r.def?.source === 'string' && SELECTABLE_CODE.test(r.def.source);
+  const states = STYLE_STATES.filter((st) => (grouped || !isGroupStyleState(st)) && (selectable || st !== 'selected'));
   tools.push({
     name: 'style_selected_element',
     description: STYLE_DESCRIPTION_HEAD + (grouped ? STYLE_DESCRIPTION_GROUP_STATES : '') + STYLE_DESCRIPTION_TAIL,
@@ -375,7 +380,7 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
         state: {
           type: 'string',
           enum: states,
-          description: `Style only this interactive state: hover, focus (keyboard focus) or active (while pressed)${grouped ? '; groupHover or groupFocus while the nearest interaction group around it (a card) is hovered or holds focus, which can also shift, scale and rotate it' : ''}. Omit for the resting style.`
+          description: `Style only this state: hover, focus (keyboard)${selectable ? ', active (pressed) or selected (a chosen tab or an on toggle)' : ' or active (pressed)'}${grouped ? '; groupHover or groupFocus while the nearest interaction group around it (a card) is hovered or holds focus, which can also shift, scale and rotate it' : ''}. Omit for the resting style.`
         },
         styles: {
           type: 'array',

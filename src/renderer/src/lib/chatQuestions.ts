@@ -58,13 +58,16 @@ export const ANSWER_ECHO_MS = 1000;
  * after the current request, or nothing. An empty box sends nothing, and an Enter that comes right after a typed
  * answer never sends the message the composer shows again once the question is answered.
  */
-export function composerAction(opts: { text: string; waiting: boolean; running: boolean; sinceAnswerMs?: number }): 'answer' | 'send' | 'hold' | 'clear' | 'none' {
+export function composerAction(opts: { text: string; waiting: boolean; running: boolean; queue?: boolean; sinceAnswerMs?: number }): 'answer' | 'send' | 'queue' | 'hold' | 'clear' | 'none' {
   if (!opts.text.trim()) return 'none';
   // `/clear` is never sent, not even as an answer: Chat clears the conversation or says why it can't (#1356).
   if (isClearCommand(opts.text)) return 'clear';
   if (opts.waiting) return 'answer';
-  if (opts.running) return 'hold';
-  return (opts.sinceAnswerMs ?? Infinity) < ANSWER_ECHO_MS ? 'none' : 'send';
+  // The run carries on once answered: the message that comes back is neither sent nor queued by the same Enter.
+  if ((opts.sinceAnswerMs ?? Infinity) < ANSWER_ECHO_MS) return 'none';
+  // A request in this conversation takes a follow-up to send after it (#1998); one in another keeps it here.
+  if (opts.running) return opts.queue ? 'queue' : 'hold';
+  return 'send';
 }
 
 /**
@@ -121,11 +124,17 @@ export function offeredImages(q: Pick<ChatQuestion, 'images'>): ChatImageRef[] {
  * chat (#1322), so the hint points at it rather than at an answer field the dialog covers.
  */
 export function questionHint(q: Pick<ChatQuestion, 'choices' | 'widen' | 'images' | 'formRouting'>, reviewing = false): string {
-  if (q.formRouting && reviewing) return 'Allow the change or keep your forms as they are in the review that is open.';
-  if (q.formRouting) return 'Review the change to allow it or keep your forms as they are. A typed “yes” allows it too.';
+  if (q.formRouting) {
+    // What the author keeps by saying no: their forms, their head code (#2048), or both.
+    const forms = !!q.formRouting.forms?.length;
+    const head = !!q.formRouting.headCode;
+    const kept = head && !forms ? 'your head code as it is' : head ? 'your forms and head code as they are' : 'your forms as they are';
+    return reviewing ? `Allow the change or keep ${kept} in the review that is open.` : `Review the change to allow it or keep ${kept}. A typed “yes” allows it too.`;
+  }
   if (q.widen) return 'Choose an option, or type a reply below. A typed “yes” or “OK” allows it too.';
   const images = offeredImages(q).length;
   // Looking is said in its own verb, so it never sounds like answering: a picture opens larger, Choose answers.
-  if (images) return `Open a picture to see it larger. The Choose button under a picture answers with it. You can also ${q.choices.length ? 'pick an option or ' : ''}type your own answer below.`;
+  // Another picture can answer it too (#1968): one from Assets, or one dropped, pasted or added from the computer.
+  if (images) return `Open a picture to see it larger. The Choose button under a picture answers with it. You can also ${q.choices.length ? 'pick an option, ' : ''}type your own answer below, or answer with another image from the image button.`;
   return q.choices.length ? 'Choose an option, or type your own answer below.' : 'Type your answer below.';
 }

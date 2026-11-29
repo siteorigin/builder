@@ -54,6 +54,7 @@ describe('activity labels', () => {
       inspect_source_sample: { sourceId: 'news' },
       write_source_converter: { sourceId: 'news' },
       update_project_brief: { action: 'add_note', text: 'x' },
+      update_project_tasks: { changes: [{ action: 'add', title: 'x' }] },
       edit_definition_node: { nodeId: 'n_title' },
       bind_definition_field: { nodeId: 'n_title', field: 'text', binding: { $prop: 'price' } },
       manage_component_state: { change: { action: 'on_click', nodeId: 'n_root', op: 'toggle' } },
@@ -66,7 +67,12 @@ describe('activity labels', () => {
       read_component: { definitionId: DESIGN },
       define_collection: { action: 'update', collectionId: 'posts' },
       edit_collection_layout: { owner: { kind: 'archive', id: 'posts' }, action: 'edit' },
-      locate_field: { owner: { kind: 'page', id: home }, nodeId: hero, prop: 'title' }
+      locate_field: { owner: { kind: 'page', id: home }, nodeId: hero, prop: 'title' },
+      read_endpoint: { file: 'src/routes/api/search/+server.ts' },
+      create_endpoint: { route: '/api/solar-lead', language: 'ts' },
+      update_endpoint: { file: 'src/routes/api/search/+server.ts' },
+      declare_endpoint_variables: { names: ['CRM_KEY'] },
+      test_endpoint: { method: 'POST', path: '/api/search?q=chairs' }
     };
     const names = Object.keys(TOOL_ARGS) as ToolName[];
     expect(names.length).toBeGreaterThan(40);
@@ -78,6 +84,31 @@ describe('activity labels', () => {
         // Without the run's design, still words.
         expect(label(name, a, { state }), name).not.toMatch(RAW);
       }
+  });
+
+  it("names each project brief action, never with the note's own words (#1981)", () => {
+    const state = site();
+    const brief = (a: Record<string, unknown>) => label('update_project_brief', { ...a, find: 'PRIVATE', text: 'PRIVATE' }, { state });
+    expect(brief({ action: 'add_note' })).toBe('Adding a note to the project brief');
+    expect(brief({ action: 'set_description' })).toBe('Updating the project description');
+    expect(brief({ action: 'read_notes' })).toBe('Reading the project brief notes');
+    expect(brief({ action: 'replace_note' })).toBe('Changing a note in the project brief');
+    expect(brief({ action: 'remove_note' })).toBe('Removing a note from the project brief');
+  });
+
+  it('names the site’s API endpoints by their routes, and variables by name (#1974)', () => {
+    const ctx = { state: site() };
+    expect(label('list_endpoints', {}, ctx)).toBe('Reading the site’s API endpoints');
+    expect(label('read_endpoint', { file: 'src/routes/api/search/+server.ts' }, ctx)).toBe('Reading the /api/search endpoint');
+    expect(label('read_endpoint', { file: 'src/routes/about/+page.svelte' }, ctx)).toBe('Reading an API endpoint');
+    expect(label('create_endpoint', { route: 'solar-lead', language: 'ts' }, ctx)).toBe('Making the /api/solar-lead endpoint');
+    expect(label('update_endpoint', { file: 'src/routes/api/posts/[id]/+server.js' }, ctx)).toBe('Changing the /api/posts/[id] endpoint');
+    expect(label('declare_endpoint_variables', { names: ['CRM_KEY'] }, ctx)).toBe('Declaring the CRM_KEY variable');
+    expect(label('declare_endpoint_variables', { names: ['CRM_KEY', 'CRM_URL'] }, ctx)).toBe('Declaring 2 variables');
+    expect(label('test_endpoint', { method: 'POST', path: '/api/search?q=chairs' }, ctx)).toBe('Testing POST /api/search');
+    expect(label('test_endpoint', { method: 'GET', path: '/about/' }, ctx)).toBe('Testing an API endpoint');
+    expect(label('test_endpoint', { method: 'GET', path: '/api/search' }, ctx)).toBe('Testing GET /api/search');
+    expect(label('declare_endpoint_variables', { names: ['bad=name'] }, ctx)).toBe('Declaring variables');
   });
 
   it('never shows the name of a tool the run does not have', () => {

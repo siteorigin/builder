@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
-import type { AiEvent, AppSettings, EditorOpening, BuilderApi, ChatContext, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview } from '@shared/api';
+import type { RecordTable } from '@shared/record-table';
+import type { AiEvent, AppSettings, EditorOpening, BuilderApi, ChatContext, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
@@ -14,6 +15,7 @@ import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
 import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages, type ChatTextFiles } from './lib/chatDrafts';
+import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, sendTyped, setDraft, trackApply, type ApplyOutcome } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
@@ -78,7 +80,7 @@ export const restoreLayout = (saved: SavedLayout): { leftTab: LeftTab; leftWidth
   viewport: restoreViewport(saved.viewport),
   zoom: restoreZoom(saved.zoom)
 });
-export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' } | { kind: 'export'; section?: 'review' } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; opening?: string } | { kind: 'new-code' } | { kind: 'new-component' } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' | 'samples' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'paste-style'; ref: ElementRef; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string };
+export type Modal = null | { kind: 'settings'; tab?: string; provider?: ProviderId; focus?: 'developer-mode' } | { kind: 'export'; section?: 'review' } | { kind: 'source'; definitionId: string } | { kind: 'code-workspace'; file?: string } | { kind: 'page-source'; pageId: string } | { kind: 'cmdk' } | { kind: 'find'; query?: string; sample?: SampleContactKind } | { kind: 'create-component'; ref: ElementRef } | { kind: 'repeat-as-list'; ref: ElementRef; workspaceKey?: string } | { kind: 'turn-into-slot'; ref: ElementRef; workspaceKey?: string } | { kind: 'make-unique'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'swap-component'; owner: OwnerRef; nodeId: string; definitionId: string } | { kind: 'rename-component'; definitionId: string } | { kind: 'duplicate-component'; definitionId: string; workspaceKey?: string } | { kind: 'delete-page'; pageId: string } | { kind: 'set-home'; pageId: string } | { kind: 'history'; entryId?: string; tab?: 'versions'; review?: boolean; opening?: string } | { kind: 'new-code' } | { kind: 'new-component' } | { kind: 'edit-definition'; ref: ElementRef } | { kind: 'health'; section?: 'seo' | 'samples' } | { kind: 'import-review'; id: number; opening: string; rows: ImportReviewRow[] } | { kind: 'post-import'; opening: string; preview: PostImportPreview } | { kind: 'source-settings'; collectionId: string; opening: string; draft?: SourceSettingsDraft } | { kind: 'record-import'; id: number; opening: string; collectionId: string; table: RecordTable } | { kind: 'paste-style'; ref: ElementRef; opening: string } | { kind: 'removal-review'; opening: string; definitionId: string; slot?: string };
 
 export interface Rect {
   x: number;
@@ -457,8 +459,16 @@ export interface State {
    * waits for the author to send it from the chat, or while it is being sent.
    */
   chatRequest: { id: string; text: string; context: ChatContext; workspaceKey: string; held?: boolean } | null;
+  /** Follow-ups written while a request ran, each sent after it (#1998): one per conversation, this opening's alone. */
+  chatQueue: ChatQueue;
   /** What the next message is about: the open page (or Home), and how far an edit may reach (see chatTarget.editScope). */
   chatContextEnabled: { page: boolean; scope: ChatEditScope };
+  /**
+   * The open post, collection layout or component design (by chatTarget.targetKey) for which the author chose Whole
+   * site in the composer (#1961). Only while that one is what a message is about: an edit there otherwise keeps to it.
+   * Let go whenever what the editor shows changes (targetSiteFollows), so it is never the default.
+   */
+  chatTargetSite: string | null;
   /**
    * The open project's conversations in which the author allowed the AI to change the whole site, by conversation ID
    * (#1412): their later edits start from the whole site (chatTarget.grantedScope) until the page is chosen by hand.
@@ -472,6 +482,8 @@ export interface State {
    * focus there once it shows (a provider that is still loading can swap the box in late), then lets the request go.
    */
   chatFocus: ChatFocusRequest | null;
+  /** A Command Menu request for the chat to start a new conversation or open Find, rename or delete, taken once Chat shows (see Chat). */
+  chatCommand: { kind: 'new' | 'manage'; workspaceKey: string; at: number } | null;
   /** Sample contact details the author chose to publish as they are, so the export stops reviewing them. */
   keptSamples: string[];
   /** Sample content Project health named that the author chose to keep as it is (LocalWorkspaceState.keptSampleContent). */
@@ -642,10 +654,13 @@ const live = create<State>((set) => ({
   chatTextFiles: {},
   chatAnswer: { key: '', text: '' },
   chatRequest: null,
+  chatQueue: {},
   chatContextEnabled: { page: true, scope: 'selection' },
+  chatTargetSite: null,
   chatSiteGrants: {},
   chatMode: 'edit',
   chatFocus: null,
+  chatCommand: null,
   keptSamples: [],
   keptSampleContent: [],
   altReviews: [],
@@ -847,13 +862,41 @@ export const setState = (p: Partial<State>) => {
   // A hidden sidebar, or a project just opened with the view showing, goes back to Pages.
   if ('leftTab' in p) rememberPanelBeforeSeo(p.leftTab === 'seo' ? ('screen' in p ? 'pages' : (useStore.getState().leftTab ?? 'pages')) : p.leftTab);
   leaveInspectorField(p);
-  useStore.setState(slotFollows(oneSelection(scopeFollows(oneView(p)))));
+  useStore.setState(targetSiteFollows(slotFollows(oneSelection(scopeFollows(oneView(p))))));
 };
 
 /** Leave the SEO view for the canvas as it was, with the sidebar back on the panel it replaced. */
 export function leaveSeoView() {
   if (getState().leftTab !== 'seo') return;
   setState({ leftTab: panelAfterSeo() as State['leftTab'] });
+}
+
+/**
+ * Whole site chosen with a post, layout or component design open (#1961) is let go as soon as the editor shows anything
+ * else: another post or none, a preview gone on elsewhere, another SEO document, panel or editor mode, a layout or design opened or
+ * left, another element. Coming back starts from the open one again. An update that says its own choice (Edit and try
+ * again) keeps it.
+ */
+function targetSiteFollows(p: Partial<State>): Partial<State> {
+  if ('chatTargetSite' in p) return p;
+  const s = useStore.getState();
+  if (s.chatTargetSite === null) return p;
+  const post = (r: PostRef | null | undefined) => (r ? `${r.collectionId}/${r.entryId}` : null);
+  const layout = (t: TemplateMode | null | undefined) => (t ? `${t.archive ? 'archive' : 'template'}:${t.collectionId}` : null);
+  const sel = (r: ElementRef | null | undefined) => (r ? refKey(r) : null);
+  const moved =
+    // An update that sets the composer's own choice (Edit with AI about an element, say) names its own reach.
+    'chatContextEnabled' in p ||
+    ('post' in p && post(p.post) !== post(s.post)) ||
+    // A preview that goes on from the post to another address, or the SEO view choosing another document.
+    ('postPreviewAt' in p && s.postPreviewAt !== null && p.postPreviewAt !== s.postPreviewAt) ||
+    ('seoSubject' in p && (p.seoSubject ? seoSubjectKey(p.seoSubject) : null) !== (s.seoSubject ? seoSubjectKey(s.seoSubject) : null)) ||
+    ('leftTab' in p && p.leftTab !== s.leftTab) ||
+    ('mode' in p && p.mode !== s.mode) ||
+    ('templateMode' in p && layout(p.templateMode) !== layout(s.templateMode)) ||
+    ('definitionMode' in p && (p.definitionMode?.definitionId ?? null) !== (s.definitionMode?.definitionId ?? null)) ||
+    ('selection' in p && sel(p.selection) !== sel(s.selection));
+  return moved ? { ...p, chatTargetSite: null } : p;
 }
 
 /**
@@ -1178,9 +1221,13 @@ export function attachToChat(opening: string, assetId: string) {
 
 /** Save drafts and the open conversation to the project they belong to, as they change. */
 export function persistChatState(s: State, prev: State) {
+  // A queued follow-up is saved as part of its conversation's draft (#1998): closed or reloaded before it is sent, it
+  // comes back in the box.
+  const was = keptWithQueue(prev.chatDrafts, prev.chatImages, prev.chatTextFiles, prev.chatQueue, prev.snapshot?.workspaceKey);
+  const now = keptWithQueue(s.chatDrafts, s.chatImages, s.chatTextFiles, s.chatQueue, s.snapshot?.workspaceKey);
   const out = chatStatePatch(
-    { key: prev.snapshot?.workspaceKey ?? null, drafts: prev.chatDrafts, images: prev.chatImages, files: prev.chatTextFiles, conversationId: prev.conversation?.id ?? null, grants: prev.chatSiteGrants },
-    { key: s.snapshot?.workspaceKey ?? null, drafts: s.chatDrafts, images: s.chatImages, files: s.chatTextFiles, conversationId: s.conversation?.id ?? null, grants: s.chatSiteGrants }
+    { key: prev.snapshot?.workspaceKey ?? null, drafts: was.drafts, images: was.images, files: was.files, conversationId: prev.conversation?.id ?? null, grants: prev.chatSiteGrants },
+    { key: s.snapshot?.workspaceKey ?? null, drafts: now.drafts, images: now.images, files: now.files, conversationId: s.conversation?.id ?? null, grants: s.chatSiteGrants }
   );
   if (out) void api.project.saveLocalState(out.patch, out.key);
 }
@@ -2068,12 +2115,15 @@ export function applyAiEvent(e: AiEvent) {
     if (!ask) aiEpoch++;
     // A request whose project closed mid-run (tagged with no conversation) ends for no project open now.
     const detached = e.conversationId === '' || (s.activeRunId === e.runId && s.runConversationId === '');
+    // A follow-up queued behind a request the author stops is theirs to send once they have seen how it ended: the
+    // request can still finish cleanly after Stop is pressed (#1998).
+    const stopped = e.status === 'stopping' ? holdQueuedAfter(s.chatQueue, e.runId, 'You stopped the request before it.') : s.chatQueue;
     // A held edit Save now refused because this request changed what it writes no longer waits on it once it has ended.
     const ended = terminal && !ask && s.heldEdits.some((h) => h.waitsForEnd) ? { heldEdits: s.heldEdits.map((h) => (h.waitsForEnd ? { ...h, waitsForEnd: undefined, note: undefined } : h)) } : {};
     setState(
       terminal
         ? { runStatus: null, activeRunId: null, runMode: null, runConversationId: null, runSaveable: false, runCapturing: false, ...ended, ...(ask || detached ? {} : { aiOutcome: { run: e.status!, runId: e.runId } }) }
-        : { runStatus: e.status!, activeRunId: e.runId, runMode: ask ? 'ask' : 'edit', runConversationId: detached ? '' : e.conversationId, runSaveable: !ask && e.status === 'awaiting-input' && !!e.saveable, runCapturing: !ask && !!e.capturing }
+        : { runStatus: e.status!, activeRunId: e.runId, runMode: ask ? 'ask' : 'edit', runConversationId: detached ? '' : e.conversationId, runSaveable: !ask && e.status === 'awaiting-input' && !!e.saveable, runCapturing: !ask && !!e.capturing, ...(stopped !== s.chatQueue ? { chatQueue: stopped } : {}) }
     );
     // What the request learned about a local server (it answered, or it is down) is what Chat shows next.
     if (terminal && getState().settings?.ai.provider === 'local') void refreshProviders();
@@ -2307,7 +2357,7 @@ export function markDraft(key: string, on: boolean, note?: string) {
   }
 }
 
-export type ConfirmIcon = 'delete' | 'discard' | 'revert' | 'replace' | 'unlock' | 'leave' | 'key' | 'web' | 'email' | 'phone' | 'warning';
+export type ConfirmIcon = 'delete' | 'discard' | 'revert' | 'replace' | 'unlock' | 'leave' | 'key' | 'web' | 'email' | 'phone' | 'warning' | 'code';
 export interface ConfirmDetail {
   kind: 'lose' | 'risk' | 'keep' | 'undo' | 'final' | 'note';
   text: string;
