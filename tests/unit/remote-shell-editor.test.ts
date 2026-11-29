@@ -864,6 +864,8 @@ describe('the host’s AI (#769)', () => {
     const toAbout = { mode: 'edit', scope: 'page', pageId: about, text: 'Improve the search title and meta description of the About page' };
     const reset = () => store.setState({ remoteAiDraft: null, leftTab: 'pages', rightTab: 'inspect', modal: null, conversation: null, runStatus: null, toasts: [] });
     const toasts = () => store.getState().toasts.map((t: { text: string }) => t.text);
+    const running = () => ai('join-1', { activeRunId: 'run-1', turns: [{ runId: 'run-1', request: 'Bigger', reply: '', status: 'running', activities: [], question: null, result: null }] });
+    afterEach(() => store.setState({ leftTab: 'pages', rightTab: 'inspect', remoteAiDraft: null }));
 
     it('offers neither the SEO view nor Optimize with AI to a guest with no AI view, nor AI to a collaborator not allowed it', async () => {
       const { SeoInlineActions } = await import(/* @vite-ignore */ PATHS.seoPreview);
@@ -886,9 +888,11 @@ describe('the host’s AI (#769)', () => {
       store.setState({ remoteAi: ai('join-0') });
       expect(render()).not.toContain('Optimize with AI');
       store.setState({ remoteAi: ai('join-1') });
-      expect(render()).toContain('Optimize with AI');
+      expect(render()).toMatch(/<button type="button" class="btn btn-sm" title="Open the AI panel[^"]*"><svg[\s\S]*?<\/svg> Optimize with AI/);
       expect(render()).not.toContain('Open in SEO view');
       // Its own request still running on the host, or none left, it waits, saying why.
+      store.setState({ remoteAi: running() });
+      expect(render()).toMatch(/disabled=""[^>]*title="Your request to the host’s AI is still running/);
       store.setState({ remoteAi: ai('join-1', { access: { allowed: true, turnsLeft: 0 } }) });
       expect(render()).toMatch(/disabled=""[^>]*title="You have used all the AI requests/);
     });
@@ -908,10 +912,18 @@ describe('the host’s AI (#769)', () => {
       const actions = await import(/* @vite-ignore */ PATHS.actions);
       await shown();
       reset();
-      store.setState({ remoteAi: ai('join-1') });
+      const { RemoteChat } = await import(/* @vite-ignore */ PATHS.remoteChat);
+      const view = { getState: store.getState, getInitialState: store.getState, subscribe: store.useStore.subscribe };
+      const nodeId = Object.keys(state.pages[about].nodes)[0];
+      // From Preview, with a dialog open, the dock closed and an element of the About page selected when it was last shown.
+      store.setState({ remoteAi: ai('join-1'), mode: 'preview', modal: 'find', dockOpen: false, pagePlaces: { [about]: { owner: { kind: 'page', id: about }, instancePath: [], nodeId } } });
       expect(await actions.openSeoChat(toAbout)).toBe(true);
       expect(toasts()).toEqual([]);
-      expect(store.getState()).toMatchObject({ rightTab: 'chat', dockOpen: true, pageId: about, selection: null });
+      expect(store.getState()).toMatchObject({ rightTab: 'chat', dockOpen: true, mode: 'edit', modal: null, pageId: about, selection: null });
+      // The guest's AI view shows it in its box, ready to send, about the About page.
+      const html = renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, createElement(RemoteChat)));
+      expect(html).toMatch(new RegExp(`<textarea[^>]*aria-label="Your request to the host’s AI"[^>]*>${toAbout.text}</textarea>`));
+      expect(html).not.toContain('You’ve moved');
       expect(store.getState().remoteAiDraft).toEqual({ joinId: 'join-1', text: toAbout.text, mode: 'edit', pinned: { scope: 'page', pageId: about, selection: null, label: null, pageTitle: state.pages[about].title, where: null, shell: false } });
       // A whole-site edit starts from the page shown; a question is about the page and changes nothing.
       store.setState({ remoteAiDraft: null, pageId: home });
@@ -920,7 +932,13 @@ describe('the host’s AI (#769)', () => {
       expect(store.getState().pageId).toBe(home);
       store.setState({ remoteAiDraft: null });
       expect(await actions.openSeoChat({ mode: 'ask', text: 'Suggest a title' })).toBe(true);
-      expect(store.getState().remoteAiDraft).toMatchObject({ mode: 'ask', pinned: { scope: 'page', pageId: home } });
+      expect(store.getState().remoteAiDraft).toMatchObject({ mode: 'ask', text: 'Suggest a title', pinned: { scope: 'page', pageId: home } });
+      // Blank words, or a draft of an earlier join, are nothing being written here.
+      for (const draft of [{ joinId: 'join-1', text: '  ', pinned: null, mode: 'edit' }, { joinId: 'join-0', text: 'Old words', pinned: null, mode: 'edit' }]) {
+        store.setState({ remoteAiDraft: draft });
+        expect(await actions.openSeoChat({ mode: 'ask', text: 'Suggest a title' })).toBe(true);
+        expect(store.getState().remoteAiDraft).toMatchObject({ joinId: 'join-1', text: 'Suggest a title' });
+      }
     });
 
     it('refuses, saying why, over a request being written or sent, while its own runs, with none left, or without the host allowing AI', async () => {
@@ -932,21 +950,30 @@ describe('the host’s AI (#769)', () => {
       expect(store.getState().remoteAiDraft.text).toBe('My own words');
       expect(store.getState().pageId).toBe(home);
       expect(toasts().at(-1)).toMatch(/Send or clear the request/);
-      store.setState({ remoteAiDraft: { joinId: 'join-1', text: '', pinned: null, mode: 'edit', sending: 'Earlier' } });
+      const sending = { joinId: 'join-1', text: '', pinned: null, mode: 'edit', sending: 'Earlier' };
+      store.setState({ remoteAiDraft: sending, toasts: [] });
       expect(await actions.openSeoChat(toAbout)).toBe(false);
-      store.setState({ remoteAiDraft: null, remoteAi: ai('join-1', { activeRunId: 'run-1', turns: [{ runId: 'run-1', request: 'Bigger', reply: '', status: 'running', activities: [], question: null, result: null }] }) });
-      expect(await actions.openSeoChat(toAbout)).toBe(false);
-      expect(toasts().at(-1)).toMatch(/still running/);
-      store.setState({ remoteAi: ai('join-1', { access: { allowed: true, turnsLeft: 0 } }) });
-      expect(await actions.openSeoChat(toAbout)).toBe(false);
-      store.setState({ remoteAi: ai('join-1', { access: { allowed: false, turnsLeft: null } }) });
-      expect(await actions.openSeoChat(toAbout)).toBe(false);
-      expect(store.getState().remoteAiDraft).toBeNull();
-      expect(toasts()).not.toContain('The AI conversation is still loading. Try again in a moment.');
+      expect(store.getState().remoteAiDraft).toEqual(sending);
+      expect(toasts()).toEqual(['Send or clear the request you are writing to the host’s AI first.']);
+      const refused = async (patch: object, said: RegExp) => {
+        store.setState({ remoteAiDraft: null, toasts: [], ...patch });
+        expect(await actions.openSeoChat(toAbout)).toBe(false);
+        expect(toasts()).toHaveLength(1);
+        expect(toasts()[0]).toMatch(said);
+        expect(store.getState()).toMatchObject({ remoteAiDraft: null, pageId: home, rightTab: 'inspect' });
+      };
+      await refused({ remoteAi: running() }, /still running/);
+      await refused({ remoteAi: ai('join-1', { access: { allowed: true, turnsLeft: 0 } }) }, /used all the AI requests/);
+      await refused({ remoteAi: ai('join-1', { access: { allowed: false, turnsLeft: null } }) }, /hasn’t allowed you to use AI/);
       // A page the host has removed meanwhile.
-      store.setState({ remoteAi: ai('join-1') });
+      store.setState({ remoteAi: ai('join-1'), remoteAiDraft: null, toasts: [] });
       expect(await actions.openSeoChat({ ...toAbout, pageId: 'p_gone' })).toBe(false);
-      expect(store.getState().rightTab).toBe('inspect');
+      expect(toasts()).toEqual(['That page is no longer on the site.']);
+      expect(store.getState()).toMatchObject({ remoteAiDraft: null, pageId: home, rightTab: 'inspect' });
+      // Made a viewer, with the allowance it had as a collaborator still known.
+      session.applyRemoteState(admitted({ role: 'viewer' }));
+      await refused({ remoteAi: ai('join-1') }, /hasn’t allowed you to use AI/);
+      expect(toasts()).not.toContain('The AI conversation is still loading. Try again in a moment.');
     });
   });
 
