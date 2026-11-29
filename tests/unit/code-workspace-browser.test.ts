@@ -16,6 +16,8 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://workspace.test';
 const PREVIEW = 'http://127.0.0.1:47123';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+/** The app's own stylesheets, in its cascade order, for the tests that measure the layout. */
+const CSS = ['@layer tokens, reset, base, primitives, layout, components;', ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/SourceModal.css', 'panels/CodeWorkspace.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))].join('\n');
 
 const ENTRY = [
   "import { createElement as h, Fragment } from 'react';",
@@ -118,8 +120,8 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(errors).toEqual([]);
   });
 
-  const open = async (setup: { dev?: boolean; start?: unknown; files?: Record<string, { text: string; hash: string }>; styles?: boolean } = {}) => {
-    page = await (await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' })).newPage();
+  const open = async (setup: { dev?: boolean; start?: unknown; files?: Record<string, { text: string; hash: string }>; styles?: boolean; viewport?: { width: number; height: number } } = {}) => {
+    page = await (await browser.newContext({ viewport: setup.viewport ?? { width: 1400, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const files = setup.files ?? { 'src/lib/util.js': { text: 'export const a = 1;\n', hash: 'h-util' }, 'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' }, 'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' } };
@@ -130,7 +132,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     });
     await page.route(`${PREVIEW}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: PREVIEW_PAGE }));
     await page.goto(`${SITE}/`);
-    if (setup.styles) await page.addStyleTag({ content: readFileSync(resolve('src/renderer/src/panels/CodeWorkspace.css'), 'utf8') });
+    if (setup.styles) await page.addStyleTag({ content: CSS });
     if (setup.dev === false) await page.locator('.cm-content').waitFor();
     else await page.getByRole('navigation', { name: 'Project code' }).waitFor();
   };
@@ -329,5 +331,48 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(await page.locator('span.cw-problem', { hasText: 'src/routes/+page.svelte' }).count()).toBe(1);
     await page.getByRole('button', { name: /src\/lib\/Card\.svelte:1/ }).click();
     await page.locator('.code-title-name', { hasText: 'Card.svelte' }).waitFor();
+  });
+  const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+
+  it('keeps the tab bars inside the editor’s and the checks’ panes (#1897)', async () => {
+    await open({ styles: true, viewport: { width: 1440, height: 900 }, start: { kind: 'component', definitionId: def.id } });
+    await page.locator('.cm-content').waitFor();
+    await page.getByRole('button', { name: 'Checks' }).click();
+    await page.locator('.cw-checks .tabs').waitFor();
+    for (const [tabs, pane] of [['.cw-editor .tabs', '.cw-editor'], ['.cw-checks .tabs', '.cw-checks']]) {
+      const t = await box(tabs);
+      const p = await box(pane);
+      expect(t.x).toBeGreaterThanOrEqual(p.x - 0.5);
+      expect(t.x + t.width).toBeLessThanOrEqual(p.x + p.width + 0.5);
+    }
+    // Nor past the files and the preview beside the editor.
+    const tabs = await box('.cw-editor .tabs');
+    const files = await box('.cw-files');
+    const preview = await box('.cw-preview');
+    expect(tabs.x).toBeGreaterThanOrEqual(files.x + files.width);
+    expect(tabs.x + tabs.width).toBeLessThanOrEqual(preview.x);
+  });
+
+  it('gives the editor the room when the window narrows or the interface zooms while it is open (#1897)', async () => {
+    await open({ styles: true, viewport: { width: 1400, height: 900 }, start: { kind: 'component', definitionId: def.id } });
+    await page.locator('.cm-content').waitFor();
+    await page.locator('.cw-preview').waitFor();
+    // 1280x800 at 200%: a 640x400 viewport.
+    await page.setViewportSize({ width: 640, height: 400 });
+    await page.getByRole('button', { name: 'Checks' }).click();
+    await page.locator('.cw-checks .tabs').waitFor();
+    await page.waitForFunction(`document.querySelector('.cw-editor').getBoundingClientRect().width >= 300`, undefined, { timeout: 5_000 });
+    const main = await box('.cw-main');
+    const checks = await box('.cw-checks');
+    // The checks share the height: the files, the editor and the preview keep most of it.
+    expect(main.height).toBeGreaterThan(checks.height);
+    // The editor's tabs stay above the checks' own.
+    const tabs = await box('.cw-editor .tabs');
+    expect(tabs.y + tabs.height).toBeLessThanOrEqual(checks.y);
+    // A pane that no longer fits is put away, and its toggle says so.
+    const editor = await box('.cw-editor');
+    expect(editor.width).toBeGreaterThanOrEqual(300);
+    expect(await page.getByRole('button', { name: 'Preview' }).getAttribute('aria-pressed')).toBe(String((await page.locator('.cw-preview').count()) > 0));
+    expect(await page.getByRole('button', { name: 'Files' }).getAttribute('aria-pressed')).toBe(String((await page.locator('.cw-files').count()) > 0));
   });
 });
