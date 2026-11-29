@@ -2445,7 +2445,12 @@ export class Orchestrator {
       // The page it goes on is measured as it is now, for the preview check, as a placement there is (an insert's own
       // operations name no page).
       const placing: EditOperation[] = [{ type: 'node.insert', owner: place.owner, parentId: place.parentId, ...(place.slot !== undefined ? { slot: place.slot } : {}), componentId: 'layout.section' }];
-      await preview.beforeApply(placing, session.state, measureLive, (pageId, viewport) => inspections.fresh(pageId, viewport));
+      await preview.beforeApply(
+        placing,
+        session.state,
+        (pageId, viewport, scheme) => measureLive(pageId, viewport, undefined, scheme),
+        (pageId, viewport, scheme) => inspections.fresh(pageId, viewport, scheme)
+      );
       if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
       const before = session.state;
       const at = session.revision;
