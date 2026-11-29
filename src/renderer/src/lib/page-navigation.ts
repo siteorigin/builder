@@ -9,7 +9,7 @@
 import { isBinding, type InstanceNode, type LinkValue, type OwnerRef, type ProjectState } from '@shared/types';
 import { canonicalRels, linkRels } from '@shared/link-rel';
 import type { EditOperation } from '@shared/ops';
-import { footerMenuRoom, headerMenu, menuGroups, shellMenu, shownUnder } from '@engine/tree';
+import { footerMenuRoom, headerMenu, headerMenuRoom, menuGroups, shellMenu, shownUnder } from '@engine/tree';
 import { headerOrder } from '@engine/header-order';
 import { pageHeadings } from '@generator/checks';
 
@@ -209,10 +209,12 @@ export function footerCopyPlan(state: ProjectState): FooterCopyPlan | null {
   };
 }
 
-/** The menus a new blog's link is offered to (#1882): the header's while it has a menu, the footer's links while they have room. */
+/**
+ * The menus a new blog's link is offered to (#1882), each while it has room at its top level, where the link goes
+ * (#1931): the header's menu and the footer's links.
+ */
 export function blogMenuOffer(state: ProjectState): { header: boolean; footer: boolean } {
-  const room = footerMenuRoom(state);
-  return { header: !!headerMenu(state), footer: !!room && !room.full };
+  return { header: !!headerMenuRoom(state)?.top, footer: !!footerMenuRoom(state)?.top };
 }
 
 /** The offer's words: "Add a Blog link to the header menu and footer links". */

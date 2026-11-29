@@ -546,9 +546,22 @@ describe('team.grid', () => {
     expect(people).toHaveLength(3);
     expect(out).not.toContain('so-img--placeholder');
     expect(out.match(/<img\b/g)).toHaveLength(1);
-    expect(people[0]).toMatch(/^<img\b[^>]*src="\/media\/hannah\.jpg"[^>]*alt="Hannah Wells smiling"[^>]*\/?> <h3\b[^>]*>Hannah Wells<\/h3> <p\b[^>]*>Founder<\/p>$/);
-    expect(people[1]).toMatch(/^<h3\b[^>]*>Marcus Lee<\/h3> <p\b[^>]*>Project manager<\/p>$/);
-    expect(people[2]).toMatch(/^<h3\b[^>]*>Sofia Alvarez<\/h3>$/);
+    expect(people[0]).toMatch(/^<img\b[^>]*src="\/media\/hannah\.jpg"[^>]*alt="Hannah Wells smiling"[^>]*\/?> <h3\b[^>]*><span\b[^>]*>Hannah Wells<\/span><\/h3> <p\b[^>]*>Founder<\/p>$/);
+    expect(people[1]).toMatch(/^<h3\b[^>]*><span\b[^>]*>Marcus Lee<\/span><\/h3> <p\b[^>]*>Project manager<\/p>$/);
+    expect(people[2]).toMatch(/^<h3\b[^>]*><span\b[^>]*>Sofia Alvarez<\/span><\/h3>$/);
+  });
+  it('links a name to the person\'s profile when they have a link, and leaves it as text when not', () => {
+    const out = html('team.grid', {
+      people: [
+        { id: 'a', name: 'Hannah Wells', role: '', bio: '', link: { href: 'https://example.com/hannah' } },
+        { id: 'b', name: 'Marcus Lee', role: '', bio: '', link: { href: 'mailto:marcus@example.com' } },
+        { id: 'c', name: 'Sofia Alvarez', role: '', bio: '', link: { href: '' } }
+      ]
+    });
+    const [hannah, marcus, sofia] = [...out.matchAll(member)].map((m) => m[1]);
+    expect(hannah).toMatch(/<h3\b[^>]*>\s*<a\b[^>]*href="https:\/\/example\.com\/hannah"[^>]*>Hannah Wells<\/a>\s*<\/h3>/);
+    expect(marcus).toMatch(/<a\b[^>]*href="mailto:marcus@example\.com"[^>]*>Marcus Lee<\/a>/);
+    expect(sofia).not.toContain('<a');
   });
 });
 

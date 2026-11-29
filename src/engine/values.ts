@@ -5,7 +5,7 @@ import { collectionRoutes, findEntry } from '@shared/collections';
 import { collectionIndexRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
 import { newId } from '@shared/ids';
-import { fail } from './tree';
+import { fail, topLevelCount } from './tree';
 import { ICONS } from '@shared/icons';
 import { normalizeTable, TABLE_LIMITS, type CellReader } from './table';
 import { declaredTokens } from './tokens';
@@ -70,6 +70,20 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
   const l = v as Partial<LinkValue>;
   const type = l.type ?? 'none';
   const target = String(l.target ?? '').trim();
+  // A page or web link whose target is really an internal address (`pg_x#team`, `/about/#team`, `/#team`, `#team`) is
+  // read as the string shorthand is, so the section lands in `anchor` and the link stays on this site.
+  const internal =
+    type === 'page' ? target.includes('#') || (target.startsWith('/') && !Object.hasOwn(state.pages, target))
+    : type === 'url' ? (target.startsWith('/') && !target.startsWith('//')) || target.startsWith('#')
+    : false;
+  if (internal) {
+    const r = normalizeLink(target, state, label, scope);
+    // A page link points at a page: an address that turns out to be anything else is not one.
+    if (type === 'page' && r.type !== 'page') fail(`${label}: page "${target.slice(0, 60)}" does not exist.`);
+    // The explicit anchor field fills in a section the address did not name.
+    if (r.type === 'page' && !r.anchor && l.anchor) r.anchor = anchorOf(String(l.anchor).replace(/^#/, ''), label);
+    return l.newTab ? { ...r, newTab: true } : r;
+  }
   switch (type) {
     case 'none':
       return { type: 'none', target: '' };
@@ -421,6 +435,19 @@ const wasEmpty = (schema: PropSchema, stored: unknown): boolean => stored !== un
  * value that was empty already (`stored`: a property made required after it was left empty, or an empty default) may
  * stay empty, so an edit of something else beside it still goes through: the project reports it until it is filled.
  */
+/**
+ * Refuses a menu list (`after`) showing more top-level links than its `maxTopLevel` allows, when it shows more than it
+ * did (`before`): a list over the limit can still be edited down to it (#1931).
+ */
+export function refuseTopLevelGrowth(schema: Extract<PropSchema, { type: 'list' }>, before: unknown, after: ReadonlyArray<unknown>, label: string): void {
+  const most = schema.maxTopLevel;
+  if (most === undefined) return;
+  const now = topLevelCount(schema, after);
+  if (now <= most || now <= (Array.isArray(before) ? topLevelCount(schema, before) : 0)) return;
+  const sub = schema.fields.sub?.type === 'boolean' ? ' Show the rest under a link above (sub: true).' : '';
+  fail(`${label}: at most ${most} items at the top level.${sub}`);
+}
+
 export function requireValue<T>(schema: PropSchema, v: T, label: string, stored?: unknown): T {
   if (schema.required && isEmptyPropValue(schema, v) && !wasEmpty(schema, stored)) fail(requiredMessage(schema, label), REQUIRED_REFUSAL);
   return v;
@@ -543,6 +570,7 @@ export function normalizeProp(schema: PropSchema, v: unknown, state: ProjectStat
       seen.add(n.id);
       return n;
     });
+    refuseTopLevelGrowth(schema, stored, items, label);
     return requireValue(schema, items, label, stored);
   }
   return normalizeScalar(schema, v, state, label, stored);

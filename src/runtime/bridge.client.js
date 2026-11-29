@@ -6156,6 +6156,9 @@ const style = document.createElement('style');
 // A placement's styles for a code component are important, so hiding takes the weight of an id no element has.
 style.textContent =
   'html[data-so-editing] a, html[data-so-editing] summary, html[data-so-editing] button { cursor: default; } html[data-so-editing] [contenteditable] { cursor: text; }' +
+  // A link a theme stretches over its card (`so-stretched-link`, a whole-card tap for touch) takes no click in Edit
+  // beyond its own box, so the card's picture and text stay pickable on a touch-screen computer too.
+  ' html[data-so-editing] .so-stretched-link::before, html[data-so-editing] .so-stretched-link::after { pointer-events: none; }' +
   ' html:not([data-so-editing]) :is([data-so-unlinked], [data-so-editor-only]):not(#so-editor) { display: none !important; }' +
   // A blog feed that lists nothing is left off the website (the theme's base styles); Edit shows it, to be changed.
   " html[data-so-editing] :is([class$='-blog-grid__root'], [class*='-blog-grid__root '], [class$='-blog-list__root'], [class*='-blog-list__root ']):not(:has(li)):not(#so-editor)," +

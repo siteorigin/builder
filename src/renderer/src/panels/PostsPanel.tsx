@@ -1,7 +1,7 @@
 import './PostsPanel.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, Globe, LayoutTemplate, Library, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Tags, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, FileUp, Globe, LayoutTemplate, Library, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
@@ -14,10 +14,11 @@ import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './Post
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { SourceDialog } from './SourceDialog';
 import { SourceSyncNote } from './SourceSyncNote';
+import { exportCollectionCsv, reviewRecordFile } from './RecordImportDialog';
 import { detachOps, sourceOfCollection, syncSummary } from '../lib/sources';
 import { sourceFingerprint } from '@shared/sources';
 import { STARTER_COLLECTIONS, contentRows, customCollectionOps, entryNoun, entryNounLower, isReadOnlyCollection, starterCollectionOps, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
-import { noteContentChoice, openLayout } from '../lib/actions';
+import { noteContentChoice, openLayout, openSeoChat } from '../lib/actions';
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, hasDetailPages } from '@shared/collections';
 import type { CollectionKind, ProjectState } from '@shared/types';
@@ -429,6 +430,8 @@ export function PostsPanel() {
   const [addingCollection, setAddingCollection] = useState(false);
   /** The collection whose external source is being connected or changed. */
   const [connecting, setConnecting] = useState<string | null>(null);
+  /** Held from the moment an import is asked for, before the entry being written is saved: one import at a time. */
+  const importing = useRef(false);
   /** The collection whose source is syncing now, said under the head until it is done. */
   const [syncing, setSyncing] = useState<string | null>(null);
   /** The head's menus: the collection switcher and the collection's options. */
@@ -626,7 +629,8 @@ export function PostsPanel() {
   const formTarget = addTarget.current && Object.hasOwn(state.collections, addTarget.current.collectionId) ? state.collections[addTarget.current.collectionId] : collection;
   const dated = collectionKind(collection?.settings) === 'editorial';
   const groupings = collection ? postTaxonomies(collection) : [];
-  const canImport = !collection || isBlog;
+  // Posts from WordPress or a Markdown folder go into any collection of articles; with none, the import makes Posts.
+  const canImport = !collection || dated;
   const setSort = (s: PostSort) => {
     lastSort = s;
     setSortState(s);
@@ -669,6 +673,15 @@ export function PostsPanel() {
     if (!(await openSaved())) return;
     if (seq !== navigation.current || getState().snapshot?.workspaceKey !== workspaceKey) return;
     setState({ post: { collectionId: collection.settings.id, entryId }, postView: 'write', postReveal: null });
+  };
+
+  /** Edit with AI…: the entry opens as Open does (the one being written is saved first, or kept), then the chat takes it. */
+  const editWithAi = async (entryId: string) => {
+    if (!collection) return;
+    const collectionId = collection.settings.id;
+    await open(entryId);
+    const now = getState().post;
+    if (now?.collectionId === collectionId && now.entryId === entryId) void openSeoChat({ mode: 'edit', scope: 'entry', collectionId, entryId, text: '' });
   };
 
   const create = async () => {
@@ -778,15 +791,47 @@ export function PostsPanel() {
     }
   };
 
-  /** Read a WordPress export or a folder of Markdown posts, once the post being written is saved, and review it. */
+  /**
+   * Read a WordPress export or a folder of Markdown posts, once the post being written is saved, and review importing
+   * it into the collection shown when it was asked for (Posts, made by the import, while there is none).
+   */
   const importFrom = async (kind: PostImportKind) => {
-    if (reading || !(await openSaved())) return;
-    setReading(true);
+    // Asked for in this project, of this collection: saving the open post first changes neither.
+    const into = collection?.settings.id ?? null;
+    const opening = snap.workspaceKey;
+    if (reading || importing.current) return;
+    importing.current = true;
     try {
-      await reviewPostImport(kind);
+      if (!(await openSaved())) return;
+      setReading(true);
+      await reviewPostImport(kind, into, opening);
     } finally {
+      importing.current = false;
       setReading(false);
     }
+  };
+
+  /**
+   * Read a spreadsheet or JSON file of records for structured collection `collectionId`, once the entry being written is
+   * saved, and review importing it; the panel says it is reading meanwhile.
+   */
+  const importRecords = async (collectionId: string) => {
+    const opening = snap.workspaceKey;
+    if (reading || importing.current) return;
+    importing.current = true;
+    try {
+      if (!(await openSaved())) return;
+      setReading(true);
+      await reviewRecordFile(collectionId, opening);
+    } finally {
+      importing.current = false;
+      setReading(false);
+    }
+  };
+  /** Save structured collection `collectionId` as a spreadsheet, with the entry being written saved first. */
+  const exportRecords = async (collectionId: string) => {
+    const opening = snap.workspaceKey;
+    if (await openSaved()) await exportCollectionCsv(collectionId, opening);
   };
 
   /** Sync a collection's source now, and say what changed; the panel says it is syncing until it is done. */
@@ -1123,10 +1168,12 @@ export function PostsPanel() {
   };
 
   const importTitle = collection ? `Import into ${collection.settings.name}` : 'Import posts from';
+  // Posts need pages of their own (their old permalinks are kept) and text: a collection without either says so.
+  const postsRefused = collection && dated && (!hasDetailPages(collection.settings) || !collectionHasBody(collection.settings)) ? `Imported posts need pages and text of their own: turn ${!hasDetailPages(collection.settings) ? 'entry pages' : 'entry text'} on in Collection settings.` : null;
   const importItems: MenuItem[] = [
     { heading: importTitle },
-    { label: 'WordPress export (.xml)…', icon: <FileDown />, description: 'In WordPress: Tools → Export. Put the site’s uploads folder beside it for its pictures.', onSelect: () => void importFrom('wordpress') },
-    { label: 'Folder of Markdown posts…', icon: <FileDown />, description: 'Jekyll, Hugo, Eleventy or Astro posts, with their pictures.', onSelect: () => void importFrom('markdown') }
+    { label: 'WordPress export (.xml)…', icon: <FileDown />, description: postsRefused ?? 'In WordPress: Tools → Export. Put the site’s uploads folder beside it for its pictures.', disabled: !!postsRefused, onSelect: () => void importFrom('wordpress') },
+    { label: 'Folder of Markdown posts…', icon: <FileDown />, description: postsRefused ?? 'Jekyll, Hugo, Eleventy or Astro posts, with their pictures.', disabled: !!postsRefused, onSelect: () => void importFrom('markdown') }
   ];
   const openImport = (el: HTMLElement) => menu.openAt(el, importItems, importTitle);
 
@@ -1163,6 +1210,11 @@ export function PostsPanel() {
             { ...importItems[2], label: 'Import a folder of Markdown posts…' }
           ]
         : []),
+      // Records come from and go to spreadsheets: a synced collection's are exported, never imported.
+      ...(!dated && !readOnly
+        ? [{ label: reading ? 'Reading…' : 'Import from a spreadsheet or JSON file…', icon: <FileDown />, description: 'Add or update entries from a .csv or .json file, a row for each.', disabled: reading, onSelect: () => void importRecords(id) }]
+        : []),
+      ...(!dated ? [{ label: 'Export as a spreadsheet (.csv)…', icon: <FileUp />, description: readOnly ? `Every ${noun}, to read in a spreadsheet.` : `Every ${noun}, to edit in a spreadsheet and import again.`, onSelect: () => void exportRecords(id) }] : []),
       { label: 'Collection settings…', icon: <Settings2 />, description: 'Fields, groupings and pages.', onSelect: () => void openSaved().then((ok) => ok && setSchema(id)) },
       {
         label: 'Edit layout',
@@ -1191,6 +1243,8 @@ export function PostsPanel() {
       ...(readOnly
         ? []
         : [
+            // The entry opens in the writer and the chat becomes an edit of it alone, the message box ready.
+            { label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void editWithAi(r.id) },
             { label: 'Duplicate as draft', icon: <Copy />, onSelect: () => void duplicate(r.id) },
             { separator: true },
             { label: `Delete ${noun}…`, icon: <Trash2 />, danger: true, onSelect: () => void remove(r.id) }
@@ -1469,6 +1523,11 @@ export function PostsPanel() {
             {canImport && !readOnly && (
               <button className="btn btn-sm" {...menu.triggerProps('import-empty')} aria-label={`${importTitle}…`} disabled={reading} onClick={(e) => openImport(e.currentTarget)}>
                 <FileDown aria-hidden="true" /> Import…
+              </button>
+            )}
+            {!dated && !readOnly && (
+              <button className="btn btn-sm" aria-label={`Import from a file into ${collection.settings.name}…`} title="A spreadsheet (.csv) or JSON file, a row for each entry" data-testid="records-import-empty" disabled={reading} onClick={() => void importRecords(collection.settings.id)}>
+                <FileDown aria-hidden="true" /> {reading ? 'Reading…' : 'Import from a file…'}
               </button>
             )}
             {groupings.length > 0 && !readOnly && (

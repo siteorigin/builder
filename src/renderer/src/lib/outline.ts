@@ -34,12 +34,13 @@ export interface PageOutline {
 }
 
 /** Whether a heading's level can be set to this one from the outline. */
-export const canSetLevel = (h: OutlineHeading, level: number) => !!h.levelSource && !!h.levels?.includes(level) && h.level !== level;
+export const canSetLevel = (h: OutlineHeading, level: number) => !!(h.levelSource || h.textSource) && !!h.levels?.includes(level) && h.level !== level;
 
 /** Names where a heading's level is chosen: headings sharing one change together. */
 const sourceKey = (h: OutlineHeading) => {
-  const s = h.levelSource;
-  return s ? JSON.stringify([h.owner.kind, h.owner.id, h.nodeId, s.kind === 'node' ? null : [s.prop, s.itemId ?? null, s.field ?? null]]) : null;
+  const s = h.textSource ?? h.levelSource;
+  // Each subheading of one text has its level to itself: its block names it apart from the others.
+  return s ? JSON.stringify([h.owner.kind, h.owner.id, h.nodeId, s.kind === 'node' ? null : [s.prop, s.itemId ?? null, s.field ?? null], h.textSource?.block ?? null]) : null;
 };
 
 /** The current page's outline, each row marked with what it asks for. */
@@ -98,12 +99,17 @@ export function headingTarget(state: ProjectState, h: OutlineHeading): ElementRe
   return part;
 }
 
-/** The edit that gives a heading another level, keeping its look: its own tag, or its placement's choice. */
+/**
+ * The edit that gives a heading another level: its own tag or its placement's choice, which keep its look, or for a
+ * subheading in rich text, its block in that text.
+ */
 export function headingLevelOps(h: OutlineHeading, level: number): EditOperation[] | null {
   if (!canSetLevel(h, level)) return null;
-  const s = h.levelSource!;
-  const value = `h${level}`;
-  if (s.kind === 'node') return [{ type: 'node.setContent', owner: h.owner, nodeId: h.nodeId, field: 'tag', value }];
+  const t = h.textSource;
+  const s = t ?? h.levelSource!;
+  const tag = `h${level}`;
+  const value = t ? t.blocks.map((b, i) => (i === t.block ? ({ ...b, type: tag } as typeof b) : b)) : tag;
+  if (s.kind === 'node') return [{ type: 'node.setContent', owner: h.owner, nodeId: h.nodeId, field: t ? 'text' : 'tag', value }];
   return [{ type: 'instance.setProp', owner: h.owner, nodeId: h.nodeId, prop: s.prop, ...(s.itemId ? { itemId: s.itemId, field: s.field } : s.field !== undefined ? { field: s.field } : {}), value }];
 }
 

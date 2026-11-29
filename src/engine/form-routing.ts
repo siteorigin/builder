@@ -12,8 +12,12 @@ import { FORM_DESTINATIONS, FORM_PROVIDERS, FORM_SERVICES, sendsFormMessages } f
 import { codeImports } from './code-imports';
 import { EMPTY_ROUTING, formDestinationProps, propDefault, routingText } from './form-destinations';
 import { allTrees, childLists } from './tree';
+import { HEAD_CODE_TEXT, type HeadCodeChange } from './head-code-review';
 
 type Instance = Extract<GraphNode, { kind: 'instance' }>;
+
+/** The setting only Netlify Forms reads: the name a form's messages are listed under on the site it is published on. */
+const NETLIFY_NAME = FORM_SERVICES.netlify.prop;
 
 /**
  * One way a batch changes where a form sends: a placement's `setting`, a design's `default` (which new placements
@@ -80,20 +84,24 @@ export interface FormRoutingGrant {
 
 /**
  * What a batch refused for its form changes asks the user about: the review the session filed (`id`), the batch as
- * session.apply fingerprints it, and its changes.
+ * session.apply fingerprints it, and its changes: to where forms send, and to the site's head code (#2048), which the
+ * same review asks about, so one answer allows the whole batch.
  */
 export interface FormRoutingReview {
   id: string;
   operations: string;
   changes: FormRoutingChange[];
+  headCode?: { before: string; after: string };
 }
 
 /** The review a refusal carries (session.apply's SCOPE_MISMATCH for a form's changes), or null for any other refusal. */
 export function formRoutingReview(error: { code?: string; details?: unknown } | undefined): FormRoutingReview | null {
   const r = error?.code === 'SCOPE_MISMATCH' && error.details && typeof error.details === 'object' ? (error.details as { formRouting?: unknown }).formRouting : undefined;
   if (!r || typeof r !== 'object') return null;
-  const { id, operations, changes } = r as Partial<FormRoutingReview>;
-  return typeof id === 'string' && typeof operations === 'string' && Array.isArray(changes) && changes.length > 0 ? { id, operations, changes } : null;
+  const { id, operations, changes, headCode } = r as Partial<FormRoutingReview>;
+  const head = headCode && typeof headCode === 'object' && typeof headCode.before === 'string' && typeof headCode.after === 'string' ? { before: headCode.before, after: headCode.after } : null;
+  if (typeof id !== 'string' || typeof operations !== 'string' || !Array.isArray(changes) || (!changes.length && !head)) return null;
+  return { id, operations, changes, ...(head ? { headCode: head } : {}) };
 }
 
 /**
@@ -285,6 +293,24 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
     };
     return Object.values(d.tree?.nodes ?? {}).flatMap((m) => (m.kind === 'instance' ? walk(state, m, d.tree, inner, depth + 1, budget) : []));
   };
+  /**
+   * The service a placement sends with, when it is one of the app's own forms, exactly as the app ships it, set to a
+   * service other than Netlify Forms: its Netlify form name is then read by nothing (#2018). That name is no one's
+   * address (FORM_DESTINATIONS) either, and a switch to Netlify Forms is a change of service, asked about with the name
+   * it then sends under. A copy's code may read the name some other way, so only the shipped form counts.
+   */
+  const namesNothing = (state: ProjectState, n: Instance): string | undefined => {
+    const d = def(state, n.definitionId);
+    if (!sendsFormMessages(d) || !isShipped(d)) return undefined;
+    const provider = resolved(state, n, 'provider');
+    return typeof provider === 'string' && provider !== 'netlify' && Object.hasOwn(FORM_SERVICES, provider) ? provider : undefined;
+  };
+  /**
+   * A placement's setting as a copy is compared (valueOf), with a Netlify form name nothing reads left out, so a form
+   * copied from one placement sends where that one did whatever name it is given. Its service is compared beside it.
+   */
+  const copyValue = (state: ProjectState, tree: NodeTree, scope: string, n: Instance, p: string, copy: boolean): string =>
+    p === NETLIFY_NAME && namesNothing(state, n) ? '\u0001unread' : valueOf(state, tree, scope, n, p, copy);
   // The designs that place a form at all, a setting of their own or not, worked out only if something needs them.
   let bearing: { before: Set<string>; after: Set<string> } | undefined;
   const bears = () => (bearing ??= { before: formBearing(before, was), after: formBearing(after, is) });
@@ -328,7 +354,7 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
       const ps = props(n.definitionId);
       if (!ps.length) continue;
       const tuples = copies.get(n.definitionId) ?? new Map<string, Set<string>>();
-      const tuple = ps.map((p) => valueOf(before, tree, scope, n, p, !wraps(n.definitionId))).join('\u0001');
+      const tuple = ps.map((p) => copyValue(before, tree, scope, n, p, !wraps(n.definitionId))).join('\u0001');
       tuples.set(tuple, (tuples.get(tuple) ?? new Set<string>()).add(scope));
       copies.set(n.definitionId, tuples);
     }
@@ -382,6 +408,9 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
         return (where_ = was.length || is.length ? { sends: { ...(was.length ? { was } : {}), ...(is.length ? { is } : {}) } } : {});
       };
       const report = (p: string) => {
+        // A Netlify form name no service reads, before or after: the same form, with the same other service throughout.
+        const service = p === NETLIFY_NAME ? namesNothing(after, n) : undefined;
+        if (service && (!prior || (prior.definitionId === n.definitionId && namesNothing(before, prior) === service))) return;
         // What it sent with before: the placement's value then, where it was there and its design had the setting.
         const then = prior && (p === VARIANTS || Object.hasOwn(def(before, prior.definitionId)?.properties ?? {}, p)) ? { was: withList(resolved(before, prior, p), had!.tree, prior.id) } : {};
         add({ kind: 'setting', definitionId: n.definitionId, name, where, prop: p, label: labelOf(n.definitionId, p), value: withList(resolved(after, n, p), tree, n.id), ...then, ...(prior ? {} : { added: true }), placement, ...sends() }, valueOf(after, tree, scope, n, p, true), placement);
@@ -404,7 +433,7 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
       }
       // Code may pick an item by its ID, so a copy of a placement of it is the same only with the same IDs.
       const loose = !wraps(n.definitionId);
-      const now = ps.map((p) => valueOf(after, tree, scope, n, p, loose));
+      const now = ps.map((p) => copyValue(after, tree, scope, n, p, loose));
       const copied = copies.get(n.definitionId)?.get(now.join('\u0001'));
       if (copied && (made || copied.has(scope))) continue;
       const fresh = defaults.get(n.definitionId);
@@ -450,22 +479,27 @@ function describe(c: FormRoutingChange): string {
 }
 
 /**
- * The question the app asks before an AI batch changes where a form sends (agent/orchestrator.ts): in the app's own
- * words, naming every change, never the model's. `allow` is the answer that allows it.
+ * The question the app asks before an AI batch changes where a form sends, or the site's head code (#2048)
+ * (agent/orchestrator.ts): in the app's own words, naming every change, never the model's. `allow` is the answer that
+ * allows it.
  */
-export function formRoutingQuestion(changes: readonly FormRoutingChange[]): { text: string; choices: [keep: string, allow: string]; allow: string } {
+export function formRoutingQuestion(changes: readonly FormRoutingChange[], headCode?: Pick<HeadCodeChange, 'before' | 'after'> | null): { text: string; choices: [keep: string, allow: string]; allow: string } {
   // Every change is named, each once, with how many forms it reaches: Allow allows exactly what the question says.
   const counts = new Map<string, number>();
   for (const c of changes) counts.set(describe(c), (counts.get(describe(c)) ?? 0) + 1);
   const listed = [...counts].map(([text, n]) => (n > 1 ? `${text.slice(0, -1)}, on ${n} forms.` : text));
-  const many = listed.length > 1 || [...counts.values()].some((n) => n > 1);
+  const many = listed.length > 1 || [...counts.values()].some((n) => n > 1) || (!!headCode && listed.length > 0);
   const allow = many ? 'Allow these changes' : 'Allow this change';
-  return { text: `Let the assistant change where your contact ${many ? 'forms send' : 'form sends'} visitors’ messages? ${listed.join(' ')}`, choices: ['Keep it as it is', allow], allow };
+  const forms = listed.length ? `where your contact ${listed.length > 1 || [...counts.values()].some((n) => n > 1) ? 'forms send' : 'form sends'} visitors’ messages` : '';
+  const what = [forms, headCode ? 'your site’s head code' : ''].filter(Boolean).join(' and ');
+  return { text: `Let the assistant change ${what}? ${[...listed, ...(headCode ? [HEAD_CODE_TEXT] : [])].join(' ')}`, choices: ['Keep it as it is', allow], allow };
 }
 
-/** What a batch refused for its form changes tells the assistant. */
-export function formRoutingRefusal(changes: readonly FormRoutingChange[]): string {
-  return `Only the user can allow a change to where a contact form sends visitors’ messages. ${describe(changes[0])}${changes.length > 1 ? ` And ${changes.length - 1} more.` : ''} Nothing in this batch was applied.`;
+/** What a batch refused for its form changes, or its head code change, tells the assistant. */
+export function formRoutingRefusal(changes: readonly FormRoutingChange[], headCode?: HeadCodeChange | null): string {
+  const forms = changes.length ? `Only the user can allow a change to where a contact form sends visitors’ messages. ${describe(changes[0])}${changes.length > 1 ? ` And ${changes.length - 1} more.` : ''} ` : '';
+  const head = headCode ? `Only the user can allow a change to the site’s head code${forms ? ', which this batch makes too' : ''}: code in it runs on every page of the published website. ` : '';
+  return `${forms}${head}Nothing in this batch was applied.`;
 }
 
 /** The list a repeat reads (repeatAround's text), named for the dialog: its design's setting, or the list itself. */
@@ -498,7 +532,7 @@ function display(value: unknown): string {
  * code, which decides in its source where it sends. Only what the session's review found is shown, in the app's
  * words: nothing in it comes from the model.
  */
-export function formRoutingPrompt(changes: readonly FormRoutingChange[]): FormRoutingPrompt {
+export function formRoutingPrompt(changes: readonly FormRoutingChange[], headCode?: Pick<HeadCodeChange, 'before' | 'after'> | null): FormRoutingPrompt {
   const groups = new Map<string, FormRoutingChange[]>();
   for (const c of changes) {
     const at = c.kind === 'setting' || c.kind === 'design' ? `p\u0000${c.placement ?? c.where ?? ''}\u0000${c.definitionId}` : `${c.kind}\u0000${c.definitionId}`;
@@ -550,5 +584,6 @@ export function formRoutingPrompt(changes: readonly FormRoutingChange[]): FormRo
     nth.set(f.title, i);
     f.title = `${f.title} (${i} of ${n})`;
   }
-  return { forms };
+  // Head code is shown whole, as it is stored on each side (#2048): what the author allows is what they read.
+  return { forms, ...(headCode ? { headCode: { before: headCode.before, after: headCode.after } } : {}) };
 }

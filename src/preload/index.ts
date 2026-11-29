@@ -32,7 +32,7 @@ const invoke = (channel: string) => (...args: unknown[]) => ipcRenderer.invoke(c
 const releaseGate = createReleaseGate(() => webFrame.clearCache());
 const opening = (channel: string) => releaseGate.during(invoke(channel));
 ipcRenderer.on('project:closed', () => releaseGate.closed());
-const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:progress', 'review:progress', 'export:progress', 'runtime:status', 'preview:load-failed', 'project-check:update', 'ai:event', 'appearance', 'inspect:request', 'component-preview:request', 'component-preview:cancel', 'preview-control:request', 'menu:command', 'menu:history', 'menu:open', 'input:key', 'lifecycle:request', 'projects:unpacking', 'projects:opening', 'live:state', 'live:request', 'live:presence', 'remote:state', 'remote:changed', 'remote:reload', 'remote:presence', 'remote:ai', 'remote:notes', 'notes:changed']);
+const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:progress', 'review:progress', 'export:progress', 'runtime:status', 'preview:load-failed', 'project-check:update', 'ai:event', 'appearance', 'inspect:request', 'component-preview:request', 'component-preview:cancel', 'preview-control:request', 'menu:command', 'menu:history', 'menu:open', 'input:key', 'lifecycle:request', 'projects:unpacking', 'projects:opening', 'live:state', 'live:request', 'live:presence', 'remote:state', 'remote:changed', 'remote:reload', 'remote:presence', 'remote:ai', 'remote:notes', 'notes:changed', 'library:changed']);
 
 const api: BuilderApi = {
   platform: chromePlatform(process.argv, process.platform),
@@ -85,6 +85,8 @@ const api: BuilderApi = {
     reviewPostImport: invoke('project:reviewPostImport'),
     commitPostImport: invoke('project:commitPostImport'),
     cancelPostImport: invoke('project:cancelPostImport'),
+    readRecordFile: invoke('project:readRecordFile'),
+    exportCollectionCsv: invoke('project:exportCollectionCsv'),
     fontFile: invoke('project:fontFile'),
     testSource: invoke('project:testSource'),
     saveSource: invoke('project:saveSource'),
@@ -93,6 +95,8 @@ const api: BuilderApi = {
     setSourceSecret: invoke('project:setSourceSecret'),
     webCopyPlan: invoke('project:webCopyPlan'),
     makeWebCopy: invoke('project:makeWebCopy'),
+    editImage: invoke('project:editImage'),
+    locateEditSource: invoke('project:locateEditSource'),
     photoMetadata: invoke('project:photoMetadata'),
     locateAsset: invoke('project:locateAsset'),
     regenerateAssetCopies: invoke('project:regenerateAssetCopies'),

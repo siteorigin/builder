@@ -20,7 +20,7 @@ import { declaredTokens } from '@engine/tokens';
 import { applyChoiceAction, choiceText, sameChoice, staleRename, type ChoiceAction } from '../lib/choices';
 
 const MOVE_PENDING_MS = 3000;
-import { addLimitNote, countLabel, countText, moveAnnouncement, moveFocusTarget, removeLimitNote, type MoveDirection } from '../lib/list-editor';
+import { addLimitNote, countLabel, countText, moveAnnouncement, moveFocusTarget, removeLimitNote, topLevelCountLabel, topLevelCountText, topLevelFullNote, type MoveDirection } from '../lib/list-editor';
 import { emptyPickNote, pickAnnouncement, pickRoom, sampleRows, startingSamples } from '../lib/gallery-picks';
 import { importAndPlace, showAsset } from '../lib/place';
 import { AssetImage } from '../components/AssetImage';
@@ -47,7 +47,7 @@ import { placedFeedRows, resolveRef, sampleQuery } from '../lib/model';
 import { groupFields, listItemImage, listRowTitle, type PropGroup } from '@shared/fields';
 import type { TableEdit } from '@engine/table';
 import { TableEditor } from './TableEditor';
-import { menuGroups, shownUnder } from '@engine/tree';
+import { menuGroups, menuRoom, shownUnder } from '@engine/tree';
 import { ImagesPicker, missingKey, pickGridKeys, windowedPickKeys } from './ImagesPicker';
 import { isShellPart, type ShellPart } from '@shared/page-shell';
 import { documentDetails, documentLabels, isLibraryDocument, libraryDocuments } from '../lib/documents';
@@ -2064,7 +2064,8 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
           plainAs={schema.plainAs}
           ariaLabel={name}
           copyOnly={copyOnly}
-          placeholder={'One paragraph per line; end a line with \\ to break it inside the paragraph. Use **bold**, *italic*, [a link](/about/), "- " for lists and "### " for headings.'}
+          paragraphs={'paragraphsOnly' in schema}
+          placeholder={`One paragraph per line; end a line with \\ to break it inside the paragraph. The buttons above add bold, italic, links${'paragraphsOnly' in schema ? '' : ', subheadings, quotes'} and lists.`}
         />
       );
     case 'number':
@@ -2594,7 +2595,7 @@ export interface ListItemNote {
  * it resolves to the rows it added and how many it replaced, or null when nothing changed.
  */
 export type ListOp =
-  | { kind: 'insert'; item?: Record<string, unknown> }
+  | { kind: 'insert'; item?: Record<string, unknown>; /** Where it goes: the end of the list without one. */ index?: number }
   | { kind: 'pick'; assetIds: string[]; replace: string[] }
   | { kind: 'remove'; itemId: string; /** The row's name, for the notice that offers Undo. */ title?: string }
   | { kind: 'move'; itemId: string; index: number }
@@ -2716,7 +2717,7 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
         <ListEditor name={name} schema={schema} items={Array.isArray(value) ? (value as ListItem[]) : []} onList={onList} itemAlive={itemAlive} state={state} openItem={openItem} annotate={annotate} hiddenFields={hiddenFields} linkPairs={linkPairs} place={place} read={read} everywhere={everywhere} pickImages={pickImages ?? undefined} pickOnly={pickOnly} fill={fill} order={order} refused={refused} error={refused?.({}) ?? missingNote(schema, value)} />
       </FieldHome>
     );
-  if (schema.type === 'table') return <TableEditor name={name} schema={schema} value={value} pages={state.pages} onTable={onTable} refused={refused?.({})} />;
+  if (schema.type === 'table') return <TableEditor name={name} schema={schema} value={value} pages={state.pages} onTable={onTable} refused={refused?.({})} openRow={openItem} />;
   if (schema.type === 'object')
     return (
       <FieldHome part={`prop:${name}`} alive={alive}>
@@ -3349,7 +3350,7 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
       // Opened and focused only from where Add left it: Add (or the page picker beside it), or nowhere (the page). An
       // author who has gone on to a field meanwhile, even in another row of this list, keeps it open and keeps their place.
       const active = document.activeElement;
-      const fromAdd = (el: Element | null) => !el || el === document.body || (!!root?.contains(el) && !!el.closest('.insp-add, .list-editor-add-page'));
+      const fromAdd = (el: Element | null) => !el || el === document.body || (!!root?.contains(el) && !!el.closest('.insp-add, .list-editor-add-page, .list-editor-add-under'));
       if (!fromAdd(active)) return;
       setOpen(added.id);
       requestAnimationFrame(() => fromAdd(document.activeElement) && focusRow(added.id));
@@ -3532,7 +3533,11 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
     setDrag(null);
     setDropTop(null);
   };
-  const addNote = addLimitNote(items.length, schema.itemLabel, schema.max, schema.min);
+  // A menu that limits its top level apart from its submenus (#1931): its count, and once the top level is full, Add
+  // has no room there, while each link at the top level can still take one under it (addUnder).
+  const room = schema.maxTopLevel !== undefined ? menuRoom(schema, items) : null;
+  const addNote = addLimitNote(items.length, schema.itemLabel, schema.max, schema.min) ?? (room ? topLevelFullNote(room.topLevel, room.maxTopLevel, schema.itemLabel, room.sub) : null);
+  const addUnder = !!room && !room.top && room.sub;
   const removeNote = removeLimitNote(items.length, schema.itemLabel, schema.min, schema.max);
   // A fixed-size list gives one reason for both actions.
   const removeNoteShared = removeNote !== null && removeNote === addNote;
@@ -3562,8 +3567,8 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
           {schema.required && <RequiredMark />}
         </span>
         <span className="insp-count">
-          <span aria-hidden="true">{countText(items.length, schema.max)}</span>
-          <span className="sr-only">{countLabel(items.length, schema.itemLabel, schema.max)}</span>
+          <span aria-hidden="true">{room?.maxTopLevel !== undefined ? `${topLevelCountText(room.topLevel, room.maxTopLevel)} · ` : ''}{countText(items.length, schema.max)}</span>
+          <span className="sr-only">{room?.maxTopLevel !== undefined ? `${topLevelCountLabel(room.topLevel, room.maxTopLevel)}, ` : ''}{countLabel(items.length, schema.itemLabel, schema.max)}</span>
         </span>
       </div>
       {error && (
@@ -3720,6 +3725,20 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
                     <ArrowDown />
                   </button>
                 </>
+              )}
+              {/* A full top level still takes a link under each link there: at the end of its submenu. */}
+              {addUnder && underId[i] === null && (
+                <button className="icon-btn sm list-editor-add-under" aria-label={`Add a ${schema.itemLabel.toLowerCase()} under ${nameOf(it, i)}`} title={`Add a ${schema.itemLabel.toLowerCase()} under ${nameOf(it, i)}`} aria-disabled={addPending || undefined} onClick={() => {
+                    // Its place is counted on the rows shown now: a second press waits until the first one's row shows.
+                    if (addPending) return;
+                    setAsked(ids);
+                    let end = i + 1;
+                    while (end < items.length && underId[end] !== null) end++;
+                    after.current = { kind: 'added', before: items.map((x) => x.id) };
+                    L({ kind: 'insert', item: { sub: true }, index: end });
+                  }}>
+                  <Plus />
+                </button>
               )}
               <button className="icon-btn sm list-editor-remove" aria-label={`Remove ${nameOf(it, i)}`} aria-disabled={removeNote ? true : undefined} aria-describedby={removeNote ? (removeNoteShared ? addNoteId : removeNoteId) : undefined} title={removeNote ?? undefined} onClick={() => {
                   if (removeNote) return;

@@ -168,6 +168,44 @@ describe('a collection’s archive pages when found or shared', () => {
     expect(() => run(s, { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'nope', description: 'x' } })).toThrow(/no category "nope"/);
   });
 
+  it('give a tag archive its own description and a choice to leave search engines, the sitemap and the graph', () => {
+    let s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kilns', termId: 'kilns' }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', terms: { tags: ['kilns'] } } as EditOperation);
+    const tag = '/blog/tag/kilns/';
+    expect(files(s).get(route(tag))).not.toContain('name="robots"');
+    expect(files(s).get('static/sitemap.xml')).toContain(`https://example.com${tag}`);
+    s = run(s, { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns', description: ' All about kilns. ', noindex: true } });
+    expect(s.collections.posts.settings.taxonomies.tags.terms.kilns).toEqual({ label: 'Kilns', description: 'All about kilns.', noindex: true });
+    const out = files(s);
+    const source = out.get(route(tag))!;
+    expect(source).toContain('<meta name="description" content={"All about kilns."} />');
+    expect(source).toContain('<meta name="robots" content="noindex" />');
+    expect(graph(source)).toBeNull();
+    expect(out.get('static/sitemap.xml')).not.toContain(tag);
+    expect(out.get('static/sitemap.xml')).toContain('https://example.com/blog/category/news/');
+    expect(out.get(route(tag))).toBeDefined();
+    // Renamed and re-saved with the groupings, it stays hidden; allowing it again lists it.
+    s = run(s, { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'tags', termId: 'kilns', label: 'Kilns', newTermId: 'kilns' });
+    expect(s.collections.posts.settings.taxonomies.tags.terms.kilns.noindex).toBe(true);
+    s = run(s, { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns', noindex: false } });
+    expect(s.collections.posts.settings.taxonomies.tags.terms.kilns).toEqual({ label: 'Kilns', description: 'All about kilns.' });
+    expect(files(s).get('static/sitemap.xml')).toContain(tag);
+    expect(() => run(s, { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'nope', noindex: true } })).toThrow(/no tag "nope"/);
+    expect(() => run(s, { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns' } })).toThrow(/Say what to change/);
+  });
+
+  it('hold a tag description typed while the AI ran, and take noindex in the groupings of a new collection', () => {
+    const s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kilns', termId: 'kilns' }, { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns', description: 'Old.' } });
+    const typed: EditOperation = { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns', description: 'New.' } };
+    expect(readFields(s, [typed])).toEqual([{ found: true, value: { tagSearch: 'Old.', tag: 'Kilns' } }]);
+    expect(shownField(typed, { tagSearch: 'Old.', tag: 'Kilns' })).toBe('Old.');
+    expect(fieldKey([typed])).not.toBe(fieldKey([{ type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'other', description: 'x' } }]));
+    // The switch is a gesture, never held.
+    expect(readFields(s, [{ type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns', noindex: true } }])).toBeNull();
+    const made = run(createStarterState('business', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts', taxonomies: { tags: { label: 'Tags', terms: { kilns: { label: 'Kilns', noindex: true }, glaze: { label: 'Glaze' } } } } } as EditOperation);
+    expect(made.collections.posts.settings.taxonomies.tags.terms.kilns).toEqual({ label: 'Kilns', noindex: true });
+    expect(made.collections.posts.settings.taxonomies.tags.terms.glaze).toEqual({ label: 'Glaze' });
+  });
+
   it('hold a description typed while the AI ran as a field of its own, one per category', () => {
     const s = run(blog(), { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'news', description: 'Old.' } });
     const news: EditOperation = { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'news', description: 'New.' } };

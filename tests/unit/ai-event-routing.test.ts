@@ -288,18 +288,19 @@ describe('a streamed reply is sent as the pieces it gains (#974)', () => {
     const done = (text: string): ModelEvent => ({ type: 'done', stopReason: 'end', text, toolCalls: [] });
     // An answer that points through labels it never located is sent back once, its text cleared, and asked again.
     adapter.script = [
-      [{ type: 'text', delta: 'Open A ' }, { type: 'text', delta: '→ B' }, done('Open A → B')],
+      [{ type: 'text', delta: 'Open Site styles ' }, { type: 'text', delta: '→ Colors' }, done('Open Site styles → Colors')],
       [{ type: 'text', delta: 'Use the ' }, { type: 'text', delta: 'Inspector' }, { type: 'text', delta: '.' }, done('Use the Inspector.')]
     ];
     const r = await orch.send('Where do I change the hours?', { ...ctx, mode: 'ask' });
     expect(r.ok).toBe(true);
     await finished();
-    expect(texts(events, r.runId!)).toEqual([{ text: 'Open A ' }, { text: '→ B', at: 7 }, { text: 'Use the ' }, { text: 'Inspector', at: 8 }, { text: '.', at: 17 }]);
+    expect(texts(events, r.runId!)).toEqual([{ text: 'Open Site styles ' }, { text: '→ Colors', at: 17 }, { text: 'Use the ' }, { text: 'Inspector', at: 8 }, { text: '.', at: 17 }]);
     // What was sent grows with the answer: every character once.
     const sent = texts(events, r.runId!).reduce((n, e) => n + (e.text ?? '').length, 0);
-    expect(sent).toBe('Open A → B'.length + 'Use the Inspector.'.length);
+    expect(sent).toBe('Open Site styles → Colors'.length + 'Use the Inspector.'.length);
+    // The second answer linked nothing, so the first one stands (#1949).
     const reply = store.getState().conversation?.messages.at(-1);
-    expect(reply?.result?.summary).toBe('Use the Inspector.');
+    expect(reply?.result?.summary).toBe('Open Site styles → Colors');
   });
 
   it('puts the pieces together in the panel, and reads the turn from main when one does not follow what is shown', async () => {

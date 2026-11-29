@@ -5,7 +5,7 @@ import { hasBackgroundImage } from '@shared/background-image';
 import type { Binding, Collection, ComponentDefinition, EntryDoc, GraphNode, ImageValue, InstanceNode, LinkValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import { repeatProp, CONTAINER_SCOPES, TEXT_TAGS, conditionHolds, conditionRef, isBinding, isComparison, isEntryBinding, isStateRef, slotChildren, slotFallback, stateInitial, type Condition } from '@shared/types';
-import { isImageBlock, isListBlock, isRichBlock, isTextBlock, richTextToPlain, spanRuns, toRichText, type RichSpan } from '@shared/richtext';
+import { isRichBlock, isTextBlock, richTextToPlain, sameRichText, spanRuns, toRichText, type RichSpan, type RichText } from '@shared/richtext';
 import { cellSpans } from '@shared/table-cells';
 import type { EditOperation } from '@shared/ops';
 import { slugify } from '@shared/routes';
@@ -721,13 +721,6 @@ export function firstSectionImages(
 }
 
 /**
- * What a page shows that search engines read as structured data: each question and answer of its FAQ sections, in
- * order, and the email addresses, telephone numbers and addresses of each contact section, in its own content and in
- * the shared header and footer it shows. Read as the page renders them (conditions, list items, slot content and the
- * placement's values), from the theme's FAQ and Contact details and project copies of them whose design still has
- * those nodes; what is hidden at every size is left out, as visitors never see it.
- */
-/**
  * What the shared header and footer show as structured data, each worked out by a function of its own: one made inside
  * structuredContent would share its scope (the state and the page it was asked about), which the cache keeps.
  */
@@ -736,15 +729,32 @@ const SHELL_STRUCTURED: Record<ShellPart, (state: ProjectState) => StructuredCon
   footer: (s) => structuredIn(s, [s.site.shell.footer])
 };
 
-export function structuredContent(state: ProjectState, page: PageDoc): StructuredContent {
-  // The shared header and footer are read once per run, and a page depends on what they show, not on every edit to them.
-  const shell = (part: ShellPart): StructuredContent => (showsPart(page, part) ? derived(state, `structured:${part}`, SHELL_STRUCTURED[part]) : { faq: [], businesses: [] });
-  const parts = [shell('header'), structuredIn(state, [page]), shell('footer')];
+/**
+ * What a page shows that search engines read as structured data: each question and answer of its FAQ sections, in
+ * order, and the email addresses, telephone numbers and addresses of each contact section, in its own content and in
+ * the shared header and footer it shows. Read as the page renders them (conditions, list items, slot content and the
+ * placement's values), from the theme's FAQ and Contact details and project copies of them whose design still has
+ * those nodes; what is hidden at every size is left out, as visitors never see it.
+ *
+ * `tree` is a page, an entry's page as its collection's layout shows it (`entryArticle`), or a collection's archive
+ * layout (`archiveLayout`); `shows` says which shared parts it shows, every one for a collection's pages.
+ */
+export function structuredContent(state: ProjectState, tree: NodeTree, shows: (part: ShellPart) => boolean = () => true, shellOf: (part: ShellPart) => StructuredContent = (part) => shellStructuredContent(state, part)): StructuredContent {
+  const shell = (part: ShellPart): StructuredContent => (shows(part) ? shellOf(part) : { faq: [], businesses: [] });
+  const parts = [shell('header'), structuredIn(state, [tree]), shell('footer')];
   return { faq: parts.flatMap((p) => p.faq), businesses: parts.flatMap((p) => p.businesses) };
 }
 
+/**
+ * What the shared header or footer shows as structured data. In a cached run it is read once per state, and a page
+ * depends on what they show, not on every edit to them; `structuredContent`'s caller may keep it for a run too.
+ */
+export function shellStructuredContent(state: ProjectState, part: ShellPart): StructuredContent {
+  return derived(state, `structured:${part}`, SHELL_STRUCTURED[part]);
+}
+
 /** What `structuredContent` reads from page or shell trees, in their order. */
-interface StructuredContent {
+export interface StructuredContent {
   faq: FaqEntry[];
   businesses: BusinessFacts[];
 }
@@ -950,12 +960,18 @@ export function siteShowsCode(state: ProjectState, test: (def: ComponentDefiniti
  */
 export function shownArchiveLayouts(state: ProjectState, archives = archivePages(state)): Array<{ collectionId: string; tree: NodeTree }> {
   return [...new Set(archives.map((p) => p.collectionId))].flatMap((collectionId) => {
-    const settings = state.collections[collectionId]?.settings;
-    if (!settings || !hasArchiveLayout(settings)) return [];
-    const tree = settings.archiveTemplate!;
-    if (!archiveTrees.has(tree)) archiveTrees.set(tree, { collectionId });
-    return [{ collectionId, tree }];
+    const tree = archiveLayout(state, collectionId);
+    return tree ? [{ collectionId, tree }] : [];
   });
+}
+
+/** A collection's archive layout, when its archive pages show one in place of the ready-made cards, read as its own. */
+export function archiveLayout(state: ProjectState, collectionId: string): NodeTree | undefined {
+  const settings = state.collections[collectionId]?.settings;
+  if (!settings || !hasArchiveLayout(settings)) return undefined;
+  const tree = settings.archiveTemplate!;
+  if (!archiveTrees.has(tree)) archiveTrees.set(tree, { collectionId });
+  return tree;
 }
 
 /** The collection whose archive pages each archive layout read by these checks is, so its lists read it as theirs. */
@@ -1047,6 +1063,40 @@ function fieldSchema(state: ProjectState, tree: NodeTree, placementId: string, f
   const schema = inst?.kind === 'instance' ? state.components[inst.definitionId]?.properties[f.prop] : undefined;
   if (!f.itemId) return f.field !== undefined && schema ? propBindingSchema({ [f.prop]: schema }, { $prop: f.prop, field: f.field }) : schema;
   return schema?.type === 'list' && f.field ? schema.fields[f.field] : undefined;
+}
+
+/** What a placement's field holds now: its own value, or its design's default while it has none. */
+function placedValue(state: ProjectState, tree: NodeTree, placementId: string, f: PlacementField): unknown {
+  const inst = tree.nodes[placementId];
+  const schema = inst?.kind === 'instance' ? state.components[inst.definitionId]?.properties[f.prop] : undefined;
+  if (inst?.kind !== 'instance' || !schema) return undefined;
+  const own: unknown = Object.hasOwn(inst.props, f.prop) ? inst.props[f.prop] : schema.default;
+  if (f.itemId) {
+    if (schema.type !== 'list' || !f.field) return undefined;
+    const items = (Array.isArray(own) ? own : schema.default) as Array<Record<string, unknown>>;
+    const item = items.find((it) => it?.id === f.itemId);
+    return item && (item[f.field] ?? schema.fields[f.field]?.default);
+  }
+  if (f.field === undefined) return own;
+  if (schema.type !== 'object') return undefined;
+  // A field the object has no value for shows the property's own default for it, or the field's (see effectiveProps).
+  const v = own as Record<string, unknown> | null | undefined;
+  return v?.[f.field] ?? (schema.default as Record<string, unknown> | undefined)?.[f.field] ?? schema.fields[f.field]?.default;
+}
+
+/**
+ * Where the rich text a node shows (`blocks`) is stored, when writing it back there changes what shows here: the
+ * page's own node, or a field of the placement. Nothing for a design's own words, or a collection's rows.
+ */
+function richTextStore(state: ProjectState, tree: NodeTree, n: GraphNode & { kind: 'text' }, scope: Scope, placementId: string, inDef: boolean, blocks: RichText): ({ kind: 'node' } | ({ kind: 'prop' } & PlacementField)) | undefined {
+  // Only the very blocks shown: text stored as a string reads differently once written back as blocks.
+  const holds = (v: unknown) => Array.isArray(v) && v.every(isRichBlock) && sameRichText(toRichText(v), blocks);
+  if (!inDef) return holds(n.text) ? { kind: 'node' } : undefined;
+  const b = n.text;
+  // A computed or connected list's rows come from pages or entries, whatever the placement stores.
+  if (isBinding(b) && ((!!scope.computed && '$item' in b) || ('$prop' in b && !!scope.fedLists?.has(b.$prop)))) return undefined;
+  const f = placementField(b, scope);
+  return f && holds(placedValue(state, tree, placementId, f)) ? { kind: 'prop', ...f } : undefined;
 }
 
 /** Whether a placement's list field is one a page list fills from the linked page while it is empty. */
@@ -3762,6 +3812,12 @@ export function planSectionPick(state: ProjectState, pageId: string, nodeId: str
 /** Where a heading's level is chosen: its own tag, or a property of the placement that shows it. */
 export type HeadingLevelSource = { kind: 'node' } | ({ kind: 'prop' } & PlacementField);
 
+/**
+ * Where a subheading written in rich text is stored: the text node's own text, or a placement's field, with the text's
+ * blocks as they show and which of them it is.
+ */
+export type HeadingTextSource = ({ kind: 'node' } | ({ kind: 'prop' } & PlacementField)) & { blocks: RichText; block: number };
+
 /** One heading a page renders, in the order a screen reader's heading list reads them. */
 export interface OutlineHeading {
   /** 1 for `<h1>` (the page's title) through 6. */
@@ -3784,6 +3840,8 @@ export interface OutlineHeading {
   partId?: string;
   /** A subheading written inside rich text: its level is part of the text. */
   rich?: boolean;
+  /** For such a subheading, where its text can be changed from the page. Absent when it is a design's or a collection's. */
+  textSource?: HeadingTextSource;
   /** Rendered more than once from this one place (slot content a component shows for each item, say). */
   repeated?: boolean;
   /** Where its level can be changed, and the levels offered there. Absent when a component's design fixes it. */
@@ -3917,10 +3975,15 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         }
         if (n.rich) {
           const v = evaluate(n.text, scope);
-          for (const block of Array.isArray(v) || typeof v === 'string' ? toRichText(v) : []) {
+          const blocks = Array.isArray(v) || typeof v === 'string' ? toRichText(v) : [];
+          const store = richTextStore(state, tree, n, scope, reportId, inDef, blocks);
+          blocks.forEach((block, i) => {
             const level = levelOf(block.type);
-            if (level && isTextBlock(block)) add({ level, text: block.spans.map((s) => s.text).join('').replace(/\s+/g, ' ').trim(), ...where, rich: true }, scope);
-          }
+            if (!level || !isTextBlock(block)) return;
+            // Text keeps only Heading 3 and 4 on a page, so those are the levels one can be changed between.
+            const source = store && (level === 3 || level === 4) ? { textSource: { ...store, blocks, block: i }, levels: [3, 4] } : {};
+            add({ level, text: block.spans.map((s) => s.text).join('').replace(/\s+/g, ' ').trim(), ...where, rich: true, ...source }, scope);
+          });
           return;
         }
         const shown = renderedTag(n, scope, def);

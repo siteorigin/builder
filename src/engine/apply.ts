@@ -2,6 +2,7 @@ import { propBindingSchema, withProp } from '@shared/bindings';
 import type {
   DividerNode,
   AltReview,
+  AssetEdit,
   AssetRecord,
   ComponentDefinition,
   ElementNode,
@@ -33,6 +34,8 @@ import { withAuthoredRel } from '@shared/link-rel';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
 import { propertiesHash, type EditOperation, type Op } from '@shared/ops';
+import { editProblem, editSourceOf, settleEdit, turnedSize } from '@shared/image-edit';
+import { copyMime, isCopyMime } from '@shared/picture-formats';
 import { normalizeColorText } from '@shared/color-names';
 import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
@@ -79,7 +82,7 @@ import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
-import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuSlot, instancesOf, shellMenu, shellMenuRoom, itemLinkPairs, settledRoot, subtreeIds, allTrees, type ParentInfo } from './tree';
+import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuSlot, instancesOf, isSubItem, shellMenu, shellMenuRoom, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -88,7 +91,7 @@ import { BUSINESS_DETAILS, carryBusinessDetails, detailTexts, fillBusinessDetail
 import { briefFilled, briefText } from '@shared/brief';
 import { MAX_TASKS, projectTasks } from '@shared/tasks';
 import { clone, definitionHash, freshListIds, installComponent, makeInstance, placedItemId, placedItemIndex } from './install';
-import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, requireValue, storedAlt, tableCell } from './values';
+import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, refuseTopLevelGrowth, requireValue, storedAlt, tableCell } from './values';
 import { editTable } from './table';
 import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState } from './schema';
 import { declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
@@ -224,9 +227,25 @@ function own<T>(rec: Record<string, T>, key: string): T | undefined {
  */
 export function applyOperation(state: ProjectState, op: EditOperation, ctx: ApplyContext = {}): OpResult {
   const before = menuBefore(state);
+  const shown = headerTopLevelMarks(state);
   const result = applyOne(state, op, ctx);
   keepHeaderOrder(state, before);
+  // The menu's links as it now shows them, in their new order too, must not show more at its top level than it
+  // takes: the edit's own check counted them before the order was kept (#1931).
+  if (shown) {
+    const menu = headerMenu(state);
+    const links = menu?.node.props.links;
+    if (menu && Array.isArray(links)) refuseTopLevelGrowth(menu.schema, shown, links, `${state.components[menu.node.definitionId]?.name ?? 'Header'} → ${menu.schema.label}`);
+  }
   return result;
+}
+
+/** Which links of the header menu are marked to show under another, when its top level has a limit; null otherwise. */
+function headerTopLevelMarks(state: ProjectState): Array<{ sub: boolean }> | null {
+  const menu = headerMenu(state);
+  if (menu?.schema.maxTopLevel === undefined) return null;
+  const links = menu.node.props.links ?? menu.schema.default;
+  return Array.isArray(links) ? links.map((it) => ({ sub: isSubItem(it) })) : null;
 }
 
 function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): OpResult {
@@ -317,8 +336,11 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         const list = [...((node.props[op.prop] as ListItem[]) ?? [])];
         const from = placedItemIndex(list, op.owner, node.id, op.itemId);
         if (from < 0) fail(`Item "${op.itemId}" not found in ${schema.label}.`);
+        const before = [...list];
         const [it] = list.splice(from, 1);
         list.splice(Math.min(op.index, list.length), 0, it);
+        // A link moved to the top of the menu shows at its top level, whatever it is marked.
+        refuseTopLevelGrowth(schema, before, list, `${state.components[node.definitionId]?.name ?? 'The component'} → ${schema.label}`);
         node.props[op.prop] = list;
         return {};
       });
@@ -641,8 +663,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       a.bytes = op.bytes;
       a.hash = op.hash;
       // Details the new file does not have are dropped, never left over from the old one: copies still being made of the
-      // old file are no longer this image's.
-      for (const k of ['width', 'height', 'variants', 'copiesPending', 'originalName'] as const) delete a[k];
+      // old file are no longer this image's, and a crop and turn (#1932) was made of another picture.
+      for (const k of ['width', 'height', 'variants', 'copiesPending', 'originalName', 'edit'] as const) delete a[k];
       if (op.width !== undefined) a.width = op.width;
       if (op.height !== undefined) a.height = op.height;
       if (op.variants?.length) a.variants = clone(op.variants);
@@ -667,6 +689,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       }
       return { altReview };
     }
+    case 'asset.edit':
+      return editAsset(state, op);
   }
   fail(`Unsupported operation "${(op as { type: string }).type}".`);
 }
@@ -877,6 +901,45 @@ function collectionImageValues(state: ProjectState, assetId: string): ImageValue
 /** A stored link to a library document (see LinkValue). */
 export function isDocumentLink(v: unknown): v is LinkValue & { type: 'document' } {
   return !!v && typeof v === 'object' && (v as { type?: unknown }).type === 'document' && typeof (v as { target?: unknown }).target === 'string';
+}
+
+/**
+ * A library image cropped and turned in Assets (#1932), or (`edit` null) shown again as it was. The picture shown is the
+ * one the op names, already written. The picture it was made from is kept as the edit's source: the image's own file
+ * at its first edit, and that same source at every edit after, so no edit is ever made of another's result. Going back
+ * names that source again. Its uses, name, descriptions and alt text stay as they are: it is the same picture.
+ */
+function editAsset(state: ProjectState, op: Op<'asset.edit'>): Record<string, never> {
+  const a = own(state.assets.assets, op.assetId) ?? fail(`Asset "${op.assetId}" does not exist.`);
+  const name = a.name.trim() || 'This image';
+  if (a.kind !== 'image') fail(`"${name}" is not an image.`);
+  const source = editSourceOf(a);
+  if (!isCopyMime(source.mime) || !(source.width > 0) || !(source.height > 0)) fail(`${name} can't be cropped or turned: only a JPEG, PNG, WebP or AVIF picture of a known size can.`);
+  // The edited picture is written in its source's format, under a name that says so.
+  if (op.mime !== source.mime || copyMime(op.file) !== source.mime) fail(`The edited picture of ${name} must keep the format of the one it was made from.`);
+  let edit: AssetEdit | undefined;
+  if (op.edit === null) {
+    if (!a.edit) fail(`${name} has not been cropped or turned.`);
+    if (op.file !== source.file || op.hash !== source.hash || op.bytes !== source.bytes || op.width !== source.width || op.height !== source.height) fail(`${name} can only go back to the picture it was made from.`);
+  } else {
+    const problem = editProblem(op.edit, source);
+    if (problem) fail(problem);
+    const settled = settleEdit(op.edit, source) ?? fail(`That leaves ${name} as it was: show it as it was instead.`);
+    const shown = settled.crop ?? turnedSize(source, settled.rotate);
+    if (op.width !== shown.width || op.height !== shown.height) fail(`The edited picture of ${name} is not the size its crop and turn make.`);
+    edit = { ...settled, source: { ...source } };
+  }
+  a.file = op.file;
+  a.mime = op.mime;
+  a.bytes = op.bytes;
+  a.hash = op.hash;
+  a.width = op.width;
+  a.height = op.height;
+  // The copies of the picture shown before are not this one's: its own are made once it lands.
+  for (const k of ['variants', 'copiesPending', 'edit'] as const) delete a[k];
+  if (op.copiesPending) a.copiesPending = true;
+  if (edit) a.edit = edit;
+  return {};
 }
 
 /** Whether a file is one of the document formats, its name and MIME type agreeing. */
@@ -1224,15 +1287,16 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
 
 /**
  * A shared menu a new link can join: the header's or footer's own `links` list (a copy of its design's while it has
- * none), while that list is the menu's own and has room. Null when there is no such menu, it is filled from somewhere
- * else (a binding, or a list connected to a collection), or it is full.
+ * none), while that list is the menu's own and has room at some level. Null when there is no such menu, it is filled
+ * from somewhere else (a binding, or a list connected to a collection), or it is full.
  */
-function openMenu(state: ProjectState, part: 'header' | 'footer'): { node: InstanceNode; schema: NonNullable<ReturnType<typeof shellMenu>>['schema']; list: Array<Record<string, unknown>> } | null {
+function openMenu(state: ProjectState, part: 'header' | 'footer'): { node: InstanceNode; schema: NonNullable<ReturnType<typeof shellMenu>>['schema']; list: Array<Record<string, unknown>>; room: MenuRoom } | null {
   const menu = shellMenu(state, part);
   const room = shellMenuRoom(state, part);
-  if (!menu || !room || room.full) return null;
+  // The top level and the submenus have room of their own (#1931): each caller checks the level its link goes at.
+  if (!menu || !room || !(room.top || room.sub)) return null;
   // A list still on its design's links starts from a copy of them: the design keeps its own.
-  return { node: menu.node, schema: menu.schema, list: menu.node.props.links == null ? structuredClone(room.links) : room.links };
+  return { node: menu.node, schema: menu.schema, list: menu.node.props.links == null ? structuredClone(room.links) : room.links, room };
 }
 
 /** A new row of a menu, normalized as its list's rows are; null when its rows can't hold it (a short label limit, say). */
@@ -1252,7 +1316,7 @@ function menuRow(state: ProjectState, schema: NonNullable<ReturnType<typeof shel
  */
 function addToFooterLinks(state: ProjectState, label: string, link: LinkValue): boolean {
   const menu = openMenu(state, 'footer');
-  if (!menu) return false;
+  if (!menu?.room.top) return false;
   const { node, schema, list } = menu;
   // A top-level link, whatever a new row of a list that groups links starts as.
   const item = menuRow(state, schema, { label, link, ...(schema.fields.sub?.type === 'boolean' ? { sub: false } : {}) });
@@ -1281,9 +1345,11 @@ function addPageToMenus(state: ProjectState, page: PageDoc): { addedToNavigation
 function addToHeaderNavigation(state: ProjectState, page: PageDoc): boolean {
   const menu = openMenu(state, 'header');
   if (!menu) return false;
-  const { node, schema, list } = menu;
+  const { node, schema, list, room } = menu;
   // A page inside another goes under the link to that page, when the menu has one and groups links.
   const slot = headerMenuSlot(state, list, page.id);
+  // The bar and its submenus have room of their own: a full bar still takes a link in a submenu (#1931).
+  if (!(slot.sub ? room.sub : room.top)) return false;
   // A menu that follows the pages takes it at its place in their order, at that level.
   const at = followsPageOrder(state) ? followingSlot(state, list, page.id, slot) : slot.index;
   const item = menuRow(state, schema, { label: page.navLabel || page.title, link: { type: 'page', target: page.id }, ...(slot.sub ? { sub: true } : {}) });
@@ -1309,7 +1375,8 @@ function addIndexToMenus(state: ProjectState, collectionId: string): { addedToNa
 
 function addIndexToHeaderNavigation(state: ProjectState, label: string, link: LinkValue): boolean {
   const menu = openMenu(state, 'header');
-  if (!menu) return false;
+  // The link goes at the top level, so it needs room there (#1931).
+  if (!menu?.room.top) return false;
   const { node, schema, list } = menu;
   // A top-level link, whatever a new row of a menu that groups links starts as.
   const item = menuRow(state, schema, { label, link, ...(schema.fields.sub?.type === 'boolean' ? { sub: false } : {}) });
@@ -3166,7 +3233,10 @@ function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: A
       sent = op.value && typeof op.value === 'object' && !Array.isArray(op.value) ? (op.value as Record<string, unknown>) : {};
     }
     const followed = followItemLinks(state, def, op, before, next, sent, ctx);
+    const was = [...list];
     list[idx] = next;
+    // Turning off "show under the link above" puts a link at the menu's top level.
+    refuseTopLevelGrowth(schema, was, list, `${def.name} → ${schema.label}`);
     node.props[op.prop] = [...list];
     settleKeeps(node.props[op.prop]);
     return followed.length ? { followed } : {};
@@ -3232,7 +3302,9 @@ function listInsert(state: ProjectState, op: Op<'instance.listInsert'>): OpResul
   // New items start from the schema's field defaults, never from another item's content.
   const item = normalizeItem(schema, op.item, state, itemPath(schema, `${state.components[node.definitionId]?.name ?? 'The component'} → ${schema.label}`, at));
   item.id = newId('i');
+  const before = [...list];
   list.splice(at, 0, item);
+  refuseTopLevelGrowth(schema, before, list, `${state.components[node.definitionId]?.name ?? 'The component'} → ${schema.label}`);
   node.props[op.prop] = list;
   return { itemId: item.id };
 }
@@ -3690,10 +3762,6 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (op.socialImage && own(state.assets.assets, op.socialImage)?.kind !== 'image') fail('Social image asset not found.');
     s.socialImage = op.socialImage;
   }
-  // Empty text restores the default wording.
-  if (op.notFoundHeading !== undefined) s.notFoundHeading = op.notFoundHeading.trim() || undefined;
-  if (op.notFoundMessage !== undefined) s.notFoundMessage = op.notFoundMessage.trim() || undefined;
-  if (op.notFoundLinkLabel !== undefined) s.notFoundLinkLabel = op.notFoundLinkLabel.trim() || undefined;
   // Agentic discovery (shared/llms.ts): each setting is stored only while it differs from its default.
   if (op.llmsTxt !== undefined) {
     if (op.llmsTxt) delete s.llmsTxt;
@@ -3805,7 +3873,7 @@ function setVisitorText(site: ProjectState['site'], language: string, text: Reco
   for (const key of Object.keys(all)) if (visitorTextLanguage(key) === code) delete all[key];
   for (const key of VISITOR_TEXT_KEYS) {
     if (!Object.hasOwn(text, key) || text[key] === undefined) continue;
-    const value = ownVisitorText(text[key]);
+    const value = ownVisitorText(text[key], key);
     if (value) own[key] = value;
     else delete own[key];
   }

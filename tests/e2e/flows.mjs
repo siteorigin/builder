@@ -1227,7 +1227,7 @@ await eventually(async () => {
 await selectInField('First item', false);
 await win.keyboard.press('Shift+Tab');
 await win.keyboard.press('Home');
-for (let i = 0; i < 4; i++) await win.keyboard.press('ArrowRight');
+for (let i = 0; i < 7; i++) await win.keyboard.press('ArrowRight');
 await eventually(async () => assert.equal(await activeLabel(), 'Numbered list', 'the arrow keys move along the toolbar'));
 await win.keyboard.press('Enter');
 await eventually(async () => assert.equal((await listText())[0].type, 'ol', 'the list is numbered'));

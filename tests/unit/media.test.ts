@@ -57,6 +57,28 @@ describe('image dimensions', () => {
     expect(imageInfo(jpeg(4000, 3000, 3), 'image/jpeg')).toEqual({ width: 4000, height: 3000, orientation: 3 });
   });
 
+  it('reports a WebP as displayed too, turning it by the orientation in its EXIF chunk (#1932)', async () => {
+    const { default: sharp } = await import('sharp');
+    const base = () => sharp({ create: { width: 96, height: 64, channels: 3, background: '#c33' } }).webp();
+    expect(imageInfo(await base().withMetadata({ orientation: 6 }).toBuffer(), 'image/webp')).toEqual({ width: 64, height: 96, orientation: 6 });
+    expect(imageInfo(await base().withMetadata({ orientation: 3 }).toBuffer(), 'image/webp')).toEqual({ width: 96, height: 64, orientation: 3 });
+    // Metadata without an orientation, and none at all.
+    expect(imageInfo(await base().withExif({ IFD0: { Artist: 'Ana' } }).toBuffer(), 'image/webp')).toEqual({ width: 96, height: 64, orientation: 1 });
+    expect(imageInfo(await base().toBuffer(), 'image/webp')).toEqual({ width: 96, height: 64, orientation: 1 });
+    // An EXIF chunk that claims more than the file holds is no orientation at all.
+    const cut = Buffer.from(await base().withMetadata({ orientation: 6 }).toBuffer());
+    for (let p = 12; p + 8 <= cut.length; p += 8 + cut.readUInt32LE(p + 4) + (cut.readUInt32LE(p + 4) & 1))
+      if (cut.toString('ascii', p, p + 4) === 'EXIF') {
+        cut.writeUInt32LE(cut.length, p + 4);
+        break;
+      }
+    expect(imageInfo(cut, 'image/webp')).toEqual({ width: 96, height: 64, orientation: 1 });
+    // One after the end the RIFF header gives is no part of the picture.
+    const short = Buffer.from(await base().withMetadata({ orientation: 6 }).toBuffer());
+    short.writeUInt32LE(30 - 8 + 12, 4);
+    expect(imageInfo(short, 'image/webp')).toEqual({ width: 96, height: 64, orientation: 1 });
+  });
+
   it('reads the primary AVIF item’s extent, not a thumbnail’s, and applies its rotation', () => {
     expect(imageInfo(avif(), 'image/avif')).toMatchObject({ width: 1200, height: 800 });
     expect(imageInfo(avif(1), 'image/avif')).toMatchObject({ width: 800, height: 1200 });

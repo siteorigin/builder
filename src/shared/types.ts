@@ -8,6 +8,7 @@ import { LATEST_SCHEMA_VERSION } from './migrations';
 import type { RichListType, RichSpan, RichText } from './richtext';
 import type { CrawlerPolicy } from './crawler-policy';
 import type { CollectionQuery } from './collection-query';
+import type { ImageEdit } from './image-edit';
 
 export type { RichBlock, RichImageBlock, RichListBlock, RichListType, RichSpan, RichText, RichTextBlock } from './richtext';
 
@@ -385,6 +386,11 @@ export interface ListProp extends PropBase {
   default: ListItem[];
   min?: number;
   max?: number;
+  /**
+   * For a menu whose items can show under the link above (a `sub` switch, see menuGroups in engine/tree.ts): the most
+   * items shown at its top level, its bar. `max` still counts every item, submenu links included.
+   */
+  maxTopLevel?: number;
   /** Items are cards for pages of the site: fields left empty show the linked page's own values (see shared/page-teasers.ts). */
   pageTeaser?: PageTeaser;
   /**
@@ -1060,6 +1066,36 @@ export interface EntrySeo {
   searchHidden?: boolean;
   /** The address search engines are told is its own, as a page's canonical override is. */
   canonical?: string;
+  /**
+   * What this entry's page is about for search engines, where it is not what its collection's entries are (one
+   * service among a collection of products), read with that type's fields (CollectionStructuredData). Absent: its
+   * collection's type.
+   */
+  structuredType?: EntryStructuredType;
+}
+
+/**
+ * The Schema.org entity an entry's page is about (shared/entry-structured-data.ts): an article or a blog posting, a
+ * product, a service, an event, a person, a course, a local business, or nothing beyond the web page itself.
+ */
+export type EntryStructuredType = 'Article' | 'BlogPosting' | 'Product' | 'Service' | 'Event' | 'Person' | 'Course' | 'LocalBusiness' | 'WebPage';
+
+/** A fact an entry states for its entity, read from one of its custom fields. */
+export type EntryStructuredFact = 'price' | 'availability' | 'offerUrl' | 'serviceType' | 'areaServed' | 'startDate' | 'endDate' | 'venue' | 'address' | 'telephone' | 'jobTitle' | 'courseCode';
+
+/**
+ * What a collection's entries are for search engines and AI answer engines, and the custom fields that state each
+ * type's facts, by the field's name: `{ type: "Product", currency: "USD", fields: { Product: { price: "retailPrice" } } }`.
+ * Each type has fields of its own, so an entry set to another type reads that type's. A fact read from no field is not
+ * stated. Absent: a blog's posts are blog postings, another editorial collection's entries articles, and a structured
+ * collection's records web pages.
+ */
+export interface CollectionStructuredData {
+  /** Absent: as the collection's kind says. */
+  type?: EntryStructuredType;
+  /** The currency every entry's price is in, as its three-letter code. */
+  currency?: string;
+  fields?: Partial<Record<Exclude<EntryStructuredType, 'Article' | 'BlogPosting' | 'WebPage'>, Partial<Record<EntryStructuredFact, string>>>>;
 }
 
 export interface PageDoc extends NodeTree {
@@ -1166,14 +1202,10 @@ export interface SiteDoc {
    * API endpoints (`src/routes/**\/+server.js` or `.ts`) when visitors ask, while its pages stay prerendered.
    */
   deployTarget?: 'node';
-  /** The not-found page's heading, message and Home link label; the defaults are used while these are unset. */
-  notFoundHeading?: string;
-  notFoundMessage?: string;
-  notFoundLinkLabel?: string;
   /**
-   * The author's wording for what the site says on its own (the skip link, the menu button, a form's progress), by
-   * lower-case language code and then by piece (src/shared/visitor-text.ts). Anything left out uses the built-in
-   * wording for the language.
+   * The author's wording for what the site says on its own (the skip link, the menu button, a form's progress, the
+   * not-found page), by lower-case language code and then by piece (src/shared/visitor-text.ts). Anything left out uses
+   * the built-in wording for the language.
    */
   visitorText?: Record<string, Record<string, string>>;
   /**
@@ -1321,7 +1353,28 @@ export interface AssetRecord {
    * package pictures, copies made in Assets).
    */
   originalName?: string;
+  /**
+   * How the picture was cropped and turned in Assets (#1932). Its file, size and copies above are then the edited
+   * picture, which every use shows, and `source` is the picture it was made from, kept in the project so the edit can
+   * be changed or undone without working from a copy of a copy. Absent for a picture as it was added.
+   */
+  edit?: AssetEdit;
   createdAt: string;
+}
+
+/** The picture an edited library image was made from: its file in static/assets/, as an import stored it. */
+export interface AssetEditSource {
+  file: string;
+  mime: string;
+  bytes: number;
+  hash: string;
+  /** Its size as it shows, turned the way its orientation says. */
+  width: number;
+  height: number;
+}
+
+export interface AssetEdit extends ImageEdit {
+  source: AssetEditSource;
 }
 
 /** The kind of face a font is, which decides the generic fallback a stack using it ends in. */
@@ -1629,6 +1682,8 @@ export interface CollectionTerm {
    * category, the collection and the site (see shared/archives.ts).
    */
   description?: string;
+  /** A tag's archive asks search engines not to list it: it stays on the website for visitors. Absent: it can be listed. */
+  noindex?: true;
 }
 
 /**
@@ -1668,6 +1723,8 @@ export interface CollectionDoc {
   taxonomies: Record<string, CollectionTaxonomy>;
   /** Custom fields every entry can fill in, by stable name. An entry without a value of its own shows the default. */
   fields: Record<string, CollectionFieldSchema>;
+  /** What its entries' pages are about for search engines, and the fields that say it (shared/entry-structured-data.ts). */
+  structuredData?: CollectionStructuredData;
   /**
    * An editorial order chosen for the entries, listing each exactly once. Absent, entries go newest first by
    * `publishedAt` (then by ID), as dated articles do.

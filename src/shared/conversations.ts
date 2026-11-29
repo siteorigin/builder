@@ -4,6 +4,7 @@
  * the author asked in it, or by what the assistant answered and changed.
  */
 import type { ChatMessage, Conversation, ConversationSummary } from './api';
+import { plainMentions } from './chat-mentions';
 
 /** A conversation's title before its first message. */
 export const NEW_CONVERSATION = 'New conversation';
@@ -83,7 +84,7 @@ export function storedTitle(c: Pick<Conversation, 'title' | 'named' | 'messages'
   const title = typeof c.title === 'string' ? c.title : '';
   if (c.named) return title || NEW_CONVERSATION;
   const first = promptsOf(Array.isArray(c.messages) ? c.messages : [])[0];
-  if (first !== undefined && (!title || title === NEW_CONVERSATION || title === first.trim().slice(0, LEGACY_TITLE_CHARS))) return autoTitle(first);
+  if (first !== undefined && (!title || title === NEW_CONVERSATION || title === first.trim().slice(0, LEGACY_TITLE_CHARS))) return autoTitle(plainMentions(first));
   return title || NEW_CONVERSATION;
 }
 

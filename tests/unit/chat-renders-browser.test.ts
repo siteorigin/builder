@@ -70,6 +70,14 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: 'no-changes', summary: text, changes: [], validation: [], checks: [], canUndo: false, ask: true, needs: 'developer-mode' } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'ask' });",
   '  }),',
+  // A photo in the project's library, which the answer box can answer a question with (#1968).
+  "  library: () => flushSync(() => {",
+  "    const snap = useStore.getState().snapshot;",
+  "    const photo = { id: 'a_photo1', name: 'Mateo portrait', file: 'static/assets/mateo-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, width: 64, height: 48, hash: 'h', kind: 'image', createdAt: time };",
+  "    const added = { ...photo, id: 'a_new1', name: 'Pasted image', hash: 'h2' };",
+  "    useStore.setState({ snapshot: { ...snap, state: { ...snap.state, assets: { ...snap.state.assets, assets: { ...snap.state.assets.assets, a_photo1: photo, a_new1: added } } } } });",
+  '  }),',
+  "  chatImages: () => useStore.getState().chatImages,",
   // The live turn, an edit, captures the client review edition it queued (#1984), then ends with it captured.
   "  capturing: () => flushSync(() => {",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), activities: [{ id: 'a1', label: 'Capturing the client review edition', status: 'running', tool: 'review_capture' }] } });",
@@ -80,7 +88,15 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, activities: [{ id: 'a1', label: 'Capturing the client review edition', status: 'done', tool: 'review_capture' }], result: { status: 'no-changes', summary: text, changes: [], validation: [], checks: [{ status: 'pass', text: 'Captured a client review edition of Home at Desktop and Phone. Captured 2 pictures.' }], canUndo: false, reviewEdition: { editionId: '2026-11-29T10-00-00Z-0a1b2c3d', createdAt: '2026-11-29T10:00:00.000Z', captured: 2, total: 2 } } } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'no-changes', mode: 'edit' });",
   '  }),',
+  // The live turn ends Partly done: it kept a change and says the rest needs Developer mode (#2049).
+  "  partlyDone: () => flushSync(() => {",
+  "    const text = 'Turned on Fathom Analytics. The head code and custom CSS need Developer mode, which is off.';",
+  "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), text, result: { status: 'partial', summary: text, changes: [{ label: 'Turned on Fathom Analytics' }], validation: [], checks: [], canUndo: false, needs: 'developer-mode' } } });",
+  "    applyAiEvent({ runId: 'run_live', conversationId: '', kind: 'status', status: 'partial', mode: 'edit' });",
+  '  }),',
   "  modal: () => useStore.getState().modal,",
+  "  chatMode: () => useStore.getState().chatMode,",
+  "  scope: () => useStore.getState().chatContextEnabled.scope,",
   "  developerMode: () => flushSync(() => useStore.setState({ settings: { ...useStore.getState().settings, developerMode: true } })),",
   "  calls: (path) => window.calls.filter((c) => c[0] === path).map((c) => c[1]),",
   // The app's own question, as the dialog host shows it, and the answer given to it.
@@ -109,6 +125,7 @@ const BRIDGE = `
     apply: (_, __, args) => (window.calls.push([path, args]), path === 'on' ? () => {} : path === 'pathForFile' ? '' : Promise.resolve(path === 'ai.openConversation' ? structuredClone(window.liveConv) : answers[path]))
   });
   window.builder = any('');
+  window.answers = answers;
 `;
 
 async function bundle(): Promise<string> {
@@ -365,7 +382,36 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // Once it is on, the turn says to ask again instead.
     await page.evaluate('so.developerMode()');
     await expect.poll(() => offer.innerText()).toContain('Developer mode is on now. Ask again, as an edit, for what needs code.');
-    expect(await offer.getByRole('button').count()).toBe(0);
+    // One click puts the request back in the box, as an edit, once the draft there may be replaced (#2049).
+    expect(await offer.getByRole('button').count()).toBe(1);
+    await offer.getByRole('button', { name: 'Edit and try again' }).click();
+    await expect.poll(() => page.evaluate('so.confirming()')).toBe('Replace your draft?');
+    await page.evaluate('so.confirm(true)');
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await expect.poll(() => box.inputValue()).toBe('And the last one?');
+    expect(await page.evaluate('so.chatMode()')).toBe('edit');
+    // A question said no scope: as an edit it keeps to the page it was asked on, never the whole site unasked.
+    expect(await page.evaluate('so.scope()')).toBe('page');
+    await expect.poll(() => page.evaluate<boolean>("document.activeElement?.matches('.composer textarea') ?? false")).toBe(true);
+  });
+
+  it('heads a turn that kept changes beside what needs Developer mode Partly done, and puts its request back in one click once it is on (#2049)', async () => {
+    await page.evaluate('so.partlyDone()');
+    const turn = page.locator('[data-message-id="m_live"]');
+    await expect.poll(() => turn.locator('.result-title').innerText()).toBe('Partly done');
+    // What is left waits on the setting, not another pass: nothing to continue.
+    expect(await turn.getByRole('button', { name: 'Continue' }).count()).toBe(0);
+    const offer = turn.locator('.developer-mode-offer');
+    expect(await offer.getByRole('button', { name: 'Edit and try again' }).count()).toBe(0);
+    await page.evaluate('so.developerMode()');
+    await offer.getByRole('button', { name: 'Edit and try again' }).click();
+    // An empty box takes the request without asking, and nothing is sent: the author trims it first.
+    const box = page.getByRole('textbox', { name: 'Message', exact: true });
+    await expect.poll(() => box.inputValue()).toBe('And the last one?');
+    expect(await page.evaluate('so.confirming()')).toBeNull();
+    expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+    expect(await page.evaluate('so.chatMode()')).toBe('edit');
+    await expect.poll(() => page.evaluate<boolean>("document.activeElement?.matches('.composer textarea') ?? false")).toBe(true);
   });
 
   it('offers Settings under the user’s own waiting question that says the request needs Developer mode, never a guest’s (#1329)', async () => {
@@ -442,5 +488,38 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     // Released only once the review has read it.
     const order = await page.evaluate<string[]>("window.calls.map((c) => c[0]).filter((p) => p.startsWith('project.'))");
     expect(order.indexOf('project.releasePastedImages')).toBeGreaterThan(order.indexOf('project.reviewImport'));
+  });
+
+  it('answers a waiting question with a library image, or with a picture pasted into the answer box (#1968)', async () => {
+    await page.evaluate('so.library()');
+    await page.evaluate("so.ask('Which photo shows Mateo?')");
+    await page.getByRole('textbox', { name: 'Your answer', exact: true }).waitFor();
+    // The image menu answers the question: the library photo, or one added from the computer.
+    await page.getByRole('button', { name: 'Answer with an image', exact: true }).click();
+    expect(await page.getByRole('menuitem', { name: 'Add an image from your computer…' }).count()).toBe(1);
+    await page.getByRole('menuitem', { name: 'Mateo portrait' }).click();
+    await page.waitForFunction("so.calls('ai.answer').length === 1");
+    expect(await page.evaluate("so.calls('ai.answer')")).toEqual([['run_live', 'q1', { assetId: 'a_photo1' }]]);
+    // A library choice puts the caret back in the answer box once the menu closes.
+    await page.waitForFunction("document.activeElement?.getAttribute('aria-label') === 'Your answer'");
+    // A picture pasted into the answer box is imported for that question and answers it, never joining the next message.
+    await page.evaluate(`Object.assign(window.answers, { 'project.reviewImport': { paths: ['/tmp/paste/Pasted image.png'], rows: [] }, 'project.importAssets': { ok: true, assetIds: ['a_new1'] } })`);
+    const prevented = await page.evaluate<boolean>(`(() => {
+      const data = new DataTransfer();
+      data.items.add(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'image.png', { type: 'image/png' }));
+      const e = new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true });
+      document.querySelector('.composer textarea').dispatchEvent(e);
+      return e.defaultPrevented;
+    })()`);
+    expect(prevented).toBe(true);
+    await page.waitForFunction("so.calls('ai.answer').length === 2");
+    const imported = await page.evaluate<Array<[string[], string, { answering?: unknown }]>>("so.calls('project.importAssets')");
+    expect(imported).toHaveLength(1);
+    expect(imported[0][0]).toEqual(['/tmp/paste/Pasted image.png']);
+    expect(imported[0][1]).toBe('image');
+    expect(imported[0][2].answering).toEqual({ runId: 'run_live', questionId: 'q1' });
+    // Answered with the image the import returned, never another in the library.
+    expect(await page.evaluate("so.calls('ai.answer')[1]")).toEqual(['run_live', 'q1', { assetId: 'a_new1' }]);
+    expect(await page.evaluate('so.chatImages()')).toEqual({});
   });
 });

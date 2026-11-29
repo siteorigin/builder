@@ -8,8 +8,9 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { AiTurnReview, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
+import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
@@ -22,7 +23,7 @@ import { applyOperations, sourceHash } from '@engine/apply';
 import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/validate';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
-import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, publishedState, siteEntries } from '@generator/index';
+import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
 import { laterWebsiteEdits } from './later-edits';
 import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
@@ -39,11 +40,12 @@ import { reviewSheet, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult } from '@shared/review-edition';
-import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, heldDraftAssetsNote, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
+import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
-import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, reviewImportFile, storeLibraryWebCopy } from './project/assets';
+import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
+import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
 import { sourceSpoolRoot, sourceStores, sourceSyncRunner, stopSourceSyncs } from './sources/process';
 import { gitClient, remoteGitClient } from './git/process';
@@ -59,8 +61,11 @@ import { keptSyncResult, readSourceSyncStatus, SOURCE_SYNC_FILE, withSyncResult,
 import { createAgentSources } from './sources/agent';
 import { sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
-import type { AuthorSave } from '@agent/orchestrator';
-import { checkPlan, knownPosts, planOperations, planPostImport, selectPlan, type PostImportPlan } from './posts-import/plan';
+import type { AgentLibrary, AuthorSave } from '@agent/orchestrator';
+import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, selectPlan, type PostImportPlan } from './posts-import/plan';
+import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
+import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable } from '@shared/record-table';
+import { csvText } from '@shared/csv';
 import { postImportPreview } from './posts-import/preview';
 import { dropPlan, loadPlan, storePlan, sweepPlans, type StoredPlan } from './posts-import/review-store';
 import { readContained } from './posts-import/files';
@@ -120,7 +125,7 @@ import { newId } from '@shared/ids';
 import { packageFileName, type ComponentPackage } from '@shared/component-package';
 import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDefinitions, planComponentPackage, type ImportPlacement } from '@engine/component-package';
 import { definitionRole } from '@engine/insert-role';
-import { findSaved, listSaved, removeSaved, saveToLibrary, savedPackagePath } from './saved-components';
+import { findSaved, listSaved, removeSaved, SaveCanceled, saveToLibrary, savedPackagePath } from './saved-components';
 import { buildComponentPackage, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
 import { perf, perfNow, serializedSize, timed } from './perf';
 import { trace, traced } from './trace';
@@ -679,6 +684,15 @@ function remoteFailed(e: unknown, secrets: readonly string[] = []): RemoteFailur
   return { ok: false, code: 'failed', message: 'The publication could not be pushed.' };
 }
 
+/** The AI request a package lands for (#1970): its run, and its signal, aborted when it is stopped. */
+interface LandingRun {
+  id: string;
+  signal: AbortSignal;
+}
+
+/** Why a run's insert landed nothing, for the assistant to act on (#1970): the list or the project moved on, or the place was wrong. */
+type LandingFailure = { stale?: boolean; rejected?: boolean };
+
 export class Controller {
   session: ProjectSession | null = null;
   /** What Assets asks about the library images it shows, read once for both questions and remembered under each file's stat. */
@@ -958,6 +972,11 @@ export class Controller {
    * null when it does not. `done` tells the request what was saved, or null for nothing.
    */
   admitSave = (_runId: string): { done: (edit: AuthorSave | null) => void } | null => null;
+  /**
+   * Admits an image the author adds as their answer to question `questionId` of AI request `runId` (#1968,
+   * Orchestrator.admitAnswerImage): null when that question is not the one waiting. `edit`: the request holds the project.
+   */
+  admitAnswerImage = (_runId: string, _questionId: string): { edit: boolean; done: () => void } | null => null;
   /** The editor is sent each change against the copy it was sent before (#967), while it is the same page's. */
   private feed = new ProjectFeed();
   private feedTo: WebContents | null = null;
@@ -4054,11 +4073,11 @@ export class Controller {
   }
 
   /** The file chooser for importing: images (HEIC photos included), fonts, documents, or all of them. Null when it was closed. */
-  private async chooseImportFiles(only?: 'image' | 'font' | 'document'): Promise<string[] | null> {
+  private async chooseImportFiles(only?: 'image' | 'font' | 'document', single = false): Promise<string[] | null> {
     const groups = { image: { name: 'Images', extensions: IMPORT_IMAGE_EXTENSIONS }, font: { name: 'Fonts', extensions: FONT_EXTENSIONS }, document: { name: 'Documents', extensions: DOCUMENT_EXTENSIONS } };
     const r = await dialog.showOpenDialog(this.getWindow()!, {
       title: only === 'font' ? 'Import fonts' : only === 'image' ? 'Import images' : only === 'document' ? 'Import documents' : 'Import images, fonts or documents',
-      properties: ['openFile', 'multiSelections'],
+      properties: single ? ['openFile'] : ['openFile', 'multiSelections'],
       filters: only ? [groups[only]] : [{ name: 'Images, fonts and documents', extensions: [...IMPORT_IMAGE_EXTENSIONS, ...FONT_EXTENSIONS, ...DOCUMENT_EXTENSIONS] }, groups.image, groups.font, groups.document]
     });
     return r.canceled ? null : r.filePaths;
@@ -4203,16 +4222,16 @@ export class Controller {
    * Choose files to import (the chooser, unless `paths` are given) and say what each would become, writing nothing:
    * which HEIC photos are converted, which large photos could be added as web-sized copies, which can't be added.
    */
-  async reviewImport(paths?: string[], only?: 'image' | 'font' | 'document'): Promise<ImportReview | null> {
-    return timed('controller.reviewImport', () => this.reviewImportNow(paths, only), (r) => ({ rows: r?.rows.length ?? 0 }))();
+  async reviewImport(paths?: string[], only?: 'image' | 'font' | 'document', single = false): Promise<ImportReview | null> {
+    return timed('controller.reviewImport', () => this.reviewImportNow(paths, only, single), (r) => ({ rows: r?.rows.length ?? 0 }))();
   }
 
-  private async reviewImportNow(paths?: string[], only?: 'image' | 'font' | 'document'): Promise<ImportReview | null> {
+  private async reviewImportNow(paths?: string[], only?: 'image' | 'font' | 'document', single = false): Promise<ImportReview | null> {
     const s = this.session;
     if (!s) return null;
     // A read-only project imports nothing: the import that follows says why.
     if (s.readOnly) return { paths: paths ?? [], rows: [] };
-    const files = paths ?? (await this.chooseImportFiles(only));
+    const files = paths ?? (await this.chooseImportFiles(only, single));
     if (!files || this.session !== s) return null;
     const rows: ImportReviewRow[] = [];
     for (const f of files) {
@@ -4241,6 +4260,31 @@ export class Controller {
     const picked = only ? files.filter((f) => isAssetOfKind(f, only)) : files;
     const refused = files.length - picked.length;
     const reviewed = new Map((choices?.files ?? []).map((f) => [f.path, f]));
+    // One image given as the answer to the question an AI request waits on (#1968): admitted now, so an answer given
+    // meanwhile waits for it, and refused unless that question still waits. An edit request holding the project has it
+    // saved beside it, as an edit saved while it asks is (#1281); otherwise (an Ask) it is an ordinary import.
+    const answering = choices?.answering;
+    if (answering) {
+      if (only !== 'image' || picked.length !== 1 || refused) return { ok: false, assetIds: [], message: 'One image answers the AI’s question. Add just one.' };
+      const admitted = this.admitAnswerImage(answering.runId, answering.questionId);
+      if (!admitted) return { ok: false, assetIds: [], message: 'The AI is no longer waiting for that answer, so the image was not added.' };
+      try {
+        return await this.importAssetsNow(s, picked, refused, reviewed, only, admitted.edit && s.activeRun?.id === answering.runId ? answering.runId : null);
+      } finally {
+        admitted.done();
+      }
+    }
+    return this.importAssetsNow(s, picked, refused, reviewed, only, null);
+  }
+
+  private importAssetsNow(
+    s: ProjectSession,
+    picked: string[],
+    refused: number,
+    reviewed: Map<string, ImportChoices['files'][number]>,
+    only: 'image' | 'font' | 'document' | undefined,
+    askingRun: string | null
+  ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string }> {
     // Files are written before their asset records exist, so the session holds off sweeping assets meanwhile. The editor
     // has its answer once the pictures have landed; their copies follow in the same turn (#979), which the span covers.
     return this.serialImportAnswering(async () => {
@@ -4315,7 +4359,7 @@ export class Controller {
             const kinds = ['font', 'image', 'document'] as const;
             const one = kinds.find((k) => ops.every((o) => o.asset.kind === k));
             const noun = one ? [one, `${one}s`] : ['file', 'files'];
-            const r = await s.apply({ operations: ops }, { label: ops.length === 1 ? `Import ${noun[0]}` : `Import ${ops.length} ${noun[1]}`, source: 'user' });
+            const r = await s.apply({ operations: ops }, { label: ops.length === 1 ? `Import ${noun[0]}` : `Import ${ops.length} ${noun[1]}`, source: 'user', ...(askingRun ? { asking: { runId: askingRun, imports: true as const } } : {}) });
             if (!r.ok) {
               for (const a of waiting) claimed.delete(a.id);
               // A font's file already put back stays back, and is said so.
@@ -4411,17 +4455,22 @@ export class Controller {
   private async landPackage(
     s: ProjectSession,
     pkg: ComponentPackage,
-    opts: { ask: boolean; closed: ComponentImportResult; opening?: string; place?: Omit<ImportPlacement, 'nodeId'>; revision?: number; label?: string }
-  ): Promise<ComponentImportResult & { nodeId?: string }> {
-    const { closed } = opts;
+    opts: { ask: boolean; closed: ComponentImportResult; opening?: string; place?: Omit<ImportPlacement, 'nodeId'>; revision?: number; label?: string; run?: LandingRun }
+  ): Promise<ComponentImportResult & LandingFailure & { nodeId?: string; ops?: EditOperation[]; results?: unknown[] }> {
+    const { closed, run } = opts;
     const current = () => this.session === s && !this.closing && (opts.opening === undefined || this.workspaceKey === opts.opening);
+    // The editor's own import waits for the assistant; an AI run's insert (#1970) is that run's, while it still holds the project.
+    const held = () => (run ? (run.signal.aborted || this.aiRunId() !== run.id ? { ok: false, message: 'Canceled' } : null) : this.aiBusy() ? { ok: false, message: 'The AI is making changes. Stop it before importing a component.' } : null);
     const name = pkg.definitions.find((d) => d.id === pkg.rootId)?.name ?? 'the component';
     const verb = opts.place ? 'inserted' : 'imported';
-    const stale = { ok: false, message: opts.place ? STALE_INSERT : `The project changed while “${name}” was being imported. Import it again.` };
+    const stale = { ok: false, stale: true, message: opts.place ? STALE_INSERT : `The project changed while “${name}” was being imported. Import it again.` };
     // The code it brings, worked out for the project as the place to put it was: the revision named must be this one.
     if (opts.revision !== undefined && s.revision !== opts.revision) return stale;
     const code = importedCode(s.state, { id: '', pkg, images: {} });
     if (code.length && opts.ask) {
+      // A run stopped while the package was read asks nothing.
+      const before = held();
+      if (run && before) return before;
       if (!(await loadSettings()).settings.developerMode) return { ok: false, message: `“${name}” includes code components, which need Developer mode. Turn on Developer mode in Settings to import it.` };
       const names = code.map((d) => `“${d.name}”`).join(', ');
       const r = await dialog.showMessageBox(this.getWindow()!, {
@@ -4429,17 +4478,21 @@ export class Controller {
         buttons: ['Cancel', 'Import code'],
         defaultId: 0,
         cancelId: 0,
+        // Stopping the AI request that asked closes the question, as Cancel.
+        ...(run ? { signal: run.signal } : {}),
         message: `“${name}” includes code`,
         detail: `This package brings code components (${names}). Their code runs on this computer whenever the site is previewed or built, and the checks it passes can't make code from someone else safe. Import it only from someone you trust.`
       });
-      if (r.response !== 1) return { ok: false };
+      if (run?.signal.aborted) return { ok: false, message: 'Canceled' };
+      if (r.response !== 1) return run ? { ok: false, message: `The author chose not to let the code of “${name}” in, so nothing was inserted.` } : { ok: false };
       if (!current()) return closed;
     }
     // Its images are written before their records exist, so the session holds off sweeping meanwhile.
     return this.serialImport(() =>
       s.withImport(async () => {
         if (!current()) return closed;
-        if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before importing a component.' };
+        const busy = held();
+        if (busy) return busy;
         if (s.readOnly) return { ok: false, message: s.readOnly.reason };
         // Waiting its turn behind another import, the project may have moved on from the place it was to go.
         if (opts.revision !== undefined && s.revision !== opts.revision) return stale;
@@ -4451,7 +4504,8 @@ export class Controller {
         }
         // Asked again now the images are in: Developer mode or the assistant may have changed meanwhile.
         if (!current()) return closed;
-        if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before importing a component.' };
+        const busyNow = held();
+        if (busyNow) return busyNow;
         const nodeId = opts.place ? newId('n') : undefined;
         if (opts.place) prepared.input.place = { ...opts.place, nodeId: nodeId! };
         const codeAllowed = (await loadSettings()).settings.developerMode;
@@ -4459,14 +4513,23 @@ export class Controller {
         // waited, so code the author wasn't asked about stops it, and the change lands on the project as checked here.
         const asked = new Set(code.map((d) => d.id));
         if (opts.ask && importedCode(s.state, prepared.input).some((d) => !asked.has(d.id))) return stale;
+        const operations: EditOperation[] = [...prepared.assets, { type: 'component.import', importId: prepared.input.id }];
+        // An AI run's batch is one of its own changes, which the run's one History step takes back; it lands only while
+        // that run still holds the project, asked again as the batch gets its turn.
+        const asRun = run ? { source: 'ai' as const, runId: run.id, history: false, guard: () => (run.signal.aborted || this.aiRunId() !== run.id ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false } : null) } : { source: 'user' as const };
         const r = await s.apply(
           // A placement lands only on the revision its place was worked out on; a file, on the project as just checked.
-          { operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }], expectedRevision: opts.revision ?? s.revision },
-          { label: opts.label ?? `Import ${name}`, source: 'user', codeAllowed, componentImport: prepared.input }
+          { operations, expectedRevision: opts.revision ?? s.revision },
+          { label: opts.label ?? `Import ${name}`, ...asRun, codeAllowed, componentImport: prepared.input }
         );
         if (!r.ok) {
           if (r.error?.code === 'STALE_REVISION') return stale;
-          return { ok: false, message: `“${name}” was not ${verb}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
+          if (r.error?.code === 'CANCELLED') return { ok: false, message: r.error.message };
+          // Where a contact form sends its messages is the author's to decide: an AI run's insert never decides it.
+          if (run && formRoutingReview(r.error)) return { ok: false, message: `“${name}” would change where a contact form sends its messages, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.` };
+          // Refused for what it is or where it goes; a conflict with the files on disk is no fault of the place.
+          const rejected = r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT';
+          return { ok: false, ...(rejected ? { rejected: true } : {}), message: `“${name}” was not ${verb}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
         }
         const last = r.results?.at(-1);
         const definitionId = last?.definitionId;
@@ -4483,7 +4546,9 @@ export class Controller {
           entryId: r.entryId,
           revision: r.revision,
           ...(notes.length ? { notes } : {}),
-          ...(nodeId && last?.nodeId === nodeId ? { nodeId } : {})
+          ...(nodeId && last?.nodeId === nodeId ? { nodeId } : {}),
+          // What a run landed, for its report of the change.
+          ...(run ? { ops: operations, results: r.results ?? [] } : {})
         };
       })
     );
@@ -4500,8 +4565,11 @@ export class Controller {
    */
   async savedComponents(opening: string): Promise<SavedComponent[]> {
     const s = this.openedAs(opening);
-    if (!s) return [];
-    const state = s.state;
+    return s ? this.savedFor(s.state) : [];
+  }
+
+  /** The personal library as `state` would take each saved component: whether it brings code is worked out for it. */
+  private async savedFor(state: ProjectState): Promise<SavedComponent[]> {
     return (await listSaved(this.libraryRoot())).map((c) => ({
       id: c.id,
       digest: c.digest,
@@ -4518,7 +4586,7 @@ export class Controller {
    * Save a project component to the personal library (#372), as the package Export writes, so any project can insert
    * it. Saving it again replaces the earlier copy. `notes` says what the saved copy leaves out.
    */
-  async saveComponentToLibrary(definitionId: string, opening: string): Promise<SaveToLibraryResult> {
+  async saveComponentToLibrary(definitionId: string, opening: string, stillWanted?: () => boolean): Promise<SaveToLibraryResult> {
     const s = this.openedAs(opening);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     const state = s.state;
@@ -4529,6 +4597,9 @@ export class Controller {
       // Only a package this app can bring up to date and import is kept (a project from a newer app, opened read-only,
       // could make one it can't), so a saved copy never replaces a working one with one that won't insert.
       migratePackage(pkg);
+      // An AI request stopped while the package was made or the save waited its turn, or its project closed, saves
+      // nothing: the copy saved before stays.
+      const wanted = stillWanted ? () => stillWanted() && !!this.openedAs(opening) : undefined;
       const { card, replaced } = await saveToLibrary(this.libraryRoot(), {
         text,
         name: def.name,
@@ -4537,9 +4608,10 @@ export class Controller {
         definitions: packagedDefinitions(pkg.definitions),
         from: projectDisplayName(state),
         origin: { projectId: state.manifest.projectId, definitionId }
-      });
+      }, wanted);
       return { ok: true, id: card.id, name: card.name, replaced, notes };
     } catch (e) {
+      if (e instanceof SaveCanceled) return { ok: false, message: 'Canceled' };
       return { ok: false, message: `“${def.name}” was not saved to your library: ${(e as Error).message}` };
     }
   }
@@ -4555,12 +4627,12 @@ export class Controller {
    * both back. A saved file may have been changed by anything on this computer since it was saved, so code it would
    * bring always needs Developer mode and the author's say-so, as a file chosen to import does.
    */
-  async insertSavedComponent(id: string, digest: string, place: SavedInsertPlace, opening: string, revision: number): Promise<SavedInsertResult> {
+  async insertSavedComponent(id: string, digest: string, place: SavedInsertPlace, opening: string, revision: number, run?: LandingRun): Promise<SavedInsertResult & LandingFailure & { ops?: EditOperation[]; results?: unknown[] }> {
     const s = this.openedAs(opening);
     const closed = { ok: false, message: 'The project was closed before the component could be inserted.' };
     if (!s) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before inserting a component.' };
+    if (run ? run.signal.aborted || this.aiRunId() !== run.id : this.aiBusy()) return { ok: false, message: run ? 'Canceled' : 'The AI is making changes. Stop it before inserting a component.' };
     const root = this.libraryRoot();
     const gone = { ok: false, gone: true, message: 'That component is no longer in your library.' };
     const card = await findSaved(root, id);
@@ -4577,7 +4649,28 @@ export class Controller {
     }
     if (!this.openedAs(opening)) return closed;
     const name = pkg.definitions.find((d) => d.id === pkg.rootId)?.name ?? card.name;
-    return this.landPackage(s, pkg, { ask: true, closed, opening, revision, place: { ...place, role: card.role }, label: `Insert ${name}` });
+    return this.landPackage(s, pkg, { ask: true, closed, opening, revision, place: { ...place, role: card.role }, label: `Insert ${name}`, ...(run ? { run } : {}) });
+  }
+
+  /**
+   * The personal library as an AI request on the project open now reaches it (#1970): listed for the project as the
+   * request reads it, a project component saved to it, and a saved component inserted as one of the run's own changes,
+   * which the run's History step takes back. Code a saved component brings asks the author first, as Insert does.
+   * Null with no project open.
+   */
+  agentLibrary(): AgentLibrary | null {
+    const opening = this.workspaceKey;
+    if (!opening || !this.openedAs(opening)) return null;
+    return {
+      list: (state) => (this.openedAs(opening) ? this.savedFor(state) : Promise.resolve([])),
+      save: async (definitionId, stillWanted) => {
+        const r = await this.saveComponentToLibrary(definitionId, opening, stillWanted);
+        // An Insert panel already open lists the copy saved.
+        if (r.ok) this.send('library:changed');
+        return r;
+      },
+      insert: (runId, id, digest, place, revision, signal) => this.insertSavedComponent(id, digest, place, opening, revision, { id: runId, signal })
+    };
   }
 
   /**
@@ -4625,21 +4718,27 @@ export class Controller {
 
   /**
    * Choose a WordPress export or a folder of Markdown posts (the chooser, unless `path` is given), read it in the
-   * import reader, and plan the import, writing nothing. The review replaces any earlier one.
+   * import reader, and plan the import into collection `collectionId` (null: Posts, made when the project has none),
+   * writing nothing. The review replaces any earlier one.
    */
-  async reviewPostImport(kind: PostImportKind, opening: string, path?: string): Promise<PostImportReviewResult> {
+  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path?: string): Promise<PostImportReviewResult> {
     const s = this.session;
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     if (!s || opening !== this.workspaceKey || this.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    // A collection posts can't go into says so before a chooser opens.
+    const target = postImportTargetProblem(s.state, collectionId);
+    if (target) return { ok: false, message: target };
     this.setPostImport(null);
     const generation = ++this.postReviews;
     let file = path;
     if (!file) {
+      // The chooser names the collection the posts go into, when it is there already.
+      const into = collectionId !== null && Object.hasOwn(s.state.collections, collectionId) ? ` into ${s.state.collections[collectionId].settings.name}` : '';
       const r =
         kind === 'wordpress'
-          ? await dialog.showOpenDialog(this.getWindow()!, { title: 'Import posts from WordPress', buttonLabel: 'Read', properties: ['openFile'], filters: [{ name: 'WordPress export', extensions: ['xml'] }] })
-          : await dialog.showOpenDialog(this.getWindow()!, { title: 'Import a folder of Markdown posts', buttonLabel: 'Read', properties: ['openDirectory'] });
+          ? await dialog.showOpenDialog(this.getWindow()!, { title: `Import posts${into} from WordPress`, buttonLabel: 'Read', properties: ['openFile'], filters: [{ name: 'WordPress export', extensions: ['xml'] }] })
+          : await dialog.showOpenDialog(this.getWindow()!, { title: `Import a folder of Markdown posts${into}`, buttonLabel: 'Read', properties: ['openDirectory'] });
       if (r.canceled || !r.filePaths[0]) return { ok: false };
       file = r.filePaths[0];
     }
@@ -4653,7 +4752,7 @@ export class Controller {
       const read = perf.span('posts.read', { kind });
       try {
         // The posts imported before, so a link to one this export leaves out still goes to its entry (#1519).
-        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state) : undefined);
+        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state, collectionId) : undefined);
       } catch (e) {
         return { ok: false, message: (e as Error).message };
       } finally {
@@ -4666,7 +4765,7 @@ export class Controller {
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
       // copies of every post are never in memory at once; one that can't needs only its reason.
-      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false });
+      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false, collectionId });
       const id = randomUUID();
       let stored: StoredPlan | null = null;
       if (!plan.problems.length) {
@@ -4895,6 +4994,103 @@ export class Controller {
     const written = this.writeSyncStatus(s, next);
     if (this.session === s && !this.closing) this.sendSnapshot();
     return written;
+  }
+
+  /**
+   * Choose a spreadsheet (.csv) or JSON file of records to import into collection `collectionId` of the project open as
+   * `opening` (the chooser, unless `path` is given) and read it as a table, writing nothing (#1917). The editor maps its
+   * columns, reviews the import and commits it as one change.
+   */
+  async readRecordFile(opening: string, collectionId: string, path?: string): Promise<RecordFileResult> {
+    const s = this.session;
+    const closed = { ok: false as const, message: 'The project was closed before the file could be read.' };
+    if (!s || opening !== this.workspaceKey || this.closing) return closed;
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    // A collection the file can't go into says so before a chooser opens.
+    const target = recordImportTargetProblem(s.state, collectionId);
+    if (target) return { ok: false, message: target };
+    let file = path;
+    if (!file) {
+      const r = await dialog.showOpenDialog(this.getWindow()!, {
+        title: `Import into ${s.state.collections[collectionId].settings.name} from a file`,
+        buttonLabel: 'Read',
+        properties: ['openFile'],
+        filters: [{ name: 'Spreadsheet (CSV) or JSON', extensions: ['csv', 'tsv', 'json'] }]
+      });
+      if (r.canceled || !r.filePaths[0]) return { ok: false };
+      file = r.filePaths[0];
+    }
+    if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
+    const name = basename(file);
+    let bytes: Buffer;
+    try {
+      // Read no further than the most an import takes, whatever size the file says it is.
+      const handle = await fs.open(file, 'r');
+      try {
+        const buf = Buffer.alloc(MAX_RECORD_FILE_BYTES + 1);
+        let read = 0;
+        for (let n = -1; n !== 0 && read < buf.length; read += n) n = (await handle.read(buf, read, buf.length - read, read)).bytesRead;
+        bytes = buf.subarray(0, read);
+      } finally {
+        await handle.close();
+      }
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException).code;
+      return { ok: false, message: `${name} can’t be read: ${code === 'EISDIR' ? 'it is a folder' : code === 'ENOENT' ? 'it is no longer there' : (e as Error).message}.` };
+    }
+    if (bytes.length > MAX_RECORD_FILE_BYTES) return { ok: false, message: `${name} is larger than ${MAX_RECORD_FILE_BYTES / 1024 / 1024} MB, the most a collection imports at a time. Split it into smaller files.` };
+    let text: string;
+    try {
+      // UTF-8, as spreadsheets save CSV for other programs; UTF-16 when the file says so (a spreadsheet's Unicode text).
+      const encoding = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le' : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be' : 'utf-8';
+      text = new TextDecoder(encoding, { fatal: true }).decode(bytes);
+    } catch {
+      return { ok: false, message: `${name} isn’t saved as UTF-8 text. In the spreadsheet, save it as “CSV UTF-8”, then import again.` };
+    }
+    if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
+    try {
+      return { ok: true, table: readRecordTable(name, text) };
+    } catch (e) {
+      return { ok: false, message: e instanceof RecordFileError ? e.message : `${name} can’t be read: ${(e as Error).message}` };
+    }
+  }
+
+  /**
+   * Save collection `collectionId` of the project open as `opening` as a spreadsheet (.csv) outside the project (the
+   * chooser, unless `dest` is given): a row for each entry, with its slug, title, excerpt and every field a file can
+   * fill, which imports back as it is (#1917).
+   */
+  async exportCollectionCsv(opening: string, collectionId: string, dest?: string): Promise<CollectionCsvResult> {
+    const s = this.session;
+    const closed = { ok: false, message: 'The project was closed before the collection was exported.' };
+    const gone = { ok: false, message: 'That collection is no longer in the project.' };
+    if (!s || opening !== this.workspaceKey || this.closing) return closed;
+    if (!Object.hasOwn(s.state.collections, collectionId)) return gone;
+    let file = dest;
+    if (!file) {
+      const name = s.state.collections[collectionId].settings.name;
+      const r = await dialog.showSaveDialog(this.getWindow()!, {
+        title: `Export ${name} as a spreadsheet`,
+        defaultPath: join(app.getPath('documents'), `${slugify(name) || collectionId}.csv`),
+        filters: [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }],
+        buttonLabel: 'Export',
+        properties: ['showOverwriteConfirmation', 'createDirectory']
+      });
+      if (r.canceled || !r.filePath) return { ok: false };
+      file = r.filePath;
+    }
+    if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
+    // A file written into the project would be one of its own, outside its history.
+    if (isInside(s.dir, file)) return { ok: false, message: 'Choose a location outside the project folder.' };
+    // The collection as it is once the chooser closed.
+    const sheet = collectionSheet(s.state, collectionId);
+    if (!sheet.length) return gone;
+    try {
+      await atomicWrite(file, csvText(sheet));
+    } catch (e) {
+      return { ok: false, message: `The collection was not exported: ${(e as Error).message}` };
+    }
+    return { ok: true, path: file, entries: sheet.length - 1 };
   }
 
   /** The source syncs in progress: each is ended when its project closes. */
@@ -5290,6 +5486,104 @@ export class Controller {
           return { ok: true, assetId: made.record.id, entryId: r.entryId, revision: r.revision };
         } catch (e) {
           if (e instanceof AssetChanged) return { ok: false, message: `${name} changed while its copy was being made. Look at it again in Assets.` };
+          return { ok: false, message: (e as Error).message };
+        }
+      })
+    );
+  }
+
+  /**
+   * Crop and turn a library image (#1932), or with `edit` null show it as it was: one step that can be undone, which
+   * every use of the image follows, with its alt text. The picture is made from the image's source (its own file
+   * before any edit), never from an earlier edit's result. `expected` is the image as the editor showed it when the crop
+   * was chosen, its picture and its edit: one that has changed since (relinked, edited again, undone) is left as it is,
+   * so a crop is never made of a picture it was not chosen on.
+   */
+  async editImage(assetId: string, opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null; source: string }; opening: string }): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }> {
+    const s = this.session;
+    if (!s) return { ok: false };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    if (opts.opening !== this.workspaceKey) return { ok: false, message: 'The project was closed before the picture could be changed.' };
+    const before = s.state.assets.assets[assetId];
+    if (before?.kind !== 'image') return { ok: false, message: 'That image is no longer in the library.' };
+    const name = before.name.trim() || 'The image';
+    // Its picture, its edit and the source the edit is made from: two sources can crop to the very same picture.
+    const asShown = (a: AssetRecord | undefined): a is AssetRecord => a?.kind === 'image' && a.hash === opts.expected.hash && sameEdit(a.edit, opts.expected.edit) && editSourceOf(a).hash === opts.expected.source;
+    const changed = { ok: false, message: `${name} changed while it was being cropped, so it was left as it is. Open Crop and rotate again.` };
+    if (!asShown(before)) return changed;
+    const settled = opts.edit && settleEdit(opts.edit, editSourceOf(before));
+    // Already the picture asked for, its file there: no step, nothing made. One whose file has gone is made again.
+    if (sameEdit(settled, before.edit) && (!settled || (await Promise.resolve().then(() => fs.lstat(safeJoin(s.dir, before.file))).then((st) => st.isFile(), () => false)))) return { ok: true };
+    // The picture is written before the record names it, so the session holds off sweeping assets meanwhile, and waits
+    // for imports in progress.
+    return this.serialImport(() =>
+      s.withImport(async () => {
+        const record = s.state.assets.assets[assetId];
+        if (!asShown(record)) return changed;
+        try {
+          const at = { revision: -1 };
+          const fence = this.writeFence(s, () => {
+            if (!asShown(s.state.assets.assets[assetId])) throw new AssetChanged();
+            // What the record change that follows the write expects to build on: anything landing between is a conflict.
+            at.revision = s.revision;
+          });
+          const stored = await storeImageEdit(s.dir, record, settled, fence);
+          // Copies that could not be made of these bytes before (their file went missing) are made of the file written now.
+          this.copiesFailed.delete(`${assetId}:${stored.hash}`);
+          const label = settled ? `Crop and rotate ${name}` : `Show ${name} as it was`;
+          const apply = (expectedRevision: number) => s.apply({ operations: [{ type: 'asset.edit', assetId, edit: settled, ...stored }], expectedRevision }, { label, source: 'user' });
+          // Only on top of the project as it was when the picture was written (or now, when going back wrote nothing); an
+          // unrelated change meanwhile is no reason to fail, as long as the image is as it was shown.
+          let r = await apply(at.revision >= 0 ? at.revision : s.revision);
+          if (r.error?.code === 'STALE_REVISION' && asShown(s.state.assets.assets[assetId])) r = await apply(s.revision);
+          if (r.error?.code === 'STALE_REVISION') return changed;
+          if (!r.ok) return { ok: false, message: r.error?.message ?? `${name} could not be changed.` };
+          this.copyPending(s);
+          return { ok: true, entryId: r.entryId, revision: r.revision };
+        } catch (e) {
+          if (e instanceof AssetChanged) return changed;
+          return { ok: false, message: (e as Error).message };
+        }
+      })
+    );
+  }
+
+  /**
+   * Put back the original of a cropped or turned image (#1932) that has left the project folder, from the file the
+   * author locates: only its very bytes are taken, and the project itself does not change. `path` skips the dialog.
+   */
+  async locateEditSource(assetId: string, expected: { file: string; hash: string }, path?: string): Promise<{ ok: boolean; message?: string }> {
+    const s = this.session;
+    if (!s) return { ok: false };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    const before = s.state.assets.assets[assetId];
+    if (before?.kind !== 'image' || !before.edit) return { ok: false, message: 'That image has no original to locate.' };
+    const name = before.name.trim() || 'the image';
+    // The original the author is looking for: one the image no longer has is not put back.
+    const same = () => {
+      const source = s.state.assets.assets[assetId]?.edit?.source;
+      return !!source && source.file === expected.file && source.hash === expected.hash;
+    };
+    const changed = { ok: false, message: `${before.name.trim() || 'The image'} changed while the file was being chosen. Look at it again in Assets.` };
+    if (!same()) return changed;
+    let file = path;
+    if (!file) {
+      const r = await dialog.showOpenDialog(this.getWindow()!, { title: `Locate the original of ${name}`, buttonLabel: 'Use this file', properties: ['openFile'], filters: [{ name: 'Images', extensions: IMAGE_EXTENSIONS }] });
+      if (r.canceled || !r.filePaths[0]) return { ok: false };
+      file = r.filePaths[0];
+    }
+    if (this.session !== s) return { ok: false, message: 'The project was closed before the original could be put back.' };
+    // The file is written while no sweep can find it unnamed, after any import in progress.
+    return this.serialImport(() =>
+      s.withImport(async () => {
+        if (!same()) return changed;
+        try {
+          const written = await restoreEditSource(s.dir, s.state.assets.assets[assetId], file, this.writeFence(s, () => {
+            if (!same()) throw new AssetChanged();
+          }));
+          return { ok: true, message: written ? `The original of ${name} is back in the project folder.` : `The original of ${name} is already in the project folder.` };
+        } catch (e) {
+          if (e instanceof AssetChanged) return changed;
           return { ok: false, message: (e as Error).message };
         }
       })
@@ -5937,6 +6231,12 @@ export class Controller {
       const draftOnly = await timed('export.draftAssets', () => draftOnlyAssetFiles(folder, snap.state, snap.drafts ?? new Map()))();
       const heldNote = heldDraftAssetsNote(snap.state, draftOnly);
       if (heldNote) warn(heldNote);
+      // And the pictures cropped or turned images were made from (#1932), which a build would serve uncropped: held with
+      // them, for an opening to put back. One only a draft uses is held as a draft's file already.
+      const sources = (await timed('export.editSources', () => editSourceFiles(folder, snap.state))()).filter((f) => !draftOnly.includes(f));
+      const sourcesNote = heldEditSourcesNote(snap.state, sources);
+      if (sourcesNote) warn(sourcesNote);
+      warn(...(await missingEditSourceWarnings(folder, snap.state)));
       for (const { file, route, draft, markdown } of withheldStaticFiles(folder, snap.state))
         warn(
           markdown
@@ -5951,7 +6251,7 @@ export class Controller {
       // The handoff is never built here: a server hook of its own that leaves the site's out is only seen in a build.
       const ownHook = await ownServerHookNote(folder);
       if (ownHook) warn(ownHook);
-      await holdDraftAssets(folder, draftOnly);
+      await holdDraftAssets(folder, [...draftOnly, ...sources]);
       const problem = await this.publish(s, folder, dest, format, `${slugify(snap.state.site.name) || 'website'}-source`);
       if (problem) return { ok: false, message: problem, warnings: [] };
       this.exportPaths.add(dest);
@@ -6978,7 +7278,7 @@ export class Controller {
     if (measured && this.session === s) this.performanceReports.set(s, { report: measured, epoch: snap.epoch });
     // How the host shows the not-found page, or how a Node.js server starts, is guidance, not a warning: it goes beside
     // the notes, never among them.
-    const hosting = node ? nodeServerHostNote() : notFoundHostNote(basePath(state), redirectHost(live.site));
+    const hosting = node ? nodeServerHostNote() : notFoundHostNote(basePath(state), redirectHost(live.site), notFoundLanguageSections(state).map((section) => section.route));
     const exportedAt = new Date().toISOString();
     this.exportPaths.add(dest);
     await this.notePublished(s, live, warn);

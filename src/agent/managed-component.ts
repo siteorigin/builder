@@ -476,6 +476,9 @@ async function compileAndApply(raw: unknown, host: ToolHost, callId: string, mem
     if (raw.repair !== true) return fieldError([{ field: k, message: 'only with repair: true' }], 'Nothing was applied.');
     if (!names(raw[k], max)) return fieldError([{ field: k, message: `expected a list of up to ${max} names` }], 'Nothing was applied.');
   }
+  // Refused before it is merged: merged, it would take the place of every row the held call has.
+  for (const k of ['nodes', 'properties'] as const)
+    if (raw.repair === true && raw[k] !== undefined && !Array.isArray(raw[k])) return fieldError([{ field: k, message: 'expected a list' }], NOTHING_APPLIED);
   // Read below before the arguments are checked: anything but text is the arguments' to name, never a crash here.
   for (const k of ['name', 'definitionId'] as const)
     if (raw[k] !== undefined && typeof raw[k] !== 'string') return fieldError([{ field: k, message: 'expected text' }], 'Nothing was applied.');
@@ -963,7 +966,7 @@ function placedComponent(
 }
 
 /** What a property, or a field of a list or object, keeps through a rebuild that this tool has no field for. */
-const KEPT_PROPERTY_KEYS = ['group', 'feed', 'pageTeaser', 'plainAs', 'codeForm', 'copyEditable', 'sampleDefault'] as const;
+const KEPT_PROPERTY_KEYS = ['group', 'feed', 'pageTeaser', 'plainAs', 'codeForm', 'copyEditable', 'sampleDefault', 'maxTopLevel'] as const;
 
 /** `sent` with the settings `old` had that this tool cannot give, its fields' included, where `sent` names none. */
 function keptSettings(old: Record<string, unknown>, sent: Record<string, unknown>): Record<string, unknown> {

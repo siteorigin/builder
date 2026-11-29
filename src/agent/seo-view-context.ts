@@ -48,7 +48,8 @@ export function seoViewGlance(state: ProjectState, view: ChatSeoView): Record<st
     ...(route ? { route } : { published: false }),
     searchTitle: words.title,
     description: ownDescription || null,
+    ...(tag ? { noindex: (found.term as { noindex?: unknown }).noindex === true } : {}),
     writtenDescription: defaultArchiveDescription(state, view.collectionId, term),
-    note: `The author has ${what} open in the SEO view. Requests here are about it unless they say otherwise. Its search title is the ${!term ? 'collection' : tag ? 'tag' : 'category'}'s name and the site's${tag ? `. A tag's description cannot be changed here: search results and link previews show ${ownDescription ? 'description, which it was given when it was made or imported' : 'writtenDescription, which the website writes from its name'}, so say so when asked to change it` : `; its description is its own when it has one, else writtenDescription`}. update_archive_seo changes ${tag ? 'its name' : 'its description and its name'} (its address stays); update_site_seo the site's public URL and sharing image.`
+    note: `The author has ${what} open in the SEO view. Requests here are about it unless they say otherwise. Its search title is the ${!term ? 'collection' : tag ? 'tag' : 'category'}'s name and the site's; its description is its own when it has one, else writtenDescription${tag ? `. Search engines ${(found.term as { noindex?: unknown }).noindex === true ? 'are asked not to list it' : 'may list it'} (noindex)` : ''}. update_archive_seo changes ${tag ? 'its description, whether search engines may list it, and its name' : 'its description and its name'} (its address stays); update_site_seo the site's public URL and sharing image.`
   };
 }

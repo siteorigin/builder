@@ -1,6 +1,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Check, ChevronRight, Component, FileDown, FilePlus, FileSearch, FileText, FileUp, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, MapPin, Newspaper, PanelTop, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Type, Upload } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, Component, Crop, FileDown, FilePlus, FileSearch, FileText, FileUp, Globe, Grid3x3, ImageDown, ImageIcon, ImageOff, ImagePlus, Info, MapPin, Newspaper, PanelTop, RefreshCw, Replace, Search, Sparkles, Trash2, TriangleAlert, Type, Upload } from 'lucide-react';
 import { allTrees, displayName } from '@engine/tree';
 import { isDocumentLink } from '@engine/apply';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
@@ -26,6 +26,9 @@ import { altNotes } from '../lib/alt-review';
 import { imageUseRows, type ImageUseRow, type PlaceLabel, type UseField } from '../lib/asset-uses';
 import { defaultEditorNode } from '../lib/design-content';
 import { copiesWrong, type MissingAssetFiles, type WebCopyPlan } from '@shared/api';
+import { editSourceOf, sameEdit, type ImageEdit } from '@shared/image-edit';
+import { isCopyMime } from '@shared/picture-formats';
+import { currentEdit, CropRotateDialog } from './CropRotateDialog';
 import './AssetsPanel.css';
 
 /** Whether a library file is still in the project, for text kept for its fields (see DraftInput's keepWhile). */
@@ -730,6 +733,13 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const recordsLocation = useRecordsLocation(sel);
   const webPlan = useWebCopyPlan(sel, snap?.workspaceKey ?? '', !!(sel && missingOf.get(sel.id)?.original));
   const [copying, setCopying] = useState(false);
+  // The image Crop and rotate is open on, as it was when the dialog opened, and the project it is in (#1932).
+  const [cropping, setCropping] = useState<{ asset: AssetRecord; opening: string } | null>(null);
+  const [editing, setEditing] = useState(false);
+  // A project closed or opened again meanwhile closes the dialog: its image is no longer this one.
+  useEffect(() => {
+    if (cropping && snap?.workspaceKey !== cropping.opening) setCropping(null);
+  }, [cropping, snap?.workspaceKey]);
   // The image shown now, and the latest Add images: an answer that arrives later only changes the view still showing.
   const selectedNow = useRef(selected);
   selectedNow.current = selected;
@@ -984,6 +994,50 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     } finally {
       setCopying(false);
     }
+  };
+
+  /**
+   * Crop and turn an image, made from the picture it was added as, or with `edit` null show it as it was (#1932): one
+   * step that can be undone, which every use follows. `at` is the image as the author saw it, and the project then: one
+   * that has changed since is left as it is. The dialog closes once it is done, or once its image has changed; any
+   * other refusal leaves it open, to try again or cancel.
+   */
+  const applyEdit = async (at: { asset: AssetRecord; opening: string }, edit: ImageEdit | null) => {
+    if (editing) return;
+    const name = nameOf(at.asset);
+    setEditing(true);
+    try {
+      const r = await api.project
+        .editImage(at.asset.id, { edit, expected: { hash: at.asset.hash, edit: currentEdit(at.asset), source: editSourceOf(at.asset).hash }, opening: at.opening })
+        .catch((e: Error) => ({ ok: false, message: e.message }) as Awaited<ReturnType<typeof api.project.editImage>>);
+      // Nothing is said about a project that has been closed or opened again since.
+      if (getState().snapshot?.workspaceKey !== at.opening) return;
+      if (!r.ok) {
+        toast(r.message ?? `${name} could not be changed.`, 'error');
+        const now = getState().snapshot?.state.assets.assets[at.asset.id];
+        if (!now || now.hash !== at.asset.hash || !sameEdit(now.edit, at.asset.edit)) setCropping(null);
+        return;
+      }
+      setCropping(null);
+      // Already that picture: nothing changed, nothing to say.
+      if (!r.entryId) return;
+      const undo = r.revision !== undefined ? undoAction({ entryId: r.entryId, revision: r.revision, workspaceKey: at.opening }) : undefined;
+      const what = !edit ? null : edit.crop && edit.rotate ? 'Cropped and rotated' : edit.crop ? 'Cropped' : 'Rotated';
+      toast(what ? `${what} ${name}. Every place it’s used shows the change, and the original is kept.` : `${name} shows as it was added, everywhere it’s used.`, 'info', undo);
+    } finally {
+      setEditing(false);
+    }
+  };
+
+  /** Put back an edited image's original from a file the author locates (#1932): true once it is back. */
+  const locateSource = async (a: AssetRecord): Promise<boolean> => {
+    const opening = getState().snapshot?.workspaceKey;
+    const source = editSourceOf(a);
+    // Only the original the dialog shows: one the image no longer has is not put back.
+    const r = await api.project.locateEditSource(a.id, { file: source.file, hash: source.hash }).catch((e: Error) => ({ ok: false, message: e.message }));
+    if (getState().snapshot?.workspaceKey !== opening) return false;
+    if (r.message) toast(r.message, r.ok ? 'info' : 'error');
+    return r.ok;
   };
 
   const addDocuments = async () => {
@@ -1599,6 +1653,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     const broken = gone?.damaged ?? [];
     const placement = imagePlacement();
     const offer = webPlan && 'format' in webPlan ? webPlan : null;
+    // Only a picture copies are made of, of a known size, can be cropped or turned (#1932).
+    const editSource = editSourceOf(sel);
+    const editable = sel.kind === 'image' && isCopyMime(editSource.mime) && editSource.width > 0 && editSource.height > 0;
     const sameSize = !!offer && offer.width === sel.width && offer.height === sel.height;
     const onePlace = (places.length || used) === 1;
     const place = async () => {
@@ -1678,6 +1735,28 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               'Not used anywhere yet'
             )}
           </p>
+          {editable && (
+            <div className="asset-edit-row">
+              <button
+                className="btn btn-sm"
+                data-testid="asset-crop"
+                // An edited image is made again from its original, so one whose own file has gone can still be cropped.
+                disabled={!devUrl || !!snap.readOnly || (!!gone?.original && !sel.edit) || editing}
+                title={snap.readOnly ? snap.readOnly.reason : gone?.original && !sel.edit ? 'Locate the file to crop or rotate this image' : !devUrl ? 'The picture appears once the site preview is running' : 'Crop or rotate the picture everywhere it is used; the original is kept'}
+                onClick={() => setCropping({ asset: sel, opening: snap.workspaceKey })}
+              >
+                <Crop /> Crop and rotate…
+              </button>
+              {sel.edit && (
+                <p className="asset-meta" data-testid="asset-edited">
+                  {sel.edit.crop && sel.edit.rotate ? 'Cropped and rotated' : sel.edit.crop ? 'Cropped' : 'Rotated'} from the {sel.edit.source.width} × {sel.edit.source.height} original.{' '}
+                  <button className="link-btn" disabled={editing || !!snap.readOnly} onClick={() => void applyEdit({ asset: sel, opening: snap.workspaceKey }, null)}>
+                    Restore original
+                  </button>
+                </p>
+              )}
+            </div>
+          )}
         </div>
         {gone && (
           <div className="asset-note asset-missing" role="note">
@@ -2035,6 +2114,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
           />
         )}
         {freeing && storage.info && <FreeSpaceDialog info={storage.info} onClose={() => setFreeing(false)} refresh={storage.refresh} />}
+        {cropping && (
+          <CropRotateDialog
+            asset={cropping.asset}
+            devUrl={devUrl}
+            busy={editing}
+            onApply={(edit) => void applyEdit(cropping, edit)}
+            rebuild={!!missingOf.get(cropping.asset.id)?.original}
+            // Only an edited image has an original of its own to locate; any other's file is located in its details.
+            onLocate={cropping.asset.edit ? () => locateSource(cropping.asset) : undefined}
+            onClose={() => setCropping(null)}
+          />
+        )}
         {over && (assets.length > 0 || section !== 'images' || !!sel) && (
           <div className="asset-drop-overlay" aria-hidden="true">
             <div>

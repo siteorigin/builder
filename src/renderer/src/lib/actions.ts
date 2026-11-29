@@ -1332,6 +1332,26 @@ export function writePageWithAi(pageId: string) {
   saveLocal({ chatMode: 'edit' });
 }
 
+/** Command Menu: open the AI chat on a new conversation, or on Find, rename or delete for the earlier ones (Chat carries them out). */
+export function aiConversationCommand(kind: 'new' | 'manage') {
+  const s = getState();
+  if (!s.snapshot) return;
+  setState({ rightTab: 'chat', dockOpen: true, chatCommand: { kind, workspaceKey: s.snapshot.workspaceKey, at: Date.now() } });
+}
+
+/** Command Menu: open the AI chat with the next message a question (`ask`), or a change to the whole site. The box takes focus. */
+export function aiChatMode(mode: 'ask' | 'site') {
+  const s = getState();
+  if (mode === 'ask') setState({ chatMode: 'ask' });
+  else {
+    // A component edited everywhere, a layout or a workspace would make the request about that, as in openSeoChat.
+    if (s.snapshot && (s.definitionMode || s.templateMode || activeWorkspace(s))) selectPage(keepPagesValid(s.snapshot.state, s.definitionMode?.returnPageId ?? s.pageId, null).pageId ?? s.snapshot.state.site.homePageId, null);
+    setState({ chatMode: 'edit', selection: null, chatContextEnabled: { page: true, scope: 'site' } });
+  }
+  saveLocal({ chatMode: mode === 'ask' ? 'ask' : 'edit' });
+  setState({ rightTab: 'chat', dockOpen: true, ...(s.snapshot && s.pageId ? { chatFocus: { workspaceKey: s.snapshot.workspaceKey, pageId: s.pageId, at: Date.now() } } : {}) });
+}
+
 /** A Fix with AI already opening its conversation: a second click waits for it rather than opening another. */
 let seoOpening = false;
 
@@ -1663,6 +1683,8 @@ function openRemoteSeoChat(h: SeoHandoff): boolean {
   const scope = h.mode === 'edit' && h.scope === 'site' ? 'site' : 'page';
   const pinned: RemoteAiPin = { scope, pageId, selection: null, label: null, pageTitle: pageId ? st.pages[pageId].title : null, where: null, shell: false };
   setState({ modal: null, rightTab: 'chat', dockOpen: true, remoteAiDraft: { joinId: remote.joinId, text: h.text, mode: h.mode, pinned } });
+  // An empty request is the author's to write: the message box takes focus, as it does for the host.
+  if (!h.text) setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50);
   return true;
 }
 

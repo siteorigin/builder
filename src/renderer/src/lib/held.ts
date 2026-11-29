@@ -72,7 +72,7 @@ const PAGE_FIELDS: Record<string, string[]> = {
   // Turning an article back into a page clears all of it: any change to the article meanwhile is a conflict.
   article: ['article']
 };
-const SITE_FIELDS = ['name', 'language', 'direction', 'description', 'baseUrl', 'favicon', 'socialImage', 'notFoundHeading', 'notFoundMessage', 'notFoundLinkLabel', 'llmsTxt', 'llmsFull', 'markdownMirrors', 'llmsSummary', 'webmcp', 'redirectHost', 'deployTarget', 'headerMenuOrder', 'headCode', 'globalCss'];
+const SITE_FIELDS = ['name', 'language', 'direction', 'description', 'baseUrl', 'favicon', 'socialImage', 'llmsTxt', 'llmsFull', 'markdownMirrors', 'llmsSummary', 'webmcp', 'redirectHost', 'deployTarget', 'headerMenuOrder', 'headCode', 'globalCss'];
 
 /** The author's wording for these pieces of visitor text in a language: the one piece's text, or each piece's. */
 function visitorTextRead(state: ProjectState, language: string, keys: string[]): unknown {
@@ -273,7 +273,9 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       // What a collection's index, or one category's archive, tells search engines: each its own field. Any other
       // setting of a collection is a gesture, never held.
       const keys = Object.keys(op).filter((k) => k !== 'type' && k !== 'collectionId' && (op as Record<string, unknown>)[k] !== undefined);
-      if (!keys.length || keys.some((k) => k !== 'description' && k !== 'categoryDescription')) return null;
+      if (!keys.length || keys.some((k) => k !== 'description' && k !== 'categoryDescription' && k !== 'tagSearch')) return null;
+      // Only the tag's description is typed; the search-engine switch is a gesture.
+      if (op.tagSearch && (op.tagSearch.description === undefined || op.tagSearch.noindex !== undefined)) return null;
       const c = has(state.collections ?? {}, op.collectionId);
       if (!c) return gone('collection');
       const read: Record<string, unknown> = {};
@@ -284,6 +286,12 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
         // Read with the category's name: another category given the ID meanwhile is not the one it was typed for.
         read.categoryDescription = term.description ?? '';
         read.category = term.label;
+      }
+      if (op.tagSearch) {
+        const term = has(c.settings.taxonomies?.tags?.terms ?? {}, op.tagSearch.termId);
+        if (!term) return gone('tag');
+        read.tagSearch = term.description ?? '';
+        read.tag = term.label;
       }
       return found(read);
     }
@@ -536,6 +544,7 @@ export function fieldKey(operations: EditOperation[]): string {
           if (op.type === 'page.update' && k === 'structuredData' && op.structuredData) return [k, identityKeys(op.structuredData)];
           // And each category's description.
           if (op.type === 'collection.update' && k === 'categoryDescription' && op.categoryDescription) return [k, op.categoryDescription.termId];
+          if (op.type === 'collection.update' && k === 'tagSearch' && op.tagSearch) return [k, op.tagSearch.termId];
           // And an entry's custom fields and groupings, each its own.
           if (op.type === 'entry.update' && (k === 'values' || k === 'terms') && v && typeof v === 'object') return [k, Object.keys(v).sort()];
           return [k];
@@ -630,7 +639,7 @@ export function shownField(op: EditOperation, read: unknown): string | null {
     const part = (o.crawlerPolicy && typeof o.crawlerPolicy === 'object' ? o.crawlerPolicy : {}) as Record<string, unknown>;
     return crawlerPolicyText(op.crawlerPolicy, (k) => part[k]);
   } else if (op.type === 'page.update' || op.type === 'site.update' || op.type === 'component.rename' || op.type === 'brief.update' || op.type === 'task.update') v = listText(Object.values(o)[0]);
-  else if (op.type === 'collection.update') v = op.categoryDescription ? o.categoryDescription : o.description;
+  else if (op.type === 'collection.update') v = op.categoryDescription ? o.categoryDescription : op.tagSearch ? o.tagSearch : o.description;
   else if (op.type === 'asset.update') {
     const asset = (o.asset ?? {}) as Record<string, unknown>;
     const key = Object.keys(op).find((k) => k !== 'type' && k !== 'assetId');
@@ -679,8 +688,8 @@ export function placeOf(state: ProjectState, op: EditOperation): string {
   if (op.type === 'collection.update') {
     const c = has(state.collections ?? {}, op.collectionId);
     const name = c?.settings.name ?? 'Collection';
-    const term = op.categoryDescription ? has(c?.settings.taxonomies?.categories?.terms ?? {}, op.categoryDescription.termId) : undefined;
-    return op.categoryDescription ? `${term?.label ?? 'Category'} archive of ${name}` : `${name} index`;
+    const term = op.categoryDescription ? has(c?.settings.taxonomies?.categories?.terms ?? {}, op.categoryDescription.termId) : op.tagSearch ? has(c?.settings.taxonomies?.tags?.terms ?? {}, op.tagSearch.termId) : undefined;
+    return op.categoryDescription || op.tagSearch ? `${term?.label ?? (op.tagSearch ? 'Tag' : 'Category')} archive of ${name}` : `${name} index`;
   }
   return 'Site settings';
 }

@@ -5,7 +5,7 @@
  * the page under the writer. While a collection's layout is open on the canvas: that layout, never the page behind it.
  * The chips show it and the message is sent with it, from one place.
  */
-import { CHAT_EDIT_SCOPES, type ChatContext, type ChatEditScope, type ChatMessage, type ChatSeoView, type ChatTextFile } from '@shared/api';
+import { CHAT_EDIT_SCOPES, type ChatContext, type ChatEditScope, type ChatMention, type ChatMessage, type ChatSeoView, type ChatTextFile } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { inDefinition, placementsOn, refExists, refLabel, studioRef, withoutSlot } from './model';
 import { NEW_STUDIO, type DefinitionMode } from './studio';
@@ -149,7 +149,10 @@ export function withGrant(ctx: ChatContext, wholeSite: boolean): ChatContext {
 /** The page on screen, sent when the request names another (its page context left out), for a section it asks to go to (#1406). */
 const shown = (scope: ComposerScope, sent: string) => (scope.page && scope.page.id !== sent ? { shownPageId: scope.page.id } : {});
 
-export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: { enabled: { page: boolean; scope: ChatEditScope }; viewport: number; assetIds?: string[]; textFiles?: ChatTextFile[]; ask?: boolean }): ChatContext {
+/** The items a message names, as its context carries them: none when it names none. */
+const mentionsOf = (mentions: ChatMention[] | undefined) => (mentions?.length ? { mentions: structuredClone(mentions) } : {});
+
+export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: { enabled: { page: boolean; scope: ChatEditScope }; viewport: number; assetIds?: string[]; textFiles?: ChatTextFile[]; mentions?: ChatMention[]; ask?: boolean }): ChatContext {
   const home = state.site.homePageId;
   const page = opts.enabled.page ? scope.page : null;
   // A post names itself: no selection, component or scope, so nothing on the page under the writer is its target.
@@ -164,6 +167,7 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
       viewport: opts.viewport,
       ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
       ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
+      ...mentionsOf(opts.mentions),
       ...(opts.ask ? { mode: 'ask' as const } : {})
     };
   // A layout names itself too: no selection, component or scope, so the page behind it is never its target.
@@ -178,6 +182,7 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
       viewport: opts.viewport,
       ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
       ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
+      ...mentionsOf(opts.mentions),
       ...(opts.ask ? { mode: 'ask' as const } : {})
     };
   const chosen = editScope(scope, opts.enabled.scope);
@@ -199,6 +204,8 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
     ...(opts.assetIds?.length ? { assetIds: [...opts.assetIds] } : {}),
     // Text files go whole (#1925): nothing else holds them.
     ...(opts.textFiles?.length ? { textFiles: opts.textFiles.map((f) => ({ ...f })) } : {}),
+    // What the message names with `@` (#1999), by ID: about, never what it may change.
+    ...mentionsOf(opts.mentions),
     ...(opts.ask ? { mode: 'ask' as const } : {})
   };
 }

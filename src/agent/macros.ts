@@ -18,8 +18,9 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { catalogueComponent, catalogueEntries } from '@catalogue/index';
 import { hasCollections, listsEntries } from '@shared/entry-feed';
+import { FORM_SERVICES, readsFormServices } from '@shared/form-contract';
 import { applyOperation } from '@engine/apply';
-import { headerMenuSlot, itemLinkPairs } from '@engine/tree';
+import { headerMenuSlot, itemLinkPairs, menuRoom } from '@engine/tree';
 import { followText, joinedLines } from '@shared/contact-links';
 import { normalizeProp, normalizeScalar } from '@engine/values';
 import { compactPropsSchema, IMAGE_SCHEMA, REQUIRED_IMAGE_SCHEMA, type JsonSchema } from './propschema';
@@ -112,7 +113,7 @@ export const UPSERT_DESCRIPTION =
   'Create or update a whole page in one call, top to bottom; addToHeaderNav / addToFooterNav ask for its menu links. No page IDs or revisions needed. From copy or notes the user supplies, put every block of it, in reading order, in the section that fits it, keeping its wording, figures, lists, quotes and links, add nothing the copy does not call for, and set or clear each sample text the section shows so only the supplied copy remains. On an existing page, a section with the same componentId is updated in place (props you omit keep their value; a list you send sets its items and their order, and an item keeps the fields you omit when it has its id from read_page, or no id and the same name or title as exactly one existing item); other existing sections stay unless removeOtherSections is true. Pass it when a draft of the whole page replaces a title-only introduction or starter sample sections, or when the user asks to replace the page; never to add to a page, and keep sections the author wrote otherwise. Internal links may use the route of a page you have not built yet; they connect when that page is created. If a section is invalid, nothing is applied and the error names the section and field: call again with repair: true and only that section, with its index.';
 
 export const UPSERT_BRIEF =
-  'Create or update a whole page with all its sections; no page IDs or revisions. Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author\'s own unless asked. Links may use routes of pages not built yet. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave; steps replaces the whole list.';
+  'Create or update a whole page with all its sections; no page IDs or revisions. Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author\'s own unless asked. Links may use routes of pages not built yet. A contact form reads formName only when provider is "netlify": leave it out otherwise. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave; steps replaces the whole list.';
 
 /** A link whose page does not exist yet. It connects as soon as a page takes that route. */
 export interface PendingLink {
@@ -452,7 +453,7 @@ function checkValue(run: () => unknown, field: string, issues: FieldIssue[]) {
 // Navigation
 // ---------------------------------------------------------------------------
 
-function shellLinks(state: ProjectState, shell: 'header' | 'footer'): { node: InstanceNode; max?: number; items: ListItem[] } | null {
+function shellLinks(state: ProjectState, shell: 'header' | 'footer'): { node: InstanceNode; schema: Extract<PropSchema, { type: 'list' }>; items: ListItem[] } | null {
   const tree = state.site.shell[shell];
   for (const id of tree.rootIds) {
     const n = tree.nodes[id];
@@ -461,7 +462,7 @@ function shellLinks(state: ProjectState, shell: 'header' | 'footer'): { node: In
     // A computed list fills itself from the site's pages: a link stored in it would never show.
     if (schema?.type === 'list' && !schema.feed && schema.fields.label?.type === 'string' && schema.fields.link?.type === 'link')
       // An unset list shows its default items, and an insertion starts from them.
-      return { node: n, max: schema.max, items: (n.props.links as ListItem[] | undefined) ?? (schema.default as ListItem[] | undefined) ?? [] };
+      return { node: n, schema, items: (n.props.links as ListItem[] | undefined) ?? (schema.default as ListItem[] | undefined) ?? [] };
   }
   return null;
 }
@@ -470,9 +471,11 @@ function navOps(state: ProjectState, shell: 'header' | 'footer', pageId: string,
   const menu = shellLinks(state, shell);
   if (!menu) return { ops: [], status: 'unavailable' };
   if (menu.items.some((i) => (i.link as LinkValue | undefined)?.type === 'page' && (i.link as LinkValue).target === pageId)) return { ops: [], status: 'present' };
-  if (menu.max !== undefined && menu.items.length >= menu.max) return { ops: [], status: 'full' };
   // In the header, a page inside another goes under that page's link, as Add page puts it (see headerMenuSlot).
   const slot = shell === 'header' ? headerMenuSlot(state, menu.items, pageId) : { index: menu.items.length, sub: false };
+  // A full bar still takes a link in a submenu, and the other way round (#1931).
+  const room = menuRoom(menu.schema, menu.items);
+  if (!(slot.sub ? room.sub : room.top)) return { ops: [], status: 'full' };
   const item = { label, link: { type: 'page', target: pageId }, ...(slot.sub ? { sub: true } : {}) };
   const at = slot.index < menu.items.length ? { index: slot.index } : {};
   return { status: 'added', ops: [{ type: 'instance.listInsert', owner: { kind: 'shell', id: shell }, nodeId: menu.node.id, prop: 'links', ...at, item }] };
@@ -1047,9 +1050,6 @@ export function focusedListing(state: ProjectState, def: ComponentDefinition): C
   return { ...def, variantAxes: Object.fromEntries(Object.entries(axes).map(([axis, a]) => [axis, { ...a, options: Object.fromEntries(Object.entries(a.options).filter(([id]) => !dropped(a, id))) }])) };
 }
 
-/** Tool schema for one project: each section is typed by its component, with closed props. */
-/** `only`: the route of the one page a run may build; the call then cannot link the page to a translation either. */
-/** `focused`: a small model's run, whose tool lists only what focusedListing keeps. */
 /** The page's structured data as a JSON schema, for the tool schema built by hand. */
 function structuredDataSchema(): JsonSchema {
   const schema = z.toJSONSchema(STRUCTURED_DATA_PATCH_BRIEF, { unrepresentable: 'any', io: 'input' }) as JsonSchema;
@@ -1057,6 +1057,24 @@ function structuredDataSchema(): JsonSchema {
   return { ...schema, description: STRUCTURED_DATA_DESCRIPTION };
 }
 
+/**
+ * The theme's contact form's props with each service's setting named for the one `provider` that reads it (#2018): a model
+ * otherwise takes the Netlify form name for the form's own name, and sets it on a form that sends with something else.
+ */
+function formServiceNotes(def: ComponentDefinition, props: JsonSchema): JsonSchema {
+  // A project's own copy may read them some other way: only the theme's form is described.
+  if (def.owner !== 'theme' || !readsFormServices(def)) return props;
+  const properties = { ...(props.properties as Record<string, JsonSchema>) };
+  for (const [provider, service] of Object.entries(FORM_SERVICES)) {
+    if (!Object.hasOwn(properties, service.prop)) continue;
+    properties[service.prop] = { ...properties[service.prop], description: `Set only when provider is "${provider}"; leave it out otherwise.` };
+  }
+  return { ...props, properties };
+}
+
+/** Tool schema for one project: each section is typed by its component, with closed props. */
+/** `only`: the route of the one page a run may build; the call then cannot link the page to a translation either. */
+/** `focused`: a small model's run, whose tool lists only what focusedListing keeps. */
 export function upsertToolSchema(state: ProjectState, only?: string, focused = false): JsonSchema {
   // A section that lists a collection's posts shows nothing until the project has a collection: it is offered from then.
   const offered = (d: ComponentDefinition) => hasCollections(state) || !listsEntries(d);
@@ -1085,7 +1103,7 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
           index: { type: 'integer', minimum: 0 },
           ...(variants.length ? { variant: { type: 'string', enum: variants } } : {}),
           ...(byAxis ? { variants: byAxis } : {}),
-          props: compactPropsSchema(d)
+          props: formServiceNotes(d, compactPropsSchema(d))
         },
         required: ['componentId'],
         additionalProperties: false

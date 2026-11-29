@@ -8,8 +8,9 @@
  * them, as a very large picture already is. The worker starts on the first request and is stopped once it
  * has been idle for a while.
  */
-import type { Variant, VariantTarget, WebCopy } from './image-variants';
+import type { EditedPicture, Variant, VariantTarget, WebCopy } from './image-variants';
 import type { CopyMime } from '@shared/picture-formats';
+import type { ImageEdit } from '@shared/image-edit';
 import type { PhotoCredits, PhotoMetadata } from './photo-metadata';
 
 // The decode cap lives with the picture formats, where Project health reads it too; the main process never loads the
@@ -34,7 +35,7 @@ export interface VariantRequest {
    * What the worker is asked for: responsive copies (the default), a web-sized copy, whether it is opaque, or the
    * website's square PNG icons (see site-icons.ts).
    */
-  kind?: 'variants' | 'web' | 'opaque' | 'icons' | 'library';
+  kind?: 'variants' | 'web' | 'opaque' | 'icons' | 'library' | 'edit';
   data: Uint8Array;
   mime: string;
   width: number;
@@ -58,6 +59,8 @@ export interface VariantRequest {
   icons?: IconSpec[];
   /** For icons: the picture is a file of the project's, cleaned here first when it is SVG (see renderSiteIcons). */
   untrusted?: boolean;
+  /** For a crop and turn of a library image (#1932): how its picture is made from this one. */
+  edit?: ImageEdit;
   /** Report what the request cost in the worker (MediaStats), for the benchmark's marks. */
   stats?: boolean;
 }
@@ -119,7 +122,7 @@ export interface LibraryReply {
 }
 
 export type VariantReply = (
-  | { id: number; ok: true; variants: Array<{ width: number; mime: CopyMime; data: Uint8Array }>; web?: { data: Uint8Array; mime: 'image/jpeg' | 'image/png'; width: number; height: number }; opaque?: boolean; icons?: Uint8Array[]; library?: LibraryReply; /** Sent ahead of the reply: what a library image says, before its copy is made. */ early?: true }
+  | { id: number; ok: true; variants: Array<{ width: number; mime: CopyMime; data: Uint8Array }>; web?: { data: Uint8Array; mime: 'image/jpeg' | 'image/png'; width: number; height: number }; opaque?: boolean; icons?: Uint8Array[]; library?: LibraryReply; edited?: { data: Uint8Array; width: number; height: number; source: { width: number; height: number } }; /** Sent ahead of the reply: what a library image says, before its copy is made. */ early?: true }
   | { id: number; ok: false; error: string; unreadable?: boolean }
 ) & { stats?: MediaStats };
 
@@ -131,6 +134,12 @@ export interface Inspected {
 
 /** A web-sized copy the worker made, or why there is none: `unreadable` only when the decoder refused the picture. */
 export type WebCopyResult = { ok: true; copy: WebCopy } | { ok: false; unreadable: boolean };
+
+/**
+ * A picture cropped and turned by the worker (#1932), or why there is none: `unreadable` when the decoder refused the
+ * picture, `error` the worker's reason otherwise (none when the worker itself failed).
+ */
+export type EditResult = { ok: true; picture: EditedPicture } | { ok: false; unreadable: boolean; error?: string };
 
 /** The worker process as the client uses it: Electron's UtilityProcess, or a stand-in in tests. */
 export interface WorkerHandle {
@@ -167,6 +176,11 @@ export interface VariantClient {
    * not be read or the worker failed. Never rejects.
    */
   library(path: string, mime: string, ask: { expect: string; plan: boolean; known: string[] }, maxEdge: number, pixels?: number, early?: (found: LibraryReply) => void): Promise<{ found: LibraryReply; copy: WebCopy | null } | null>;
+  /**
+   * A library image cropped and turned (#1932), as renderEdit makes it. The picture the author asked for, so a worker
+   * that fails says so. `pixels` is the source's: a small crop still decodes all of it. Never rejects.
+   */
+  edit(buf: Buffer, mime: string, edit: ImageEdit, pixels?: number): Promise<EditResult>;
   /** Whether every pixel of a picture with an alpha channel is opaque; null when the worker could not tell. Never rejects. */
   opaque(buf: Buffer, mime: string, pixels?: number): Promise<boolean | null>;
   /** Square PNG icons of a picture, one for each of `icons`, or why there are none. Never rejects. */
@@ -301,7 +315,7 @@ export function createVariantClient(
       // The worker's account of the request, with the time it took from here (its wait for the worker to start included).
       const answer = opts.onStats ? (r: VariantReply | null | typeof LOST) => (r !== LOST && r?.stats && opts.onStats!(ask.kind ?? 'variants', r.stats, performance.now() - posted), resolve(r)) : resolve;
       // One that takes too long has the worker stopped: it may be stuck, and the others in flight go with it.
-      inFlight.set(id, { resolve: answer, timer: setTimeout(() => (kill(), lose(id)), ask.kind === 'web' || ask.kind === 'library' ? webTimeoutMs : !ask.kind || ask.kind === 'variants' ? copiesTimeoutMs : timeoutMs), ...(early ? { early } : {}) });
+      inFlight.set(id, { resolve: answer, timer: setTimeout(() => (kill(), lose(id)), ask.kind === 'web' || ask.kind === 'library' || ask.kind === 'edit' ? webTimeoutMs : !ask.kind || ask.kind === 'variants' ? copiesTimeoutMs : timeoutMs), ...(early ? { early } : {}) });
       try {
         ensure().postMessage({ id, ...ask, ...(opts.onStats ? { stats: true } : {}) });
       } catch {
@@ -376,6 +390,10 @@ export function createVariantClient(
         r?.ok && r.library ? { found: found(r.library), copy: r.web ? { ...r.web, data: toBuffer(r.web.data) } : null } : null
       );
     },
+    edit: (buf, mime, edit, pixels) =>
+      request({ kind: 'edit', data: bytes(buf), mime, width: 0, edit }, pixels).then((r): EditResult =>
+        r?.ok && r.edited ? { ok: true, picture: { ...r.edited, data: toBuffer(r.edited.data) } } : { ok: false, unreadable: !!(r && !r.ok && r.unreadable), ...(r && !r.ok && !r.unreadable ? { error: r.error } : {}) }
+      ),
     opaque: (buf, mime, pixels) => request({ kind: 'opaque', data: bytes(buf), mime, width: 0 }, pixels).then((r) => (r?.ok && typeof r.opaque === 'boolean' ? r.opaque : null)),
     icons: (buf, mime, icons, opts) =>
       request({ kind: 'icons', data: bytes(buf), mime, width: 0, icons, ...(opts?.untrusted ? { untrusted: true } : {}) }).then((r): IconsResult =>

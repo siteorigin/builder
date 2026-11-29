@@ -53,7 +53,8 @@ export function TableEditor({
   value,
   pages,
   onTable,
-  refused
+  refused,
+  openRow
 }: {
   name: string;
   schema: TableProp;
@@ -62,6 +63,8 @@ export function TableEditor({
   pages: RichPages;
   onTable: (edit: TableEdit) => Promise<boolean>;
   /** Why its last edit was refused, said here in place of a toast. */ refused?: string;
+  /** A row to open, asked for from outside ("Open in inspector"): each new `seq` opens it once. */
+  openRow?: { seq: number; itemId: string };
 }) {
   const table = readTable(value, schema.default);
   const { columns, rows } = table;
@@ -118,6 +121,11 @@ export function TableEditor({
       setSaid((p) => announcementText(tableMoveAnnouncement(a.axis, a.title, a.index, list.length), p.count) ?? p);
     }
   }, [shape]); // eslint-disable-line react-hooks/exhaustive-deps
+  // After the effect above, so a row asked for from outside wins over one a step just added. A row that has gone
+  // since it was asked for leaves the open row as it is.
+  useEffect(() => {
+    if (openRow && rows.some((r) => r.id === openRow.itemId)) setOpen(openRow.itemId);
+  }, [openRow?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   // Focus asked for above lands as soon as its control is on the page (a new row's first cell, once it opens).
   useEffect(() => {
     const want = wantFocus.current;
@@ -304,12 +312,12 @@ export function TableEditor({
                         </td>
                       </tr>
                       {/* The controlled region always exists, so aria-controls resolves while the row is closed. */}
-                      <tr id={key(`rowbody-${r.id}`)} className="table-grid-body" hidden={!isOpen}>
+                      <tr id={key(`rowbody-${r.id}`)} className="table-grid-body" hidden={!isOpen} data-row={r.id}>
                         <td className="table-grid-span" colSpan={columns.length + 2}>
                           {isOpen && (
                             <div className="list-editor-body table-grid-form">
                               {columns.map((c, ci) => (
-                                <div key={c.id} className="table-wrap">
+                                <div key={c.id} className="table-wrap" data-cell-field={c.id}>
                                   <Field label={columnTitle(c, ci)}>
                                     <DraftInput
                                       id={key(`cell-${r.id}-${c.id}`)}

@@ -60,11 +60,11 @@ const needsReview = (r: ImportReviewRow) => r.action === 'convert' || r.action =
  * changed meanwhile). `wanted` says whether whoever asked still wants the files once they have been read: when it
  * no longer does (the author moved on), no review is shown and nothing is to be imported.
  */
-export async function reviewImport(paths: string[] | undefined, only?: 'image' | 'font' | 'document', wanted?: () => boolean): Promise<ReviewedImport | null> {
+export async function reviewImport(paths: string[] | undefined, only?: 'image' | 'font' | 'document', wanted?: () => boolean, single = false): Promise<ReviewedImport | null> {
   const opening = getState().snapshot?.workspaceKey;
   if (!opening || getState().leaving) return null;
   const request = ++requests;
-  const review = await api.project.reviewImport(paths, only);
+  const review = await (single ? api.project.reviewImport(paths, only, true) : api.project.reviewImport(paths, only));
   const current = () => getState().snapshot?.workspaceKey === opening && !getState().leaving;
   if (!review || !current() || (wanted && !wanted())) return null;
   const rows = review.rows;
