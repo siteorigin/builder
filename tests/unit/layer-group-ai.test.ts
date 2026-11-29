@@ -240,6 +240,10 @@ describe('the authority of layers selected together (#2064)', () => {
     for (const t of [large, small]) expect(t.tools.map((x) => x.name)).not.toContain('replace_site_text');
     const asked = (contextWindowTokens: number) => toolsForRun({ state, selection: null, group: owner, contentRequest: true, capabilities: { toolCalling: 'native', contextWindowTokens }, codeEnabled: true, definitionOps: false, editor: { preview: true, history: true, asked: { preview: false, history: false } } });
     for (const t of [asked(200000), asked(8000)]) expect(t.tools.map((x) => x.name)).toEqual(expect.arrayContaining(['search_site_content', 'replace_site_text']));
+    // So is a file to save, as in any other run (#1926).
+    for (const t of [large, small]) expect(t.tools.map((x) => x.name)).not.toContain('create_download');
+    const download = (contextWindowTokens: number) => toolsForRun({ state, selection: null, group: owner, downloadRequest: true, capabilities: { toolCalling: 'native', contextWindowTokens }, codeEnabled: true, definitionOps: false, editor: { preview: true, history: true, asked: { preview: false, history: false } } });
+    for (const t of [download(200000), download(8000)]) expect(t.tools.map((x) => x.name)).toContain('create_download');
   });
 
   it('lets a call name some of them, and keeps it to those', () => {
