@@ -186,6 +186,8 @@ function lowest(fg: Rgba, ground: Ground): { ratio: number; at: Worst } {
 }
 
 const HEADING = /^h[1-6]$/;
+/** The elements rich text renders its words in (shared/richtext.ts, the runtime's SoRichText). */
+const RICH_TAGS = ['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'ul', 'ol', 'li', 'blockquote', 'strong', 'em', 'a'];
 /** The most nodes one placement's check reads, its design's list items and slots included: past it, the rest is not read. */
 const MAX_WORK = 20_000;
 const TEXT_TAG_SET = new Set<string>(TEXT_TAGS);
@@ -227,8 +229,10 @@ function richHeading(n: TextView): boolean {
 }
 
 /** Whether text may be large enough to need only 3:1. */
-function mayBeLarge(n: TextView, p: Paint): boolean {
+function mayBeLarge(n: TextView, p0: Paint): boolean {
   if (richHeading(n)) return true;
+  // Bold words in rich text are bold, whatever weight is set around them.
+  const p = n.rich && JSON.stringify(n.text ?? null).includes('"strong":true') ? { ...p0, weight: null } : p0;
   const heading = typeof n.tag !== 'string' || HEADING.test(n.tag);
   // The theme's own size, made bold by a rule this can't read, may be large enough (a 20px body text).
   if (p.px === undefined) return heading || p.weight === null;
@@ -341,15 +345,71 @@ interface Context {
   fonts: Fonts;
   schemes: PaletteScheme[];
   palettes: Array<{ scheme: PaletteScheme; tokens: TokenDef[]; read: ReturnType<typeof colorReader> }>;
+  /** How a page's content starts, and the shared header's and footer's (outside the main landmark). */
+  page: Start;
+  shell: Start;
+}
+
+/** How a tree starts: on the theme's colours (see bodyPaints), and whether the author's stylesheet sizes or weighs its text. */
+interface Start {
   body: boolean;
+  sizes: boolean;
+  weighs: boolean;
+}
+
+/** A stylesheet with its comments taken out and its strings emptied, so neither can hide or fake a rule. */
+function cssPlain(css: string): string {
+  let out = '';
+  for (let i = 0; i < css.length; i++) {
+    const ch = css[i];
+    if (ch === '/' && css[i + 1] === '*') {
+      const end = css.indexOf('*/', i + 2);
+      i = end < 0 ? css.length : end + 1;
+      out += ' ';
+    } else if (ch === '"' || ch === "'") {
+      let k = i + 1;
+      while (k < css.length && css[k] !== ch && css[k] !== '\n') k += css[k] === '\\' ? 2 : 1;
+      out += ch + ch;
+      i = k;
+    } else out += ch;
+  }
+  return out;
+}
+
+/** A selector list split at its own commas, not those inside `:is()` and the like. */
+function selectorsOf(list: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let from = 0;
+  for (let i = 0; i < list.length; i++) {
+    const ch = list[i];
+    if (ch === '(' || ch === '[') depth++;
+    else if ((ch === ')' || ch === ']') && depth > 0) depth--;
+    else if (ch === ',' && depth === 0) {
+      out.push(list.slice(from, i));
+      from = i + 1;
+    }
+  }
+  out.push(list.slice(from));
+  return out.map((x) => x.trim()).filter(Boolean);
+}
+
+/** What the author's stylesheet sets on the page as a whole: on the document (and so the shared header and footer), or on the main landmark around a page's content. */
+interface PageRules {
+  /** A colour or background. */
+  paints: boolean;
+  /** A font size, or a weight: what text inherits. */
+  sizes: boolean;
+  weighs: boolean;
 }
 
 /**
- * Whether a stylesheet (comments taken out) may paint the page itself: a rule whose subject is the document, the body,
- * the main landmark or every element, with a colour or background anywhere in its block (a media query nested in it
- * included).
+ * What a stylesheet (cssPlain) sets on the document and on the main landmark: rules whose subject is the document, the
+ * body, `:root` or every element, or the main landmark, read anywhere in their block (a media query nested in it too).
  */
-function paintsPage(css: string): boolean {
+function pageRules(css: string): { doc: PageRules; main: PageRules } {
+  const doc: PageRules = { paints: false, sizes: false, weighs: false };
+  const main: PageRules = { paints: false, sizes: false, weighs: false };
   const open: Array<{ selector: string; start: number }> = [];
   let from = 0;
   for (let i = 0; i < css.length; i++) {
@@ -360,12 +420,34 @@ function paintsPage(css: string): boolean {
     } else if (ch === '}') {
       const block = open.pop();
       from = i + 1;
-      if (!block) continue;
-      const page = block.selector.split(',').some((one) => /(^|[\s>+~])(html|body|main|:root|#main|\*)((\[[^\]]*\])|([.#:][\w-]+(\([^)]*\))?))*\s*$/i.test(one.trim()));
-      if (page && /(^|[;{\s])(color|background(-color|-image)?)\s*:/i.test(css.slice(block.start, i))) return true;
+      if (!block || block.selector.startsWith('@')) continue;
+      const body = css.slice(block.start, i);
+      const set = (prop: string) => new RegExp(`(^|[;{\\s])(${prop})\\s*:`, 'i').test(body);
+      for (const one of selectorsOf(block.selector)) {
+        // The subject: what comes after the last combinator outside brackets.
+        let depth = 0;
+        let cut = 0;
+        for (let k = 0; k < one.length; k++) {
+          const c = one[k];
+          if (c === '(' || c === '[') depth++;
+          else if ((c === ')' || c === ']') && depth > 0) depth--;
+          else if (depth === 0 && /[\s>+~]/.test(c)) cut = k + 1;
+        }
+        const subject = one.slice(cut);
+        const hit = [
+          [doc, /(^|[^\w-])(html|body)(?![\w-])|:root|^\*/i],
+          [main, /(^|[^\w-])main(?![\w-])|#main(?![\w-])/i]
+        ] as const;
+        for (const [into, re] of hit) {
+          if (!re.test(subject)) continue;
+          into.paints ||= set('color|background(-color|-image)?');
+          into.sizes ||= set('font|font-size|zoom');
+          into.weighs ||= set('font|font-weight');
+        }
+      }
     } else if (ch === ';') from = i + 1;
   }
-  return false;
+  return { doc, main };
 }
 
 /** Text an element's colours make hard to read, in every page and the shared header and footer. */
@@ -376,7 +458,7 @@ export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): 
     const site = siteGlobalCss(state.site);
     // One that sets a site style's variable paints every colour that follows it otherwise than the palette says: nothing
     // is measured.
-    const plain = site.replace(/\/\*[\s\S]*?(\*\/|$)/g, ' ');
+    const plain = cssPlain(site);
     if (/--so-[\w-]*\s*:/.test(plain)) return null;
     let theme: ThemeLayoutRules;
     let sitePaint: ThemeLayoutRules;
@@ -395,7 +477,13 @@ export function elementContrastDiagnostics(state: ProjectState, keep?: Keeper): 
       return { scheme, tokens, read: colorReader(tokens) };
     });
     // The page starts as the theme paints it, unless the author's stylesheet paints the page (or every element) too.
-    return { theme, sitePaint, fonts, schemes, palettes, body: !paintsPage(plain) && bodyPaints(css) };
+    // The page starts as the theme paints it, unless the author's stylesheet paints the document (or, for a page's
+    // content, the main landmark around it) too; and at the theme's own size, unless it sizes them.
+    const { doc, main } = pageRules(plain);
+    const themed = bodyPaints(css);
+    const either = (a: PageRules, b: PageRules): PageRules => ({ paints: a.paints || b.paints, sizes: a.sizes || b.sizes, weighs: a.weighs || b.weighs });
+    const starts = (rules: PageRules) => ({ body: themed && !rules.paints, sizes: rules.sizes, weighs: rules.weighs });
+    return { theme, sitePaint, fonts, schemes, palettes, page: starts(either(doc, main)), shell: starts(doc) };
   };
   const out: Diagnostic[] = [];
   try {
@@ -430,7 +518,7 @@ function treeContrast(
   owner: OwnerRef,
   tree: NodeTree,
   label: string,
-  { theme, sitePaint, fonts, schemes, palettes, body }: Context
+  { theme, sitePaint, fonts, schemes, palettes, page: pageStart, shell: shellStart }: Context
 ): Diagnostic[] {
   if (!tree || typeof tree !== 'object' || !tree.nodes || !Array.isArray(tree.rootIds)) return [];
   const found = new Map<string, Finding>();
@@ -449,10 +537,12 @@ function treeContrast(
    * them (as contrast.ts reads its pairs on that background); otherwise nothing is known.
    */
   const start: Paints = new Map();
+  const { body, sizes, weighs } = owner.kind === 'shell' ? shellStart : pageStart;
   for (const { scheme, read } of palettes) {
     const fg = body ? read({ token: 'color.text' }) : null;
     const page = body ? read({ token: 'color.background' }) : null;
-    for (const size of SIZES) start.set(`${size}|${scheme}`, { off: false, fg, ground: page && page.a >= 1 ? over(page, null) : null, picture: null, chosen: false, px: undefined, weight: undefined });
+    for (const size of SIZES)
+      start.set(`${size}|${scheme}`, { off: false, fg, ground: page && page.a >= 1 ? over(page, null) : null, picture: null, chosen: false, px: sizes ? null : undefined, weight: weighs ? null : undefined });
   }
   /**
    * Inside a placed component: nothing is known of what paints it but where it is hidden. Text placed in it keeps the
@@ -462,8 +552,6 @@ function treeContrast(
   let work = 0;
   /** How many placements deep the walk is, counting those placed in a placement's slots. */
   let depth = 0;
-  /** How deep in code components' slots the walk is: what their code places may never show. */
-  let inCode = 0;
   const unknown = (p: Paint): Paint => ({ ...p, fg: null, ground: null, picture: null, chosen: false, fgProp: undefined, bgProp: undefined });
 
   /**
@@ -481,16 +569,19 @@ function treeContrast(
     const classes = [...(design ? design.classes : [pageNodeClass(n.id), ...detachedClasses(n)]), ...runtime];
     // Rich text renders in the runtime's wrapper, whose class comes before the node's: the theme's rules on it style what
     // is inside (its links), the author's may paint or size the text.
-    const siteClasses = n.kind === 'text' && n.rich ? ['so-rich', ...classes] : classes;
-    if (theme.reaches(classes, renders) || sitePaint.reaches(siteClasses, renders)) return null;
+    const rich = n.kind === 'text' && !!n.rich;
+    const siteClasses = rich ? ['so-rich', ...classes] : classes;
+    // Its paragraphs, headings and lists are elements of their own, which the author's rules by tag may paint or size.
+    const siteTags = rich && renders ? [...renders, ...RICH_TAGS] : renders;
+    if (theme.reaches(classes, renders) || sitePaint.reaches(siteClasses, siteTags)) return null;
     // Rules that may make its text larger or bolder than its own styles say: how large it is, is not known. A plain rule
     // by tag does so only where its own styles set none.
     // The theme's plain rules by tag are its own sizes; the author's may make text larger than its own styles say.
     const fontReach = {
-      size: fonts.theme.size.reaches(classes, renders) || fonts.site.size.reaches(siteClasses, renders),
-      weight: fonts.theme.weight.reaches(classes, renders) || fonts.site.weight.reaches(siteClasses, renders),
-      anySize: fonts.site.anySize.reaches(siteClasses, renders),
-      anyWeight: fonts.site.anyWeight.reaches(siteClasses, renders)
+      size: fonts.theme.size.reaches(classes, renders) || fonts.site.size.reaches(siteClasses, siteTags),
+      weight: fonts.theme.weight.reaches(classes, renders) || fonts.site.weight.reaches(siteClasses, siteTags),
+      anySize: fonts.site.anySize.reaches(siteClasses, siteTags),
+      anyWeight: fonts.site.anyWeight.reaches(siteClasses, siteTags)
     };
     const layers: StyleLayer[] = design ? design.layers : [{ styles: n.styles, strength: 1 }];
     /** The sizes custom CSS may paint at: nothing inside can be read there. */
@@ -631,8 +722,6 @@ function treeContrast(
     const def = Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
     const design = def?.kind === 'managed' ? def.tree : undefined;
     if (!def || !design || !design.nodes || !Array.isArray(design.rootIds) || design.rootIds.length !== 1) return false;
-    // In a code component's slot, which its code may never show: nothing of it is read, nor what is in its own slots.
-    if (inCode > 0) return true;
     // Each placement on the page gets its own share of the work, so a long one leaves the rest of the page read; those
     // placed in its slots share it.
     if (depth === 0) work = 0;
@@ -786,12 +875,7 @@ function treeContrast(
     if (Object.values(n.itemOverrides ?? {}).some((io) => Object.values(io?.items ?? {}).some(hides))) return;
     const root = cascadeStyles([{ styles: n.overrides?.root, strength: 1 }]);
     const fresh: Paints = new Map([...around].map(([key, p]) => [key, unknown({ ...p, off: p.off || root[key.split('|')[0] as Size]?.hidden === true })]));
-    inCode++;
-    try {
-      for (const ids of Object.values(n.slots ?? {})) if (Array.isArray(ids)) ids.forEach((c) => visit(c, fresh, inner));
-    } finally {
-      inCode--;
-    }
+    for (const ids of Object.values(n.slots ?? {})) if (Array.isArray(ids)) ids.forEach((c) => visit(c, fresh, inner));
   };
   tree.rootIds.forEach((id) => visit(id, start));
 

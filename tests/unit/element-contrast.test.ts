@@ -507,7 +507,7 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_t']);
   });
 
-  it('leaves alone what UI state decides, and a design in a code component’s slot', () => {
+  it('leaves alone what UI state decides, and reads a design in a section’s content as Insert places it', () => {
     // Behind a state its buttons change, the heading may not be what shows: not read.
     let s = issue();
     s.components.p_card.tree!.nodes.d_title.unless = { $state: 'open' } as never;
@@ -517,13 +517,13 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     s.components.p_card.properties.label = { type: 'string', label: 'Label', default: '$state' } as never;
     s.components.p_card.tree!.nodes.d_title.when = { ref: { $prop: 'label' }, eq: '$state' } as never;
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak']);
-    // In a code component's slot, which its code may never show, the design is not read.
+    // Insert puts a component at the top of a page into a Foundation Section, a code component that shows its content.
     s = fresh();
     s.tokens.overrides['color.accent'] = '#d28226';
     const card = { ...makeInstance(managedCard(s), { headingColor: { token: 'color.accent' } }), id: 'n_card' } as InstanceNode;
     s = page([card], s, section(s));
     expect(s.components[(home(s).nodes[home(s).rootIds.at(-1)!] as InstanceNode).definitionId].kind).toBe('code');
-    expect(contrast(s)).toEqual([]);
+    expect(contrast(s).map((d) => [d.nodeId, d.prop])).toEqual([['n_card', 'headingColor']]);
   });
 
   it('stays quiet where a theme rule may paint the design’s heading', () => {
@@ -648,7 +648,7 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak']);
   });
 
-  it('reads nothing of a design in a code component’s slot, its own slot included', () => {
+  it('reads a design in a code component’s slot as it renders, leaving out a slot of its own it does not show', () => {
     let s = fresh();
     const def = managedCard(s);
     def.slots = { content: { label: 'Content' } } as never;
@@ -678,6 +678,47 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     home(s).nodes.n_after = text('n_after', undefined, { base: { color: '#ffffff', background: '#ffffff' } });
     home(s).rootIds.push('n_after');
     expect(contrast(s).map((d) => d.nodeId)).toContain('n_after');
+  });
+
+  it('reads the author’s page rules past strings, inside :is(), and apart for the header and footer', () => {
+    const white = () => page([text('n_t', undefined, { base: { color: '#ffffff' } })]);
+    let s = white();
+    s.site.globalCss = ':is(body, main) { background: #000; }';
+    expect(contrast(s)).toEqual([]);
+    // A string that looks like a comment's start hides nothing after it.
+    s = issue();
+    s.site.globalCss = 'code::before { content: "/*"; } :root { --so-color-accent: #111; }';
+    expect(contrast(s)).toEqual([]);
+    // The main landmark repainted: a page's content starts unknown, the shared footer (outside it) does not.
+    s = white();
+    s.site.shell.footer.nodes.n_f = text('n_f', undefined, { base: { color: '#ffffff' } });
+    s.site.shell.footer.rootIds.push('n_f');
+    expect(contrast(s).map((d) => d.nodeId).sort()).toEqual(['n_f', 'n_t']);
+    s.site.globalCss = 'main { background: #eee; }';
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_f']);
+  });
+
+  it('reads text sizes the author sets on the page, and bold words in rich text, as possibly large', () => {
+    // #888 on the pale card: too faint for small text, enough for large.
+    let s = issue();
+    s.tokens.overrides['color.brand'] = '#888888';
+    const title = s.components.p_card.tree!.nodes.d_title as TextNode;
+    s.components.p_card.tree!.nodes.d_title = { ...title, tag: 'p', styles: { base: { color: { $prop: 'headingColor' } } } } as never;
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak', 'n_strong']);
+    s.site.globalCss = 'body { font-size: 24px; }';
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak']);
+    // Rich text at 20px whose words are all bold is large; a plain rule for its paragraphs may repaint them.
+    s = issue();
+    s.tokens.overrides['color.brand'] = '#888888';
+    const rich = (strong: boolean) =>
+      ({ ...title, rich: true, tag: 'div', text: [{ type: 'p', spans: [{ text: 'Opening hours', ...(strong ? { strong: true } : {}) }] }], styles: { base: { color: { $prop: 'headingColor' }, fontSize: '20px' } } }) as never;
+    s.components.p_card.tree!.nodes.d_title = rich(false);
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak', 'n_strong']);
+    s.components.p_card.tree!.nodes.d_title = rich(true);
+    expect(contrast(s).map((d) => d.nodeId)).toEqual(['n_weak']);
+    s.components.p_card.tree!.nodes.d_title = rich(false);
+    s.site.globalCss = 'p { color: #111; }';
+    expect(contrast(s)).toEqual([]);
   });
 
   it('is worked out again when the design changes, as validation without the cache would', () => {
