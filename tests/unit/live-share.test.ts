@@ -6,7 +6,7 @@ import type { Presence } from '@shared/live/messages';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { entryRoute } from '@shared/collections';
-import { hostAiProblem, OFFERED_ROLES, ROLE_LABELS, ROLES_HINT } from '../../src/renderer/src/lib/live-session';
+import { admittedGuests, distinctNames, hostAiProblem, OFFERED_ROLES, ROLE_LABELS, ROLES_HINT, waitingGuests } from '../../src/renderer/src/lib/live-session';
 
 /**
  * The editor's side of hosting a live session (#764): following the main process's session for the opening it belongs
@@ -372,6 +372,35 @@ describe('the waiting room', () => {
     expect(many).toContain('Review in Share');
     expect(many).toContain('Answer once this dialog is closed.');
     expect(many).not.toContain('Answer once the session reconnects.');
+  });
+
+  it('numbers guests who share a name, in the order they arrived, across those waiting and those in the session (#1796)', () => {
+    const admitted = (displayName: string, guestId: string) => ({ guestId, displayName, status: 'admitted', role: 'collaborator', guestExpiresAt: null, colorSlot: 0, connected: true });
+    const live = active('/sites/acme#1', 'run-1', [admitted('Clara Copy', 'g1'), pending('Ann', 'g2'), admitted('clara copy', 'g3'), pending('Clara Copy (2)', 'g4'), pending('Clara Copy', 'g5')]);
+    // The first keeps the name; a number someone already goes by is skipped.
+    expect([...distinctNames((live as { participants: never[] }).participants)]).toEqual([
+      ['g1', 'Clara Copy'],
+      ['g2', 'Ann'],
+      ['g3', 'clara copy (3)'],
+      ['g4', 'Clara Copy (2)'],
+      ['g5', 'Clara Copy (4)']
+    ]);
+    expect(waitingGuests(live).map((g) => g.displayName)).toEqual(['Ann', 'Clara Copy (2)', 'Clara Copy (4)']);
+    expect(admittedGuests(live).map((g) => g.displayName)).toEqual(['Clara Copy', 'clara copy (3)']);
+    // Nothing else about a guest changes, and a unique name is left as it came.
+    expect(admittedGuests(live)[1]).toEqual({ ...admitted('clara copy', 'g3'), displayName: 'clara copy (3)' });
+    expect(waitingGuests(live)[0]).toBe((live as { participants: unknown[] }).participants[1]);
+  });
+
+  it('tells two waiting guests with the same name apart (#1796)', () => {
+    const two = renderToStaticMarkup(createElement(join.JoinRequestList as never, { live: active('/sites/acme#1', 'run-1', [pending('Clara Copy', 'g1'), pending('Clara Copy', 'g2')]) }));
+    expect(two).toContain('Clara Copy and Clara Copy (2)');
+    // One left waiting, after the other was let in under the same name: its answers name it apart from the one in the session.
+    const one = renderToStaticMarkup(
+      createElement(join.JoinRequestList as never, { live: active('/sites/acme#1', 'run-1', [{ guestId: 'g1', displayName: 'Clara Copy', status: 'admitted', role: 'viewer', guestExpiresAt: null, colorSlot: 0, connected: true }, pending('Clara Copy', 'g2')]) })
+    );
+    expect(one).toContain('<strong>Clara Copy (2)</strong> wants to join');
+    expect(one).toContain('aria-label="Answer Clara Copy (2)"');
   });
 
   it('shows nothing when nobody waits', () => {

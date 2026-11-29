@@ -95,8 +95,40 @@ export function tickMs(state: LiveRoomState, at: number): number {
   return Math.min(MINUTE, (left % MINUTE || MINUTE) + 50);
 }
 
-export const waitingGuests = (state: LiveHostState): WaitingGuest[] => (hasRoom(state) ? state.participants.filter((p): p is WaitingGuest => p.status === 'pending') : []);
-export const admittedGuests = (state: LiveHostState): AdmittedGuest[] => (hasRoom(state) ? state.participants.filter((p): p is AdmittedGuest => p.status === 'admitted') : []);
+/**
+ * The name the host sees for each guest (#1796): their own, unless someone else in the session (waiting or in it) has
+ * the same one, ignoring case. Then the first to arrive keeps it, and each one after is numbered in the order they
+ * arrived ("Clara (2)"), skipping a number someone already goes by, so no two rows, buttons or dialogs read the same.
+ */
+export function distinctNames(participants: readonly Participant[]): Map<string, string> {
+  const key = (name: string) => name.trim().toLocaleLowerCase();
+  const taken = new Set(participants.map((p) => key(p.displayName)));
+  const seen = new Map<string, number>();
+  const names = new Map<string, string>();
+  for (const p of participants) {
+    const k = key(p.displayName);
+    let n = (seen.get(k) ?? 0) + 1;
+    if (n === 1) {
+      seen.set(k, 1);
+      names.set(p.guestId, p.displayName);
+      continue;
+    }
+    while (taken.has(key(`${p.displayName} (${n})`))) n++;
+    seen.set(k, n);
+    taken.add(key(`${p.displayName} (${n})`));
+    names.set(p.guestId, `${p.displayName} (${n})`);
+  }
+  return names;
+}
+
+/** The session's guests, each by the name the host sees (see distinctNames). */
+const namedGuests = (state: LiveHostState): Participant[] => {
+  if (!hasRoom(state)) return [];
+  const names = distinctNames(state.participants);
+  return state.participants.map((p) => (names.get(p.guestId) === p.displayName ? p : { ...p, displayName: names.get(p.guestId)! }));
+};
+export const waitingGuests = (state: LiveHostState): WaitingGuest[] => namedGuests(state).filter((p): p is WaitingGuest => p.status === 'pending');
+export const admittedGuests = (state: LiveHostState): AdmittedGuest[] => namedGuests(state).filter((p): p is AdmittedGuest => p.status === 'admitted');
 
 /** What the Share button says: its text, the fuller words for its name, and its weight. */
 export interface LivePill {
