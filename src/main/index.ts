@@ -1065,8 +1065,8 @@ function registerIpc() {
   handle('project:reviewEditions', () => controller.reviewEditions());
   handle('project:captureReviewEdition', (request: unknown) => {
     if (readOnlyReason()) return { ok: false, message: readOnlyReason() };
-    const r = request && typeof request === 'object' ? (request as { routes?: unknown; widths?: unknown; id?: unknown }) : {};
-    return controller.captureReviewEdition({ routes: r.routes, ...(r.widths === undefined ? {} : { widths: r.widths }), ...(r.id === undefined ? {} : { id: r.id }) });
+    const r = request && typeof request === 'object' ? (request as { routes?: unknown; widths?: unknown; id?: unknown; drafts?: unknown }) : {};
+    return controller.captureReviewEdition({ routes: r.routes, ...(r.widths === undefined ? {} : { widths: r.widths }), ...(r.id === undefined ? {} : { id: r.id }), ...(r.drafts === undefined ? {} : { drafts: r.drafts }) });
   });
   handle('project:stopReviewCapture', (id: unknown) => controller.stopReviewCapture(id));
   handle('project:exportReviewSheet', (editionId: unknown) => controller.exportReviewSheet(editionId));

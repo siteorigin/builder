@@ -21,6 +21,9 @@ type Captured = Extract<ReviewCapture, { status: 'captured' }>;
 /** What the sheet says about pictures and live pages, at its top. */
 export const REVIEW_SHEET_NOTE = 'These are pictures of each page. Links, menus, forms and anything else that moves or responds only work in a live preview of the website.';
 
+/** What the sheet says beside a draft page (#1848): the page was a draft when it was captured. */
+export const REVIEW_DRAFT_WORDS = 'Draft';
+
 /** When the edition was made, said the same way wherever the sheet is opened (UTC). */
 function madeAt(iso: string): string {
   const d = new Date(iso);
@@ -46,6 +49,8 @@ nav ol{margin:0 0 32px;padding-left:24px}
 nav a{color:inherit}
 .page{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:20px;margin:0 0 32px}
 .page-head{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:baseline;margin:0 0 16px}
+.draft{font-size:12px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;background:var(--note);border:1px solid var(--note-line);border-radius:999px;padding:1px 8px}
+nav .draft{margin-left:6px}
 .route{color:var(--soft);font:13px ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
 .shots{display:flex;flex-wrap:wrap;gap:24px;align-items:flex-start}
 figure{margin:0;flex:0 1 auto;max-width:100%}
@@ -125,7 +130,7 @@ async function pageCopy(i: number, title: string, captures: ReviewCapture[], wid
 export async function* reviewSheet(m: ReviewEditionManifest, picture: (c: Captured) => Promise<Buffer>, readCopy: (c: Captured) => Promise<ReviewCopy | null>): AsyncGenerator<string> {
   const name = m.siteName.trim() || 'Website';
   const shots = m.captures.filter((c) => c.status === 'captured').length;
-  const toc = m.routes.length > 1 ? `<nav aria-label="Pages"><ol>${m.routes.map((p, i) => `<li><a href="#page-${i + 1}">${escapeHtml(p.title || p.route)}</a></li>`).join('')}</ol></nav>` : '';
+  const toc = m.routes.length > 1 ? `<nav aria-label="Pages"><ol>${m.routes.map((p, i) => `<li><a href="#page-${i + 1}">${escapeHtml(p.title || p.route)}</a>${p.draft ? '<span class="draft">Draft</span>' : ''}</li>`).join('')}</ol></nav>` : '';
   yield [
     '<!doctype html>',
     '<html lang="en">',
@@ -148,7 +153,7 @@ export async function* reviewSheet(m: ReviewEditionManifest, picture: (c: Captur
   const n = m.widths.length;
   for (const [i, p] of m.routes.entries()) {
     const title = p.title || p.route;
-    yield `\n<section class="page" id="page-${i + 1}"><div class="page-head"><h2>${escapeHtml(title)}</h2><span class="route">${escapeHtml(p.route)}</span></div><div class="shots">`;
+    yield `\n<section class="page" id="page-${i + 1}"><div class="page-head"><h2>${escapeHtml(title)}</h2>${p.draft ? `<span class="draft">${escapeHtml(REVIEW_DRAFT_WORDS)}</span>` : ''}<span class="route">${escapeHtml(p.route)}</span></div><div class="shots">`;
     for (const [j, w] of m.widths.entries()) yield await figure(m.captures[i * n + j], w.label, title, picture);
     yield `</div>${await pageCopy(i + 1, title, m.captures.slice(i * n, i * n + n), m.widths, readCopy)}</section>\n`;
   }

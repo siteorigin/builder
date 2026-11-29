@@ -25,7 +25,7 @@ import { applyOperations, sourceHash } from '@engine/apply';
 import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/validate';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
-import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, nodeRedirectLocation, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
+import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, isDraftPage, nodeRedirectLocation, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
 import { laterWebsiteEdits } from './later-edits';
 import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
@@ -41,7 +41,7 @@ import { hasReviewEdition, listReviewEditions, openReviewEdition, ReviewEditionC
 import { reviewSheet, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
-import { pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult } from '@shared/review-edition';
+import { pickReviewPages, reviewDraftsAsked, reviewPages, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult } from '@shared/review-edition';
 import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
@@ -175,9 +175,17 @@ interface SnapshotOptions {
   held?: Array<() => void>;
   /** The AI request a review edition is captured for (#1984): the snapshot does not wait for that request to finish (exportBlocked). */
   aiRun?: string;
+  /**
+   * The draft pages a review build shows (#1848), by ID, each with the address it was asked for at: those still there
+   * and a review can show as the snapshot is taken (reviewState).
+   */
+  reviewDrafts?: ReadonlyMap<string, string>;
 }
-/** A snapshot for the editable project carries `drafts`: the text the drafts add to its generated files (leaveOutDrafts). */
-type SourceSnapshot = { ok: true; revision: number; epoch: number; state: ProjectState; milestone?: ExportedVersion; unsaved?: string; drafts?: Map<string, string> } | { ok: false; message: string };
+/**
+ * A snapshot for the editable project carries `drafts`: the text the drafts add to its generated files (leaveOutDrafts).
+ * One for a review build that shows drafts carries `review`: the site it was built as, and the drafts it shows (#1848).
+ */
+type SourceSnapshot = { ok: true; revision: number; epoch: number; state: ProjectState; milestone?: ExportedVersion; unsaved?: string; drafts?: Map<string, string>; review?: { state: ProjectState; shown: Set<string> } } | { ok: false; message: string };
 
 /** Fingerprinted by projectInventory before and after an export's copy: any change there stops the export already. */
 const FINGERPRINTED = new Set(['src', 'static', 'siteorigin']);
@@ -223,6 +231,22 @@ const EXPORT_CLOSED = 'The project was closed before the export finished.';
 const REVIEW_STOPPED = 'The capture was stopped. No edition was kept; the editions captured before are unchanged.';
 /** How long a close waits for the code workspace's stopped checks to end before it goes on without them. */
 const CHECKS_END_MS = 10_000;
+/** Said when the drafts chosen for a review edition (#1848) are no longer drafts it can show where they were chosen. */
+const REVIEW_DRAFTS_CHANGED = 'The pages to capture changed. Check them, then capture again.';
+
+/**
+ * Why the drafts asked for a review edition (#1848) cannot be captured, or null: each must be a page of the project at
+ * one of the addresses asked for, and a draft the review can show (`shown`, reviewState), or published there since.
+ */
+function reviewDraftsStale(state: ProjectState, shown: ReadonlySet<string>, drafts: readonly string[], routes: readonly string[]): string | null {
+  for (const id of drafts) {
+    const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
+    if (!page || !routes.includes(page.route)) return REVIEW_DRAFTS_CHANGED;
+    if (!shown.has(id) && isDraftPage(state, page)) return REVIEW_DRAFTS_CHANGED;
+  }
+  return null;
+}
+
 const TRUST_CHANGED = "This project's build settings changed outside SiteOrigin Builder. Close and reopen the project to review and trust them.";
 /** A change to the project's packages asked for in an opening that has since closed (#1480). */
 const PACKAGES_CLOSED = 'The project was closed before its packages could be changed.';
@@ -6403,7 +6427,7 @@ export class Controller {
    * address to visitors, so the project's record of published addresses, its redirects, revision, saved versions and
    * History stay exactly as they were, and the folder is neither listed among the exports nor previewed.
    */
-  async stageReviewBuild(dest: string, signal?: AbortSignal, aiRun?: string): Promise<ExportResult> {
+  async stageReviewBuild(dest: string, signal?: AbortSignal, aiRun?: string, drafts?: ReadonlyMap<string, string>): Promise<ExportResult> {
     const blocked = this.exportBlocked(aiRun);
     if (blocked) return blocked;
     const s = this.session!;
@@ -6416,7 +6440,7 @@ export class Controller {
     if (signal?.aborted) return { ok: false, message: BUILD_CALLED_OFF, warnings: [] };
     // A review says no stages of its own here: its capture says them (review:progress).
     const job: SiteExportJob | undefined = signal && { signal, stage: () => undefined, commit: () => undefined };
-    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, 'folder', undefined, { review: true, ...(job ? { job } : {}), ...(aiRun ? { aiRun } : {}) }));
+    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, 'folder', undefined, { review: true, ...(job ? { job } : {}), ...(aiRun ? { aiRun } : {}), ...(drafts?.size ? { reviewDrafts: drafts } : {}) }));
   }
 
   /** Photographs one page of a served review build at one width; set by the app (main/review-capture). */
@@ -6443,7 +6467,7 @@ export class Controller {
    * be pictured faithfully at a width is recorded as unavailable there; the edition is kept all the same. Nothing is
    * kept when the build fails, the project closes or changes hands, or the edition cannot be written.
    */
-  async captureReviewEdition(request: { routes: unknown; widths?: unknown; id?: unknown }, run?: { runId: string; signal: AbortSignal }): Promise<ReviewEditionResult> {
+  async captureReviewEdition(request: { routes: unknown; widths?: unknown; id?: unknown; drafts?: unknown }, run?: { runId: string; signal: AbortSignal }): Promise<ReviewEditionResult> {
     const shoot = this.reviewShoot;
     if (!shoot) return { ok: false, message: 'Review pages cannot be captured here.' };
     // The AI request it is captured for (#1984): only while that request is the one running.
@@ -6457,9 +6481,18 @@ export class Controller {
     if ('error' in widths) return { ok: false, message: widths.error };
     const routes = reviewRoutes(request.routes);
     if ('error' in routes) return { ok: false, message: routes.error };
+    // The draft pages the author chose to show the client (#1848), by ID, each one of the pages asked for.
+    const drafts = reviewDraftsAsked(request.drafts);
+    if ('error' in drafts) return { ok: false, message: drafts.error };
     // Asked for against the project as it is now, so a mistake is said before the build; and again against the build.
-    const asked = pickReviewPages(reviewPages(publishedState(s.state)), routes);
+    const review = reviewState(s.state, publishedState(s.state), drafts);
+    const draftsStale = reviewDraftsStale(s.state, review.shown, drafts, routes);
+    if (draftsStale) return { ok: false, message: draftsStale };
+    const asked = pickReviewPages(reviewPages(publishedState(review.state), review.shown), routes);
     if ('error' in asked) return { ok: false, message: asked.error };
+    // Each draft is shown at the address it is asked for at now, and nowhere else: one moved by the time the snapshot is
+    // taken (two drafts that swapped addresses, say) is not shown, and its capture is refused after the build.
+    const draftRoutes = new Map([...review.shown].map((id) => [id, review.state.pages[id].route]));
     // One capture at a time; one called off (its project closed) is on its way out and holds nothing up. One the author
     // stopped (#1413) may still be building in this project, and holds the next until it has ended.
     if (this.reviewCapture?.signal.reason === STOPPED) return { ok: false, message: 'The review edition stopped a moment ago is still ending. Capture again in a moment.' };
@@ -6488,11 +6521,15 @@ export class Controller {
         if (gone()) return closed();
         progress({ phase: 'build' });
         const site = join(staging, 'site');
-        const built = await this.stageReviewBuild(site, job.signal, aiRun);
+        const built = await this.stageReviewBuild(site, job.signal, aiRun, draftRoutes);
         if (gone()) return closed();
         if (!built.ok) return { ok: false, message: built.message, ...(built.details ? { details: built.details } : {}) };
         const pages = pickReviewPages(built.pages ?? [], routes);
-        if ('error' in pages) return { ok: false, message: pages.error };
+        // A draft asked for and not shown (moved meanwhile) has no page in the build: said as the pages having changed.
+        if ('error' in pages) return { ok: false, message: draftRoutes.size ? REVIEW_DRAFTS_CHANGED : pages.error };
+        // A page asked for as a draft is built as one, and a published page as published: a draft published, or a page
+        // made a draft, while the build was being prepared is not captured as something it no longer is.
+        if (pages.some((p, i) => !!p.draft !== !!asked[i].draft)) return { ok: false, message: REVIEW_DRAFTS_CHANGED };
         const base = built.basePath ?? '';
         let served: ServedBuild;
         try {
@@ -7059,9 +7096,14 @@ export class Controller {
         const unmade = iconSource === icons?.key && s.siteIconsUnmakeable(iconSource);
         if (!unmade) return stop('The project changed on disk while it was being exported. Export again.');
       }
-      // Both exports carry the published site's generated files; the drafts stay in the canonical documents.
+      // Both exports carry the published site's generated files; the drafts stay in the canonical documents. A review
+      // build carries those of the site with the drafts it shows published (#1848), worked out from the state copied.
       const drafts = opts.forBuild ? undefined : new Map<string, string>();
-      await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, undefined, drafts))();
+      // A draft moved since it was asked for is not shown, and its capture is refused (captureReviewEdition).
+      const asked = opts.reviewDrafts ? [...opts.reviewDrafts].flatMap(([id, route]) => (s.state.pages[id]?.route === route ? [id] : [])) : [];
+      const review = asked.length ? reviewState(s.state, publishedState(s.state), asked) : null;
+      const shows = review?.shown.size ? review : undefined;
+      await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, shows && publishedState(shows.state), drafts))();
       // Not the files kept only for the project's undo and saved versions (#1391), as Duplicate project leaves them out
       // (#1378): an imported file no record lists goes out while what the published site is built from names it, the
       // author's own pages and routes included. The authoring documents carry the drafts, so they keep none.
@@ -7075,7 +7117,7 @@ export class Controller {
       if (!(await s.stillOwner())) return stop(s.readOnly?.reason ?? READ_ONLY);
       // The session's state is frozen through and through, and a change makes a new one, so the state the files were
       // copied from is kept as it is: no copy of the whole project for the length of the export (#1044).
-      return { ok: true as const, revision: s.revision, epoch: this.changeEpochs.get(s) ?? 0, state: s.state, ...(milestone ? { milestone } : {}), ...(unsaved ? { unsaved } : {}), ...(drafts ? { drafts } : {}) };
+      return { ok: true as const, revision: s.revision, epoch: this.changeEpochs.get(s) ?? 0, state: s.state, ...(milestone ? { milestone } : {}), ...(unsaved ? { unsaved } : {}), ...(drafts ? { drafts } : {}), ...(shows ? { review: shows } : {}) };
     }));
   }
 
@@ -7102,7 +7144,7 @@ export class Controller {
     };
   }
 
-  private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; held?: Array<() => void>; job?: SiteExportJob; aiRun?: string } = {}): Promise<ExportResult> {
+  private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; reviewDrafts?: ReadonlyMap<string, string>; held?: Array<() => void>; job?: SiteExportJob; aiRun?: string } = {}): Promise<ExportResult> {
     const project = join(staging, 'project');
     const { job } = opts;
     // Called off (#1413, #1891): looked at between the stages, each of which stops at once or runs a moment at most.
@@ -7111,13 +7153,19 @@ export class Controller {
     // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
     const begun = this.toolsWork.begun;
     // A review delivers nothing to visitors, so it saves no version either.
-    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}) });
+    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && opts.reviewDrafts?.size ? { reviewDrafts: opts.reviewDrafts } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     await settleServerHook(project);
     await settlePageModules(project);
     let off = calledOff();
     if (off) return off;
-    const { revision, state } = snap;
+    // A review build that shows drafts (#1848) is checked and built as the site with them published: links to them
+    // lead there, their pictures are kept, and nothing is withheld at their addresses.
+    // A draft asked for and not shown (moved, published or gone meanwhile) is said as the pages having changed, before
+    // anything the build would say about the site without it.
+    if (opts.review && opts.reviewDrafts?.size && (snap.review?.shown.size ?? 0) < opts.reviewDrafts.size) return { ok: false, message: REVIEW_DRAFTS_CHANGED, warnings: [] };
+    const { revision } = snap;
+    const state = snap.review?.state ?? snap.state;
     // The library's size, beside the bytes the export reads (scripts/perf/README.md).
     if (perf.on) perf.mark('export.library', { files: Object.values(state.assets.assets).length, bytes: Object.values(state.assets.assets).reduce((n, a) => n + (a.bytes || 0), 0) });
     // The snapshot may differ from what the export was started on (the folder picker gives the project time to
@@ -7378,7 +7426,7 @@ export class Controller {
     const problem = await timed('export.publish', () => this.publish(s, out, dest, format, '', job))();
     if (problem) return calledOff() ?? { ok: false, message: problem, warnings: warnings() };
     // A review build is put in place and nothing more: no address it holds was delivered to visitors.
-    if (opts.review) return { ok: true, path: dest, message: `Built ${exported} for review.`, warnings: warnings(), notes, revision, basePath: basePath(state), pages: reviewPages(live), ...(node ? { nodeServer: true } : {}) };
+    if (opts.review) return { ok: true, path: dest, message: `Built ${exported} for review.`, warnings: warnings(), notes, revision, basePath: basePath(state), pages: reviewPages(live, snap.review?.shown), ...(node ? { nodeServer: true } : {}) };
     // Kept for Project health and the assistant once the website is delivered: a failed export leaves the last report.
     if (measured && this.session === s) this.performanceReports.set(s, { report: measured, epoch: snap.epoch });
     // How the host shows the not-found page, or how a Node.js server starts, is guidance, not a warning: it goes beside
