@@ -631,10 +631,10 @@ function readsWholeProject(o: EditOperation, state: ProjectState): boolean {
     case 'collection.renameTerm':
     case 'collection.removeTerm':
       return true;
-    // So is turning pages on (their addresses), entry text off (every entry's text), or a field that names entries of
-    // another collection.
+    // So is turning pages on (their addresses), entry text off (every entry's text), a field that names entries of
+    // another collection, or a grouping removed with the terms lists anywhere choose.
     case 'collection.update':
-      return o.route !== undefined || o.pages !== undefined || o.hasBody !== undefined || o.fields !== undefined;
+      return o.route !== undefined || o.pages !== undefined || o.hasBody !== undefined || o.fields !== undefined || o.taxonomies !== undefined;
     // A rebuild is checked against every placement of the component, in files it may leave as they are.
     case 'component.upsert':
       return o.definitionId !== undefined;

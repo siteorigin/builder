@@ -61,8 +61,9 @@ export const READ_ENTRY_ARGS = z
   .strict();
 export const UPSERT_ENTRY_ARGS = z
   .object({
+    action: z.enum(['delete']).optional().describe('"delete" deletes the entry entryId names, with nothing else sent; left out, the call creates or edits one.'),
     collectionId,
-    entryId: z.string().min(1).max(40).optional().describe('The entry to edit; leave it out to create a new draft.'),
+    entryId: z.string().min(1).max(40).optional().describe('The entry to edit or delete; leave it out to create a new draft.'),
     title: z.string().min(1).max(200).optional().describe('Required for a new entry.'),
     publishedAt: z.string().max(10).optional().describe('YYYY-MM-DD.'),
     updatedAt: z.string().max(10).optional().describe('When it was last revised, YYYY-MM-DD. "" removes it.'),
@@ -116,8 +117,8 @@ export const LIST_ENTRIES_BRIEF = `${ENTRY_LIST_PAGE} entries at a time: ID, tit
 export const READ_ENTRY_DESCRIPTION =
   "Read one entry of a collection: its title, date, last-revised date and author when it has them, draft status, excerpt, search title and meta description when set, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it.";
 export const READ_ENTRY_BRIEF = 'Its details, and its text as Markdown a part at a time, with blocks (number, start, end, hash): offset=next until next is null, before rewriting it whole. A clipped value: field, the same way. editorOnly: leave it out.';
-export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a blog post, a team member), or change one by its entryId: only the fields given change, the rest stays as it is. categories files it under categories by name, adding any the collection lacks, and terms under the terms of its other groupings, by name too. values sets its custom fields (read_project collections lists them); featuredImage is its picture; seoTitle and seoDescription are what search results show. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT} A collection synced from an external source (readOnly) cannot be written.`;
-export const UPSERT_ENTRY_BRIEF = `Only the fields given change. categories and terms by name; values for custom fields. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone. Never for a readOnly collection.`;
+export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a blog post, a team member), or change one by its entryId: only the fields given change, the rest stays as it is. categories files it under categories by name, adding any the collection lacks, and terms under the terms of its other groupings, by name too. values sets its custom fields (read_project collections lists them); featuredImage is its picture; seoTitle and seoDescription are what search results show. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT} action "delete" with collectionId and entryId alone deletes that entry, which is refused while anything links to it. A collection synced from an external source (readOnly) cannot be written.`;
+export const UPSERT_ENTRY_BRIEF = `Only the fields given change. categories and terms by name; values for custom fields. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone. action "delete" with only collectionId and entryId deletes it. Never for a readOnly collection.`;
 /** The same tool in a run limited to one post, which may not create an entry or add a category (scope.ts). */
 const PINNED_CATEGORIES = 'Category names the collection already has; replaces its categories, [] removes them. A new category is more than this request may change: ask to widen the scope first.';
 const PINNED_TERMS = 'Terms its other groupings already have, by name: each grouping given replaces its terms. A new term is more than this request may change: ask to widen the scope first.';
@@ -619,7 +620,8 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   const { collection } = found;
   // A synced collection's entries are its source's: nothing is planned for them, and the author detaches it to edit them.
   if (isSyncedCollection(collection.settings)) return toolError('SCOPE_MISMATCH', `${syncedRefusal(collection.settings.name)} Nothing was applied.`, { details: { collectionId: collection.settings.id, sourceId: collection.settings.sourceId } });
-  const { collectionId: _c, entryId: id, categories, terms: groupings, values, body, blockEdit, title, seoDescription, ...rest } = args;
+  if (args.action === 'delete') return deleteEntry(args, collection, host, callId);
+  const { action: _a, collectionId: _c, entryId: id, categories, terms: groupings, values, body, blockEdit, title, seoDescription, ...rest } = args;
   const issues: FieldIssue[] = [];
   let entry: EntryDoc | undefined;
   if (id !== undefined) {
@@ -693,6 +695,23 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   };
 }
 
+/**
+ * upsert_collection_entry's delete (#1909): the one entry removed, under a grant for exactly that. Links to it are
+ * never pointed elsewhere here: the engine refuses the deletion and says where they are.
+ */
+async function deleteEntry(args: UpsertEntryArgs, collection: Collection, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  const extra = Object.keys(args).filter((k) => k !== 'action' && k !== 'collectionId' && k !== 'entryId' && (args as Record<string, unknown>)[k] !== undefined);
+  if (args.entryId === undefined) return fieldError([{ field: 'entryId', message: 'name the entry to delete by its entryId, from list_collection_entries' }], 'Nothing was applied.');
+  if (extra.length) return fieldError(extra.map((field) => ({ field, message: 'a delete takes only collectionId and entryId' })), 'Nothing was applied.');
+  const hit = entryFor(collection, args.entryId);
+  if ('error' in hit) return fieldError([hit.error], 'Nothing was applied.');
+  const { entry } = hit;
+  const op: EditOperation = { type: 'entry.remove', collectionId: collection.settings.id, entryId: entry.id };
+  const res = await host.apply([op], host.revision(), `Delete ${entryNoun(collection)} “${entry.title.slice(0, 60)}”`, callId, { collectionWrite: { kind: 'entry', collectionId: collection.settings.id, entryId: entry.id, remove: true } });
+  if (!res.ok) return applyFailure(res);
+  return { ok: true, mutated: true, ops: [op], results: res.results, content: { ok: true, revision: res.revision, collectionId: collection.settings.id, entryId: entry.id, deleted: true } };
+}
+
 const schemaOf = (args: z.ZodType): JsonSchema & { properties: Record<string, unknown>; required?: string[] } => {
   const schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as JsonSchema & { properties: Record<string, unknown>; required?: string[] };
   delete schema.$schema;
@@ -728,6 +747,8 @@ export function collectionToolSchemas(state: ProjectState, pin?: { collectionId:
     const only = { type: 'string', enum: [pin.entryId], description: 'This request may change only this post.' };
     read.properties.entryId = only;
     upsert.properties.entryId = only;
+    // A run limited to one post changes it, and never deletes it.
+    delete upsert.properties.action;
     upsert.required = [...new Set([...(upsert.required ?? []), 'entryId'])];
     upsert.properties.categories = { ...(upsert.properties.categories as object), description: PINNED_CATEGORIES };
     upsert.properties.terms = { ...(upsert.properties.terms as object), description: PINNED_TERMS };
