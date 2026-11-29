@@ -6,6 +6,7 @@ import { cleanTitle, matchConversation, TITLE_MAX, type ConversationMatch } from
 import { api, confirmDialog, errorText, getState, setState, toast, useStore } from '../store';
 import { Modal, Spinner } from '../components/ui';
 import { draftFor, imagesFor, textFilesFor, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
+import { queuedFor, withQueued } from '../lib/chatQueue';
 import { retargetDrops } from '../lib/chat-drop';
 import { activityPhrase, matchExcerpt, runLabel } from '../lib/conversations';
 import { isImeComposing } from '../lib/ime';
@@ -219,7 +220,8 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
   const remove = async (c: ConversationSummary, index: number) => {
     if (busy || editBlocked) return;
     const s = getState();
-    const unsent = !!draftFor(s.chatDrafts, c.id).trim() || imagesFor(s.chatImages, c.id).length > 0 || textFilesFor(s.chatTextFiles, c.id).length > 0;
+    // A follow-up queued in it (#1998) is unsent too.
+    const unsent = !!draftFor(s.chatDrafts, c.id).trim() || imagesFor(s.chatImages, c.id).length > 0 || textFilesFor(s.chatTextFiles, c.id).length > 0 || !!queuedFor(s.chatQueue, c.id);
     const first = c.prompts[0];
     const yes = await confirmDialog({
       title: 'Delete this conversation?',
@@ -265,6 +267,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
       chatDrafts: withDraft(now.chatDrafts, c.id, ''),
       chatImages: withImages(now.chatImages, c.id, []),
       chatTextFiles: withTextFiles(now.chatTextFiles, c.id, []),
+      chatQueue: withQueued(now.chatQueue, c.id, null),
       ...(now.conversation?.id === c.id ? { conversation: r.active } : {})
     });
     toast(`Deleted “${shownTitle(c)}”.`, 'info');

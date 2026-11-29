@@ -204,6 +204,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   update_page_seo: (a, { state }) => `Updating search settings for ${pageTitle(state, a.pageId) ?? 'a page'}`,
   update_site_seo: () => 'Updating site search settings',
   delete_page: (a, { state }) => `Deleting ${pageTitle(state, a.pageId) ?? 'a page'}`,
+  manage_pages: (a, { state }) => (a.action === 'reorder' ? 'Reordering pages' : a.action === 'setHome' ? `Making ${pageTitle(state, a.pageId) ?? 'a page'} the Home page` : `Duplicating ${pageTitle(state, a.pageId) ?? 'a page'}`),
   manage_redirects: (a) => (a.action === 'remove' ? 'Removing a redirect' : a.action === 'update' ? 'Changing a redirect' : 'Adding a redirect'),
   update_archive_seo: (a, { state }) => {
     const name = collectionName(state, a.collectionId);

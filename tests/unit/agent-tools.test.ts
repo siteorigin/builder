@@ -17,7 +17,8 @@ import { checkProps, connectPendingLinks, newMacroMemory, runUpsert, UPSERT_BRIE
 import { checkAuthority, type Authority } from '@agent/scope';
 import type { ToolHost } from '@agent/tools';
 import { applyOperations } from '@engine/apply';
-import { VISITOR_TEXT_KEYS, visitorTextLimit } from '@shared/visitor-text';
+import { VISITOR_TEXT_KEYS, ownVisitorTextFor, visitorTextLimit } from '@shared/visitor-text';
+import { siteLanguage } from '@shared/languages';
 import type { EditOperation } from '@shared/ops';
 import { compactPropsSchema, hasOpenSchema, propsJsonSchema } from '@agent/propschema';
 import { pageDetail, projectSummary, propSchemaSummary } from '@agent/context';
@@ -1213,7 +1214,7 @@ describe('update_site_brand', () => {
     expect(session.state.tokens.darkOverrides!['color.brand']).toBe('#a7c7e7');
     expect(colors(session.state)).toEqual(darkBefore);
     expect(unreadable(session.state, 'dark')).toEqual(failingBefore);
-    expect(lastResult(adapter.requests[1]).warnings).toEqual(['The dark palette kept its colors. token.setColorScheme with regenerate: true makes the dark colors again from the new palette.']);
+    expect(lastResult(adapter.requests[1]).warnings).toEqual(['The dark palette kept its colors. regenerateDarkPalette: true makes the dark colors again from the new palette.']);
     await session.undo();
     expect(session.state.tokens.darkOverrides!['color.brand']).toBeUndefined();
   });
@@ -1232,8 +1233,116 @@ describe('update_site_brand', () => {
     const failing = unreadable(session.state, 'dark');
     expect(failing).toEqual(['eyebrow-background', 'eyebrow-surface-alt']);
     expect(lastResult(adapter.requests[1]).warnings).toEqual([
-      'The dark palette kept its colors, and 2 pairs there are now hard to read (eyebrow labels on the page, eyebrow labels on alternate sections). token.setColorScheme with regenerate: true makes the dark colors again from the new palette.'
+      'The dark palette kept its colors, and 2 pairs there are now hard to read (eyebrow labels on the page, eyebrow labels on alternate sections). regenerateDarkPalette: true makes the dark colors again from the new palette.'
     ]);
+  });
+
+  // The dark palette the engine makes from a state's light colors, as turning it on for the first time does.
+  const madeDark = (s: ProjectState) => {
+    const light = structuredClone(s);
+    delete light.tokens.colorSchemeMode;
+    delete light.tokens.darkOverrides;
+    delete light.tokens.darkPending;
+    return applyOperations(light, [{ type: 'token.setColorScheme', mode: 'system' }]).state.tokens.darkOverrides;
+  };
+
+  it('turns on a dark palette with a header switch, made from the new colors sent in the same call (#1950)', async () => {
+    const { session, adapter, run } = await setup([() => [call('d1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral', colorScheme: 'toggle' })], () => finish()], { contextWindowTokens: 8000, toolCalling: 'constrained-json', maxOutputTokens: 2000 });
+    expect(session.state.tokens.colorSchemeMode).toBeUndefined();
+    const brandBefore = effectiveTokens(session.state).find((t) => t.id === 'color.brand')!.value;
+    await run('Navy, with a dark mode switch');
+    expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
+    // The light colors changed, and the dark palette was made from them, not from the ones before.
+    expect(effectiveTokens(session.state).find((t) => t.id === 'color.brand')!.value).not.toBe(brandBefore);
+    expect(session.state.tokens.colorSchemeMode).toBe('toggle');
+    expect(session.state.tokens.darkOverrides).toEqual(madeDark(session.state));
+    expect(lastResult(adapter.requests[1]).warnings ?? []).toEqual([]);
+    // One step undoes the colors and the dark palette together.
+    await session.undo();
+    expect(session.state.tokens.colorSchemeMode).toBeUndefined();
+  });
+
+  it('remakes a dark palette of its own from the new colors when asked, pinning nothing (#1950)', async () => {
+    const { session, adapter, run } = await setup([() => [call('d1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral', regenerateDarkPalette: true })], () => finish()], {}, 'business', (s) => {
+      Object.assign(s, applyOperations(s, [{ type: 'token.setColorScheme', mode: 'system' }]).state);
+      s.tokens.darkOverrides!['color.background'] = '#000000';
+    });
+    const brandBefore = effectiveTokens(session.state).find((t) => t.id === 'color.brand')!.value;
+    await run('Navy, and remake the dark colors');
+    expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
+    expect(effectiveTokens(session.state).find((t) => t.id === 'color.brand')!.value).not.toBe(brandBefore);
+    expect(session.state.tokens.darkOverrides!['color.background']).not.toBe('#000000');
+    expect(session.state.tokens.colorSchemeMode).toBe('system');
+    expect(session.state.tokens.darkOverrides).toEqual(madeDark(session.state));
+    expect(lastResult(adapter.requests[1]).warnings ?? []).toEqual([]);
+  });
+
+  it('turns the dark palette off, and refuses a remake on a site left with one palette, changing nothing (#1950)', async () => {
+    const { session, adapter, run } = await setup(
+      [() => [call('d1', 'update_site_brand', { siteName: 'Kept Out', colorScheme: 'single', regenerateDarkPalette: true })], () => [call('d2', 'update_site_brand', { colorScheme: 'single' })], () => [call('d3', 'update_site_brand', { colorScheme: 'system' })], () => finish()],
+      {},
+      'business',
+      (s) => {
+        Object.assign(s, applyOperations(s, [{ type: 'token.setColorScheme', mode: 'toggle' }]).state);
+        // A dark color of the author's own, which a remake would replace.
+        s.tokens.darkOverrides!['color.background'] = '#000000';
+      }
+    );
+    const before = structuredClone(session.state);
+    await run('No dark mode');
+    expect(lastResult(adapter.requests[1]).error.details.fields).toEqual([expect.objectContaining({ field: 'regenerateDarkPalette', message: expect.stringContaining('no dark palette to make') })]);
+    expect(lastResult(adapter.requests[2])).toMatchObject({ ok: true });
+    // Back on, it brings the colors it had, and says how to make them again.
+    expect(lastResult(adapter.requests[3]).warnings).toEqual(["The dark palette came back with its own colors from when it was last on; any it takes from the light palette show today's. regenerateDarkPalette: true makes them all again from the light ones."]);
+    expect(session.state.site.name).toBe(before.site.name);
+    expect(session.state.tokens.colorSchemeMode).toBe('system');
+    expect(session.state.tokens.darkOverrides).toEqual(before.tokens.darkOverrides);
+  });
+
+  it('keeps the dark palette turned off in the same call as a recolor showing what it did when it comes back (#1950)', async () => {
+    const { session, adapter, run } = await setup([() => [call('p1', 'update_site_brand', { brandColor: '#1e3a5f', paletteMood: 'neutral', colorScheme: 'single' })], () => finish()], {}, 'business', (s) => {
+      s.tokens.overrides['color.brand'] = '#a7c7e7';
+      Object.assign(s, applyOperations(s, [{ type: 'token.setColorScheme', mode: 'system' }]).state);
+      delete s.tokens.darkOverrides!['color.brand'];
+    });
+    await run('Navy, and no dark mode');
+    expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
+    expect(session.state.tokens.colorSchemeMode).toBeUndefined();
+    // The brand it took from the light palette is pinned at the pastel, so turning it on again shows what it showed.
+    expect(session.state.tokens.darkOverrides!['color.brand']).toBe('#a7c7e7');
+    expect(lastResult(adapter.requests[1]).warnings ?? []).toEqual([]);
+  });
+
+  it('sets the favicon, text direction, header menu order and not-found wording, and "" restores each (#1950)', async () => {
+    const icon = 'a_icon0001';
+    let set: ProjectState | null = null;
+    const { session, adapter, run } = await setup(
+      [
+        () => [call('s1', 'update_site_brand', { favicon: icon, direction: 'rtl', headerMenuOrder: 'follow', notFoundHeading: 'Lost?', notFoundMessage: 'That page moved.', notFoundLinkLabel: 'Take me home' })],
+        () => {
+          set = structuredClone(session.state);
+          return [call('s2', 'update_site_brand', { favicon: '', direction: 'auto', headerMenuOrder: 'own', notFoundHeading: '', notFoundMessage: '', notFoundLinkLabel: '' })];
+        },
+        () => [call('s3', 'update_site_brand', { direction: 'auto', headerMenuOrder: 'own', notFoundHeading: '  ', favicon: '' })],
+        () => [call('s4', 'update_site_brand', { favicon: 'a_missing0', siteName: 'Kept Out' })],
+        () => finish()
+      ],
+      { contextWindowTokens: 8000, toolCalling: 'constrained-json', maxOutputTokens: 2000 },
+      'business',
+      (s) => {
+        s.assets.assets[icon] = { id: icon, name: 'Icon', file: `static/assets/${icon}.svg`, mime: 'image/svg+xml', bytes: 1, width: 64, height: 64, hash: 'x', kind: 'image', createdAt: '' };
+      }
+    );
+    await run('Site settings');
+    expect(set!.site).toMatchObject({ favicon: icon, direction: 'rtl', headerMenuOrder: 'follow' });
+    // The not-found page's wording is the site language's own visitor text.
+    expect(ownVisitorTextFor(set!.site, siteLanguage(set!.site))).toMatchObject({ notFoundHeading: 'Lost?', notFoundMessage: 'That page moved.', notFoundLinkLabel: 'Take me home' });
+    const site = session.state.site;
+    expect([site.favicon ?? null, site.direction, site.headerMenuOrder]).toEqual([null, undefined, undefined]);
+    expect(ownVisitorTextFor(site, siteLanguage(site))).toEqual({});
+    expect(lastResult(adapter.requests[3])).toMatchObject({ ok: true, note: 'The brand already matches.' });
+    expect(lastResult(adapter.requests[4]).error.details.fields).toEqual([expect.objectContaining({ field: 'favicon', message: expect.stringContaining('no library image has the assetId "a_missing0"') })]);
+    expect(session.state.site.name).toBe('Test Studio');
   });
 
   it('refuses a theme that is not offered, naming the field, and changes nothing else in the call', async () => {
@@ -3924,6 +4033,53 @@ describe('search settings on the page and brand tools (#598)', () => {
   });
 });
 
+
+describe('favicon and Site search in the site search tool (#1950)', () => {
+  it('sets and removes the favicon, and points Site search at a service and back at its own index', async () => {
+    const icon = 'a_icon0001';
+    let set: ProjectState | null = null;
+    const { session, adapter, run } = await setup(
+      [
+        () => [call('s1', 'update_site_seo', { favicon: icon, search: { provider: 'searchsocket', endpoint: 'https://search.example.org/api/search', pathPrefix: '/docs/', scrollToText: false } })],
+        () => {
+          set = structuredClone(session.state);
+          return [call('s2', 'update_site_seo', { favicon: '', search: null })];
+        },
+        () => [call('s3', 'update_site_seo', { favicon: 'a_missing0', description: 'Kept out.' })],
+        () => [call('s4', 'update_site_seo', { search: {} })],
+        () => [call('s5', 'update_site_seo', { search: { provider: 'searchsocket' }, description: 'Kept out.' })],
+        () => finish()
+      ],
+      { contextWindowTokens: 8000, toolCalling: 'constrained-json', maxOutputTokens: 2000 },
+      'business',
+      (s) => {
+        s.assets.assets[icon] = { id: icon, name: 'Icon', file: `static/assets/${icon}.png`, mime: 'image/png', bytes: 1, width: 64, height: 64, hash: 'x', kind: 'image', createdAt: '' };
+      }
+    );
+    await run('Favicon and search');
+    expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
+    expect(set!.site).toMatchObject({ favicon: icon, search: { provider: 'searchsocket', endpoint: 'https://search.example.org/api/search', pathPrefix: '/docs/', scrollToText: false } });
+    expect(session.state.site.favicon ?? null).toBeNull();
+    expect(session.state.site.search).toBeUndefined();
+    expect(lastResult(adapter.requests[3])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('favicon: no library image has the assetId "a_missing0"') } });
+    expect(lastResult(adapter.requests[4])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('send at least one setting') } });
+    // SearchSocket with nowhere to ask is refused, with the rest of the call.
+    expect(lastResult(adapter.requests[5])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('search.endpoint: SearchSocket needs the address') } });
+    expect(session.state.site.description).not.toBe('Kept out.');
+    expect(session.state.site.search).toBeUndefined();
+  });
+});
+
+describe('Site search settings staged before their address (#1950)', () => {
+  it('keeps a path set while SearchSocket waits for its address', async () => {
+    const { session, adapter, run } = await setup([() => [call('s1', 'update_site_seo', { search: { pathPrefix: '/docs/' } })], () => finish()], {}, 'business', (s) => {
+      s.site.search = { provider: 'searchsocket' };
+    });
+    await run('Only search the docs');
+    expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
+    expect(session.state.site.search).toEqual({ provider: 'searchsocket', pathPrefix: '/docs/' });
+  });
+});
 
 describe('read_project visitorText section', () => {
   type Entry = { language: string; builtIn: string | null; custom: Record<string, string>; defaults: Record<string, string>; moreKeys?: string[] };

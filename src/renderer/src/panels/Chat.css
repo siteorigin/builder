@@ -354,6 +354,9 @@
   .send-btn:hover:not(:disabled) { background: var(--accent-fill-hover); }
   .send-btn:disabled { background: var(--disabled-fill); color: var(--disabled-ink); box-shadow: inset 0 0 0 1px var(--border-strong); }
   .send-btn svg { width: 15px; height: 15px; }
+  /* While this conversation's request runs, the button queues the message (#1998), and says so in words. */
+  .send-btn.queue-btn { width: auto; display: inline-flex; align-items: center; gap: 5px; padding: 0 9px; font-size: 12px; font-weight: 600; }
+  .send-btn.queue-btn svg { width: 13px; height: 13px; }
   /* The empty conversation: a heading, one line, and starters as quiet rows that sit just above the box they fill.
      Left-aligned with the rows' text, so the eye runs heading → starter → composer without a centred detour. */
   .chat-empty { margin-top: auto; padding: 0 0 4px; display: flex; flex-direction: column; gap: 14px; align-items: stretch; text-align: left; }
@@ -390,6 +393,17 @@
   .run-strip.stopping .spinner { animation-iteration-count: 7; }
   /* A provider warning sits in the panel's gutter, like the strip and the composer. */
   .chat > .scope-note { flex: none; margin: 8px 12px 0; border-radius: var(--r-md); }
+  /* A follow-up queued behind the running request: its words, what goes with it, and what can be done with it. */
+  .chat > .scope-note.queued-message { background: var(--panel-2); }
+  .queued-message > svg { color: var(--text-2); }
+  .queued-message.held > svg { color: var(--accent-text); }
+  .queued-message > span { display: grid; gap: 2px; min-width: 0; }
+  .queued-head { color: var(--text-2); }
+  .queued-head strong { color: var(--text); }
+  .queued-text { white-space: pre-wrap; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .queued-target { font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
+  .queued-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 2px; }
+  .queued-actions .link:disabled { color: var(--disabled-ink); text-decoration: none; }
   /* The step in the panel's body size and ink, whole: it wraps rather than clip, so a long step is read without a hover. */
   .run-phase { grid-area: 1 / 2 / 2 / 4; min-width: 0; padding-right: 6px; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; text-wrap: pretty; }
   /* What the request may change starts under the glyph, not under the phase, so it takes the glyph's track too and

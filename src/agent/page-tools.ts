@@ -1,9 +1,10 @@
 /**
- * Deleting a page and keeping old addresses working, each in one call, for a small model's whole-site run (#1909),
- * which has no raw operations: a page deleted with where its links go, and a redirect added, pointed elsewhere or
- * removed. Each call compiles to one validated `page.remove` or `redirect.*` operation, so it goes through the same
- * scope check, validation and undo group as any other edit, and the engine's own refusals (a page others link to with
- * nowhere named for the links, the only page, a redirect loop) come back as they are. Every schema is closed and plain.
+ * Deleting, copying and arranging pages and keeping old addresses working, each in one call, for a small model's
+ * whole-site run (#1909, #1950), which has no raw operations: a page deleted with where its links go, a page copied,
+ * the pages put in a new order, another page made Home, and a redirect added, pointed elsewhere or removed. Each call
+ * compiles to one validated `page.*` or `redirect.*` operation, so it goes through the same scope check, validation
+ * and undo group as any other edit, and the engine's own refusals (a page others link to with nowhere named for the
+ * links, the only page, a draft made Home, a redirect loop) come back as they are. Every schema is closed and plain.
  */
 import { z } from 'zod';
 import type { EditOperation, ToolError } from '@shared/ops';
@@ -14,6 +15,8 @@ import { applySelected } from './selection';
 import type { ToolHost, ToolOutcome } from './tools';
 
 const PATH_MAX = 2000;
+/** More pages than any site the editor keeps: a list longer than this is no order of its pages. */
+const PAGES_MAX = 1000;
 const page = (what: string) => z.string().min(1).max(600).describe(what);
 
 export const DELETE_PAGE_ARGS = z
@@ -43,6 +46,22 @@ export type ManageRedirectsArgs = z.infer<typeof MANAGE_REDIRECTS_ARGS>;
 export const MANAGE_REDIRECTS_DESCRIPTION =
   'Keep an old address of the site working, sending visitors and search engines on with a permanent redirect (add), send one somewhere else (update), or stop keeping one (remove, with only from). add and update name exactly one of pageId, entryId or to. Moving a page already keeps its old address working; deleting one does not.';
 export const MANAGE_REDIRECTS_BRIEF = 'Redirect an old address: add or update with exactly one of pageId, entryId or to; remove with only from.';
+
+export const MANAGE_PAGES_ARGS = z
+  .object({
+    action: z.enum(['duplicate', 'reorder', 'setHome']),
+    pageId: page('duplicate or setHome: ID or route.').optional(),
+    title: z.string().min(1).max(80).optional().describe('duplicate: the copy\'s title.'),
+    draft: z.boolean().optional().describe('duplicate: true makes the copy a draft; otherwise it is as the original.'),
+    pageIds: z.array(z.string().min(1).max(600)).min(1).max(PAGES_MAX).optional().describe('reorder: every page (ID or route) once, in its new order.'),
+    keepOldAddress: z.boolean().optional().describe('setHome: false drops its old address.')
+  })
+  .strict();
+export type ManagePagesArgs = z.infer<typeof MANAGE_PAGES_ARGS>;
+
+export const MANAGE_PAGES_DESCRIPTION =
+  'Copy a page beside the original (duplicate), put every page in a new order (reorder), or make a published page Home at "/" (setHome; the previous Home moves to an address of its own, and an old address the website was exported with keeps working unless keepOldAddress is false).';
+export const MANAGE_PAGES_BRIEF = 'duplicate (pageId, title?, draft?), reorder (pageIds: every page once, in its new order), or setHome (pageId of a published page; keepOldAddress?).';
 
 const pagesListed = (host: ToolHost) => {
   const state = host.state();
@@ -94,4 +113,66 @@ export async function runManageRedirects(args: ManageRedirectsArgs, host: ToolHo
   const kept = redirectRecords(state).map((r) => `${r.from} → ${where(r)}`);
   const known = kept.length ? `Old addresses it keeps: ${kept.slice(0, 30).join(', ')}${kept.length > 30 ? ', …' : ''}.` : 'It keeps none.';
   return { ...out, content: { ...content, error: { ...content.error, message: `${content.error.message} ${known}` } } };
+}
+
+export async function runManagePages(args: ManagePagesArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  const state = host.state();
+  const issues: FieldIssue[] = [];
+  const allowed: Record<ManagePagesArgs['action'], Array<keyof ManagePagesArgs>> = { duplicate: ['pageId', 'title', 'draft'], reorder: ['pageIds'], setHome: ['pageId', 'keepOldAddress'] };
+  for (const k of Object.keys(args) as Array<keyof ManagePagesArgs>) {
+    if (k !== 'action' && args[k] !== undefined && !allowed[args.action].includes(k)) issues.push({ field: k, message: `${args.action} takes only ${allowed[args.action].join(', ')}` });
+  }
+  const missing = (field: string, ref: string) => issues.push({ field, message: `there is no page "${ref}". Pages: ${pagesListed(host)}` });
+  let op: EditOperation | null = null;
+  let label = '';
+  if (args.action === 'reorder') {
+    if (!args.pageIds) issues.push({ field: 'pageIds', message: 'reorder takes the pages in their new order' });
+    else {
+      const named: string[] = [];
+      args.pageIds.forEach((ref, i) => {
+        const id = pageIdFor(state, ref);
+        if (!id) missing(`pageIds[${i}]`, ref);
+        else if (named.includes(id)) issues.push({ field: `pageIds[${i}]`, message: `"${ref}" is already in the list: name each page once` });
+        else named.push(id);
+      });
+      // Every page, so a list meant as a partial move never puts the pages it leaves out somewhere the user did not ask.
+      const left = state.site.pageOrder.filter((id) => !named.includes(id));
+      if (left.length && issues.length === 0) issues.push({ field: 'pageIds', message: `name every page once, in its new order. Not named: ${left.map((id) => `${id} (${state.pages[id]?.route})`).join(', ')}` });
+      op = { type: 'page.reorder', pageIds: named };
+      label = 'Reorder pages';
+      if (!issues.length && named.every((id, i) => id === state.site.pageOrder[i])) return { ok: true, content: { ok: true, revision: host.revision(), note: 'The pages are already in that order.' } };
+    }
+  } else {
+    const pageId = args.pageId === undefined ? undefined : pageIdFor(state, args.pageId);
+    if (args.pageId === undefined) issues.push({ field: 'pageId', message: `${args.action} takes the page (ID or route)` });
+    else if (!pageId) missing('pageId', args.pageId);
+    if (pageId) {
+      const name = (state.pages[pageId].title || state.pages[pageId].route).slice(0, 60);
+      if (args.action === 'duplicate') {
+        if (args.title !== undefined && !args.title.trim()) issues.push({ field: 'title', message: 'a title has words: leave title out for the original\'s with "copy" after it' });
+        // The copy keeps the original's publication unless asked to be a draft: false asks for nothing more.
+        op = { type: 'page.duplicate', pageId, ...(args.title?.trim() ? { title: args.title.trim() } : {}), ...(args.draft ? { draft: true } : {}) };
+        label = `Duplicate page “${name}”`;
+      } else {
+        if (pageId === state.site.homePageId && !issues.length) return { ok: true, content: { ok: true, revision: host.revision(), note: `“${name}” is already the Home page.` } };
+        op = { type: 'page.setHome', pageId, ...(args.keepOldAddress !== undefined ? { keepOldAddress: args.keepOldAddress } : {}) };
+        label = `Make “${name}” the Home page`;
+      }
+    }
+  }
+  if (issues.length || !op) return fieldError(issues, 'Nothing was applied.');
+  const out = await applySelected([op], host, label, callId);
+  if (!out.ok) return out;
+  const after = host.state();
+  const content = out.content as Record<string, unknown>;
+  if (op.type === 'page.duplicate') {
+    const copy = (out.results?.[0] ?? {}) as { pageId?: string; route?: string };
+    // Whether it is a draft, so a copy of a draft is never taken for a published page.
+    return { ...out, content: { ...content, pageId: copy.pageId, route: copy.route, draft: !!(copy.pageId && after.pages[copy.pageId]?.draft) } };
+  }
+  if (op.type === 'page.setHome') {
+    const previous = state.site.homePageId;
+    return { ...out, content: { ...content, homePageId: op.pageId, ...(after.pages[previous] ? { previousHome: { pageId: previous, route: after.pages[previous].route } } : {}) } };
+  }
+  return { ...out, content: { ...content, pages: after.site.pageOrder.map((id) => after.pages[id]?.route ?? id) } };
 }

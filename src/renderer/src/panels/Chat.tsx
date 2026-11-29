@@ -1,6 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
 import { answeredImage, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
@@ -11,6 +11,8 @@ import { importAnswerImage, importIntoChat, importPastedAnswerImage, importPaste
 import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
 import { PROVIDER_LABELS, turnModelText, type TurnModel } from '@shared/turn-model';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
+import { newId } from '@shared/ids';
+import { holdQueuedAfter, queuedContext, queuedFor, queuedStep, queuedTarget, sameDestination, updateQueued, withQueued, type QueuedMessage } from '../lib/chatQueue';
 import { chatContextFor, codeDesign, composerScope, editScope, layoutName, requestTarget, retryView, seoChatView, seoViewName, targetKey, targetOf, grantedScope, withGrant } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
 import { chatSuggestions, workspaceStarters } from '../lib/chatSuggestions';
@@ -1420,7 +1422,19 @@ export function Chat() {
     setCaret(next.caret);
   };
 
-  const send = async (text = draft, context?: ChatContext): Promise<boolean> => {
+  // One send at a time, whoever starts it (the composer, a handed request, a queued follow-up): two started in the same
+  // render would both see `sending` unset.
+  const sendLock = useRef(false);
+  const send = async (text = draft, context?: ChatContext, opts?: { keepFocus?: boolean }): Promise<boolean> => {
+    if (sendLock.current) return false;
+    sendLock.current = true;
+    try {
+      return await sendOnce(text, context, opts);
+    } finally {
+      sendLock.current = false;
+    }
+  };
+  const sendOnce = async (text: string, context?: ChatContext, opts?: { keepFocus?: boolean }): Promise<boolean> => {
     // `/clear` never goes to the AI, from Enter or the Send button (#1356).
     if (!context && isClearCommand(text)) return (void clearCommand(), false);
     if (!text.trim() || running || sending || !conversation) return false;
@@ -1445,8 +1459,9 @@ export function Chat() {
     const opening = snap.workspaceKey;
     // Freeze the exact context at send time.
     const ctx: ChatContext = context ?? chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, mentions: named, ask: askMode, wide });
-    // Keep focus in the composer: the Send button is about to be disabled.
-    taRef.current?.focus();
+    // Keep focus in the composer: the Send button is about to be disabled. A queued message sent by itself leaves focus
+    // where the author has it.
+    if (!opts?.keepFocus) taRef.current?.focus();
     setSending(true);
     nearBottom.current = true;
     // What the writer holds is saved first, so the AI reads the post as the author sees it. Text that could not be
@@ -1492,6 +1507,131 @@ export function Chat() {
     return true;
   };
 
+  // A follow-up written while this conversation's request runs (#1998): queued by the composer, it is sent once that
+  // request has ended cleanly, and otherwise waits here, held, for the author to send, edit or cancel.
+  const queued = useStore((s) => {
+    const q = queuedFor(s.chatQueue, s.conversation?.id);
+    return q && q.workspaceKey === s.snapshot?.workspaceKey ? q : null;
+  });
+  /** Where the next message goes now, as a queued one records it: one queued for elsewhere waits for the author. */
+  const destination = useMemo<QueuedMessage['recipient']>(
+    () => (configured && next ? { provider: next.provider, id: next.id, ...(next.provider === 'local' ? { localServer: settings?.ai.local.baseURL ?? '' } : {}) } : null),
+    [configured, next?.provider, next?.id, settings?.ai.local.baseURL]
+  );
+  const changeQueued = (q: QueuedMessage, change: Partial<QueuedMessage> | null) => setState({ chatQueue: updateQueued(getState().chatQueue, q.conversationId, q.id, change) });
+  const STOPPED = 'You stopped the request before it.';
+  /** Queue what the composer holds, with its mode, target, reach, images and text files as they are now. */
+  const queueDraft = () => {
+    // `/clear` is a command, from the Queue button as from Enter (#1356).
+    if (isClearCommand(draft)) return void clearCommand();
+    if (!conversation || !runHere || !activeRunId || sending || !draft.trim()) return;
+    if (queued) return void toast('A follow-up is already queued. Edit or cancel it to queue another.', 'info');
+    if (dropping) return void toast('The dropped files are still being added. Queue your message once they show under it.', 'info');
+    // Checked now as a send would be, so what is queued can be sent as it is.
+    const about = askMode ? undefined : scope.component;
+    const code = about ? codeDesign(st, about.id) : null;
+    if (code && !getState().settings?.developerMode) return void toast(codeModeOff(code.name), 'info');
+    // The items it names with `@` go with it as a sent message's do (#1999), within the same limit.
+    const named = messageMentions(draft);
+    if (named.length > MAX_MENTIONS) return void toast(`A message can name up to ${MAX_MENTIONS} pages, sections, components, entries or assets with @. Remove some and queue it again.`, 'info');
+    const ctx = chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, mentions: named, ask: askMode, wide });
+    const s = getState();
+    // Questions the request asked before this was written were already seen: only a later one holds it.
+    const asked = working ? turnQuestions(working).length : 0;
+    // Queued behind a request already being stopped, it is the author's to send once they see how it ended.
+    const stopping = s.runStatus === 'stopping' && s.activeRunId === activeRunId;
+    const item: QueuedMessage = { id: newId('queued'), workspaceKey: snap.workspaceKey, conversationId: conversation.id, afterRunId: activeRunId, asked, text: draft, context: ctx, recipient: destination, ...(stopping ? { held: STOPPED } : {}) };
+    // The message, its images and its files leave the box together, as a sent one does.
+    const after = afterSendMessage(s.chatDrafts, s.chatImages, conversation.id, draft, ctx.assetIds ?? []);
+    const files = afterSendTextFiles(s.chatTextFiles, conversation.id, (ctx.textFiles ?? []).map((f) => f.id));
+    setState({ chatQueue: withQueued(s.chatQueue, conversation.id, item), chatDrafts: after.drafts, chatImages: after.images, chatTextFiles: files });
+    if (taRef.current) taRef.current.style.height = '';
+    setAnnounce(stopping ? 'Queued. It waits for you, as the request before it is stopping.' : 'Queued. It is sent if the current request finishes without a problem.');
+  };
+  /**
+   * Stop a request. A follow-up queued behind it is held from the press: the request may finish cleanly before main
+   * hears it, and the author has said they want to see how it ended first.
+   */
+  const stopRun = (runId: string) => {
+    const held = holdQueuedAfter(getState().chatQueue, runId, STOPPED);
+    if (held !== getState().chatQueue) setState({ chatQueue: held });
+    void api.ai.stop(runId);
+  };
+  /** Hold the queued message for the author, saying why. */
+  const holdQueued = (q: QueuedMessage, reason: string) => {
+    changeQueued(q, { held: reason });
+    setAnnounce(`Your queued message is waiting for you. ${reason}`);
+  };
+  /**
+   * Send the queued message as it was queued, its target checked against the project as the request before it left
+   * it. Refused, it stays here, held. `auto`: sent by itself, leaving focus where the author has it.
+   */
+  const sendQueued = (q: QueuedMessage, auto: boolean) => {
+    const now = queuedFor(getState().chatQueue, q.conversationId);
+    if (!now || now.id !== q.id || now.sending || now.editing) return;
+    const state = getState().snapshot?.state;
+    const checked = state ? queuedContext(q, state, viewport) : { error: 'The project is not open.' };
+    if ('error' in checked) {
+      if (!auto) toast(checked.error, 'info');
+      return holdQueued(q, checked.error);
+    }
+    // Claimed before anything is awaited, so nothing that renders meanwhile sends it again.
+    changeQueued(q, { sending: true });
+    const failed = (reason: string) => () => {
+      changeQueued(q, { sending: false, held: reason });
+      if (auto) setAnnounce(`Your queued message could not be sent. ${reason}`);
+    };
+    const refused = q.held ?? 'It could not be sent. Send it again, or edit it.';
+    void send(q.text, checked.ctx, { keepFocus: auto }).then((sent) => {
+      if (!sent) return failed(refused)();
+      changeQueued(q, null);
+      setAnnounce('Your queued message was sent.');
+    }, failed(refused));
+  };
+  /** Put the queued message back in the box with its own target, mode and attachments; it leaves the queue once it is there. */
+  const editQueued = async (q: QueuedMessage) => {
+    // Nothing sends or cancels it while it goes back; a hold that arrives meanwhile stays with it.
+    changeQueued(q, { editing: true });
+    const back = await putBackRequest(q.conversationId, { text: q.text, context: q.context }, 'Your queued message goes back into the message box, so you can change it and send it again.').catch(() => false);
+    changeQueued(q, back ? null : { editing: false });
+  };
+  const cancelQueued = (q: QueuedMessage) => {
+    changeQueued(q, null);
+    setAnnounce('Queued message cancelled.');
+    focusComposer();
+  };
+  // A queued message is sent only into the conversation it was written in while the author is there: leaving it holds
+  // the message, so coming back never sends it unseen.
+  const queueThread = useRef(conversation?.id);
+  useEffect(() => {
+    const left = queueThread.current;
+    queueThread.current = conversation?.id;
+    if (!left || left === conversation?.id) return;
+    const q = queuedFor(getState().chatQueue, left);
+    if (q && !q.held && !q.sending) setState({ chatQueue: updateQueued(getState().chatQueue, left, q.id, { held: 'You left this conversation before it was sent.' }) });
+  }, [conversation?.id]);
+  // The turn of the request it waits for, as this conversation shows it: its questions and its result decide.
+  const queuedTurn = queued ? msgs.find((m) => m.role === 'assistant' && m.runId === queued.afterRunId) : undefined;
+  // The project is released only once main has finished with the request, after its result arrives.
+  const aiBusy = !!snap.aiBusy;
+  /** Nothing runs, is being sent or saved, or is still being added: a queued message can go now. */
+  const queueIdle = !running && !sending && !aiBusy && !switching && !dropping;
+  useEffect(() => {
+    if (!queued) return;
+    const step = queuedStep(queued, queuedTurn, queueIdle);
+    if (step.kind === 'hold') return holdQueued(queued, step.reason);
+    if (step.kind !== 'send') return;
+    // It goes on its own only where it was meant to go when it was queued, and to a model known to have this
+    // conversation's messages, as a handed request does.
+    if (!destination) return holdQueued(queued, 'The AI is not set up. Connect a provider, then send it.');
+    if (!sameDestination(queued, destination) || !!switchNotice(msgs, next) || (msgs.length > 0 && next?.id == null)) return holdQueued(queued, 'Your next message goes to another model now. Check the model under the box, then send it.');
+    sendQueued(queued, true);
+    // `send` reads the state it needs when it runs; `next` is compared by what it names.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queued, queuedTurn, queueIdle, destination, msgs]);
+  /** A queued follow-up waits to go by itself: nothing else is sent before it. */
+  const queuePending = !!queued && !queued.held;
+
   // A request handed over from elsewhere in the editor (Create component's Build with AI) is sent as it was asked, with
   // its own page and task, when the chat can send it straight away. When it cannot (the AI is not set up, the switch
   // note says earlier messages would go to another model, or the send is refused), it waits by the composer until
@@ -1512,14 +1652,15 @@ export function Chat() {
   useEffect(() => {
     if (!handed) return;
     if (handed.workspaceKey !== snap.workspaceKey) return void setState({ chatRequest: null });
-    if (handed.held || !conversation || running || sending) return;
+    // A follow-up queued behind the request that ran goes first, once that request's result says whether it may.
+    if (handed.held || !conversation || running || sending || queuePending) return;
     // Earlier messages go with it, so it goes on its own only to a model known to have them: a server's model not known
     // yet could be another one than they went to.
     if (!configured || notice || (msgs.length > 0 && next?.id == null)) return void setState({ chatRequest: { ...handed, held: true } });
     sendHanded(handed);
     // `send` reads the state it needs when it runs.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [handed, conversation, running, sending, configured, notice, msgs.length, next?.id, snap.workspaceKey]);
+  }, [handed, conversation, running, sending, queuePending, configured, notice, msgs.length, next?.id, snap.workspaceKey]);
 
   /** Carry on with an unfinished request, with that request's own page and selection, leaving the draft alone. */
   const continueRequest = (user: ChatMessage | undefined, turn?: ChatMessage) => {
@@ -1648,7 +1789,8 @@ export function Chat() {
         (c) => {
           if (!stillOpen()) return;
           retargetDrops(null, null);
-          replaceThread(c, { chatDrafts: {}, chatImages: {}, chatTextFiles: {} });
+          // A queued follow-up goes with the messages it followed (#1998).
+          replaceThread(c, { chatDrafts: {}, chatImages: {}, chatTextFiles: {}, chatQueue: {} });
           focusComposer();
         },
         (e: Error) => stillOpen() && toast(e.message || 'Could not clear the history.', 'error')
@@ -1931,7 +2073,7 @@ export function Chat() {
                 onClick={() => {
                   // That request only, and its thread as it is now: the request may end before the thread opens.
                   const id = runThreadId;
-                  if (anyRunId) void api.ai.stop(anyRunId);
+                  if (anyRunId) stopRun(anyRunId);
                   toRunThread(id);
                 }}
               >
@@ -1986,7 +2128,7 @@ export function Chat() {
                 title={runMode === 'ask' ? 'Stop this question' : capturing ? 'Stop capturing the client review edition; the changes are kept' : 'Stop this request and undo its changes'}
                 onClick={() => {
                   // This request only: one that ended meanwhile is not followed by another being stopped.
-                  if (activeRunId) void api.ai.stop(activeRunId);
+                  if (activeRunId) stopRun(activeRunId);
                   focusComposer();
                 }}
               >
@@ -2017,6 +2159,39 @@ export function Chat() {
             <button className="link" disabled={sending} onClick={() => setState({ chatRequest: null })}>
               Discard
             </button>
+          </span>
+        </div>
+      )}
+      {queued && (
+        // Its changes are said once each through the chat's announcer, not by reading the whole card again.
+        <div className={`scope-note queued-message${queued.held ? ' held' : ''}`} data-queued-id={queued.id}>
+          <Clock />
+          <span>
+            <span className="queued-head">
+              <strong>{queued.sending ? 'Sending' : queued.held ? 'Waiting for you' : 'Queued'}</strong>
+              {!queued.sending && !queued.held && ' · sent if this request finishes without a problem'}
+              {queued.held && !queued.sending && <span className="queued-why"> · {queued.held}</span>}
+            </span>
+            <span className="queued-text">{queued.text.trim()}</span>
+            <span className="queued-target">{queuedTarget(queued.context)}</span>
+            <span className="queued-actions">
+              {queued.held && (
+                <button
+                  className="link"
+                  disabled={!queueIdle || !configured || !!queued.sending || !!queued.editing}
+                  title={running || aiBusy ? 'Available when the current request finishes' : !queueIdle ? 'Available in a moment' : undefined}
+                  onClick={() => sendQueued(queued, false)}
+                >
+                  Send now
+                </button>
+              )}
+              <button className="link" disabled={!!queued.sending || !!queued.editing || !!asking} title={asking ? 'Answer the question first' : undefined} onClick={() => void editQueued(queued)}>
+                Edit
+              </button>
+              <button className="link" disabled={!!queued.sending || !!queued.editing} onClick={() => cancelQueued(queued)}>
+                Cancel
+              </button>
+            </span>
           </span>
         </div>
       )}
@@ -2230,12 +2405,14 @@ export function Chat() {
                 ? 'Type your answer…'
                 : waiting
                   ? 'Waiting for the question…'
-                  : running
-                    ? 'Draft your next message…'
-                    : // What it applies to is named on the chip under the text, so the prompt can simply ask.
-                      askMode
-                      ? 'What would you like to know?'
-                      : 'What would you like to change?'
+                  : runHere && !queued
+                    ? 'Queue a follow-up…'
+                    : running
+                      ? 'Draft your next message…'
+                      : // What it applies to is named on the chip under the text, so the prompt can simply ask.
+                        askMode
+                        ? 'What would you like to know?'
+                        : 'What would you like to change?'
             }
             aria-label={asking ? 'Your answer' : 'Message'}
             aria-describedby={asking ? `ai-question-text${asking.question.widen ? ' ai-question-scope' : ''} ai-question-hint` : [headroom ? headroomId : '', scope.empty && !askMode && scopeChoices.length <= 1 ? `${headroomId}-scope` : ''].filter(Boolean).join(' ') || undefined}
@@ -2313,9 +2490,12 @@ export function Chat() {
                 // by an Enter meant for the answer.
                 if (e.repeat) return;
                 // An empty box sends nothing; a waiting question takes the text as its answer.
-                const action = composerAction({ text: composerText, waiting: !!asking, running, sinceAnswerMs: Date.now() - answeredAt.current });
-                if (action === 'answer') void answer(asking!, composerText, true);
-                else if (action === 'hold') toast('Your message is kept here. You can send it when the current request finishes.', 'info');
+                const action = composerAction({ text: composerText, waiting: !!asking || waiting, running, queue: runHere, sinceAnswerMs: Date.now() - answeredAt.current });
+                if (action === 'answer') {
+                  // The run waits on a question that has not shown yet: the text is neither an answer nor a follow-up.
+                  if (asking) void answer(asking, composerText, true);
+                } else if (action === 'queue') queueDraft();
+                else if (action === 'hold') toast('Your message is kept here. You can send it when the request in the other conversation finishes.', 'info');
                 else if (action === 'send') void send();
                 else if (action === 'clear') void clearCommand();
               }
@@ -2444,8 +2624,13 @@ export function Chat() {
               >
                 <ArrowUp />
               </button>
+            ) : runHere ? (
+              // While this conversation's request runs, the message is queued to go after it (#1998).
+              <button className="send-btn queue-btn" disabled={!draft.trim() || sending || waiting || dropping || !!queued} title={queued ? 'A follow-up is already queued' : dropping ? 'Available once the dropped files are added' : 'Queue to send when this request finishes'} onClick={(e) => e.detail <= 1 && queueDraft()}>
+                <Clock aria-hidden="true" /> Queue
+              </button>
             ) : (
-              <button className="send-btn" disabled={running || !draft.trim() || sending || switching} title={running ? 'You can send once this request finishes' : 'Send'} aria-label={running ? 'Send (available when the current request finishes)' : 'Send'} onClick={(e) => e.detail <= 1 && void send()}>
+              <button className="send-btn" disabled={running || !draft.trim() || sending || switching} title={running ? 'You can send once the request in the other conversation finishes' : 'Send'} aria-label={running ? 'Send (available when the other conversation’s request finishes)' : 'Send'} onClick={(e) => e.detail <= 1 && void send()}>
                 <ArrowUp />
               </button>
             )}
@@ -2995,15 +3180,15 @@ export function openChange(c: ChatChange) {
 }
 
 /**
- * Puts a turn's request back in the message box, on what it was sent about, so it can be edited and sent again. A
- * draft being written is never replaced without asking. `asEdit` sends it back as an edit whatever it was sent as: a
- * question whose answer said the request needs Developer mode is asked again as an edit once it is on (#2049).
+ * Put a request back in the composer of the conversation it was written in, with its own target, mode, images and
+ * text files, to edit and send again. Anything else in the box is replaced only once the author agrees (`confirmBody`
+ * says what comes back). `asEdit` puts it back as an edit whatever it was sent as: a question whose answer said the
+ * request needs Developer mode is asked again as an edit once it is on (#2049). True once it is back.
  */
-async function putRequestBack(m: ChatMessage, asEdit = false) {
+async function putBackRequest(conversationId: string, request: Pick<ChatMessage, 'text' | 'context'> | undefined, confirmBody: string, asEdit = false): Promise<boolean> {
   const conv = getState().conversation;
-  if (!conv) return;
+  if (!conv || conv.id !== conversationId) return false;
   const typed = draftFor(getState().chatDrafts, conv.id).trim();
-  const request = conv.messages[conv.messages.findIndex((x) => x.id === m.id) - 1];
   const original = request?.text;
   // The request's images come back with it, whether or not they are still in Assets: a missing one is shown so.
   const originalImages = Array.isArray(request?.context?.assetIds) ? request.context.assetIds.filter((id): id is string => typeof id === 'string') : [];
@@ -3017,7 +3202,7 @@ async function putRequestBack(m: ChatMessage, asEdit = false) {
   if ((typed && typed !== original?.trim()) || otherImages) {
     const ok = await confirmDialog({
       title: 'Replace your draft?',
-      body: 'The original request goes back into the message box, so you can edit it and try again.',
+      body: confirmBody,
       details: [
         { kind: 'lose', text: typed && typed !== original?.trim() ? (otherImages ? 'The message you’re writing now, and what’s attached to it, are replaced.' : 'The message you’re writing now is replaced.') : 'What’s attached to your message now is replaced.' },
         { kind: 'final', text: 'What’s replaced can’t be brought back.' }
@@ -3027,10 +3212,9 @@ async function putRequestBack(m: ChatMessage, asEdit = false) {
       icon: 'replace'
     });
     // The request goes back into the conversation it came from, and only while that one is still open.
-    if (ok !== true || getState().conversation?.id !== conv.id) return;
+    if (ok !== true || getState().conversation?.id !== conv.id) return false;
   }
-  const i = conv.messages.findIndex((x) => x.id === m.id);
-  const user = conv.messages[i - 1];
+  const user = request;
   if (user) {
     // Retry with the original target: same page, same component edited everywhere and same selection, not
     // whatever is selected now. Each is checked against the project as it is now; a target that has since been
@@ -3041,10 +3225,12 @@ async function putRequestBack(m: ChatMessage, asEdit = false) {
     const view = st ? retryView(st, ctx, { pageId: s.pageId, definitionMode: s.definitionMode }) : null;
     // A request about a post goes back to that post, in the writer, before the request goes back into the box: one the
     // writer cannot leave yet (text it could not save) stays open, and the box keeps what it holds.
-    if (view?.post && !(await openPost(view.post.collectionId, view.post.entryId))) return;
+    if (view?.post && !(await openPost(view.post.collectionId, view.post.entryId))) return false;
+    // Only into the conversation it came from, still open after the post's text was saved.
+    if (getState().conversation?.id !== conv.id) return false;
     // Anything written into the box while the open post was saving is the author's own: it is never replaced unasked.
     if (view?.post && (draftFor(getState().chatDrafts, conv.id).trim() !== typed || imagesFor(getState().chatImages, conv.id).join('\n') !== attached.join('\n') || filesKey(textFilesFor(getState().chatTextFiles, conv.id)) !== filesKey(attachedFiles)))
-      return void toast('The post is open. What you wrote meanwhile is kept, so the earlier request was not put back.', 'info');
+      return (toast('The post is open. What you wrote meanwhile is kept, so the earlier request was not put back.', 'info'), false);
     // A request about a page leaves the Posts workspace or the SEO view, and a collection's layout behind it, whose
     // post, view or layout would otherwise stay in front of the page it is about. A request about a layout goes back
     // to that layout, in Edit, so the request put back is about it again (#679).
@@ -3093,6 +3279,15 @@ async function putRequestBack(m: ChatMessage, asEdit = false) {
     sizeToFit(ta);
     ta?.focus();
   });
+  return true;
+}
+
+/** Put a turn's request back in the message box, on what it was sent about, to edit and send again (see putBackRequest). */
+async function putRequestBack(m: ChatMessage, asEdit = false) {
+  const conv = getState().conversation;
+  if (!conv) return;
+  const request = conv.messages[conv.messages.findIndex((x) => x.id === m.id) - 1];
+  await putBackRequest(conv.id, request, 'The original request goes back into the message box, so you can edit it and try again.', asEdit);
 }
 
 function ResultCard({
