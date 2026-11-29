@@ -55,7 +55,7 @@ export function publishedHeadParts(site: SiteDoc): { now: string; waits: string 
 export const consentPolicy = (waits: string): string => sha256Hex(waits).slice(0, 16);
 
 /** A string literal that is safe inside an inline <script>, whatever it holds. */
-const scriptString = (s: string) => JSON.stringify(s).replace(/[<  ]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+const scriptString = (s: string) => JSON.stringify(s).replace(/[<\u2028\u2029]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
 
 /**
  * The classic script that runs the choice, placed right after the <template> (see the file's comment). It listens

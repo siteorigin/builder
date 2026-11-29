@@ -1,7 +1,8 @@
 /**
- * Site settings' Integrations and Custom code sections in a real browser (#1485): what each action sends. A new
- * integration is added only by its Add button, never by leaving its field for Cancel or Escape; a removal sends its
- * null; code the check refuses stays in its field unsent, and code it takes is sent as typed.
+ * Site settings' Integrations and Custom code sections in a real browser (#1485, #1946): what each action sends. A new
+ * integration is added only by its Add button, never by leaving its field for Cancel or Escape; an added one's settings
+ * save one at a time; a removal sends its null; the consent switch says what waits for it; code the check refuses stays
+ * in its field unsent, and code it takes is sent as typed.
  */
 import { existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -101,7 +102,7 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await mount('integrations', site());
     await page.getByRole('button', { name: 'Add Fathom Analytics' }).click();
     const id = page.getByRole('textbox', { name: 'Site ID' });
-    await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.id')).toBe('integration-fathom-new-id');
+    await expect.poll(() => page.evaluate<string | undefined>('document.activeElement?.id')).toBe('integration-fathom-new-siteId');
     await id.fill('ABCDEFGH');
     // Leaving the field for Cancel saves nothing: the ID is only ever the form's until Add.
     await page.getByRole('button', { name: 'Cancel adding Fathom Analytics' }).click();
@@ -145,6 +146,39 @@ describe.skipIf(!browserInstalled)('Integrations and Custom code in Site setting
     await mount('integrations', site({ integrations: { fathom: { siteId: '???' } } }));
     expect(await page.getByText('Added, but not counting visits until its site ID is corrected.').count()).toBe(1);
     expect(await page.getByText('A Fathom site ID is a short code of letters and digits').count()).toBe(1);
+  });
+
+  it('adds Plausible from its two settings, sends each later change alone, and says what a bad address needs', async () => {
+    await mount('integrations', site({ baseUrl: 'https://riverside.example/' }));
+    await page.getByRole('button', { name: 'Add Plausible Analytics' }).click();
+    const domain = page.getByRole('textbox', { name: 'Domain or script ID' });
+    // The site's own domain is what it suggests.
+    expect(await domain.getAttribute('placeholder')).toBe('riverside.example');
+    await domain.fill('riverside.example');
+    await page.getByRole('textbox', { name: 'Custom domain (optional)' }).fill('http://stats.riverside.example');
+    await page.getByRole('button', { name: 'Add Plausible Analytics' }).click();
+    expect(await page.getByRole('alert').textContent()).toMatch(/^Enter the https:\/\/ address your own Plausible is served from/);
+    expect(await patches()).toEqual([]);
+    await page.getByRole('textbox', { name: 'Custom domain (optional)' }).fill('');
+    await page.keyboard.press('Enter');
+    expect(await patches()).toEqual([{ integrations: { plausible: { site: 'riverside.example' } } }]);
+    // Added, each setting saves on its own as it is left.
+    await mount('integrations', site({ integrations: { plausible: { site: 'riverside.example' } } }));
+    await page.getByRole('textbox', { name: 'Custom domain (optional)' }).fill('stats.riverside.example');
+    await page.locator('#elsewhere').click();
+    expect((await patches()).at(-1)).toEqual({ integrations: { plausible: { host: 'https://stats.riverside.example' } } });
+  });
+
+  it('turns the consent banner on and off, says what waits, and warns where an added service sets cookies without it', async () => {
+    await mount('integrations', site({ integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
+    expect(await page.getByText('It sets cookies: where visitors must agree first, turn on Ask visitors for consent.').count()).toBe(1);
+    await page.getByRole('switch', { name: 'Ask visitors for consent' }).click();
+    expect(await patches()).toEqual([{ privacyConsent: true }]);
+    await mount('integrations', site({ privacyConsent: true, headCode: '<script>1</script>', integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } }));
+    expect(await page.getByText('Waits until a visitor accepts: Google Analytics and the scripts in your head code.').count()).toBe(1);
+    expect(await page.getByText('It sets cookies').count()).toBe(0);
+    await mount('integrations', site({ privacyConsent: true }));
+    expect(await page.getByText('Nothing here waits for consent yet, so visitors are not asked.').count()).toBe(1);
   });
 
   it('sends head code and CSS as typed once they pass their checks, and keeps refused code unsent in its field', async () => {

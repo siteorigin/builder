@@ -549,6 +549,11 @@ export function fieldKey(operations: EditOperation[]): string {
           if (op.type === 'site.update' && k === 'search') return [k, op.search ? identityKeys(op.search) : null];
           // Each recovery link's label is a field of its own, known by where the link goes.
           if (op.type === 'site.update' && k === 'notFoundLinkText' && op.notFoundLinkText) return [k, op.notFoundLinkText.link.type, op.notFoundLinkText.link.target];
+          // Each integration's settings are their own fields, and removing one is another.
+          if (op.type === 'site.update' && k === 'integrations' && op.integrations) {
+            const given = op.integrations as Record<string, Record<string, unknown> | null | undefined>;
+            return [k, identityKeys(given).map((id) => (given[id] ? `${id}.${identityKeys(given[id]!).join(',')}` : id))];
+          }
           // So is the crawler policy, part by part: its paths and the crawlers it names are separate fields.
           if (op.type === 'site.update' && k === 'crawlerPolicy') return [k, op.crawlerPolicy ? identityKeys(op.crawlerPolicy) : null];
           // And what a page is, fact by fact; choosing its type is a field of its own.

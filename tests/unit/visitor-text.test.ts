@@ -206,11 +206,15 @@ describe('the generated wording', () => {
     const english = (s: ProjectState) => JSON.parse(/const ENGLISH = (.*);/.exec(generateProject(s).get(`${RUNTIME_DIR}/visitor-text.js`)!)![1]) as Record<string, string[]>;
     let s = apply(fresh(), { type: 'site.update', language: 'sv', visitorText: { language: 'sv', text: { menu: 'Menu' } } });
     s = apply(s, { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'ur' }, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'en-GB' });
-    const all = (drop: string[]) => VISITOR_TEXT_KEYS.filter((k) => !drop.includes(k));
-    // No Light/Dark switch on this site, so its name goes nowhere, English or not.
+    const consent = ['consentTitle', 'consentMessage', 'consentAccept', 'consentReject', 'consentSettings'];
+    const all = (drop: string[], banner = false) => VISITOR_TEXT_KEYS.filter((k) => !drop.includes(k) && (banner || !consent.includes(k)));
+    // No Light/Dark switch and no consent banner on this site, so their words go nowhere, English or not.
     expect(english(s)).toEqual({ sv: all(['menu', 'themeToggle']), ur: all(['themeToggle']) });
     s = apply(s, { type: 'token.setColorScheme', mode: 'toggle' });
     expect(english(s)).toEqual({ sv: all(['menu']), ur: all([]) });
+    // A site that shows the consent banner says its words too.
+    const asking = apply(s, { type: 'site.update', privacyConsent: true, integrations: { googleAnalytics: { measurementId: 'G-AB12CD34EF' } } });
+    expect(english(asking)).toEqual({ sv: all(['menu'], true), ur: all([], true) });
     // Languages with wording of their own say none of it in English, and the export carries their words.
     s = apply(s, { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'es' }, { type: 'page.update', pageId: Object.values(s.pages).find((p) => !['About', 'Contact'].includes(p.title))!.id, language: 'zh-TW' });
     expect(english(s)).toEqual({ sv: all(['menu']), ur: all([]) });

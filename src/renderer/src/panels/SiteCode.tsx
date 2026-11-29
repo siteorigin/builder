@@ -126,9 +126,9 @@ const settingName = (field: IntegrationField) => field.label.replace(/^[A-Z](?=[
 /** A setting's label, which says when the integration works without it. */
 const fieldLabel = (field: IntegrationField) => (field.optional ? `${field.label} (optional)` : field.label);
 
-/** What an integration's setting suggests: the site's own domain, for a domain the service knows the site by. */
+/** What an integration's setting suggests: the site's own domain, for the domain a service knows the site by. */
 function placeholderFor(field: IntegrationField, site: SiteDoc): string {
-  if (field.key !== 'domain' || typeof site.baseUrl !== 'string') return field.placeholder;
+  if (!field.siteDomain || typeof site.baseUrl !== 'string') return field.placeholder;
   try {
     return new URL(site.baseUrl).hostname || field.placeholder;
   } catch {

@@ -40,6 +40,8 @@ export interface IntegrationField {
   optional?: true;
   /** What a required one says while it is empty. */
   missing?: string;
+  /** It may be the site's own domain, which Site settings suggests. */
+  siteDomain?: true;
   /** The value as it is kept: without the space around it, in the form the service uses. */
   text(v: unknown): string;
   /** Why a value (as `text` keeps it, and not empty) cannot be used, or null when it can. */
@@ -164,6 +166,7 @@ export const INTEGRATIONS: readonly Integration[] = [
       {
         key: 'site',
         label: 'Domain or script ID',
+        siteDomain: true,
         info: 'The site’s domain as you added it in Plausible (example.com), or the script ID in its Site installation snippet (pa-…, from …/js/pa-….js).',
         placeholder: 'example.com',
         max: 253,
