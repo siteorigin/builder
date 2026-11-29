@@ -61,7 +61,7 @@ import { createAgentSources } from './sources/agent';
 import { sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
 import type { AgentLibrary, AuthorSave } from '@agent/orchestrator';
-import { checkPlan, knownPosts, planOperations, planPostImport, selectPlan, type PostImportPlan } from './posts-import/plan';
+import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, selectPlan, type PostImportPlan } from './posts-import/plan';
 import { postImportPreview } from './posts-import/preview';
 import { dropPlan, loadPlan, storePlan, sweepPlans, type StoredPlan } from './posts-import/review-store';
 import { readContained } from './posts-import/files';
@@ -4684,13 +4684,17 @@ export class Controller {
 
   /**
    * Choose a WordPress export or a folder of Markdown posts (the chooser, unless `path` is given), read it in the
-   * import reader, and plan the import, writing nothing. The review replaces any earlier one.
+   * import reader, and plan the import into collection `collectionId`, writing nothing. The review replaces any
+   * earlier one.
    */
-  async reviewPostImport(kind: PostImportKind, opening: string, path?: string): Promise<PostImportReviewResult> {
+  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string, path?: string): Promise<PostImportReviewResult> {
     const s = this.session;
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     if (!s || opening !== this.workspaceKey || this.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    // A collection posts can't go into says so before a chooser opens.
+    const target = postImportTargetProblem(s.state, collectionId);
+    if (target) return { ok: false, message: target };
     this.setPostImport(null);
     const generation = ++this.postReviews;
     let file = path;
@@ -4712,7 +4716,7 @@ export class Controller {
       const read = perf.span('posts.read', { kind });
       try {
         // The posts imported before, so a link to one this export leaves out still goes to its entry (#1519).
-        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state) : undefined);
+        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state, collectionId) : undefined);
       } catch (e) {
         return { ok: false, message: (e as Error).message };
       } finally {
@@ -4725,7 +4729,7 @@ export class Controller {
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
       // copies of every post are never in memory at once; one that can't needs only its reason.
-      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false });
+      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false, collectionId });
       const id = randomUUID();
       let stored: StoredPlan | null = null;
       if (!plan.problems.length) {

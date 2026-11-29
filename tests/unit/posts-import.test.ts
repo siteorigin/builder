@@ -2231,3 +2231,59 @@ describe('what a link between imported posts says after its file (#1545)', () =>
     expect(replaced({ replacementPageId: after.site.homePageId })).toEqual({ type: 'page', target: after.site.homePageId });
   });
 });
+
+describe('importing posts into a collection other than Posts (#1917)', () => {
+  /** The Business starter with Posts, then Notices: a second collection of articles at /notices/, and Courses, of records. */
+  const twoCollections = () => {
+    let s = site();
+    s = applyOperations(s, [
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'collection.create', collectionId: 'notices', name: 'Notices', kind: 'editorial', hasBody: true, pages: { detail: true, archive: true }, route: '/notices/' },
+      { type: 'collection.create', collectionId: 'courses', name: 'Courses', kind: 'structured', hasBody: false, pages: { detail: true, archive: true }, route: '/courses/' }
+    ] as EditOperation[]).state;
+    return s;
+  };
+
+  it('plans a Markdown folder into the collection chosen, at its own address, leaving Posts as it is', async () => {
+    const s = twoCollections();
+    const source = await readMarkdownFolder(markdownFolder(), pages(s));
+    const plan = planPostImport(s, source, '2026-11-24', { collectionId: 'notices' });
+    expect(plan.problems).toEqual([]);
+    expect(plan.collection).toEqual({ id: 'notices', name: 'Notices', route: '/notices/', create: false });
+    expect(plan.posts.map((p) => p.route)).toEqual(['/notices/open-day/', '/notices/bad-draft/', '/notices/no-settings/', '/notices/winter-hours/']);
+    expect(postImportPreview('r', plan).collection).toEqual({ id: 'notices', name: 'Notices', route: '/notices/', create: false });
+    const ops = planOperations(plan, new Map(plan.media.map((m) => [m.key, 'a_x'])), []);
+    expect(ops.some((o) => o.type === 'collection.create')).toBe(false);
+    expect(ops.filter((o) => o.type === 'entry.create').every((o) => (o as { collectionId: string }).collectionId === 'notices')).toBe(true);
+    const { state: after } = applyOperations(s, planOperations(plan, new Map(), []));
+    expect(Object.values(after.collections.notices.entries).map((e) => e.title)).toEqual(['Open day: meet the bakers', 'Broken setting', 'A note without settings', 'Winter hours']);
+    expect(after.collections.notices.settings.taxonomies.categories.terms).toEqual({ events: { label: 'Events' }, news: { label: 'News' } });
+    expect(Object.keys(after.collections.posts.entries)).toEqual([]);
+  });
+
+  it('knows a WordPress export imported into that collection again, and links to its posts there first', async () => {
+    const s = twoCollections();
+    const dir = wordpressFolder();
+    const first = planPostImport(s, await readWordPress(join(dir, 'export.xml'), pages(s)), '2026-11-24', { collectionId: 'notices' });
+    expect(first.problems).toEqual([]);
+    const { state: after } = applyOperations(s, planOperations(first, new Map(first.media.map((m, i) => [m.key, `a_${i}`])), first.media.map((m, i) => ({ id: `a_${i}`, name: m.key, file: `static/assets/n${i}-1a2b3c4d.jpg`, mime: 'image/jpeg', bytes: 1, hash: `n${i}`, kind: 'image' as const, createdAt: '' }))));
+    // Imported again into the same collection: every post is known; into Posts, every one is new there.
+    const again = planPostImport(after, await readWordPress(join(dir, 'export.xml'), pages(after), undefined, knownPosts(after, 'notices')), '2026-11-24', { collectionId: 'notices' });
+    expect(again.posts.length).toBeGreaterThan(0);
+    expect(again.posts.every((p) => p.existing)).toBe(true);
+    expect(planPostImport(after, await readWordPress(join(dir, 'export.xml'), pages(after)), '2026-11-24').posts.some((p) => p.existing)).toBe(false);
+    // The posts imported before are linked to in whichever collection holds them.
+    const ids = Object.values(knownPosts(after, 'posts').ids)[0];
+    expect(Object.values(ids).every((id) => Object.hasOwn(after.collections.notices.entries, id))).toBe(true);
+  });
+
+  it('refuses a collection of records, a synced one, and one no longer in the project, naming why', async () => {
+    const s = twoCollections();
+    const source = await readMarkdownFolder(markdownFolder(), pages(s));
+    expect(planPostImport(s, structuredClone(source), '2026-11-24', { collectionId: 'courses' }).problems).toEqual(['The Courses collection holds records rather than articles, so posts can’t be imported into it. Import them into a collection of articles.']);
+    const synced = structuredClone(s);
+    synced.collections.notices.settings.sourceId = 'feed';
+    expect(planPostImport(synced, structuredClone(source), '2026-11-24', { collectionId: 'notices' }).problems).toEqual(['The Notices collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.']);
+    expect(planPostImport(s, structuredClone(source), '2026-11-24', { collectionId: 'gone' }).problems).toEqual(['That collection is no longer in the project.']);
+  });
+});

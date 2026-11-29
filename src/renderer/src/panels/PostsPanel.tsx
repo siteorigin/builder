@@ -626,7 +626,8 @@ export function PostsPanel() {
   const formTarget = addTarget.current && Object.hasOwn(state.collections, addTarget.current.collectionId) ? state.collections[addTarget.current.collectionId] : collection;
   const dated = collectionKind(collection?.settings) === 'editorial';
   const groupings = collection ? postTaxonomies(collection) : [];
-  const canImport = !collection || isBlog;
+  // Posts from WordPress or a Markdown folder go into any collection of articles; with none, the import makes Posts.
+  const canImport = !collection || dated;
   const setSort = (s: PostSort) => {
     lastSort = s;
     setSortState(s);
@@ -787,12 +788,16 @@ export function PostsPanel() {
     }
   };
 
-  /** Read a WordPress export or a folder of Markdown posts, once the post being written is saved, and review it. */
+  /**
+   * Read a WordPress export or a folder of Markdown posts, once the post being written is saved, and review importing
+   * it into the collection shown when it was asked for (Posts, made by the import, while there is none).
+   */
   const importFrom = async (kind: PostImportKind) => {
+    const into = collection?.settings.id ?? POSTS_COLLECTION_ID;
     if (reading || !(await openSaved())) return;
     setReading(true);
     try {
-      await reviewPostImport(kind);
+      await reviewPostImport(kind, into);
     } finally {
       setReading(false);
     }

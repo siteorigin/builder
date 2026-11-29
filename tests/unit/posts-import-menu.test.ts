@@ -90,7 +90,7 @@ async function reviewed({ picture = true, fullMenu = false } = {}) {
   c.windowClosed();
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   const opening = c.snapshot()!.workspaceKey;
-  const review = await c.reviewPostImport('markdown', opening, posts);
+  const review = await c.reviewPostImport('markdown', opening, 'posts', posts);
   if (!review.ok) throw new Error(review.message);
   return { c, commit: (addToNavigation: boolean) => c.commitPostImport(review.preview.id, opening, addToNavigation) };
 }

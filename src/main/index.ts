@@ -956,7 +956,7 @@ function registerIpc() {
     if (typeof id !== 'string' || typeof digest !== 'string' || !at || typeof opening !== 'string' || !Number.isInteger(revision)) return { ok: false, message: 'That place can’t take a component.' };
     return controller.insertSavedComponent(id, digest, at, opening, revision as number);
   });
-  handle('project:reviewPostImport', (kind: unknown, opening: unknown) => controller.reviewPostImport(kind === 'markdown' ? 'markdown' : 'wordpress', String(opening ?? '')));
+  handle('project:reviewPostImport', (kind: unknown, opening: unknown, collectionId: unknown) => controller.reviewPostImport(kind === 'markdown' ? 'markdown' : 'wordpress', String(opening ?? ''), String(collectionId ?? '')));
   handle('project:commitPostImport', (id: unknown, opening: unknown, addToNavigation: unknown, existing: unknown) =>
     controller.commitPostImport(String(id ?? ''), String(opening ?? ''), addToNavigation === true, existing === 'update' ? 'update' : 'skip')
   );

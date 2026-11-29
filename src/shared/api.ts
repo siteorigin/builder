@@ -1346,7 +1346,8 @@ export interface PostImportPreview {
   source: string;
   /** The old site's address, when the export says. */
   site?: string;
-  collection: { name: string; route: string; create: boolean };
+  /** The collection the posts go into: made by the import when `create`. */
+  collection: { id: string; name: string; route: string; create: boolean };
   posts: PostImportPreviewPost[];
   /** How many of the posts are already in the project. The other counts are those of importing with them skipped. */
   existing: number;
@@ -1845,10 +1846,12 @@ export interface BuilderApi {
      */
     insertSavedComponent(id: string, digest: string, place: SavedInsertPlace, opening: string, revision: number): Promise<SavedInsertResult>;
     /**
-     * Choose a WordPress export or a folder of Markdown posts and read it, writing nothing: what importing it into the
-     * project open as `opening` would do. The review holds until it is imported, cancelled, or another takes its place.
+     * Choose a WordPress export or a folder of Markdown posts and read it, writing nothing: what importing it into
+     * collection `collectionId` of the project open as `opening` would do (Posts, which the import makes when the
+     * project has none, or any other collection of articles). The review holds until it is imported, cancelled, or
+     * another takes its place.
      */
-    reviewPostImport(kind: PostImportKind, opening: string): Promise<PostImportReviewResult>;
+    reviewPostImport(kind: PostImportKind, opening: string, collectionId: string): Promise<PostImportReviewResult>;
     /** Import the posts of review `id`, as one change, while the project is still as it was reviewed. */
     commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting): Promise<PostImportResult>;
     /** Forget review `id`: nothing of it is imported. */

@@ -6,7 +6,7 @@
  */
 import type { AssetRecord, CollectionTaxonomy, EntryDoc, LinkValue, ProjectState, RichBlock, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, archiveRouteOwner, findEntry, hasArchivePages, hasTermArchives, hasDetailPages, isDeviceName, isTermId, routeOwners, underArchiveFolder, type RouteOwner } from '@shared/collections';
+import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, findEntry, hasArchivePages, hasTermArchives, hasDetailPages, isDeviceName, isSyncedCollection, isTermId, routeOwners, underArchiveFolder, type RouteOwner } from '@shared/collections';
 import { archivePathTail, archiveRoute } from '@shared/archives';
 import { hasTerm, publishedEntries } from '@shared/entry-feed';
 import { isArticleDate, todayArticleDate } from '@shared/articles';
@@ -183,14 +183,14 @@ function heldBy(o: RouteOwner): string {
 }
 
 /**
- * The entries of the Posts collection that `source`'s posts were imported as before (#1519), by post key: one keeping
+ * The entries of collection `collectionId` that `source`'s posts were imported as before (#1519), by post key: one keeping
  * the WordPress post's ID on the same site, else one at the post's old address (its own, or one kept for it) that came
  * from no other site and no other post of it. Each entry is one post's at most. A Markdown folder names no site, so its
  * posts are always new.
  */
-function alreadyImported(state: ProjectState, source: ParsedSource, route: string): Map<string, EntryDoc> {
+function alreadyImported(state: ProjectState, source: ParsedSource, route: string, collectionId: string): Map<string, EntryDoc> {
   const out = new Map<string, EntryDoc>();
-  const c = Object.hasOwn(state.collections, POSTS_COLLECTION_ID) ? state.collections[POSTS_COLLECTION_ID] : undefined;
+  const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   if (!c || source.kind !== 'wordpress') return out;
   const site = source.siteKey;
   const byPost = new Map<string, EntryDoc>();
@@ -226,22 +226,27 @@ function alreadyImported(state: ProjectState, source: ParsedSource, route: strin
   return out;
 }
 
-/** The posts of `state` imported before, for the reader to link to (see KnownPosts). */
-export function knownPosts(state: ProjectState): KnownPosts {
+/**
+ * The posts of `state` imported before, for the reader to link to (see KnownPosts): in every collection, those of
+ * `collectionId` (the one imported into) first, so a post imported into two collections is linked to in this one.
+ */
+export function knownPosts(state: ProjectState, collectionId = POSTS_COLLECTION_ID): KnownPosts {
   const out: KnownPosts = { ids: {}, paths: {}, mount: siteMount(state.site) };
-  const c = Object.hasOwn(state.collections, POSTS_COLLECTION_ID) ? state.collections[POSTS_COLLECTION_ID] : undefined;
-  if (!c) return out;
   const origin = (e: EntryDoc | undefined) => (e?.imported && typeof e.imported.site === 'string' && typeof e.imported.postId === 'string' ? e.imported : undefined);
-  for (const e of Object.values(c.entries)) {
-    const from = origin(e);
-    if (!from) continue;
-    const ids = Object.hasOwn(out.ids, from.site) ? out.ids[from.site] : (out.ids[from.site] = {});
-    ids[from.postId] = e.id;
-  }
-  for (const r of redirectRecords(state)) {
-    const from = r.entryId !== undefined && Object.hasOwn(c.entries, r.entryId) ? origin(c.entries[r.entryId]) : undefined;
-    if (from) out.paths[lower(r.from)] = { entryId: r.entryId!, site: from.site };
-  }
+  const collections = Object.values(state.collections).sort((a, b) => Number(b.settings.id === collectionId) - Number(a.settings.id === collectionId));
+  for (const c of collections)
+    for (const e of Object.values(c.entries)) {
+      const from = origin(e);
+      if (!from) continue;
+      const ids = Object.hasOwn(out.ids, from.site) ? out.ids[from.site] : (out.ids[from.site] = {});
+      if (!Object.hasOwn(ids, from.postId)) ids[from.postId] = e.id;
+    }
+  const records = redirectRecords(state);
+  for (const c of collections)
+    for (const r of records) {
+      const from = r.entryId !== undefined && Object.hasOwn(c.entries, r.entryId) ? origin(c.entries[r.entryId]) : undefined;
+      if (from && !Object.hasOwn(out.paths, lower(r.from))) out.paths[lower(r.from)] = { entryId: r.entryId!, site: from.site };
+    }
   return out;
 }
 
@@ -314,14 +319,30 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
 }
 
 /**
- * Plans `source` into `state`'s Posts collection (made when the project has none). Never changes `state`. With
+ * Why posts can't be imported into collection `collectionId` of `state`, or null. Posts are articles: a collection of
+ * records takes its entries from a spreadsheet instead, and one synced from a source has its entries written by the
+ * source alone. Posts alone may be missing, since the import makes it.
+ */
+export function postImportTargetProblem(state: ProjectState, collectionId: string): string | null {
+  const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
+  if (!c) return collectionId === POSTS_COLLECTION_ID ? null : 'That collection is no longer in the project.';
+  const name = c.settings.name;
+  if (collectionKind(c.settings) !== 'editorial') return `The ${name} collection holds records rather than articles, so posts can’t be imported into it. Import them into a collection of articles.`;
+  if (isSyncedCollection(c.settings)) return `The ${name} collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.`;
+  return null;
+}
+
+/**
+ * Plans `source` into `state`'s collection `collectionId` (Posts by default, made when the project has none; any other
+ * must be an editorial collection the project has, edited here rather than synced). Never changes `state`. With
  * `consume`, each post's text as read is let go of once its own is planned (`source` is then the plan's to spend): a
  * read's posts and their plan are never both held whole. With `check: false`, what the engine would refuse is left
  * for checkPlan to find, against the same state.
  */
-export function planPostImport(state: ProjectState, source: ParsedSource, today = todayArticleDate(), opts: { consume?: boolean; check?: boolean } = {}): PostImportPlan {
+export function planPostImport(state: ProjectState, source: ParsedSource, today = todayArticleDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string } = {}): PostImportPlan {
   const problems: string[] = [];
-  const existing = Object.hasOwn(state.collections, POSTS_COLLECTION_ID) ? state.collections[POSTS_COLLECTION_ID] : undefined;
+  const collectionId = opts.collectionId ?? POSTS_COLLECTION_ID;
+  const existing = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   const route = existing?.settings.route ?? PRESET_ROUTE;
   const name = existing?.settings.name ?? 'Posts';
   const owners = routeOwners(state);
@@ -331,8 +352,10 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   // A new Posts collection has an archive at its address; an existing one, only when it says so.
   const archived = !existing || hasArchivePages(existing.settings);
   // Imported posts keep their old permalinks working, which needs pages of their own to send visitors to.
-  if (existing && !hasDetailPages(existing.settings)) problems.push(`The ${name} collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.`);
-  if (!existing) {
+  const target = postImportTargetProblem(state, collectionId);
+  if (target) problems.push(target);
+  else if (existing && !hasDetailPages(existing.settings)) problems.push(`The ${name} collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.`);
+  if (!existing && !target) {
     const holder = taken.get(lower(route))?.label ?? owners.find((o) => underArchiveFolder(route, o.route))?.label ?? archiveRouteOwner(state, route)?.label;
     if (holder) problems.push(`The posts would go to ${route}, which is the address of ${holder}. Move that first, then import again.`);
     if (Object.keys(state.collections).length >= 20) problems.push('The project already has as many collections as it can, and it has no Posts collection to import into.');
@@ -340,7 +363,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
 
   // Categories and tags: the collection's own, then any the posts bring.
   const taxonomies: Record<string, CollectionTaxonomy> = structuredClone(existing?.settings.taxonomies ?? {});
-  const already = alreadyImported(state, source, route);
+  const already = alreadyImported(state, source, route, collectionId);
   const skipped = [...source.skipped];
   const addedTaxonomies: TaxonomyId[] = [];
   let taxChanged = !existing;
@@ -673,7 +696,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       if (planned.has(k)) return lose('it is the address of an imported post');
       if (lower(to) === k) return null;
       const reserved = underArchiveFolder(route, from) && archivePathTail(route, from) !== null;
-      const holder = taken.get(k) ?? archiveRouteOwner(state, from, POSTS_COLLECTION_ID);
+      const holder = taken.get(k) ?? archiveRouteOwner(state, from, collectionId);
       if (!holder && reserved) return lose(`it is the address of the ${name} collection's archive pages`);
       if (holder) return lose(heldBy(holder));
       sent.set(asked, to);
@@ -697,7 +720,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   }
   const plan: PostImportPlan = {
     source: { kind: source.kind, label: source.label, ...(source.site ? { site: source.site } : {}), ...(source.siteKey ? { siteKey: source.siteKey } : {}) },
-    collection: { id: POSTS_COLLECTION_ID, name, route, create: !existing },
+    collection: { id: collectionId, name, route, create: !existing },
     taxonomies: taxChanged ? taxonomies : null,
     termLabels: Object.fromEntries(Object.keys(TAXONOMIES).map((tax) => [tax, Object.fromEntries(Object.entries(taxonomies[tax]?.terms ?? {}).map(([id, v]) => [id, v.label]))])) as PostImportPlan['termLabels'],
     newTerms,
