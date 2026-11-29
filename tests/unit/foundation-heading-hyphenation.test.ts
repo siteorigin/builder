@@ -6,7 +6,7 @@
  * a word without a dictionary inside its box.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, webkit, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const RELEASES = ['resources/packs/foundation/pack.json', 'resources/packs-dev/foundation-alt/pack.json'];
@@ -123,5 +123,46 @@ describe.skipIf(!browserInstalled)('a long German heading word in a narrow colum
     // ...and the theme moves it to its own line whole.
     const themed = await lay(baseCss(file), SHORT, 200, NO_EMERGENCY);
     expect(themed.index).toBe(-1);
+  });
+});
+
+/**
+ * WebKit takes the first hyphenation point a long word allows even when the letters before it are wider than the
+ * line, and then never falls back to the body's `overflow-wrap: anywhere` for them (issue #1844): at 200% text a
+ * Page introduction's "Nutzungsbedingungen" set "Nutzungs-" on a line of its own, past the viewport's edge. Here the
+ * column is narrower than the first syllable of each word, at any font, so only the emergency wrap keeps it inside.
+ */
+const webkitInstalled = existsSync(webkit.executablePath());
+describe.skipIf(!webkitInstalled)('a long German heading word in a column narrower than its first syllable, in WebKit', () => {
+  let browser: Browser;
+  let page: Page;
+  beforeAll(async () => {
+    browser = await webkit.launch();
+    page = await browser.newPage({ viewport: { width: 320, height: 640 } });
+  });
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  const WORDS = ['Nutzungsbedingungen', 'Hochwasserschutzmaßnahmen', 'Strumpfhosenfabrikanten', 'Schriftstellerverband'];
+
+  it.each(RELEASES)('%s keeps every line of the heading inside it', async (file) => {
+    for (const word of WORDS) {
+      await page.setContent(
+        `<!doctype html><html lang="de"><head><style>${baseCss(file)}</style><style>
+          body { margin: 0; font-family: Georgia, 'Times New Roman', serif; }
+          h1 { box-sizing: border-box; width: 160px; margin: 0 16px; font-size: 72px; line-height: 1.1; }
+        </style></head><body><h1>${word} und Abendkasse</h1></body></html>`,
+      );
+      const result = await page.evaluate<{ right: number; edge: number; width: number }>(`(() => {
+        const h1 = document.querySelector('h1');
+        const range = document.createRange();
+        range.selectNodeContents(h1);
+        const right = Math.max(...[...range.getClientRects()].map((r) => r.right));
+        return { right, edge: h1.getBoundingClientRect().right, width: document.documentElement.scrollWidth };
+      })()`);
+      expect(result.right, word).toBeLessThanOrEqual(result.edge + 0.5);
+      expect(result.width, word).toBeLessThanOrEqual(320);
+    }
   });
 });
