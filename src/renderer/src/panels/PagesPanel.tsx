@@ -16,7 +16,7 @@ import { DraftInput, Field, SwitchRow, keepRefusedText, openSection, rovingKeys,
 import { isImeComposing } from '../lib/ime';
 import { goToShellPart, openArchiveLayout, openLayout, selectPage, setMode } from '../lib/actions';
 import { visitAddress } from './Canvas';
-import { headerMenu as findHeaderMenu, headerMenuRoom, headerMenuSlotUnder } from '@engine/tree';
+import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder } from '@engine/tree';
 import { isDraftPage } from '@generator/index';
 import { isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
 import { catalogueComponent } from '@catalogue/index';
@@ -519,6 +519,11 @@ export function PagesPanel() {
   const room = headerMenuRoom(st);
   const menuMax = room?.max;
   const menuFull = !!room?.full;
+  // A page at the top level joins the footer's links too, while they have room (#1882); one inside another doesn't.
+  const footerRoom = parent ? null : footerMenuRoom(st);
+  const toHeader = !!headerMenu && !menuFull;
+  const toFooter = !!footerRoom && !footerRoom.full;
+  const navLabel = toHeader ? `Add to header menu${toFooter ? ' and footer links' : ''}${navNote ? `, ${navNote}` : ''}` : toFooter ? 'Add to footer links' : 'Add to header menu';
   /** Select the shared header and land on its navigation list, ready to edit. */
   const editMenu = () => {
     if (!headerMenu) return;
@@ -538,7 +543,7 @@ export function PagesPanel() {
     const t = title.trim();
     if (!t || creating || dateMissing || titleOver) return;
     setCreating(true);
-    const nav = addToNav && !!headerMenu && !menuFull;
+    const nav = addToNav && (toHeader || toFooter);
     // Sent against the snapshot the address was previewed on: a project that changed meanwhile previews again
     // rather than taking an address it no longer has free.
     const kind = asArticle ? { starter, articleDate } : { starter };
@@ -551,7 +556,7 @@ export function PagesPanel() {
     setCreating(false);
     const id = r?.[0]?.pageId as string | undefined;
     if (!id) return addInput.current?.focus();
-    if (nav && r?.[0]?.addedToNavigation === false) toast(`Added ${t}. The header menu is full, so it isn’t in the menu yet.`, 'info', { label: 'Edit menu', run: editMenu });
+    if (nav && toHeader && r?.[0]?.addedToNavigation === false) toast(`Added ${t}. The header menu is full, so it isn’t in the menu yet.`, 'info', { label: 'Edit menu', run: editMenu });
     closeForm();
     setQuery('');
     selectPage(id);
@@ -917,20 +922,20 @@ export function PagesPanel() {
                 </span>
               </div>
             )}
-            {headerMenu && (
+            {(headerMenu || footerRoom) && (
               <div className="pages-add-field stack">
                 <label className="pages-add-check">
                   <input
                     type="checkbox"
-                    checked={addToNav && !menuFull}
-                    disabled={creating || menuFull}
+                    checked={addToNav && (toHeader || toFooter)}
+                    disabled={creating || !(toHeader || toFooter)}
                     aria-describedby={menuFull ? 'pages-add-menu-full' : undefined}
                     onChange={(e) => {
                       navChosen.current = true;
                       setAddToNav(e.target.checked);
                     }}
                   />
-                  {navNote ? `Add to header menu, ${navNote}` : 'Add to header menu'}
+                  {navLabel}
                 </label>
                 {menuFull && (
                   <span className="note" id="pages-add-menu-full">

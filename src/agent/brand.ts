@@ -345,7 +345,13 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
       if (followsSiteName(state, p.node, BRAND_PROP) === false) warnings.push(`The ${p.part} keeps its own name, “${brandLabel(p)}”, so it still shows that. Set its siteName with instance.setProp if it should change too.`);
   }
   if (footer) {
-    if (args.tagline !== undefined) setProp('footer', footer, 'tagline', args.tagline);
+    if (args.tagline !== undefined) {
+      // A new description carries into a tagline that showed the old one (shared/site-name.ts), so the tagline asked
+      // for is set after it even when the footer already says it.
+      const carries = ops.some((o) => o.type === 'site.update' && o.description !== undefined && o.description !== state.site.description);
+      if (carries && Object.hasOwn(state.components[footer.definitionId]?.properties ?? {}, 'tagline')) ops.push({ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.id, prop: 'tagline', value: args.tagline });
+      else setProp('footer', footer, 'tagline', args.tagline);
+    }
 
     const schema = state.components[footer.definitionId]?.properties.contact;
     if (schema?.type === 'list') {

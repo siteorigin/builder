@@ -331,6 +331,20 @@ export function headerMenuRoom(state: ProjectState): { links: Array<Record<strin
   return { links, max, full: max !== undefined && links.length >= max };
 }
 
+/**
+ * The links of the shared footer's menu that a new link can join (#1882): its own list, or its design's while it has
+ * none, with the most it holds and whether it is full. Null when the footer has no menu, or its list is filled from
+ * somewhere else (a binding, or a list connected to a collection), as the engine then adds no link to it.
+ */
+export function footerMenuRoom(state: ProjectState): { links: Array<Record<string, unknown>>; max?: number; full: boolean } | null {
+  const menu = shellMenu(state, 'footer');
+  if (!menu || isBinding(menu.node.props.links) || (menu.node.listSources && Object.hasOwn(menu.node.listSources, 'links'))) return null;
+  const links = menu.node.props.links ?? menu.schema.default ?? [];
+  if (!Array.isArray(links)) return null;
+  const max = menu.schema.max;
+  return { links: links as Array<Record<string, unknown>>, max, full: max !== undefined && links.length >= max };
+}
+
 /** The shared header's or footer's instance whose `links` list (label + link items) is that part's menu, if there is one. */
 export function shellMenu(state: ProjectState, part: 'header' | 'footer'): { node: InstanceNode; schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }> } | null {
   const shell = state.site.shell[part];

@@ -406,7 +406,7 @@ export const OPERATION_SCHEMAS = {
       .describe(
         'What the page starts with, from the sections the theme has. Omitted or "empty": no sections. "intro": a page introduction showing the title. "services": the introduction, service cards and a text section. "about": the introduction, a story beside an image and the team. "contact": the introduction, contact details and a contact form. "pricing": the introduction, pricing plans and questions about pricing. "faq": the introduction and expandable questions and answers. Each fills in the theme\'s sample text, to be replaced. "article" makes a dated article (news, an announcement): it adds an Article header showing the title, date, byline and excerpt, and a text section for the body.'
       ),
-    addToNavigation: z.boolean().optional().describe('Also add a link to the new page to the shared header navigation (a child page\'s link goes under its parent\'s).'),
+    addToNavigation: z.boolean().optional().describe('Also add a link to the new page to the shared header navigation (a child page\'s link goes under its parent\'s) and, for a page at the top level, to the end of the shared footer\'s links. Each menu takes it while it has room; the result says which did (addedToNavigation, addedToFooter).'),
     draft: z.boolean().optional().describe('true makes the new page a draft: editable and previewed, but left out of the exported website. An old address kept working at its route keeps sending visitors on until it is published.'),
     ...ARTICLE_FIELDS,
     newsHidden: z.boolean().optional().describe('Articles only. true keeps the new article out of every News list while the page is published.')
@@ -729,7 +729,7 @@ export const OPERATION_SCHEMAS = {
     name: z.string().min(1).max(80).optional(),
     language: z.string().max(20).optional(),
     direction: z.enum(['auto', 'ltr', 'rtl']).optional().describe('Which way the site\'s text runs. "auto" (the default) follows the language: right to left for Arabic, Hebrew, Persian or Urdu, left to right otherwise.'),
-    description: limited(TEXT_LIMITS.siteDescription).optional(),
+    description: limited(TEXT_LIMITS.siteDescription).optional().describe('The site\'s default search description. The shared footer\'s tagline that says the old description says the new one; a tagline of the author\'s own stays.'),
     baseUrl: z.string().max(200).optional(),
     favicon: z.string().nullable().optional(),
     socialImage: z.string().nullable().optional(),
@@ -1118,7 +1118,7 @@ export const OPERATION_SCHEMAS = {
       type: z.literal('collection.create'),
       collectionId: z.string().max(60).describe('Stable lowercase ID and folder name, such as "posts" or "case-studies". "posts" is the ready-made blog: Posts at /blog/, with categories and tags.'),
       ...COLLECTION_SETTINGS,
-      addToNavigation: z.boolean().optional().describe('Also add a link to the collection\'s index (its list of entries) to the shared header navigation, while the menu has room.')
+      addToNavigation: z.boolean().optional().describe('Also add a link to the collection\'s index (its list of entries) to the shared header navigation and the shared footer\'s links, each while it has room; the result says which did (addedToNavigation, addedToFooter).')
     })
     .describe('Add a collection of entries kept apart from the pages, such as blog posts or projects.'),
   'collection.update': z.object({

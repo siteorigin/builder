@@ -3,7 +3,7 @@ import { FileDown, TriangleAlert } from 'lucide-react';
 import type { PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPost, PostImportResult } from '@shared/api';
 import { formatArticleDate } from '@shared/articles';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
-import { headerMenu } from '@engine/tree';
+import { footerMenuRoom, headerMenu } from '@engine/tree';
 import { api, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal } from '../components/ui';
 import { flushOpenPost } from '../lib/post-draft';
@@ -222,6 +222,11 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
   // A blog the import makes is offered its link in the header menu, as the blog's starter card is: ticked, while the
   // header has a menu to take it.
   const hasMenu = useStore((s) => !!s.snapshot && !!headerMenu(s.snapshot.state));
+  // The footer's links take it too, while they have room (#1882).
+  const toFooter = useStore((s) => {
+    const room = s.snapshot ? footerMenuRoom(s.snapshot.state) : null;
+    return !!room && !room.full;
+  });
   const [toMenu, setToMenu] = useState(true);
   const offersMenu = preview.collection.create && hasMenu;
   const close = () => {
@@ -533,7 +538,7 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
       </ReviewSummary>
       {!blocked && offersMenu && (
         <label className="post-import-menu">
-          <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} onKeyDown={(e) => enterToggles(e, () => setToMenu(!toMenu))} /> Add a Blog link to the header menu
+          <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} onKeyDown={(e) => enterToggles(e, () => setToMenu(!toMenu))} /> Add a Blog link to the header menu{toFooter ? ' and footer links' : ''}
         </label>
       )}
       {missing.length > 0 &&
