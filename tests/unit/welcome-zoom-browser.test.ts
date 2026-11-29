@@ -1,6 +1,6 @@
 /**
  * Welcome at the app's smallest window under View zoom (#1846): the window is never under 1100 × 700, and at 200% zoom
- * that is a 550 × 350 page, with 1280 × 800 at 640 × 400. With enough projects for the filter, the filter stays whole
+ * that is a 550 × 350 page (530 × 338 at the View menu's own 207% step), with 1280 × 800 at 640 × 400. With enough projects for the filter, the filter stays whole
  * inside its column, and the newest project's card and every row still show their project's name at a readable
  * width, clear of Pin and Remove, and a row's date reads whole, on the result Enter opens too. The real App
  * and Welcome run in a real browser, with classic scrollbars drawn (as on Windows, Linux, or a Mac with a mouse), over a
@@ -84,8 +84,8 @@ async function bundle(): Promise<string> {
 }
 
 type Box = { left: number; right: number; top: number; bottom: number; width: number };
-type Card = { name: string; strong: Box; tools: Box; card: Box; when: (Box & { cut: boolean }) | null };
-type Layout = { pageOverflow: number; railOverflow: number; mainOverflow: number; head: Box; headColumn: Box; filter: Box; clear: Box | null; cards: Card[] };
+type Card = { name: string; strong: Box; tools: Box; thumb: Box; card: Box; when: (Box & { cut: boolean }) | null; said: Box | null };
+type Layout = { pageOverflow: number; railOverflow: number; mainOverflow: number; head: Box; headColumn: Box; filter: Box; filterBox: Box; clear: Box | null; cards: Card[] };
 
 /** Where Welcome's pieces are drawn, in page pixels. */
 const layout = (page: Page): Promise<Layout> =>
@@ -107,13 +107,16 @@ const layout = (page: Page): Promise<Layout> =>
       head: box(q('.welcome-head')),
       headColumn: box(q('.welcome-head .recent-column')),
       filter: box(q('.recent-filter .input')),
+      filterBox: box(q('.recent-filter')),
       clear: q('.recent-filter .clear') && box(q('.recent-filter .clear')),
       cards: [...document.querySelectorAll('.recent-item')].map((li) => ({
         name: li.querySelector('.recent-meta strong').textContent,
         strong: box(li.querySelector('.recent-meta strong')),
         tools: box(li.querySelector('.recent-tools')),
+        thumb: box(li.querySelector('.recent-thumb')),
         card: box(li.querySelector('.recent-card')),
-        when: when(li.querySelector('.recent-card > .when'))
+        when: when(li.querySelector('.recent-card > .when')),
+        said: li.querySelector('.recent-meta .when') && box(li.querySelector('.recent-meta .when'))
       }))
     };
   })()`);
@@ -165,6 +168,8 @@ describe.skipIf(!browserInstalled)('Welcome at the smallest window under View zo
     expect(l.filter.left - 4).toBeGreaterThanOrEqual(l.head.left - 0.5);
     expect(l.filter.right + 4).toBeLessThanOrEqual(l.head.right + 0.5);
     expect(l.filter.width).toBeGreaterThanOrEqual(180);
+    // The field is its whole box: stacked, its box takes no more height than the field does.
+    expect(l.filterBox.bottom - l.filterBox.top).toBeLessThanOrEqual(l.filter.bottom - l.filter.top + 0.5);
   };
   /** Every card's name with room to be read, inside its card and never under Pin or Remove; a row's date whole beside them. */
   const cardsNamed = (cards: Card[]) => {
@@ -173,13 +178,19 @@ describe.skipIf(!browserInstalled)('Welcome at the smallest window under View zo
       expect({ name: c.name, covered: overlaps(c.strong, c.tools) }).toEqual({ name: c.name, covered: false });
       expect({ name: c.name, inside: c.strong.left >= c.card.left && c.strong.right <= c.card.right + 0.5 }).toEqual({ name: c.name, inside: true });
       if (c.when) expect({ name: c.name, cut: c.when.cut, covered: overlaps(c.when, c.tools) }).toEqual({ name: c.name, cut: false, covered: false });
+      // Pin and Remove never sit on the icon, and the newest card's "Last opened" line ends inside the card, clear of them.
+      expect({ name: c.name, onIcon: overlaps(c.thumb, c.tools) }).toEqual({ name: c.name, onIcon: false });
+      if (c.said) expect({ name: c.name, inside: c.said.right <= c.card.right + 0.5 && !overlaps(c.said, c.tools) }).toEqual({ name: c.name, inside: true });
     }
   };
 
-  // 1100 × 700 and 1280 × 800 at 200%, 1100 × 700 at 150%, and 1100 × 700 at 100%.
+  // 1100 × 700 at the View menu's 207% step and at 200%, 1280 × 800 at 200%, a window just wider than the narrow layout,
+  // 1100 × 700 at 150%, and 1100 × 700 at 100%.
   it.each([
+    [530, 338],
     [550, 350],
     [640, 400],
+    [705, 451],
     [733, 467],
     [1100, 700]
   ])('keeps the filter whole and every project named at %i × %i', async (width, height) => {
@@ -196,8 +207,10 @@ describe.skipIf(!browserInstalled)('Welcome at the smallest window under View zo
   });
 
   it.each([
+    [530, 338],
     [550, 350],
     [640, 400],
+    [705, 451],
     [733, 467]
   ])('keeps a typed filter, its Clear button and the result Enter opens whole at %i × %i', async (width, height) => {
     const l = await measure(width, height, async (page) => {
@@ -209,6 +222,8 @@ describe.skipIf(!browserInstalled)('Welcome at the smallest window under View zo
     expect(l.clear).not.toBeNull();
     expect(l.clear!.left).toBeGreaterThanOrEqual(l.filter.left);
     expect(l.clear!.right).toBeLessThanOrEqual(l.filter.right + 0.5);
+    expect(l.clear!.top).toBeGreaterThanOrEqual(l.filter.top - 0.5);
+    expect(l.clear!.bottom).toBeLessThanOrEqual(l.filter.bottom + 0.5);
     // The one result, opened 45 minutes ago, ringed as the one Enter opens, its date whole.
     expect(l.cards.map((c) => c.name)).toEqual(['Acme Bakery']);
     cardsNamed(l.cards);
