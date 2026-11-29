@@ -7,7 +7,7 @@
  * It speaks to the page through the Chrome DevTools Protocol only (a session on one page), so the app's hidden window
  * (main/review-capture) and a test's headless Chromium run exactly the same steps.
  */
-import type { ReviewCaptureReason } from '@shared/review-edition';
+import { MAX_REVIEW_COPY_BLOCKS, MAX_REVIEW_COPY_CHARS, isReviewCopy, type ReviewCaptureReason, type ReviewCopy } from '@shared/review-edition';
 import { integrationRequest } from '@shared/integrations';
 
 /** A DevTools Protocol session attached to one page. */
@@ -17,7 +17,7 @@ export interface CdpPage {
   listen(listener: (method: string, params: Record<string, unknown>) => void): () => void;
 }
 
-export type ReviewShot = { ok: true; png: Buffer; height: number } | { ok: false; reason: ReviewCaptureReason; detail: string };
+export type ReviewShot = { ok: true; png: Buffer; height: number; copy: ReviewCopy } | { ok: false; reason: ReviewCaptureReason; detail: string };
 
 export interface ShotOptions {
   /** Ends the photograph under way (the project closed). */
@@ -111,6 +111,88 @@ const CHECK = `(async () => {
   await frame();
   await frame();
   return { broken, fontErrors, fonts: document.fonts.status };
+})()`;
+
+/**
+ * Run in the page once it has been pictured (#1863): the text it shows, in its order, as blocks a reader can take in
+ * without the picture. It reads the page's main landmark (every page of a generated site has one; the whole body when
+ * a page has none), and only what is drawn: nothing hidden or transparent, nothing marked hidden from assistive
+ * technology, no script, style or form control's options. Text is grouped by the block it sits in, so a link or a
+ * bold word stays in its sentence, and a heading stays one heading whatever boxes it holds; a heading's block is a
+ * heading at its level, a list item's an item. Past the limits it keeps the first blocks and says it stopped.
+ */
+const COPY = `(() => {
+  const root = document.querySelector('main#main') || document.querySelector('main') || document.body;
+  if (!root) return { blocks: [], complete: true };
+  const SKIP = new Set(['script', 'style', 'noscript', 'template', 'svg', 'canvas', 'iframe', 'object', 'embed', 'select', 'textarea', 'datalist', 'option', 'audio', 'video', 'math']);
+  const HEADING = 'h1, h2, h3, h4, h5, h6';
+  const styles = new Map();
+  const style = (el) => {
+    let s = styles.get(el);
+    if (!s) styles.set(el, (s = getComputedStyle(el)));
+    return s;
+  };
+  // Laid out within a line: an inline-block (a button, a badge) too, whose words are set apart instead.
+  const inline = (el) => {
+    const d = style(el).display;
+    return d.startsWith('inline') || d === 'contents' || d.startsWith('ruby');
+  };
+  const inside = (el, sel) => {
+    const at = el.closest(sel);
+    return at && root.contains(at) ? at : null;
+  };
+  const blocks = [];
+  let chars = 0;
+  let complete = true;
+  let cur = null;
+  const flush = () => {
+    if (!cur) return;
+    const text = cur.parts.join('').replace(/\\s+/g, ' ').trim();
+    const el = cur.block;
+    cur = null;
+    if (!text || !complete) return;
+    if (blocks.length >= ${MAX_REVIEW_COPY_BLOCKS} || chars + text.length > ${MAX_REVIEW_COPY_CHARS}) return void (complete = false);
+    chars += text.length;
+    const h = inside(el, HEADING);
+    if (h) blocks.push({ type: 'heading', level: Number(h.localName[1]), text });
+    else blocks.push({ type: inside(el, 'li') ? 'item' : 'text', text });
+  };
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
+    acceptNode(n) {
+      if (n.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
+      if (SKIP.has(n.localName) || n.getAttribute('aria-hidden') === 'true') return NodeFilter.FILTER_REJECT;
+      // A box-less wrapper's children are laid out as its parent's.
+      if (style(n).display === 'contents') return NodeFilter.FILTER_SKIP;
+      // Not laid out at all (display: none, a closed details) or see-through: nothing of it is in the picture.
+      if (n.checkVisibility && !n.checkVisibility({ opacityProperty: true })) return NodeFilter.FILTER_REJECT;
+      return NodeFilter.FILTER_ACCEPT;
+    }
+  });
+  for (let n = walker.nextNode(); n && complete; n = walker.nextNode()) {
+    if (n.nodeType !== Node.TEXT_NODE) {
+      if (n.localName === 'br' && cur) cur.parts.push(' ');
+      continue;
+    }
+    const parent = n.parentElement;
+    // Visibility is inherited and can be undone below, so it is asked of each piece of text.
+    if (!parent || style(parent).visibility !== 'visible') continue;
+    // The block it sits in (a heading, whatever boxes are inside it), and the innermost box of its own inside that
+    // block (a button, a badge), if any, which is set apart from the words beside it.
+    let block = inside(parent, HEADING);
+    if (!block) for (block = parent; block !== root && inline(block); block = block.parentElement);
+    let atom = null;
+    for (let el = parent; el !== block && !atom; el = el.parentElement) if (style(el).display.startsWith('inline-')) atom = el;
+    if (cur && cur.block !== block) flush();
+    // Space between words is kept until the block is put together, so two inline words stay two words.
+    if (!cur) {
+      if (!n.data.trim()) continue;
+      cur = { block, atom, parts: [] };
+    } else if (cur.atom !== atom) cur.parts.push(' ');
+    cur.atom = atom;
+    cur.parts.push(n.data);
+  }
+  flush();
+  return { blocks, complete };
 })()`;
 
 /** An address as a note names it: the path on the review server, the whole address elsewhere. */
@@ -296,7 +378,16 @@ export async function shootReviewPage(page: CdpPage, url: string, width: number,
     assetsOk();
     // Something the page asked for before the picture and is still waiting for may be missing from it.
     if (pending.size) throw new Stop('assets', `The page was still loading: ${[...pending.values()].slice(0, 5).map((u) => shortUrl(u, origin)).join(', ')}.`);
-    return { ok: true, png, height };
+    // The words the picture shows, as text, laid out as it was pictured; a page whose text cannot be read keeps its
+    // picture all the same (unless the capture was stopped).
+    let copy: ReviewCopy = null;
+    try {
+      const read = await evaluate<unknown>(COPY);
+      if (isReviewCopy(read)) copy = read;
+    } catch (e) {
+      if (opts.signal?.aborted) throw e;
+    }
+    return { ok: true, png, height, copy };
   } catch (e) {
     if (e instanceof Stop) return { ok: false, reason: e.reason, detail: e.message };
     return { ok: false, reason: 'failed', detail: `The page could not be captured: ${e instanceof Error ? e.message : String(e)}` };

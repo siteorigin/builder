@@ -58,7 +58,8 @@ describe.runIf(browserInstalled)('the offline review sheet in a browser', () => 
       shoot: async (url, width) => {
         const key = `${new URL(url).pathname} ${width}`;
         if (!pictures[key]) return { ok: false, reason: 'fonts', detail: 'Brand Sans failed.' };
-        return { ok: true, png: pictures[key], height: (await sharp(pictures[key]).metadata()).height! };
+        const copy = key === '/ 1440' ? { blocks: [{ type: 'heading' as const, level: 1 as const, text: 'Follow the covered route' }, { type: 'text' as const, text: 'Enter by the north gate and keep left under the canopy.' }], complete: true } : { blocks: [{ type: 'text' as const, text: `Words of ${key}` }], complete: true };
+        return { ok: true, png: pictures[key], height: (await sharp(pictures[key]).metadata()).height!, copy };
       },
       work: temp('work')
     });
@@ -98,6 +99,16 @@ describe.runIf(browserInstalled)('the offline review sheet in a browser', () => 
       ]);
       // The phone picture is shown no wider than a phone.
       expect(images[1].shown).toBeLessThanOrEqual(390);
+      // Each page's words as real text a reader can select, search and hear (#1863): its heading a heading, its
+      // directions a paragraph, in a region named for the page.
+      const home = page.getByRole('region', { name: 'Text of Home' });
+      await expect.poll(() => home.getByRole('heading', { level: 3, name: 'Follow the covered route' }).count()).toBe(1);
+      expect(await home.locator('p', { hasText: 'Enter by the north gate and keep left under the canopy.' }).count()).toBe(1);
+      expect(text).toContain('Follow the covered route');
+      expect(text).toContain('Words of /about/ 1440');
+      const tree = await page.locator('main').ariaSnapshot();
+      expect(tree).toContain('heading "Follow the covered route" [level=3]');
+      expect(tree).toContain('Enter by the north gate and keep left under the canopy.');
       // The list of pages leads to each one on the sheet itself.
       await page.getByRole('link', { name: 'About us' }).click();
       expect(page.url()).toBe(`${pathToFileURL(file).href}#page-2`);

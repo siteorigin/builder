@@ -61,6 +61,30 @@ beforeAll(async () => {
   put('broken/index.html', page('Broken', '', '<img src="/client/corrupt.png" width="40" height="40">'));
   put('analytics/index.html', page('Analytics', '', '<p>Counted</p>').replace('</head>', '<script src="https://cdn.usefathom.com/script.js" data-site="ABCDEFGH" data-spa="auto" defer></script></head>'));
   put('blocked-style/index.html', page('Blocked', '', '<p>Unstyled</p>').replace('</head>', '<link rel="stylesheet" href="/client/blocked.css"></head>'));
+  // A page's words, as a generated page lays them out: a header and footer around its main landmark, and text that is
+  // shown at one width only, hidden, transparent or kept from assistive technology.
+  put(
+    'copy/index.html',
+    page(
+      'Copy',
+      '.desk{display:block}.phone{display:none}@media (max-width: 600px){.desk{display:none}.phone{display:block}}.badge{display:inline-block;padding:0 4px}.btn{display:inline-block}',
+      `<header><nav><a href="/">Site menu</a></nav></header>
+      <main id="main">
+        <h1>Follow the <span class="badge">covered</span> route</h1>
+        <p>Take the <em>covered</em> <strong>route</strong> from the car park,<br>then the lift to level 2.</p>
+        <ul><li>Step-free entrance</li><li><p>Ramp at the back</p></li></ul>
+        <div><span style="display:contents"><span>Shown through a wrapper</span></span></div>
+        <div>Call us <a class="btn" href="#">Book now</a> today</div>
+        <p class="desk">Wide directions</p><p class="phone">Phone directions</p>
+        <p hidden>Hidden words</p><p style="opacity:0">Faded words</p><p aria-hidden="true">Decorative words</p>
+        <p style="visibility:hidden">Invisible <span style="visibility:visible">but this</span></p>
+        <h2>Opening   hours</h2>
+        <script>window.secret = "Script words";</script>
+        <select><option>Option words</option></select>
+      </main>
+      <footer><p>Footer words</p></footer>`
+    )
+  );
   put('lazy/index.html', page('Lazy', '', `${tall(3000)}<img id="late" loading="lazy" src="/client/blue.png" width="40" height="40" style="display:block">`));
   server = await previews.serve(root, '/client');
   if (browserInstalled) browser = await chromium.launch();
@@ -124,6 +148,32 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
     // Anything else left out is still a page that did not load whole.
     const stylesheet = async (context: BrowserContext) => void (await context.route('**/client/blocked.css', (route) => route.abort('blockedbyclient')));
     expect(await shoot('blocked-style/', 800, {}, stylesheet)).toMatchObject({ ok: false, reason: 'assets' });
+  });
+
+  it('reads the words of the main landmark it pictured, as laid out at its width, and nothing it does not show (#1863)', async () => {
+    const desk = await shoot('copy/', 1440);
+    expect(desk.ok).toBe(true);
+    if (!desk.ok) return;
+    expect(desk.copy).toEqual({
+      complete: true,
+      blocks: [
+        { type: 'heading', level: 1, text: 'Follow the covered route' },
+        { type: 'text', text: 'Take the covered route from the car park, then the lift to level 2.' },
+        { type: 'item', text: 'Step-free entrance' },
+        { type: 'item', text: 'Ramp at the back' },
+        { type: 'text', text: 'Shown through a wrapper' },
+        { type: 'text', text: 'Call us Book now today' },
+        { type: 'text', text: 'Wide directions' },
+        { type: 'text', text: 'but this' },
+        { type: 'heading', level: 2, text: 'Opening hours' }
+      ]
+    });
+    const phone = await shoot('copy/', 390);
+    expect(phone.ok && phone.copy?.blocks.map((b) => b.text)).toContain('Phone directions');
+    expect(phone.ok && phone.copy?.blocks.map((b) => b.text)).not.toContain('Wide directions');
+    // A page without a main landmark gives its whole body.
+    const bare = await shoot('über/', 800);
+    expect(bare.ok && bare.copy).toEqual({ complete: true, blocks: [{ type: 'text', text: 'Über uns' }] });
   });
 
   it('lays the page out at a phone width', async () => {

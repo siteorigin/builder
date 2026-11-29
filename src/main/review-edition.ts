@@ -8,7 +8,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { routeUrl } from '@shared/routes';
-import { MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, REVIEW_MANIFEST, REVIEWS_DIR, isReviewEditionId, reviewDigestInput, reviewEditionId, type ReviewCapture, type ReviewCaptureReason, type ReviewEditionManifest, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
+import { MAX_EDITION_COPY_CHARS, MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, REVIEW_MANIFEST, REVIEWS_DIR, isReviewCopy, isReviewEditionId, reviewDigestInput, reviewEditionId, type ReviewCapture, type ReviewCaptureReason, type ReviewCopy, type ReviewCopyBlock, type ReviewEditionManifest, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openRegularFile, readAtMost } from './regular-file';
 import { replaceEmptyFolder } from './export';
 import type { ReviewShot } from './review-shot';
@@ -68,6 +68,24 @@ export interface ReviewEditionInput {
 /** Where picturing an edition has got to: the picture about to be taken, or every picture taken and the edition being kept. */
 export type ReviewShotProgress = { step: 'shot'; done: number; total: number; page: ReviewPage; width: ReviewWidth } | { step: 'saving'; done: number; total: number };
 
+/**
+ * The text of each picture as the edition keeps it: whole while the edition's own allowance of characters lasts,
+ * then only the first blocks that fit, marked as not all of it.
+ */
+export function copyAllowance(limit = MAX_EDITION_COPY_CHARS): (copy: ReviewCopy) => ReviewCopy {
+  let left = limit;
+  return (copy) => {
+    if (!copy) return null;
+    const blocks: ReviewCopyBlock[] = [];
+    for (const b of copy.blocks) {
+      if (b.text.length > left) return { blocks, complete: false };
+      left -= b.text.length;
+      blocks.push({ ...b });
+    }
+    return { blocks, complete: copy.complete };
+  };
+}
+
 /** Picture every page at every width and put the edition in place; returns its manifest and folder. */
 export async function writeReviewEdition(input: ReviewEditionInput): Promise<{ manifest: ReviewEditionManifest; dir: string }> {
   const { signal } = input;
@@ -77,6 +95,7 @@ export async function writeReviewEdition(input: ReviewEditionInput): Promise<{ m
   await fs.mkdir(join(assembled, 'images'), { recursive: true });
   const siteDigest = await reviewSiteDigest(input.site);
   const captures: ReviewCapture[] = [];
+  const keepCopy = copyAllowance();
   const total = input.pages.length * input.widths.length;
   for (const [i, page] of input.pages.entries()) {
     for (const w of input.widths) {
@@ -93,7 +112,7 @@ export async function writeReviewEdition(input: ReviewEditionInput): Promise<{ m
       // By the page's place in the edition and the width: a route can hold any character, a file name cannot.
       const file = `images/${String(i + 1).padStart(3, '0')}-${width}.png`;
       await fs.writeFile(join(assembled, file), shot.png, { flag: 'wx' });
-      captures.push({ route: page.route, width, status: 'captured', file, height: shot.height, sha256: sha256(shot.png) });
+      captures.push({ route: page.route, width, status: 'captured', file, height: shot.height, sha256: sha256(shot.png), copy: keepCopy(shot.copy) });
     }
   }
   signal?.throwIfAborted();
@@ -146,7 +165,7 @@ async function reviewsFolder(projectDir: string, make: boolean): Promise<string>
   return at;
 }
 
-/** The largest manifest read: far more than an edition of the most pages and widths can need. */
+/** The largest manifest read: far more than an edition of the most pages and widths, and all the text it keeps, can need. */
 const MAX_MANIFEST = 16 * 1024 * 1024;
 
 /** The manifest of edition `id` in the reviews folder, read from its own folder and file (never through a link), if it is whole. */
@@ -213,7 +232,7 @@ function isManifest(m: unknown, id: string): m is ReviewEditionManifest {
     o.captures.every((c, i) => c?.route === o.routes![Math.floor(i / o.widths!.length)].route && c?.width === o.widths![i % o.widths!.length].width) &&
     // Each picture its own file, as the writer names them: one file shown as two pictures would be checked once.
     new Set(o.captures.flatMap((c) => (c?.status === 'captured' ? [c.file] : []))).size === o.captures.filter((c) => c?.status === 'captured').length &&
-    o.captures.every((c) => text(c?.route) && typeof c?.width === 'number' && (c.status === 'captured' ? text(c.file) && /^images\/\d{3,}-\d+\.png$/.test(c.file) && hex(c.sha256) && Number.isInteger(c.height) && c.height > 0 : c?.status === 'unavailable' && REASONS.includes(c.reason) && text(c.detail)))
+    o.captures.every((c) => text(c?.route) && typeof c?.width === 'number' && (c.status === 'captured' ? text(c.file) && /^images\/\d{3,}-\d+\.png$/.test(c.file) && hex(c.sha256) && Number.isInteger(c.height) && c.height > 0 && isReviewCopy(c.copy) : c?.status === 'unavailable' && REASONS.includes(c.reason) && text(c.detail)))
   );
 }
 

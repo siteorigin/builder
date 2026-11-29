@@ -37,8 +37,26 @@ function edition(): { manifest: ReviewEditionManifest; images: Map<string, Buffe
       { label: 'Tablet', width: 768 }
     ],
     captures: [
-      { route: '/', width: 1440, status: 'captured', file: 'images/001-1440.png', height: 900, sha256: sha(a) },
-      { route: '/', width: 768, status: 'captured', file: 'images/001-768.png', height: 1400, sha256: sha(b) },
+      {
+        route: '/',
+        width: 1440,
+        status: 'captured',
+        file: 'images/001-1440.png',
+        height: 900,
+        sha256: sha(a),
+        copy: {
+          blocks: [
+            { type: 'heading', level: 1, text: 'Follow the covered route' },
+            { type: 'text', text: 'Take the <b>lift</b> to level 2 & follow the signs.' },
+            { type: 'item', text: 'Step-free entrance' },
+            { type: 'item', text: 'Ramp at the back' },
+            { type: 'heading', level: 4, text: 'Opening hours' },
+            { type: 'text', text: 'Every day, 9 to 5.' }
+          ],
+          complete: true
+        }
+      },
+      { route: '/', width: 768, status: 'captured', file: 'images/001-768.png', height: 1400, sha256: sha(b), copy: { blocks: [{ type: 'text', text: 'Tablet words' }], complete: true } },
       { route: '/a/<script>alert(1)</script>/', width: 1440, status: 'unavailable', reason: 'assets', detail: 'GET https://cdn.example/x.css 404' },
       { route: '/a/<script>alert(1)</script>/', width: 768, status: 'unavailable', reason: 'timeout', detail: 'The page took too long.' }
     ],
@@ -98,6 +116,37 @@ describe('the offline review sheet', () => {
     expect(urls.length).toBeGreaterThan(0);
     for (const u of urls) expect(u).toMatch(/^(data:image\/png;base64,|#page-\d+$)/);
     expect(html).not.toMatch(/url\(|@import|https?:\/\//);
+  });
+
+  it('gives each page its text as headings, paragraphs and lists, from the first width pictured, escaped (#1863)', async () => {
+    const html = await reviewSheetHtml(edition());
+    const page1 = html.slice(html.indexOf('id="page-1"'), html.indexOf('id="page-2"'));
+    // After the pictures, labelled with the page and the width the text was read at.
+    expect(page1.indexOf('<div class="copy" role="region" aria-labelledby="copy-1">')).toBeGreaterThan(page1.lastIndexOf('<figure'));
+    expect(page1).toContain('<strong id="copy-1">Text of Home &#34;first&#34;</strong>, as shown at Wide &#60;desk&#62; · 1440 px:</p>');
+    // The page's headings under the page's own title (an h2): its h1 an h3, its h4 an h6.
+    expect(page1).toContain(
+      '<h3>Follow the covered route</h3><p>Take the &#60;b&#62;lift&#60;/b&#62; to level 2 &#38; follow the signs.</p><ul><li>Step-free entrance</li><li>Ramp at the back</li></ul><h6>Opening hours</h6><p>Every day, 9 to 5.</p></div>'
+    );
+    // One text per page: not the tablet's as well.
+    expect(page1).not.toContain('Tablet words');
+    // A page with no picture says its text was not recorded.
+    const page2 = html.slice(html.indexOf('id="page-2"'));
+    expect(page2).toContain('Text of &#60;img src=x onerror=alert(1)&#62;</strong>: not recorded, as no picture of this page could be taken.');
+  });
+
+  it('takes the text from the next width when the first is not pictured, and says when a page has none, it could not be read, or is cut short', async () => {
+    const { manifest, images } = edition();
+    const [desk, tablet] = manifest.captures as Array<Extract<ReviewEditionManifest['captures'][number], { status: 'captured' }>>;
+    const unavailable = { route: '/', width: 1440, status: 'unavailable' as const, reason: 'fonts' as const, detail: 'x' };
+    const sheet = (captures: ReviewEditionManifest['captures']) => reviewSheetHtml({ manifest: { ...manifest, routes: manifest.routes.slice(0, 1), captures }, images });
+    expect(await sheet([unavailable, tablet])).toContain('Text of Home &#34;first&#34;</strong>, as shown at Tablet · 768 px:</p><p>Tablet words</p>');
+    // The first width with any text read, past one that read none.
+    expect(await sheet([{ ...desk, copy: null }, tablet])).toContain('as shown at Tablet · 768 px:</p><p>Tablet words</p>');
+    expect(await sheet([{ ...desk, copy: { blocks: [], complete: true } }, { ...tablet, copy: { blocks: [], complete: true } }])).toContain('</strong>: the page shows no text at Wide &#60;desk&#62; · 1440 px.</p>');
+    expect(await sheet([{ ...desk, copy: null }, { ...tablet, copy: null }])).toContain('</strong>: its text could not be read at Wide &#60;desk&#62; · 1440 px. The picture shows it.</p>');
+    const cut = await sheet([{ ...desk, copy: { blocks: desk.copy!.blocks.slice(0, 1), complete: false } }, tablet]);
+    expect(cut).toContain('<h3>Follow the covered route</h3><p class="copy-from">The page has more text than this edition keeps. The picture shows all of it.</p></div>');
   });
 
   it('lists no pages for a single page, and names a site without a name as a website', async () => {

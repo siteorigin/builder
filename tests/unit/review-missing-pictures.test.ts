@@ -25,7 +25,7 @@ function edition(): Parts {
     widths.map((w) =>
       p.route === '/guide/' && w.width === 390
         ? { route: p.route, width: w.width, status: 'unavailable' as const, reason: 'too-tall' as const, detail: TALL }
-        : { route: p.route, width: w.width, status: 'captured' as const, file: `images/00${i + 1}-${w.width}.png`, height: 900, sha256: 'a' }
+        : { route: p.route, width: w.width, status: 'captured' as const, file: `images/00${i + 1}-${w.width}.png`, height: 900, sha256: 'a', copy: null }
     )
   );
   return { routes, widths, captures };

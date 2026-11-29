@@ -48,9 +48,42 @@ export function reviewPages(live: ProjectState): ReviewPage[] {
 /** Why one page could not be captured at one width. */
 export type ReviewCaptureReason = 'navigation' | 'fonts' | 'assets' | 'too-tall' | 'timeout' | 'failed';
 
-/** One page at one width: its picture in the edition's folder, or why there is none. */
+/**
+ * One block of a pictured page's readable text (#1863), in the page's order: a heading at its level, an item of a
+ * list, or any other run of text the page shows. What the offline sheet gives a reader who cannot, or would rather
+ * not, read the picture.
+ */
+export type ReviewCopyBlock = { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; text: string } | { type: 'item' | 'text'; text: string };
+
+/**
+ * A picture's readable text: its blocks, and whether they are all of it (a page past the limits below, or an edition
+ * past its own, keeps only its first blocks). Null when the page's text could not be read: the picture is kept.
+ */
+export type ReviewCopy = { blocks: ReviewCopyBlock[]; complete: boolean } | null;
+
+/** The most blocks of text kept of one picture, and the most characters: far past a brochure page's copy. */
+export const MAX_REVIEW_COPY_BLOCKS = 2000;
+export const MAX_REVIEW_COPY_CHARS = 50_000;
+/** The most characters of text one edition keeps in all, so its manifest stays far inside what is read of one. */
+export const MAX_EDITION_COPY_CHARS = 2_000_000;
+
+/** Whether `v` is a picture's readable text as an edition records it. */
+export function isReviewCopy(v: unknown): v is ReviewCopy {
+  if (v === null) return true;
+  const o = v as { blocks?: unknown; complete?: unknown } | undefined;
+  if (!o || typeof o !== 'object' || typeof o.complete !== 'boolean' || !Array.isArray(o.blocks) || o.blocks.length > MAX_REVIEW_COPY_BLOCKS) return false;
+  let chars = 0;
+  for (const b of o.blocks as Array<Partial<{ type: string; level: number; text: string }> | null>) {
+    if (!b || typeof b.text !== 'string' || !b.text) return false;
+    chars += b.text.length;
+    if (b.type === 'heading' ? !(Number.isInteger(b.level) && b.level! >= 1 && b.level! <= 6) : b.type !== 'item' && b.type !== 'text') return false;
+  }
+  return chars <= MAX_REVIEW_COPY_CHARS;
+}
+
+/** One page at one width: its picture in the edition's folder with the text it shows, or why there is none. */
 export type ReviewCapture =
-  | { route: string; width: number; status: 'captured'; file: string; height: number; sha256: string }
+  | { route: string; width: number; status: 'captured'; file: string; height: number; sha256: string; copy: ReviewCopy }
   | { route: string; width: number; status: 'unavailable'; reason: ReviewCaptureReason; detail: string };
 
 /** What an edition's manifest.json says. */
@@ -196,7 +229,7 @@ export function reviewDigestInput(m: Pick<ReviewEditionManifest, 'siteName' | 's
     m.basePath,
     m.routes.map((p) => [p.route, p.title]),
     m.widths.map((w) => [w.width, w.label]),
-    m.captures.map((c) => (c.status === 'captured' ? [c.route, c.width, c.status, c.height, c.file, c.sha256] : [c.route, c.width, c.status, c.reason]))
+    m.captures.map((c) => (c.status === 'captured' ? [c.route, c.width, c.status, c.height, c.file, c.sha256, c.copy && [c.copy.complete, c.copy.blocks.map((b) => (b.type === 'heading' ? [b.type, b.level, b.text] : [b.type, b.text]))]] : [c.route, c.width, c.status, c.reason]))
   ]);
 }
 
