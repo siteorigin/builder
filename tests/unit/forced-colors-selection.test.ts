@@ -70,8 +70,18 @@ describe.each([
       /\.so-tablist > \.so-plain-link\[role='tab'\]\[aria-selected='true'\]:active::after \{ border-block-end-color: CanvasText; \}/,
     );
     expect(css).toMatch(
-      /\.so-choice-group > \.so-btn--secondary\[aria-pressed='true'\]::after \{[^}]*border-block-end: 2px solid ButtonText;/,
+      /\.so-tablist > \.so-plain-link\[role='tab'\]\[aria-selected='true'\]::after,\s*\.so-tablist/,
     );
+    expect(css).toMatch(
+      /\.so-choice-group > \.so-btn--secondary\[aria-pressed='true'\] \{ position: relative; \}/,
+    );
+    const bar =
+      css.match(
+        /\.so-choice-group > \.so-btn--secondary\[aria-pressed='true'\]::after \{[^}]*\}/,
+      )?.[0] ?? "";
+    expect(bar).toMatch(/content: '';/);
+    expect(bar).toMatch(/position: absolute;/);
+    expect(bar).toMatch(/border-block-end: 2px solid ButtonText;/);
     // After the rules that colour the chosen tab's bar while it is pressed, so it wins the tie.
     expect(base.indexOf("@media (forced-colors: active)")).toBeGreaterThan(
       base.indexOf(

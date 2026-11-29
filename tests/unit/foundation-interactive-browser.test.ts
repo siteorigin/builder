@@ -350,6 +350,12 @@ describe.skipIf(!browserInstalled)('Foundation’s tabbed showcase and billing s
       await blur();
       const after = { tabs: await shot(tabs), group: await shot(group) };
 
+      // The bar is on the option chosen and on no other.
+      const marked = await page.evaluate(`({
+        tabs: [...document.querySelectorAll('#app [role="tab"]')].filter((t) => getComputedStyle(t, '::after').display !== 'none').map((t) => t.textContent.trim()),
+        group: [...document.querySelectorAll('#app [role="group"] button')].filter((b) => getComputedStyle(b, '::after').content !== 'none').map((b) => b.textContent.trim())
+      })`);
+      expect.soft(marked).toEqual({ tabs: ['Build'], group: ['Annual'] });
       expect.soft(after.tabs.equals(before.tabs), 'the tab row looks the same whichever tab is chosen').toBe(false);
       expect.soft(after.group.equals(before.group), 'the billing switch looks the same whichever period is chosen').toBe(false);
       expect.soft(focusedOn.equals(after.group), 'the chosen period looks the same with and without focus').toBe(false);
