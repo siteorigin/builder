@@ -31,6 +31,9 @@ const REFUSED_OPERATIONS = [
   'redirect.add',
   'redirect.update',
   'redirect.remove',
+  // A language's own version of the shared header or footer is site structure, like the site settings' language switcher.
+  'shell.localize',
+  'shell.unlocalize',
   'component.create',
   'component.upsert',
   'component.createFromNode',
