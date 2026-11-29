@@ -5,7 +5,7 @@
  * the page under the writer. While a collection's layout is open on the canvas: that layout, never the page behind it.
  * The chips show it and the message is sent with it, from one place.
  */
-import { CHAT_EDIT_SCOPES, type ChatContext, type ChatEditScope, type ChatMessage } from '@shared/api';
+import { CHAT_EDIT_SCOPES, type ChatContext, type ChatEditScope, type ChatMessage, type ChatSeoView } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { inDefinition, placementsOn, refExists, refLabel, studioRef, withoutSlot } from './model';
 import { NEW_STUDIO, type DefinitionMode } from './studio';
@@ -27,6 +27,11 @@ export interface ComposerScope {
    * offered. A change goes to the whole site, from the home page (#1424), and a question reads the site.
    */
   empty?: true;
+  /**
+   * The SEO view is in front with no page or post chosen in it (#1962): its Overview, or an index or archive. As with
+   * the writer showing no post, a change goes to the whole site, and the request says what the view showed.
+   */
+  seo?: ChatSeoView;
   /** The collection layout open on the canvas, while it is: the next message is about it alone (#679). */
   template?: { collectionId: string; archive?: true; entryId?: string; name: string } | null;
 }
@@ -70,14 +75,19 @@ export function requestComponentId(ctx: ChatContext | undefined): string | null 
   return ctx?.selection?.owner?.kind === 'component' ? ctx.selection.owner.id : null;
 }
 
-/** `post`: the post the Posts workspace shows (lib/posts postShown), which the next message is about while it is there. */
-export function composerScope(state: ProjectState, view: { pageId: string | null; selection: ElementRef | null; definitionMode: DefinitionMode; post?: PostRef | null; writer?: boolean; template?: TemplateMode | null }): ComposerScope {
+/**
+ * `post`: the post the Posts workspace shows (lib/posts postShown), which the next message is about while it is there.
+ * `seo`: the SEO view's Overview or archive, while the view is in front with no page or post chosen (#1962).
+ */
+export function composerScope(state: ProjectState, view: { pageId: string | null; selection: ElementRef | null; definitionMode: DefinitionMode; post?: PostRef | null; writer?: boolean; seo?: ChatSeoView | null; template?: TemplateMode | null }): ComposerScope {
   const p = view.pageId && Object.hasOwn(state.pages, view.pageId) ? state.pages[view.pageId] : null;
   const page = p ? { id: p.id, title: p.title } : null;
   // The writer covers the canvas: a selection or design behind it is never what the message is about.
   const entry = postAt(state, view.post);
   if (entry && view.post) return { page, component: null, selection: null, selectionLabel: null, post: { collectionId: view.post.collectionId, entryId: view.post.entryId, title: postTitle(entry.title) } };
   if (view.writer) return { page: null, component: null, selection: null, selectionLabel: null, empty: true };
+  // So does the SEO view with no page or post chosen: nothing on the page out of sight under it is the target.
+  if (view.seo) return { page: null, component: null, selection: null, selectionLabel: null, empty: true, seo: structuredClone(view.seo) };
   // A code component is edited as a whole, through its source: it has no nodes of its own to select (#1410).
   const code = codeDesign(state, view.definitionMode?.definitionId);
   if (code) return { page, component: { id: code.id, name: code.name }, selection: null, selectionLabel: null };
@@ -175,6 +185,8 @@ export function chatContextFor(state: ProjectState, scope: ComposerScope, opts: 
     // An edit on a page says how far it may reach. A question changes nothing, and a component edited everywhere says
     // it by what it carries.
     ...(!opts.ask && !scope.component ? { scope: chosen } : {}),
+    // What the SEO view showed, when it had no page or post chosen (#1962).
+    ...(scope.seo ? { seo: structuredClone(scope.seo) } : {}),
     ...shown(scope, page ? page.id : home),
     viewport: opts.viewport,
     // The images go by asset ID only; the app checks they are still in Assets before anything is sent.
@@ -199,8 +211,33 @@ export function requestTarget(m: Pick<ChatMessage, 'context'> | undefined): stri
     sel ? [sel.owner, sel.instancePath ?? [], sel.nodeId] : null,
     typeof c.component?.id === 'string' ? c.component.id : null,
     c.post && typeof c.post === 'object' ? [c.post.collectionId, c.post.entryId] : null,
-    ...(c.template && typeof c.template === 'object' ? [[c.template.collectionId, !!c.template.archive]] : [])
+    ...(c.template && typeof c.template === 'object' ? [[c.template.collectionId, !!c.template.archive]] : []),
+    // Two archives can share a heading (a category and a tag both called "News"): told apart by what they are.
+    ...(c.seo && typeof c.seo === 'object' ? [c.seo.view === 'archive' ? ['seo', c.seo.collectionId, c.seo.term?.taxonomy ?? null, c.seo.term?.id ?? null] : ['seo']] : [])
   ]);
+}
+
+/**
+ * What the SEO view shows, as a request from it carries it (#1962), given the document chosen there as `seoDocument`
+ * finds it: null for a page or a post, which the request is about instead; the archive for a collection's index or a
+ * category's or tag's archive; the Overview with nothing chosen (or the one chosen gone).
+ */
+export function seoChatView(doc: { subject: { kind: string; collectionId?: string; term?: { taxonomy: 'categories' | 'tags'; id: string } }; title: string } | undefined): ChatSeoView | null {
+  if (!doc) return { view: 'overview' };
+  const s = doc.subject;
+  if (s.kind !== 'archive' || typeof s.collectionId !== 'string') return null;
+  return { view: 'archive', collectionId: s.collectionId, ...(s.term ? { term: { taxonomy: s.term.taxonomy, id: s.term.id } } : {}), title: doc.title };
+}
+
+/**
+ * How a request sent from the SEO view with no page or post chosen names what the view showed (#1962): its Overview,
+ * or the archive by its heading then. Null for any other request, or one read back damaged.
+ */
+export function seoViewName(seo: unknown): string | null {
+  if (!seo || typeof seo !== 'object') return null;
+  const v = seo as Record<string, unknown>;
+  if (v.view === 'overview') return 'SEO overview';
+  return v.view === 'archive' && typeof v.title === 'string' ? v.title.trim() || 'Untitled archive' : null;
 }
 
 export function targetOf(ctx?: ChatContext | null): string {
@@ -208,6 +245,8 @@ export function targetOf(ctx?: ChatContext | null): string {
   // A transcript is read back from disk: a malformed post is left out.
   if (ctx.post && typeof ctx.post === 'object' && typeof ctx.post.title === 'string') return `Post · ${postTitle(ctx.post.title)}`;
   if (ctx.template && typeof ctx.template === 'object' && typeof ctx.template.collectionId === 'string') return layoutName(ctx.template);
+  const seo = seoViewName(ctx.seo);
+  if (seo) return seo;
   // A transcript is read back from disk: a malformed component is left out.
   const where = typeof ctx.component?.name === 'string' ? `${ctx.component.name} everywhere` : ctx.pageTitle;
   return ctx.selectionLabel ? `${where} → ${ctx.selectionLabel}` : where;

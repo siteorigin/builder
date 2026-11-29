@@ -17,6 +17,7 @@ import { fieldError, type FieldIssue } from './macros';
 import { applySelected } from './selection';
 import type { JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
+import { applyFailure } from './result';
 
 /** A library image by its assetId. "" removes it, as the operation's null does, which keeps a union out of the grammar. */
 const image = (description = 'assetId') => z.string().max(200).optional().describe(description);
@@ -186,4 +187,79 @@ export async function runSiteSeo(args: SiteSeoArgs, host: ToolHost, callId: stri
   if (issues.length) return fieldError(issues, 'Nothing was applied.');
   if (!Object.keys(update).length) return fieldError([{ field: 'arguments', message: NOTHING }], 'Nothing was applied.');
   return applySelected([{ type: 'site.update', ...update } as EditOperation], host, 'Update site search settings', callId);
+}
+
+/**
+ * A collection's index, or one category's or tag's archive (#1962), as the SEO view shows it: the words search results
+ * and link previews give it come from its collection or term, so these are what change. Its search title is its name and
+ * the site's; its description an index's or a category's own, else the wording the website writes. A tag has no
+ * description of its own.
+ */
+export const ARCHIVE_SEO_ARGS = z
+  .object({
+    collectionId: z.string().min(1).max(60),
+    taxonomy: z.enum(['categories', 'tags']).optional().describe('With termId: a category\'s or tag\'s archive. Leave both out for the collection\'s index.'),
+    termId: z.string().min(1).max(60).optional(),
+    description: text(TEXT_LIMITS.pageDescription).describe('"" restores the wording the website writes. Not for a tag.'),
+    name: z.string().min(1).max(80).optional().describe('The collection\'s or term\'s name, which its search title shows. The address stays.')
+  })
+  .strict();
+export type ArchiveSeoArgs = z.infer<typeof ARCHIVE_SEO_ARGS>;
+
+export const ARCHIVE_SEO_DESCRIPTION =
+  'Set what a collection\'s index, or one category\'s or tag\'s archive, says in search results and link previews: its description (an index\'s or a category\'s own; "" restores the wording the website writes) and the name its search title shows (the collection\'s or the term\'s; its address stays). A tag has no description of its own: the website always writes it. Leave taxonomy and termId out for the index. Send only what changes.';
+export const ARCHIVE_SEO_BRIEF = 'Index: no termId. "" restores the written description; tags have none of their own.';
+
+export function archiveSeoToolSchema(): JsonSchema {
+  const schema = z.toJSONSchema(ARCHIVE_SEO_ARGS, { unrepresentable: 'any', io: 'input' }) as JsonSchema;
+  delete schema.$schema;
+  return schema;
+}
+
+export async function runArchiveSeo(args: ArchiveSeoArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  const state = host.state();
+  const id = args.collectionId.trim();
+  const collections = state.collections ?? {};
+  const c = Object.hasOwn(collections, id) ? collections[id] : undefined;
+  if (!c) {
+    const ids = Object.keys(collections).sort();
+    return fieldError([{ field: 'collectionId', message: ids.length ? `there is no collection "${id}". Collections: ${ids.join(', ')}` : 'this project has no collections' }], 'Nothing was applied.');
+  }
+  const issues: FieldIssue[] = [];
+  let term: { taxonomy: 'categories' | 'tags'; id: string; label: string } | undefined;
+  if (args.termId !== undefined) {
+    const termId = args.termId.trim();
+    const has = (t: 'categories' | 'tags') => {
+      const terms = c.settings.taxonomies?.[t]?.terms;
+      return terms && Object.hasOwn(terms, termId) ? terms[termId] : undefined;
+    };
+    const found = (args.taxonomy ? [args.taxonomy] : (['categories', 'tags'] as const)).filter((t) => has(t));
+    if (found.length > 1) issues.push({ field: 'taxonomy', message: `"${termId}" is both a category and a tag of ${c.settings.name}: say which` });
+    else if (!found.length) {
+      const listed = (['categories', 'tags'] as const).flatMap((t) => (args.taxonomy && args.taxonomy !== t ? [] : Object.keys(c.settings.taxonomies?.[t]?.terms ?? {}).map((x) => `${x} (${t})`)));
+      issues.push({ field: 'termId', message: `${c.settings.name} has no ${args.taxonomy === 'tags' ? 'tag' : args.taxonomy === 'categories' ? 'category' : 'category or tag'} "${termId}"${listed.length ? `. Terms: ${listed.join(', ')}` : ''}` });
+    } else term = { taxonomy: found[0], id: termId, label: has(found[0])!.label };
+  } else if (args.taxonomy !== undefined) issues.push({ field: 'termId', message: 'name the category or tag whose archive to change, or leave taxonomy out for the index' });
+  if (term?.taxonomy === 'tags' && args.description !== undefined)
+    issues.push({ field: 'description', message: `a tag has no description of its own: search results and link previews show the wording the website writes for “${term.label}”. Its name can change` });
+  if (args.description === undefined && args.name === undefined) issues.push({ field: 'arguments', message: NOTHING });
+  if (issues.length) return fieldError(issues, 'Nothing was applied.');
+
+  const ops: EditOperation[] = [];
+  const name = args.name?.trim();
+  if (!term) {
+    const update: Record<string, unknown> = {};
+    if (args.description !== undefined) update.description = args.description;
+    if (name && name !== c.settings.name) update.name = name;
+    if (Object.keys(update).length) ops.push({ type: 'collection.update', collectionId: id, ...update } as EditOperation);
+  } else {
+    if (args.description !== undefined) ops.push({ type: 'collection.update', collectionId: id, categoryDescription: { termId: term.id, description: args.description } });
+    // The term keeps its ID, so its archive keeps its address and every link to it.
+    if (name && name !== term.label) ops.push({ type: 'collection.renameTerm', collectionId: id, taxonomyId: term.taxonomy, termId: term.id, label: name, newTermId: term.id });
+  }
+  if (!ops.length) return { ok: true, content: { ok: true, revision: host.revision(), note: 'Nothing to change: it already has that name.' } };
+  const label = term ? `Change the “${term.label}” archive search settings` : `Change the ${c.settings.name} index search settings`;
+  const res = await host.apply(ops, host.revision(), label.slice(0, 120), callId, { collectionWrite: { kind: 'archive', collectionId: id, ...(term ? { term: { taxonomy: term.taxonomy, id: term.id } } : {}) } });
+  if (!res.ok) return applyFailure(res);
+  return { ok: true, mutated: true, ops, results: res.results, content: { ok: true, revision: res.revision } };
 }

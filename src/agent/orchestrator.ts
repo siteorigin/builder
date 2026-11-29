@@ -5,6 +5,8 @@ import { join } from 'node:path';
 import { CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatMode, type Conversation, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant } from '@shared/collection-grant';
+import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
+import { seoArchive, seoViewGlance } from './seo-view-context';
 import type { SourceWriteGrant } from '@shared/sources';
 import type { SourceToolHost } from './source-tools';
 import type { GraphNode, ProjectState } from '@shared/types';
@@ -484,6 +486,8 @@ const newComponentAsk = (code: boolean): string =>
  * context says nothing of custom code with Developer mode off, so its prompt does; a native one's context already has.
  */
 const NEW_COMPONENT_CLAUSE = ', or to make a new component (never just refuse)';
+/** The archive tool, in a site run's prompt, while the project has a collection whose index or archives it changes (#1962). */
+const archiveSeoNote = (state: ProjectState): string => (Object.keys(state.collections ?? {}).length ? "; update_archive_seo a collection index's or a category's or tag's archive: its description and the name its search title shows" : '');
 const noCodeNote = (code: boolean): string => (code ? '' : ' Svelte code needs Developer mode (off): say so when code is what they require.');
 
 /** `component`: the run has upsert_managed_component, which a small site run is given for a component request. */
@@ -521,7 +525,7 @@ ${rules} The result card lists each layout and image check with its latest resul
 ${themeGuidance(theme)}`;
     return `You build and edit small business websites made of ready-made section components.
 - Build one page per upsert_page_with_sections call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action. Internal links use routes such as /contact/.
-- update_page_seo sets a page's search settings; update_site_seo the site's address, language, publisher identity, crawler policy and llms.txt.
+- update_page_seo sets a page's search settings; update_site_seo the site's address, language, publisher identity, crawler policy and llms.txt${archiveSeoNote(state)}.
 - ${SEO_GUIDANCE_SHORT}
 ${component ? '- When the user asks for a new reusable component, build it whole with one upsert_managed_component call, following componentBlueprints in <editor_context>; placeOnPage also puts it on a page. For slots or columns: div root, insertAs "element".\n' : ''}- One request can take many replies; the user does not answer between them. Keep going until every page the user asked for is finished.
 - When the user wants advice or ideas in chat only, give them and change nothing.
@@ -572,7 +576,7 @@ ${themeGuidance(theme)}`;
   return `You build and edit small business websites made of ready-made section components.
 - upsert_page_with_sections creates or updates a whole page in one call, with all its sections; addToHeaderNav / addToFooterNav ask for its menu links. Build one page per call; from a short request, give it several sections: an opening section, the content the page is for, and usually a closing call to action. ${PAGE_FROM_COPY} ${REPLACE_PLACEHOLDERS}
 - update_site_brand sets the site name, tagline, contact details, colors, fonts and type scale everywhere at once.
-- update_page_seo sets a page's search settings; update_site_seo the site's address, language, publisher identity, crawler policy and llms.txt.
+- update_page_seo sets a page's search settings; update_site_seo the site's address, language, publisher identity, crawler policy and llms.txt${archiveSeoNote(state)}.
 - ${SEO_GUIDANCE_SHORT}
 ${component ? '- upsert_managed_component builds a new reusable component whole, or rebuilds one, in one call, when the user asks for a component: componentBlueprints in <editor_context> show the shape. placeOnPage also puts it on a page. A subcomponent meant for slots or columns has a div root and insertAs "element".\n' : ''}- read_project with sections ["catalogue"] lists every component with its properties. read_page shows a page.
 - Internal links use routes such as /contact/, even for pages you have not built yet.
@@ -1522,6 +1526,22 @@ export class Orchestrator {
         return { ok: false, message: `${label[0].toUpperCase()}${label.slice(1)} is no longer in the site. Open it again, or a page, then send again.` };
       }
     }
+    // A request from the SEO view's Overview or an archive (#1962) reaches the whole site, or is a question: it carries no
+    // selection, component, post or layout, and an archive is one the website still publishes.
+    if (context.seo !== undefined) {
+      const v = context.seo as unknown as Record<string, unknown> | null;
+      const term = v?.term as Record<string, unknown> | undefined;
+      const readable =
+        !!v &&
+        typeof v === 'object' &&
+        !Array.isArray(v) &&
+        (v.view === 'overview' ||
+          (v.view === 'archive' && typeof v.collectionId === 'string' && typeof v.title === 'string' && (term === undefined || (!!term && typeof term === 'object' && isArchiveTaxonomy(term.taxonomy) && typeof term.id === 'string'))));
+      if (!readable || context.component || context.selection || context.post || context.template || (context.mode === 'ask' ? context.scope !== undefined : context.scope !== 'site'))
+        return { ok: false, message: 'Your message could not be read. Try sending it again.' };
+      if (v.view === 'archive' && !seoArchive(session.state, v.collectionId as string, term as ArchiveTerm | undefined))
+        return { ok: false, message: `${(v.title as string) || 'That archive'} is no longer on the site. Choose something in the SEO list, then send again.` };
+    }
     // The model the message was written for, as the composer named it; one that cannot be read is not guessed at.
     const intended = recipient === undefined ? null : readRecipient(recipient);
     if (recipient !== undefined && !intended) return { ok: false, message: 'Your message could not be read. Try sending it again.' };
@@ -2056,7 +2076,7 @@ export class Orchestrator {
     const glanceChars = pageGlanceChars(capabilities.contextWindowTokens);
     /** The room a layout run's first look at its layout has: shrunk, like a page's, when the request does not fit. */
     let layoutChars = glanceChars;
-    let glance = !ask && ctx && (authority.kind === 'page' || authority.kind === 'site') ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceChars, indent) : null;
+    let glance = !ask && ctx && !ctx.seo && (authority.kind === 'page' || authority.kind === 'site') ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceChars, indent) : null;
     /** Whether the context says what slots placements have: the first thing to go when the request does not fit. */
     let slotDetails = true;
     /**
@@ -2091,7 +2111,10 @@ export class Orchestrator {
             : authority.kind === 'template'
               ? // A collection layout open on the canvas: what the request changes, with the collection whose entries it shows.
                 { currentLayout: layoutGlance(readState(), authority.owner, authority.label, layoutChars, indent) }
-              : { currentPage: glance ?? (ctx ? { id: ctx.pageId, title: ctx.pageTitle } : null) }),
+              : ctx?.seo
+                ? // The SEO view's Overview or an archive (#1962): no page is in front, so none is named as the one in view.
+                  { seoView: seoViewGlance(readState(), ctx.seo) }
+                : { currentPage: glance ?? (ctx ? { id: ctx.pageId, title: ctx.pageTitle } : null) }),
           // Edit everywhere: the request is about this component's design, shown through a placement on currentPage.
           ...(ctx?.component ? { editingComponent: editingComponent(readState(), ctx.component) } : {}),
           selection: selection ? { label: ctx?.selectionLabel, ...selection } : null,
@@ -3476,6 +3499,11 @@ function labelFrom(call: ToolCall, args: Record<string, unknown>, state: Project
     }
     case 'update_site_seo':
       return 'Updating site search settings';
+    case 'update_archive_seo': {
+      const c = typeof args.collectionId === 'string' && Object.hasOwn(state.collections ?? {}, args.collectionId) ? state.collections[args.collectionId] : undefined;
+      const name = c?.settings.name ?? 'a collection';
+      return typeof args.termId === 'string' ? `Updating search settings for an archive of ${name}` : `Updating search settings for the ${name} index`;
+    }
     case 'upsert_managed_component':
       return `${args.definitionId ? 'Rebuilding' : 'Building'} the ${String(args.name ?? '').trim() || 'new'} component`;
     case 'update_theme_component': {

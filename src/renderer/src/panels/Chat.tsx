@@ -11,7 +11,7 @@ import { importIntoChat, importPastedIntoChat, isFileDrag, pastedImageFiles, ret
 import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
 import { PROVIDER_LABELS, turnModelText, type TurnModel } from '@shared/turn-model';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
-import { chatContextFor, codeDesign, composerScope, editScope, layoutName, requestTarget, retryView, targetOf, grantedScope, withGrant } from '../lib/chatTarget';
+import { chatContextFor, codeDesign, composerScope, editScope, layoutName, requestTarget, retryView, seoChatView, seoViewName, targetOf, grantedScope, withGrant } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
 import { chatSuggestions } from '../lib/chatSuggestions';
 import { AI_IMAGE_PRIVACY } from '../lib/ai-privacy';
@@ -20,7 +20,7 @@ import { headroomWarning, replayedWords, smallToolsCover } from '../lib/chatHead
 import { openPost, selectPage } from '../lib/actions';
 import { listedCollection, postShown, postWorkspace } from '../lib/posts';
 import { entryNounLower, isReadOnlyCollection, nothingOpenStep } from '../lib/content';
-import { activeWorkspace, changeWithoutDocument } from '../lib/workspace';
+import { activeWorkspace } from '../lib/workspace';
 import { seoDocument } from '../lib/seo-view';
 import { saveOpenPost } from '../lib/post-draft';
 import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, retryableId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
@@ -300,6 +300,9 @@ function scopeOf(ctx?: ChatContext | null, state?: ProjectState): string {
   if (ctx.post && typeof ctx.post === 'object') return targetOf(ctx);
   // So does a layout's.
   if (ctx.template && typeof ctx.template === 'object') return targetOf(ctx);
+  // One sent from the SEO view's Overview or an archive reaches the whole site, from what the view showed (#1962).
+  const seo = seoViewName(ctx.seo);
+  if (seo) return ctx.mode === 'ask' ? seo : `Whole site · ${seo}`;
   const inComponent = typeof ctx.component?.name === 'string';
   if (ctx.mode !== 'ask' && !ctx.selectionLabel && !inComponent && ctx.pageTitle) return ctx.scope === 'page' ? `This page · ${ctx.pageTitle}` : `Whole site · from ${ctx.pageTitle}`;
   // A part of a placed component can change the whole placement (agent/scope.ts), which is the real boundary. One in
@@ -815,19 +818,25 @@ export function Chat() {
   const st = snap.state;
   // What the next message is about: the page, or the component edited everywhere, and the element within it.
   // While the Posts workspace is in front, the element or design behind it is never the target: the post it shows, or
-  // the page its preview went on to, is. While the SEO view is, the page or post it has chosen is (#700); with none
-  // chosen, or the writer with no post open, nothing: a change waits for one (#700, #895), and a question reads the site.
+  // the page its preview went on to, is. While the SEO view is, the page or post it has chosen is (#700); with its
+  // Overview or an archive in front (#1962), or the writer with no post open (#895, #1424), no page is: a change reaches
+  // the whole site, and a question reads the site.
   const workspace = activeWorkspace({ leftTab, postView, mode: editorMode, post: openPostRef });
   const shownPost = workspace === 'write' || workspace === 'preview' ? postShown(st, workspace, openPostRef, postPreviewAt, listed) : null;
-  const seoPicked = workspace === 'seo' ? seoDocument(st, seoSubject)?.subject : undefined;
-  // An index or archive (#1802) has no settings of its own for an edit to reach: as with nothing chosen, a change waits.
+  const seoDoc = workspace === 'seo' ? seoDocument(st, seoSubject) : undefined;
+  const seoPicked = seoDoc?.subject;
+  // A page or post chosen there is what a request is about. With the Overview (nothing chosen, or the one chosen gone)
+  // or an index or archive (#1802) in front, a change reaches the whole site, and the request says what the view
+  // showed (#1962): an archive's words come from its collection or term, and the Overview lists the whole site's findings.
   const seoChosen = seoPicked?.kind === 'archive' ? undefined : seoPicked;
   const seoPage = seoChosen?.kind === 'page' ? seoChosen.pageId : null;
+  const seoView = workspace === 'seo' ? seoChatView(seoDoc) : null;
   const scope = composerScope(st, {
     pageId: seoPage ?? (shownPost?.kind === 'page' ? shownPost.pageId : pageId),
     selection: workspace ? null : selection,
     definitionMode: workspace ? null : definitionMode,
     writer: workspace === 'write',
+    seo: seoView,
     post: seoChosen?.kind === 'entry' ? { collectionId: seoChosen.collectionId, entryId: seoChosen.entryId } : shownPost?.kind === 'post' ? shownPost.ref : null,
     template: workspace ? null : templateMode
   });
@@ -950,14 +959,18 @@ export function Chat() {
   // With none open, a change goes to the whole site (#1424): the chip says nothing is open, and its title how to change
   // one entry alone (open one from the collection shown; a synced one's entries are never changed here).
   const emptyChip = listedNow ? `No ${openNoun} open` : 'Nothing open';
-  const emptyTitle = listedNow && !isReadOnlyCollection(listedNow) ? `Whole site · ${emptyChip}. To change one ${openNoun} alone, ${nothingOpenStep(listedNow)} first` : `Whole site · ${emptyChip}`;
+  // From the SEO view's Overview or an archive (#1962), the chip says which, and its title how to change one page alone.
+  const seoName = seoViewName(scope.seo);
+  const emptyTitle = seoName
+    ? `Whole site · from the ${scope.seo?.view === 'archive' ? `${seoName} archive` : seoName}. To change one page or post alone, choose it in the SEO list first`
+    : listedNow && !isReadOnlyCollection(listedNow) ? `Whole site · ${emptyChip}. To change one ${openNoun} alone, ${nothingOpenStep(listedNow)} first` : `Whole site · ${emptyChip}`;
   const scopeOptions: ScopeChoice[] = scope.post
     ? // A post is the one thing the message is about: shown, not chosen. The AI asks before changing more.
       [{ value: 'page' as const, label: `This ${openNoun}`, description: askMode ? `The ${openNoun} you have open` : 'Its words and details', icon: <Pencil />, title: askMode ? `The ${openNoun} “${scope.post.title}”` : `Only the ${openNoun} “${scope.post.title}”`, chip: scope.post.title, where: `this ${openNoun}`, keepWhere: true }]
     : scope.empty
     ? // The writer with no post open shows no page: a change reaches the whole site, never the page out of sight under
       // the writer (#895, #1424), and a question reads the site.
-      [askMode ? { value: 'page' as const, label: 'Whole site', description: 'Its posts and pages', icon: <Globe />, title: 'The whole site', chip: 'Whole site' } : { value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, styles and collections', icon: <Globe />, title: emptyTitle, chip: 'Whole site', where: listedNow ? `no ${openNoun} open` : 'nothing open' }]
+      [askMode ? { value: 'page' as const, label: 'Whole site', description: 'Its posts and pages', icon: <Globe />, title: 'The whole site', chip: 'Whole site' } : { value: 'site' as const, label: 'Whole site', description: 'Any page, the header and footer, styles and collections', icon: <Globe />, title: emptyTitle, chip: 'Whole site', where: seoName ?? (listedNow ? `no ${openNoun} open` : 'nothing open') }]
     : scope.template
     ? // So is a collection's layout: every entry's page shown through it, never the page behind it.
       [{ value: 'page' as const, label: 'This layout', description: askMode ? 'The layout you have open' : 'Every entry shown through it', icon: <LayoutTemplate />, title: askMode ? `The ${layoutName(scope.template)}` : `Only the ${layoutName(scope.template)}, for every entry`, chip: layoutName(scope.template), where: scope.template.archive ? 'the index' : 'every entry', keepWhere: true }]
@@ -1228,11 +1241,6 @@ export function Chat() {
     const about = context ? (context.mode !== 'ask' ? context.component : undefined) : askMode ? undefined : scope.component;
     const code = about ? codeDesign(st, about.id) : null;
     if (code && !getState().settings?.developerMode) return (toast(codeModeOff(code.name), 'info'), false);
-    // A change asked from the SEO view is about the page or post chosen there; with none (or the one chosen gone), it
-    // would reach the page under the view, so it waits for one (#700). The draft stays. One from the writer with no
-    // post open goes to the whole site instead (#1424, lib/chatTarget editScope).
-    if (!context && changeWithoutDocument(workspace, !!seoChosen, askMode))
-      return (toast(seoPicked?.kind === 'archive' ? 'An index or archive has no settings of its own for the AI to change. Choose a page or post in the SEO list first.' : 'Choose a page or post in the SEO list first: the change is made to the one chosen there.', 'info'), false);
     // The message belongs to the conversation (and project) it was written in.
     const conversationId = conversation.id;
     const opening = snap.workspaceKey;

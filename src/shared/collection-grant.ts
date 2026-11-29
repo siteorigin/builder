@@ -9,6 +9,8 @@
  *   (edit_collection_layout, #1408): every operation changes that one layout.
  * - indexLayout: that layout tool starting a collection's own index layout (#1408), in place of the ready-made cards:
  *   the one `collection.update` that says so, and nothing else, while the collection has an index and no layout yet.
+ * - archive: its archive tool (update_archive_seo, #1962): a collection's index (its description and the collection's
+ *   name) or one category's or tag's archive (a category's description, and the term's name with its address kept).
  * The model never sets a grant: only the tool's own call, or the run's own authority, does, so a raw batch of
  * operations reaches no collection.
  */
@@ -32,7 +34,8 @@ export type CollectionWriteGrant =
     }
   | { kind: 'schema'; collectionId: string; action: 'create' | 'update' }
   | { kind: 'layout'; owner: LayoutOwner }
-  | { kind: 'indexLayout'; collectionId: string };
+  | { kind: 'indexLayout'; collectionId: string }
+  | { kind: 'archive'; collectionId: string; term?: { taxonomy: 'categories' | 'tags'; id: string } };
 
 /** Fields the entry tool never sends: a new address and an old one kept working reach the site's addresses. */
 const NEVER_SENT = ['slug', 'redirectFrom', 'entryId'] as const;
@@ -177,6 +180,33 @@ function indexLayoutRefusal(ops: readonly EditOperation[], grant: Extract<Collec
 }
 
 /**
+ * What the archive tool sends of one index or archive: for an index, one `collection.update` of the collection's
+ * description or name; for a category, one of its description; for a category or a tag, its rename, which keeps its ID
+ * and so its address. Nothing else of the collection, its other terms or its entries.
+ */
+function archiveRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'archive' }>, collections: Collections): string | null {
+  const c = collectionIn(collections, grant.collectionId);
+  if (!c) return `There is no collection "${grant.collectionId}".`;
+  if (isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
+  if (!ops.length) return 'The archive tool sent nothing to change.';
+  const term = grant.term;
+  const refused = 'The archive tool may change only the one index or archive it was asked to: its description and its name.';
+  const allowed = term ? (term.taxonomy === 'categories' ? ['categoryDescription'] : []) : ['description', 'name'];
+  for (const op of ops) {
+    if ((op as { collectionId?: unknown }).collectionId !== grant.collectionId) return refused;
+    if (op.type === 'collection.update') {
+      const keys = Object.keys(op).filter((k) => k !== 'type' && k !== 'collectionId' && (op as Record<string, unknown>)[k] !== undefined);
+      if (!keys.length || keys.some((k) => !allowed.includes(k))) return refused;
+      if (term && op.categoryDescription?.termId !== term.id) return refused;
+      continue;
+    }
+    if (op.type === 'collection.renameTerm' && term && op.taxonomyId === term.taxonomy && op.termId === term.id && op.newTermId === term.id) continue;
+    return refused;
+  }
+  return null;
+}
+
+/**
  * Why a batch is not what the grant allows, or null when it is. `collections`: the project's collections as the batch
  * finds them, which an entry or schema grant is checked against (a synced collection's are read-only, and an update
  * keeps every field, option and term).
@@ -191,5 +221,7 @@ export function collectionGrantRefusal(ops: readonly EditOperation[], grant: Col
       return layoutRefusal(ops, grant);
     case 'indexLayout':
       return indexLayoutRefusal(ops, grant, collections);
+    case 'archive':
+      return archiveRefusal(ops, grant, collections);
   }
 }
