@@ -85,7 +85,15 @@ export function frameAncestorsCsp(packaged: boolean): string {
 export const LIVE_GUEST_HEADER = 'x-siteorigin-live-guest';
 
 type GuestReq = { headers: Record<string, string | string[] | undefined>; url?: string };
-type GuestRes = { statusCode: number; writableEnded?: boolean; setHeader(name: string, value: string): unknown; end(body?: string): unknown };
+type GuestRes = {
+  statusCode: number;
+  writableEnded?: boolean;
+  headersSent?: boolean;
+  setHeader(name: string, value: string): unknown;
+  getHeader?(name: string): unknown;
+  removeHeader?(name: string): unknown;
+  end(...args: unknown[]): unknown;
+};
 type Bypass = (this: unknown, req: GuestReq, res: GuestRes | undefined, options: unknown) => unknown;
 type ProxyServer = { on(event: 'proxyReq', fn: (proxyReq: { destroy(error?: Error): void }, req: GuestReq) => void): unknown };
 type ProxyRule = { bypass?: Bypass; configure?: (this: unknown, proxy: ProxyServer, options: ProxyRule) => void; [option: string]: unknown };
@@ -93,8 +101,57 @@ type ProxyRule = { bypass?: Bypass; configure?: (this: unknown, proxy: ProxyServ
 const isGuest = (req: GuestReq) => req.headers[LIVE_GUEST_HEADER] !== undefined;
 
 /**
+ * What stands in for the browser's WebSocket in the Vite client a guest is sent: a socket that says it is open, never
+ * hears anything, and drops what it is given. The client then neither tries the hot update socket nor falls back to
+ * another address, and has no failure to log or to reload over, while everything else it does (putting the page's
+ * styles in, the modules' hot contexts) works as before. Declared at the top of the module, it is the name the client's
+ * own code finds in place of the browser's.
+ */
+const INERT_SOCKET =
+  'const WebSocket = class { static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3; CONNECTING = 0; OPEN = 1; CLOSING = 2; CLOSED = 3; readyState = 1; protocol = ""; bufferedAmount = 0; constructor(url) { this.url = String(url); } addEventListener() {} removeEventListener() {} send() {} close() {} };\n';
+
+/** The source map comments a served module ends with: Vite's own, inline, carries the module's whole text. */
+const SOURCE_MAP_COMMENT = /^\/\/[#@] sourceMappingURL=.*$/gm;
+
+/**
+ * The text of a response to a guest that held the host's hot update socket token, which only the Vite client does:
+ * without the token, without the source map that would carry it again, and, for the client's code, with the inert
+ * socket in place of the browser's.
+ */
+export function guestViteClient(text: string, token: string, script: boolean): string {
+  const body = text.split(token).join('').replace(SOURCE_MAP_COMMENT, '');
+  return script ? INERT_SOCKET + body : body;
+}
+
+/**
+ * Have whatever answers a guest's request send the Vite client the guest can use (guestViteClient) in place of the one
+ * the editor's preview is sent. A guest's page follows the host's edits through the live session, whose tunnel carries
+ * no WebSocket, so the client's hot update socket could only fail. Chosen by what is about to be sent, not by the
+ * address asked for, so every way the client can be named, or rewritten to after this runs, is covered.
+ */
+function sendGuestClient(res: GuestRes, token: string) {
+  const end = res.end;
+  res.end = function (this: GuestRes, ...args: unknown[]) {
+    const [chunk, ...rest] = args;
+    const holds = (typeof chunk === 'string' || Buffer.isBuffer(chunk)) && chunk.includes(token);
+    if (!holds || res.headersSent) return end.apply(this, args);
+    // Any script type the project's own headers may give it; only a source map or other JSON takes no socket.
+    const script = !/(^|[/+])json$/i.test(String(res.getHeader?.('content-type') ?? '').split(';', 1)[0].trim());
+    const text = typeof chunk === 'string' ? Buffer.from(chunk, typeof rest[0] === 'string' ? (rest[0] as BufferEncoding) : 'utf8').toString('utf8') : chunk.toString('utf8');
+    const body = Buffer.from(guestViteClient(text, token, script), 'utf8');
+    if (res.getHeader?.('content-length') !== undefined) res.setHeader('Content-Length', String(body.length));
+    // The editor's validator names the editor's client: kept, a guest could revalidate one body against the other.
+    res.removeHeader?.('etag');
+    const done = rest.find((arg) => typeof arg === 'function');
+    return done ? end.call(this, body, done) : end.call(this, body);
+  };
+}
+
+/**
  * A Vite plugin that shows a live session guest the project's site and nothing more, wherever another plugin or the
  * project's own configuration would take its request:
+ * - A guest is never sent the editor's Vite client, with its hot update socket and the socket's token, but one that
+ *   tries no socket (sendGuestClient): the live session keeps a guest's page up to date.
  * - A guest's request whose address, as the other plugins' middleware leaves it, is no longer a place in the preview
  *   (one of the dev server's own routes, such as `__open-in-editor`, that something rewrote it to) is not found. The
  *   plugin runs last, so it sees the address as Vite's own middleware will.
@@ -122,9 +179,12 @@ export function liveGuestPlugin() {
   return {
     name: 'siteorigin-live-guest',
     enforce: 'post' as const,
-    configureServer(server: { config: { server: { proxy?: Record<string, string | ProxyRule | null | undefined> } }; middlewares: { use: (fn: (req: GuestReq, res: GuestRes, next: () => void) => void) => unknown } }) {
+    configureServer(server: { config: { webSocketToken?: string; server: { proxy?: Record<string, string | ProxyRule | null | undefined> } }; middlewares: { use: (fn: (req: GuestReq, res: GuestRes, next: () => void) => void) => unknown } }) {
+      const token = server.config.webSocketToken;
       server.middlewares.use((req, res, next) => {
-        if (!isGuest(req) || isPreviewTarget(req.url ?? '')) return next();
+        if (!isGuest(req)) return next();
+        if (token) sendGuestClient(res, token);
+        if (isPreviewTarget(req.url ?? '')) return next();
         res.statusCode = 404;
         res.setHeader('content-type', 'text/plain; charset=utf-8');
         res.end('Not found.');

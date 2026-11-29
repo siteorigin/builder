@@ -96,6 +96,72 @@ describe('the live guest guard on each proxy rule', () => {
   });
 });
 
+describe('the response a guest is sent in place of one holding the host’s socket token', () => {
+  const token = 'tok-3n_Q';
+  type Sent = { args: unknown[]; headers: Record<string, unknown> };
+  /** A guest's (or the editor's) request through the plugin, answered with these arguments to `end`. */
+  function answer(guest: boolean, type: string, args: unknown[], opts: { length?: boolean; sent?: boolean } = {}): Sent {
+    const uses: Middleware[] = [];
+    liveGuestPlugin().configureServer({ config: { webSocketToken: token, server: {} }, middlewares: { use: (fn: Middleware) => uses.push(fn) } } as never);
+    const headers: Record<string, unknown> = { 'content-type': type, etag: 'W/"host"' };
+    if (opts.length) headers['content-length'] = '999';
+    const sent: Sent = { args: [], headers };
+    const r = {
+      statusCode: 200,
+      headersSent: opts.sent ?? false,
+      setHeader: (n: string, v: unknown) => void (headers[n.toLowerCase()] = v),
+      getHeader: (n: string) => headers[n.toLowerCase()],
+      removeHeader: (n: string) => void delete headers[n.toLowerCase()],
+      end: (...a: unknown[]) => void (sent.args = a)
+    };
+    for (const fn of uses) fn(req(guest, '/@vite/client'), r as never, () => undefined);
+    (r.end as (...a: unknown[]) => void)(...args);
+    return sent;
+  }
+  const text = (sent: Sent) => Buffer.from(sent.args[0] as Buffer).toString('utf8');
+
+  it('strips the token and its source map from a script, and gives it a socket that tries nothing', () => {
+    const sent = answer(true, 'application/ecmascript', [`const wsToken = "${token}"; // é\n//# sourceMappingURL=data:application/json;base64,${Buffer.from(token).toString('base64')}`]);
+    expect(text(sent)).not.toContain(token);
+    expect(text(sent)).not.toContain('sourceMappingURL');
+    expect(text(sent).split('\n', 1)[0]).toMatch(/^const WebSocket = class \{.*\bOPEN = 1;.*\breadyState = 1;/);
+    // A parameter naming JSON leaves a script a script.
+    expect(text(answer(true, 'text/javascript; profile=json', [`"${token}"`]))).toMatch(/^const WebSocket = class/);
+    expect(text(answer(true, 'application/manifest+json', [`"${token}"`]))).toBe('""');
+    expect(text(sent)).toContain('const wsToken = ""; // é');
+    expect(sent.headers.etag).toBeUndefined();
+  });
+
+  it('strips the token from JSON without making it a script, and keeps a declared length true to the bytes', () => {
+    const body = Buffer.from(JSON.stringify({ sourcesContent: [`"${token}" — ünïcode`] }), 'utf8');
+    const sent = answer(true, 'application/json', [body], { length: true });
+    expect(JSON.parse(text(sent))).toEqual({ sourcesContent: ['"" — ünïcode'] });
+    expect(sent.headers['content-length']).toBe(String((sent.args[0] as Buffer).length));
+  });
+
+  it('reads a string in the encoding it is given, and still calls back', () => {
+    let called = 0;
+    const done = () => called++;
+    const sent = answer(true, 'text/javascript', [Buffer.from(`x("${token}")`, 'utf8').toString('latin1'), 'latin1', done]);
+    expect(sent.args).toHaveLength(2);
+    expect(text(sent)).toMatch(/x\(""\)$/);
+    (sent.args[1] as () => void)();
+    expect(called).toBe(1);
+    expect(answer(true, 'text/javascript', [`x("${token}")`, done]).args[1]).toBe(done);
+  });
+
+  it('passes on untouched what holds no token, what has already gone out, and anything of the editor’s', () => {
+    const plain = Buffer.from('export const x = 1;');
+    expect(answer(true, 'text/javascript', [plain]).args).toEqual([plain]);
+    expect(answer(true, 'text/javascript', []).args).toEqual([]);
+    const late = answer(true, 'text/javascript', [`"${token}"`], { sent: true });
+    expect(late.args).toEqual([`"${token}"`]);
+    const host = answer(false, 'text/javascript', [`"${token}"`]);
+    expect(host.args).toEqual([`"${token}"`]);
+    expect(host.headers.etag).toBe('W/"host"');
+  });
+});
+
 describe('a real preview server with proxy rules', () => {
   let secret: Server;
   let vite: ViteDevServer;
