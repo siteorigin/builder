@@ -22,6 +22,7 @@ import { codeTextField, parseCodeTextPath } from '@shared/code-text';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
 import type { SourceWriteGrant } from '@shared/sources';
 import type { BriefWriteGrant } from '@shared/brief';
+import type { TaskWriteGrant } from '@shared/tasks';
 
 /** A part selected inside a placement: the run may change only what that part shows. */
 export interface PartAuthority {
@@ -702,6 +703,9 @@ export interface AuthorityGrants {
   /** The one brief field update_project_brief composed (see agent/brief-tools.ts): the project refuses every other
    *  brief change from a run. */
   briefWrite?: BriefWriteGrant;
+  /** The to-do list changes update_project_tasks composed (see agent/task-tools.ts): the project refuses every other
+   *  task change from a run. */
+  taskWrite?: TaskWriteGrant;
 }
 
 /**

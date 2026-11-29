@@ -56,7 +56,8 @@ async function setup(turns: Turn[], sources?: () => SourceToolHost, extra: Parti
   dirs.push(dir);
   const session = await ProjectSession.create(dir, createStarterState('business', 'Test', false));
   // The author's own brief, which guests are never given (shared/live/snapshot.ts).
-  session.state = { ...session.state, brief: { schemaVersion: 1, description: 'BRIEF-DESCRIPTION', notes: 'BRIEF-NOTES' } };
+  // And their to-do list (#1928): the host's own requests read its open tasks, a guest's never.
+  session.state = { ...session.state, brief: { schemaVersion: 1, description: 'BRIEF-DESCRIPTION', notes: 'BRIEF-NOTES' }, tasks: { schemaVersion: 1, items: [{ id: 'task_secret1', title: 'TASK-SECRET-TITLE', done: false, note: 'TASK-SECRET-NOTE' }] } };
   const adapter = new FakeAdapter(turns);
   const events: AiEvent[] = [];
   let busy = false;
@@ -151,19 +152,24 @@ describe('a collaborator’s request to the host’s AI', () => {
     await env.settled();
     const hostRequest = JSON.stringify(env.adapter.requests[0]);
     expect(hostRequest).toContain('BRIEF-NOTES');
+    expect(hostRequest).toContain('TASK-SECRET-TITLE');
     expect(reached).toBe(1);
-    const sent = await env.orch.send('Tidy the page', env.ctx, undefined, undefined, env.delegation());
+    // Even asked in so many words, a guest's request is never offered the to-do list's tool.
+    const sent = await env.orch.send('Tidy the page and add a task to the to-do list to check it', env.ctx, undefined, undefined, env.delegation());
     expect(sent.ok).toBe(true);
     await env.settled();
     const guestRequest = env.adapter.requests[1];
     const text = JSON.stringify(guestRequest);
     expect(text).toContain('Tidy the page');
     expect(text).not.toContain('HOST-SECRET-REQUEST');
+    expect(text).not.toContain('TASK-SECRET');
+    expect(text).not.toContain('task_secret1');
     expect(text).not.toContain('BRIEF-NOTES');
     expect(text).not.toContain('BRIEF-DESCRIPTION');
     expect(reached).toBe(1);
     const tools = guestRequest.tools.map((t) => t.name);
     expect(tools).not.toContain('read_source');
+    expect(tools).not.toContain('update_project_tasks');
     expect(tools).not.toContain('apply_source_patch');
     // A later request of the same guest hears its own earlier turn, and still nothing of the host's.
     const again = await setup([() => finish('One.'), () => finish('Two.'), () => finish('Three.')]);
@@ -227,10 +233,40 @@ describe('a collaborator’s request to the host’s AI', () => {
     await env.settled();
     // A guest's question hears nothing of the author's brief, as its edits do not.
     expect(JSON.stringify(env.adapter.requests[0])).not.toContain('BRIEF-DESCRIPTION');
+    expect(JSON.stringify(env.adapter.requests[0])).not.toContain('TASK-SECRET');
     const site = await env.orch.send('Warm up every button', { ...env.ctx, scope: 'site' }, undefined, undefined, d);
     expect(site).toMatchObject({ ok: true });
     await env.settled();
     expect(d.accepted).toEqual([asked.runId, site.runId]);
+  });
+
+  it('never reads or changes the host’s to-do list, in an edit or a question, even when the guest calls its tools (#1928)', async () => {
+    const seen: Array<{ ok?: boolean; error?: { code: string; message: string } }> = [];
+    const env = await setup([
+      // The host's own read, as a control: it returns the private note.
+      () => [call('h1', 'read_project', { sections: ['tasks'] })],
+      (req) => (seen.push(lastResult(req)), finish('Read it.')),
+      // A guest's edit, then a guest's question, each trying the list's tools anyway.
+      () => [call('g1', 'read_project', { sections: ['tasks'] })],
+      (req) => (seen.push(lastResult(req)), [call('g2', 'update_project_tasks', { changes: [{ action: 'add', title: 'Guest task' }] })]),
+      (req) => (seen.push(lastResult(req)), finish('Done.')),
+      () => [call('g3', 'read_project', { sections: ['tasks'] })],
+      (req) => (seen.push(lastResult(req)), finish('Answered.'))
+    ]);
+    expect((await env.orch.send('Read my to-do list', { ...env.ctx, scope: 'site' })).ok).toBe(true);
+    await env.settled();
+    expect(JSON.stringify(seen[0])).toContain('TASK-SECRET-NOTE');
+    const d = env.delegation();
+    expect((await env.orch.send('Add a task to the to-do list to check the page', env.ctx, undefined, undefined, d)).ok).toBe(true);
+    await env.settled();
+    expect((await env.orch.send('What is on the to-do list?', { ...env.ctx, mode: 'ask', scope: undefined }, undefined, undefined, d)).ok).toBe(true);
+    await env.settled();
+    const [, guestRead, guestWrite, guestAsk] = seen;
+    expect(guestRead).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    expect(guestWrite.ok).toBe(false);
+    expect(guestAsk).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+    for (const req of env.adapter.requests.slice(2)) expect(JSON.stringify(req)).not.toContain('TASK-SECRET');
+    expect(env.session.state.tasks!.items.map((t) => t.title)).toEqual(['TASK-SECRET-TITLE']);
   });
 
   it('refuses a request that is neither an edit with a scope nor a question without one, or names a model', async () => {

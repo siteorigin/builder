@@ -78,7 +78,7 @@ interface ReadInfo {
 }
 
 /** What read_project adds to the summary on request; pages and the shared header and footer come with every read. */
-export const PROJECT_SECTIONS = ['tokens', 'catalogue', 'components', 'redirects', 'siteCode', 'visitorText'] as const;
+export const PROJECT_SECTIONS = ['tokens', 'catalogue', 'components', 'redirects', 'siteCode', 'visitorText', 'tasks'] as const;
 const PROJECT_EXTRAS: readonly string[] = PROJECT_SECTIONS;
 
 function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, index: number, args: Record<string, any>): ReadInfo | null {
@@ -114,6 +114,9 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     if (Array.isArray(args.sections) && args.sections.includes('visitorText')) return { ...base, target: `project:visitorText:${typeof args.language === 'string' ? args.language.toLowerCase() : ''}:${Array.isArray(args.keys) ? [...new Set(args.keys)].sort().join(',') : ''}`, extras: [] };
     // The old addresses are read alone, a part at a time: a part stands in only for a read of the same part.
     if (Array.isArray(args.sections) && args.sections.includes('redirects')) return { ...base, target: `project:redirects:${Number(args.offset ?? 0)}`, extras: [] };
+    // The to-do list is read alone, a page at a time: a read stands in only for another of the same page.
+    // The tasks it returned, from its offset to where the next read would start: a read of fewer never stands in for it.
+    if (Array.isArray(args.sections) && args.sections.includes('tasks')) return { ...base, target: `project:tasks:${Number(args.offset ?? 0)}:${Array.isArray(body?.tasks?.items) ? body.tasks.items.length : 0}:${body?.tasks?.nextOffset ?? 'end'}`, extras: [] };
     const extras = PROJECT_EXTRAS.filter((s) => Array.isArray(args.sections) && args.sections.includes(s));
     return { ...base, target: 'project', extras };
   }
@@ -289,6 +292,13 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
     if (body?.status === 'not_measured') return `audit_performance ${scope}${rev}: nothing measured yet; the user has to export the website first.`;
     const counts = body?.counts && typeof body.counts === 'object' ? ` ${n(body.counts.warning, 'warning')}, ${n(body.counts.info, 'note')}.` : typeof body?.total === 'number' ? ` ${n(body.total, 'finding')}.` : '';
     return `audit_performance ${scope}${offset ? ` from offset ${offset}` : ''}${rev}, measured at revision ${String(body?.measuredRevision ?? '?')}${body?.stale ? ' (changed since)' : ''}.${counts} Audit again for details.`;
+  }
+  if (read.name === 'read_project' && body?.tasks && typeof body.tasks === 'object') {
+    // How much of the list it read, never what a task says.
+    const t = body.tasks as Record<string, unknown>;
+    const at = Number(t.offset ?? 0);
+    const shown = Array.isArray(t.items) ? t.items.length : 0;
+    return `read_project (tasks)${rev}: tasks ${shown ? `${at + 1}–${at + shown}` : 'none'} of ${Number(t.total ?? 0)}, ${Number(t.open ?? 0)} open.${t.nextOffset !== undefined ? ` The next read starts at offset ${Number(t.nextOffset)}.` : ''} Read it again (offset ${at}) for their details.`;
   }
   const pages = Array.isArray(body?.pages) ? body!.pages : [];
   const list = pages.slice(0, 12).map((p: Record<string, unknown>) => `${p.id} ${p.route ?? ''}`.trim()).join(', ');

@@ -7,7 +7,7 @@ import { basename, dirname, join, resolve as resolvePath } from 'node:path';
 import type { ComponentDefinition, PageDoc, ProjectBriefDoc, ProjectState, ProjectTasksDoc, PublishedDoc, SiteDoc } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
 import { BRIEF_FILE, briefWriteRefusal, type BriefWriteGrant } from '@shared/brief';
-import { isTaskOp, TASKS_FILE } from '@shared/tasks';
+import { isTaskOp, TASKS_FILE, taskWriteRefusal, type TaskWriteGrant } from '@shared/tasks';
 import { PUBLISHED_FILE, withPublished } from '@shared/published';
 import { deliveredEntries } from '@shared/collections';
 import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/collection-grant';
@@ -3838,7 +3838,8 @@ export class ProjectSession extends EventEmitter {
    * one, for the editor or for the AI run that inserts a saved component.
    * `collectionWrite` is what the assistant's post tool may write in this one batch (see shared/collection-grant), and
    * `sourceWrite` the one source mapping or converter its source tool tested (see sources/grant.ts), and `briefWrite`
-   * the one brief field its brief tool composed (see shared/brief).
+   * the one brief field its brief tool composed (see shared/brief), and `taskWrite` the to-do list changes its task tool
+   * composed (see shared/tasks).
    * `formRouting` is the grant `grantFormRouting` gave when the user allowed an AI batch that changes where a contact
    * form sends: used up by this call, whatever it does.
    * `guard` (CommitOptions) is also asked as the batch's turn comes, with no state, so a grant already gone costs nothing.
@@ -3853,6 +3854,7 @@ export class ProjectSession extends EventEmitter {
       collectionWrite?: CollectionWriteGrant;
       sourceWrite?: SourceWriteGrant;
       briefWrite?: BriefWriteGrant;
+      taskWrite?: TaskWriteGrant;
       sourceSync?: SourceSyncGrant;
       formRouting?: FormRoutingGrant;
       stillWanted?: () => boolean;
@@ -3958,8 +3960,12 @@ export class ProjectSession extends EventEmitter {
         const refused = opts.briefWrite ? briefWriteRefusal(ops, opts.briefWrite, this.state.brief) : 'The project brief can only be changed in the editor, or with update_project_brief when the author asks for it.';
         if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
       }
-      // The project's to-do list is the author's alone (#1927): the assistant neither reads nor changes it.
-      if ((opts.source === 'ai' || opts.runId) && ops.some(isTaskOp)) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'The project’s to-do list can only be changed in the editor.', recoverable: true } };
+      // The project's to-do list is the author's (#1927): the assistant changes it only as its task tool composed, when
+      // the author asked (#1928).
+      if ((opts.source === 'ai' || opts.runId) && ops.some(isTaskOp)) {
+        const refused = opts.taskWrite ? taskWriteRefusal(ops, opts.taskWrite) : 'The project’s to-do list can only be changed in the editor, or with update_project_tasks when the author asks for it.';
+        if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
+      }
       // So are external sources' settings (#676), which name the secrets the user signs in with, apart from the one
       // mapping or converter the assistant's source tool tested (#680), as it tested it.
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'source.upsert' || o.type === 'source.remove')) {
@@ -6166,6 +6172,7 @@ export class ProjectSession extends EventEmitter {
     if (path === `${DOC_DIR}/site.json`) return 'the site settings, header or footer';
     if (path === `${DOC_DIR}/tokens.json` || path === `${DOC_DIR}/theme-lock.json`) return 'the site styles';
     if (path === `${DOC_DIR}/assets.json`) return 'the library';
+    if (path === TASKS_FILE) return 'the to-do list';
     const source = sourcePathOf(path) ?? converterPathOf(path);
     if (source !== null) return this.state.sources?.[source]?.name ?? 'an external source';
     const component = Object.values(this.state.components).find((d) => componentDocPath(d.id) === path || d.sourcePath === path);

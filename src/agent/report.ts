@@ -14,6 +14,7 @@ import { altStillToCheck } from '@engine/alt-review';
 import type { HomeChange } from '@engine/apply';
 import type { CheckCount, InspectionChecks } from '@shared/inspection';
 import { shellPageLinks } from '@generator/checks';
+import { projectTasks } from '@shared/tasks';
 
 // ---------------------------------------------------------------------------
 // Changes: what the run did, in words an author can act on
@@ -51,6 +52,10 @@ const PAGE_FIELDS: Record<string, string> = { title: 'title', route: 'address', 
 /** A property label as it reads inside a sentence: "Title" becomes "title", "CTA link" stays. */
 const inSentence = (label: string) => (/^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label);
 const quoted = (s: string) => `“${s}”`;
+/** A task's title as a change names it: its first words, when it is long. */
+const cutTitle = (t: string) => (t.length > 80 ? `${t.slice(0, 79).replace(/[\uD800-\uDBFF]$/, '').trimEnd()}…` : t);
+/** Where a change to the to-do list opens: the Project tab. */
+const TASKS_LINK = { view: { kind: 'tasks' } } as const;
 /** "a", "a and b", "a, b and c". */
 export function joinWords(items: string[]): string {
   if (items.length < 2) return items[0] ?? '';
@@ -195,6 +200,11 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
     if ('$item' in b) return 'a field of the repeated item';
     return 'a property';
   };
+  /** A task's title, wherever the run's changes left it: as it is now, as it was, or as the run added it. */
+  const taskTitle = (id: string): string =>
+    projectTasks(after).find((t) => t.id === id)?.title ?? projectTasks(before).find((t) => t.id === id)?.title ?? ops.find((o): o is Extract<EditOperation, { type: 'task.add' }> => o.type === 'task.add' && o.taskId === id)?.title ?? 'a task';
+  /** The run's last operation of a type on a task. */
+  const lastOp = <T extends 'task.setDone' | 'task.update'>(type: T, id: string) => ops.findLast((o): o is Extract<EditOperation, { type: T }> => o.type === type && (o as { taskId?: string }).taskId === id);
   const plain = (op: EditOperation, label: string, link: Draft['link'] = {}) => add(op, `plain:${label}:${JSON.stringify(link)}`, () => label, link);
   const items = (n: number) => (n === 1 ? 'an item' : `${n} items`);
 
@@ -588,14 +598,23 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'brief.update':
         // Never what it says: the brief is the author's own.
         return plain(op, 'Changed the project brief', view({ kind: 'brief' }));
+      // The to-do list (#1928): each task by its title, linked to the Project tab, where the list is.
       case 'task.add':
-      case 'task.update':
+        return add(op, `task:add:${op.taskId}`, () => `Added task ${quoted(cutTitle(op.title))}`, TASKS_LINK);
+      // Ticked off and opened again, or a note cleared and rewritten, in one run: the card says where the task ended up.
       case 'task.setDone':
-      case 'task.move':
+        return add(op, `task:done:${op.taskId}`, () => `${lastOp('task.setDone', op.taskId)?.done ? 'Ticked off' : 'Reopened'} task ${quoted(cutTitle(taskTitle(op.taskId)))}`, TASKS_LINK);
+      case 'task.update':
+        return add(op, `task:update:${op.taskId}`, () => {
+          const last = lastOp('task.update', op.taskId)!;
+          return `${last.title === undefined && last.target === undefined ? (last.note ? 'Changed the note on' : 'Removed the note from') : 'Changed'} task ${quoted(cutTitle(taskTitle(op.taskId)))}`;
+        }, TASKS_LINK);
       case 'task.remove':
+        return add(op, `task:remove:${op.taskId}`, () => `Removed task ${quoted(cutTitle(taskTitle(op.taskId)))}`, TASKS_LINK);
+      case 'task.move':
       case 'task.clearCompleted':
-        // Never reached (a run can't change the to-do list), and never what a task says.
-        return plain(op, 'Changed the project’s to-do list');
+        // Never sent by a run (update_project_tasks composes neither), and never what a task says.
+        return plain(op, 'Changed the project’s to-do list', TASKS_LINK);
       case 'source.upsert':
         return plain(op, `Changed the external source ${quoted(op.name)}`);
       case 'source.remove':

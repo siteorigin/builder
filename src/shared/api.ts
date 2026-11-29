@@ -1024,7 +1024,9 @@ export type SiteStylesSection =
 export type ChatChangeView =
   | { kind: 'siteStyles'; section: SiteStylesSection; tokenId?: string; scheme?: PaletteScheme }
   | { kind: 'assets'; assetId?: string }
-  | { kind: 'brief' };
+  | { kind: 'brief' }
+  /** The project's to-do list (#1928): there whatever the change did, a removed task included. */
+  | { kind: 'tasks' };
 
 /** pass: the check ran and found nothing; issue: the site has a problem; unverified: the check itself could not tell. */
 export type CheckStatus = 'pass' | 'issue' | 'unverified';

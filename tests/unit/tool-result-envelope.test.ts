@@ -26,6 +26,7 @@ import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapa
 import { executeTool, MUTATING_TOOLS, serializeResult, TOOL_ARGS, type ToolHost, type ToolName } from '@agent/tools';
 import { newMacroMemory } from '@agent/macros';
 import { BRIEF_ACTIONS } from '@agent/brief-tools';
+import { TASK_ACTIONS } from '@agent/task-tools';
 import { applyFailure, MAX_RESULT_CHARS, stamp, toolError, type ToolResult } from '@agent/result';
 import { applyContextBudget } from '@agent/budget';
 import { ProjectSession } from '../../src/main/project/session';
@@ -247,6 +248,7 @@ const CASES = {
     code: 'INVALID_ARGUMENT'
   },
   update_project_brief: { where: 'site', request: 'Add to my project brief notes that we specialise in historic limestone estates.', ok: () => ({ action: 'add_note', text: 'We specialise in historic limestone estates.' }), fail: () => ({ action: 'add_note', text: ' ' }), code: 'INVALID_ARGUMENT' },
+  update_project_tasks: { where: 'site', request: 'Add a task to the project to-do list to replace the placeholder quotes.', ok: () => ({ changes: [{ action: 'add', title: 'Replace the placeholder quotes' }] }), fail: () => ({ changes: [{ action: 'add', title: '   ' }] }), code: 'INVALID_ARGUMENT' },
   read_layout: { where: 'layout', ok: () => ({}), fail: () => ({ nodeId: 'n_missing' }), code: 'INVALID_ARGUMENT' },
   edit_collection_layout: {
     where: 'site',
@@ -341,8 +343,9 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     attachedFile: (id) => (id === NOTES_FILE.id ? NOTES_FILE : null),
     makeDownload: (f) => ({ ok: true, file: { id: 'gf_envelope', name: f.name, format: f.format, bytes: f.bytes } }),
     diagnostics: () => session.diagnostics(),
-    apply: (operations, expectedRevision, label, key, grants) => session.apply({ operations, expectedRevision }, { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}) }),
+    apply: (operations, expectedRevision, label, key, grants) => session.apply({ operations, expectedRevision }, { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}) }),
     briefWrite: () => ({ actions: BRIEF_ACTIONS }),
+    taskWrite: () => ({ actions: TASK_ACTIONS }),
     sources: sourcesOf(session),
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [], images: { total: 0, loaded: 0, failed: 0, unverified: 0 } }),

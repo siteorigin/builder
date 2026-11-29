@@ -131,7 +131,7 @@ function sectionName({ state, shownPageId, onlyShownPage = false }: LabelContext
  * back to showing its own name.
  */
 const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
-  read_project: () => 'Reading the project',
+  read_project: (a) => (Array.isArray(a.sections) && a.sections.includes('tasks') ? 'Reading the project to-do list' : 'Reading the project'),
   read_page: (a, { state }) => `Reading ${pageTitle(state, a.pageId) ?? 'the page'}`,
   inspect_element: () => 'Inspecting the selected element',
   search_components: (a) => `Looking for ${text(a.query) || 'components'} components`,
@@ -251,6 +251,13 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   write_source_converter: (a, { state }) => `Setting how ${sourceName(state, a.sourceId) ?? 'a source'} fills its collection`,
   update_project_brief: (a) =>
     a.action === 'set_description' ? 'Updating the project description' : a.action === 'read_notes' ? 'Reading the project brief notes' : a.action === 'replace_note' ? 'Changing a note in the project brief' : a.action === 'remove_note' ? 'Removing a note from the project brief' : 'Adding a note to the project brief',
+  update_project_tasks: (a) => {
+    const changes: Array<{ action?: unknown }> = Array.isArray(a.changes) ? a.changes : [];
+    const only = (action: string) => changes.length > 0 && changes.every((c) => c?.action === action);
+    if (only('add')) return changes.length === 1 ? 'Adding a task to the to-do list' : `Adding ${changes.length} tasks to the to-do list`;
+    if (only('complete')) return changes.length === 1 ? 'Ticking off a task' : `Ticking off ${changes.length} tasks`;
+    return 'Updating the project to-do list';
+  },
   read_layout: () => 'Reading the layout',
   edit_collection_layout: (a, { state }) => {
     const o = a.owner as { kind?: unknown; id?: unknown } | undefined;
