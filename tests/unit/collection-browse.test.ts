@@ -17,7 +17,7 @@ import { applyOperations } from '@engine/apply';
 import { EngineError } from '@engine/tree';
 import { validateState } from '@engine/validate';
 import { RUNTIME_DIR, generateProject, publishedState } from '@generator/index';
-import { BROWSE_COMPONENT_FILE, BROWSE_HELPER_FILE, BROWSE_SVELTE, browseControls, browseIndexFile, browseJs, buildBrowseIndex } from '@generator/collection-browse';
+import { BROWSE_ADDRESS_FILE, BROWSE_ADDRESS_JS, BROWSE_COMPONENT_FILE, BROWSE_HELPER_FILE, BROWSE_SVELTE, browseControls, browseIndexFile, browseJs, buildBrowseIndex } from '@generator/collection-browse';
 import { archiveFile } from '@generator/archive';
 import { archivePages } from '@shared/archives';
 import { collectionsSummary } from '@agent/context';
@@ -236,7 +236,13 @@ describe('the browse index', () => {
 describe('the matching code', () => {
   const dirs: string[] = [];
   afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
-  type Helper = { browse: (entries: unknown[], controls: unknown, criteria: unknown, locale?: string) => Array<{ id: string }>; isActive: (c: unknown) => boolean; sortChoices: (c: unknown, text: Record<string, string>, fill: (t: string, v: Record<string, string>) => string) => Array<{ value: string; label: string }> };
+  type Helper = {
+    browse: (entries: unknown[], controls: unknown, criteria: unknown, locale?: string) => Array<{ id: string }>;
+    isActive: (c: unknown) => boolean;
+    sharedCriteria: (controls: unknown, search: string) => Record<string, unknown>;
+    shareSearch: (controls: unknown, criteria: unknown, search: string) => string;
+    sortChoices: (c: unknown, text: Record<string, string>, fill: (t: string, v: Record<string, string>) => string) => Array<{ value: string; label: string }>;
+  };
   async function helper(): Promise<Helper> {
     const dir = mkdtempSync(join(tmpdir(), 'browse-'));
     dirs.push(dir);
@@ -292,6 +298,34 @@ describe('the matching code', () => {
     expect(ids(h, { sort: 'field.motive:asc' })).toEqual(entries.map((e) => e.id));
   });
 
+  it('reads the view a shared address names as far as the controls offer it, and writes a view into an address (#1895)', async () => {
+    const h = await helper();
+    const view = { query: ' north  coast ', choices: { 'terms.region': ['south', 'north'], 'field.status': [] }, yesno: { 'field.garden': 'no' }, min: { 'field.price': '0', 'field.bedrooms': ' ' }, max: { 'field.price': '8.50' }, sort: 'field.price:desc' };
+    const written = h.shareSearch(controls, view, '?ref=mail&browse.terms.region=old&browse.gone=1');
+    // Its other parameters stay; the options follow the controls' order; a number is written as one.
+    expect(written).toBe('?ref=mail&browse.q=north++coast&browse.terms.region=north&browse.terms.region=south&browse.field.garden=no&browse.field.price.min=0&browse.field.price.max=8.5&browse.sort=field.price%3Adesc');
+    expect(h.sharedCriteria(controls, written)).toEqual({ query: 'north  coast', choices: { 'terms.region': ['north', 'south'] }, yesno: { 'field.garden': 'no' }, min: { 'field.price': '0' }, max: { 'field.price': '8.5' }, sort: 'field.price:desc' });
+    // A view of nothing leaves the address its own, and an address that names nothing is no view.
+    expect(h.shareSearch(controls, { ...none, query: '  ' }, '?browse.q=x')).toBe('');
+    // The other parameters stay as they were written.
+    expect(h.shareSearch(controls, { ...none, sort: 'title:asc' }, '?ref=a%20b&flag&mark=~')).toBe('?ref=a%20b&flag&mark=~&browse.sort=title%3Aasc');
+    expect(h.shareSearch(controls, none, '?ref=a%20b&flag&browse.q=x&mark=~&?browse.q=keep')).toBe('?ref=a%20b&flag&mark=~&?browse.q=keep');
+    // Words on several lines are the words on one, as the search box shows them.
+    expect(h.sharedCriteria(controls, '?browse.q=north%0D%0Acoast').query).toBe('north coast');
+    expect(h.sharedCriteria(controls, '?browse.q=north%0Acoast%0Dside').query).toBe('north coast side');
+    expect(h.sharedCriteria(controls, '')).toEqual(none);
+    // Whatever the controls do not offer is left out: an option, a filter, a number that is none, a sort.
+    expect(
+      h.sharedCriteria(controls, '?browse.terms.region=nowhere&browse.terms.region=north&browse.terms.region=north&browse.field.garden=maybe&browse.field.price.min=lots&browse.field.price.max=Infinity&browse.field.motive=1&browse.sort=field.motive%3Aasc')
+    ).toEqual({ ...none, choices: { 'terms.region': ['north'] } });
+    // A number written another way is read as the number field shows it, and a reversed range is kept, to be pointed out.
+    expect(h.sharedCriteria(controls, '?browse.field.price.min=0x10&browse.field.price.max=-1e3')).toEqual({ ...none, min: { 'field.price': '16' }, max: { 'field.price': '-1000' } });
+    // Without a search box, words are no part of the view.
+    const unsearched = { ...controls, search: false };
+    expect(h.sharedCriteria(unsearched, '?browse.q=north')).toEqual(none);
+    expect(h.shareSearch(unsearched, { ...none, query: 'north' }, '')).toBe('');
+  });
+
   it('names each sort with the field and its direction', async () => {
     const h = await helper();
     const text = { browseAscending: 'A to Z', browseDescending: 'Z to A', browseLowest: 'Lowest first', browseHighest: 'Highest first', browseOldest: 'Oldest first', browseNewest: 'Newest first', browseSortOption: '{field}: {order}', browseTitle: 'Title', browseDate: 'Date' };
@@ -329,6 +363,14 @@ describe('the index page', () => {
     expect(svelteWarnings(files.get(`${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`)!, BROWSE_COMPONENT_FILE)).toEqual([]);
     expect(files.get(`${RUNTIME_DIR}/${BROWSE_HELPER_FILE}`)).toBe(browseJs());
     expect(files.get(`${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`)).toBe(BROWSE_SVELTE);
+    // Its address names the view a visitor chose (#1895), through SvelteKit's navigation, made as the page starts.
+    expect(page).toContain(`import { browseAddress } from "../../lib/siteorigin/runtime/${BROWSE_ADDRESS_FILE}";`);
+    expect(page).toContain('const so_address = browseAddress();');
+    expect(page).toContain(' address={so_address} ');
+    expect(files.get(`${RUNTIME_DIR}/${BROWSE_ADDRESS_FILE}`)).toBe(BROWSE_ADDRESS_JS);
+    // SvelteKit's replaceState, which runs no navigation hooks (a dialog the visitor has open stays open).
+    expect(BROWSE_ADDRESS_JS).toContain('replaceState(url, page.state)');
+    expect(BROWSE_ADDRESS_JS).not.toContain('goto(');
     const index = files.get(`${RUNTIME_DIR}/${browseIndexFile('homes')}`)!;
     expect(index).toContain('"en_cliff"');
     expect(index).not.toContain('Secret Draft');
