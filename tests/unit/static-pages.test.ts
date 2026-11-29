@@ -186,6 +186,7 @@ describe('a page that asks for plain HTML', () => {
     // Home's gallery opens its images in the viewer.
     expect(blocked(s, home)).toMatchObject({ blocker: 'code', name: 'Gallery' });
     expect(staticPageIds(s)).toEqual([about, contact]);
+    expect(staticHeaderPageIds(s)).toEqual([about, contact]);
     const clean = generateProject(s);
     expect(clean.get(staticPageModule(s.pages[about]))).toBe(STATIC_PAGE_JS);
     expect(clean.get(staticPageModule(s.pages[contact]))).toBe(STATIC_PAGE_JS);
@@ -241,6 +242,10 @@ describe('a page that asks for plain HTML', () => {
     const twice = run(wrapped, { type: 'page.create', pageId: 'pg_two', title: 'Two', route: '/two/' }, { type: 'page.update', pageId: 'pg_two', showHeader: false, preferStaticHtml: true });
     twice.pages.pg_two = { ...twice.pages.pg_two, rootIds: ['n_wrap2'], nodes: { n_wrap2: { id: 'n_wrap2', kind: 'instance', definitionId: 'c_menu_wrap', props: {} } as InstanceNode } };
     expect(staticHeaderPageIds(twice)).toEqual([LANDING, 'pg_two']);
+    // A page after them that shows no header has none, whatever the pages before it showed.
+    const after = run(twice, { type: 'page.create', pageId: 'pg_three', title: 'Three', route: '/three/' }, { type: 'page.update', pageId: 'pg_three', showHeader: false, preferStaticHtml: true });
+    expect(staticPageIds(after)).toEqual([LANDING, 'pg_two', 'pg_three']);
+    expect(staticHeaderPageIds(after)).toEqual([LANDING, 'pg_two']);
   }, 60_000);
 
   it('keeps its scripts, and the preference, while the header shows a submenu, and is plain again once it does not', () => {
@@ -260,10 +265,11 @@ describe('a page that asks for plain HTML', () => {
     expect(files.clean.has(module)).toBe(false);
     expect(files.dev.has(module)).toBe(false);
 
-    // Hidden on the page, its submenu is not the page's.
+    // Hidden on the page, its submenu is not the page's, and nor is the menu to close.
     s = run(s, { type: 'page.update', pageId: LANDING, showHeader: false });
     files = generated(s, cache);
     expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
+    expect(files.clean.get('src/routes/+layout.svelte')).not.toContain('staticHeaderRoutes');
 
     s = flat;
     files = generated(s, cache);

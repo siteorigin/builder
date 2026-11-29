@@ -17,7 +17,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { STYLES_DIR, generateProject } from '@generator/index';
-import { STATIC_HTML_DATA, staticHeaderPageIds } from '@generator/static-pages';
+import { STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds } from '@generator/static-pages';
 
 const ORIGIN = 'https://site.test';
 const BRAND = 'North Harbor Architecture and Conservation';
@@ -666,6 +666,8 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
 
   it('closes the menu of a page served as plain HTML on a jump to a section of it, by Escape, and by a press outside (#1843)', async () => {
     expect(sites.plain.plain, 'Home is served as plain HTML').toBe(true);
+    // Its route module loads no client and says the page is plain, as the case is rendered.
+    expect(sites.plain.files.get('src/routes/+page.js')).toBe(STATIC_PAGE_JS);
     // Served as plain HTML, the site's script never starts: what runs is the page's head.
     await withSite('plain', { width: 390, height: 844 }, 'late', async (page) => {
       await page.locator('.so-header__toggle').tap();
@@ -688,6 +690,15 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       await page.keyboard.press('Escape');
       await expect.poll(() => expanded(page)).toBe(false);
       expect((await focus(page))?.toggle, 'Escape returns to the menu button').toBe(true);
+      // The brand, which the header's script leaves alone, keeps it open (a click held back from navigating).
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => expanded(page)).toBe(true);
+      await page.evaluate("document.querySelector('.so-header__brand').addEventListener('click', (e) => e.preventDefault(), { once: true }); document.querySelector('.so-header__brand').click()");
+      expect(await expanded(page), 'a click on the brand').toBe(true);
+      // Focus leaving the header for the page closes it and stays where it went.
+      await page.evaluate("document.querySelector('main a[href]').focus()");
+      await expect.poll(() => expanded(page)).toBe(false);
+      expect((await focus(page))?.inHeader).toBe(false);
       // Escape while focus is on the page closes it and leaves focus there.
       await page.evaluate("document.querySelector('main a[href]').focus(); document.querySelector('.so-header__toggle').click()");
       const onPage = await focus(page);

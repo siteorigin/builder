@@ -105,11 +105,12 @@ export const HEADER_CODE: Readonly<Record<string, readonly [shipped: string, unm
 /**
  * What the checked header's script does for its phone menu, for a page served as plain HTML that shows the header
  * (staticHeaderPageIds), where that script never runs: choosing a link in the header closes the menu before the browser
- * follows it, so a section on the same page is not left under it; Escape closes it, back to its button from inside the
+ * follows it, so a section on the same page is not left under it (a link in its menu or notice, as the script's own
+ * choice does: the brand, which that script leaves alone, keeps it open); Escape closes it, back to its button from inside the
  * header (or from nowhere); a press or focus outside the header closes it. One classic script in the page's head,
  * listening on the document, so it needs no markup of its own and does nothing on a page where no menu is open.
  */
-export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h)=>{const m=h.querySelector('details.so-header__menu[open]');if(m)m.open=false;return m;};const outside=(e)=>{for(const h of d.querySelectorAll('.so-header'))if(!(e.target instanceof Node&&h.contains(e.target)))close(h);};d.addEventListener('click',(e)=>{const h=e.target instanceof Element?e.target.closest('.so-header a[href]')?.closest('.so-header'):null;if(h)close(h);});d.addEventListener('keydown',(e)=>{if(e.key!=='Escape')return;const f=d.activeElement;for(const h of d.querySelectorAll('.so-header')){const m=close(h);if(m&&(!f||f===d.body||h.contains(f)))m.querySelector('summary')?.focus();}});d.addEventListener('pointerdown',outside);d.addEventListener('focusin',outside);})();</script>`;
+export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h)=>{const m=h.querySelector('details.so-header__menu[open]');if(m)m.open=false;return m;};const outside=(e)=>{for(const h of d.querySelectorAll('.so-header'))if(!(e.target instanceof Node&&h.contains(e.target)))close(h);};d.addEventListener('click',(e)=>{const h=e.target instanceof Element?e.target.closest('.so-header__nav a[href], .so-header__notice a[href]')?.closest('.so-header'):null;if(h)close(h);});d.addEventListener('keydown',(e)=>{if(e.key!=='Escape')return;const f=d.activeElement;for(const h of d.querySelectorAll('.so-header')){const m=close(h);if(m&&(!f||f===d.body||h.contains(f)))m.querySelector('summary')?.focus();}});d.addEventListener('pointerdown',outside);d.addEventListener('focusin',outside);})();</script>`;
 
 const STATIC_DIGESTS: ReadonlySet<string> = new Set(Object.values(STATIC_CODE).flat());
 const HEADER_DIGESTS: ReadonlySet<string> = new Set(Object.values(HEADER_CODE).flat());

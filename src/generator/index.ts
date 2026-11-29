@@ -4701,6 +4701,8 @@ export function generateIsolatedInstance(state: ProjectState, file: string, node
  * out should be: one made inside a generator shares that call's scope, and the cache keeps it (cache.ts derived).
  */
 const redirectRouteIds = (state: ProjectState): string[] => liveRedirects(state).map((r) => routeId(r.from));
+/** The routes of the pages served as plain HTML that show the theme's header (see ./static-pages). */
+const staticHeaderRouteIds = (state: ProjectState): string[] => staticHeaderPageIds(state).map((id) => routeId(state.pages[id].route));
 
 export function generateLayout(state: ProjectState, opts: GenerateOptions): string {
   const file = 'src/routes/+layout.svelte';
@@ -4799,7 +4801,7 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // A page served as plain HTML that shows the theme's header closes its phone menu as the header's own script would
   // (see ./static-pages). Inserted by a hydrated page's client, as on arriving from one, the script never runs: the
   // header's own script is running there.
-  const menuRoutes = opts.instrument ? [] : derived(state, 'staticHeaderRoutes', (s) => staticHeaderPageIds(s).map((id) => routeId(s.pages[id].route)));
+  const menuRoutes = opts.instrument ? [] : derived(state, 'staticHeaderRoutes', staticHeaderRouteIds);
   const menuScript = menuRoutes.length ? `\n\t{#if page.data?.${STATIC_HTML_DATA} && staticHeaderRoutes.has(page.route.id ?? '')}{@html ${js(HEADER_MENU_SCRIPT)}}{/if}` : '';
   const menuRoutesDecl = menuRoutes.length ? `\n\t// The pages served as plain HTML that close the header's phone menu without its script.\n\tconst staticHeaderRoutes = new Set(${js(menuRoutes)});` : '';
   // The site's own head code and its integrations' tags (shared/site-code.ts, shared/integrations.ts), on the published
