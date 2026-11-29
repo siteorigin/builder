@@ -185,7 +185,7 @@ describe('laterWebsiteEdits', () => {
   it('ignores the app’s bookkeeping and what visitors never get', () => {
     const s = base();
     expect(laterWebsiteEdits(s, s)).toBe(false);
-    expect(laterWebsiteEdits(s, { ...s, published: { pages: { '/': s.site.homePageId } } })).toBe(false);
+    expect(laterWebsiteEdits(s, { ...s, published: { pages: { '/': s.site.homePageId }, entries: {} } })).toBe(false);
     expect(laterWebsiteEdits(s, { ...s, brief: { schemaVersion: 1, purpose: 'Sell books', audience: 'Readers' } as ProjectState['brief'] })).toBe(false);
     expect(laterWebsiteEdits(s, { ...s, manifest: { ...s.manifest, workingCopyName: 'Trial' } })).toBe(false);
     // An image's copies, made after it was added.
