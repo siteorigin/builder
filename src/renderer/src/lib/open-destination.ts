@@ -24,7 +24,7 @@ const SITE_FIELDS: Record<Extract<EditorDestination, { kind: 'site' }>['field'],
   webmcp: { section: 'site-agents', focus: '#site-webmcp' },
   crawlerPolicy: { section: 'site-crawlers', focus: '#site-crawler-preset' },
   // The first redirect with a problem, by its Edit button.
-  redirects: { section: 'site-redirects', focus: '.so-redirect.has-problem .so-redirect-edit' },
+  redirects: { section: 'site-redirects', focus: '.so-redirect:is(.has-error, .has-warning) .so-redirect-edit' },
   search: { section: 'site-search', focus: '#site-search-endpoint' },
   headCode: { section: 'site-code', focus: '#site-head-code' }
 };

@@ -1745,6 +1745,11 @@ export class Orchestrator {
     /** Fields located for the answer, one per field, the latest finding kept. */
     const locations = new Map<string, FieldLocation>();
     /**
+     * The answer a question gave before it was sent back to link the places it names (#1949): it stands unless the
+     * check links something with an answer of its own, however the check ends.
+     */
+    let unlinked = '';
+    /**
      * Code the run wrote that the project may not keep (spec 14.3): source patches the checks refused, and copies of the
      * ones that landed, kept until the run is either kept (and they let go) or undone (and they are named with the rest).
      * `lost`: a source that could not be kept, said on the result.
@@ -1756,6 +1761,12 @@ export class Orchestrator {
     /** The versions this request saved (#1406), by name: the same one asked for twice is saved once. */
     const savedVersions = new Map<string, { ok: boolean; message?: string; id?: string; name?: string; missing?: string[] }>();
     const finish = async (status: RunStatus, summary: string, extra: Partial<NonNullable<ChatMessage['result']>> = {}) => {
+      // A question whose label check is stopped, cut off or fails still has the answer it gave before the check.
+      if (ask && unlinked && (status === 'failed' || status === 'cancelled')) {
+        status = 'no-changes';
+        summary = msg.text = unlinked;
+        extra = { usage: extra.usage, ...(locations.size ? { locations: [...locations.values()] } : {}) };
+      }
       endRun({ status });
       if (!drafts.reverted && drafts.applied.length) {
         // The run's changes are kept: the project holds what those copies hold. A copy that cannot be removed is
@@ -2224,9 +2235,8 @@ export class Orchestrator {
     let finalText = '';
     let truncations = 0;
     let nudged = false;
-    /** Whether a question looked up any place in the editor, found or not, and the answer it gave before it was asked to (#1949). */
+    /** Whether a question looked up any place in the editor, found or not (#1949). */
     let lookedUp = false;
-    let unlinked = '';
     /** Told once about components that are not reusable yet; apart from `nudged`, so neither nudge uses up the other. */
     let reuseNudged = false;
 
@@ -3070,7 +3080,7 @@ export class Orchestrator {
             }
             // Asked to link its directions, an answer that found nothing gives way to the one it was asked about: the
             // check only offered links, and never takes the guidance back.
-            if (unlinked && !locations.size) finalText = unlinked;
+            if (unlinked && (!locations.size || !finalText)) finalText = unlinked;
             msg.text = finalText;
             if (!finalText) await finish('failed', 'The AI finished without an answer. Try asking again.', { usage, error: 'empty answer' });
             else {
@@ -3361,6 +3371,8 @@ export class Orchestrator {
           // An answered question is a finished step that says what was asked; the answer is shown with it.
           const asked = msg.questions?.at(-1);
           if (outcome.ok && QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined) activity.label = `Asked: ${asked.text}`;
+          // Once the author has answered a question, the answer from before it no longer fits what they asked for.
+          if (QUESTION_TOOLS.has(call.name) && asked?.answered !== undefined) unlinked = '';
           if (outcome.ok && QUESTION_TOOLS.has(call.name) && Array.isArray((outcome.content as { authorEdits?: unknown }).authorEdits)) authorEdited = true;
           const key = `${call.name}:${call.arguments}`;
           if (outcome.ok) failures.delete(key);

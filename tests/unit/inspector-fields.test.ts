@@ -4,6 +4,7 @@ import { createStarterState } from '@catalogue/starters';
 import { groupFields, listItemImage, listRowTitle } from '@shared/fields';
 import { isLocatedDestination, locate, locateField } from '@engine/locate';
 import { effectiveTokens } from '@generator/index';
+import { CRAWLER_PRESET_LABELS } from '@shared/crawler-policy';
 import { applyOperations } from '@engine/apply';
 import { P } from '@catalogue/dsl';
 
@@ -317,6 +318,17 @@ describe('locate', () => {
     state.site.identity = { kind: 'Person' };
     expect(locate(state, { kind: 'site', field: 'logo' })).toMatchObject({ ok: true, path: ['Site styles', 'Site details', 'Publisher', 'Photo'] });
     expect(locate(state, { kind: 'site', field: 'robots' as never })).toMatchObject({ ok: false, message: 'Site styles has no such setting.' });
+    // A setting left alone reports the choice the control shows, not nothing.
+    expect(locate(state, { kind: 'site', field: 'llmsTxt' })).toMatchObject({ value: true });
+    expect(locate(state, { kind: 'site', field: 'webmcp' })).toMatchObject({ value: false });
+    expect(locate(state, { kind: 'site', field: 'search' })).toEqual({ ok: true, path: ['Site styles', 'Site search'], value: 'This site’s own index' });
+    expect(locate(state, { kind: 'site', field: 'crawlerPolicy' })).toMatchObject({ value: CRAWLER_PRESET_LABELS['allow-all'] });
+    expect(locate(state, { kind: 'site', field: 'identity' })).toMatchObject({ value: 'Person' });
+    delete state.site.identity;
+    expect(locate(state, { kind: 'site', field: 'identity' })).toMatchObject({ value: 'Organization (default)' });
+    state.assets.assets.img_fav = { id: 'img_fav', name: 'fav.png', file: 'static/assets/fav.png', mime: 'image/png', bytes: 1, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00Z' };
+    state.site.favicon = 'img_fav';
+    expect(locate(state, { kind: 'site', field: 'favicon' })).toMatchObject({ value: 'fav.png' });
   });
 
   it('names a color by its label, and its palette only where the site has two', () => {
@@ -341,6 +353,10 @@ describe('locate', () => {
     expect(locate(state, { kind: 'pageSeo', pageId: about.id, field: 'showFooter' })).toMatchObject({ ok: true, path: ['About', 'Header & footer', 'Show shared footer'], value: true });
     expect(locate(state, { kind: 'pageSeo', pageId: about.id, field: 'structuredData' })).toMatchObject({ ok: true, path: ['About', 'Structured data', 'Page type'] });
     expect(locate(state, { kind: 'pageSeo', pageId: about.id, field: 'draft' })).toMatchObject({ ok: true, path: ['About', 'Page', 'Keep as draft'], value: false });
+    about.draft = true;
+    about.showFooter = false;
+    expect(locate(state, { kind: 'pageSeo', pageId: about.id, field: 'draft' })).toMatchObject({ value: true });
+    expect(locate(state, { kind: 'pageSeo', pageId: about.id, field: 'showFooter' })).toMatchObject({ value: false });
     expect(locate(state, { kind: 'pageSeo', pageId: home.id, field: 'draft' })).toMatchObject({ ok: false });
     expect(locate(state, { kind: 'pageSeo', pageId: home.id, field: 'route' })).toMatchObject({ ok: true, value: '/' });
     expect(locate(state, { kind: 'pageSeo', pageId: 'pg_gone', field: 'title' })).toEqual({ ok: false, message: 'That page is no longer in the site.' });
@@ -357,6 +373,21 @@ describe('locate', () => {
     expect(locate(state, { kind: 'entry', collectionId: 'team', entryId: 'en_ruiz', field: 'seoTitle' }).ok).toBe(false);
     expect(locate(state, { kind: 'entry', collectionId: 'team', entryId: 'en_ruiz', field: 'body' }).ok).toBe(false);
     expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_gone', field: 'title' })).toEqual({ ok: false, message: 'That entry is no longer in Posts.' });
+    // The text is given as it reads, a long one cut short; text the writer cannot read is refused, and never stops
+    // the entry's other fields from being found.
+    const post = state.collections.posts.entries.en_first;
+    post.body = [{ type: 'p', spans: [{ text: 'Hello there.' }] }] as never;
+    expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'body' })).toMatchObject({ ok: true, value: 'Hello there.' });
+    post.body = [{ type: 'p', spans: [{ text: 'x'.repeat(500) }] }] as never;
+    expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'body' })).toMatchObject({ ok: true, value: `${'x'.repeat(400)}…` });
+    post.body = [{ type: 'p' }] as never;
+    expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'body' }).ok).toBe(false);
+    expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'title' })).toMatchObject({ ok: true, value: 'First post' });
+    // An entry without a title is listed as Untitled; a synced collection's entries are changed at their source.
+    post.title = '';
+    expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'excerpt' })).toMatchObject({ ok: true, path: ['Content', 'Posts', 'Untitled', 'Post details', 'Excerpt'] });
+    (state.collections.posts.settings as { sourceId?: string }).sourceId = 'src_feed';
+    expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'excerpt' })).toEqual({ ok: false, message: 'Posts is synced from an external source: its entries are changed there, not in the editor.' });
   });
 
   it("finds a field in a collection's layout, named as the Inspector heads the layout", () => {
@@ -368,8 +399,18 @@ describe('locate', () => {
     const owner = { kind: 'template' as const, id: 'posts' };
     expect(locate(state, { kind: 'prop', owner, nodeId: cta.id, prop: 'heading' })).toMatchObject({ ok: true, path: ['Posts layout', 'Call to action', 'Content', 'Text', 'Heading'] });
     expect(locate(state, { kind: 'prop', owner, nodeId: 'n_gone', prop: 'heading' })).toEqual({ ok: false, message: 'That component is no longer in the Posts layout.' });
-    // A collection without an index layout has nowhere to put one.
-    expect(locate(state, { kind: 'prop', owner: { kind: 'archive', id: 'posts' }, nodeId: cta.id, prop: 'heading' })).toEqual({ ok: false, message: 'The Posts collection has no index layout.' });
+    // A field filled in from each entry has no control of its own in the layout.
+    (state.collections.posts.settings.template!.nodes[cta.id] as InstanceNode).props.heading = { $entry: 'title' } as never;
+    expect(locate(state, { kind: 'prop', owner, nodeId: cta.id, prop: 'heading' })).toEqual({ ok: false, message: 'Heading in Call to action is filled in by the Posts layout, not set here.' });
+    // A collection without an index layout has nowhere to put one; one with an index layout opens it on the index.
+    const archive = { kind: 'archive' as const, id: 'posts' };
+    expect(locate(state, { kind: 'prop', owner: archive, nodeId: cta.id, prop: 'heading' })).toEqual({ ok: false, message: 'The Posts collection has no index layout.' });
+    const placedAtIndex = structuredClone(cta);
+    state.collections.posts.settings.archiveTemplate = { rootIds: [placedAtIndex.id], nodes: { [placedAtIndex.id]: placedAtIndex } };
+    state.collections.posts.settings.pages = { detail: true, archive: true };
+    expect(locate(state, { kind: 'prop', owner: archive, nodeId: cta.id, prop: 'heading' })).toMatchObject({ ok: true, path: ['Posts index layout', 'Call to action', 'Content', 'Text', 'Heading'] });
+    state.collections.posts.settings.pages = { detail: true, archive: false };
+    expect(locate(state, { kind: 'prop', owner: archive, nodeId: cta.id, prop: 'heading' })).toEqual({ ok: false, message: 'The Posts collection has no index page, so its index layout cannot be opened.' });
   });
 
   it("finds a field of a component placed in another component's design, and not one the design passes on", () => {
@@ -378,11 +419,14 @@ describe('locate', () => {
     const cta = Object.values(about.nodes).find((n): n is InstanceNode => n.kind === 'instance' && state.components[n.definitionId]?.componentId === 'cta.banner')!;
     const placed = structuredClone(cta);
     placed.props.primaryLabel = { $prop: 'label' };
-    const host = { ...structuredClone(state.components[cta.definitionId]), id: 'project.promo', componentId: 'project.promo', name: 'Promo', kind: 'managed' as const, tree: { rootIds: [placed.id], nodes: { [placed.id]: placed } } };
+    const host = { ...structuredClone(state.components[cta.definitionId]), id: 'project.promo', componentId: 'project.promo', name: 'Promo', kind: 'managed' as const, owner: 'project' as const, tree: { rootIds: [placed.id], nodes: { [placed.id]: placed } } };
     state.components[host.id] = host;
     const owner = { kind: 'component' as const, id: host.id };
     expect(locate(state, { kind: 'prop', owner, nodeId: placed.id, prop: 'heading' })).toMatchObject({ ok: true, path: [host.name, 'Call to action', 'Content', 'Text', 'Heading'] });
-    expect(locate(state, { kind: 'prop', owner, nodeId: placed.id, prop: 'primaryLabel' })).toMatchObject({ ok: false, message: `Label in Call to action is set by the ${host.name} design, not here.` });
+    expect(locate(state, { kind: 'prop', owner, nodeId: placed.id, prop: 'primaryLabel' })).toEqual({ ok: false, message: 'Label in Call to action is filled in by the Promo design, not set here.' });
+    // Component Studio edits only the project's own components.
+    host.owner = 'theme' as never;
+    expect(locate(state, { kind: 'prop', owner, nodeId: placed.id, prop: 'heading' })).toEqual({ ok: false, message: 'Promo is a theme component: its design is not edited here.' });
     expect(locate(state, { kind: 'prop', owner: { kind: 'component', id: 'project.gone' }, nodeId: placed.id, prop: 'heading' })).toEqual({ ok: false, message: 'That component design is no longer in the project.' });
   });
 
@@ -393,6 +437,8 @@ describe('locate', () => {
     expect(isLocatedDestination({ kind: 'colors', scheme: 'sepia' })).toBe(false);
     expect(isLocatedDestination({ kind: 'pageSeo', pageId: 'pg_1', field: 'showHeader' })).toBe(true);
     expect(isLocatedDestination({ kind: 'entry', collectionId: 'posts', entryId: 'en_1', field: 'body' })).toBe(true);
+    expect(isLocatedDestination({ kind: 'entry', collectionId: 'posts', entryId: 'en_1', field: 'body', picture: 2 })).toBe(false);
+    expect(isLocatedDestination({ kind: 'prop', owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'items', itemId: 'i_1', field: 'value' })).toBe(true);
     expect(isLocatedDestination({ kind: 'prop', owner: { kind: 'archive', id: 'posts' }, nodeId: 'n_1', prop: 'heading' })).toBe(true);
     // An object's field names only the field; a list item's field names both.
     expect(isLocatedDestination({ kind: 'prop', owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'primary', field: 'link' })).toBe(true);

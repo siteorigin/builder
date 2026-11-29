@@ -1035,9 +1035,47 @@ describe('read-only questions (#203)', () => {
     expect(result?.locations ?? []).toEqual([]);
   });
 
+  it('keeps the first answer when the check is stopped, and when it links a place but answers nothing (#1949)', async () => {
+    const first = 'Open Site styles → Site details → Images → Favicon.';
+    let orchRef: Orchestrator | null = null;
+    const stopped = await setup([
+      () => finish(first),
+      () => {
+        setTimeout(() => orchRef!.stop(), 30);
+        return [call('c1', 'request_clarification', { question: 'Which image?' })];
+      }
+    ]);
+    orchRef = stopped.orch;
+    expect((await stopped.run('Where do I set the favicon?', { mode: 'ask' })).result).toMatchObject({ status: 'no-changes', summary: first });
+    const linked = await setup([() => finish(first), () => [call('l1', 'locate_field', { target: { kind: 'site', field: 'favicon' } })], () => finish('')]);
+    const { result } = await linked.run('Where do I set the favicon?', { mode: 'ask' });
+    expect(result).toMatchObject({ status: 'no-changes', summary: first, locations: [{ destination: { kind: 'site', field: 'favicon' } }] });
+    // The answer the card keeps is the one the message says.
+    const said = [...linked.events].reverse().find((e) => e.kind === 'message' && e.message?.role === 'assistant')?.message;
+    expect(said?.text).toBe(first);
+  });
+
+  it('answers from what the author chose once the check asked them something (#1949)', async () => {
+    let orchRef: Orchestrator | null = null;
+    const { run, orch, events } = await setup([
+      () => finish('On desktop, open Site styles → Site details → Images → Favicon.'),
+      () => {
+        setTimeout(() => {
+          const q = [...events].reverse().find((e) => e.kind === 'message' && e.message?.questions?.length)?.message?.questions?.at(-1);
+          orchRef!.answer(orchRef!.runId!, q!.id!, 'Mobile');
+        }, 20);
+        return [call('c1', 'request_clarification', { question: 'Desktop or mobile?', choices: ['Desktop', 'Mobile'] })];
+      },
+      () => finish('On mobile, the favicon is set from a desktop: the editor runs on desktops only.')
+    ]);
+    orchRef = orch;
+    const { result } = await run('Where do I set the favicon?', { mode: 'ask' });
+    expect(result).toMatchObject({ status: 'no-changes', summary: 'On mobile, the favicon is set from a desktop: the editor runs on desktops only.' });
+  });
+
   it('takes an answer as it stands once it has looked a place up, found or not (#1949)', async () => {
     const answer = 'Open Site styles → Crawlers and choose who may read the site.';
-    const { run, adapter } = await setup([() => [call('l1', 'locate_field', { target: { kind: 'site', field: 'robots' } })], () => finish(answer)]);
+    const { run, adapter } = await setup([() => [call('l1', 'locate_field', { target: { kind: 'pageSeo', pageId: 'pg_gone', field: 'title' } })], () => finish(answer)]);
     const { result } = await run('Where do I block AI crawlers?', { mode: 'ask' });
     expect(adapter.requests).toHaveLength(2);
     expect(result).toMatchObject({ status: 'no-changes', summary: answer });
