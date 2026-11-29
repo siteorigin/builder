@@ -15,6 +15,7 @@ import { collectionGrantRefusal } from '@shared/collection-grant';
 import { checkAuthority, type Authority } from '@agent/scope';
 import { asksToFindText, executeTool, toolsForRun, type ToolHost } from '@agent/tools';
 import { MAX_RESULT_CHARS } from '@agent/result';
+import { MAX_REPLACE_MATCHES } from '@agent/content-tools';
 import { selectionTarget } from '@agent/selection';
 import { contentPattern, findContent, planReplace } from '../../src/renderer/src/lib/find-content';
 import { ProjectSession } from '../../src/main/project/session';
@@ -261,6 +262,16 @@ describe('replace_site_text', () => {
     expect(session.state).toEqual(state);
   });
 
+  it('refuses a word that matches more often than one replacement changes', async () => {
+    let { state } = project();
+    state = applyOperations(state, [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_many', title: 'Many', body: [{ type: 'p', spans: [{ text: 'zq '.repeat(MAX_REPLACE_MATCHES + 1) }] }] }] as EditOperation[]).state;
+    const { host, applied } = await hostFor(state);
+    expect(findContent(state, 'zq')).toHaveLength(MAX_REPLACE_MATCHES + 1);
+    const out = await executeTool('replace_site_text', JSON.stringify({ query: 'zq', replacement: 'q' }), host, 'c1');
+    expect((out.content as { error: { code: string; message: string } }).error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining(`${MAX_REPLACE_MATCHES + 1} times`) });
+    expect(applied).toHaveLength(0);
+  });
+
   it('refuses a stale revision without changing anything', async () => {
     const { state } = project();
     const { session, host, applied } = await hostFor(state);
@@ -314,7 +325,7 @@ describe('which runs are offered the tools', () => {
   });
 
   it('knows a request to find or change words wherever they are', () => {
-    for (const t of ['Where does our old phone number appear?', 'Rename Acme Widget to Acme Gadget everywhere', 'Replace “Test Studio” with “North Studio”', 'Update all mentions of the address', 'find every page that says spring sale', 'Change our phone number to 555 0199', "We're now called North Studio", 'update the email address to hi@north.example'])
+    for (const t of ['Where does our old phone number appear?', 'Rename Acme Widget to Acme Gadget everywhere', 'Replace “Test Studio” with “North Studio”', 'Update all mentions of the address', 'find every page that says spring sale', 'Change our phone number to 555 0199', "We're now called North Studio", 'update the email address to hi@north.example', 'Swap ‘Acme’ for ‘North Studio’'])
       expect(asksToFindText(t), t).toBe(true);
     for (const t of ['Make the hero heading bigger', 'Add a pricing section', 'Change the button color to green', 'Align the cards across the grid', 'Move it where the image is']) expect(asksToFindText(t), t).toBe(false);
   });

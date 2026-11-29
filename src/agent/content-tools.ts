@@ -17,6 +17,8 @@ const DEFAULT_SEARCH_HITS = 20;
 /** The most changed places a replacement lists, and matches it names as left alone; the counts are always whole. */
 const MAX_LISTED = 30;
 const MAX_NOT_REPLACED = 10;
+/** The most matches one replacement changes: more is a word too short to mean one thing, and its plan too slow to make. */
+export const MAX_REPLACE_MATCHES = 2000;
 
 const QUERY = z.string().min(1).max(200).describe('Literal words.');
 const MATCH_CASE = z.boolean().optional();
@@ -165,6 +167,7 @@ export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, ho
     if (unknown.length) return toolError('INVALID_ARGUMENT', `No match of "${clip(args.query, 60)}" has the id ${unknown.slice(0, 3).map((id) => JSON.stringify(clip(id, 120))).join(', ')} at revision ${revision}. Nothing was replaced. Search again and use the ids it returns.`);
     chosen = [...new Set(args.matchIds)].map((id) => byId.get(id)!);
   }
+  if (chosen.length > MAX_REPLACE_MATCHES) return toolError('INVALID_ARGUMENT', `"${clip(args.query, 60)}" matches ${chosen.length} times, more than ${MAX_REPLACE_MATCHES} one replacement changes. Nothing was replaced. Use longer words, wholeWord or matchCase, or choose matches with matchIds.`);
   const notReplaced: Array<{ m: ContentMatch; reason: string }> = [];
   const outside = (m: ContentMatch, why: string) => notReplaced.push({ m, reason: `Outside what this request may change: ${why}` });
   // Destinations change only when asked: replacing a name never moves where a link goes.
@@ -178,11 +181,12 @@ export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, ho
   if (host.outsideReach) {
     const asked = new Map<string, string | null>();
     usable = usable.filter((m) => {
-      const probe = reachProbe(m.field);
-      if (!probe) return true;
-      const key = JSON.stringify(probe);
-      if (!asked.has(key)) asked.set(key, host.outsideReach!([probe]));
-      const why = asked.get(key);
+      // Asked once for each field, however many matches it holds.
+      if (!asked.has(m.field.key)) {
+        const probe = reachProbe(m.field);
+        asked.set(m.field.key, probe ? host.outsideReach!([probe]) : null);
+      }
+      const why = asked.get(m.field.key);
       if (why) outside(m, why);
       return !why;
     });
@@ -208,7 +212,10 @@ export async function runReplaceText(args: z.infer<typeof REPLACE_TEXT_ARGS>, ho
   // A match the edits leave as it was: it already read as the replacement, or the project stores it so.
   const replaced = new Set(plan.replaced ?? []);
   for (const m of usable) if (!replaced.has(m.id)) notReplaced.push({ m, reason: 'Already reads as the replacement.' });
-  const examples = notReplaced.slice(0, MAX_NOT_REPLACED).map(({ m, reason }) => ({ id: m.id, ...located(m.field), match: clip(m.match, 120), reason: clip(reason, 240) }));
+  const examples = fitting(
+    notReplaced.slice(0, MAX_NOT_REPLACED).map(({ m, reason }) => ({ id: m.id, ...located(m.field), match: clip(m.match, 120), reason: clip(reason, 240) })),
+    ROWS_ROOM / 3
+  );
   const left = {
     notReplaced: notReplaced.length,
     ...(notReplaced.length ? { notReplacedExamples: examples, ...(notReplaced.length > examples.length ? { notReplacedMore: notReplaced.length - examples.length } : {}) } : {})

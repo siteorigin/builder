@@ -672,7 +672,7 @@ const contentTools = (): ToolDefinition[] => CONTENT_TOOLS.map(plainTool);
  * offered search_site_content and replace_site_text only then, keeping its window for the rest otherwise.
  */
 export const asksToFindText = (text: string): boolean =>
-  /\b(?:find|search|look(?:ing)? for|occurrences?|instances?|mentions?|mentioned|appears?|appearing|replace[sd]?|replacing|rename[sd]?|renaming|everywhere|throughout|wherever|(?:across|on) (?:the (?:whole |entire )?(?:site|website)|all pages|every page)|every (?:page|mention|place|time)|all (?:pages|mentions|places|instances|occurrences)|(?:change|update|correct|fix) (?:all|every)|now (?:called|named|known as))\b/i.test(text) ||
+  /\b(?:find|search|look(?:ing)? for|occurrences?|instances?|mentions?|mentioned|appears?|appearing|replace[sd]?|replacing|rename[sd]?|renaming|swap|everywhere|throughout|wherever|(?:across|on) (?:the (?:whole |entire )?(?:site|website)|all pages|every page)|every (?:page|mention|place|time)|all (?:pages|mentions|places|instances|occurrences)|(?:change|update|correct|fix) (?:all|every)|now (?:called|named|known as))\b/i.test(text) ||
   // A detail the site repeats in many places: its phone number, email, address or name, changed.
   /\b(?:change|update|correct|fix|set)\b.{0,40}\b(?:phone(?: number)?|email(?: address)?|address|(?:site|company|business|brand|studio|shop|store|product) name)\b/i.test(text);
 

@@ -895,7 +895,9 @@ function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[]
     const part = parts.get(m.part);
     // A match that already reads as the replacement changes nothing, and must not take another span's formatting.
     if (!part || part.text.slice(m.start, m.end) === replacement) continue;
-    byPart.set(m.part, [...(byPart.get(m.part) ?? []), m]);
+    const inPart = byPart.get(m.part);
+    if (inPart) inPart.push(m);
+    else byPart.set(m.part, [m]);
   }
   if (f.kind === 'link') {
     const part = parts.get('l');
@@ -1003,7 +1005,12 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   const usable = chosen.filter((m) => !m.blocked);
   const skipped = chosen.length - usable.length;
   const groups = new Map<string, ContentMatch[]>();
-  for (const m of usable) groups.set(m.field.key, [...(groups.get(m.field.key) ?? []), m]);
+  // Grown in place: a short word can match thousands of times in one long text.
+  for (const m of usable) {
+    const group = groups.get(m.field.key);
+    if (group) group.push(m);
+    else groups.set(m.field.key, [m]);
+  }
   const operations: EditOperation[] = [];
   const changes: ContentChange[] = [];
   const planned = new Set<string>();
