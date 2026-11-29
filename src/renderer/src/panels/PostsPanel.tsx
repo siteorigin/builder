@@ -475,6 +475,17 @@ export function PostsPanel() {
   }, [post?.collectionId]);
   const state = snap?.state;
   const collection = state ? listedCollection(state, listed, post) : undefined;
+  // Another collection shown, whatever showed it (the switcher, or a change opened from a Chat result card, #1963):
+  // its list starts unfiltered, since the search and filters were chosen for the last one.
+  const listedId = collection?.settings.id;
+  const listedBefore = useRef(listedId);
+  useEffect(() => {
+    if (listedBefore.current === listedId) return;
+    listedBefore.current = listedId;
+    setCategory('');
+    setStatus('all');
+    setQuery('');
+  }, [listedId]);
   const categories = termsOf(collection, 'categories');
   // A category renamed, deleted or undone away, or one of another collection, filters nothing.
   const categoryId = categories.some((c) => c.id === category) ? category : '';

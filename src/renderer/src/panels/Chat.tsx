@@ -2515,7 +2515,12 @@ function openChange(c: ChatChange) {
   if (!target) return;
   if ('error' in target) return toast(target.error, 'info');
   const seq = ++changeOpening;
-  const still = () => seq === changeOpening && getState().snapshot?.workspaceKey === snap.workspaceKey;
+  // A newer click, another project, or a choice made in Content while the open entry saved: that stands instead.
+  const { post, contentCollection } = getState();
+  const still = () => {
+    const now = getState();
+    return seq === changeOpening && now.snapshot?.workspaceKey === snap.workspaceKey && now.post === post && now.contentCollection === contentCollection;
+  };
   if ('entry' in target) return openFromChat({ kind: 'entry', ...target.entry }, still);
   if ('collectionId' in target) return void openCollectionList(target.collectionId, still);
   if ('owner' in target) {

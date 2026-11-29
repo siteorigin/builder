@@ -530,15 +530,36 @@ describe('changes to a collection, its layouts and its entries (#1963)', () => {
     const layoutRows = changes.filter((c) => c.owner?.kind === 'template');
     expect(layoutRows.length).toBeGreaterThan(0);
     for (const c of layoutRows) expect(c.nodeId).toBeUndefined();
-    // The removed entry's edit lists its collection, never the entry.
+    // The removed entry's edit opens nothing: never its collection's list in its place. Its removal lists the collection.
     const edited = changes.find((c) => c.label.startsWith('Changed the entry'))!;
-    expect(edited).toMatchObject({ collectionId: 'journal' });
+    expect(edited.collectionId).toBeUndefined();
     expect(edited.entryId).toBeUndefined();
+    expect(changes.find((c) => c.label.startsWith('Deleted the entry'))).toMatchObject({ collectionId: 'journal' });
+  });
+
+  it('opens no layout its collection has no pages to show it on', () => {
+    // The index layout started, then the index turned off, in the same run.
+    const { changes } = run(journal(), [
+      () => [
+        { type: 'node.insert', newNodeId: 'n_intro', owner: INDEX, parentId: null, componentId: 'cta.banner' },
+        { type: 'node.insert', newNodeId: 'n_note', owner: LAYOUT, parentId: null, primitive: 'paragraph', text: 'Brief' },
+        { type: 'collection.update', collectionId: 'journal', pages: { detail: false, archive: false } }
+      ]
+    ]);
+    const rows = changes.filter((c) => c.label.includes('layout'));
+    expect(rows).toHaveLength(2);
+    for (const c of rows) expect(c.owner).toBeUndefined();
+  });
+
+  it('reports no disconnect when the field read nothing', () => {
+    const start = applyOperations(journal(), [{ type: 'node.insert', newNodeId: 'n_plain', owner: LAYOUT, parentId: null, primitive: 'paragraph', text: 'Plain' }]).state;
+    const { changes } = run(start, [() => [{ type: 'node.setBinding', owner: LAYOUT, nodeId: 'n_plain', field: 'text', binding: null }]]);
+    expect(changes).toEqual([]);
   });
 
   it('links entry, collection and project component changes to what they changed', () => {
     const start = journal();
-    const { changes } = run(start, [
+    const { changes, after } = run(start, [
       () => [
         { type: 'entry.create', collectionId: 'journal', title: 'Second note' },
         { type: 'entry.update', collectionId: 'journal', entryId: 'en_first', title: 'First note, revised' },
@@ -546,13 +567,13 @@ describe('changes to a collection, its layouts and its entries (#1963)', () => {
         { type: 'component.create', name: 'Promo', primitive: 'section' } as EditOperation
       ]
     ]);
-    const second = Object.values(changes).find((c) => c.label.includes('Second note'))!;
-    expect(second.collectionId).toBe('journal');
-    expect(second.entryId).toMatch(/^en_/);
+    const second = changes.find((c) => c.label.includes('Second note'))!;
+    const made = Object.values(after.collections.journal.entries).find((e) => e.title === 'Second note')!;
+    expect(second).toMatchObject({ collectionId: 'journal', entryId: made.id });
     expect(changes.find((c) => c.label.includes('First note'))).toMatchObject({ collectionId: 'journal', entryId: 'en_first' });
     expect(changes.find((c) => c.label.startsWith('Changed the settings'))).toMatchObject({ collectionId: 'journal' });
     const promo = changes.find((c) => c.label.includes('Promo'))!;
-    expect(promo.definitionId).toBeTruthy();
+    expect(after.components[promo.definitionId!]).toMatchObject({ name: 'Promo', owner: 'project' });
     expect(promo.owner).toEqual({ kind: 'component', id: promo.definitionId });
   });
 });

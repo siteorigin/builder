@@ -4,7 +4,7 @@ import type { EditOperation } from '@shared/ops';
 import type { AltReview, GraphNode, ImageValue, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { isBinding, isEntryBinding } from '@shared/types';
 import { pageArticle } from '@shared/articles';
-import { findEntry } from '@shared/collections';
+import { findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { entryFieldLabel } from '@shared/entry-fields';
 import { STYLE_PROPS } from '@shared/styles';
 import { catalogueComponent, getTheme } from '@catalogue/index';
@@ -94,18 +94,23 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
     const exists = !!nodeIn(after, o, id);
     if (o.kind === 'page') return after.pages[o.id] ? { owner: o, pageId: o.id, ...(exists ? { nodeId: id } : {}) } : {};
     if (o.kind === 'shell') return exists ? { owner: o, nodeId: id } : {};
-    if (o.kind === 'template' || o.kind === 'archive') return after.collections[o.id] ? { owner: o, collectionId: o.id, ...(exists ? { nodeId: id } : {}) } : {};
+    if (o.kind === 'template' || o.kind === 'archive') return layoutShown(o) ? { owner: o, collectionId: o.id, ...(exists ? { nodeId: id } : {}) } : {};
     return designLink(o.id, exists ? id : undefined);
+  };
+  /** A layout can be opened while its collection has pages to show it on: entry pages, or an index (see lib/result changeTarget). */
+  const layoutShown = (o: OwnerRef) => {
+    const settings = after.collections[o.id]?.settings;
+    if (!settings) return false;
+    return o.kind === 'archive' ? !!settings.archiveTemplate && hasArchivePages(settings) : !!settings.template && hasDetailPages(settings);
   };
   /** A project component, opened in Component Studio while it is still in the site. */
   const designLink = (definitionId: unknown, nodeId?: string): Draft['link'] =>
     typeof definitionId === 'string' && after.components[definitionId]?.owner === 'project' ? { owner: { kind: 'component', id: definitionId }, definitionId, ...(nodeId ? { nodeId } : {}) } : {};
-  /** A collection, or one of its entries, while it is still in the site. */
-  const collectionLink = (collectionId: string, entryId?: unknown): Draft['link'] => {
-    const c = after.collections[collectionId];
-    if (!c) return {};
-    return typeof entryId === 'string' && Object.hasOwn(c.entries, entryId) ? { collectionId, entryId } : { collectionId };
-  };
+  /** A collection's entries, while it is still in the site. */
+  const collectionLink = (collectionId: string): Draft['link'] => (after.collections[collectionId] ? { collectionId } : {});
+  /** One entry, while it is still in the site: never its collection in its place. */
+  const entryLink = (collectionId: string, entryId: unknown): Draft['link'] =>
+    typeof entryId === 'string' && after.collections[collectionId] && Object.hasOwn(after.collections[collectionId].entries, entryId) ? { collectionId, entryId } : {};
   const ownerKey = (o: OwnerRef) => `${o.kind}:${o.id}`;
   const propSchema = (o: OwnerRef, nodeId: string, prop: string): PropSchema | undefined => {
     const n = nodeIn(after, o, nodeId) ?? nodeIn(before, o, nodeId);
@@ -281,10 +286,13 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           return plain(op, `${op.binding ? 'Set' : 'Cleared'} ${rule} for ${name(op.owner, op.nodeId)} in ${where(op.owner)}`, linkTo(op.owner, op.nodeId));
         }
         const field = op.field === 'prop' ? (op.prop ?? 'property') : (CONTENT_FIELDS[op.field] ?? op.field);
+        const cleared = (results[i] as { cleared?: unknown } | undefined)?.cleared;
+        // Clearing a field that read nothing changed nothing (a picture's fallback alt text is removed either way).
+        if (!op.binding && cleared === undefined && op.field !== 'fallbackAlt') return;
         // Disconnecting names what the field read before the run, as connecting names what it reads now.
         const label = op.binding
           ? `Connected the ${field} of ${name(op.owner, op.nodeId)} to ${bindingSource(op.owner, op.binding)} in ${where(op.owner)}`
-          : `Disconnected the ${field} of ${name(op.owner, op.nodeId)} from ${bindingSource(op.owner, (results[i] as { cleared?: unknown } | undefined)?.cleared)} in ${where(op.owner)}`;
+          : `Disconnected the ${field} of ${name(op.owner, op.nodeId)} from ${bindingSource(op.owner, cleared)} in ${where(op.owner)}`;
         return plain(op, label, linkTo(op.owner, op.nodeId));
       }
       case 'instance.setProp': {
@@ -520,9 +528,9 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'collection.removeTerm':
         return plain(op, `Deleted ${quoted(termLabel(op.collectionId, op.taxonomyId, op.termId))} from the ${termGrouping(op.collectionId, op.taxonomyId)}`, collectionLink(op.collectionId));
       case 'entry.create':
-        return plain(op, `Added the entry ${quoted(op.title)} to ${quoted(collectionName(op.collectionId))}`, collectionLink(op.collectionId, res.entryId ?? op.entryId));
+        return plain(op, `Added the entry ${quoted(op.title)} to ${quoted(collectionName(op.collectionId))}`, entryLink(op.collectionId, res.entryId ?? op.entryId));
       case 'entry.update':
-        return plain(op, `Changed the entry ${quoted(entryTitle(op.collectionId, op.entryId))}`, collectionLink(op.collectionId, op.entryId));
+        return plain(op, `Changed the entry ${quoted(entryTitle(op.collectionId, op.entryId))}`, entryLink(op.collectionId, op.entryId));
       case 'entry.reorder':
         return plain(op, `Reordered the entries of ${quoted(collectionName(op.collectionId))}`, collectionLink(op.collectionId));
       case 'entry.remove':

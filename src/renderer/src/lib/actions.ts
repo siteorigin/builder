@@ -1789,5 +1789,8 @@ async function openEntryFromChat(o: Extract<EditorOpening, { kind: 'entry' }>, s
   const saved = getState().post?.entryId === o.entryId || (await saveOpenPost());
   if (!still() || dialogInTheWay()) return;
   if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open another. See the note beside it.', 'error');
+  // Removed while the open one saved: nothing else is opened in its place.
+  const now = getState().snapshot?.state;
+  if (!now || !postAt(now, o)) return toast('That entry is no longer in the site.', 'info');
   setState({ leftTab: 'posts', post: { collectionId: o.collectionId, entryId: o.entryId }, postView: 'write', postReveal: null });
 }

@@ -90,6 +90,12 @@ describe('AI result card', () => {
     // An index layout whose index is turned off has nowhere to show, though its tree and element are still there.
     const noIndex = applyOperations(state, [{ type: 'collection.update', collectionId: 'journal', pages: { detail: true, archive: false } }]).state;
     expect(changeTarget(noIndex, home, { label: 'x', owner: INDEX, collectionId: 'journal', nodeId: 'n_intro' })).toEqual({ error: 'The “Journal” index layout is no longer in the site.' });
+    // So does an entry layout whose entries have no pages.
+    const noPages = applyOperations(state, [{ type: 'collection.update', collectionId: 'journal', pages: { detail: false, archive: false } }]).state;
+    expect(changeTarget(noPages, home, { label: 'x', owner: LAYOUT, collectionId: 'journal', nodeId: 'n_note' })).toEqual({ error: 'The “Journal” entry layout is no longer in the site.' });
+    // The entry layout still opens while the index alone is off.
+    expect(changeTarget(noIndex, home, { label: 'x', owner: LAYOUT, collectionId: 'journal' })).toEqual({ owner: LAYOUT, selection: null });
+    expect(canOpen({ label: 'x', owner: LAYOUT })).toBe(true);
     const removed = applyOperations(state, [{ type: 'collection.remove', collectionId: 'journal' } as never]).state;
     expect(changeTarget(removed, home, { label: 'x', owner: LAYOUT, collectionId: 'journal' })).toEqual({ error: 'That collection is no longer in the site.' });
   });

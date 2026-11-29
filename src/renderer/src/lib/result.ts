@@ -1,7 +1,7 @@
 /** Read-only helpers for the AI result card: the status of each check, and where a change's link goes. */
 import type { ChatChange, ChatContext, ChatMessage, FieldLocation } from '@shared/api';
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
-import { hasArchivePages } from '@shared/collections';
+import { hasArchivePages, hasDetailPages } from '@shared/collections';
 import { locateField } from '@engine/locate';
 import { refExists, resolveRef } from './model';
 import { pageShowing, partName } from '@shared/page-shell';
@@ -90,8 +90,9 @@ export function changeTarget(state: ProjectState, currentPageId: string | null, 
     const owner = { kind: c.owner.kind, id: c.owner.id };
     const settings = collection(owner.id)?.settings;
     const name = `the “${settings?.name ?? owner.id}” ${owner.kind === 'archive' ? 'index layout' : 'entry layout'}`;
-    // An index layout shows only while its collection has an index to show it on (see showArchiveLayout).
-    const there = !!settings && (owner.kind === 'template' || (!!settings.archiveTemplate && hasArchivePages(settings)));
+    // A layout shows only while its collection has pages to show it on: an index for the index layout (see
+    // showArchiveLayout), entry pages for the entry layout (as Content's Edit layout).
+    const there = !!settings && (owner.kind === 'template' ? !!settings.template && hasDetailPages(settings) : !!settings.archiveTemplate && hasArchivePages(settings));
     if (!there) return { error: settings ? `${name[0].toUpperCase()}${name.slice(1)} is no longer in the site.` : 'That collection is no longer in the site.' };
     return { owner, ...elementIn(state, owner, c.nodeId, name) };
   }
