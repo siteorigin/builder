@@ -188,6 +188,8 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   const websitePath = (pathname: string): string | null => {
     const path = sitePath(pathname);
     if (!mount) return path;
+    // A part that reads as two once decoded (`reading%2Fabout`) is never the folder and a route under it.
+    if (/%2f/i.test(pathname)) return null;
     return path.startsWith(`${mount}/`) ? path.slice(mount.length) : null;
   };
   // Within the site's own installation: another one on the same host has posts of its own.
