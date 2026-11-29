@@ -5143,15 +5143,18 @@ export class Controller {
    * worker, signed in with the secrets the source names, and land as one change against the revision the sync began
    * from, or nothing does.
    */
-  async syncSource(sourceId: string, opening: string): Promise<SourceSyncResult> {
+  async syncSource(sourceId: string, opening: string, run?: LandingRun): Promise<SourceSyncResult> {
     const s = this.session;
     const closed = { ok: false as const, message: 'The project was closed before the source was synced.' };
     if (!s || opening !== this.workspaceKey || this.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before syncing a source.' };
+    // The editor's Sync now waits for the assistant; an AI run's sync (#1964) is that run's, while it still holds the project.
+    if (run ? run.signal.aborted || this.aiRunId() !== run.id : this.aiBusy()) return { ok: false, message: run ? 'Canceled' : 'The AI is making changes. Stop it before syncing a source.' };
     const abort = new AbortController();
     this.sourceSyncs.add(abort);
-    const current = () => !abort.signal.aborted && this.session === s && opening === this.workspaceKey && !this.closing;
+    const stop = () => abort.abort();
+    if (run) run.signal.addEventListener('abort', stop, { once: true });
+    const current = () => !abort.signal.aborted && this.session === s && opening === this.workspaceKey && !this.closing && (!run || this.aiRunId() === run.id);
     const timing = perf.span('source.sync');
     let result: SourceSyncResult = closed;
     try {
@@ -5167,7 +5170,8 @@ export class Controller {
             current,
             signal: abort.signal,
             importImage: (img, known, createdAt) => importPackageImage(s.dir, img, known, this.writeFence(s), createdAt),
-            spoolRoot: sourceSpoolRoot()
+            spoolRoot: sourceSpoolRoot(),
+            ...(run ? { runId: run.id } : {})
           },
           sourceId
         );
@@ -5176,6 +5180,7 @@ export class Controller {
         return r;
       }));
     } finally {
+      run?.signal.removeEventListener('abort', stop);
       this.sourceSyncs.delete(abort);
       timing({ ok: result.ok, images: result.ok ? result.images : 0 });
     }
@@ -5266,12 +5271,14 @@ export class Controller {
     track: (abort) => {
       this.sourceSyncs.add(abort);
       return () => this.sourceSyncs.delete(abort);
-    }
+    },
+    // Only in the opening the run's project is open as: a project switched meanwhile is synced by no one's run.
+    sync: (project, sourceId, runId, signal) => (this.session === project && this.workspaceKey ? this.syncSource(sourceId, this.workspaceKey, { id: runId, signal }) : Promise.resolve({ ok: false, message: 'The project was closed before the source was synced.' }))
   });
 
-  /** The source tools' host for one run (#680), ended with `signal`. */
-  agentSources(signal: AbortSignal): SourceToolHost {
-    return this.agentSourceHost(signal);
+  /** The source tools' host for one run (#680), ended with `signal`; a sync it makes lands as a change of run `runId` (#1964). */
+  agentSources(signal: AbortSignal, runId?: string): SourceToolHost {
+    return this.agentSourceHost(signal, runId);
   }
 
   /** The names of the secrets the open project's sources can sign in with, never their values. */

@@ -28,7 +28,7 @@ import { pngTextValues } from '../project/photo-metadata';
 export interface SyncSession {
   readonly state: ProjectState;
   readonly revision: number;
-  apply(batch: { operations: EditOperation[]; expectedRevision?: number }, opts: { label: string; source: 'system'; history: false; sourceSync: SourceSyncGrant; stillWanted: () => boolean }): Promise<ApplyResult>;
+  apply(batch: { operations: EditOperation[]; expectedRevision?: number }, opts: { label: string; source: 'system'; history: false; sourceSync: SourceSyncGrant; stillWanted: () => boolean; runId?: string }): Promise<ApplyResult>;
   /** Run `fn` while the session holds off sweeping files no record names (pictures written before their records). */
   withImport<T>(fn: () => Promise<T>): Promise<T>;
 }
@@ -45,6 +45,11 @@ export interface SyncDeps {
   spoolRoot: string;
   /** Whether the project the sync began in is still the one open, and wanted. */
   current(): boolean;
+  /**
+   * The AI run the sync is made for (#1964), when the author asked it to sync: its change lands as one of the run's,
+   * which the run's History step takes back, and nothing lands once the run has ended.
+   */
+  runId?: string;
   signal?: AbortSignal;
   now?: () => Date;
 }
@@ -452,7 +457,7 @@ async function syncWithSpool(
       if (e instanceof SyncPlanError) return { ok: false, message: e.message };
       throw e;
     }
-    const r = await session.apply({ operations, expectedRevision: revision }, { label, source: 'system', history: false, sourceSync: grant, stillWanted: deps.current });
+    const r = await session.apply({ operations, expectedRevision: revision }, { label, source: 'system', history: false, sourceSync: grant, stillWanted: deps.current, ...(deps.runId ? { runId: deps.runId } : {}) });
     if (!r.ok) {
       if (r.error?.code === 'STALE_REVISION') return stale;
       return { ok: false, code: r.error?.code, message: `“${source.name}” was not synced: ${redactSecrets((r.error?.message ?? 'its records could not be written.').replace(/^Operation \d+ \([\w.]+\): /, ''), values)}` };

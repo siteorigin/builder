@@ -40,7 +40,7 @@ export function namedIn(text: string): (name: unknown) => boolean {
  * "find the phone number and replace it", "change the layout of the hero"), never a place.
  */
 const VIEW_NAMES =
-  /\b(?:site\s+styles?|styles\s+panel|theme\s+settings|seo(?:\s+(?:view|panel|mode))?|search\s+(?:&|and)\s+sharing|content\s+(?:panel|tab|list)|pages\s+(?:panel|list|tab)|layers?(?:\s+panel)?|(?:page\s+)?outline|headings?(?:\s+(?:tab|view|list|outline))?|find\s+(?:&|and)\s+replace|insert\s+(?:panel|tab|sidebar|list)|redirects(?:\s+(?:panel|section|list|settings))?|redirect\s+(?:panel|section|list|settings)|client\s+review(?:\s+pages?)?|code\s+workspace|component\s+studio|(?:entry|entries|post|posts|detail|archive|index|collection|item)\s+layouts?|assets?(?:\s+(?:panel|library))?|media\s+library|image\s+library|settings|preferences|project\s+health|health\s+check|history|versions?(?:\s+(?:list|panel|tab))?|saved\s+versions|project\s+brief|brief|export(?:\s+(?:dialog|panel|window))?|share(?:\s+(?:menu|popover|panel|button))?|live\s+session)\b/iu;
+  /\b(?:site\s+styles?|styles\s+panel|theme\s+settings|seo(?:\s+(?:view|panel|mode))?|search\s+(?:&|and)\s+sharing|content\s+(?:panel|tab|list)|pages\s+(?:panel|list|tab)|layers?(?:\s+panel)?|(?:page\s+)?outline|headings?(?:\s+(?:tab|view|list|outline))?|find\s+(?:&|and)\s+replace|insert\s+(?:panel|tab|sidebar|list)|redirects(?:\s+(?:panel|section|list|settings))?|redirect\s+(?:panel|section|list|settings)|client\s+review(?:\s+pages?)?|code\s+workspace|component\s+studio|(?:entry|entries|post|posts|detail|archive|index|collection|item)\s+layouts?|assets?(?:\s+(?:panel|library))?|media\s+library|image\s+library|settings|preferences|project\s+health|health\s+check|history|versions?(?:\s+(?:list|panel|tab))?|saved\s+versions|project\s+brief|brief|(?:external\s+)?source\s+settings|connect\s+external\s+source|export(?:\s+(?:dialog|panel|window))?|share(?:\s+(?:menu|popover|panel|button))?|live\s+session)\b/iu;
 /** "Show the headings on About": a page's outline asked for with the page it is of (#1937). */
 const SHOW_OUTLINE = /\b(?:show|display|list)\s+(?:me\s+)?(?:the\s+)?(?:page(?:'s|’s)?\s+)?(?:outline|headings)\s+(?:on|for|of)\b/iu;
 /** "Open Insert": the panel, named alone right after opening it. */
@@ -49,6 +49,11 @@ const OPEN_INSERT = /\b(?:open|show)\s+(?:me\s+)?(?:the\s+)?insert\s*(?:$|[.,!?;
 const COMPONENT_WORDS = /\bcomponents?\b/iu;
 /** "Export my website" and "share this site" are asking for those dialogs, without a word for opening one. */
 const EXPORT_OR_SHARE = /\b(?:export|publish|download)\s+(?:my|the|this|our)\s+(?:web\s*)?site\b|\bshare\s+(?:my|the|this|our)\s+(?:web\s*)?(?:site|project)\b|\bstart\s+a\s+live\s+session\b/iu;
+/**
+ * Importing posts from a WordPress export or a folder of Markdown posts (#1964), asked for in so many words: the import
+ * opens for the author to choose the file. Importing a component, a font or pictures is something else.
+ */
+const IMPORT_POSTS = /\bimport(?:ing)?\b[^.?!\n]{0,60}?\b(?:posts?|blog|articles?|wordpress|markdown|wxr)\b/iu;
 /** A question about how to do something asks for directions, not to be taken there. */
 const HOW_TO = /^\s*(?:how|where)\s+(?:do|can|would|should|could)\s+(?:i|we|you)\b/iu;
 /** Words for a placed section, and for being brought to one ("scroll to the testimonials", "select the hero section"). */
@@ -97,7 +102,7 @@ const clausesOf = (text: string) =>
 
 /** Whether one clause of a request asks to open a view, a section, an entry by its ID, or Export or Share. */
 function clauseAsks(clause: string): boolean {
-  if (EXPORT_OR_SHARE.test(clause) || LEADING_NAV.test(clause) || SHOW_VIEW.test(clause) || SHOW_OUTLINE.test(clause) || OPEN_INSERT.test(clause)) return true;
+  if (EXPORT_OR_SHARE.test(clause) || IMPORT_POSTS.test(clause) || LEADING_NAV.test(clause) || SHOW_VIEW.test(clause) || SHOW_OUTLINE.test(clause) || OPEN_INSERT.test(clause)) return true;
   const visitorEdit = EDIT_LEAD.test(clause) && VISITOR_BEHAVIOUR.test(clause);
   if (!visitorEdit && ((SECTION_VERBS.test(clause) && SECTION_WORDS.test(clause)) || /\b(?:scroll|jump)\s+(?:down\s+|up\s+|back\s+)?to\b/iu.test(clause))) return true;
   if (!GO_TO.test(clause)) return false;
@@ -294,6 +299,16 @@ export function findLayoutToOpen(state: ProjectState, ref: string, archive: bool
   if (archive && !hasArchivePages(settings)) return { ok: false, message: `${settings.name} has no index page, so it has no index layout to open. Nothing was opened: tell the author they can turn its index on in its collection settings.` };
   if (archive && !settings.archiveTemplate) return { ok: false, message: `${settings.name}'s index still shows the ready-made cards: it has no index layout of its own to open. Nothing was opened. Tell the author they can design one from its index in the editor; never start one for them from here.` };
   return { ok: true, value: { collectionId: settings.id } };
+}
+
+/** The collection the author named, by its ID or name, whose Connect external source opens (#1964). */
+export function findCollectionToOpen(state: ProjectState, ref: string): Found<{ collectionId: string }> {
+  const collections = Object.values(state.collections ?? {}).filter((c) => !!c?.settings);
+  if (!collections.length) return { ok: false, message: 'This site has no collections, so none has a source to open. Nothing was opened: tell the author so.' };
+  const hits = collectionsNamed(state, ref);
+  if (!hits.length) return { ok: false, message: `No collection is called "${ref.trim()}". The site's collections are ${list(collections, (c) => `"${c.settings.name}" (${c.settings.id})`)}. Nothing was opened.` };
+  if (hits.length > 1) return { ok: false, message: `More than one collection fits "${ref.trim()}": ${list(hits, (c) => `"${c.settings.name}" (${c.settings.id})`)}. Nothing was opened. Ask the author which one they meant, then open it by its ID.` };
+  return { ok: true, value: { collectionId: hits[0].settings.id } };
 }
 
 /**

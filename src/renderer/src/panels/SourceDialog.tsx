@@ -19,8 +19,9 @@ import { lintGutter, nextDiagnostic, setDiagnostics, type Diagnostic } from '@co
 import { javascript } from '@codemirror/lang-javascript';
 import { tags as t } from '@lezer/highlight';
 import { Check, KeyRound, Plug, Plus, Trash2, TriangleAlert } from 'lucide-react';
-import type { SourceSampleResult } from '@shared/api';
-import { SOURCE_ADAPTERS, SOURCE_REMOVALS, droppedLinksText, effectiveMapping, isBuiltInAdapter, isSecretName, sourceFingerprint } from '@shared/sources';
+import type { SourceSampleResult, SourceSettingsDraft } from '@shared/api';
+import type { SourceDoc } from '@shared/types';
+import { CONVERTER_FILE, SOURCE_ADAPTERS, SOURCE_REMOVALS, droppedLinksText, effectiveMapping, isBuiltInAdapter, isSecretName, sourceFingerprint } from '@shared/sources';
 import { api, toast, useStore } from '../store';
 import { ChoiceField, Disclosure, Field, Modal } from '../components/ui';
 import { ADAPTER_IDS, MAPPED_DETAILS, SOURCE_KIND_LOCKED_HINT, draftSecretNames, sourceDraft, sourceForm, sourceOfCollection, type PairRow, type SourceForm } from '../lib/sources';
@@ -436,12 +437,27 @@ const REQUIRED_WORDS: Record<string, (adapter: SourceForm['adapter']) => string>
 const whereOf = ({ mapping: _m, bodyFormat: _b, converter: _c, shape: _s, removal: _r, name: _n, ...where }: SourceForm, secrets: number) => JSON.stringify([where, secrets]);
 const isEmpty = (v: unknown) => v === undefined || v === null || v === '' || (Array.isArray(v) && !v.length);
 
-export function SourceDialog({ collectionId, onClose }: { collectionId: string; onClose: () => void }) {
+/**
+ * The settings the dialog starts from: a draft of the collection's own (the assistant's, #1964) as a source would keep
+ * it, or the saved ones. A draft for another collection, or of a source the collection does not have, is not used.
+ */
+function startingFrom(draft: SourceSettingsDraft | undefined, collectionId: string, existing: SourceDoc | undefined): SourceDoc | undefined {
+  if (!draft || draft.collectionId !== collectionId || (existing && existing.id !== draft.sourceId)) return existing;
+  const { sourceId, converter, ...rest } = draft;
+  return { ...rest, schemaVersion: existing?.schemaVersion ?? 0, id: sourceId, ...(typeof converter === 'string' ? { converter: { file: CONVERTER_FILE, code: converter } } : {}) } as SourceDoc;
+}
+
+/**
+ * `opening`: the project it is for (its workspace key; the one open when it mounts, when not given). `draft`: settings
+ * to start from in place of the saved ones, as the assistant drafted them (#1964) for the author to enter a secret they
+ * name: nothing of them is saved until the author tests and saves them here.
+ */
+export function SourceDialog({ collectionId, onClose, opening: openedFor, draft: drafted }: { collectionId: string; onClose: () => void; opening?: string; draft?: SourceSettingsDraft }) {
   const snap = useStore((s) => s.snapshot);
-  const [opening] = useState(() => snap?.workspaceKey ?? '');
+  const [opening] = useState(() => openedFor ?? snap?.workspaceKey ?? '');
   const collection = snap && Object.hasOwn(snap.state.collections, collectionId) ? snap.state.collections[collectionId] : undefined;
   const existing = snap ? sourceOfCollection(snap.state, collectionId) : undefined;
-  const [form, setForm] = useState<SourceForm | null>(() => (snap && collection ? sourceForm(snap.state, collection.settings, existing) : null));
+  const [form, setForm] = useState<SourceForm | null>(() => (snap && collection ? sourceForm(snap.state, collection.settings, startingFrom(drafted, collectionId, existing)) : null));
   /** The settings as the dialog was opened on them: Save never writes over a later change. */
   const [base] = useState(() => (existing ? sourceFingerprint(existing) : null));
   const [saved, setSaved] = useState<string[]>([]);

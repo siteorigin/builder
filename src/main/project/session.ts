@@ -11,8 +11,8 @@ import { isTaskOp, TASKS_FILE, taskWriteRefusal, type TaskWriteGrant } from '@sh
 import { PUBLISHED_FILE, withPublished } from '@shared/published';
 import { deliveredEntries } from '@shared/collections';
 import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/collection-grant';
-import type { SourceWriteGrant } from '@shared/sources';
-import { sourceWriteRefusal } from '../sources/grant';
+import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
+import { sourceConnectRefusal, sourceRemoveRefusal, sourceWriteRefusal } from '../sources/grant';
 import type { ApplyResult, EditBatch, EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { AiTurnReview, ConflictChoice, FileText, RestoreVersionResult, SavedCopy, SaveFailure, StorageInfo, TurnLaterChange, VersionReview, VersionsInfo } from '@shared/api';
 import { validateOperation } from '@shared/ops';
@@ -435,6 +435,11 @@ export interface HistoryEntry {
    * or putting it back again may too: Undo returns what the last sync wrote, Redo the version's own.
    */
   restore?: true;
+  /**
+   * The collections an AI run's own syncs of their sources wrote (#1964). Like a restore, taking the run back or putting
+   * it back again may rewrite their entries: Undo returns what was there before the run, Redo what its sync wrote.
+   */
+  synced?: string[];
 }
 
 interface HistoryFile {
@@ -463,6 +468,8 @@ interface ActiveRunInfo {
   hashes: Map<string, { text: string; hash: string }>;
   /** The run took its one History step (stepHistoryForRun, #2012): its checkpoint is where that step left the project. */
   stepped?: true;
+  /** The collections the main process's own syncs wrote for this run (#1964), which its History step may then rewrite. */
+  synced?: Set<string>;
 }
 
 /**
@@ -714,6 +721,8 @@ type PersistOptions = CommitOptions & {
   amendHistory?: boolean;
   /** The change is a saved version's restore (see HistoryEntry.restore). */
   restore?: boolean;
+  /** The collections an AI run's own syncs wrote, which the change may rewrite (see HistoryEntry.synced). */
+  synced?: string[];
   /**
    * The active run's checkpoint with this change made to it too (#1281): an author's edit saved while the run waits for
    * an answer. Its History step goes from the checkpoint to this, and the run's checkpoint becomes this in the same
@@ -3853,6 +3862,8 @@ export class ProjectSession extends EventEmitter {
       componentImport?: ComponentImport;
       collectionWrite?: CollectionWriteGrant;
       sourceWrite?: SourceWriteGrant;
+      sourceConnect?: SourceConnectGrant;
+      sourceRemove?: SourceRemoveGrant;
       briefWrite?: BriefWriteGrant;
       taskWrite?: TaskWriteGrant;
       sourceSync?: SourceSyncGrant;
@@ -3935,8 +3946,8 @@ export class ProjectSession extends EventEmitter {
         for (const d of switching) if (d.kind === 'code' && Object.keys(d.slots ?? {}).length && typeof d.source === 'string' && !names.has(d.source)) names.set(d.source, await codeContractNames(d.source));
       }
       // A sync of an external source writes its collection's entries, and nothing else: only the main process's sync
-      // gives the grant, never an AI run.
-      if (opts.sourceSync && (opts.source === 'ai' || opts.runId))
+      // gives the grant, never an AI run's own batch. The main process syncs for a run (#1964) as the system, under its ID.
+      if (opts.sourceSync && opts.source === 'ai')
         return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only a sync can write a synced collection.', recoverable: false } };
       const syncRefusal = opts.sourceSync ? sourceSyncRefusal(ops, opts.sourceSync) : null;
       // A sync its project stopped wanting while this waited its turn (it is closing) lands nothing.
@@ -3969,7 +3980,13 @@ export class ProjectSession extends EventEmitter {
       // So are external sources' settings (#676), which name the secrets the user signs in with, apart from the one
       // mapping or converter the assistant's source tool tested (#680), as it tested it.
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'source.upsert' || o.type === 'source.remove')) {
-        const refused = opts.sourceWrite ? sourceWriteRefusal(ops, opts.sourceWrite, this.state.sources) : 'External sources can only be changed in the editor.';
+        const refused = opts.sourceConnect
+          ? sourceConnectRefusal(ops, opts.sourceConnect, this.state.sources)
+          : opts.sourceRemove
+            ? sourceRemoveRefusal(ops, opts.sourceRemove, this.state.sources)
+            : opts.sourceWrite
+              ? sourceWriteRefusal(ops, opts.sourceWrite, this.state.sources)
+              : 'External sources can only be changed in the editor.';
         if (refused) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: refused, recoverable: true } };
       }
       // The assistant reaches a collection only through its collection and entry tools, and a layout only from a request
@@ -3979,7 +3996,7 @@ export class ProjectSession extends EventEmitter {
       const ai = opts.source === 'ai' || !!opts.runId;
       const granted = ai && opts.collectionWrite ? collectionGrantRefusal(ops, opts.collectionWrite, this.state.collections) : null;
       if (granted) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: granted, recoverable: true } };
-      if (ai && !opts.collectionWrite && ops.some(isCollectionOperation))
+      if (ai && !opts.collectionWrite && !opts.sourceSync && ops.some(isCollectionOperation))
         return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Collections, their entries and their layouts can only be changed in the editor, apart from what define_collection, upsert_collection_entry, reorder_collection_entries, update_collection_term, update_archive_seo and edit_collection_layout write and a layout edited from a request sent while it is open.', recoverable: true } };
       // A fork of every placement moves a collection layout's too, which is the editor's in the same way: the placements
       // the request covers are listed instead. So does new code's whole property schema, which renames or drops the values
@@ -4212,6 +4229,8 @@ export class ProjectSession extends EventEmitter {
       }
       // Nothing filed before this save can be granted or used now.
       this.routingGrants.forget(this.revision);
+      // A sync the main process made for the run: its step may rewrite that collection's entries (HistoryEntry.synced).
+      if (opts.sourceSync && opts.runId && this.activeRun?.id === opts.runId) (this.activeRun.synced ??= new Set()).add(opts.sourceSync.collectionId);
       const result: ApplyResult = { ok: true, revision: this.revision, results, changed: ev.changedDocs, entryId: ev.entryId };
       if (opts.idempotencyKey) this.idempotency.set(opts.idempotencyKey, { fingerprint, result });
       return result;
@@ -4395,7 +4414,7 @@ export class ProjectSession extends EventEmitter {
    * The history after recording `docs` as one step at `revision`, built on a copy: nothing changes until it is
    * installed, so it can be journaled with the change it records. `entryId` is the entry that holds the step.
    */
-  private planHistory(docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean }, revision: number): { history: HistoryFile; pruned: boolean; entryId: string } {
+  private planHistory(docs: HistoryEntry['docs'], opts: CommitOptions & { runId?: string; restore?: boolean; synced?: string[] }, revision: number): { history: HistoryFile; pruned: boolean; entryId: string } {
     const h = structuredClone(this.history);
     noteDropped(h, h.entries.slice(h.cursor), 'undone');
     h.entries = h.entries.slice(0, h.cursor);
@@ -4425,7 +4444,8 @@ export class ProjectSession extends EventEmitter {
         runId: opts.runId,
         ...(opts.revertsRunId ? { revertsRunId: opts.revertsRunId } : {}),
         ...(opts.guestName ? { guestName: opts.guestName } : {}),
-        ...(opts.restore ? { restore: true as const } : {})
+        ...(opts.restore ? { restore: true as const } : {}),
+        ...(opts.synced?.length ? { synced: [...opts.synced].sort() } : {})
       });
     }
     const pruned = h.entries.length > HISTORY_LIMIT;
@@ -6203,7 +6223,8 @@ export class ProjectSession extends EventEmitter {
       if (unloaded) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot undo “${entry.label}” yet: ${unloaded} changed outside the app. Try again in a moment.`, recoverable: true } };
       let ev: SessionEvent;
       try {
-        ev = await this.persist(next, { label: `Undo AI turn: ${entry.label.replace(/^AI(?: \(partial\))?: /, '')}`, source: 'user', revertsRunId: entry.runId });
+        // Taking back what the turn's own sync wrote, which taking this back puts back again.
+        ev = await this.persist(next, { label: `Undo AI turn: ${entry.label.replace(/^AI(?: \(partial\))?: /, '')}`, source: 'user', revertsRunId: entry.runId, ...(entry.synced?.length ? { synced: entry.synced } : {}) });
       } catch (e) {
         if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
         throw e;
@@ -6381,7 +6402,9 @@ export class ProjectSession extends EventEmitter {
     const pin = themePinProblem(next);
     if (pin) return refuse(pin);
     const problem = (why: string) => refuse(`Undoing it on its own would leave a problem: ${why}`);
-    const synced = syncedEntryChange(this.state, next) ?? syncedDependencyLoss(this.state, next) ?? sourceIntegrityChange(this.state, next);
+    // What the turn's own sync wrote may go back to what was there before it (HistoryEntry.synced), as an Undo of it does.
+    const ownSync = new Set(entry.synced ?? []);
+    const synced = syncedEntryChange(this.state, next, ownSync) ?? foreignSyncedEntry(next, ownSync) ?? syncedDependencyLoss(this.state, next) ?? sourceIntegrityChange(this.state, next);
     if (synced) return refuse(`Undoing it on its own ${synced}`);
     // Anything the project would newly fail, warnings aside: a broken link is as much a reason as a page left out of
     // the page order.
@@ -6581,7 +6604,9 @@ export class ProjectSession extends EventEmitter {
         if (b === a) continue;
         changed[p] = { before: b === undefined ? null : await this.putBlob(b), after: a === undefined ? null : await this.putBlob(a) };
       }
-      const planned = Object.keys(changed).length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, ...(guestName ? { guestName } : {}) }, this.revision) : null;
+      // Only a collection whose documents the run changed: one synced back to just what it was is no part of the step.
+      const synced = [...(run.synced ?? [])].filter((c) => Object.keys(changed).some((p) => collectionPathOf(p)?.collectionId === c));
+      const planned = Object.keys(changed).length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, ...(guestName ? { guestName } : {}), ...(synced.length ? { synced } : {}) }, this.revision) : null;
       if (stillWanted && !stillWanted()) throw new Error('Canceled');
       // From here a failure is settled by reopening: recovery either finishes the run or restores its checkpoint.
       this.activeRun = null;
@@ -7294,13 +7319,16 @@ function usableJournalHistory(h: unknown): h is HistoryFile {
   return readableJournalHistory(h) && h.schemaVersion === SCHEMA_VERSION;
 }
 
-/** The collections whose documents, among `steps`, only restores of saved versions change (HistoryEntry.restore). */
+/**
+ * The collections whose documents, among `steps`, only restores of saved versions (HistoryEntry.restore) and an AI
+ * run's own syncs of them (HistoryEntry.synced) change.
+ */
 function restoredOnly(steps: HistoryEntry[]): Set<string> {
   const [restored, edited] = [new Set<string>(), new Set<string>()];
   for (const step of steps)
     for (const path of Object.keys(step.docs)) {
       const c = collectionPathOf(path)?.collectionId;
-      if (c) (step.restore ? restored : edited).add(c);
+      if (c) (step.restore || step.synced?.includes(c) ? restored : edited).add(c);
     }
   for (const c of edited) restored.delete(c);
   return restored;

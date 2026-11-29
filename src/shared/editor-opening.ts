@@ -17,6 +17,7 @@ export function openingInSite(state: ProjectState, opening: EditorOpening): bool
     const settings = Object.hasOwn(state.collections ?? {}, opening.collectionId) ? state.collections[opening.collectionId].settings : undefined;
     return !!settings && (opening.archive ? !!settings.archiveTemplate && hasArchivePages(settings) : hasDetailPages(settings));
   }
+  if (opening.kind === 'sourceSettings') return Object.hasOwn(state.collections ?? {}, opening.collectionId);
   if (opening.kind === 'entry') return Object.hasOwn(state.collections ?? {}, opening.collectionId) && Object.hasOwn(state.collections[opening.collectionId].entries ?? {}, opening.entryId);
   if (opening.kind === 'section') {
     if (!Object.hasOwn(state.pages, opening.pageId)) return false;

@@ -6,11 +6,11 @@
  * reads nothing its own way: where the source is read and with which secrets never comes from the assistant.
  */
 import { randomUUID } from 'node:crypto';
-import type { ProjectState, SourceDoc } from '@shared/types';
+import type { ProjectState, SourceConfig, SourceDoc } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import type { SourceSettingsDraft } from '@shared/api';
-import { sourceConversionKey, sourceFingerprint, sourceSecretNames } from '@shared/sources';
-import type { SourceInspectResult, SourceToolHost, SourceToolIssue, SourceVerifyResult } from '@agent/source-tools';
+import type { SourceSettingsDraft, SourceSyncResult } from '@shared/api';
+import { freeSourceId, SOURCE_ADAPTERS, sourceConversionKey, sourceEndpoint, sourceFingerprint, sourceOfCollection, sourceSecretNames, sourceSendingKey } from '@shared/sources';
+import type { SourceConnectChange, SourceConnectResult, SourceConnectReview, SourceInspectResult, SourceToolHost, SourceToolIssue, SourceVerifyResult } from '@agent/source-tools';
 import { converterProblems, readsItsOwnWay } from './converter';
 import { holdsSecret, inspectSource, sampleSource, signInApproved, sourceDraftState, unapprovedMessage } from './sync';
 import type { SyncRunner } from './client';
@@ -32,16 +32,24 @@ export interface AgentSourceDeps {
   stores(project: AgentSourceProject): { secrets: SecretStore; approvals: ApprovalStore };
   /** Hold `abort` with the project's other syncs, which its closing ends; the returned function lets it go. */
   track?(abort: AbortController): () => void;
+  /**
+   * Sync source `sourceId` of `project` as a change of AI run `runId` (#1964), ended with `signal`: as Sync now does,
+   * but landing as one of the run's changes, and nothing once the run has ended.
+   */
+  sync?(project: AgentSourceProject, sourceId: string, runId: string, signal: AbortSignal): Promise<SourceSyncResult>;
 }
 
 /** Whether a source is read where its own code says: its converter's fetchAll, or a converter that is missing. */
 const readByItsCode = (source: SourceDoc) => !!source.converter && (typeof source.converter.code !== 'string' || readsItsOwnWay(source.converter.code));
 
-/** The tools' host for each run, ended with its signal. */
-export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal) => SourceToolHost {
+/** The tools' host for each run (`runId`, which a sync lands as one of the changes of), ended with its signal. */
+export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal, runId?: string) => SourceToolHost {
   /** Tested changes waiting to land, by the ticket the tool holds: only the latest few. Each names its project weakly,
-   *  so a ticket never used keeps no closed project (#1039); one whose project has gone approves nothing. */
-  const tickets = new Map<string, { project: WeakRef<AgentSourceProject>; sourceId: string; candidate: string }>();
+   *  so a ticket never used keeps no closed project (#1039); one whose project has gone approves nothing. `approved`:
+   *  the settings it was tested over were approved here, so the change may be too. */
+  const tickets = new Map<string, { project: WeakRef<AgentSourceProject>; sourceId: string; candidate: string; approved: boolean }>();
+  /** Tested connections waiting to land (#1964), as tickets are: approved once landed exactly as tested. */
+  const connections = new Map<string, { project: WeakRef<AgentSourceProject>; sourceId: string; candidate: string }>();
 
   const linked = async <T>(signal: AbortSignal, fn: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     const abort = new AbortController();
@@ -122,6 +130,9 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal)
     } as SourceSettingsDraft;
     const { secrets, approvals } = deps.stores(project);
     if (!(await signInApproved(approvals, project.state.manifest.projectId, source))) return fail(unapprovedMessage(source), [], false);
+    // A source that signs in with nothing reads without an approval, but only one the author approved here is synced
+    // by the assistant (sync below): its change is approved only over settings that were.
+    const approved = await approvals.approved(project.state.manifest.projectId, source).catch(() => false);
     const made = await sourceDraftState(project.state, draft, secrets);
     if ('message' in made) return fail(made.message, [{ stage: 'settings', message: made.message }]);
     const base = sourceFingerprint(source);
@@ -140,7 +151,7 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal)
     if (r.raw.length && !r.total) return fail(`The ${'converter' in change ? 'converter' : 'mapping'} gives no entries for the ${r.raw.length === 1 ? 'record' : 'records'} “${source.name}” has, so its next sync would take away every entry it synced.`, [{ stage: 'records', message: 'It gives no entries.' }]);
     if (!r.raw.length) return fail(`“${source.name}” has no records now, so nothing shows the ${'converter' in change ? 'converter' : 'mapping'} is right. Ask the author to add one at the source first.`, [], false);
     const ticket = randomUUID();
-    tickets.set(ticket, { project: new WeakRef(project), sourceId, candidate: sourceFingerprint(made.source) });
+    tickets.set(ticket, { project: new WeakRef(project), sourceId, candidate: sourceFingerprint(made.source), approved });
     // A run that never applied what it tested leaves nothing behind for long.
     while (tickets.size > 20) tickets.delete(tickets.keys().next().value!);
     return { ok: true, operation: { ...draft, type: 'source.upsert' } as EditOperation, grant: { sourceId, base, change: sourceConversionKey(draft) }, ticket, records: r.records, total: r.total, created: r.created, updated: r.updated, unchanged: r.unchanged, unpublished: r.unpublished, removed: r.removed, kept: r.kept, ...(r.droppedLinks ? { droppedLinks: r.droppedLinks } : {}) };
@@ -158,7 +169,7 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal)
     if (!t || !project || deps.project() !== project) return false;
     const now = Object.hasOwn(project.state.sources ?? {}, t.sourceId) ? project.state.sources![t.sourceId] : undefined;
     if (!now || sourceFingerprint(now) !== t.candidate || readByItsCode(now)) return false;
-    if (!sourceSecretNames(now).length) return true;
+    if (!sourceSecretNames(now).length && !t.approved) return true;
     try {
       await deps.stores(project).approvals.approve(project.state.manifest.projectId, now);
       return true;
@@ -167,9 +178,166 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal)
     }
   };
 
-  return (signal) => ({
+  /**
+   * The settings `change` makes of collection `change.collectionId`'s source (#1964): over its saved ones when it has
+   * a source of that kind (each setting left out stays), afresh for a new source or another kind. Its mapping or
+   * converter stays unless a mapping is given, and a converter is only ever the author's to change here.
+   */
+  const draftOf = (state: AgentSourceProject['state'], change: SourceConnectChange, existing: SourceDoc | undefined): SourceSettingsDraft | { message: string } => {
+    const collection = state.collections[change.collectionId];
+    const adapter = change.adapter ?? existing?.adapter;
+    if (!adapter) return { message: 'Name the kind of source (adapter) for a new connection.' };
+    if (!Object.hasOwn(SOURCE_ADAPTERS, adapter)) return { message: `The app reads no kind of source called ${adapter.slice(0, 40)}.` };
+    const spec = SOURCE_ADAPTERS[adapter];
+    const same = !!existing && existing.adapter === adapter;
+    // As Connect external source: a source a collection is synced from keeps its kind, whose records its entries are.
+    if (existing && !same && collection.settings.sourceId === existing.id) return { message: `${collection.settings.name} is synced from “${existing.name}”, which keeps its kind. Another kind needs an empty collection, and detaching keeps its entries.` };
+    const given = change.config ?? {};
+    const stray = Object.keys(given).filter((k) => !spec.keys.includes(k));
+    if (stray.length) return { message: `A ${spec.label} source takes no ${stray.join(', ')}. It takes ${spec.keys.join(', ')}.` };
+    if (change.token !== undefined && !Object.hasOwn(spec.credentials, 'token')) return { message: `A ${spec.label} source signs in with no token: name a secret in a header instead, as \${secret:NAME}.` };
+    const { credentials: kept, ...saved }: SourceConfig = same ? structuredClone(existing!.config) : {};
+    const credentials = change.token !== undefined ? { token: { $secret: change.token } } : kept;
+    const config = { ...saved, ...structuredClone(given), ...(credentials && Object.keys(credentials).length ? { credentials } : {}) };
+    if (change.mapping && existing?.converter) return { message: `“${existing.name}” puts its records in shape with its converter.mjs: change it with write_source_converter, not a mapping.` };
+    const shape = change.mapping ? { mapping: change.mapping } : existing?.converter && typeof existing.converter.code === 'string' ? { converter: existing.converter.code } : existing?.mapping ? { mapping: structuredClone(existing.mapping) } : {};
+    const removal = change.removal ?? existing?.removal;
+    return {
+      sourceId: existing?.id ?? freeSourceId(state, change.collectionId),
+      name: (change.name ?? existing?.name ?? `${collection.settings.name} source`).trim(),
+      adapter,
+      collectionId: change.collectionId,
+      config,
+      ...shape,
+      ...(removal !== undefined ? { removal } : {})
+    } as SourceSettingsDraft;
+  };
+
+  const connect = async (change: SourceConnectChange, confirm: (review: SourceConnectReview) => Promise<boolean>, signal: AbortSignal): Promise<SourceConnectResult> => {
+    const fail = (message: string, recoverable = true, extra: { code?: string; issues?: SourceToolIssue[] } = {}): SourceConnectResult => ({ ok: false, message, recoverable, ...extra });
+    const project = deps.project();
+    if (!project) return fail('No project is open.', false);
+    const { state } = project;
+    if (!Object.hasOwn(state.collections ?? {}, change.collectionId)) return fail(`There is no collection "${change.collectionId.slice(0, 60)}".`);
+    const existing = sourceOfCollection(state, change.collectionId);
+    if (existing) {
+      const leaked = await holdsUserSecret(project, existing);
+      if (leaked) return fail(leaked.message, false, { code: leaked.code });
+      // Where a source its own code reads is read from is the author's to change, as its converter is.
+      if (readByItsCode(existing)) return fail(`“${existing.name}” is read by its converter’s own fetchAll${typeof existing.converter?.code !== 'string' ? ', which is missing' : ''}: only the author changes how it is read, in Connect external source.`, false, { code: 'converter' });
+    }
+    const draft = draftOf(state, change, existing);
+    if ('message' in draft) return fail(draft.message, true, { issues: [{ stage: 'settings', message: draft.message }] });
+    const { secrets, approvals } = deps.stores(project);
+    const made = await sourceDraftState(state, draft, secrets);
+    if ('message' in made) return fail(made.message, true, { issues: [{ stage: 'settings', message: made.message }] });
+    const projectId = state.manifest.projectId;
+    // Each secret it names is one the author saved on this computer: the assistant names them, the author keeps them.
+    let saved: string[];
+    try {
+      saved = await secrets.names(projectId);
+    } catch (e) {
+      return fail(`${(e as Error).message} The secrets it signs in with cannot be checked.`, false, { code: 'secrets' });
+    }
+    const named = sourceSecretNames(made.source);
+    const missing = named.filter((n) => !saved.includes(n));
+    if (missing.length) return { ok: false, code: 'missing-secrets', message: `Not saved on this computer yet: ${missing.join(', ')}.`, draft, missing };
+    const base = sourceFingerprint(existing ?? null);
+    // Asked when it would be read somewhere the author has not allowed here: a new source, settings of one that send
+    // anything else (or another secret, or in another place), or settings no one approved on this computer.
+    const approved = !!existing && (await approvals.approved(projectId, existing).catch(() => false));
+    const asked = !approved || sourceSendingKey(existing!) !== sourceSendingKey(made.source);
+    if (asked) {
+      const review: SourceConnectReview = {
+        collection: state.collections[change.collectionId].settings.name,
+        kind: SOURCE_ADAPTERS[made.source.adapter].label,
+        created: !existing,
+        ...(existing ? { before: sourceEndpoint(existing) } : {}),
+        after: sourceEndpoint(made.source),
+        secrets: named
+      };
+      const allowed = await confirm(review);
+      if (signal.aborted) return fail('Canceled', false, { code: 'cancelled' });
+      if (!allowed) return fail('The author chose not to connect it. Nothing was read or saved.', false, { code: 'declined' });
+    }
+    // Read only for the settings the author was asked about, in the project they were asked in.
+    const now = deps.project();
+    if (now !== project || sourceFingerprint(sourceOfCollection(now.state, change.collectionId) ?? null) !== base) return fail('The project changed while the author was asked. Nothing was read or saved: connect it again.', true, { code: 'stale' });
+    // Offline: no name a picture's address gives is looked up while nothing is saved.
+    const r = await sampleSource({ runner: deps.runner, secrets, signal }, made.state, made.source, { offline: true });
+    if (deps.project() !== project) return fail('The project was closed before the source was tested.', false);
+    if (!r.ok) {
+      const line = /\(line (\d+)\)/.exec(r.message)?.[1];
+      const stage: SourceToolIssue['stage'] = r.code === 'converter' ? 'run' : /could not be synced as it is/.test(r.message) ? 'collection' : 'records';
+      return fail(r.message, r.code !== 'secrets' && r.code !== 'secret', { ...(r.code ? { code: r.code } : {}), issues: [{ stage, message: r.message, ...(line ? { line: Number(line) } : {}) }] });
+    }
+    if (r.raw.length && !r.total) return fail(`Its mapping gives no entries for the ${r.raw.length === 1 ? 'record' : 'records'} it read, so it would sync none: map where each record keeps its ID and title.`, true, { issues: [{ stage: 'records', message: 'It gives no entries.' }] });
+    const ticket = randomUUID();
+    connections.set(ticket, { project: new WeakRef(project), sourceId: draft.sourceId, candidate: sourceFingerprint(made.source) });
+    while (connections.size > 20) connections.delete(connections.keys().next().value!);
+    return {
+      ok: true,
+      operation: { ...draft, type: 'source.upsert' } as EditOperation,
+      grant: { sourceId: draft.sourceId, base, candidate: sourceFingerprint(draft as unknown as SourceDoc) },
+      ticket,
+      sourceId: draft.sourceId,
+      isNew: !existing,
+      asked,
+      records: r.records,
+      total: r.total,
+      created: r.created,
+      updated: r.updated,
+      unchanged: r.unchanged,
+      unpublished: r.unpublished,
+      removed: r.removed,
+      kept: r.kept,
+      ...(r.droppedLinks ? { droppedLinks: r.droppedLinks } : {})
+    };
+  };
+
+  /**
+   * Once a tested connection has landed exactly as it was tested: its settings may be read, and sign in with the
+   * secrets they name, on this computer. The author allowed them (or they send only what settings approved here did).
+   */
+  const approveConnect = async (ticket: string): Promise<boolean> => {
+    const t = connections.get(ticket);
+    connections.delete(ticket);
+    const project = t?.project.deref();
+    if (!t || !project || deps.project() !== project) return false;
+    const now = Object.hasOwn(project.state.sources ?? {}, t.sourceId) ? project.state.sources![t.sourceId] : undefined;
+    if (!now || sourceFingerprint(now) !== t.candidate) return false;
+    try {
+      await deps.stores(project).approvals.approve(project.state.manifest.projectId, now);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+
+  /**
+   * Sync a source for run `runId` (#1964), only while its settings, as they are, were approved on this computer (saved
+   * in Connect external source, or allowed when the assistant connected it): even one that signs in with nothing, so
+   * an address changed outside the app is never read on the assistant's word.
+   */
+  const sync = async (sourceId: string, runId: string | undefined, signal: AbortSignal): Promise<SourceSyncResult> => {
+    const project = deps.project();
+    if (!project) return { ok: false, message: 'No project is open.' };
+    if (!deps.sync || !runId) return { ok: false, message: 'Syncing a source is not available here.' };
+    const source = Object.hasOwn(project.state.sources ?? {}, sourceId) ? project.state.sources![sourceId] : undefined;
+    if (!source) return { ok: false, message: 'That source is no longer in the project.' };
+    const leaked = await holdsUserSecret(project, source);
+    if (leaked) return { ok: false, code: leaked.code, message: leaked.message };
+    if (!(await deps.stores(project).approvals.approved(project.state.manifest.projectId, source).catch(() => false)))
+      return { ok: false, code: 'unapproved', message: `“${source.name}”’s settings, as they are, were not saved or allowed on this computer, so the assistant does not sync it. Connect it again with connect_external_source (the author is asked first), or the author saves it in Connect external source.` };
+    return deps.sync(project, sourceId, runId, signal);
+  };
+
+  return (signal, runId) => ({
     inspect: (sourceId, fingerprint) => linked(signal, (s) => inspect(sourceId, fingerprint, s)),
     verify: (sourceId, change) => linked(signal, (s) => verify(sourceId, change, s)),
-    approve
+    approve,
+    connect: (change, confirm) => linked(signal, (s) => connect(change, confirm, s)),
+    approveConnect,
+    sync: (sourceId) => linked(signal, (s) => sync(sourceId, runId, s))
   });
 }
