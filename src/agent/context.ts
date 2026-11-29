@@ -235,7 +235,8 @@ const libraryHasImage = (state: ProjectState, id: unknown) => typeof id === 'str
  * them). What the audit makes of them, and of everything else, is audit_seo's to say.
  */
 function siteSeoSummary(state: ProjectState) {
-  const redirects = (Array.isArray(state.site.redirects) ? state.site.redirects.length : 0) + keptPublishedAddresses(state).length;
+  // Counted as the redirects section lists them: a damaged one is no redirect.
+  const redirects = (Array.isArray(state.site.redirects) ? state.site.redirects.filter((r) => redirectRecord(r)).length : 0) + keptPublishedAddresses(state).length;
   const host = redirects || state.site.redirectHost !== undefined ? { redirectHost: redirectHost(state.site) } : {};
   return { socialImageSet: libraryHasImage(state, state.site.socialImage), faviconSet: libraryHasImage(state, state.site.favicon), ...(redirects ? { redirectCount: redirects } : {}), ...host };
 }
