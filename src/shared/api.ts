@@ -159,6 +159,8 @@ export interface Diagnostic {
   entryId?: string;
   /** For sample content: what holds it within its section or setting, and the words or photo it still shows (see the engine's Diagnostic). */
   sample?: { what: string; words?: string; photo?: true };
+  /** For text a placement's design makes hard to read: the placement's property its colour comes from (see the engine's Diagnostic). */
+  prop?: string;
 }
 
 /**
