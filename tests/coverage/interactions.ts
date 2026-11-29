@@ -472,7 +472,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'rename it Portfolio from Pages: the heading and header link are offered' },
-      { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'update both: the heading and header link follow, the address stays' },
+      { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'update all three: the heading and menu links follow, the address stays' },
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'rename from the inspector, choosing only the heading' },
       { test: 'tests/e2e/text-limits.mjs', kind: 'e2e', step: 'an inline rename over the limit keeps the old title' },
       { test: 'tests/unit/page-navigation.test.ts', kind: 'unit' },
@@ -2207,7 +2207,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Ask the assistant to change the element I have selected',
     start: 'Business site, the Split hero selected, a scripted model connected',
-    routes: ['chat:Message', 'command:ai', 'key:askAi', 'item:Canvas:Edit with AI…', 'item:Layers:Edit with AI…'],
+    routes: ['chat:Message', 'command:ai', 'key:askAi', 'item:Canvas:Edit with AI…', 'item:Layers:Edit with AI…', 'item:Pages:Edit with AI…', 'item:Posts:Edit with AI…'],
     outcome: 'The composer names the selection; the edit lands on the element that was selected when the message was sent, even if the selection changes mid-run, and is saved in the page document and shown in the preview',
     scenario: 'business-v1 · scripted',
     proof: [
@@ -2215,9 +2215,10 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a chat edit through the local model' },
       { test: 'tests/unit/agent.test.ts', kind: 'unit' },
       { test: 'tests/unit/chat-target.test.ts', kind: 'unit' },
-      { test: 'tests/unit/driver-assistant.test.ts', kind: 'unit' }
+      { test: 'tests/unit/driver-assistant.test.ts', kind: 'unit' },
+      { test: 'tests/unit/edit-with-ai.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'The configurable Edit with AI shortcut, Open AI chat in the command menu and Edit with AI… in the canvas and Layers menus are never chosen by an e2e script', owner: 'assistant' }]
+    gaps: [{ missing: 'The configurable Edit with AI shortcut, Open AI chat in the command menu and Edit with AI… in the canvas, Layers, Pages and Posts menus are never chosen by an e2e script', owner: 'assistant' }]
   },
   {
     id: 'assistant.ask',
@@ -2561,6 +2562,21 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/posts-import.test.ts', kind: 'unit' },
       { test: 'tests/unit/posts-import-readers.test.ts', kind: 'unit' }
     ]
+  },
+  {
+    id: 'posts.records-file',
+    area: 'posts',
+    intent: 'Fill a collection of records (team members, products) from a spreadsheet, and take its entries out to one',
+    start: 'A collection of records, a .csv or .json file of rows',
+    routes: ['item:Posts:Import from a spreadsheet or JSON file…', 'item:Posts:Reading…', 'item:Posts:Export as a spreadsheet (.csv)…'],
+    outcome: 'The review reads the file column by column and imports it as one change of drafts and updates; a synced collection exports its entries but imports nothing; the export holds every entry, drafts too, and reads back as the same records',
+    scenario: 'unit fixtures · none',
+    proof: [
+      { test: 'tests/unit/collection-import-menu-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/record-file-controller.test.ts', kind: 'unit' },
+      { test: 'tests/unit/record-import.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'No e2e script imports or exports a spreadsheet from the Content panel', owner: 'posts' }]
   },
   {
     id: 'posts.feed',

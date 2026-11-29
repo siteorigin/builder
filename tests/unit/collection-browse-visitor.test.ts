@@ -331,7 +331,8 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
   });
 
   it('says which language a reversed range is explained in, where the page has no wording of its own', async () => {
-    const files = generateProject(publishedState(site('fr')));
+    // Swedish has no built-in wording, so the reversed range is explained in English.
+    const files = generateProject(publishedState(site('sv')));
     const { page } = await open({ built: { ssr: await serverRender(files), chunks: await bundle(files) } });
     try {
       await page.locator('.so-browse input[type="number"]').first().fill('2');

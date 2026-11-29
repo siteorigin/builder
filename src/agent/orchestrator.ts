@@ -75,7 +75,7 @@ export function plainFailure(code: ToolErrorCode): string {
     case 'SAVE_FAILED':
       return 'The change could not be saved to the project folder.';
     case 'CANCELLED':
-      return 'This was cancelled.';
+      return 'This was canceled.';
     default:
       return 'This step did not work.';
   }
