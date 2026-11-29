@@ -3,7 +3,7 @@
  * shows the site's articles newest first, worked out from the pages each time the site is generated. Adding,
  * backdating, renaming, hiding or deleting an article changes every News list without touching the list itself.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { ComponentDefinition, InstanceNode, ListProp, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
@@ -225,9 +225,13 @@ describe('dated articles', () => {
 
   it('keeps a duplicated article an article of its own', () => {
     const { s, home, nodeId } = market();
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2031, 4, 6, 12));
     const r = applyOperations(s, [{ type: 'page.duplicate', pageId: 'pg_winter', title: 'Winter opening hours (Saturdays)' }]);
+    vi.useRealTimers();
     const copy = r.results[0].pageId as string;
-    expect(r.state.pages[copy].article).toEqual(s.pages.pg_winter.article);
+    // A new piece, dated the day it is made, with the original's other details.
+    expect(r.state.pages[copy].article).toEqual({ ...s.pages.pg_winter.article, date: '2031-05-06' });
     expect(cards(r.state, home, nodeId).map((c) => c.id)).toContain(copy);
     // Each keeps its own details: redating the copy leaves the original as it was.
     const redated = applyOperations(r.state, [{ type: 'page.update', pageId: copy, articleDate: '2026-12-01', byline: 'Copy desk' }]).state;

@@ -1496,6 +1496,20 @@ function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult 
   const page: PageDoc = { ...clone(src), id, title, route: autoRoute(state, title, 'page', undefined, routeFolder(src.route) ?? '/'), rootIds: [], nodes: {} };
   // A copy is in the same language until it is translated: it is nobody's translation yet.
   delete page.translationGroup;
+  // Its own browser title and canonical URL say which page it is, so the copy starts without them, as a copied post
+  // does: a kept canonical URL would tell search engines the copy is the original. A navigation label names the
+  // original's title, so a copy under another title starts without it too.
+  page.seo = { ...page.seo };
+  delete page.seo.title;
+  delete page.seo.canonical;
+  if (title !== src.title) delete page.navLabel;
+  // A copied article is a new piece, dated today as a new article is. The original's revision date is from before
+  // that, so the copy has none until its author gives it one.
+  const article = pageArticle(page);
+  if (article) {
+    article.date = todayArticleDate();
+    delete page.updatedAt;
+  }
   // The copy keeps the original's publication unless the caller asks for a working draft copy.
   if (op.draft) page.draft = true;
   const groups = new Map<string, string>();
