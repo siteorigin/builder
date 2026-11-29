@@ -63,6 +63,8 @@ import { keptSyncResult, readSourceSyncStatus, SOURCE_SYNC_FILE, withSyncResult,
 import { createAgentSources } from './sources/agent';
 import { sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
+import type { EndpointToolHost } from '@agent/endpoint-tools';
+import { createAgentEndpoints } from './project/agent-endpoints';
 import type { AgentLibrary, AuthorSave } from '@agent/orchestrator';
 import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, selectPlan, type PostImportPlan } from './posts-import/plan';
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
@@ -5354,6 +5356,37 @@ export class Controller {
   /** The source tools' host for one run (#680), ended with `signal`; a sync it makes lands as a change of run `runId` (#1964). */
   agentSources(signal: AbortSignal, runId?: string): SourceToolHost {
     return this.agentSourceHost(signal, runId);
+  }
+
+  /**
+   * The assistant's endpoint tools (#1974) for run `runId` in `session`, the project it started in, ended with `signal`:
+   * null when that is no longer the open project. Each call asks again that it still is, in the same opening, and that
+   * Developer mode is still on (turning it off ends the code checks' epoch too).
+   */
+  agentEndpoints(session: unknown, runId: string, signal: AbortSignal): EndpointToolHost | null {
+    const s = this.session;
+    if (!s || s !== session || this.closing) return null;
+    const opening = this.workspaceKey;
+    const epoch = this.codeEpoch;
+    const current = () => this.session === s && !this.closing && this.workspaceKey === opening && this.codeEpoch === epoch;
+    return createAgentEndpoints({
+      session: s,
+      runId,
+      signal,
+      blocked: async (write) => {
+        if (signal.aborted) return 'Canceled';
+        if (!current()) return 'The project was closed.';
+        if (!(await loadSettings()).settings.developerMode) return 'API endpoints are custom code, which needs Developer mode, and it was turned off. Tell the author.';
+        if (!current()) return 'The project was closed.';
+        if (write && s.readOnly) return s.readOnly.reason;
+        return null;
+      },
+      preview: () => {
+        const p = current() ? loopbackPreview(this.dev?.url) : null;
+        return p ? `http://127.0.0.1:${p.port}` : null;
+      },
+      restartPreview: () => this.restartForEnvironment(s)
+    });
   }
 
   /** The names of the secrets the open project's sources can sign in with, never their values. */

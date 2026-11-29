@@ -577,6 +577,7 @@ const orchestrator = new Orchestrator({
   captureReviewEdition: (runId, request, signal) => controller.captureReviewEdition(request, { runId, signal }),
   inspectComponent: (steps, signal, scheme) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) }, signal),
   sources: (signal, runId) => controller.agentSources(signal, runId),
+  endpoints: (session, runId, signal) => controller.agentEndpoints(session, runId, signal),
   onBusyChange: (busy) => {
     perf.mark(busy ? 'ai.runStart' : 'ai.runEnd');
     controller.broadcast();

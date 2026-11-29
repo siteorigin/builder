@@ -34,7 +34,7 @@ function plainAt(dir: string, rel: string): { abs: string; kind: 'file' | 'missi
  * Whether the declarations SvelteKit reads are the panel's own: a src/env.js it wrote, or none, with no other file
  * SvelteKit would take them from instead (src/env.ts, a src/env folder).
  */
-async function declarationsManaged(dir: string, declarations: string | null): Promise<boolean> {
+export async function declarationsManaged(dir: string, declarations: string | null): Promise<boolean> {
   if (!managedDeclarations(declarations)) return false;
   return OTHER_DECLARATION_FILES.every((f) => lookPlain(dir, f).kind === 'missing');
 }

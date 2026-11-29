@@ -66,7 +66,7 @@ export async function listEndpoints(dir: string): Promise<EndpointFile[]> {
 }
 
 /** Why `file` cannot be read or written as an endpoint of the project's, or null. */
-async function refusal(dir: string, file: string): Promise<string | null> {
+export async function endpointRefusal(dir: string, file: string): Promise<string | null> {
   if (!isEndpointFile(file)) return 'That is not an endpoint file: endpoints are +server.js or +server.ts files in src/routes.';
   if ((await generatedFiles(dir)).has(folded(file))) return 'That file is SiteOrigin Builder’s own, not an endpoint of yours.';
   return null;
@@ -125,7 +125,7 @@ async function readEndpointText(dir: string, file: string): Promise<string> {
 
 /** An endpoint's text and the hash a save of it names, or why it cannot be opened. */
 export async function readEndpoint(dir: string, file: string): Promise<{ ok: true; text: string; hash: string } | { ok: false; message: string }> {
-  const no = await refusal(dir, file);
+  const no = await endpointRefusal(dir, file);
   if (no) return { ok: false, message: no };
   try {
     const text = await readEndpointText(dir, file);
@@ -142,7 +142,7 @@ export async function readEndpoint(dir: string, file: string): Promise<{ ok: tru
  * when the project is no longer this app's to write.
  */
 export async function saveEndpoint(dir: string, file: string, text: string, expected: string, fence: (write: () => Promise<void>) => Promise<boolean>): Promise<EndpointWrite> {
-  const no = await refusal(dir, file);
+  const no = await endpointRefusal(dir, file);
   if (no) return { ok: false, message: no };
   if (Buffer.byteLength(text) > MAX_ENDPOINT_BYTES) return { ok: false, message: `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB.` };
   let outcome = null as EndpointWrite | null;
