@@ -20,7 +20,7 @@ import { declaredTokens } from '@engine/tokens';
 import { applyChoiceAction, choiceText, sameChoice, staleRename, type ChoiceAction } from '../lib/choices';
 
 const MOVE_PENDING_MS = 3000;
-import { addLimitNote, countLabel, countText, moveAnnouncement, moveFocusTarget, removeLimitNote, type MoveDirection } from '../lib/list-editor';
+import { addLimitNote, countLabel, countText, moveAnnouncement, moveFocusTarget, removeLimitNote, topLevelCountLabel, topLevelCountText, topLevelFullNote, type MoveDirection } from '../lib/list-editor';
 import { emptyPickNote, pickAnnouncement, pickRoom, sampleRows, startingSamples } from '../lib/gallery-picks';
 import { importAndPlace, showAsset } from '../lib/place';
 import { AssetImage } from '../components/AssetImage';
@@ -47,7 +47,7 @@ import { placedFeedRows, resolveRef, sampleQuery } from '../lib/model';
 import { groupFields, listItemImage, listRowTitle, type PropGroup } from '@shared/fields';
 import type { TableEdit } from '@engine/table';
 import { TableEditor } from './TableEditor';
-import { menuGroups, shownUnder } from '@engine/tree';
+import { menuGroups, menuRoom, shownUnder } from '@engine/tree';
 import { ImagesPicker, missingKey, pickGridKeys, windowedPickKeys } from './ImagesPicker';
 import { isShellPart, type ShellPart } from '@shared/page-shell';
 import { documentDetails, documentLabels, isLibraryDocument, libraryDocuments } from '../lib/documents';
@@ -3533,6 +3533,12 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
     setDropTop(null);
   };
   const addNote = addLimitNote(items.length, schema.itemLabel, schema.max, schema.min);
+  // A menu that limits its top level apart from its submenus (#1931): its count, and once the top level is full, Add
+  // puts the new link under the last one there rather than refusing it.
+  const room = menuGroups(schema) && schema.maxTopLevel !== undefined ? menuRoom(schema, items) : null;
+  const subFieldLabel = schema.fields.sub?.label ?? 'sub';
+  const topFullNote = room && !addNote && items.length ? topLevelFullNote(room.topLevel, room.maxTopLevel, schema.itemLabel, subFieldLabel) : null;
+  const topFullNoteId = useId();
   const removeNote = removeLimitNote(items.length, schema.itemLabel, schema.min, schema.max);
   // A fixed-size list gives one reason for both actions.
   const removeNoteShared = removeNote !== null && removeNote === addNote;
@@ -3562,8 +3568,8 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
           {schema.required && <RequiredMark />}
         </span>
         <span className="insp-count">
-          <span aria-hidden="true">{countText(items.length, schema.max)}</span>
-          <span className="sr-only">{countLabel(items.length, schema.itemLabel, schema.max)}</span>
+          <span aria-hidden="true">{room?.maxTopLevel !== undefined ? `${topLevelCountText(room.topLevel, room.maxTopLevel)} · ` : ''}{countText(items.length, schema.max)}</span>
+          <span className="sr-only">{room?.maxTopLevel !== undefined ? `${topLevelCountLabel(room.topLevel, room.maxTopLevel)}, ` : ''}{countLabel(items.length, schema.itemLabel, schema.max)}</span>
         </span>
       </div>
       {error && (
@@ -3799,10 +3805,10 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
             <p className="insp-note muted">{items.length ? 'Every other page of the site is in this list.' : 'Add another page to the site to list it here.'}</p>
           )
         ) : pickOnly ? null : (
-          <button className="btn btn-sm insp-add" aria-disabled={addNote ? true : undefined} aria-describedby={addNote ? addNoteId : undefined} title={addNote ?? undefined} onClick={() => {
+          <button className="btn btn-sm insp-add" aria-disabled={addNote ? true : undefined} aria-describedby={addNote ? addNoteId : topFullNote ? topFullNoteId : undefined} title={addNote ?? undefined} onClick={() => {
               if (addNote) return;
               after.current = { kind: 'added', before: items.map((x) => x.id) };
-              L({ kind: 'insert' });
+              L(topFullNote ? { kind: 'insert', item: { sub: true } } : { kind: 'insert' });
             }}>
             {/* Beside Choose images…, this one adds a row to fill in by hand. */}
             <Plus /> Add {schema.itemLabel.toLowerCase()}
@@ -3812,6 +3818,11 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
         {addNote && (
           <p className="insp-note muted" id={addNoteId}>
             {addNote}
+          </p>
+        )}
+        {topFullNote && (
+          <p className="insp-note muted" id={topFullNoteId}>
+            {topFullNote}
           </p>
         )}
         {removeNote && !removeNoteShared && (

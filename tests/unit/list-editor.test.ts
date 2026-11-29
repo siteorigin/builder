@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { placedItemId } from '../../src/engine/install';
 import type { ProjectState } from '../../src/shared/types';
-import { addLimitNote, countLabel, countText, listEditLabel, moveAnnouncement, moveFocusTarget, removeLimitNote, type ListEdit } from '../../src/renderer/src/lib/list-editor';
+import { addLimitNote, countLabel, countText, listEditLabel, moveAnnouncement, moveFocusTarget, removeLimitNote, topLevelCountLabel, topLevelCountText, topLevelFullNote, type ListEdit } from '../../src/renderer/src/lib/list-editor';
 import { getTheme } from '../../src/catalogue/index';
 
 describe('list capacity', () => {
@@ -19,6 +19,17 @@ describe('list capacity', () => {
     expect(addLimitNote(9, 'Contact method', 8)).not.toBeNull();
     expect(addLimitNote(8, 'Contact method', 8)).toContain('at most 8 items');
     expect(addLimitNote(200, 'Card')).toBeNull();
+  });
+
+  it('counts a menu’s top level apart, and says where Add puts a link once it is full (#1931)', () => {
+    expect(topLevelCountText(4, 10)).toBe('4 / 10 top level');
+    expect(topLevelCountLabel(4, 10)).toBe('4 of 10 at the top level');
+    expect(topLevelFullNote(9, 10, 'Link', 'Show under the link above')).toBeNull();
+    expect(topLevelFullNote(10, undefined, 'Link', 'Show under the link above')).toBeNull();
+    const note = topLevelFullNote(10, 10, 'Link', 'Show under the link above')!;
+    expect(note).toContain('at most 10 items');
+    expect(note).toContain('a new link goes under the last one');
+    expect(note).toContain('“Show under the link above”');
   });
 
   it('explains Remove only once the minimum is reached', () => {

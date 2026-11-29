@@ -515,10 +515,13 @@ export function PagesPanel() {
   const menuItems = (menuOf?.node.props.links ?? menuOf?.schema.default ?? []) as Array<Record<string, unknown>>;
   const slotUnder = parent && menuOf ? headerMenuSlotUnder(st, menuItems, parent.id) : null;
   const navNote = parent && slotUnder?.sub ? (slotUnder.under ? `under ${slotUnder.under}` : `in the submenu of ${parent.title}’s link`) : null;
-  // A menu holding as many links as it takes has no room for the new page: shown before it is added, not after.
+  // A page deeper than a submenu goes in the submenu its section is in: the form says so (#1931).
+  const deepNote = parent && slotUnder?.deep ? `Header submenus are one level deep, so a page inside ${parent.title} joins ${slotUnder.under ? `the ${slotUnder.under} submenu` : 'the submenu it is in'}.` : null;
+  // A menu with no room where the new page's link would go: shown before it is added, not after. The top level and
+  // the submenus have room of their own, so a full bar still takes a page inside another (#1931).
   const room = headerMenuRoom(st);
-  const menuMax = room?.max;
-  const menuFull = !!room?.full;
+  const menuFull = !!room && !(slotUnder?.sub ? room.sub : room.top);
+  const fullNote = !room || !menuFull ? null : room.max !== undefined && room.count >= room.max ? `The header menu is full: it holds ${room.max} links.` : `The header menu’s top level is full: it shows ${room.maxTopLevel} links. A page inside another can still join its submenu.`;
   /** Select the shared header and land on its navigation list, ready to edit. */
   const editMenu = () => {
     if (!headerMenu) return;
@@ -924,7 +927,7 @@ export function PagesPanel() {
                     type="checkbox"
                     checked={addToNav && !menuFull}
                     disabled={creating || menuFull}
-                    aria-describedby={menuFull ? 'pages-add-menu-full' : undefined}
+                    aria-describedby={menuFull ? 'pages-add-menu-full' : deepNote ? 'pages-add-menu-deep' : undefined}
                     onChange={(e) => {
                       navChosen.current = true;
                       setAddToNav(e.target.checked);
@@ -932,9 +935,14 @@ export function PagesPanel() {
                   />
                   {navNote ? `Add to header menu, ${navNote}` : 'Add to header menu'}
                 </label>
+                {!menuFull && deepNote && (
+                  <span className="note" id="pages-add-menu-deep">
+                    {deepNote}
+                  </span>
+                )}
                 {menuFull && (
                   <span className="note" id="pages-add-menu-full">
-                    The header menu is full: it holds {menuMax} links.{' '}
+                    {fullNote}{' '}
                     <button type="button" className="link-btn" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={editMenu}>
                       Edit menu
                     </button>{' '}

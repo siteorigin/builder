@@ -18,6 +18,27 @@ export function countLabel(count: number, itemLabel: string, max?: number): stri
   return `${count} ${count === 1 ? itemLabel.toLowerCase() : 'items'}`;
 }
 
+/**
+ * A menu's count of the links at its top level, shown before its whole count when it limits them apart (#1931): "4 / 10
+ * top level", or as a screen reader hears it, "4 of 10 at the top level".
+ */
+export function topLevelCountText(count: number, max: number): string {
+  return `${count} / ${max} top level`;
+}
+export function topLevelCountLabel(count: number, max: number): string {
+  return `${count} of ${max} at the top level`;
+}
+
+/**
+ * What Add does in a menu whose top level is full while it has room in all: the new link goes under the last link at
+ * the top level, and the note says so. Null while the top level has room.
+ */
+export function topLevelFullNote(topLevel: number, maxTopLevel: number | undefined, itemLabel: string, subLabel: string): string | null {
+  if (maxTopLevel === undefined || topLevel < maxTopLevel) return null;
+  const what = itemLabel.toLowerCase();
+  return `The top level holds at most ${maxTopLevel} ${maxTopLevel === 1 ? what : 'items'}, so a new ${what} goes under the last one there. Move it into another submenu, or turn off “${subLabel}” once there is room.`;
+}
+
 const items = (n: number, itemLabel: string) => `${n} ${n === 1 ? itemLabel.toLowerCase() : 'items'}`;
 
 const fixedSize = (count: number, itemLabel: string, min?: number, max?: number) => min !== undefined && max !== undefined && min === max && count === min;

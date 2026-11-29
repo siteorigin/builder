@@ -19,7 +19,7 @@ import { CANONICAL_URL_MAX } from '@shared/seo';
 import { catalogueComponent, catalogueEntries } from '@catalogue/index';
 import { hasCollections, listsEntries } from '@shared/entry-feed';
 import { applyOperation } from '@engine/apply';
-import { headerMenuSlot, itemLinkPairs } from '@engine/tree';
+import { headerMenuSlot, itemLinkPairs, menuRoom } from '@engine/tree';
 import { followText, joinedLines } from '@shared/contact-links';
 import { normalizeProp, normalizeScalar } from '@engine/values';
 import { compactPropsSchema, IMAGE_SCHEMA, REQUIRED_IMAGE_SCHEMA, type JsonSchema } from './propschema';
@@ -447,7 +447,7 @@ function checkValue(run: () => unknown, field: string, issues: FieldIssue[]) {
 // Navigation
 // ---------------------------------------------------------------------------
 
-function shellLinks(state: ProjectState, shell: 'header' | 'footer'): { node: InstanceNode; max?: number; items: ListItem[] } | null {
+function shellLinks(state: ProjectState, shell: 'header' | 'footer'): { node: InstanceNode; schema: Extract<PropSchema, { type: 'list' }>; items: ListItem[] } | null {
   const tree = state.site.shell[shell];
   for (const id of tree.rootIds) {
     const n = tree.nodes[id];
@@ -456,7 +456,7 @@ function shellLinks(state: ProjectState, shell: 'header' | 'footer'): { node: In
     // A computed list fills itself from the site's pages: a link stored in it would never show.
     if (schema?.type === 'list' && !schema.feed && schema.fields.label?.type === 'string' && schema.fields.link?.type === 'link')
       // An unset list shows its default items, and an insertion starts from them.
-      return { node: n, max: schema.max, items: (n.props.links as ListItem[] | undefined) ?? (schema.default as ListItem[] | undefined) ?? [] };
+      return { node: n, schema, items: (n.props.links as ListItem[] | undefined) ?? (schema.default as ListItem[] | undefined) ?? [] };
   }
   return null;
 }
@@ -465,9 +465,11 @@ function navOps(state: ProjectState, shell: 'header' | 'footer', pageId: string,
   const menu = shellLinks(state, shell);
   if (!menu) return { ops: [], status: 'unavailable' };
   if (menu.items.some((i) => (i.link as LinkValue | undefined)?.type === 'page' && (i.link as LinkValue).target === pageId)) return { ops: [], status: 'present' };
-  if (menu.max !== undefined && menu.items.length >= menu.max) return { ops: [], status: 'full' };
   // In the header, a page inside another goes under that page's link, as Add page puts it (see headerMenuSlot).
   const slot = shell === 'header' ? headerMenuSlot(state, menu.items, pageId) : { index: menu.items.length, sub: false };
+  // A full bar still takes a link in a submenu, and the other way round (#1931).
+  const room = menuRoom(menu.schema, menu.items);
+  if (!(slot.sub ? room.sub : room.top)) return { ops: [], status: 'full' };
   const item = { label, link: { type: 'page', target: pageId }, ...(slot.sub ? { sub: true } : {}) };
   const at = slot.index < menu.items.length ? { index: slot.index } : {};
   return { status: 'added', ops: [{ type: 'instance.listInsert', owner: { kind: 'shell', id: shell }, nodeId: menu.node.id, prop: 'links', ...at, item }] };

@@ -2902,7 +2902,8 @@
 						}
 					},
 					"default": [],
-					"max": 10,
+					"max": 40,
+					"maxTopLevel": 10,
 					"titleField": "label"
 				},
 				"ctaLabel": {

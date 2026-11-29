@@ -319,16 +319,43 @@ export function headerMenu(state: ProjectState): { node: InstanceNode; schema: E
   return shellMenu(state, 'header');
 }
 
+/** How full a menu list is: its links and the most it holds, and its top-level links and the most of those (#1931). */
+export interface MenuRoom {
+  count: number;
+  max?: number;
+  topLevel: number;
+  maxTopLevel?: number;
+  /** Whether another top-level link fits: one more of each count. */
+  top: boolean;
+  /** Whether another link fits in a submenu: one more link in all. False for a menu without submenus. */
+  sub: boolean;
+}
+
+/** The links a menu shows at its top level: every one but those shown under another (all of them in a flat menu). */
+export function topLevelCount(schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }>, items: ReadonlyArray<unknown>): number {
+  return menuGroups(schema) ? shownUnder(items).filter((under) => !under).length : items.length;
+}
+
+/** The room in a menu list holding `items`, counted as the website shows them. */
+export function menuRoom(schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }>, items: ReadonlyArray<unknown>): MenuRoom {
+  const { max, maxTopLevel } = schema;
+  const count = items.length;
+  const topLevel = topLevelCount(schema, items);
+  const more = max === undefined || count < max;
+  return { count, max, topLevel, maxTopLevel, top: more && (maxTopLevel === undefined || topLevel < maxTopLevel), sub: more && menuGroups(schema) };
+}
+
 /**
- * The links of the shared header's menu (its own, or its design's defaults) and the most it holds, with whether it is
- * full: a new page's link then has no room. Null for a site whose header has no menu.
+ * The links of the shared header's menu (its own, or its design's defaults) and the room it has for another, at the
+ * top level and in a submenu. Null for a site whose header has no menu.
  */
-export function headerMenuRoom(state: ProjectState): { links: Array<Record<string, unknown>>; max?: number; full: boolean } | null {
+export function headerMenuRoom(state: ProjectState): ({ links: Array<Record<string, unknown>> } & MenuRoom) | null {
   const menu = headerMenu(state);
   if (!menu) return null;
-  const links = (menu.node.props.links ?? menu.schema.default ?? []) as Array<Record<string, unknown>>;
-  const max = menu.schema.max;
-  return { links, max, full: max !== undefined && links.length >= max };
+  const stored = menu.node.props.links ?? menu.schema.default;
+  // A list bound to the enclosing component's property holds no links of its own.
+  const links = (Array.isArray(stored) ? stored : []) as Array<Record<string, unknown>>;
+  return { links, ...menuRoom(menu.schema, links) };
 }
 
 /** The shared header's or footer's instance whose `links` list (label + link items) is that part's menu, if there is one. */
@@ -367,21 +394,33 @@ export function headerMenuSlot(state: ProjectState, items: ReadonlyArray<Record<
   return headerMenuSlotUnder(state, items, pageParents(Object.values(state.pages)).get(pageId) ?? null);
 }
 
-/** Where a new link goes in the header menu `items` for a page inside `parentId` (null: at the top level). */
-export function headerMenuSlotUnder(state: ProjectState, items: ReadonlyArray<Record<string, unknown>>, parentId: string | null): { index: number; sub: boolean; under?: string } {
+/**
+ * Where a new link goes in the header menu `items` for a page inside `parentId` (null: at the top level): at the end
+ * of the submenu of the nearest page it is inside that has a top-level link. A menu shows one level of links under each
+ * top-level link, so a page deeper than that joins the submenu its section is in (`deep`), beside its parent's link,
+ * rather than the top level (#1931).
+ */
+export function headerMenuSlotUnder(state: ProjectState, items: ReadonlyArray<Record<string, unknown>>, parentId: string | null): { index: number; sub: boolean; under?: string; deep?: boolean } {
   const end = { index: items.length, sub: false };
   const menu = headerMenu(state);
   if (!menu || !menuGroups(menu.schema) || !parentId) return end;
   const under = shownUnder(items);
-  const at = items.findIndex((it, i) => {
-    const link = it?.link as { type?: unknown; target?: unknown; anchor?: unknown } | undefined;
-    return !under[i] && link?.type === 'page' && link.target === parentId && !link.anchor;
-  });
-  if (at < 0) return end;
-  let index = at + 1;
-  while (index < items.length && under[index]) index++;
-  const label = items[at]?.label;
-  return typeof label === 'string' && label.trim() ? { index, sub: true, under: label.trim() } : { index, sub: true };
+  const parents = pageParents(Object.values(state.pages));
+  const seen = new Set<string>();
+  for (let id: string | null | undefined = parentId; id && !seen.has(id); id = parents.get(id)) {
+    seen.add(id);
+    const at = items.findIndex((it, i) => {
+      const link = it?.link as { type?: unknown; target?: unknown; anchor?: unknown } | undefined;
+      return !under[i] && link?.type === 'page' && link.target === id && !link.anchor;
+    });
+    if (at < 0) continue;
+    let index = at + 1;
+    while (index < items.length && under[index]) index++;
+    const label = items[at]?.label;
+    const deep = id !== parentId ? { deep: true } : {};
+    return typeof label === 'string' && label.trim() ? { index, sub: true, under: label.trim(), ...deep } : { index, sub: true, ...deep };
+  }
+  return end;
 }
 
 export function allTrees(state: ProjectState): Array<{ owner: OwnerRef; tree: NodeTree; label: string }> {

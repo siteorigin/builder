@@ -78,7 +78,7 @@ import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
-import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuRoom, headerMenuSlot, instancesOf, shellMenu, itemLinkPairs, settledRoot, subtreeIds, allTrees, type ParentInfo } from './tree';
+import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuRoom, headerMenuSlot, instancesOf, menuRoom, shellMenu, itemLinkPairs, settledRoot, subtreeIds, allTrees, type ParentInfo } from './tree';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -86,7 +86,7 @@ import { carrySiteName, releaseKept, siteNameText } from '@shared/site-name';
 import { BUSINESS_DETAILS, carryBusinessDetails, detailTexts, fillBusinessDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
 import { briefFilled, briefText } from '@shared/brief';
 import { clone, definitionHash, freshListIds, installComponent, makeInstance, placedItemId, placedItemIndex } from './install';
-import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, requireValue, storedAlt } from './values';
+import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, refuseTopLevelGrowth, requireValue, storedAlt } from './values';
 import { editTable } from './table';
 import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState } from './schema';
 import { declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
@@ -315,8 +315,11 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         const list = [...((node.props[op.prop] as ListItem[]) ?? [])];
         const from = placedItemIndex(list, op.owner, node.id, op.itemId);
         if (from < 0) fail(`Item "${op.itemId}" not found in ${schema.label}.`);
+        const before = [...list];
         const [it] = list.splice(from, 1);
         list.splice(Math.min(op.index, list.length), 0, it);
+        // A link moved to the top of the menu shows at its top level, whatever it is marked.
+        refuseTopLevelGrowth(schema, before, list, `${state.components[node.definitionId]?.name ?? 'The component'} → ${schema.label}`);
         node.props[op.prop] = list;
         return {};
       });
@@ -1190,10 +1193,12 @@ function addToHeaderNavigation(state: ProjectState, page: PageDoc): boolean {
   const menu = headerMenu(state);
   if (!menu) return false;
   const { node, schema } = menu;
-  if (headerMenuRoom(state)?.full) return false;
   const list = (node.props.links ?? structuredClone(schema.default)) as Array<Record<string, unknown>>;
   // A page inside another goes under the link to that page, when the menu has one and groups links.
   const slot = headerMenuSlot(state, list, page.id);
+  // The bar and its submenus have room of their own: a full bar still takes a link in a submenu (#1931).
+  const room = headerMenuRoom(state);
+  if (!room || !(slot.sub ? room.sub : room.top)) return false;
   // A menu that follows the pages takes it at its place in their order, at that level.
   const at = followsPageOrder(state) ? followingSlot(state, list, page.id, slot) : slot.index;
   const item = normalizeItem(schema, { label: page.navLabel || page.title, link: { type: 'page', target: page.id }, ...(slot.sub ? { sub: true } : {}) }, state, schema.label);
@@ -1214,7 +1219,8 @@ function addIndexToHeaderNavigation(state: ProjectState, collectionId: string): 
   // A menu filled from somewhere else (a binding, or a list connected to a collection) shows no links of its own.
   if (isBinding(node.props.links) || (node.listSources && Object.hasOwn(node.listSources, 'links'))) return false;
   const list = (node.props.links ?? structuredClone(schema.default)) as Array<Record<string, unknown>>;
-  if (!Array.isArray(list) || (schema.max !== undefined && list.length >= schema.max)) return false;
+  // The link goes at the top level, so it needs room there.
+  if (!Array.isArray(list) || !menuRoom(schema, list).top) return false;
   // A renamed blog ("Journal") keeps its own name in the menu (#1311).
   const label = indexNavLabel(collectionId, c.settings.name);
   // A top-level link, whatever a new row of a menu that groups links starts as.
@@ -3079,7 +3085,10 @@ function instanceSetProp(state: ProjectState, op: Op<'instance.setProp'>, ctx: A
       sent = op.value && typeof op.value === 'object' && !Array.isArray(op.value) ? (op.value as Record<string, unknown>) : {};
     }
     const followed = followItemLinks(state, def, op, before, next, sent, ctx);
+    const was = [...list];
     list[idx] = next;
+    // Turning off "show under the link above" puts a link at the menu's top level.
+    refuseTopLevelGrowth(schema, was, list, `${def.name} → ${schema.label}`);
     node.props[op.prop] = [...list];
     settleKeeps(node.props[op.prop]);
     return followed.length ? { followed } : {};
@@ -3145,7 +3154,9 @@ function listInsert(state: ProjectState, op: Op<'instance.listInsert'>): OpResul
   // New items start from the schema's field defaults, never from another item's content.
   const item = normalizeItem(schema, op.item, state, itemPath(schema, `${state.components[node.definitionId]?.name ?? 'The component'} → ${schema.label}`, at));
   item.id = newId('i');
+  const before = [...list];
   list.splice(at, 0, item);
+  refuseTopLevelGrowth(schema, before, list, `${state.components[node.definitionId]?.name ?? 'The component'} → ${schema.label}`);
   node.props[op.prop] = list;
   return { itemId: item.id };
 }
