@@ -74,7 +74,7 @@ import { effectiveTokens, isDraftPage } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
 import type { UnlinkedButton } from '@generator/checks';
 import { catalogueComponent } from '@catalogue/index';
-import { formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
+import { formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, isFormDefinition, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
 import { anchorCapable, codeImportantProps, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, instancesOf, itemLinkPairs, shellMenus } from '@engine/tree';
 import type { TableEdit } from '@engine/table';
 import { stateActionRuns } from '@engine/schema';
@@ -1490,6 +1490,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   openItem={reveal?.prop === key && reveal.itemId ? { seq: reveal.seq, itemId: reveal.itemId } : undefined}
                   annotate={notes(key)}
                   hiddenFields={key === 'fields' && offersFormChoices(def) ? formFieldSettingsHidden : undefined}
+                  sameTab={key === 'redirect' && isFormDefinition(def)}
                   linkPairs={schema.type === 'list' ? itemLinkPairs(def, key) : undefined}
                   error={found ? unlinkedNote({ hide: own?.hide }) : fieldNote(key)?.error}
                   action={hideAction(own)}

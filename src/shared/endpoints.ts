@@ -184,10 +184,20 @@ export const GET${handler} = ({ url }) => {
 export const POST${handler} = async ({ request }) => {
 	const type = request.headers.get('content-type') ?? '';
 	const form = type.startsWith('multipart/form-data') || type.startsWith('application/x-www-form-urlencoded');
-	const body = form ? Object.fromEntries(await request.formData()) : await request.json().catch(() => null);
+	const body = form ? answers(await request.formData()) : await request.json().catch(() => null);
 	if (body === null) return json({ error: 'Send a JSON body or a form.' }, { status: 400 });
 	return json({ received: body }, { status: 201 });
 };
+
+/** A form's answers: a question with several (a group of checkboxes) as a list, and a file by its name, size and type. */
+function answers(data${ts ? ': FormData' : ''}) {
+	const out${ts ? ': Record<string, unknown>' : ''} = {};
+	for (const key of new Set(data.keys())) {
+		const values = data.getAll(key).map((value) => (typeof value === 'string' ? value : { name: value.name, size: value.size, type: value.type }));
+		out[key] = values.length === 1 ? values[0] : values;
+	}
+	return out;
+}
 `;
 }
 

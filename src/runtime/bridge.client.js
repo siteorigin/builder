@@ -1947,8 +1947,11 @@ function targetOf(url) {
     return '';
   }
 }
-/** Where a form posts: its action, or the page itself when it has none (as Netlify Forms do). */
-const postsTo = (form) => destinationOf(formAttr(form, 'action') || location.href);
+/**
+ * Where a form posts: its action, or the page itself when it has none. A Netlify form always sends to the page itself:
+ * its action, when it has one, is the page Netlify shows once it has a message sent without JavaScript.
+ */
+const postsTo = (form) => destinationOf((!isNetlify(form) && formAttr(form, 'action')) || location.href);
 /**
  * Where a form would send a live test: an address of its own on another site, or one of this site's own API endpoints
  * (/api/…, #1879), which the preview's server runs, from a theme form that says it sends to one (data-project-endpoint)

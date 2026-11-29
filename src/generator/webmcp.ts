@@ -64,12 +64,14 @@ const HIDDEN_FIELD = `<input type="hidden" name={names[i]} value={String(field.v
 const CHOICES_OPEN = '<fieldset class="so-form__field so-form__choices"';
 /**
  * The names the form's markup gives outside the field regions, each once: the form's own (Netlify's form name) and the
- * service's hidden fields, which agents never fill in. The spam trap's are the only others.
+ * service's hidden fields (Web3Forms' key, and where it sends a visitor without JavaScript), which agents never fill
+ * in. The spam trap's are the only others.
  */
 const OTHER_NAMES: Array<[string, number]> = [
   ["name={provider === 'netlify' ? netlifyName : undefined}", 1],
   ['name="form-name"', 1],
-  ['name="access_key"', 1]
+  ['name="access_key"', 1],
+  ['name="redirect"', 1]
 ];
 /** A name, and what locks a control, however the attribute is spaced (`aria-disabled` aside). */
 const NAME_ATTR = /(?<![\w-])name\s*=/g;
