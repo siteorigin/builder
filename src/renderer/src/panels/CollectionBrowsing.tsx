@@ -16,7 +16,7 @@ const FILTER_KIND_HINT: Record<BrowseFilterKind, string> = { choice: 'Pick any',
 /**
  * What visitors can do with a collection's entries, in their own browser: search their titles and excerpts, filter by
  * its groupings and its choice, yes/no and number fields, and sort by its title, date and text, number and date
- * fields. `note` says where they can (the first page of its index, a list), and `legend` names it.
+ * fields. `note` says where they can (every page of its index, a list), and `legend` names it.
  */
 export function CollectionBrowsing(props: { collectionId: string; name: string; settings: CollectionDoc; note: string; legend?: string }) {
   const { collectionId, name, settings, note, legend = 'Visitor browsing' } = props;
