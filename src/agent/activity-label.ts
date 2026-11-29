@@ -259,6 +259,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   update_theme_component: (a, { state }) => `Updating ${componentName(state, a.definitionId) ?? 'a component'} to the theme's newer version`,
   read_attached_file: () => 'Reading an attached file',
+  create_download: (a) => `Making ${typeof a.filename === 'string' && a.filename.trim() ? `“${a.filename.trim().slice(0, 60)}”` : 'a file to save'}`,
   set_preview: (a) => previewLabel(a),
   step_history: (a) => {
     const n = Number.isInteger(a.steps) && (a.steps as number) > 1 ? (a.steps as number) : 1;

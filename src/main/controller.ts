@@ -7689,6 +7689,11 @@ export class Controller {
     this.endpointRequest?.abort();
   }
 
+  /** A file the author saved from the app outside the project (a generated chat file, #1926): it can be revealed. */
+  allowReveal(path: string) {
+    this.exportPaths.add(path);
+  }
+
   /** Only the open project, files inside it, or folders this app exported can be revealed. */
   revealInFinder(path?: unknown) {
     if (path !== undefined && typeof path !== 'string') return;

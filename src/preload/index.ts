@@ -170,6 +170,7 @@ const api: BuilderApi = {
     clearHistory: invoke('ai:clearHistory'),
     send: invoke('ai:send'),
     chooseTextFiles: invoke('ai:chooseTextFiles'),
+    saveGeneratedFile: invoke('ai:saveGeneratedFile'),
     stop: invoke('ai:stop'),
     answer: invoke('ai:answer'),
     undoTurn: invoke('ai:undoTurn'),
