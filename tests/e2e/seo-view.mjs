@@ -91,7 +91,7 @@ await noWindowShown('opening the view');
 
 step('the list: pages in the site’s page order, then posts by collection, drafts included');
 const groups = await panel.locator('.seo-group').evaluateAll((els) =>
-  els.map((g) => ({ head: g.querySelector('.seo-group-head')?.textContent, rows: [...g.querySelectorAll('.seo-open')].map((b) => ({ title: b.querySelector('.seo-row-title')?.textContent, address: b.querySelector('.seo-row-address')?.textContent, draft: !!b.querySelector('.badge') })) }))
+  els.map((g) => ({ head: g.querySelector('.seo-group-head')?.textContent, rows: [...g.querySelectorAll('.seo-open')].map((b) => ({ title: b.querySelector('.seo-row-title')?.textContent, address: b.querySelector('.seo-row-address')?.textContent, draft: !!b.querySelector('.badge.amber') })) }))
 );
 assert.deepEqual(
   groups.map((g) => g.head),
@@ -104,6 +104,8 @@ assert.deepEqual(
 );
 assert.equal(groups[0].rows[s0.site.pageOrder.indexOf(home.id)].address, '/', 'Home is at /');
 assert.deepEqual(groups[1].rows, [
+  // The collection's index is a page of the website too (#1802), listed before its posts.
+  { title: 'Posts', address: '/blog/', draft: false },
   { title: 'Spring open studio', address: '/blog/spring-open-studio/', draft: false },
   { title: 'Winter hours', address: '/blog/winter-hours/', draft: true }
 ]);
@@ -112,7 +114,7 @@ step('the overview: a row per page and post, drafts marked, the ones with someth
 const ovRow = (key) => overview.locator(`[data-seo-row="${key}"]`);
 const ovRows = () => overview.locator('tbody .seo-ov-row').evaluateAll((els) => els.map((r) => ({ key: r.dataset.seoRow, level: r.dataset.level, draft: !!r.querySelector('th .badge') })));
 const pageKeys = s0.site.pageOrder.map((id) => `page:${id}`);
-const postKeys = ['entry:posts:en_spring', 'entry:posts:en_winter'];
+const postKeys = ['archive:posts', 'entry:posts:en_spring', 'entry:posts:en_winter'];
 let rows = await ovRows();
 assert.deepEqual(rows.map((r) => r.key).sort(), [...pageKeys, ...postKeys].sort(), 'every page and post has a row');
 assert.deepEqual(

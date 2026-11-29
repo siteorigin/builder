@@ -11,6 +11,7 @@ import { FILLER_RESULTS, PHONE_BEZEL, SAMPLE_QUERY, SERP_MARGIN, serpPageWidth, 
 import { openSeoViewFrom, postPreviewHandoff } from '../lib/actions';
 import { AssetImage } from '../components/AssetImage';
 import { Disclosure, Segmented, Switch, Tabs } from '../components/ui';
+import { seoSubjectKey, type SeoViewSubject } from '../lib/seo-view';
 import { lengthMeter, previewDocument, structuredPreview, withTypedSeo, type DocumentPreview, type LengthMeter as Meter, type StructuredPreview, type TypedSeo } from '../lib/seo-preview';
 import { openSiteSharing, SharingPreview } from './SharingPreview';
 import { previewHandoff } from '../lib/seoHandoff';
@@ -513,21 +514,23 @@ export function SeoPreview({
   onEditType
 }: {
   state: ProjectState;
-  subject: SeoSubject;
+  /** An archive has no structured data tab: its page's graph is the collection's, with nothing of its own to set. */
+  subject: SeoViewSubject;
   overlay: ProjectState;
   doc: DocumentPreview | null;
   shown?: boolean;
   /** A page's way from its structured data to the Page type field that sets it. */
   onEditType?: () => void;
 }) {
-  const key = subjectKey(subject);
+  const key = seoSubjectKey(subject);
+  const withData = subject.kind === 'archive' ? null : subject;
   // Ids of their own, so the tabs never share one with another mount's.
   const uid = useId();
   // Each document opens on its search result.
   const [chosen, setChosen] = useState<{ key: string; tab: PreviewTab }>({ key, tab: 'search' });
   const tab = chosen.key === key ? chosen.tab : 'search';
   const [structured, setStructured] = useState<{ key: string; value: StructuredPreview | null } | null>(null);
-  const showing = shown && tab === 'data' && !!doc;
+  const showing = shown && tab === 'data' && !!doc && !!withData;
   const ready = structured?.key === key;
   // Whether the tab has shown this document's structured data since it was last opened.
   const settled = useRef(false);
@@ -543,7 +546,7 @@ export function SeoPreview({
     const wait = settled.current && ready ? SETTLE_MS : 0;
     const t = setTimeout(() => {
       settled.current = true;
-      setStructured({ key, value: structuredPreview(overlay, subject) });
+      setStructured({ key, value: withData ? structuredPreview(overlay, withData) : null });
     }, wait);
     return () => clearTimeout(t);
   }, [showing, overlay, key]);
@@ -556,9 +559,9 @@ export function SeoPreview({
         label="Preview surface"
         idBase={`seo-preview-${uid.replace(/[^A-Za-z0-9_-]/g, '')}-${key.replace(/[^A-Za-z0-9_-]/g, '-')}`}
         options={[
-          { value: 'search', label: 'Search result', panel: () => <SearchResults state={state} doc={doc} kind={subject.kind === 'page' ? 'page' : 'post'} /> },
-          { value: 'link', label: 'Link preview', panel: () => <SharingPreview card={doc.card} /> },
-          { value: 'data', label: 'Structured data', panel: () => <StructuredData key={key} structured={ready && settled.current ? structured!.value : undefined} noAddress={!!doc.card.addressNote} onEditType={onEditType} /> }
+          { value: 'search' as const, label: 'Search result', panel: () => <SearchResults state={state} doc={doc} kind={subject.kind === 'entry' ? 'post' : 'page'} /> },
+          { value: 'link' as const, label: 'Link preview', panel: () => <SharingPreview card={doc.card} /> },
+          ...(withData ? [{ value: 'data' as const, label: 'Structured data', panel: () => <StructuredData key={key} structured={ready && settled.current ? structured!.value : undefined} noAddress={!!doc.card.addressNote} onEditType={onEditType} /> }] : [])
         ]}
       />
     </div>

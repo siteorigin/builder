@@ -15,7 +15,8 @@ import { publicUrl } from '@shared/public-url';
 import { agentDiscovery, LLMS_TXT_FILE } from '@shared/llms';
 import { isArticleDate } from '@shared/articles';
 import { pageStructuredDataFinding, SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@engine/seo-rules';
-import { createSeoResolver, entryMetadata, pageMetadata, sameAddress, type SeoMetadata } from '@generator/seo-metadata';
+import { archiveMetadata, createSeoResolver, entryMetadata, pageMetadata, sameAddress, type SeoMetadata } from '@generator/seo-metadata';
+import type { ArchivePage } from '@shared/archives';
 import { documentGraph } from '@generator/structured-data';
 import { graphScriptText } from '@generator/seo-graph';
 import { publishedState } from '@generator/index';
@@ -111,7 +112,8 @@ export interface LinkCard {
 
 /** What one document's search result, link card and meters show. */
 export interface DocumentPreview {
-  meta: SeoMetadata;
+  /** What it says of itself: a page's or entry's metadata, or an archive's (which no setting of its own decides). */
+  meta: Omit<SeoMetadata, 'subject'>;
   serp: Record<SerpDevice, SerpResult>;
   /** The address line over the result: where the website publishes it. */
   address: SerpAddress;
@@ -132,8 +134,20 @@ export interface DocumentPreview {
 export function previewDocument(state: ProjectState, subject: SeoSubject, route?: string): DocumentPreview | null {
   const meta = subject.kind === 'page' ? pageMetadata(state, subject.pageId) : entryMetadata(state, subject.collectionId, subject.entryId, route);
   if (!meta) return null;
+  return previewOf(state, meta, subject.kind === 'page' ? 'page' : 'post', ownSettings(state, subject));
+}
+
+/**
+ * The previews of a collection's index or a category's or tag's archive, by its first page as the website publishes it
+ * (archiveMetadata): its title is its name and the site's, its description its collection's or term's own (`own`) or
+ * the one written for it, and its sharing image the site's.
+ */
+export function previewArchive(state: ProjectState, archive: ArchivePage, ownDescription: boolean): DocumentPreview {
+  return previewOf(state, archiveMetadata(state, archive), 'page', { title: false, description: ownDescription });
+}
+
+function previewOf(state: ProjectState, meta: DocumentPreview['meta'], what: 'page' | 'post', own: DocumentPreview['own']): DocumentPreview {
   const date = resultDate(meta.published, meta.language);
-  const what = subject.kind === 'page' ? 'page' : 'post';
   const picture = meta.image?.kind === 'image' ? meta.image : undefined;
   const whose = meta.imageSource === 'own' ? `this ${what}’s own` : meta.imageSource === 'featured' ? 'its featured image' : 'the site’s';
   let host: string | undefined;
@@ -167,7 +181,7 @@ export function previewDocument(state: ProjectState, subject: SeoSubject, route?
           ? `The site has no usable public URL yet, so the exported ${what} writes no image address into its sharing tags. Set the Public URL in Site details.`
           : 'The site has no usable public URL yet, so the exported site writes no page or image addresses into its sharing tags. Set the Public URL in Site details.'
     },
-    own: ownSettings(state, subject)
+    own
   };
 }
 

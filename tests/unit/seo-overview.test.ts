@@ -15,6 +15,8 @@ const row = (rows: SeoOverviewRow[], key: string) => rows.find((r) => r.key === 
 const HOME = (s: ProjectState) => `page:${s.site.homePageId}`;
 const SERVICES = 'page:pg_services';
 const SPRING = 'entry:posts:en_spring';
+/** The posts collection's index at /blog/, which the website publishes as a page of its own (#1802). */
+const BLOG = 'archive:posts';
 
 /** The text findings the audit makes, as `{key} {code}`, and the ones the overview's listed rows make. */
 const TEXT_CODES = /^SEO_(TITLE|DESCRIPTION)_(MISSING|DUPLICATE|LENGTH)$/;
@@ -27,10 +29,11 @@ function auditText(s: ProjectState): string[] {
     })
     .sort();
 }
+/** The overview's text findings on pages and entries: the audit judges no archive's words. */
 function overviewText(s: ProjectState): string[] {
   const code = { 'title-missing': 'SEO_TITLE_MISSING', 'title-duplicate': 'SEO_TITLE_DUPLICATE', 'title-length': 'SEO_TITLE_LENGTH', 'description-missing': 'SEO_DESCRIPTION_MISSING', 'description-duplicate': 'SEO_DESCRIPTION_DUPLICATE', 'description-length': 'SEO_DESCRIPTION_LENGTH' } as Record<string, string>;
   return seoOverview(s)
-    .filter((r) => r.listed)
+    .filter((r) => r.listed && r.subject.kind !== 'archive')
     .flatMap((r) => r.problems.filter((p) => code[p]).map((p) => `${r.key} ${code[p]}`))
     .sort();
 }
@@ -39,7 +42,7 @@ describe('seoOverview', () => {
   it('gives a well set-up site a row per document, each in order and with nothing to fix', () => {
     const { state } = auditSite();
     const rows = seoOverview(state);
-    expect(rows.map((r) => r.key)).toEqual([HOME(state), SERVICES, SPRING]);
+    expect(rows.map((r) => r.key)).toEqual([HOME(state), SERVICES, BLOG, SPRING]);
     expect(rows.every((r) => r.level === 'ok' && r.problems.length === 0 && r.listed)).toBe(true);
     expect(row(rows, HOME(state))).toMatchObject({ name: 'Home', address: '/', home: true, draft: false, noindex: false, collection: '', image: 'site' });
     expect(row(rows, HOME(state)).title).toEqual({ text: 'Riverside Studio · Pottery classes and handmade work', chars: 52, status: 'good', fallback: false, duplicates: 0, peers: [] });
@@ -48,6 +51,49 @@ describe('seoOverview', () => {
     expect(row(rows, SPRING).title).toMatchObject({ text: 'Spring pottery classes · Riverside Studio', fallback: true, status: 'good' });
     expect(row(rows, SPRING).description).toMatchObject({ text: 'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing.', fallback: true });
     expect(seoOverviewProblems(rows)).toEqual([]);
+  });
+
+  it('lists each published index and archive, with what the audit finds about a collection’s index as its warning (#1802)', () => {
+    const { state } = auditSite();
+    // The well set-up site's index at /blog/ is linked from the header, with words of fair length and the site's image.
+    const blog = row(seoOverview(state), BLOG);
+    expect(blog).toMatchObject({ name: 'Posts', address: '/blog/', collection: 'Posts', listed: true, noindex: false, image: 'site', level: 'ok', problems: [] });
+    expect(blog.title).toMatchObject({ text: 'Posts · Riverside Studio', fallback: true, from: 'name', duplicates: 0 });
+    expect(blog.description).toMatchObject({ fallback: true, from: 'site' });
+    // An empty collection's index is published, and the audit warns of it: the overview counts it among those to fix.
+    const empty = run(state, { type: 'collection.create', collectionId: 'events', name: 'Events', route: '/events/' });
+    const audit = runSeoAudit(empty).filter((f) => f.owner?.kind === 'collection' && f.owner.id === 'events');
+    expect(audit.map((f) => f.code)).toEqual(['SEO_ARCHIVE_EMPTY']);
+    const rows = seoOverview(empty);
+    expect(row(rows, 'archive:events')).toMatchObject({ name: 'Events', address: '/events/', level: 'warning', problems: ['archive-empty'] });
+    expect(rows.filter((r) => r.level === 'warning').map((r) => r.key)).toEqual(['archive:events']);
+    // Given an entry nothing links to, it is unlinked instead; linked from a page, it is fine.
+    const unlinked = run(empty, { type: 'entry.create', collectionId: 'events', entryId: 'en_fair', title: 'Summer fair', publishedAt: '2026-06-01', draft: false });
+    expect(row(seoOverview(unlinked), 'archive:events').problems).toEqual(['archive-unlinked']);
+    // The finding is the index's alone: a category archive of the same collection carries none of it.
+    const filed = run(
+      unlinked,
+      { type: 'collection.update', collectionId: 'events', taxonomies: { categories: { label: 'Categories', terms: { markets: { label: 'Markets' } } } } },
+      { type: 'entry.update', collectionId: 'events', entryId: 'en_fair', terms: { categories: ['markets'] } }
+    );
+    const filedRows = seoOverview(filed);
+    expect(row(filedRows, 'archive:events').problems).toEqual(['archive-unlinked']);
+    expect(row(filedRows, 'archive:events:categories:markets').problems).not.toContain('archive-unlinked');
+    const described = run(unlinked, { type: 'collection.update', collectionId: 'events', description: 'Markets, open days and firing nights at the studio, with dates and how to book.' });
+    expect(row(seoOverview(described), 'archive:events').description).toMatchObject({ fallback: false, text: 'Markets, open days and firing nights at the studio, with dates and how to book.' });
+    // A category's archive is listed too, its words judged as a note at most: the audit judges no archive's words.
+    const categorised = run(
+      state,
+      { type: 'collection.update', collectionId: 'posts', taxonomies: { categories: { label: 'Categories', terms: { classes: { label: 'Classes' } } } } },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['classes'] } }
+    );
+    const classes = row(seoOverview(categorised), 'archive:posts:categories:classes');
+    expect(classes).toMatchObject({ name: 'Classes', address: '/blog/category/classes/', listed: true, image: 'site' });
+    expect(classes.description).toMatchObject({ fallback: true, from: 'written', duplicates: 0 });
+    // Its written description is 49 characters: one length note, never a warning.
+    expect(classes.description.chars).toBe(49);
+    expect(classes.problems).toEqual(['description-length']);
+    expect(classes.level).toBe('note');
   });
 
   it('measures titles and descriptions on the ranges the audit and the length meters use', () => {
@@ -87,7 +133,7 @@ describe('seoOverview', () => {
     expect(row(rows, HOME(dup)).problems).toEqual(['title-duplicate']);
     expect(row(rows, SERVICES).level).toBe('warning');
     // Problems first, then the rest in the view's order.
-    expect(rows.map((r) => r.key)).toEqual([HOME(dup), SERVICES, SPRING]);
+    expect(rows.map((r) => r.key)).toEqual([HOME(dup), SERVICES, BLOG, SPRING]);
     // Two pages left to the site's description share it, and a draft with the same words repeats both.
     const inherited = run(
       state,
@@ -182,9 +228,11 @@ describe('seoOverview', () => {
     expect(rows.map((r) => [r.key, r.level])).toEqual([
       [SPRING, 'warning'],
       [SERVICES, 'note'],
+      // The index's description, written for it with no site description to use, is short: a note.
+      [BLOG, 'note'],
       [HOME(s), 'ok']
     ]);
-    expect(seoOverviewProblems(rows).map((r) => r.key)).toEqual([SPRING, SERVICES]);
+    expect(seoOverviewProblems(rows).map((r) => r.key)).toEqual([SPRING, SERVICES, BLOG]);
   });
 
   it('leaves out a record too damaged to read, and still lists the rest', () => {
@@ -194,7 +242,7 @@ describe('seoOverview', () => {
     (damaged.pages as Record<string, unknown>).pg_broken = { id: 'pg_broken', title: 'Broken' };
     damaged.site.pageOrder.push('pg_broken');
     (damaged.collections.posts.entries as Record<string, unknown>).en_broken = null;
-    expect(seoOverview(damaged).map((r) => r.key)).toEqual([HOME(state), SERVICES, SPRING]);
+    expect(seoOverview(damaged).map((r) => r.key)).toEqual([HOME(state), SERVICES, BLOG, SPRING]);
   });
 
   it('leaves out a draft the resolver can’t read, where the audit never looks', () => {
@@ -202,7 +250,7 @@ describe('seoOverview', () => {
     const s = copy(run(state, { type: 'page.create', pageId: 'pg_draft', title: 'Prices', route: '/prices/' }, { type: 'page.update', pageId: 'pg_draft', draft: true }));
     (s.pages.pg_draft.seo as Record<string, unknown>).socialImage = { toString: null };
     expect(() => runSeoAudit(s)).not.toThrow();
-    expect(seoOverview(s).map((r) => r.key)).toEqual([HOME(state), SERVICES, SPRING]);
+    expect(seoOverview(s).map((r) => r.key)).toEqual([HOME(state), SERVICES, BLOG, SPRING]);
   });
 
   it('lists a document once however often a hand-edited entry order names it', () => {
@@ -210,7 +258,7 @@ describe('seoOverview', () => {
     const s = copy(run(state, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', excerpt: 'Short.' }));
     s.collections.posts.settings.entryOrder = ['en_spring', 'en_spring'];
     const rows = seoOverview(s);
-    expect(rows.map((r) => r.key)).toEqual([SPRING, HOME(state), SERVICES]);
+    expect(rows.map((r) => r.key)).toEqual([SPRING, HOME(state), SERVICES, BLOG]);
     expect(overviewText(s)).toEqual(auditText(s));
   });
 
@@ -246,7 +294,7 @@ describe('seoOverview', () => {
     const start = performance.now();
     const rows = seoOverview(big);
     expect(performance.now() - start).toBeLessThan(1000);
-    expect(rows).toHaveLength(303);
+    expect(rows).toHaveLength(304);
     // The published posts sharing an excerpt each repeat the others; the drafts among them repeat all of those.
     const shared = rows.filter((r) => r.key.startsWith('entry:posts:en_') && r.key !== SPRING && r.description.text.startsWith('The same excerpt'));
     const listedCount = shared.filter((r) => r.listed).length;

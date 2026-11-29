@@ -1,16 +1,28 @@
 /**
  * The SEO view (#700): a workspace opened from the rail that takes the canvas's place, as the post writer does, where
- * the author chooses one of the site's documents (a page or a collection entry) to work on how it reads in search
- * results and link previews. Plain functions over the project, tested without a renderer; the view and its list call
- * them.
+ * the author chooses one of the site's documents (a page, a collection entry, or a collection's index or a category's
+ * or tag's archive) to work on how it reads in search results and link previews. Plain functions over the project,
+ * tested without a renderer; the view and its list call them.
  */
 import type { SeoSubject } from '@shared/seo';
 import type { Collection, EntryDoc, ProjectState } from '@shared/types';
 import { entryRoute, orderedEntries } from '@shared/collections';
+import { archivePages, archiveWords, sameTerm, type ArchivePage, type ArchiveTerm } from '@shared/archives';
+import { publishedState } from '@generator/index';
+import { readableState } from '@engine/readable-state';
+
+/**
+ * A collection's index, or a category's or tag's archive (shared/archives.ts), as the view lists it: one row for its
+ * whole series, by its first page. It has no settings of its own: its words come from its collection or term.
+ */
+export type ArchiveViewSubject = { kind: 'archive'; collectionId: string; term?: ArchiveTerm };
+
+/** What the view can have chosen: a page or an entry (a document with settings of its own), or an archive. */
+export type SeoViewSubject = SeoSubject | ArchiveViewSubject;
 
 /** One document the view lists: what it is, its title and the address it is published at. */
 export interface SeoDocument {
-  subject: SeoSubject;
+  subject: SeoViewSubject;
   /** Tells documents apart in a list (seoSubjectKey). */
   key: string;
   title: string;
@@ -19,6 +31,8 @@ export interface SeoDocument {
   /** Left out of the website: a draft page (never Home) or a draft entry. */
   draft: boolean;
   home: boolean;
+  /** An archive's first page, as the website publishes it; absent for a page or an entry. */
+  archive?: ArchivePage;
 }
 
 /** The site's pages, or one collection's entries, as the view lists them. */
@@ -29,10 +43,11 @@ export interface SeoDocumentGroup {
   documents: SeoDocument[];
 }
 
-/** A stable key for a document, unique across pages and entries. */
-export const seoSubjectKey = (s: SeoSubject): string => (s.kind === 'page' ? `page:${s.pageId}` : `entry:${s.collectionId}:${s.entryId}`);
+/** A stable key for a document, unique across pages, entries and archives. */
+export const seoSubjectKey = (s: SeoViewSubject): string =>
+  s.kind === 'page' ? `page:${s.pageId}` : s.kind === 'entry' ? `entry:${s.collectionId}:${s.entryId}` : `archive:${s.collectionId}${s.term ? `:${s.term.taxonomy}:${s.term.id}` : ''}`;
 
-export const sameSubject = (a: SeoSubject | null | undefined, b: SeoSubject | null | undefined): boolean => !!a && !!b && seoSubjectKey(a) === seoSubjectKey(b);
+export const sameSubject = (a: SeoViewSubject | null | undefined, b: SeoViewSubject | null | undefined): boolean => !!a && !!b && seoSubjectKey(a) === seoSubjectKey(b);
 
 const own = <T>(record: Record<string, T> | undefined, id: string): T | undefined => (record && Object.hasOwn(record, id) ? record[id] : undefined);
 
@@ -53,6 +68,42 @@ function entryDocument(collection: Collection, entry: EntryDoc): SeoDocument | u
   return { subject, key: seoSubjectKey(subject), title: titled(entry.title, 'Untitled'), address, draft: entry.draft !== false, home: false };
 }
 
+const archivesByState = new WeakMap<ProjectState, ArchivePage[]>();
+
+/**
+ * The first page of every archive series the website publishes (each collection's index, each category's and tag's
+ * archive), in the website's order, worked out once per saved state: drafts are left out as the website leaves them out.
+ */
+function publishedArchives(state: ProjectState): ArchivePage[] {
+  let found = archivesByState.get(state);
+  if (!found) {
+    try {
+      // Read as the overview and the audit read it: a record too damaged to read (a page with no address) never hides the rest.
+      found = archivePages(publishedState(readableState(state))).filter((p) => p.page === 1);
+    } catch {
+      // A project too damaged to work out its archives (written by hand) lists its pages and entries still.
+      found = [];
+    }
+    archivesByState.set(state, found);
+  }
+  return found;
+}
+
+function archiveDocument(state: ProjectState, archive: ArchivePage): SeoDocument {
+  const subject: ArchiveViewSubject = { kind: 'archive', collectionId: archive.collectionId, ...(archive.term ? { term: archive.term } : {}) };
+  return { subject, key: seoSubjectKey(subject), title: archiveWords(state, archive).heading, address: archive.route, draft: false, home: false, archive };
+}
+
+/**
+ * The description an archive's collection (its index) or term (a category's or tag's archive) has of its own, which
+ * search results and link previews show for it; empty when it has none and the website writes one for it.
+ */
+export function archiveOwnDescription(state: ProjectState, subject: ArchiveViewSubject): string {
+  const settings = own(state.collections, subject.collectionId)?.settings;
+  const value = subject.term ? own(own(settings?.taxonomies, subject.term.taxonomy)?.terms, subject.term.id)?.description : settings?.description;
+  return typeof value === 'string' ? value.trim() : '';
+}
+
 /** The collections whose entries the view lists, by ID: each one's settings name its own ID. */
 function listedCollections(state: ProjectState): Collection[] {
   const all = state.collections ?? {};
@@ -66,25 +117,33 @@ function listedCollections(state: ProjectState): Collection[] {
 
 /**
  * Every document of the site the view lists: the pages first, in the site's page order, then each collection's
- * entries in the collection's own order, drafts included. A collection with no entries, or whose entries have no
- * pages, is left out.
+ * published index and category and tag archives, then its entries in the collection's own order, drafts included. A
+ * collection with no index, no archives and no entries with pages of their own is left out.
  */
 export function seoDocuments(state: ProjectState): SeoDocumentGroup[] {
   const pages = state.site.pageOrder.flatMap((id) => pageDocument(state, id) ?? []);
   const groups: SeoDocumentGroup[] = [{ id: 'pages', label: 'Pages', documents: pages }];
+  const archives = publishedArchives(state);
   for (const c of listedCollections(state)) {
-    const documents = orderedEntries(c)
-      .filter((e) => !!e && typeof e === 'object')
-      .flatMap((e) => entryDocument(c, e) ?? []);
+    const documents = [
+      ...archives.filter((a) => a.collectionId === c.settings.id).map((a) => archiveDocument(state, a)),
+      ...orderedEntries(c)
+        .filter((e) => !!e && typeof e === 'object')
+        .flatMap((e) => entryDocument(c, e) ?? [])
+    ];
     if (documents.length) groups.push({ id: `collection-${c.settings.id}`, label: titled(c.settings.name, c.settings.id), documents });
   }
   return groups;
 }
 
 /** The document a subject names, while the project still has it; undefined once it is gone (deleted, undone away). */
-export function seoDocument(state: ProjectState | null | undefined, subject: SeoSubject | null | undefined): SeoDocument | undefined {
+export function seoDocument(state: ProjectState | null | undefined, subject: SeoViewSubject | null | undefined): SeoDocument | undefined {
   if (!state || !subject) return undefined;
   if (subject.kind === 'page') return pageDocument(state, subject.pageId);
+  if (subject.kind === 'archive') {
+    const archive = publishedArchives(state).find((a) => a.collectionId === subject.collectionId && sameTerm(a.term, subject.term));
+    return archive ? archiveDocument(state, archive) : undefined;
+  }
   const c = own(state.collections, subject.collectionId);
   const e = c && c.settings?.id === subject.collectionId ? own(c.entries, subject.entryId) : undefined;
   return c && e && typeof e === 'object' ? entryDocument(c, e) : undefined;
@@ -95,6 +154,6 @@ export function seoDocument(state: ProjectState | null | undefined, subject: Seo
  * went (deleted, undone away, removed outside the app) is let go, so the view falls back to none chosen and a Redo that
  * brings it back never chooses it again on its own.
  */
-export function keepSeoSubject(state: ProjectState, subject: SeoSubject | null): { seoSubject?: null } {
+export function keepSeoSubject(state: ProjectState, subject: SeoViewSubject | null): { seoSubject?: null } {
   return subject && !seoDocument(state, subject) ? { seoSubject: null } : {};
 }

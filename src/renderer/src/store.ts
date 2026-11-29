@@ -6,9 +6,8 @@ import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { FirstStepsRecord } from '@shared/first-steps';
 import { refKey, type ElementRef, type OwnerRef, type ResponsiveScope, type StyleState } from '@shared/types';
 import type { SampleContactKind } from '@shared/sample-contact';
-import type { SeoSubject } from '@shared/seo';
 import { openingInSite } from '@shared/editor-opening';
-import { seoSubjectKey } from './lib/seo-view';
+import { seoSubjectKey, type SeoViewSubject } from './lib/seo-view';
 import { panelAfterSeo, rememberPanelBeforeSeo } from './lib/workspace';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
@@ -265,10 +264,10 @@ export interface State {
    */
   postOpening: { label: string; field?: string } | null;
   /**
-   * The page or post the SEO view has chosen (shown while the SEO panel is), kept while other panels are. Null with none
+   * The page, post or archive the SEO view has chosen (shown while the SEO panel is), kept while other panels are. Null with none
    * chosen, and once the project no longer has it (see App). Never saved: each opening starts with none.
    */
-  seoSubject: SeoSubject | null;
+  seoSubject: SeoViewSubject | null;
   selection: ElementRef | null;
   /** Sibling layers selected in Layers together with `selection`, which is always one of them (lib/layer-set). */
   layerSet: LayerSet | null;
@@ -803,7 +802,7 @@ function scopeFollows(p: Partial<State>): Partial<State> {
   const s = useStore.getState();
   if (s.chatContextEnabled.scope === 'selection') return p;
   const key = (r: ElementRef | null | undefined) => (r ? refKey(r) : null);
-  const subject = (x: SeoSubject | null | undefined) => (x ? seoSubjectKey(x) : null);
+  const subject = (x: SeoViewSubject | null | undefined) => (x ? seoSubjectKey(x) : null);
   const moved =
     ('pageId' in p && p.pageId !== s.pageId) ||
     // The SEO view's document is what a message is about while the view shows (#700): opening, leaving or changing it is
