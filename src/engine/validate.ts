@@ -599,7 +599,8 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
     // in a page's): it shows, but the text's own editors cannot keep it.
     if ((o.type === 'h2' && Array.isArray(o.spans)) || (o.type === 'image' && typeof o.assetId === 'string' && !('label' in o)))
       out.push({ severity: 'warning', code: 'ARTICLE_BLOCK', message: `${label}: text holds a ${o.type === 'h2' ? 'section heading' : 'picture'} that only a post's text can hold. Editing that text drops it; change it in the inspector.`, owner, nodeId, site: `${nodeId}|article` });
-    if ('assetId' in o && o.assetId && !isVideoValue(v) && !o.decorative && typeof o.alt !== 'object' && !String(o.alt ?? '').trim() && owner.kind !== 'component')
+    // A lone { assetId } is a picture missing its description when the library holds a picture by that ID (#1899).
+    if ('assetId' in o && o.assetId && !(isVideoValue(v) && asset?.kind !== 'image') && !o.decorative && typeof o.alt !== 'object' && !String(o.alt ?? '').trim() && owner.kind !== 'component')
       out.push({ severity: 'warning', code: 'ALT_MISSING', message: `${label}: an image has no alternative text.`, owner, nodeId });
     Object.values(o).forEach((x) => walk(x, nodeId, shown));
   };
