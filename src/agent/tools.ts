@@ -782,13 +782,11 @@ const connectListTools = (state: ProjectState, owner?: OwnerRef, open = false): 
 /**
  * The tools of a run limited to one collection layout (#679): the layout read as it is now, its nodes one at a time,
  * operations on it alone (an element bound to the entry its page is for, on the entry layout), lists connected to
- * collections there, and the catalogue, images and the author to ask. Nothing reaches a page or widens the run.
+ * collections there, and the catalogue, images and the author to ask, who may let the run change more (#1961).
  */
 function layoutTools(state: ProjectState, owner: LayoutOwner, focused: boolean): ToolDefinition[] {
   const general = toolDefinitions({ codeEnabled: false, definitionOps: false, operations: focused ? FOCUSED_LAYOUT_OPERATIONS : LAYOUT_OPERATIONS, layout: owner.kind === 'archive' ? 'row' : 'entry' }).filter((t) => LAYOUT_READS.has(t.name as ToolName) && (!focused || t.name !== 'validate_project'));
-  const ask = z.toJSONSchema(TOOL_ARGS.request_clarification.omit({ widenScope: true }), { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
-  delete ask.$schema;
-  return [pinnedReadLayout(), ...general, ...connectListTools(state, owner), { name: 'request_clarification', ...describe('request_clarification'), parameters: ask }];
+  return [pinnedReadLayout(), ...general, ...connectListTools(state, owner), plainTool('request_clarification')];
 }
 
 /** read_layout in a run limited to one layout: it reads that layout, which it never names. */
@@ -945,7 +943,7 @@ function runTools(opts: {
   const focused = !!opts.focused || capabilities.toolCalling === 'constrained-json' || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
   // A small model's question reads a source only when it asks about one.
   if (opts.ask) return { tools: askTools(state, codeEnabled, opts.entry, opts.layout, !focused || !!opts.sourceRequest, focused), mode: 'ask', focused };
-  // One collection layout, for every model: nothing else is in reach, and nothing widens it.
+  // One collection layout, for every model: nothing else is in reach until the author lets the run change more.
   if (opts.layout) return { tools: layoutTools(state, opts.layout.owner, focused), mode: 'layout', focused };
   // One post, for every model: its text read a part at a time and written back, the library's images, and the author to
   // ask for more. Nothing names another entry, nor creates one.

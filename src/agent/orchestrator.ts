@@ -6,7 +6,7 @@ import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
-import type { CollectionWriteGrant } from '@shared/collection-grant';
+import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
 import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
 import { seoArchive, seoViewGlance } from './seo-view-context';
 import type { SourceWriteGrant } from '@shared/sources';
@@ -778,7 +778,7 @@ function layoutGuidance(run: RunTools): string {
   const entry = run.tools.some((t) => JSON.stringify(t.parameters).includes('"$entry"'));
   return `\n- This request changes only the collection layout in currentLayout: every operation names its owner (currentLayout.owner), and read_layout reads it again after a change.${
     entry ? ' An element shows the entry its page is for with node.setBinding { "$entry": field }: "title", "slug", "excerpt", "publishedAt", "featuredImage", "categories", "terms.<grouping>", or "field.<name>" for a custom field (currentLayout.collection.fields); a rich text shows a reference field\'s entries as links to their pages with "field.<name>.links", and the entry\'s categories or tags as links to their archive pages with "categories.links" or "tags.links".' : ''
-  } Inside a collection loop, an element shows its row's entry with { "$item": field }. ${run.tools.some((t) => t.name === 'connect_collection_list') ? 'connect_collection_list fills a placed section\'s list from a collection ("$current" is this one), or changes which entries a loop repeats. ' : ''}Nothing here reaches a page, the shared header or footer, a component's design or the collection's entries: when the request needs those, change what you can and say what else the author would change, and where.`;
+  } Inside a collection loop, an element shows its row's entry with { "$item": field }. ${run.tools.some((t) => t.name === 'connect_collection_list') ? 'connect_collection_list fills a placed section\'s list from a collection ("$current" is this one), or changes which entries a loop repeats. ' : ''}Nothing here reaches a page, the shared header or footer, a component's design or the collection's fields and entries: when the request needs those (a new field to show, say), ask first with request_clarification (widenScope: true), and once the author allows it the run's tools change the rest.`;
 }
 
 /**
@@ -938,10 +938,10 @@ How the website is modeled:
 
 Scope:
 - When the user sends a request with a selected element, this run may only change that element and the content inside it. The app rejects other changes with SCOPE_MISMATCH.
-- When <editor_context> has editingComponent, the user is editing that component everywhere: this run may change only its own design (nodes owned by { kind: "component", id }; new content goes inside its root, its one top-level node) and its contract (component.setPropSchema, setPropDefault, setPart, setVariant, setSlot and their removals, node.setBinding, component.orderProperties to reorder its properties, component.setInsertAs for whether Insert adds it as a section or an element). Every change applies to every placement. Reorder properties with component.orderProperties, never by removing and re-adding them. To make content editable per placement, add a property and bind a node to it.
+- When allowedScope names the component in editingComponent, the user is editing that component everywhere: this run may change only its own design (nodes owned by { kind: "component", id }; new content goes inside its root, its one top-level node) and its contract (component.setPropSchema, setPropDefault, setPart, setVariant, setSlot and their removals, node.setBinding, component.orderProperties to reorder its properties, component.setInsertAs for whether Insert adds it as a section or an element). Every change applies to every placement. Reorder properties with component.orderProperties, never by removing and re-adding them. To make content editable per placement, add a property and bind a node to it.
 - When allowedScope names one page, this run may change only that page: add, replace, reorder and remove its sections (nodes owned by { kind: "page", id }, copies included) and change its own settings with page.update (not its route or translations). currentPage lists its sections, so read_page only for their full content. addToHeaderNav / addToFooterNav may add a menu link to it; the rest of the shared header and footer, other pages, site styles and components' designs are rejected with SCOPE_MISMATCH.
 - If the request clearly needs wider changes (other sections, other pages, site styles, navigation), call request_clarification with widenScope: true and a short question explaining what else you need to change. Continue only within what the user allows.${run.mode === 'page' ? `\n- ${newComponentAsk(!!run.code)}` : ''}
-- Without a selection, editingComponent or a page in allowedScope, the run may change the whole site.
+- Without a selection, a component or a page in allowedScope, the run may change the whole site. With allowedScope "whole site", currentPost, currentLayout or editingComponent is only what the user has open, which "this" means.
 
 Working rules:
 1. Read before you write (read_page, inspect_element, read_component). read_project with sections ["catalogue"] lists every section component you can insert, with its property signature, parts and variants, so you rarely need read_component. One marked block (a feature card, a stat card, a signup form) goes inside a layout, never among a page's sections: node.insert it into a column (parentId) or a Section's "content" slot (parentId and slot); on a page with no Section to hold it, insert a layout.section first and fill it in your next step with the ID it returns. Pass the latest revision as expectedRevision; if it is stale, read again.
@@ -1585,13 +1585,14 @@ export class Orchestrator {
     // A chosen scope is one the composer offers an edit on a page: a selection request has its selection, a page or
     // site request has none, and a page request is about a page the project still has (never another in its place).
     // An element chosen on a page is that page's own, or the shared header's or footer's: never another page, nor a
-    // component's design (which is edited everywhere, with its own context).
+    // component's design (which is edited everywhere, with its own context). The whole site may also be chosen with a
+    // post, a layout or a component's design open (#1961): it is then what "this" means, and nothing is selected.
     if (context.scope !== undefined) {
       const scope = context.scope as unknown;
       const selected = context.selection?.owner;
       if (
         !CHAT_EDIT_SCOPES.includes(scope as never) ||
-        context.component ||
+        (context.component && (scope !== 'site' || context.selection)) ||
         (context.mode !== undefined && context.mode !== 'edit') ||
         (scope === 'selection') !== !!context.selection ||
         typeof context.pageId !== 'string' ||
@@ -1627,7 +1628,7 @@ export class Orchestrator {
     // selection, component or scope, so nothing on the page under the writer can be taken for its target.
     if (context.post !== undefined) {
       const post = context.post as unknown as Record<string, unknown> | null;
-      if (!post || typeof post !== 'object' || Array.isArray(post) || typeof post.collectionId !== 'string' || typeof post.entryId !== 'string' || typeof post.title !== 'string' || context.component || context.selection || context.scope !== undefined)
+      if (!post || typeof post !== 'object' || Array.isArray(post) || typeof post.collectionId !== 'string' || typeof post.entryId !== 'string' || typeof post.title !== 'string' || context.component || context.selection || (context.scope !== undefined && context.scope !== 'site'))
         return { ok: false, message: 'Your message could not be read. Try sending it again.' };
       if (!liveEntry(session.state, post.collectionId, post.entryId)) return { ok: false, message: `The post “${post.title || 'Untitled'}” is no longer in the site. Open a post, then send again.` };
     }
@@ -1635,7 +1636,7 @@ export class Orchestrator {
     // has. It carries no selection, component, post or scope, so the page behind it is never its target.
     if (context.template !== undefined) {
       const t = context.template as unknown as Record<string, unknown> | null;
-      if (!t || typeof t !== 'object' || Array.isArray(t) || typeof t.collectionId !== 'string' || typeof t.name !== 'string' || (t.archive !== undefined && t.archive !== true) || (t.entryId !== undefined && typeof t.entryId !== 'string') || context.component || context.selection || context.post || context.scope !== undefined)
+      if (!t || typeof t !== 'object' || Array.isArray(t) || typeof t.collectionId !== 'string' || typeof t.name !== 'string' || (t.archive !== undefined && t.archive !== true) || (t.entryId !== undefined && typeof t.entryId !== 'string') || context.component || context.selection || context.post || (context.scope !== undefined && context.scope !== 'site'))
         return { ok: false, message: 'Your message could not be read. Try sending it again.' };
       const owner = { kind: t.archive ? ('archive' as const) : ('template' as const), id: t.collectionId };
       if (!liveLayout(session.state, owner)) {
@@ -2024,6 +2025,17 @@ export class Orchestrator {
     /** What the selected part of a code component shows, read as the request started: the tools and the context say it too. */
     const partTexts = authority.kind === 'selection' ? authority.part?.texts : undefined;
     const startedOnPage = authority.kind === 'page';
+    const startedSite = authority.kind === 'site';
+    /** The collection layout open on the canvas as the request was sent: what it is about, even once it may change more (#1961). */
+    const shownLayout: { owner: LayoutOwner; label: string } | null =
+      authority.kind === 'template'
+        ? { owner: authority.owner, label: authority.label }
+        : userMsg.context?.template && !userMsg.context.post && !userMsg.context.component
+          ? (() => {
+              const owner: LayoutOwner = { kind: userMsg.context.template.archive ? 'archive' : 'template', id: userMsg.context.template.collectionId };
+              return { owner, label: layoutLabel(session.state, owner) };
+            })()
+          : null;
     /** A request about a component's own design keeps the tools for it, even after the user widens it. */
     const definitionRun = authority.kind === 'component' || (authority.kind === 'selection' && authority.owner.kind === 'component');
     /** A new component asked for from the Create component dialog (or a "continue" of one), which the whole site may hold. */
@@ -2038,9 +2050,10 @@ export class Orchestrator {
     /** The author asks to go to a page (#1357): only then is the run offered open_page. A collaborator's request never moves the host's editor. */
     const pageAsked = !run.delegation && asksToOpenPage(userMsg.text, session.state);
     // The brief is the author's own (#518): only their own message, asking in so many words, lets a run change it
-    // (#1407). Never a guest's, a question, a layout's run (which never widens), or the request a "Continue" carries on.
+    // (#1407). Never a guest's, a question, or the request a "Continue" carries on. A layout's run is offered it once the
+    // author lets it change more than the layout (withBriefTool).
     // An item the message names with `@` (#1999) is read as its kind alone: its name never asks for anything.
-    const briefAllowance = !ask && !run.delegation && authority.kind !== 'template' ? briefWriteIntent(maskMentions(userMsg.text), session.state) : null;
+    const briefAllowance = !ask && !run.delegation ? briefWriteIntent(maskMentions(userMsg.text), session.state) : null;
     /** The author asks to open an entry, a section or an editor view, or to save a version (#1406): the same, for those tools. */
     const openAsked = !run.delegation && asksToOpenInEditor(userMsg.text, session.state);
     const versionAsked = !run.delegation && asksToSaveVersion(maskMentions(userMsg.text));
@@ -2162,9 +2175,10 @@ export class Orchestrator {
         // Until the user lets the run change more: a small model edits the design with its definition tools.
         definitionTarget: definitionTarget(authority),
         ...(componentTask ? { task: 'component' as const } : {}),
-        ...(componentAsked ? { componentRequest: true } : {}),
+        // A small site run sent with a post or layout open, or a component's design, is about it, whatever its words (#1961).
+        ...(componentAsked || (authority.kind === 'site' && !!userMsg.context?.component) ? { componentRequest: true } : {}),
         ...(svelteAsked ? { svelteRequest: true } : {}),
-        ...(collectionAsked ? { collectionRequest: true } : {}),
+        ...(collectionAsked || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post)) ? { collectionRequest: true } : {}),
         ...(sourceAsked ? { sourceRequest: true } : {}),
         ...(performanceAsked ? { performanceRequest: true } : {}),
         ...(delegation ? { delegated: true } : {}),
@@ -2270,7 +2284,7 @@ export class Orchestrator {
     let fileChars = attachedFileChars(capabilities.contextWindowTokens);
     /** The room a layout run's first look at its layout has: shrunk, like a page's, when the request does not fit. */
     let layoutChars = glanceChars;
-    let glance = !ask && ctx && !ctx.seo && (authority.kind === 'page' || authority.kind === 'site') ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceChars, indent) : null;
+    let glance = !ask && ctx && !ctx.seo && !ctx.post && !shownLayout && (authority.kind === 'page' || authority.kind === 'site') ? pageGlance(readState(), authority.kind === 'page' ? authority.pageId : ctx.pageId, glanceChars, indent) : null;
     /** Whether the context says what slots placements have: the first thing to go when the request does not fit. */
     let slotDetails = true;
     /**
@@ -2302,9 +2316,9 @@ export class Orchestrator {
           // A post open in the Posts workspace is what the request is about, not the page under the writer.
           ...(ctx?.post
             ? { currentPost: { collectionId: ctx.post.collectionId, entryId: ctx.post.entryId, title: liveEntry(readState(), ctx.post.collectionId, ctx.post.entryId)?.title ?? ctx.post.title } }
-            : authority.kind === 'template'
+            : shownLayout
               ? // A collection layout open on the canvas: what the request changes, with the collection whose entries it shows.
-                { currentLayout: layoutGlance(readState(), authority.owner, authority.label, layoutChars, indent) }
+                { currentLayout: layoutGlance(readState(), shownLayout.owner, shownLayout.label, layoutChars, indent) }
               : ctx?.seo
                 ? // The SEO view's Overview or an archive (#1962): no page is in front, so none is named as the one in view.
                   { seoView: seoViewGlance(readState(), ctx.seo) }
@@ -2334,7 +2348,7 @@ export class Orchestrator {
               : authority.kind === 'entry'
                 ? `only ${authority.label} (${authority.collectionId}/${authority.entryId}): its words and details, filed under categories the collection already has. A new post, a new category or any page needs the user's approval via request_clarification with widenScope`
               : authority.kind === 'template'
-                ? `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}): its sections and elements, for every entry it shows. Never a page, the shared header or footer, a component's design or the collection's entries`
+                ? `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}): its sections and elements, for every entry it shows. A page, the shared header or footer, a component's design, the collection's fields or its entries need the user's approval via request_clarification with widenScope`
               : authority.kind === 'component'
                 ? `only the ${authority.label} component's own design (owner component:${authority.definitionId}): its nodes and its properties, defaults, parts, variants and slots, unless the user approves more via request_clarification with widenScope`
                 : authority.part
@@ -2342,7 +2356,8 @@ export class Orchestrator {
                   : `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}) unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`,
           ...(diagnosticsRoom > 0 ? { diagnostics: diagnostics() } : {}),
           // A selection, page or component edit needs that, not the whole site; the rest is one read away if it is widened.
-          project: authority.kind !== 'site' ? compactProjectSummary(readState(), readRevision()) : projectSummary(readState(), readRevision()),
+          // As the run started: a narrow one allowed more keeps its compact summary, which its window was fitted to.
+          project: !startedSite ? compactProjectSummary(readState(), readRevision()) : projectSummary(readState(), readRevision()),
           // A page's sections whose installed components the theme has a newer version of (a site run's are in project).
           ...(authority.kind === 'page' && !ask ? withThemeUpdates(readState(), placedOnPage(readState(), authority.pageId)) : {}),
           ...(examples.length ? { workedExamples: examples } : {}),
@@ -2480,9 +2495,8 @@ export class Orchestrator {
         if (signal.aborted) return resolve(STOPPED_ANSWER);
         activeMs += Date.now() - lastResume;
         // A question can never be granted more: nothing in it may change.
-        // Nor a layout's run: what it may change is the layout open on the canvas.
-        const widen = !ask && !!widenScope && authority.kind !== 'site' && authority.kind !== 'template';
-        const limit = authority.kind === 'component' ? 'the component' : authority.kind === 'page' || authority.kind === 'entry' ? authority.label : 'the selection';
+        const widen = !ask && !!widenScope && authority.kind !== 'site';
+        const limit = authority.kind === 'component' ? 'the component' : authority.kind === 'page' || authority.kind === 'entry' || authority.kind === 'template' ? authority.label : 'the selection';
         const [yes, no] = widenChoices(authority);
         const id = newId('q');
         run.pendingQuestion = {
@@ -2498,6 +2512,8 @@ export class Orchestrator {
             this.setStatus(resume);
             if (widen && (a === yes || TYPED_YES.test(a))) {
               authority = { kind: 'site' };
+              // The request's own context says so too, so its allowedScope never contradicts the answer (#1961).
+              requestItem.text = requestMessage();
               resolve(`${a}. You may now change anything needed for this request.`);
             } else if (widen) resolve(`${a}. Keep changes within ${limit}.`);
             else resolve(a);
@@ -2713,11 +2729,10 @@ export class Orchestrator {
                 : authority.kind === 'entry'
                   ? `This request was sent with ${authority.label} open, so changes are limited to its words and details, filed under categories it already has.`
                   : authority.kind === 'template'
-                    ? `This request was sent with ${authority.label} open, so changes are limited to it: its sections and elements, never a page, the header or footer, or the collection's entries.`
+                    ? `This request was sent with ${authority.label} open, so changes are limited to it: its sections and elements, not a page, the header or footer, or the collection's fields and entries.`
                     : `This request was sent with ${limit} selected, so changes are limited to it.`;
           const author = `This would change more than ${authority.kind === 'selection' ? 'the selection' : authorityLabel(authority)}, so nothing was changed.`;
-          // Recoverable: the user can let the run change more. A layout's run never widens: it says what it could not do.
-          if (authority.kind === 'template') return refused('SCOPE_MISMATCH', `${denied} ${why} Nothing in this batch was applied. Tell the user what else would need changing.`, true, author);
+          // Recoverable: the user can let the run change more.
           return refused('SCOPE_MISMATCH', `${denied} ${why} Nothing in this batch was applied. Ask the user with ${widen} before changing more.`, true, author);
         };
         if (asked && 'code' in asked) {
@@ -3157,7 +3172,7 @@ export class Orchestrator {
         }
         // So is a layout's: fewer of its sections, then only its owner, read_layout away.
         for (const share of [2, 4, 0]) {
-          if (!budget.overflow || turns !== 1 || !caps.contextWindowKnown || authority.kind !== 'template') break;
+          if (!budget.overflow || turns !== 1 || !caps.contextWindowKnown || !shownLayout) break;
           layoutChars = share ? Math.floor(glanceChars / share) : 0;
           requestItem.text = requestMessage();
           budget = fit();

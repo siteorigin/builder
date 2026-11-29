@@ -117,6 +117,9 @@ export function liveEntry(state: ProjectState, collectionId: string, entryId: st
  * saved before scopes could be chosen means what it meant then: its selection, its component, or the whole site.
  */
 export function requestAuthority(ctx: Pick<ChatContext, 'pageId' | 'pageTitle' | 'selection' | 'selectionLabel' | 'component' | 'scope' | 'post' | 'template'> | undefined, state: ProjectState): Authority {
+  // The whole site, chosen by the author: from a page, whatever else it carries, or with a post, a layout or a
+  // component's design open (nothing selected in it), which stays what the request is about (#1961).
+  if (ctx?.scope === 'site' && !(ctx.component && ctx.selection)) return { kind: 'site' };
   // A collection layout open on the canvas: the request is about it, never the page behind it.
   if (ctx?.template && !ctx.component && !ctx.post) {
     const owner: LayoutOwner = { kind: ctx.template.archive ? 'archive' : 'template', id: ctx.template.collectionId };
@@ -132,7 +135,6 @@ export function requestAuthority(ctx: Pick<ChatContext, 'pageId' | 'pageTitle' |
     const live = Object.hasOwn(state.pages, ctx.pageId) ? state.pages[ctx.pageId].title : ctx.pageTitle;
     return { kind: 'page', pageId: ctx.pageId, label: pageLabel(live) };
   }
-  if (ctx?.scope === 'site' && !ctx.component) return { kind: 'site' };
   return authorityFor(ctx?.selection ?? null, ctx?.selectionLabel ?? null, ctx?.component, state);
 }
 
