@@ -42,6 +42,7 @@ export const VISITOR_TEXT_KEYS = [
   'formDuplicateNames',
   'formNoChoices',
   'formChoose',
+  'formChooseSome',
   'searchLandmark',
   'searchLabel',
   'searchButton',
@@ -197,7 +198,8 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'formNotConnected', label: 'Not connected', hint: 'Shown on a form that has no form service yet.' },
       { key: 'formDuplicateNames', label: 'Fields share a name', hint: 'Shown on a form with two fields of the same name.' },
       { key: 'formNoChoices', label: 'Question without answers', hint: 'Shown on a form with a choice question that has no answers.' },
-      { key: 'formChoose', label: 'Dropdown prompt', hint: 'What a dropdown shows until the visitor picks an answer, on a dropdown without a placeholder of its own.' }
+      { key: 'formChoose', label: 'Dropdown prompt', hint: 'What a dropdown shows until the visitor picks an answer, on a dropdown without a placeholder of its own.' },
+      { key: 'formChooseSome', label: 'No answer ticked', hint: 'Shown under a required group of checkboxes when the visitor sends the form without ticking any.' }
     ]
   },
   {
@@ -354,6 +356,7 @@ const EN: VisitorText = {
   formDuplicateNames: 'Two fields of this form have the same name, so it cannot be sent.',
   formNoChoices: 'A question in this form has no answers to choose from yet, so it cannot be sent.',
   formChoose: 'Choose an answer',
+  formChooseSome: 'Choose at least one answer.',
   searchLandmark: 'Site search',
   searchLabel: 'Search for',
   searchButton: 'Search',
@@ -466,6 +469,7 @@ const AR: VisitorText = {
   formDuplicateNames: 'في هذا النموذج حقلان بالاسم نفسه، لذا لا يمكن إرساله.',
   formNoChoices: 'في هذا النموذج سؤال ليست له إجابات للاختيار منها بعد، لذا لا يمكن إرساله.',
   formChoose: 'اختر إجابة',
+  formChooseSome: 'اختر إجابة واحدة على الأقل.',
   searchLandmark: 'البحث في الموقع',
   searchLabel: 'ابحث عن',
   searchButton: 'بحث',
@@ -578,6 +582,7 @@ const HE: VisitorText = {
   formDuplicateNames: 'לשני שדות בטופס הזה יש אותו שם, ולכן אי אפשר לשלוח אותו.',
   formNoChoices: 'לשאלה בטופס הזה עדיין אין תשובות לבחירה, ולכן אי אפשר לשלוח אותו.',
   formChoose: 'בחירת תשובה',
+  formChooseSome: 'יש לבחור תשובה אחת לפחות.',
   searchLandmark: 'חיפוש באתר',
   searchLabel: 'חיפוש',
   searchButton: 'חיפוש',

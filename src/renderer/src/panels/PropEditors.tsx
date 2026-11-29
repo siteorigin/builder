@@ -295,7 +295,7 @@ function DocumentPicker({ state, value, label, importFor, onPick, details, inval
  * A link's kind and destination. `everywhere` is for a link in a component's design, which shows on every page that
  * places it: it offers no section "on this page", since one page's section is not on the others.
  */
-export function LinkEditor({ value, onChange, state, label, everywhere, invalid, describedBy }: { value: LinkValue; onChange: (v: LinkValue, edit?: PendingEdit) => void; state: ProjectState; label?: string; everywhere?: boolean; invalid?: boolean; describedBy?: string }) {
+export function LinkEditor({ value, onChange, state, label, everywhere, invalid, describedBy, sameTab }: { value: LinkValue; onChange: (v: LinkValue, edit?: PendingEdit) => void; state: ProjectState; label?: string; everywhere?: boolean; invalid?: boolean; describedBy?: string; sameTab?: boolean }) {
   const v = value ?? { type: 'none', target: '' };
   const sectionId = useId();
   const missingId = useId();
@@ -398,14 +398,14 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
           <option value="none">No link</option>
           <optgroup label="On this site">
             <option value="page">Page</option>
-            {(!everywhere || type === 'anchor') && <option value="anchor">Section on this page</option>}
+            {((!everywhere && !sameTab) || type === 'anchor') && <option value="anchor">Section on this page</option>}
             {(indexes.length > 0 || type === 'collection' || v.type === 'collection') && <option value="collection">Collection index</option>}
             <option value="document">Document</option>
           </optgroup>
           <optgroup label="Elsewhere">
             <option value="url">Web address</option>
-            <option value="email">Email</option>
-            <option value="tel">Phone</option>
+            {(!sameTab || type === 'email') && <option value="email">Email</option>}
+            {(!sameTab || type === 'tel') && <option value="tel">Phone</option>}
           </optgroup>
         </select>
         {type !== 'none' && (
@@ -554,7 +554,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
         )}
       </div>
       {/* A new tab only means something for pages and web addresses; mail and phone links open their own apps. */}
-      {!pending && (v.type === 'page' || v.type === 'url' || v.type === 'collection') && <SwitchRow checked={!!v.newTab} onChange={(n) => onChange({ ...v, newTab: n })} label="Open in a new tab" />}
+      {!pending && !sameTab && (v.type === 'page' || v.type === 'url' || v.type === 'collection') && <SwitchRow checked={!!v.newTab} onChange={(n) => onChange({ ...v, newTab: n })} label="Open in a new tab" />}
       {!pending && v.type === 'url' && <LinkRelDisclosure value={v.rel} onChange={(rel) => onChange(withRels(v, rel))} />}
     </div>
   );
@@ -2343,7 +2343,7 @@ export interface FieldAction {
  * link can also offer an `action` that fixes its problem. `everywhere` is for a value in a component's design,
  * which shows on every page that places it (see LinkEditor).
  */
-export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, placeholder, everywhere, notedBy, copyOnly }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; placeholder?: string; everywhere?: boolean; notedBy?: string; copyOnly?: boolean }) {
+export function ScalarField({ schema, value, onChange, read, state, label, hint, error, action, onLive, placeholder, everywhere, notedBy, copyOnly, sameTab }: { schema: ScalarPropSchema; value: unknown; onChange: (v: unknown, edit?: PendingEdit) => unknown; read?: () => ReadValue | undefined; state: ProjectState; label?: string; hint?: ReactNode; error?: string; action?: FieldAction; onLive?: (text: string) => void; placeholder?: string; everywhere?: boolean; notedBy?: string; copyOnly?: boolean; sameTab?: boolean }) {
   const id = useId();
   const shown = label ?? schema.label;
   // A hint the caller gives is what the field is doing now, under it; the schema's description says what the field is
@@ -2389,7 +2389,7 @@ export function ScalarField({ schema, value, onChange, read, state, label, hint,
             {named}
           </div>
         )}
-        <LinkEditor value={value as LinkValue} onChange={onChange} state={state} label={schema.label} everywhere={everywhere} invalid={!!error} describedBy={[error ? `${id}-note` : '', notedBy ?? ''].filter(Boolean).join(' ') || undefined} />
+        <LinkEditor value={value as LinkValue} onChange={onChange} state={state} label={schema.label} everywhere={everywhere} invalid={!!error} describedBy={[error ? `${id}-note` : '', notedBy ?? ''].filter(Boolean).join(' ') || undefined} sameTab={sameTab} />
         {error ? (
           <div className="field-error" id={`${id}-note`}>
             {error}
@@ -2494,7 +2494,7 @@ export interface ListOrder {
   locked: string | null;
 }
 
-export function PropField({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, linkPairs, error, action, place, everywhere, pickImages, pickOnly, fill, order, refused, setProps, copyOnly }: {
+export function PropField({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, linkPairs, error, action, place, everywhere, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab }: {
   name: string;
   schema: PropSchema;
   value: unknown;
@@ -2546,6 +2546,11 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
   setProps?: (patch: Record<string, unknown>, label: string) => void;
   /** A live session's copy editor's field (#1318): a picture is replaced from the library and described, nothing more. */
   copyOnly?: boolean;
+  /**
+   * For a link the visitor is taken to in the same tab (a form's page after sending): a page, a document or a web
+   * address, with no new tab, section on the page, email or phone to offer.
+   */
+  sameTab?: boolean;
 }) {
   if (schema.type === 'list' && schema.feed) return <ComputedList name={name} schema={schema} state={state} place={place} setProps={setProps} />;
   // Fields inside belong to this property of the node around them (see FieldHome).
@@ -2564,7 +2569,7 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
     );
   return (
     <FieldHome part={`prop:${name}`} alive={alive}>
-      <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} copyOnly={copyOnly} />
+      <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} copyOnly={copyOnly} sameTab={sameTab} />
     </FieldHome>
   );
 }

@@ -51,10 +51,13 @@ export const FIELD_NAME_SOURCE = `	function fieldName(field, i) {
 		const name = slug || 'field-' + (i + 1);
 		return RESERVED.includes(name) ? name + '-field' : name;
 	}`;
-/** The form refuses to send while two of its fields share a key; forms from before this check send both. */
-export const AMBIGUOUS_SOURCE = `	const ambiguous = $derived(new Set(names).size < names.length);`;
-/** The form refuses to send while a single-choice question or a dropdown offers nothing to choose; older forms ask none. */
-export const UNCHOOSABLE_SOURCE = `	const unchoosable = $derived((fields ?? []).some((field) => (field?.type === 'choice' || field?.type === 'select') && !choicesOf(field).length));`;
+/**
+ * The form refuses to send while two of its fields share a key, the list name a Netlify form gives a group of checkboxes
+ * (`rooms[]`) counting as its key (`rooms`); forms from before this check send both.
+ */
+export const AMBIGUOUS_SOURCE = `	const ambiguous = $derived(new Set(names.map((name) => name.replace(/\\[\\]$/, ''))).size < names.length);`;
+/** The form refuses to send while a single-choice question, a group of checkboxes or a dropdown offers nothing to choose. */
+export const UNCHOOSABLE_SOURCE = `	const unchoosable = $derived((fields ?? []).some((field) => ['choice', 'select', 'checkboxes'].includes(field?.type) && !choicesOf(field).length));`;
 
 /**
  * How the form reads its service settings, and when they connect it. Every version of the theme's form so far has
@@ -397,26 +400,29 @@ export function offersFormChoices(def: ComponentDefinition | undefined): boolean
   return fields.fields.options?.type === 'choices' && type?.type === 'enum' && type.options.some((o) => o.value === 'choice');
 }
 
-/** The field types that ask the visitor to pick one of the field's `options`: radio buttons, and a dropdown. */
-const CHOOSING_TYPES = ['choice', 'select'];
+/** The field types that ask the visitor to pick from the field's `options`: radio buttons, a group of checkboxes, and a dropdown. */
+const CHOOSING_TYPES = ['choice', 'checkboxes', 'select'];
 
 /**
  * A field's settings that do nothing for its type. The editor hides them and keeps what they hold for a switch back.
- * A dropdown's placeholder is what it shows until an answer is picked; a date or time picker shows none. Only a hidden
- * field sends a value of its own, and it has nothing to require.
+ * A dropdown's placeholder is what it shows until an answer is picked; a date or time picker, a checkbox, a file chooser
+ * and a group of answers show none. Only a hidden field sends a value of its own, and it has nothing to require. Only
+ * a file field takes the kinds of file it accepts and a hint under its chooser.
  */
 export function formFieldSettingsHidden(field: FormField): string[] {
   const type = text(field.type ?? 'text');
-  if (type === 'choice') return ['placeholder', 'value'];
-  if (type === 'select') return ['value'];
-  if (type === 'checkbox' || type === 'date' || type === 'time') return ['placeholder', 'options', 'value'];
-  if (type === 'hidden') return ['placeholder', 'options', 'required'];
-  return ['options', 'value'];
+  const file = ['accept', 'hint'];
+  if (type === 'choice' || type === 'checkboxes') return ['placeholder', 'value', ...file];
+  if (type === 'select') return ['value', ...file];
+  if (type === 'checkbox' || type === 'date' || type === 'time') return ['placeholder', 'options', 'value', ...file];
+  if (type === 'file') return ['placeholder', 'options', 'value'];
+  if (type === 'hidden') return ['placeholder', 'options', 'required', ...file];
+  return ['options', 'value', ...file];
 }
 
 /**
- * The positions of a form's single-choice questions and dropdowns that offer nothing to choose: the component's
- * `unchoosable`.
+ * The positions of a form's single-choice questions, groups of checkboxes and dropdowns that offer nothing to choose:
+ * the component's `unchoosable`.
  */
 export function formUnchoosable(fields: readonly FormField[]): number[] {
   const offered = (options: unknown) => Array.isArray(options) && options.some((o) => !!o && !!text((o as { label?: unknown }).label ?? '').trim());

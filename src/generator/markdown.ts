@@ -496,6 +496,8 @@ export function pageMarkdown(ctx: MarkdownContext, page: PageDoc): string {
     addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || fixed);
     words('lead');
     if (which === 'media.map') place();
+    // A form's privacy notice, with its links: what its answers are used for.
+    if (isFormContract(which)) return words('privacyNotice');
     if (which !== 'data.table') return;
     const caption = typeof props.caption === 'string' ? inline(props.caption) : '';
     if (caption) add(`**${caption}**`);
