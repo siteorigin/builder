@@ -587,6 +587,13 @@ ${rules} Mention anything a tool found that the user needs to act on.`;
     if (mode === 'selection')
       return `You edit one selected element of a small business website; its current content is in <editor_context>. Change only it, and ask first with request_wider_scope when the request needs more.${images ? ' An image is set by its assetId, and one the user attached is in <editor_context>.' : ''}${documents}
 ${rules} Mention anything a tool found that the user needs to act on.`;
+    // Only a run about layers selected together (#2064) is a small model's general one.
+    if (mode === 'general')
+      return `You edit several layers of a small business website that the user selected together: selection and selectedTogether in <editor_context>, each with its nodeId.
+- apply_operations changes them by their IDs: content (node.setContent), look (node.setStyle), names (node.rename), a placement's properties, variant and list items (instance.setProp, instance.setVariant, instance.listInsert, instance.listRemove, instance.listMove), and content inside them (node.insert, node.remove). Change every one the request is about, in one batch when you can. connect_collection_list, when offered, shows a collection's entries in a list in them.
+- inspect_element reads one of them whole; read_component reads a component's properties.
+- request_clarification asks the user one question and waits for the answer. Ask with widenScope: true before changing anything outside them: the app rejects those changes until the user allows them.${images ? ' An image is set by its assetId; you cannot see images, and search_assets lists the library.' : ''}
+${rules} Mention anything a tool found that the user needs to act on.`;
     if (mode === 'page')
       return `You build and edit one page of a small business website, made of ready-made section components.
 - This request may change only the page in <editor_context> currentPage, which lists its sections. Build or rewrite it with upsert_page_with_sections and its route: from a short request, an opening section, the content the page is for, and usually a closing call to action. removeOtherSections: true replaces the sections already there. Internal links use routes such as /contact/.
@@ -621,6 +628,13 @@ ${themeGuidance(theme)}`;
 - An image is set by its assetId; you cannot see images. search_assets lists the library (two images can share a name), an image the user attached is in <editor_context>, and request_clarification with assetIds lets the user choose between images by sight. An image's description is a private note: never write it as alt text (start from altSuggestion).${documents}`
         : ''
     }
+${shared}`;
+  // Only a run about layers selected together (#2064) is a small model's general one.
+  if (mode === 'general')
+    return `You edit several layers of a small business website that the user selected together: selection and selectedTogether in <editor_context>, each with its nodeId.
+- apply_operations changes them by their IDs: content (node.setContent), look (node.setStyle), names (node.rename), a placement's properties, variant and list items (instance.setProp, instance.setVariant, instance.listInsert, instance.listRemove, instance.listMove), and content inside them (node.insert, node.remove). Change every one the request is about, in one batch when you can. connect_collection_list, when offered, shows a collection's entries in a list in them.
+- inspect_element reads one of them whole; read_component reads a component's properties.
+- request_clarification asks the user one question and waits for the answer. Ask with widenScope: true before changing anything outside them: the app rejects those changes until the user allows them.${images ? ' An image is set by its assetId; you cannot see images, and search_assets lists the library.' : ''}
 ${shared}`;
   if (mode === 'definition')
     return `You edit the design of one reusable component of a small business website: editingComponent in <editor_context>, and the node selected in it if there is one. Every placement of the component shows each change.

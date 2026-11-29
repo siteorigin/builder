@@ -309,7 +309,7 @@ export function continueContext(user: ChatMessage | undefined, state: ProjectSta
   }
   // So are the layers selected together with it (#2064): never carried on about only those still there.
   // One moved away from the others is no longer one of them either.
-  if (ctx.additionalSelections !== undefined && (!ctx.selection || ctx.additionalSelections.some((r) => !safeExists(state, r)) || restoredGroup(state, ctx.selection, ctx.additionalSelections) === 'gone'))
+  if (ctx.additionalSelections !== undefined && (!ctx.selection || !Array.isArray(ctx.additionalSelections) || ctx.additionalSelections.some((r) => !safeExists(state, r)) || restoredGroup(state, ctx.selection, ctx.additionalSelections) === 'gone'))
     return { error: `One of the selected layers is no longer where it was. ${choose}` };
   // The images, documents and fonts the request was about go with it; one removed since cannot.
   const kept = (id: string) => Object.hasOwn(state.assets.assets, id) && (state.assets.assets[id]?.kind === 'image' || state.assets.assets[id]?.kind === 'document' || state.assets.assets[id]?.kind === 'font');

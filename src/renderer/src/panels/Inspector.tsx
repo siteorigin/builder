@@ -1028,10 +1028,12 @@ function clipboardActions(owner: OwnerRef, plan: ReturnType<typeof planLayers>):
 function SelectionActions({ title, selection, items, group, ask = true }: { title: string; selection: ElementRef; items: MenuItem[]; group?: string; ask?: boolean }) {
   const menu = useMenu();
   const askKeys = useAskAiKeys();
+  // A collection layout's request is about the whole layout, as one of its layers' is: never named as about these alone.
+  const together = !!group && selection.owner.kind !== 'template' && selection.owner.kind !== 'archive';
   return (
     <>
       {ask && (
-        <button className="icon-btn" aria-label={`Edit ${group ? `the ${group} selected` : title} with AI…`} title={`Edit ${group ? `the ${group} selected` : title} with AI… (${platformKeys(askKeys.hint)})`} onClick={() => askAiAbout(selection, true)}>
+        <button className="icon-btn" aria-label={`Edit ${together ? `the ${group} selected` : title} with AI…`} title={`Edit ${together ? `the ${group} selected` : title} with AI… (${platformKeys(askKeys.hint)})`} onClick={() => askAiAbout(selection, true)}>
           <Sparkles />
         </button>
       )}

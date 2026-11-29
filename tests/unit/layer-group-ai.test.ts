@@ -13,6 +13,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
+import { toolsForRun } from '@agent/tools';
 import { checkAuthority, requestAuthority, requestedAuthority, selectionGroupProblem, type Authority } from '@agent/scope';
 import { ProjectSession } from '../../src/main/project/session';
 import { chatContextFor, composerScope, requestTarget, retryView } from '../../src/renderer/src/lib/chatTarget';
@@ -215,6 +216,22 @@ describe('the authority of layers selected together (#2064)', () => {
     expect(checkAuthority(box, [{ type: 'node.removeKeepContent', owner, nodeId: 'n_box' }], withBox)).toMatch(/outside it/);
     expect(checkAuthority(box, [{ type: 'node.wrap', owner, nodeIds: ['n_box'], primitive: 'stack' }], withBox)).toMatch(/what holds/);
     expect(checkAuthority(box, [{ type: 'node.move', owner, nodeId: 'n_box', parentId: 'n_box', index: 0 }], withBox)).toMatch(/itself/);
+    expect(checkAuthority(box, [{ type: 'node.unwrap', owner, nodeIds: ['n_box'] }], withBox)).toMatch(/what holds/);
+  });
+
+  it('is changed with operations that name each one, a small model’s fewer, and never History unless asked', () => {
+    const tools = (contextWindowTokens: number) => toolsForRun({ state, selection: null, group: owner, capabilities: { toolCalling: 'native', contextWindowTokens }, codeEnabled: true, definitionOps: false, editor: { preview: true, history: true, asked: { preview: false, history: false } } });
+    const large = tools(200000);
+    expect(large.focused).toBe(false);
+    expect(large.tools.map((t) => t.name)).toContain('apply_operations');
+    expect(large.tools.map((t) => t.name)).not.toContain('update_selected_props');
+    const small = tools(8000);
+    expect(small.focused).toBe(true);
+    const names = small.tools.map((t) => t.name);
+    expect(names).toContain('apply_operations');
+    expect(names).toContain('inspect_element');
+    for (const name of ['update_selected_props', 'upsert_page_with_sections', 'step_history', 'apply_source_patch']) expect(names).not.toContain(name);
+    expect(small.tools.length).toBeLessThan(large.tools.length);
   });
 
   it('lets a call name some of them, and keeps it to those', () => {
@@ -230,6 +247,7 @@ describe('the authority of layers selected together (#2064)', () => {
     expect(checkAuthority(state, [rename(state, a, 'A')], (primary as { authority: Authority }).authority)).toMatch(/outside/);
     expect(requestedAuthority(state, { kind: 'selection', targetIds: [c, a] }, run)).toMatchObject({ authority: { kind: 'selection', nodeId: c, others: [a] } });
     expect(requestedAuthority(state, { kind: 'selection', targetIds: [a, b] }, run)).toMatchObject({ code: 'INVALID_ARGUMENT' });
+    expect(requestedAuthority(state, { kind: 'selection', targetIds: [a, a] }, run)).toMatchObject({ code: 'INVALID_ARGUMENT' });
     // Inside one of them, but not beside them.
     expect(requestedAuthority(box, { kind: 'selection', targetIds: ['n_kid'] }, withBox)).toMatchObject({ authority: { kind: 'selection', nodeId: 'n_kid' } });
     expect(requestedAuthority(box, { kind: 'selection', targetIds: ['n_kid'] }, run)).toMatchObject({ code: 'SCOPE_MISMATCH' });
@@ -249,6 +267,8 @@ describe('the authority of layers selected together (#2064)', () => {
     expect(selectionGroupProblem(state, ref(c), [ref(a), ref(a)])).toBe('unreadable');
     expect(selectionGroupProblem(state, { ...ref(c), partId: 'title' }, [ref(a)])).toBe('unreadable');
     expect(selectionGroupProblem(state, ref(c), [{ ...ref(a), itemPath: ['i1'] }])).toBe('unreadable');
+    expect(selectionGroupProblem(state, ref(c), [{ ...ref(a), partId: 'title' }])).toBe('unreadable');
+    expect(selectionGroupProblem(state, ref(c), [{ ...ref(a), instancePath: [a] }])).toBe('unreadable');
     expect(selectionGroupProblem(state, ref(c), [{ ...ref(a), slot: 'body' }])).toBe('unreadable');
   });
 });

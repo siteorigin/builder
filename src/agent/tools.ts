@@ -988,7 +988,7 @@ function runTools(opts: {
   // A small model gets the few operations that change what is in them, and what it reads them and asks with.
   if (opts.group)
     return focused
-      ? { tools: toolDefinitions({ codeEnabled: false, definitionOps: false, operations: FOCUSED_GROUP_OPERATIONS }).filter((t) => FOCUSED_GROUP_TOOLS.has(t.name as ToolName)), mode: 'general', focused }
+      ? { tools: [...toolDefinitions({ codeEnabled: false, definitionOps: false, operations: FOCUSED_GROUP_OPERATIONS }).filter((t) => FOCUSED_GROUP_TOOLS.has(t.name as ToolName)), ...connectListTools(state, opts.group)], mode: 'general', focused }
       : { tools: [...toolDefinitions({ codeEnabled, definitionOps }), ...connectListTools(state, opts.group)], mode: 'general', focused: false };
   if (focused && opts.definitionTarget) {
     const micro = definitionTools(state, opts.definitionTarget) ?? [];
