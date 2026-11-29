@@ -388,23 +388,33 @@ const SERVICE = null;`;
 
 /**
  * How site search and collection browsing compare text, as source for the code they ship: lower case, without accents,
- * a Japanese voicing mark joined to its kana. `fold(text)` is the text as compared.
+ * every other mark kept with its letter, a Japanese voicing mark joined to its kana. `fold(text)` is the text as compared.
  */
 export const FOLD_JS = `const ASCII = /^[\\x00-\\x7f]*$/;
 /** What belongs to the character before it: an accent or other mark, or an emoji's skin tone. */
 const JOINS = /^[\\p{M}\\p{Emoji_Modifier}\\uff9e\\uff9f]/u;
+const MARK = /^\\p{M}/u;
+
+/**
+ * The marks search ignores: accents on Latin, Greek and Cyrillic letters, the optional points of Hebrew and Arabic
+ * (an Arabic hamza or madda too, as Arabic search usually does: "القران" finds "الْقُرْآن"), and variation selectors.
+ * Every other mark is part of its letter: a Hindi or Tamil vowel sign ("दिन" is not "दान"), a nukta, a Japanese
+ * voicing mark.
+ */
+const ACCENTS = /(?=\\p{M})[\\u0300-\\u036f\\u1ab0-\\u1aff\\u1dc0-\\u1dff\\ufe20-\\ufe2f\\u0591-\\u05bd\\u05bf\\u05c1\\u05c2\\u05c4\\u05c5\\u05c7\\u0610-\\u061a\\u064b-\\u065f\\u0670\\u06d6-\\u06dc\\u06df-\\u06e4\\u06e7\\u06e8\\u06ea-\\u06ed\\u302e\\u302f\\ufe00-\\ufe0f\\u{e0100}-\\u{e01ef}]/gu;
 
 /** One character as search compares it: lower case, without accents, and a final sigma like any other. */
 function foldChar(c) {
 	if (c.charCodeAt(0) < 0x80) return c.toLowerCase();
 	const d = c.normalize('NFKD');
-	return (d.includes('\\u3099') || d.includes('\\u309a') ? d.normalize('NFC') : d).replace(/(?![\\u3099\\u309a])\\p{M}/gu, '').toLowerCase().replace(/\\u03c2/g, '\\u03c3');
+	return (d.includes('\\u3099') || d.includes('\\u309a') ? d.normalize('NFC') : d).replace(ACCENTS, '').toLowerCase().replace(/\\u03c2/g, '\\u03c3');
 }
 
 /**
  * Adds the next folded character to the folded characters so far, and returns how many it added. A Japanese voicing
  * mark is part of its kana ("か" and "が" are different letters), so it joins the kana before it, however the text
- * spells it, precomposed or not: that adds none.
+ * spells it, precomposed or not: that adds none. Any other mark kept joins the letter before it in Unicode's order, so
+ * marks typed in either order compare the same ("กุ้ง" with its tone mark typed before its vowel sign is "กุ้ง").
  */
 function join(parts, f) {
 	if (!f) return 0;
@@ -414,6 +424,14 @@ function join(parts, f) {
 		if (c.length === 1) {
 			parts[parts.length - 1] = last.slice(0, -1) + c;
 			return 0;
+		}
+	}
+	if (parts.length && MARK.test(f)) {
+		const last = parts[parts.length - 1];
+		const c = (last + f).normalize('NFD');
+		if (c.length === last.length + f.length) {
+			parts[parts.length - 1] = c;
+			return f.length;
 		}
 	}
 	parts.push(f);
@@ -431,7 +449,8 @@ function fold(text) {
 
 /**
  * The search code as the website runs it. Plain JavaScript with no dependencies, so the site needs nothing else to
- * search. Matching ignores case and accents ("cafe" finds "Café") but not Japanese voicing marks ("かぎ" is not "かき"), and a page matches when every word searched for
+ * search. Matching ignores case and accents ("cafe" finds "Café") but not Japanese voicing marks ("かぎ" is not "かき") or
+ * the vowel signs of scripts such as Hindi and Tamil ("दिन" is not "दान"), and a page matches when every word searched for
  * is in its title, browser title, description or content. A page named exactly by the search comes first, then pages
  * whose title has the words as a phrase, then pages that have the phrase anywhere, then the rest, each group in page
  * order. Highlights and passages are cut where they never split a character from its accents.
