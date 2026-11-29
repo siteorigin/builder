@@ -2,13 +2,15 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { InstanceNode, ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
+import { itemOverrideClass } from '@shared/item-styles';
+import { codeContractNames, packManifestProblems } from '../../src/main/codecheck';
 import type { EditOperation } from '@shared/ops';
 import { FocusCommits, cascadedStyle, coverCrop, cropAxis, describeFocus, focusFromPoint, formatFocus, parseFocus, parseRatio, type FocusState } from '@shared/focus';
 import { MEDIA_QUERIES, partStyleControls, placementStyleControls, styleToCss, validateStyleValue } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { generateComponentsCss, generateSiteCss, overrideClass } from '@generator/index';
+import { generateComponentsCss, generateProject, generateSiteCss, overrideClass } from '@generator/index';
 import { componentDetail } from '@agent/context';
 import { executeTool, type ToolHost } from '@agent/tools';
 import { selectionTarget, selectionTools } from '@agent/selection';
@@ -391,6 +393,73 @@ describe('where Image focus is offered', () => {
     const style = tools?.find((t) => t.name === 'style_selected_element');
     for (const part of ['gridAutoFlow "dense"', 'gridAutoRows takes one row height', 'repeat(auto-fit, minmax(18rem, 1fr))', 'rowSpan (1 to 6)', 'apply from tablet up, so phones keep their own columns unless scope "phone" sets them']) expect(style?.description).toContain(part);
     expect(JSON.stringify(style?.parameters)).toContain('"rowSpan"');
+  });
+});
+
+// Issue #1967: the release's sections that show a photo per list item framed every photo together, or offered no
+// picture part at all, so one portrait or room could not be framed on its own.
+describe('a focal point on one photo of a list', () => {
+  const REPEATED: Array<[componentId: string, part: string, list: string]> = [
+    ['media.gallery', 'image', 'images'],
+    ['media.carousel', 'image', 'slides'],
+    ['team.grid', 'portrait', 'people'],
+    ['features.bento', 'cardImage', 'items'],
+    ['features.alternating', 'rowImage', 'items'],
+    ['content.pages', 'cardImage', 'items']
+  ];
+
+  it.each(REPEATED)('frames one photo of %s without moving the others', (componentId, part, list) => {
+    let s = fresh();
+    const home = ownerOf(s, 'Home');
+    // Two photos of the list's own, where the section starts empty: Page cards link to pages of the site.
+    const page = { type: 'page', target: s.site.homePageId };
+    const SEEDED: Record<string, Array<Record<string, unknown>>> = {
+      'media.gallery': [{ caption: 'Lounge' }, { caption: 'Suite' }],
+      'media.carousel': [{ caption: 'Lounge' }, { caption: 'Suite' }],
+      'content.pages': [{ pageLink: page, title: 'Lounge' }, { pageLink: page, title: 'Suite' }]
+    };
+    const seeded = SEEDED[componentId]?.map((item, i) => ({ id: `i_photo${i}`, image: { assetId: null, alt: '' }, ...item }));
+    s = applyOperations(s, [{ type: 'node.insert', owner: home, parentId: null, componentId, ...(seeded ? { props: { [list]: seeded } } : {}) }]).state;
+    // The section just inserted, the last on the page: the starter may already show one.
+    const placedOf = (state: ProjectState) => {
+      const p = pageOf(state, 'Home');
+      return p.nodes[p.rootIds[p.rootIds.length - 1]] as InstanceNode;
+    };
+    const placed = placedOf(s);
+    const def = s.components[placed.definitionId];
+    expect(def.componentId).toBe(componentId);
+    expect(def.kind, componentId).toBe('code');
+    expect(def.parts[part]?.list, componentId).toBe(list);
+    expect(partStyleControls(def, part), componentId).toContain('objectPosition');
+    const listed = (Array.isArray(placed.props[list]) ? placed.props[list] : def.properties[list].default) as Array<{ id: string }>;
+    expect(listed.length, componentId).toBeGreaterThan(1);
+    const [one, other] = listed.map((i) => i.id);
+    const out = applyOperations(s, [{ ...setStyle(s, 'Home', placed, part, 'base', 'objectPosition', '80% 20%'), itemId: one } as EditOperation]).state;
+    const after = placedOf(out);
+    expect(after.itemOverrides?.[part]?.list).toBe(list);
+    expect(Object.keys(after.itemOverrides?.[part]?.items ?? {}), componentId).toHaveLength(1);
+    expect(after.overrides?.[part]?.base?.objectPosition).toBeUndefined();
+    // The theme's code hands the photo the class the page gives that one item, beside the class every photo shares.
+    expect(def.source, componentId).toMatch(new RegExp(`<SoImage\\b[^>]*\\bclass=\\{\\['[\\w-]+', so_o\\?\\.${part}, so_oi\\?\\.\\[\\w+\\.id\\]\\?\\.${part}\\]\\}`, 's'));
+    const css = generateSiteCss(out);
+    const styled = Object.keys(after.itemOverrides![part]!.items)[0];
+    // The item styled is the one asked for (a default's copy keeps the default's ID), and the page hands its class over.
+    expect(styled).toBe(one);
+    expect(generateProject(out).get('src/routes/+page.svelte')).toContain(`so_oi={${JSON.stringify({ [one]: { [part]: itemOverrideClass(placed.id, part, one) } })}}`);
+    expect(css, componentId).toMatch(new RegExp(`\\.${itemOverrideClass(placed.id, part, styled)}[^{]*\\{[^}]*object-position: 80% 20%`));
+    expect(css).not.toContain(itemOverrideClass(placed.id, part, other));
+  });
+
+  it('declares each list photo where the code repeats it, in both release designs', async () => {
+    for (const file of ['resources/packs/foundation/pack.json', 'resources/packs-dev/foundation-alt/pack.json']) {
+      const pack = JSON.parse(readFileSync(file, 'utf8')) as { components: ComponentDefinition[] };
+      for (const [componentId, part, list] of REPEATED) {
+        const c = pack.components.find((d) => d.componentId === componentId)!;
+        expect(c.parts[part]?.list, `${file} ${componentId}`).toBe(list);
+        expect((await codeContractNames(c.source!))?.lists[part], `${file} ${componentId}`).toBe(list);
+      }
+      expect(await packManifestProblems(pack.components), file).toEqual([]);
+    }
   });
 });
 

@@ -4,7 +4,7 @@ import { ChevronRight, CircleAlert, CircleCheck, Cloud, Copy, FolderCode, Globe,
 import { describeDraftLink, publicationIds, publicationPlan, type DraftLink } from '@generator/checks';
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
-import { BUILD_FAILED_UNPLACED, type Diagnostic, type ExportFormat, type ExportNote, type ExportResult, type RecentExport } from '@shared/api';
+import { BUILD_FAILED_UNPLACED, type Diagnostic, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportResult, type RecentExport } from '@shared/api';
 import { api, editRunStatus, getState, keepSamples, setState, toast, useStore } from '../store';
 import { Modal, Segmented, Spinner, openSection } from '../components/ui';
 import { goToShellPart, openAsset, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
@@ -18,7 +18,7 @@ import { searchSocketNote, websiteFormNotes, websiteFormProblems, websiteTrees }
 import { publishedState } from '@generator/index';
 import { destinationLabel, entryTextDestination, noteState } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
-import { dialogFixLines, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, type FixLine, type HealthNotes } from '../lib/export-summary';
+import { dialogFixLines, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { auditForHealth } from '../lib/seo-health';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
 import { ClientReview, type ReviewBusy } from './ClientReview';
@@ -54,6 +54,17 @@ function openFailedPage(pageId: string) {
   const s = getState();
   if (pageOutOfSight(s, pageId)) selectPage(pageId);
   setState({ modal: null, mode: 'edit', rightTab: 'inspect', dockOpen: true });
+}
+
+/**
+ * Close the dialog on the collection layout a failed build was working in: an entry's layout shown on the entry it was
+ * building, or the index layout (#1852).
+ */
+function openFailedLayout(target: ExportLayoutTarget) {
+  if (target.archive) {
+    if (!showArchiveLayout(target.collectionId)) return toast('That layout is no longer on the site.', 'info');
+  } else openLayout(target.collectionId, target.entryId);
+  setState({ modal: null, rightTab: 'inspect', dockOpen: true });
 }
 
 /** Select the element that holds a link to a draft, on the page or shared part it is in, so the link can be changed. */
@@ -549,6 +560,8 @@ export function ExportModal() {
     if (!shown || shown.ok || !state) return null;
     return failedExportPage(shown, state.pages);
   }, [shown, state]);
+  // Or the collection layout it was working in, for an entry's page or an index page.
+  const failedLayout = useMemo(() => (shown && !shown.ok && state ? failedExportLayout(shown, state) : null), [shown, state]);
   // The settings a failed build names as the cause (#1867) lead, the most direct one as the primary action: a page it
   // was building is only where the build stopped, not what to change.
   const fix = shown && !shown.ok && shown.fixes?.length ? (
@@ -559,6 +572,10 @@ export function ExportModal() {
         </button>
       ))}
     </>
+  ) : failedLayout ? (
+    <button className="btn btn-sm btn-primary export-fix" disabled={!!reviewBusy} onClick={() => openFailedLayout(failedLayout)}>
+      Open the {failedLayout.label}
+    </button>
   ) : failedPage ? (
     <button className="btn btn-sm btn-primary export-fix" disabled={!!reviewBusy} onClick={() => openFailedPage(failedPage.id)}>
       Open the {failedPage.title} page

@@ -1,7 +1,8 @@
-import type { SiteEntry } from '@shared/collections';
+import { hasArchivePages, type SiteEntry } from '@shared/collections';
 import type { SeoFinding } from '@shared/seo';
-import type { Diagnostic } from '@shared/api';
-import type { PageDoc } from '@shared/types';
+import type { Diagnostic, ExportLayoutTarget } from '@shared/api';
+import type { PageDoc, ProjectState } from '@shared/types';
+import { sampleEntries } from './template-view';
 import { diagnosticKey } from '@engine/validate';
 import { isSampleFinding } from '@engine/sample-content';
 
@@ -221,11 +222,25 @@ export function nothingToFix(result: { ok: boolean; warnings: string[]; fixesLis
  * whose address the message names in brackets. The build names a page at its address on the website, under the site's public address path, so only the
  * id finds it there (#1851).
  */
-export function failedExportPage(result: { ok: boolean; message?: string; pageId?: string }, pages: Record<string, PageDoc>): PageDoc | null {
-  if (result.ok) return null;
+export function failedExportPage(result: { ok: boolean; message?: string; pageId?: string; layout?: ExportLayoutTarget }, pages: Record<string, PageDoc>): PageDoc | null {
+  // A failure in a collection's layout is never a page's, whatever page the message's address may name now.
+  if (result.ok || result.layout) return null;
   // An id is the page itself: once it is deleted, another page at the address the message names is not the one.
   if (result.pageId) return Object.hasOwn(pages, result.pageId) ? pages[result.pageId] : null;
   const message = result.message ?? '';
   const named = Object.values(pages).filter((p) => message.includes(`(${p.route})`));
   return named.length === 1 ? named[0] : null;
+}
+
+/**
+ * The collection layout a failed website build was working in (ExportResult.layout), while the project still has it to
+ * open: an entry's layout shown on that very entry (never another in its place), or the index layout while the
+ * collection has one and an index to show it on. Its label names it as the layout's own band does.
+ */
+export function failedExportLayout(result: { ok: boolean; layout?: ExportLayoutTarget }, state: ProjectState): (ExportLayoutTarget & { label: string }) | null {
+  const target = result.ok ? undefined : result.layout;
+  if (!target || !Object.hasOwn(state.collections ?? {}, target.collectionId)) return null;
+  const settings = state.collections[target.collectionId].settings;
+  if (target.archive) return settings.archiveTemplate && hasArchivePages(settings) ? { ...target, label: `${settings.name} index layout` } : null;
+  return sampleEntries(state, target.collectionId).some((e) => e.id === target.entryId) ? { ...target, label: `${settings.name} layout` } : null;
 }

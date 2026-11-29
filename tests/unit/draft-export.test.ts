@@ -309,12 +309,15 @@ describe('exporting a project with a draft', () => {
     });
     // #1487: the built website carries the caching rules Cloudflare Pages and Netlify read, at its root.
     expect(readFileSync(join(r.path!, '_headers'), 'utf8')).toContain('\n/_app/immutable/*\n  Cache-Control: public, max-age=31536000, immutable\n');
+    // #1905: and the empty .nojekyll that keeps GitHub Pages from dropping _app/ and every other name starting with _.
+    expect(readFileSync(join(r.path!, '.nojekyll'), 'utf8')).toBe('');
     expect(existsSync(join(r.path!, 'team/index.html'))).toBe(true);
     expect(filesIn(r.path!).filter((f) => /winter|teaser/.test(f))).toEqual([]);
     // The editable project's export keeps the drafts' rules out of its own build too.
     const source = await c.exportSourceTo(join(temp('out'), 'handoff'));
     expect(source.ok).toBe(true);
     expect(readFileSync(join(source.path!, 'static/_redirects'), 'utf8')).not.toMatch(/winter|teaser/);
+    expect(readFileSync(join(source.path!, 'static/.nojekyll'), 'utf8')).toBe('');
     expect(JSON.parse(readFileSync(join(source.path!, 'vercel.json'), 'utf8')).redirects).toHaveLength(2);
     // Its README says how those rules reach Vercel from a build of its own.
     expect(readFileSync(join(source.path!, 'README.md'), 'utf8')).toContain('copy `vercel.json` into `build/` after each build');

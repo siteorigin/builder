@@ -336,6 +336,23 @@ describe('what the export says of a page that fails in a browser', () => {
     expect(stop.warnings).toEqual(['The browser was not told what went wrong.', 'It shows no code component of the project’s, so a file of the project’s own may be the cause.']);
   });
 
+  it('leads a post’s failure to its collection’s layout on that post, and a page’s to no layout (#1852)', () => {
+    let s = createStarterState('business', 'Harbour Lane', false);
+    s.site.baseUrl = 'https://example.com/studio';
+    s = applyOperations(s, [
+      { type: 'collection.create', collectionId: 'posts', route: '/studio/blog/', archiveTemplate: 'start' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_first', title: 'First', draft: false },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_second', title: 'Second', draft: false }
+    ]).state;
+    const live = publishedState(s);
+    const post = reviewPages(live).find((p) => p.title === 'Second')!;
+    // The review page's route is the project's own, which here starts with the public address path: never stripped.
+    expect(post.route.startsWith('/studio/blog/')).toBe(true);
+    expect(brokenPagesStop(live, [{ page: post, check: failure(null) }]).layout).toEqual({ collectionId: 'posts', entryId: 'en_second' });
+    expect(brokenPagesStop(live, [{ page: { route: '/studio/blog/', title: 'Posts' }, check: failure(null) }]).layout).toEqual({ collectionId: 'posts', archive: true });
+    expect(brokenPagesStop(live, [{ page: { route: '/contact/', title: 'Contact' }, check: failure(null) }]).layout).toBeUndefined();
+  });
+
   it('sums up the pages that could not be checked', () => {
     expect(uncheckedPagesWarning([])).toBeNull();
     expect(uncheckedPagesWarning([{ page: { route: '/', title: '' }, detail: 'The window to check the page in did not open.' }, { page: { route: '/about/', title: 'About' }, detail: 'x' }])).toBe(

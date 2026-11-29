@@ -4,7 +4,11 @@
  * depends on Electron, so it is unit tested directly.
  */
 import type { PageDoc, ProjectState } from '@shared/types';
-import { basePath, defFile, pageFile } from '@generator/index';
+import type { ExportLayoutTarget } from '@shared/api';
+import { archivePages } from '@shared/archives';
+import { isDraftEntry, siteEntries } from '@shared/collections';
+import { basePath, defFile, entryFile, pageFile } from '@generator/index';
+import { archiveFile } from '@generator/archive';
 import { readablePath } from '@shared/routes';
 import { errorChain, maskSecrets, REQUEST_LINE, STRONG_ERROR, stripTerminal, type BuildErrorInfo } from '../runtime/build-diagnostics';
 
@@ -120,15 +124,39 @@ const SOURCE_FILE = /(?:^|[\s(['"`])(?:<project>[\\/])?(src[\\/][^\s:()'"`<>?]+?
 const fileOf = (hit: RegExpExecArray) => hit[1].replace(/\\/g, '/');
 const sourceFile = (t: string | undefined) => (t ? SOURCE_FILE.exec(` ${t}`) : null);
 
-function pageForRoute(state: ProjectState, route: string): PageDoc | undefined {
+/** A route as the build names it, under the site's public address path, as the project's own route. */
+function projectRoute(state: ProjectState, route: string): string {
   const base = basePath(state);
-  let r = readablePath(route.split(/[?#]/)[0]);
-  if (base && (r === base || r.startsWith(`${base}/`))) r = r.slice(base.length) || '/';
-  const same = (x: string) => x.replace(/\/+$/, '') + '/';
-  return Object.values(state.pages).find((p) => same(p.route) === same(r));
+  const r = readablePath(route.split(/[?#]/)[0]);
+  return base && (r === base || r.startsWith(`${base}/`)) ? r.slice(base.length) || '/' : r;
+}
+
+/** Routes compared whatever their trailing slash. */
+const sameRoute = (a: string, b: string) => a.replace(/\/+$/, '') === b.replace(/\/+$/, '');
+
+const pageForRoute = (state: ProjectState, route: string): PageDoc | undefined => {
+  const r = projectRoute(state, route);
+  return Object.values(state.pages).find((p) => sameRoute(p.route, r));
+};
+
+/**
+ * The collection layout the website shows at `route`, a route of the project's own (not under the public address path):
+ * a published entry's page is its collection's layout, shown on that entry; an index or category page, the index layout
+ * when the collection has one (the ready-made cards have none to edit). A page at the route is the page, never a layout.
+ */
+export function layoutForRoute(state: ProjectState, route: string): ExportLayoutTarget | undefined {
+  if (Object.values(state.pages).some((p) => sameRoute(p.route, route))) return undefined;
+  const entry = siteEntries(state).find((e) => !isDraftEntry(e.entry) && sameRoute(e.route, route));
+  if (entry) return { collectionId: entry.collection.settings.id, entryId: entry.entry.id };
+  const archive = archivePages(state).find((a) => sameRoute(a.route, route));
+  return archive && state.collections[archive.collectionId]?.settings.archiveTemplate ? { collectionId: archive.collectionId, archive: true } : undefined;
 }
 
 const pageForFile = (state: ProjectState, file: string): PageDoc | undefined => Object.values(state.pages).find((p) => pageFile(p) === file);
+
+/** The project route of the published entry's or index page's own route file, as the generator names it (#1852). */
+const generatedRouteForFile = (state: ProjectState, file: string): string | undefined =>
+  siteEntries(state).find((e) => !isDraftEntry(e.entry) && entryFile(e.route) === file)?.route ?? archivePages(state).find((a) => archiveFile(a.route) === file)?.route;
 
 /** An error as the first thing worth reading about it: `TypeError: x is not a function`. */
 function errorLine(e: BuildErrorInfo, max = 300): string {
@@ -207,7 +235,16 @@ function printedLines(lines: string[], room: number): string[] {
 
 export interface ExplainedBuild {
   /** Who and where: the headline for the author. */
-  where: { page?: PageDoc; route?: string; file?: string; line?: number; /** The name of the project component the file is, when it is one. */ component?: string };
+  where: {
+    page?: PageDoc;
+    route?: string;
+    file?: string;
+    line?: number;
+    /** The name of the project component the file is, when it is one. */
+    component?: string;
+    /** The collection layout the website shows at the route, when it is an entry's or an index page (layoutForRoute). */
+    layout?: ExportLayoutTarget;
+  };
   /** The lines that say what went wrong, most useful first. */
   causes: string[];
   /** Every printed line, cleaned, without repeats. */
@@ -295,10 +332,15 @@ export function readBuildFailure(state: ProjectState, build: BuildReport, ctx: B
   // address under the site's public address path, so it is not read as one (#1851).
   let page = !route && raised && file ? pageForFile(state, file) : undefined;
   if (page) route = page.route;
+  // So is an entry's or index page's own route file: the route of the collection layout it shows (#1852).
+  const generated = !route && raised && file ? generatedRouteForFile(state, file) : undefined;
+  if (generated) route = generated;
   route ??= routeIn(text, PROGRESS_ROUTE);
   // A page is named only for the route that is its own: a request for something else that failed is not that page.
-  page ??= route ? pageForRoute(state, route) : file ? pageForFile(state, file) : undefined;
+  page ??= generated ? undefined : route ? pageForRoute(state, route) : file ? pageForFile(state, file) : undefined;
   if (page && !route) route = page.route;
+  // The route a page was not found at may be a collection's: read before the route is clipped for show.
+  const layout = generated ? layoutForRoute(state, generated) : !page && route ? layoutForRoute(state, projectRoute(state, route)) : undefined;
   const componentName = file ? Object.values(state.components).find((c) => defFile(c) === file)?.name : undefined;
   // Names and paths are the project's own text, of any length: the headline and report show a bounded form.
   const component = componentName === undefined ? undefined : clip(componentName.replace(/\s+/g, ' ').trim(), 80);
@@ -330,5 +372,5 @@ export function readBuildFailure(state: ProjectState, build: BuildReport, ctx: B
     return whole.length > REPORT_LIMIT ? `${whole.slice(0, REPORT_LIMIT)}\n… (the rest of the report is left out)` : whole;
   };
   const entries = [...new Set([error, ...chain.map((e) => e.message), ...logs].filter(Boolean))];
-  return { where: { page, route, file, line, component }, causes, lines, entries, report };
+  return { where: { page, route, file, line, component, layout }, causes, lines, entries, report };
 }
