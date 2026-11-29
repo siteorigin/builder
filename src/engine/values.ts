@@ -1,6 +1,6 @@
 import type { ChoiceOption, ImageValue, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema } from '@shared/types';
 import { canonicalRels } from '@shared/link-rel';
-import { cleanBlocks, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns } from '@shared/richtext';
+import { articleOnly, cleanBlocks, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns } from '@shared/richtext';
 import { collectionRoutes, findEntry } from '@shared/collections';
 import { collectionIndexRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
@@ -203,6 +203,7 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     const out: RichSpan = { text: s.text };
     if (s.strong) out.strong = true;
     if (s.em) out.em = true;
+    if (s.code) out.code = true;
     if (s.link) {
       const l = normalizeLink(s.link, state, label, scope);
       // Text is edited on the page, where a link is only its address: a download could not survive that edit.
@@ -228,22 +229,50 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     if (text.length > MAX_CAPTION) fail(`${label}: a picture's caption: ${tooLongMessage(text.length, MAX_CAPTION)}`);
     return { type: 'image', assetId: img.assetId!, alt: img.alt, ...(text ? { caption: text } : {}), ...(decorative ? { decorative: true as const } : {}) };
   };
+  const run = (it: unknown) => (Array.isArray(it) ? it : [it]).map(span);
   const block = (raw: RichBlock): RichBlock => {
     if (isImageBlock(raw)) return figure(raw as unknown as Record<string, unknown>);
-    if (isListBlock(raw)) return { type: raw.type, items: raw.items.map((it) => (Array.isArray(it) ? it : [it]).map(span)) };
+    if (raw.type === 'hr') return { type: 'hr' };
+    if (raw.type === 'table') {
+      const cells = raw.rows.reduce((n, r) => n + r.length, 0);
+      if (raw.rows.some((r) => r.length > MAX_TABLE_COLUMNS) || cells > MAX_TABLE_CELLS) fail(`${label}: a table has at most ${MAX_TABLE_COLUMNS} columns and ${MAX_TABLE_CELLS} cells.`);
+      return { type: 'table', rows: raw.rows.map((r) => r.map(run)), ...(raw.head ? { head: true as const } : {}) };
+    }
+    if (isListBlock(raw)) return { type: raw.type, items: raw.items.map(run), ...(raw.depth ? { depth: raw.depth } : {}) };
     if (raw.type === 'h2') article('h2');
+    if (raw.type === 'pre') {
+      // A block of code is its text alone: no marks and no links.
+      const spans = raw.spans.map(span);
+      if (spans.some((s) => s.strong || s.em || s.code || s.link)) fail(`${label}: a block of code holds plain text only: no bold, italic or links.`);
+      return { type: 'pre', spans: [{ text: spans.map((s) => s.text).join('') }] };
+    }
     return { type: raw.type, spans: raw.spans.map(span) };
   };
   let blocks: RichBlock[];
   if (typeof v === 'string') blocks = fromText(v);
-  else if (Array.isArray(v))
-    blocks = v.flatMap((x) => {
-      if (typeof x === 'string' || typeof x === 'number') return fromText(String(x));
+  else if (Array.isArray(v)) {
+    // In an article, lines side by side are read together: a fenced block of code or a table takes several, and an
+    // item indented under another belongs to it.
+    const parts: unknown[] = [];
+    for (const x of v) {
+      const text = typeof x === 'string' || typeof x === 'number' ? String(x) : null;
+      if (isArticle && text !== null && typeof parts[parts.length - 1] === 'string') parts[parts.length - 1] += `\n${text}`;
+      else parts.push(text ?? x);
+    }
+    blocks = parts.flatMap((x) => {
+      if (typeof x === 'string') return fromText(x);
       if (isRichBlock(x)) return [block(x)];
       return fail(`${label}: expected text or blocks such as { type: "p", spans: [{ text }] } or { type: "ul", items: [[{ text }]] }.`);
     });
+  }
   else fail(`${label}: expected text, paragraphs or rich text blocks.`);
   const out = mergeLists(cleanBlocks(blocks!));
+  // Code, tables, rules and lists inside lists belong to an article, as its headings and pictures do.
+  if (!isArticle)
+    for (const b of out) {
+      const what = articleOnly(b);
+      if (what) fail(`${label}: ${what} can only be placed in a collection entry's text.`);
+    }
   // Every character counts, the line breaks inside a block included; the gaps between blocks do not.
   const chars = out.reduce((n, b) => n + (isImageBlock(b) ? b.alt.length + (b.caption?.length ?? 0) : spanRuns(b).flat().reduce((m, sp) => m + sp.text.length, 0)), 0);
   // Said with the limit, so text refused on the canvas says how far to shorten it (#1447).

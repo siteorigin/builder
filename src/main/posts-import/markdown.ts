@@ -417,7 +417,9 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
       endPara();
       const body: string[] = [];
       i++;
-      while (i < lines.length && !lines[i].trim().startsWith(fence[1])) body.push(lines[i++]);
+      // Closed by a line of the same character, at least as many of them, and nothing else.
+      const closer = new RegExp(`^ {0,3}${fence[1][0] === '`' ? '`' : '~'}{${fence[1].length},}\\s*$`);
+      while (i < lines.length && !closer.test(lines[i])) body.push(lines[i++]);
       i++;
       out.push(`<pre>${escapeHtml(body.join('\n'))}</pre>`);
       continue;
@@ -508,8 +510,16 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
       const rows: string[] = [line];
       i += 2;
       while (i < lines.length && lines[i].includes('|') && lines[i].trim()) rows.push(lines[i++]);
-      const cells = (r: string) => r.trim().replace(/^\||\|$/g, '').split('|').map((c) => `<td>${inline(c.trim())}</td>`).join('');
-      out.push(`<table>${rows.map((r) => `<tr>${cells(r)}</tr>`).join('')}</table>`);
+      // Split at each pipe not escaped; `\|` is a pipe the cell holds, inside code too.
+      const cells = (r: string, tag: string) =>
+        r
+          .trim()
+          .replace(/^\|/, '')
+          .replace(/(^|[^\\])\|$/, '$1')
+          .split(/(?<!\\)\|/)
+          .map((c) => `<${tag}>${inline(c.trim().replace(/\\\|/g, '|'))}</${tag}>`)
+          .join('');
+      out.push(`<table><thead><tr>${cells(rows[0], 'th')}</tr></thead><tbody>${rows.slice(1).map((r) => `<tr>${cells(r, 'td')}</tr>`).join('')}</tbody></table>`);
       continue;
     }
     // Indented four spaces, away from a paragraph: code, kept as written.

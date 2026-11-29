@@ -7,13 +7,14 @@ import type { Component } from 'svelte';
 import type { ComponentDefinition, InstanceNode, ProjectState, RichText } from '@shared/types';
 import { SCHEMA_VERSION } from '@shared/types';
 import { MIGRATIONS, definitionHash as migrateHash, migrateProject } from '@shared/migrations';
-import { cleanBlocks, parseRichText, richTextToMarkdown, richTextToParagraphs, richTextToPlain, toRichText } from '@shared/richtext';
+import { cleanBlocks, linkFromTarget, mergeLists, parseRichText, richTextToMarkdown, richTextToParagraphs, richTextToPlain, toRichText } from '@shared/richtext';
 import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent } from '@catalogue/index';
 import { applyOperations, pageLinkReferences } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { validateState } from '@engine/validate';
 import { normalizeRichText } from '@engine/values';
+import { fieldValue } from '../../src/main/sources/mapping';
 import { P } from '@catalogue/dsl';
 import { foundationDesign, type DesignSpec } from './fixtures/packs';
 import { RUNTIME_DIR, generateManagedComponent, generateProject, resolveRichText } from '@generator/index';
@@ -742,6 +743,53 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
     expect(out).toMatch(/<figure class="so-rich__figure"><img[^>]*alt=""[^>]*\/>\s*<\/figure>/);
   });
 
+  /** An article's code, blocks of code, tables, rules and lists inside list items (#1880). */
+  const articleExtras = (): RichText => [
+    { type: 'p', spans: [{ text: 'Run ' }, { text: 'npm ci', code: true }, { text: ' then ' }, { text: 'a < b', code: true, strong: true }, { text: '.' }] },
+    { type: 'pre', spans: [{ text: 'if (a < b) {\n\treturn "<x>";\n}\n\n  done();' }] },
+    { type: 'hr' },
+    {
+      type: 'table',
+      head: true,
+      rows: [
+        [[{ text: 'Stage' }], [{ text: 'Temp' }]],
+        [[{ text: 'First ' }, { text: 'crack', em: true }], [{ text: '196 °C', link: { type: 'page', target: about.id } }]],
+        [[], [{ text: 'line\nbreak' }]]
+      ]
+    },
+    { type: 'table', rows: [[[{ text: 'no' }], [{ text: 'heading' }]]] },
+    { type: 'ul', items: [[{ text: 'One' }]] },
+    { type: 'ol', depth: 1, items: [[{ text: 'Step a' }], []] },
+    { type: 'check', depth: 2, items: [[{ text: 'Deep' }]] },
+    { type: 'ol', depth: 1, items: [[{ text: 'Step b' }]] },
+    { type: 'ul', items: [[{ text: 'Two' }]] }
+  ];
+
+  it('renders an article\'s code, blocks of code, tables, rules and lists inside list items (#1880)', () => {
+    const out = html(articleExtras()).replace(/<!--[\s\S]*?-->/g, '');
+    expect(out).toContain('<code>npm ci</code>');
+    expect(out).toContain('<strong><code>a &lt; b</code></strong>');
+    expect(out).toContain('<pre class="so-rich__code"><code>if (a &lt; b) {\n\treturn "&lt;x>";\n}\n\n  done();</code></pre>');
+    expect(out).toContain('<hr/>');
+    expect(out).toMatch(/<thead><tr><th scope="col">Stage<\/th><th scope="col">Temp<\/th><\/tr><\/thead>/);
+    expect(out).toContain('<td>First <em>crack</em></td><td><a href="/about/"');
+    expect(out).toContain('<td></td><td>line<br/>break</td>');
+    // A table without headings has no head.
+    expect(out).toMatch(/<table><tbody><tr><td>no<\/td><td>heading<\/td><\/tr><\/tbody><\/table>/);
+    // Each list inside an item is drawn inside it, its own kind, and the items after it go on in the same list.
+    expect(out).toMatch(/<ul class="so-rich--bullet"><li>One<ol class="so-rich--number"><li>Step a<\/li><li><ul class="so-rich--check"><li>Deep<\/li><\/ul><\/li><li>Step b<\/li><\/ol><\/li><li>Two<\/li><\/ul>/);
+  });
+
+  it('reads an article\'s code, tables, rules and lists inside lists back from the page as they were (#1880)', () => {
+    const value = articleExtras();
+    const out = blocksFromDom(edited(html(value)), s.pages, { link: (href, newTab, rel) => linkFromTarget(href, s.pages, newTab, rel) });
+    expect(out.droppedLinks).toBe(0);
+    expect(out.blocks).toEqual(cleanBlocks(value));
+    // Outside an article, the same page reads as before: a list inside a list joins it.
+    const flat = blocksFromDom(edited(html(value)), s.pages).blocks;
+    expect(flat.some((b) => b.type === 'table' || b.type === 'pre' || b.type === 'hr' || ('depth' in b && b.depth))).toBe(false);
+  });
+
   it('renders clean semantic HTML', () => {
     const out = html(everything()).replace(/<!--[\s\S]*?-->/g, '');
     for (const tag of ['<h3>', '<h4>', '<p>', '<blockquote>', '<ol class="so-rich--number">', '<ul class="so-rich--bullet">', '<ul class="so-rich--check">', '<strong><em>both</em></strong>'])
@@ -863,5 +911,121 @@ describe('rich text round trip: document, HTML, inline edit, document', () => {
 
   it('keeps the helpers free of editor code', () => {
     for (const text of [RICHTEXT_SVELTE, LINK_SVELTE, IMAGE_SVELTE, UTIL_JS]) expect(text).not.toMatch(/data-so-|bridge|builderTest/);
+  });
+});
+
+describe('an article\'s code, tables, rules and lists inside lists (#1880)', () => {
+  const s = fresh();
+  const pages = Object.fromEntries(Object.values(s.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
+  const read = (text: string) => parseRichText(text, { markdown: true, articles: true, link: (t, n, r) => linkFromTarget(t, pages, n, r) });
+  const write = (blocks: RichText) => richTextToMarkdown(blocks, pages);
+
+  const value: RichText = cleanBlocks([
+    { type: 'p', spans: [{ text: 'Use ' }, { text: 'a `tick`', code: true }, { text: ', ' }, { text: '`', code: true }, { text: ' and ' }, { text: 'x|y', code: true, em: true }, { text: ' with *stars* and `ticks`.' }] },
+    { type: 'pre', spans: [{ text: '```\n- not a list\n---\n| not | a table |\n\tindented  twice' }] },
+    { type: 'hr' },
+    { type: 'p', spans: [{ text: '---' }] },
+    { type: 'p', spans: [{ text: '| starts with a pipe' }] },
+    { type: 'p', spans: [{ text: '```js is not a fence' }] },
+    {
+      type: 'table',
+      head: true,
+      rows: [
+        [[{ text: 'A | B' }], [{ text: 'Code' }]],
+        [[{ text: 'two\nlines' }, { text: ' bold', strong: true }], [{ text: 'a|b', code: true }]],
+        [[], [{ text: 'last' }]]
+      ]
+    },
+    { type: 'table', rows: [[[{ text: 'no heading' }], []]] },
+    { type: 'ul', items: [[{ text: 'Top' }]] },
+    { type: 'ol', depth: 1, items: [[{ text: 'Inner' }, { text: ' broken\nline' }], []] },
+    { type: 'check', depth: 2, items: [[{ text: 'Deepest' }]] },
+    { type: 'ul', items: [[{ text: 'After' }]] }
+  ]);
+
+  it('writes and reads the text form back to the same blocks', () => {
+    const text = write(value);
+    expect(read(text)).toEqual(value);
+    // Written as people read Markdown: fences, pipes, a rule and indented items.
+    expect(text).toContain('````\n```\n- not a list');
+    expect(text).toContain('\n---\n');
+    expect(text).toContain('| A \\| B | Code |\n| --- | --- |');
+    expect(text).toContain('| --- | --- |\n| no heading |  |');
+    expect(text).toContain('- Top\n\n  1. Inner');
+    expect(text).toContain('    - [x] Deepest');
+  });
+
+  it('reads the forms only in an article: elsewhere they stay words', () => {
+    const plain = parseRichText('```\ncode\n```\n\n---\n\n| a | b |\n\n- top\n  - inner\n\nwith `ticks`', { markdown: true });
+    expect(plain.some((b) => b.type !== 'p' && b.type !== 'ul')).toBe(false);
+    expect(plain.find((b) => b.type === 'ul')).toEqual({ type: 'ul', items: [[{ text: 'top' }], [{ text: 'inner' }]] });
+    expect(richTextToPlain(plain)).toContain('with `ticks`');
+  });
+
+  it('is refused outside a collection entry\'s text, each with what it is', () => {
+    for (const [block, what] of [
+      [{ type: 'pre', spans: [{ text: 'x' }] }, 'blocks of code'],
+      [{ type: 'hr' }, 'horizontal rules'],
+      [{ type: 'table', rows: [[[{ text: 'x' }]]] }, 'tables'],
+      [{ type: 'p', spans: [{ text: 'x', code: true }] }, 'code'],
+      [[{ type: 'ul', items: [[{ text: 'a' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'b' }]] }], 'lists inside list items']
+    ] as const) {
+      const input = Array.isArray(block) ? block : [block];
+      expect(() => normalizeRichText(input, s, 'Body'), what).toThrow(`Body: ${what} can only be placed in a collection entry's text.`);
+      expect(normalizeRichText(input, s, 'Body', undefined, { article: true }).length).toBeGreaterThan(0);
+    }
+    // Typed as text, an article reads them; other text keeps the words.
+    expect(normalizeRichText('```\nx\n```', s, 'Body', undefined, { article: true })).toEqual([{ type: 'pre', spans: [{ text: 'x' }] }]);
+    expect(normalizeRichText('```\nx\n```', s, 'Body')).toEqual([{ type: 'p', spans: [{ text: '```' }] }, { type: 'p', spans: [{ text: 'x' }] }, { type: 'p', spans: [{ text: '```' }] }]);
+    // A block of code holds plain text only.
+    expect(() => normalizeRichText([{ type: 'pre', spans: [{ text: 'x', strong: true }] }], s, 'Body', undefined, { article: true })).toThrow('a block of code holds plain text only');
+  });
+
+  it('keeps its blocks canonical: depths one level at a time, an empty item that holds a list, square tables, code as written', () => {
+    expect(
+      cleanBlocks([
+        { type: 'p', spans: [{ text: 'p' }] },
+        { type: 'ul', depth: 2, items: [[{ text: 'a' }], []] },
+        { type: 'ol', depth: 5, items: [[{ text: 'b' }]] }
+      ])
+    ).toEqual([
+      { type: 'p', spans: [{ text: 'p' }] },
+      { type: 'ul', items: [[{ text: 'a' }], []] },
+      { type: 'ol', depth: 1, items: [[{ text: 'b' }]] }
+    ]);
+    // An item with no words is left out where no deeper list follows it.
+    expect(cleanBlocks([{ type: 'ul', items: [[{ text: 'a' }], []] }])).toEqual([{ type: 'ul', items: [[{ text: 'a' }]] }]);
+    expect(cleanBlocks([{ type: 'table', rows: [[[{ text: 'a' }]], [[], [{ text: '  b ' }]], [[]]] }])).toEqual([{ type: 'table', rows: [[[{ text: 'a' }], []], [[], [{ text: 'b' }]]] }]);
+    expect(cleanBlocks([{ type: 'table', rows: [[[], []]] }])).toEqual([]);
+    expect(cleanBlocks([{ type: 'pre', spans: [{ text: '\r\n  \n  a  \r\n\tb \n\n' }] }])).toEqual([{ type: 'pre', spans: [{ text: '  a  \n\tb' }] }]);
+    expect(cleanBlocks([{ type: 'pre', spans: [{ text: ' \n ' }] }])).toEqual([]);
+    // Code within a line is one line, and stays apart from the words beside it.
+    expect(cleanBlocks([{ type: 'p', spans: [{ text: 'a ' }, { text: ' x\ny ', code: true }, { text: 'b' }] }])).toEqual([{ type: 'p', spans: [{ text: 'a ' }, { text: 'x y', code: true }, { text: ' b' }] }]);
+    // Lists side by side join only at the same depth.
+    expect(mergeLists([{ type: 'ul', items: [[{ text: 'a' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'b' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'c' }]] }])).toEqual([
+      { type: 'ul', items: [[{ text: 'a' }]] },
+      { type: 'ul', depth: 1, items: [[{ text: 'b' }], [{ text: 'c' }]] }
+    ]);
+  });
+
+  it('keeps a synced custom field\'s rich text to the forms such a field takes', () => {
+    const html = '<h2>T</h2><p>Use <code>x</code></p><pre>a\n b</pre><hr><table><tr><th>A</th><th>B</th></tr><tr><td></td><td>c</td></tr></table><ul><li>i<ul><li>j</li></ul></li></ul>';
+    const value = fieldValue(html, 'richtext') as RichText;
+    expect(value).toEqual([
+      { type: 'h3', spans: [{ text: 'T' }] },
+      { type: 'p', spans: [{ text: 'Use x' }] },
+      { type: 'p', spans: [{ text: 'a\nb' }] },
+      { type: 'p', spans: [{ text: 'A · B' }] },
+      { type: 'p', spans: [{ text: 'c' }] },
+      { type: 'ul', items: [[{ text: 'i' }], [{ text: 'j' }]] }
+    ]);
+    // A value the field takes as it is.
+    expect(() => normalizeRichText(value, s, 'Bio')).not.toThrow();
+  });
+
+  it('gives plain text and paragraph strings their words', () => {
+    expect(richTextToPlain(value)).toContain('A | B Code\ntwo\nlines bold a|b\n last');
+    expect(richTextToPlain([{ type: 'hr' }, { type: 'p', spans: [{ text: 'x' }] }])).toBe('x');
+    expect(richTextToParagraphs([{ type: 'table', rows: [[[{ text: 'a' }], [{ text: 'b', strong: true }]]] }, { type: 'hr' }])).toEqual(['a **b**']);
   });
 });

@@ -1,8 +1,8 @@
 /**
  * Reads a post's HTML (a WordPress post, or the HTML a Markdown file holds or becomes) into the element tree the
  * editor's rich text reader takes (see shared/richtext-tree.ts), keeping only prose: paragraphs, headings, quotes,
- * lists, links, bold and italic, and pictures. Formatting it has no form for becomes ordinary text, and is counted:
- * code and preformatted text keep their lines, superscripts and subscripts are written with characters of their own
+ * lists (and lists inside them), links, bold, italic, code, blocks of code, tables, rules and pictures. Formatting it
+ * has no form for becomes ordinary text, and is counted: superscripts and subscripts are written with characters of their own
  * so their digits never join the text around them (m², 10⁶, CO₂, or 10^(-1.5)), and struck-through text keeps its
  * words. Anything active is never carried: scripts, styles, frames, objects,
  * forms and every attribute but a link's address and a picture's source and description. What was left out is
@@ -25,8 +25,6 @@ export interface HtmlReport {
   /** Embedded videos and posts kept as a link to their address. */
   embedLinks: number;
   forms: number;
-  /** Tables kept as plain paragraphs, one per row. */
-  tables: number;
   /** WordPress shortcodes removed, by name. */
   shortcodes: string[];
   /** Galleries some of whose pictures were left out: how many each named, and how many of those the export lacks. */
@@ -41,8 +39,6 @@ export interface HtmlReport {
   lostFootnotes: number;
   /** Links to places the post itself names (a hand-written note, its number): an entry's text has no such places, so their words stay. */
   inPostLinks: number;
-  /** Blocks of code or preformatted text kept as ordinary text, line by line. */
-  code: number;
   /** Superscripts and subscripts written on the line (see scriptForm). */
   raised: number;
   /** Struck-through passages kept as ordinary text. */
@@ -51,7 +47,7 @@ export interface HtmlReport {
   ticked: number;
 }
 
-export const emptyReport = (): HtmlReport => ({ scripts: 0, embeds: [], embedLinks: 0, forms: 0, tables: 0, shortcodes: [], galleries: [], galleryOverflow: 0, droppedLinks: 0, code: 0, raised: 0, struck: 0, ticked: 0, footnotes: 0, lostFootnotes: 0, inPostLinks: 0 });
+export const emptyReport = (): HtmlReport => ({ scripts: 0, embeds: [], embedLinks: 0, forms: 0, shortcodes: [], galleries: [], galleryOverflow: 0, droppedLinks: 0, raised: 0, struck: 0, ticked: 0, footnotes: 0, lostFootnotes: 0, inPostLinks: 0 });
 
 /** A block-editor footnote: its ID, as the text's number names it, and its text as HTML. */
 export interface Footnote {
@@ -508,9 +504,9 @@ function noteEmbed(report: HtmlReport, src: string) {
 // ---------------------------------------------------------------------------
 
 /** Kept as they are: the reader knows them. */
-const KEEP = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'li', 'strong', 'b', 'em', 'i', 'br', 'section', 'article', 'header', 'footer']);
+const KEEP = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquote', 'ul', 'ol', 'li', 'strong', 'b', 'em', 'i', 'br', 'section', 'article', 'header', 'footer', 'code', 'kbd', 'samp', 'tt', 'pre', 'hr', 'table', 'caption', 'thead', 'tbody', 'tfoot', 'tr', 'td', 'th']);
 /** Blocks the reader has no kind of its own for: their words stay, as paragraphs. */
-const AS_BLOCK = new Set(['main', 'aside', 'nav', 'address', 'details', 'summary', 'dl', 'dt', 'dd', 'figcaption', 'fieldset', 'legend', 'center', 'hgroup', 'caption', 'menu']);
+const AS_BLOCK = new Set(['main', 'aside', 'nav', 'address', 'details', 'summary', 'dl', 'dt', 'dd', 'figcaption', 'fieldset', 'legend', 'center', 'hgroup', 'menu']);
 
 const hasClass = (el: HElement, name: string) => (el.attrs.class ?? '').split(/\s+/).includes(name);
 const textOf = (n: HNode): string => (typeof n === 'string' ? n : n.children.map(textOf).join(''));
@@ -637,7 +633,6 @@ function lineText(n: HNode, report: HtmlReport): string {
   if (typeof n === 'string') return n;
   const inner = n.children.map((c) => lineText(c, report)).join('');
   if (!inner.trim()) return inner;
-  if (n.tag === 'pre') report.code++;
   if (n.tag === 's' || n.tag === 'strike' || n.tag === 'del') report.struck++;
   if (!isScript(n)) return inner;
   report.raised++;
@@ -647,7 +642,6 @@ function lineText(n: HNode, report: HtmlReport): string {
 
 function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre = false, places?: PostPlaces): RichDomNode[] {
   const out: RichDomNode[] = [];
-  let cells = 0;
   for (const node of nodes) {
     if (typeof node === 'string') {
       if (!pre) out.push(node);
@@ -698,17 +692,6 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
       const href = node.attrs.href;
       const rel = relsFromAttribute(node.attrs.rel);
       out.push({ tag: 'a', ...(href !== undefined ? { href } : {}), ...(node.attrs.target === '_blank' ? { newTab: true } : {}), ...(rel.length ? { rel } : {}), children: kids() });
-    } else if (tag === 'table') {
-      report.tables++;
-      out.push({ tag: 'div', children: kids() });
-    } else if (tag === 'tr') out.push({ tag: 'p', children: kids() });
-    else if (tag === 'td' || tag === 'th') {
-      // Cells of a row, one after another on its line.
-      if (cells++) out.push(' · ');
-      out.push({ tag: 'span', children: kids() });
-    } else if (tag === 'pre') {
-      if (textOf(node).trim()) report.code++;
-      out.push({ tag: 'div', children: kids() });
     } else if (tag === 'sup' && places && Object.hasOwn(node.attrs, 'data-fn')) {
       // A block-editor footnote's number: it reads "[1]" rather than as a superscript, its note listed under Footnotes.
       out.push({ tag: 'span', children: ['[', ...kids(), ']'] });
@@ -721,9 +704,8 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
       report.ticked += node.children.filter((c) => typeof c !== 'string' && c.tag === 'li' && hasClass(c, 'so-task-done')).length;
       out.push({ tag, check: true, children: kids() });
     }
-    else if (tag === 'hr') out.push({ tag: 'div', children: [] });
     else if (KEEP.has(tag)) out.push({ tag, children: kids() });
-    else if (AS_BLOCK.has(tag) || tag === 'thead' || tag === 'tbody' || tag === 'tfoot') out.push({ tag: 'div', children: kids() });
+    else if (AS_BLOCK.has(tag)) out.push({ tag: 'div', children: kids() });
     else out.push({ tag: 'span', children: kids() });
   }
   return out;
@@ -735,7 +717,8 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
  */
 export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: HtmlReport = emptyReport()): RichText {
   let text = html;
-  if (opts.shortcodes) text = readShortcodes(text, report, opts.gallery);
+  // Code shows its shortcodes as written: they are read only outside it.
+  if (opts.shortcodes) text = outsideCode(text, (t) => readShortcodes(t, report, opts.gallery));
   if (opts.autop) text = autop(text);
   const scan: PostScan | undefined = opts.wordpress ? { nodes: 0, ids: new Set(), numbered: new Set(), block: false } : undefined;
   const parsed = parseHtml(text, report, scan, true);
@@ -744,6 +727,17 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
   const { blocks, droppedLinks } = blocksFromDom(tree, {}, { link: opts.link });
   report.droppedLinks += droppedLinks;
   return blocks;
+}
+
+/** `fn` applied to the parts of `html` outside its code (`<pre>` and `<code>`), which stays as written. */
+function outsideCode(html: string, fn: (text: string) => string): string {
+  if (!/<(?:pre|code)[\s>]/i.test(html)) return fn(html);
+  const kept: string[] = [];
+  // Each piece of code stands in as a mark no post holds, so nothing read around it reaches into it.
+  const clean = html.replace(/[\uE000\uE001]/g, '');
+  let text = eachPair(clean, /<pre[\s>]/, /<\/pre>/, (m) => `\uE000${kept.push(m) - 1}\uE001`);
+  text = eachPair(text, /<code[\s>]/, /<\/code>/, (m) => `\uE000${kept.push(m) - 1}\uE001`);
+  return fn(text).replace(/\uE000(\d+)\uE001/g, (_m, i: string) => kept[Number(i)]);
 }
 
 /**
