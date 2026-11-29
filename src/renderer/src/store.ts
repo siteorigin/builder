@@ -15,6 +15,7 @@ import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
 import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages, type ChatTextFiles } from './lib/chatDrafts';
+import { holdQueuedAfter, keptWithQueue, type ChatQueue } from './lib/chatQueue';
 import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, sendTyped, setDraft, trackApply, type ApplyOutcome } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
@@ -458,6 +459,8 @@ export interface State {
    * waits for the author to send it from the chat, or while it is being sent.
    */
   chatRequest: { id: string; text: string; context: ChatContext; workspaceKey: string; held?: boolean } | null;
+  /** Follow-ups written while a request ran, each sent after it (#1998): one per conversation, this opening's alone. */
+  chatQueue: ChatQueue;
   /** What the next message is about: the open page (or Home), and how far an edit may reach (see chatTarget.editScope). */
   chatContextEnabled: { page: boolean; scope: ChatEditScope };
   /**
@@ -651,6 +654,7 @@ const live = create<State>((set) => ({
   chatTextFiles: {},
   chatAnswer: { key: '', text: '' },
   chatRequest: null,
+  chatQueue: {},
   chatContextEnabled: { page: true, scope: 'selection' },
   chatTargetSite: null,
   chatSiteGrants: {},
@@ -1217,9 +1221,13 @@ export function attachToChat(opening: string, assetId: string) {
 
 /** Save drafts and the open conversation to the project they belong to, as they change. */
 export function persistChatState(s: State, prev: State) {
+  // A queued follow-up is saved as part of its conversation's draft (#1998): closed or reloaded before it is sent, it
+  // comes back in the box.
+  const was = keptWithQueue(prev.chatDrafts, prev.chatImages, prev.chatTextFiles, prev.chatQueue, prev.snapshot?.workspaceKey);
+  const now = keptWithQueue(s.chatDrafts, s.chatImages, s.chatTextFiles, s.chatQueue, s.snapshot?.workspaceKey);
   const out = chatStatePatch(
-    { key: prev.snapshot?.workspaceKey ?? null, drafts: prev.chatDrafts, images: prev.chatImages, files: prev.chatTextFiles, conversationId: prev.conversation?.id ?? null, grants: prev.chatSiteGrants },
-    { key: s.snapshot?.workspaceKey ?? null, drafts: s.chatDrafts, images: s.chatImages, files: s.chatTextFiles, conversationId: s.conversation?.id ?? null, grants: s.chatSiteGrants }
+    { key: prev.snapshot?.workspaceKey ?? null, drafts: was.drafts, images: was.images, files: was.files, conversationId: prev.conversation?.id ?? null, grants: prev.chatSiteGrants },
+    { key: s.snapshot?.workspaceKey ?? null, drafts: now.drafts, images: now.images, files: now.files, conversationId: s.conversation?.id ?? null, grants: s.chatSiteGrants }
   );
   if (out) void api.project.saveLocalState(out.patch, out.key);
 }
@@ -2107,12 +2115,15 @@ export function applyAiEvent(e: AiEvent) {
     if (!ask) aiEpoch++;
     // A request whose project closed mid-run (tagged with no conversation) ends for no project open now.
     const detached = e.conversationId === '' || (s.activeRunId === e.runId && s.runConversationId === '');
+    // A follow-up queued behind a request the author stops is theirs to send once they have seen how it ended: the
+    // request can still finish cleanly after Stop is pressed (#1998).
+    const stopped = e.status === 'stopping' ? holdQueuedAfter(s.chatQueue, e.runId, 'You stopped the request before it.') : s.chatQueue;
     // A held edit Save now refused because this request changed what it writes no longer waits on it once it has ended.
     const ended = terminal && !ask && s.heldEdits.some((h) => h.waitsForEnd) ? { heldEdits: s.heldEdits.map((h) => (h.waitsForEnd ? { ...h, waitsForEnd: undefined, note: undefined } : h)) } : {};
     setState(
       terminal
         ? { runStatus: null, activeRunId: null, runMode: null, runConversationId: null, runSaveable: false, runCapturing: false, ...ended, ...(ask || detached ? {} : { aiOutcome: { run: e.status!, runId: e.runId } }) }
-        : { runStatus: e.status!, activeRunId: e.runId, runMode: ask ? 'ask' : 'edit', runConversationId: detached ? '' : e.conversationId, runSaveable: !ask && e.status === 'awaiting-input' && !!e.saveable, runCapturing: !ask && !!e.capturing }
+        : { runStatus: e.status!, activeRunId: e.runId, runMode: ask ? 'ask' : 'edit', runConversationId: detached ? '' : e.conversationId, runSaveable: !ask && e.status === 'awaiting-input' && !!e.saveable, runCapturing: !ask && !!e.capturing, ...(stopped !== s.chatQueue ? { chatQueue: stopped } : {}) }
     );
     // What the request learned about a local server (it answered, or it is down) is what Chat shows next.
     if (terminal && getState().settings?.ai.provider === 'local') void refreshProviders();

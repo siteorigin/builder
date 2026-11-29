@@ -34,10 +34,19 @@ describe('the question the composer answers', () => {
   it('answers on Enter when the box has text, and sends nothing for an empty box', () => {
     expect(composerAction({ text: 'Calm and understated', waiting: true, running: true })).toBe('answer');
     expect(composerAction({ text: '   \n', waiting: true, running: true })).toBe('none');
-    // Back to ordinary chat once the question is answered: held while the run works, sent after it ends.
+    // Back to ordinary chat once the question is answered: queued while this conversation's run works (#1998), held
+    // while another conversation's does, sent after it ends.
+    expect(composerAction({ text: 'Now the footer', waiting: false, running: true, queue: true })).toBe('queue');
     expect(composerAction({ text: 'Now the footer', waiting: false, running: true })).toBe('hold');
     expect(composerAction({ text: 'Now the footer', waiting: false, running: false })).toBe('send');
     expect(composerAction({ text: '', waiting: false, running: false })).toBe('none');
+  });
+
+  it('never queues the message that comes back with the Enter that sent an answer (#1998)', () => {
+    // The run resumes at once after a typed answer: the same key press is not a follow-up.
+    expect(composerAction({ text: 'Now the footer', waiting: false, running: true, queue: true, sinceAnswerMs: 200 })).toBe('none');
+    expect(composerAction({ text: 'Now the footer', waiting: false, running: true, queue: true, sinceAnswerMs: 5000 })).toBe('queue');
+    expect(composerAction({ text: 'Now the footer', waiting: false, running: false, sinceAnswerMs: 200 })).toBe('none');
   });
 
   it('takes `/clear` on its own as the command, never as a message or an answer (#1356)', () => {

@@ -58,13 +58,16 @@ export const ANSWER_ECHO_MS = 1000;
  * after the current request, or nothing. An empty box sends nothing, and an Enter that comes right after a typed
  * answer never sends the message the composer shows again once the question is answered.
  */
-export function composerAction(opts: { text: string; waiting: boolean; running: boolean; sinceAnswerMs?: number }): 'answer' | 'send' | 'hold' | 'clear' | 'none' {
+export function composerAction(opts: { text: string; waiting: boolean; running: boolean; queue?: boolean; sinceAnswerMs?: number }): 'answer' | 'send' | 'queue' | 'hold' | 'clear' | 'none' {
   if (!opts.text.trim()) return 'none';
   // `/clear` is never sent, not even as an answer: Chat clears the conversation or says why it can't (#1356).
   if (isClearCommand(opts.text)) return 'clear';
   if (opts.waiting) return 'answer';
-  if (opts.running) return 'hold';
-  return (opts.sinceAnswerMs ?? Infinity) < ANSWER_ECHO_MS ? 'none' : 'send';
+  // The run carries on once answered: the message that comes back is neither sent nor queued by the same Enter.
+  if ((opts.sinceAnswerMs ?? Infinity) < ANSWER_ECHO_MS) return 'none';
+  // A request in this conversation takes a follow-up to send after it (#1998); one in another keeps it here.
+  if (opts.running) return opts.queue ? 'queue' : 'hold';
+  return 'send';
 }
 
 /**
