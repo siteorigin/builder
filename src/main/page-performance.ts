@@ -57,11 +57,15 @@ export const MEASURE_PAGE = `(() => {
     out.push(sizes.slice(from));
     return out.map((e) => e.trim()).filter(Boolean);
   };
-  /** The width sizes gives an image shown \`own\` CSS pixels wide: "auto" is that width, as the browser takes it for a lazy image. */
-  const slot = (sizes, own) => {
-    for (const entry of entries(sizes)) {
+  /**
+   * The width sizes gives an image shown \`own\` CSS pixels wide: a leading "auto" is that width for a lazy image, and
+   * passed over for any other, as browsers pass over it for an image they load at once.
+   */
+  const slot = (sizes, own, lazy) => {
+    for (const [i, entry] of entries(sizes).entries()) {
       const m = /^(\\(.*\\))\\s+([^()\\s][\\s\\S]*)$/.exec(entry);
       const value = m ? m[2].trim() : entry;
+      if (value === 'auto' && !m && !(lazy && i === 0)) continue;
       if (m) {
         try { if (!matchMedia(m[1]).matches) continue; } catch { return null; }
       }
@@ -115,7 +119,7 @@ export const MEASURE_PAGE = `(() => {
       neededWidth: needed,
       // A plain file's own width; a srcset's chosen candidate's. A density-described set says neither.
       fileWidth: chosen ? chosen.w : srcset.trim() ? null : img.naturalWidth,
-      slotWidth: set ? slot(sizes || '100vw', w) : null,
+      slotWidth: set ? slot(sizes || '100vw', w, (img.getAttribute('loading') || '').toLowerCase() === 'lazy') : null,
       sizes: set ? sizes : null,
       inView: r.top < vh && r.bottom > 0 && r.left < vw && r.right > 0,
       area: Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0))
