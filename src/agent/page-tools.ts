@@ -6,7 +6,7 @@
  * nowhere named for the links, the only page, a redirect loop) come back as they are. Every schema is closed and plain.
  */
 import { z } from 'zod';
-import type { EditOperation } from '@shared/ops';
+import type { EditOperation, ToolError } from '@shared/ops';
 import { redirectRecords } from '@shared/redirects';
 import { pageIdFor } from './context';
 import { fieldError, type FieldIssue } from './macros';
@@ -87,7 +87,7 @@ export async function runManageRedirects(args: ManageRedirectsArgs, host: ToolHo
   const out = await applySelected([op], host, label.slice(0, 120), callId);
   if (out.ok || args.action === 'add') return out;
   // An old address the site does not keep: say which it does, so the next call can name one.
-  const content = out.content as { revision?: number; error?: { message: string } };
+  const content = out.content as { revision?: number; error?: ToolError };
   if (!content.error || !/not an old address the site keeps/.test(content.error.message)) return out;
   // Each with where it sends visitors, so the next call can tell which one the user meant.
   const where = (r: { pageId?: string; entryId?: string; to?: string }) => (r.pageId ? (state.pages[r.pageId]?.route ?? r.pageId) : (r.to ?? r.entryId ?? '?'));
