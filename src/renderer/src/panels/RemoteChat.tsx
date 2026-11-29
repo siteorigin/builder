@@ -408,7 +408,7 @@ export function RemoteChat() {
       ...(scope === 'selection' && selLabel ? { selectionLabel: selLabel.slice(0, LIVE_AI_LABEL_MAX) } : {})
     };
     const sentPin = pinned ?? pinNow(scope);
-    patchDraft(remote.joinId, { sending: request });
+    patchDraft(remote.joinId, { sending: text });
     try {
       const sent = await api.remote.aiSend(remote.joinId, request, context);
       if (sent.ok) {
