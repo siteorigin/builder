@@ -23,7 +23,6 @@ import { clipText } from '@shared/visitor-text';
 import { editedGeneratedFile, projectReadme, settleServerHook, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, ownNotFoundFileStop, pageRelativeAddresses, readNotFoundPage, srcsetUrls } from '../../src/main/export';
 import { StaticPreviews } from '../../src/main/static-preview';
 import { docChanges } from '../../src/main/project/turn-review';
-import { visibleReach } from '@agent/preview-check';
 import { ProjectSession } from '../../src/main/project/session';
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
