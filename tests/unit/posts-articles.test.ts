@@ -276,7 +276,15 @@ describe('pictures in posts as uses of the library', () => {
     expect(applyOperations(s0, [{ type: 'asset.replace', assetId: 'img_a', withAssetId: 'img_b', uses: [{ kind: 'pageSharing', pageId: home }] }]).results[0].altReview).toEqual([]);
     // Saved with the workspace, the check comes back as it was.
     const snap = { revision: 1, history: { entries: [] }, state: r.state, aiBusy: false } as unknown as Parameters<typeof readAltReviews>[0];
-    expect(readAltReviews(snap, [{ entryId: 'h1', assetId: 'img_a', withId: 'img_b', review }])[0]?.review).toEqual(review);
+    const damaged = [{ ...review[0], path: ['body', 'x'] }, { ...review[0], path: ['values', 'hero'] }, { ...review[0], entryId: undefined }];
+    expect(readAltReviews(snap, [{ entryId: 'h1', assetId: 'img_a', withId: 'img_b', review: [...review, ...damaged] }])[0]?.review).toEqual(review);
+  });
+
+  it('lists a picture with its own description in a draft post too (#1862)', () => {
+    const s0 = withBody(blog(), [{ type: 'image', assetId: 'img_a', alt: 'Winter light in the studio' }], 'en_winter');
+    expect(s0.collections.posts.entries.en_winter.draft).toBe(true);
+    const r = applyOperations(s0, [{ type: 'asset.replace', assetId: 'img_a', withAssetId: 'img_b' }]);
+    expect(r.results[0].altReview).toEqual([{ collectionId: 'posts', entryId: 'en_winter', path: ['body', 0], reason: 'custom', alt: 'Winter light in the studio' }]);
   });
 
   it('lists every picture in a post that Locate file gives another file, with its description or none (#1862)', () => {

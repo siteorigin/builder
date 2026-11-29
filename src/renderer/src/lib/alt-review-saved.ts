@@ -41,7 +41,8 @@ const isPlace = (u: unknown): u is AltReview => {
   const r = u as Record<string, unknown>;
   if ((r.reason !== 'custom' && r.reason !== 'missing') || typeof r.alt !== 'string' || !Array.isArray(r.path) || !r.path.every((s) => typeof s === 'string' || typeof s === 'number')) return false;
   if (typeof r.definitionId === 'string') return true;
-  if (typeof r.collectionId === 'string' || typeof r.entryId === 'string') return typeof r.collectionId === 'string' && typeof r.entryId === 'string';
+  // A picture in a post's text, by its block's position there (EntryPlace).
+  if (r.collectionId !== undefined || r.entryId !== undefined) return typeof r.collectionId === 'string' && typeof r.entryId === 'string' && r.path.length === 2 && r.path[0] === 'body' && Number.isInteger(r.path[1]) && (r.path[1] as number) >= 0;
   const owner = r.owner as Record<string, unknown> | null;
   return !!owner && typeof owner === 'object' && typeof owner.kind === 'string' && typeof owner.id === 'string' && typeof r.nodeId === 'string';
 };
