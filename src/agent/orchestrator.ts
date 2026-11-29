@@ -30,7 +30,7 @@ import { activityLabel } from './activity-label';
 import { asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, asksForCollection, asksToFindText, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -2052,6 +2052,8 @@ export class Orchestrator {
     const collectionAsked = !ask && (asksForCollection(userMsg.text, session.state) || (CONTINUE.test(userMsg.text) && !!request && asksForCollection(request, session.state)));
     const sourceAsked = asksForSource(userMsg.text, session.state) || (CONTINUE.test(userMsg.text) && !!request && asksForSource(request, session.state));
     const performanceAsked = asksForPerformance(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksForPerformance(request));
+    /** The author asks to find words, or change them wherever they are (#1948): a small run is then offered the site-wide search and replace. */
+    const contentAsked = asksToFindText(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksToFindText(request));
     /** The author asks to go to a page (#1357): only then is the run offered open_page. A collaborator's request never moves the host's editor. */
     const pageAsked = !run.delegation && asksToOpenPage(userMsg.text, session.state);
     // The brief is the author's own (#518): only their own message, asking in so many words, lets a run change it
@@ -2186,6 +2188,7 @@ export class Orchestrator {
         ...(collectionAsked || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post)) ? { collectionRequest: true } : {}),
         ...(sourceAsked ? { sourceRequest: true } : {}),
         ...(performanceAsked ? { performanceRequest: true } : {}),
+        ...(contentAsked ? { contentRequest: true } : {}),
         ...(delegation ? { delegated: true } : {}),
         ...(pageAsked ? { pageRequest: true } : {}),
         ...(openAsked ? { openRequest: true } : {}),

@@ -17,34 +17,34 @@ const DEFAULT_SEARCH_HITS = 20;
 const MAX_LISTED = 30;
 const MAX_NOT_REPLACED = 10;
 
-const QUERY = z.string().min(1).max(200).describe('The words to find, exactly as written: literal characters, any spacing between words.');
-const MATCH_CASE = z.boolean().optional().describe('Only where the capitals match. Default false.');
-const WHOLE_WORD = z.boolean().optional().describe('Only where the words stand on their own, never inside a longer word. Default false.');
+const QUERY = z.string().min(1).max(200).describe('Literal words.');
+const MATCH_CASE = z.boolean().optional();
+const WHOLE_WORD = z.boolean().optional().describe('Never inside a longer word.');
 
 export const SEARCH_CONTENT_ARGS = z.object({
   query: QUERY,
   matchCase: MATCH_CASE,
   wholeWord: WHOLE_WORD,
-  offset: z.number().int().min(0).optional().describe('The match to start from: 0, or the nextOffset a search returned.'),
-  limit: z.number().int().min(1).max(MAX_SEARCH_HITS).optional().describe(`How many matches (default ${DEFAULT_SEARCH_HITS}).`)
+  offset: z.number().int().min(0).optional(),
+  limit: z.number().int().min(1).max(MAX_SEARCH_HITS).optional()
 });
 
 export const REPLACE_TEXT_ARGS = z.object({
   query: QUERY,
-  replacement: z.string().max(2000).describe('The words to put in place of each match, exactly as they should read; "" removes them.'),
+  replacement: z.string().max(2000).describe('"" removes the words.'),
   matchCase: MATCH_CASE,
   wholeWord: WHOLE_WORD,
-  includeLinks: z.boolean().optional().describe('Also change the destinations (link addresses, emails, phone numbers) the words are found in. Default false: only the words visitors read.'),
-  matchIds: z.array(z.string().min(1).max(1000)).min(1).max(200).optional().describe('Only these matches, by the ids search_site_content returned at this revision. Omitted: every match.'),
-  expectedRevision: z.number().int().optional().describe('The revision your search read. Mismatches are rejected; search again.')
+  includeLinks: z.boolean().optional().describe('Also link destinations.'),
+  matchIds: z.array(z.string().min(1).max(1000)).min(1).max(200).optional().describe('Only these search_site_content ids.'),
+  expectedRevision: z.number().int().optional()
 });
 
 export const SEARCH_CONTENT_DESCRIPTION =
-  'Find words anywhere in the site, exactly as written: the site name and default description, every page (its sections, table cells and its own search title and description), the shared header and footer, collection layouts and every collection entry (title, excerpt, text, search settings and custom fields), and the destinations links go to. Use it to find where a phrase, name, phone number, email or address appears instead of reading pages and entries one by one. Returns the total and a page of matches, each with its id, the words around it and where it is: owner and nodeId with prop, itemId, field, rowId or columnId for page content; entry with collectionId, entryId and field; or setting for the site or a page. blocked says why a match cannot be replaced from chat. More: offset=nextOffset.';
-export const SEARCH_CONTENT_BRIEF = 'Find words across the whole site (pages, header, footer, tables, search settings, entries), each match with its id, where it is and the words around it. More: offset=nextOffset.';
+  'Find words anywhere in the site, as written: its name and description, pages (sections, table cells, search settings), header, footer, collection layouts and entries, and link destinations. Use it rather than reading pages and entries one by one. Returns total and matches, each with id, the words around it and where: owner and nodeId with prop, itemId, field or rowId and columnId; entry; or setting. blocked: why it cannot be replaced. More: offset=nextOffset.';
+export const SEARCH_CONTENT_BRIEF = 'Find words across the site (pages, header, footer, tables, search settings, entries): each match with its id, where it is and the words around it. More: offset=nextOffset.';
 export const REPLACE_TEXT_DESCRIPTION =
-  'Replace words wherever they appear in what this request may change, in one step the author can undo: page text, rich text (its formatting and links kept), list items, table cells, the site name and description, pages\' and entries\' search titles and descriptions, and collection entries. Literal text, the same matching as search_site_content; includeLinks also changes destinations; matchIds narrows it to chosen matches. Matches it cannot change (in a component\'s design, a synced collection, part of a link, or outside what this request may change) are left as they are and listed with why. Returns how many matches it replaced and where. Call it once with every match rather than once per page.';
-export const REPLACE_TEXT_BRIEF = 'Replace words everywhere this request may change (text, rich text, tables, search settings, entries) in one undoable step. Returns how many it replaced and where, and any it could not, with why.';
+  'Replace words wherever they appear in what this request may change, as one undoable step: text, rich text (formatting and links kept), lists, table cells, site and page settings, and entries. Matches as search_site_content does; includeLinks also changes destinations. Returns how many it replaced and where, and what it left alone, with why. Call it once, not once per page.';
+export const REPLACE_TEXT_BRIEF = 'Replace words everywhere this request may change, in one undoable step. Returns how many it replaced and where, and what it left alone, with why.';
 
 type Located = Record<string, unknown>;
 

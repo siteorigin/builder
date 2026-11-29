@@ -666,6 +666,13 @@ const ATTACHED_FILE_TOOLS: ToolName[] = ['read_attached_file'];
 /** Finding and replacing words across the site (#1948): offered by mode, the replacement only where the run may change the site. */
 const CONTENT_TOOLS: ToolName[] = ['search_site_content', 'replace_site_text'];
 const contentTools = (): ToolDefinition[] => CONTENT_TOOLS.map(plainTool);
+
+/**
+ * Whether a request typed into the chat asks to find words or change them wherever they are (#1948): a small model is
+ * offered search_site_content and replace_site_text only then, keeping its window for the rest otherwise.
+ */
+export const asksToFindText = (text: string): boolean =>
+  /\b(?:find|search|look(?:ing)? for|where(?:ver)?|appears?|appearing|mentions?|mentioned|occurrences?|instances?|replace[sd]?|replacing|rename[sd]?|renaming|swap|everywhere|throughout|across|every (?:page|mention|place|time)|all (?:pages|mentions|places|instances|occurrences)|change (?:all|every)|update (?:all|every))\b/i.test(text);
 const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_review_editions', 'capture_review_edition', 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief']);
 /**
  * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, its Project
@@ -951,6 +958,10 @@ function runTools(opts: {
   performanceRequest?: boolean;
   /** The run is a live-session collaborator's (#769): it reads nothing of the author's own exports. */
   delegated?: boolean;
+  /** The request asks to find words or change them wherever they are (see asksToFindText): a small run that may change
+   *  the site is offered the site-wide search and replace, which it otherwise leaves out to keep its window. A question
+   *  always has the search. */
+  contentRequest?: boolean;
 }): RunTools {
   const { state, selection, capabilities, codeEnabled, definitionOps } = opts;
   const focused = !!opts.focused || capabilities.toolCalling === 'constrained-json' || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
@@ -997,6 +1008,8 @@ function runTools(opts: {
     return { tools: [...micro, definitionRead(opts.definitionTarget.definitionId), ...reads, plainTool('search_assets'), plainTool('request_clarification')], mode: 'definition', focused };
   }
   const general = toolDefinitions({ codeEnabled, definitionOps });
+  // Words found and replaced across the site: a small model gets them only when the request asks.
+  const content = !focused || opts.contentRequest ? contentTools() : [];
   // An installed theme component the run needs a newer version of is updated first: offered while there is one this run
   // may update and then change with the tools it has.
   const update = (reach: UpdateReach) => themeUpdateTools(state, reach);
@@ -1014,7 +1027,7 @@ function runTools(opts: {
     // Content too long to show whole in the selection can still be read whole, a part at a time, before it is changed.
     const reads = selectionAbridged(state, selection) ? general.filter((t) => t.name === 'inspect_element') : [];
     // Words in the selection are replaced with the rest of the site's matches left alone, which it may not change.
-    return { tools: focused ? [...micro, ...mine(true), ...reads, ...assets, ...contentTools()] : [...micro, ...mine(false), ...general, ...contentTools(), ...lists], mode: 'selection', focused };
+    return { tools: focused ? [...micro, ...mine(true), ...reads, ...assets, ...content] : [...micro, ...mine(false), ...general, ...content, ...lists], mode: 'selection', focused };
   }
   // A component's own design changes no placement; once the user lets the run change more, it may update one.
   // So is a collection loop in a component's design, or a list of a component placed in it.
@@ -1034,7 +1047,7 @@ function runTools(opts: {
     const updates = pageId ? update({ kind: 'page', pageId, sectionsOnly: focused }) : [];
     // A list on the page shows a collection's entries through connect_collection_list, for this page's own sections.
     const lists = pageId && (!focused || opts.collectionRequest) ? connectListTools(state, { kind: 'page', id: pageId }) : [];
-    return { tools: [upsert, ...seo, ...own, ...contentTools(), ...updates, ...lists, ...entryReads(state)], mode: 'page', focused, code: codeEnabled };
+    return { tools: [upsert, ...seo, ...own, ...content, ...updates, ...lists, ...entryReads(state)], mode: 'page', focused, code: codeEnabled };
   }
   const defines = !focused || !!opts.collectionRequest;
   const macros: ToolDefinition[] = [
@@ -1070,7 +1083,7 @@ function runTools(opts: {
   // A page run asks to widen before it makes a component, so once allowed a small model asked for one can also write it
   // in code: that one operation, and the page tool places what it made.
   const code = focused && codeEnabled && opts.widenedFromPage && (opts.componentRequest || opts.svelteRequest) ? toolDefinitions({ codeEnabled, definitionOps: false, operations: new Set<OperationType>(['component.createCode']) }).filter((t) => t.name === 'apply_operations') : [];
-  return { tools: [...macros, ...contentTools(), ...kept, ...code, ...update(focused ? { kind: 'sections' } : { kind: 'site' }), ...(focused ? general.filter((t) => t.name !== 'apply_operations' && t.name !== COMPONENT_CHECK).map(reads) : general)], mode: 'site', focused };
+  return { tools: [...macros, ...content, ...kept, ...code, ...update(focused ? { kind: 'sections' } : { kind: 'site' }), ...(focused ? general.filter((t) => t.name !== 'apply_operations' && t.name !== COMPONENT_CHECK).map(reads) : general)], mode: 'site', focused };
 }
 
 /**
