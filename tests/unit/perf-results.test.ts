@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PerfRecord } from '../../src/shared/perf';
-import { changeMarkdown, changeTables, compareMetric, compareResults, median, memoryMetric, noiseBand, protocolDifference, summarize, summarizeCase, Trace, withAbsentRoles, type CaseResult, type Iteration, type RunResult, type Unit } from '../../scripts/perf/results';
+import { changeMarkdown, changeTables, compareMetric, compareResults, isGrowthMetric, median, memoryMetric, noiseBand, protocolDifference, summarize, summarizeCase, Trace, withAbsentRoles, type CaseResult, type Iteration, type RunResult, type Unit } from '../../scripts/perf/results';
 import { MEMORY_PROTOCOL, type MemoryReading } from '../../scripts/perf/memory';
 
 let seq = 0;
@@ -337,6 +337,9 @@ describe('memory in results', () => {
     expect(md).not.toContain('200.0%');
     // A reading's own figure is not a growth: it keeps its percentage.
     expect(metrics.find((m) => m.metric === rss)!.changePct).toBe(-20);
+    // Any scenario's own growth reads so; a figure merely named for growth, or one deeper down, does not.
+    expect(['photoReads.versioned.growth.mediaReads', 'memory.close.growth.total'].map(isGrowthMetric)).toEqual([true, true]);
+    expect(['welcomeReopens.closed31.editorWorkingSet', 'open.growthMs', 'welcomeReopens.step31.growth.editor.set'].map(isGrowthMetric)).toEqual([false, false, false]);
   });
 
   it('print the editor’s DOM as counts in its reading’s table, and its growth as a signed count, never a percentage', () => {

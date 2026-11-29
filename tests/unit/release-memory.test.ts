@@ -75,17 +75,17 @@ describe('giving back what a closed project left in the editor’s renderer (#19
     vi.useFakeTimers();
     const { r, release } = made();
     r.owed();
-    r.stands();
+    const stood = r.stands();
     vi.advanceTimersByTime(AFTER - 1);
     // File > Open Project… at the last moment, its chooser left open: Welcome still stands.
     r.forgone();
     vi.advanceTimersByTime(AFTER * 10);
     expect(release).not.toHaveBeenCalled();
     // Nor once the chooser is closed and Welcome stands afresh: that close is forgone.
-    const again = r.stands();
+    stood();
+    r.stands();
     vi.advanceTimersByTime(AFTER * 10);
     expect(release).not.toHaveBeenCalled();
-    again();
     // The next close owes again, and is given back in its own time.
     r.owed();
     vi.advanceTimersByTime(AFTER);

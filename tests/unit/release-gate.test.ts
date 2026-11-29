@@ -31,6 +31,24 @@ describe('the bridge gives nothing back while a project is being opened, made or
     expect(release).toHaveBeenCalledTimes(1);
   });
 
+  it('gives nothing back for a close that came while an open was under way, even once the open has answered, until a close of its own', async () => {
+    const release = vi.fn();
+    const gate = createReleaseGate(release);
+    const open = pending<{ ok: boolean }>();
+    // File > Open Project… over an open project: the project before it closes while the open is under way.
+    const opening = gate.during(open.call)('/sites/harbour');
+    gate.closed();
+    open.settle().resolve({ ok: true });
+    await opening;
+    // The open has answered, but its project may still be on its way to the editor, Welcome standing meanwhile.
+    gate.release();
+    expect(release).not.toHaveBeenCalled();
+    // The project it opened is closed in its turn, with nothing under way: that close's memory goes back.
+    gate.closed();
+    gate.release();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   it('counts each call under way, and one that failed as ended', async () => {
     const release = vi.fn();
     const gate = createReleaseGate(release);
@@ -38,6 +56,8 @@ describe('the bridge gives nothing back while a project is being opened, made or
     const join = pending<void>();
     const made = gate.during(create.call)();
     const joined = gate.during(join.call)();
+    gate.release();
+    expect(release).not.toHaveBeenCalled();
     create.settle().reject(new Error('The project could not be created'));
     await expect(made).rejects.toThrow('could not be created');
     gate.release();
