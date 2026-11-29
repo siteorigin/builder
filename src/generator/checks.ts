@@ -1178,7 +1178,7 @@ export interface EmptySection {
  * reached from its roots through plain elements (not inside another list or component). Null for a design with none,
  * such as a text section or one whose only optional part is a button.
  */
-function contentListOf(def: ComponentDefinition): { prop: string; schema: Extract<PropSchema, { type: 'list' }> } | null {
+function contentListOf(def: ComponentDefinition, outlined = false): { prop: string; schema: Extract<PropSchema, { type: 'list' }> } | null {
   const tree = def.tree;
   if (def.kind !== 'managed' || !tree) return null;
   const seen = new Set<string>();
@@ -1186,7 +1186,7 @@ function contentListOf(def: ComponentDefinition): { prop: string; schema: Extrac
     const n = tree.nodes[id];
     if (!n || n.kind !== 'element' || seen.has(id)) return null;
     seen.add(id);
-    if (n.collapseEmpty)
+    if (n.collapseEmpty || outlined)
       for (const c of n.children) {
         const r = tree.nodes[c];
         const prop = r?.kind === 'repeat' ? repeatProp(r) : undefined;
@@ -1205,6 +1205,13 @@ function contentListOf(def: ComponentDefinition): { prop: string; schema: Extrac
   }
   return null;
 }
+
+/**
+ * Foundation's sections whose markup shows nothing outside their list but the words and links their shipped outline
+ * keeps (generator/shipped-outlines.ts), so the outline says whether they show visitors anything. A section with a
+ * picture, body text, form or control of its own outside the list is left out: its outline cannot see those.
+ */
+const LIST_SECTIONS: ReadonlySet<string> = new Set(['media.gallery', 'media.carousel', 'content.news', 'content.pages']);
 
 /** What fills a design's content list, for a finding about it being empty. */
 function listFix(n: GraphNode & { kind: 'instance' }, prop: string, schema: Extract<PropSchema, { type: 'list' }>): { what: string; fix: string } {
@@ -1228,7 +1235,13 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
   const out: EmptySection[] = [];
   const reported = new Set<string>();
   const lists = new Map<string, ReturnType<typeof contentListOf>>();
-  const listOf = (def: ComponentDefinition) => (lists.has(def.id) ? lists.get(def.id)! : lists.set(def.id, contentListOf(def)).get(def.id)!);
+  // A shipped Foundation section that is its heading over one list is walked as the design its markup stands for.
+  const outline = (def: ComponentDefinition) => (LIST_SECTIONS.has(def.componentId) ? shippedOutline(state, def) : undefined);
+  const listOf = (def: ComponentDefinition) => {
+    if (lists.has(def.id)) return lists.get(def.id)!;
+    const outlined = def.kind === 'code' ? outline(def) : undefined;
+    return lists.set(def.id, outlined ? contentListOf(outlined, true) : contentListOf(def)).get(def.id)!;
+  };
   // The nodes on the way down, whose styles decide whether what is inside them shows at any size (see
   // firstSectionImages): read only where a section may be reported, so a page with none pays nothing for them.
   const path: Array<{ n: GraphNode; scope: Scope; def: ComponentDefinition | undefined }> = [];
@@ -1246,6 +1259,7 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
     ...(entry ? { entry } : {}),
     // A panel a visitor can open (a tab not chosen at first) shows its sections too.
     everyState: true,
+    outline,
     node: (n, scope, reportId, _inDef, def) => {
       path.push({ n, scope, def });
       const last = open[open.length - 1];

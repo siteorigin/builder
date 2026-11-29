@@ -146,8 +146,7 @@ describe('sections with no content (#881)', () => {
     expect(emptySections(s, home(s)).map((e) => [e.nodeId, e.what])).toEqual([[placed[0].id, 'video']]);
   });
 
-  // Release gap: emptySections (src/generator/checks.ts) finds lists in managed trees only, so an empty release Gallery, Carousel, News list or Page list goes unreported.
-  it.fails.each(['media.gallery', 'media.carousel', 'content.news', 'content.pages'])('reports the shipped theme’s %s inserted with its defaults', (componentId) => {
+  it.each(['media.gallery', 'media.carousel', 'content.news', 'content.pages'])('reports the shipped theme’s %s inserted with its defaults', (componentId) => {
     const { s, placed } = blankWith(componentId);
     expect(emptySections(s, home(s)).map((e) => e.nodeId)).toEqual([placed[0].id]);
   });
