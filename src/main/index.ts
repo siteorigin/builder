@@ -1036,7 +1036,7 @@ function registerIpc() {
   handle('project:repairDependencies', () => controller.repairDependencies());
   handle('project:packages', () => controller.projectPackages());
   handle('project:changePackage', (change: unknown, opening: unknown) => controller.changeProjectPackage(change, opening));
-  handle('project:readSource', (id: string) => controller.readSource(id));
+  handle('project:readSource', (id: unknown) => controller.readSource(id));
   handle('project:codeFiles', (opening: string) => controller.codeFiles(opening));
   handle('project:readCodeFile', (opening: string, path: string) => controller.readCodeFile(opening, path));
   handle('project:saveCodeFile', (opening: string, path: string, text: string, expectedHash: string) => controller.saveCodeFile(opening, path, text, expectedHash));
@@ -1045,8 +1045,8 @@ function registerIpc() {
   handle('project:stopCheck', (opening: string, runId: string) => controller.stopProjectCheck(opening, runId));
   handle('project:checks', (opening: string) => controller.projectChecks(opening));
   handle('project:previewLog', (opening: string, since: number) => controller.previewLog(opening, since));
-  handle('project:generatedSource', (kind: 'component' | 'page', id: string) => controller.generatedSource(kind, id));
-  handle('project:restoreGenerated', (p: string) => controller.session?.restoreGeneratedFile(p));
+  handle('project:generatedSource', (kind: unknown, id: unknown) => controller.generatedSource(kind, id));
+  handle('project:restoreGenerated', (p: unknown) => controller.restoreGenerated(p));
   handle('project:resolveConflict', (p: string, choice: ConflictChoice, opts?: { expect?: unknown; opening?: unknown }) => controller.resolveConflict(p, choice, opts && typeof opts === 'object' ? opts : undefined));
   handle('project:compareConflict', (p: unknown) => (typeof p === 'string' ? controller.compareConflict(p) : { ok: false, message: 'That file is no longer in conflict.' }));
   handle('project:readSavedCopy', (id: unknown) => (typeof id === 'string' ? controller.readSavedCopy(id) : { ok: false, message: 'That saved copy is no longer listed.' }));
