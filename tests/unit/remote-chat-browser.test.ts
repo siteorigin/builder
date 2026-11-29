@@ -23,12 +23,15 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { RemoteChat } from ${renderer('panels/RemoteChat')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { remoteRightTabs } from ${renderer('lib/remote-session')};`,
   'window.__store = useStore;',
+  // The panel is there while the guest's role has the AI view, as the editor's dock has it: a viewer's has none.
+  "const Dock = () => (useStore((s) => remoteRightTabs(s.remote.phase === 'admitted' ? s.remote.role : null).has('chat')) ? h(RemoteChat) : null);",
   'const state = window.__project;',
   "const remote = { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role: 'collaborator', projectName: 'Acme', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] };",
   "const remoteAi = { joinId: 'j1', access: { allowed: true, turnsLeft: 3 }, turns: [], activeRunId: null };",
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: state.site.homePageId, remote, remoteAi, viewport: 1280, snapshot: { state, revision: 1, workspaceKey: 'remote:j1', conflicts: [], recentExports: [], diagnostics: [], history: { canUndo: false, canRedo: false } }, selection: null }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h(RemoteChat)));"
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(Dock)));"
 ].join('\n');
 
 /** The preload bridge: every call answers nothing, but a request to the host's AI waits until the test answers it. */
@@ -212,6 +215,42 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     await ended(failed('run-1', 'The host’s AI provider couldn’t finish this request.', false));
     // Given a moment to put anything back, it puts nothing back.
     await page!.waitForTimeout(100);
+    expect(await box().inputValue()).toBe('');
+  });
+
+  /** The host gives the guest another role, the same join throughout. */
+  const role = (to: string) => page!.evaluate(`(() => { const s = window.__store; s.setState({ remote: { ...s.getState().remote, role: ${JSON.stringify(to)} } }); })()`);
+
+  /** The host turns the guest's AI access off or on. */
+  const access = (allowed: boolean) => page!.evaluate(`(() => { const s = window.__store; s.setState({ remoteAi: { ...s.getState().remoteAi, access: { allowed: ${allowed}, turnsLeft: 3 } } }); })()`);
+
+  it('keeps an unsent request, and what it is about, through a Viewer round trip (#1841)', async () => {
+    await open();
+    await box().fill('Make the heading bigger');
+    await choose(/This page/);
+    const title = await home();
+    // Made a viewer, the guest loses the AI view and its access at once.
+    await role('viewer');
+    await access(false);
+    await expect.poll(() => box().count()).toBe(0);
+    // Something else is selected meanwhile: the words stay about what they were written about.
+    await select();
+    // A collaborator again, with AI still off: the panel says so.
+    await role('collaborator');
+    await expect.poll(() => box().count()).toBe(0);
+    await access(true);
+    await expect.poll(() => box().inputValue()).toBe('Make the heading bigger');
+    expect(await about()).toBe(title);
+    expect(await page!.evaluate(`window.__sent.length`)).toBe(0);
+  });
+
+  it('never hands one join’s unsent request to another', async () => {
+    await open();
+    await box().fill('Make the heading bigger');
+    await role('viewer');
+    await expect.poll(() => box().count()).toBe(0);
+    await page!.evaluate(`(() => { const s = window.__store; s.setState({ remote: { ...s.getState().remote, joinId: 'j2', role: 'collaborator' }, remoteAi: { ...s.getState().remoteAi, joinId: 'j2' }, snapshot: { ...s.getState().snapshot, workspaceKey: 'remote:j2' } }); })()`);
+    await box().waitFor();
     expect(await box().inputValue()).toBe('');
   });
 });

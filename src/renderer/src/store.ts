@@ -2,6 +2,7 @@ import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
 import type { AiEvent, AppSettings, EditorOpening, BuilderApi, ChatContext, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
+import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
 import type { FirstStepsRecord } from '@shared/first-steps';
 import { refKey, type ElementRef, type OwnerRef, type ResponsiveScope, type StyleState } from '@shared/types';
@@ -215,6 +216,22 @@ export interface UndoTarget {
   revision: number;
 }
 
+/**
+ * What a request to the host's AI being written is about, fixed when the guest starts writing or chooses: the reach,
+ * and the page and selection it was then, with the names they had, so the draft can still say what it is about once
+ * they are gone.
+ */
+export type RemoteAiPin = { scope: LiveAiContext['scope']; pageId: string | null; selection: string | null; label: string | null; pageTitle: string | null; where: string | null; shell: boolean };
+
+/** The request to the host's AI being written in one join (#1841): its words, what they are about, and Edit or Ask. */
+export interface RemoteAiDraft {
+  joinId: string;
+  text: string;
+  /** Null until the guest starts writing or chooses: it follows what is chosen and selected. */
+  pinned: RemoteAiPin | null;
+  mode: ChatMode;
+}
+
 export interface State {
   screen: 'welcome' | 'editor';
   /** A recent project being opened straight from Welcome: the window shows the editor's outline from the click until the
@@ -363,6 +380,11 @@ export interface State {
   remotePresence: RemotePresence | null;
   /** This app's own requests to the host's AI in the join shown (#769), as the main process last said. */
   remoteAi: RemoteAi | null;
+  /**
+   * The request to the host's AI this guest is writing in the join shown (#1841): kept here rather than in the AI
+   * panel, so a role without the panel (a viewer) and back again finds it where it was. Null once the join ends.
+   */
+  remoteAiDraft: RemoteAiDraft | null;
   /**
    * The host's preview changed and the canvas loads its page again: `seq` counts the reloads asked for, and
    * `revision` is the project revision a page loaded now shows (null when the host has not said).
@@ -574,6 +596,7 @@ const live = create<State>((set) => ({
   remote: { phase: 'idle', ended: null },
   remotePresence: null,
   remoteAi: null,
+  remoteAiDraft: null,
   remoteReload: { seq: 0, revision: null },
   joinOpen: false,
   savedRetired: 0,
