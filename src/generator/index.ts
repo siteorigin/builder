@@ -138,7 +138,10 @@ import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, t
 import { HEADER_MENU_SCRIPT, HYDRATED_PAGE_JS, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds, staticPageIds, staticPageModule } from './static-pages';
 import { generateWebManifest, siteColors, HEAD_ASSET, HEAD_ASSET_SCRIPT, siteIconLinks, themeColorMeta } from './site-icons';
 import { WEB_MANIFEST } from '@shared/site-icons';
-import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, isEmptyLayout } from '@engine/tree';
+import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, isEmptyLayout, shellMenus } from '@engine/tree';
+import { menuItems } from '@engine/header-order';
+import { shellLanguage, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
+import { languageSwitch, type LanguageSwitch } from './language-switcher';
 // checks imports this module too: only its functions are used here, at generation time, never while loading.
 import { codeImageProp, eagerCodeImage, evaluate, firstSectionImages, notFoundSectionRoutes, shippedCode } from './checks';
 import { webMcpOn } from '@shared/webmcp';
@@ -1817,6 +1820,11 @@ function sortedDefs(state: ProjectState): ComponentDefinition[] {
 interface EmitCtx {
   /** On an entry's page: the layout's rich texts that show the entry's own text, which ARTICLE_STYLE styles. */
   articleBody?: ReadonlySet<string>;
+  /**
+   * In the shared header: the placements whose menu ends with the language switcher's links (see ./language-switcher),
+   * and the expression that gives those links for the page shown.
+   */
+  menuSwitch?: { nodeIds: ReadonlySet<string>; expr: string };
   state: ProjectState;
   file: string;
   imports: Map<string, string>; // import name -> path
@@ -3853,6 +3861,8 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
       // An object is converted as the one item of a list.
       expr = schema.type === 'richtext' ? `richParagraphs(${expr})` : schema.type === 'object' ? `richParagraphs([${expr}], ${js(fields)})[0]` : `richParagraphs(${expr}, ${js(fields)})`;
     }
+    // The shared header's menu ends with the links to the site's other languages, for the page shown.
+    if (propName === 'links' && !ctx.def && ctx.menuSwitch?.nodeIds.has(node.id)) expr = `[...(${expr} ?? []), ...${ctx.menuSwitch.expr}]`;
     attrs.push(propAttr(propKey(keyed, propName), expr));
   }
   const chosen = Object.entries(selectedVariants(def, node.variants));
@@ -4810,6 +4820,59 @@ const redirectRouteIds = (state: ProjectState): string[] => liveRedirects(state)
 /** The routes of the pages served as plain HTML that show the theme's header (see ./static-pages). */
 const staticHeaderRouteIds = (state: ProjectState): string[] => staticHeaderPageIds(state).map((id) => routeId(state.pages[id].route));
 
+/**
+ * The sets of a shared part's top-level nodes the layout can show (shared/shell-languages.ts): each language's own that a
+ * page's language picks, then the unmarked ones every other page shows, last; and which set (by its mark) each language
+ * the site's pages are in picks, by lower-case code, for those that pick one of their own. A site in one language
+ * shows one set, the one its language picks.
+ */
+interface ShellSets {
+  sets: Array<{ mark: string; ids: string[] }>;
+  byLanguage: Record<string, string>;
+}
+
+function shellSets(state: ProjectState, part: ShellPart, multilingual: boolean): ShellSets {
+  const tree = state.site.shell[part];
+  if (!multilingual) return { sets: [{ mark: '', ids: shownShellRoots(tree, siteLanguage(state.site)) }], byLanguage: {} };
+  const marks = shellLanguages(tree);
+  const byLanguage: Record<string, string> = {};
+  const codes = new Set([siteLanguage(state.site), ...languagesByRoute(state).map(([, language]) => language)].map((code) => code.toLowerCase()));
+  for (const code of [...codes].sort()) {
+    const mark = shellMarkFor(marks, code);
+    if (mark) byLanguage[code] = mark;
+  }
+  const marked = (mark: string) => tree.rootIds.filter((id) => (shellLanguage(Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined) ?? '') === mark);
+  // A language's own nodes that no page shows (its pages all gone) are left out of the website.
+  const used = [...new Set(Object.values(byLanguage))].sort();
+  return { sets: [...used.map((mark) => ({ mark, ids: marked(mark) })), { mark: '', ids: marked('') }], byLanguage };
+}
+
+/** A shared part's markup: its one set of top-level nodes, or each language's own and the rest, by `name`'s language. */
+function emitShellSets(ctx: EmitCtx, { sets }: ShellSets, name: string): string {
+  if (sets.length === 1) return emitNodes(ctx, sets[0].ids);
+  const p = pad(ctx);
+  const own = sets.slice(0, -1).map((s, i) => `${p}${i ? '{:else if' : '{#if'} ${name} === ${js(s.mark)}}\n${emitNodes(ctx, s.ids)}`);
+  return `${own.join('\n')}\n${p}{:else}\n${emitNodes(ctx, sets[sets.length - 1].ids)}\n${p}{/if}`;
+}
+
+/** Which of a part's sets the page shown picks, as the layout's script works it out from the page's language. */
+function shellSetsJs({ sets, byLanguage }: ShellSets, name: string): string {
+  if (sets.length < 2) return '';
+  return `\n\t// The ${name === 'shellHeaderLanguage' ? 'header' : 'footer'} the page shows: its language's own, or the one every other language shows.\n\tconst ${name}s = ${js(byLanguage)};\n\tconst ${name} = $derived(Object.hasOwn(${name}s, language.toLowerCase()) ? ${name}s[language.toLowerCase()] : '');`;
+}
+
+/** The language switcher's links for the page shown, as the layout's script works them out (see ./language-switcher). */
+function switcherJs({ routes, homes }: LanguageSwitch): string {
+  return `\n\t// The links that end the header's menu, to the site's other languages: from a page to its version in each, else to\n\t// that language's Home.\n\tconst switchRoutes = ${js(routes)};\n\tconst switchHomes = ${js(homes)};\n\tconst otherLanguages = $derived(page.route.id && Object.hasOwn(switchRoutes, page.route.id) ? switchRoutes[page.route.id] : Object.hasOwn(switchHomes, language.toLowerCase()) ? switchHomes[language.toLowerCase()] : []);`;
+}
+
+/** Where the language switcher leads (./language-switcher), its links' IDs kept apart from every header menu's own. */
+function languageSwitchOf(state: ProjectState): LanguageSwitch | null {
+  const taken = new Set<string>();
+  for (const menu of shellMenus(state, 'header')) for (const item of menuItems(menu) ?? []) if (typeof item?.id === 'string') taken.add(item.id);
+  return languageSwitch(state, archiveRouteIds(state), taken);
+}
+
 export function generateLayout(state: ProjectState, opts: GenerateOptions): string {
   const file = 'src/routes/+layout.svelte';
   const mk = (shell: NodeTree, part: 'header' | 'footer'): EmitCtx => ({
@@ -4833,12 +4896,23 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
     hctx.toolNames = shell.header;
     fctx.toolNames = shell.footer;
   }
-  const header = emitNodes(hctx, state.site.shell.header.rootIds);
+  // A site in more than one language: each page names its language, and the header and footer it shows follow it.
+  const multilingual = languagesByRoute(state).length > 0;
+  const headerSets = shellSets(state, 'header', multilingual);
+  const footerSets = shellSets(state, 'footer', multilingual);
+  // The language switcher's links end the menu of each header a page can show (see ./language-switcher).
+  const switcher = multilingual && state.site.languageSwitcher === true ? derived(state, 'languageSwitch', languageSwitchOf) : null;
+  if (switcher) {
+    const shown = new Set(headerSets.sets.flatMap((s) => s.ids));
+    const menus = shellMenus(state, 'header').filter((m) => shown.has(m.node.id));
+    if (menus.length) hctx.menuSwitch = { nodeIds: new Set(menus.map((m) => m.node.id)), expr: 'otherLanguages' };
+  }
+  const header = emitShellSets(hctx, headerSets, 'shellHeaderLanguage');
   fctx.imports = hctx.imports;
   // So do their browsed listings, numbered apart and declared together (see browsedRows).
   fctx.browseData = hctx.browseData ??= [];
   fctx.browseCount = hctx.browseCount;
-  const footer = emitNodes(fctx, state.site.shell.footer.rootIds);
+  const footer = emitShellSets(fctx, footerSets, 'shellFooterLanguage');
   const imports = renderImports(hctx.imports);
   // The header's and footer's empty slots share one `so_editing`.
   hctx.usesEditing ||= fctx.usesEditing;
@@ -4870,9 +4944,9 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // the site says on its own in the language of the page they are on. The editor's preview of a site in one language
   // keeps them right as the author changes them: app.html names them only when the page first loads, and a hot update
   // never loads it again, so the canvas takes a new language or direction from this layout instead, in place.
-  const multilingual = languagesByRoute(state).length > 0;
+  const shellLanguagesJs = [shellSetsJs(headerSets, 'shellHeaderLanguage'), shellSetsJs(footerSets, 'shellFooterLanguage'), switcher && hctx.menuSwitch ? switcherJs(switcher) : ''].join('');
   const languages = multilingual
-    ? `\n\tconst pageLanguages = ${routeLanguagesJs(state, '\t')};\n\tconst pageDirections = ${routeDirectionsJs(state, '\t')};\n\t// The not-found page, at a missing address under a translated Home, says which language section it is in.\n\tlet missing = $state(null);\n\thearMissing((section) => (missing = section));\n\tconst language = $derived(missing ? missing.language : page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : ${js(siteLanguage(state.site))});\n\tspeak(() => language);\n\tconst updateLanguage = () => {\n\t\tconst id = page.route.id;\n\t\tdocument.documentElement.lang = language;\n\t\tdocument.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : ${js(siteDirection(state.site))};\n\t};\n\t$effect(updateLanguage);\n\tafterNavigate(updateLanguage);`
+    ? `\n\tconst pageLanguages = ${routeLanguagesJs(state, '\t')};\n\tconst pageDirections = ${routeDirectionsJs(state, '\t')};\n\t// The not-found page, at a missing address under a translated Home, says which language section it is in.\n\tlet missing = $state(null);\n\thearMissing((section) => (missing = section));\n\tconst language = $derived(missing ? missing.language : page.route.id && Object.hasOwn(pageLanguages, page.route.id) ? pageLanguages[page.route.id] : ${js(siteLanguage(state.site))});\n\tspeak(() => language);\n\tconst updateLanguage = () => {\n\t\tconst id = page.route.id;\n\t\tdocument.documentElement.lang = language;\n\t\tdocument.documentElement.dir = missing ? missing.dir : id && Object.hasOwn(pageDirections, id) ? pageDirections[id] : ${js(siteDirection(state.site))};\n\t};\n\t$effect(updateLanguage);\n\tafterNavigate(updateLanguage);${shellLanguagesJs}`
     : opts.instrument
       ? `\n\t// The site's language and direction, as the author last chose them: app.html names them only on the first load.\n\t$effect.pre(() => {\n\t\tdocument.documentElement.lang = ${js(siteLanguage(state.site))};\n\t\tdocument.documentElement.dir = ${js(siteDirection(state.site))};\n\t});`
       : '';
@@ -5306,7 +5380,7 @@ export function fillParts(text, values) {
  * The versions of a published page in each language it has, itself among them, in page order. None for a draft, for a
  * page without translations, and for a set whose pages clash on language (which the editor never lets happen).
  */
-function translationVersions(state: ProjectState, page: PageDoc): Array<{ language: string; route: string; pageId: string }> {
+export function translationVersions(state: ProjectState, page: PageDoc): Array<{ language: string; route: string; pageId: string }> {
   return distinctVersions(publishedVersions(state, page));
 }
 

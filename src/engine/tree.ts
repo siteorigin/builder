@@ -1,6 +1,8 @@
-import type { AppearPreset, ComponentDefinition, ElementNode, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
+import type { AppearPreset, ComponentDefinition, ElementNode, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState } from '@shared/types';
 import { repeatProp, STYLE_SCOPES, isAppearPreset, isBinding, slotFallback } from '@shared/types';
 import { pageParents } from '@shared/page-tree';
+import { pageLanguage, siteLanguage } from '@shared/languages';
+import { shellLanguage, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { CODE_TEXT_ATTR, CODE_TEXT_HOOK } from '@shared/code-text';
 
 export class EngineError extends Error {
@@ -314,9 +316,12 @@ export function codeImportantProps(def: ComponentDefinition): string[] {
   return [...out].sort();
 }
 
-/** The shared header instance whose `links` list (label + link items) is the site's menu, if there is one. */
-export function headerMenu(state: ProjectState): { node: InstanceNode; schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }> } | null {
-  return shellMenu(state, 'header');
+/**
+ * The shared header instance whose `links` list (label + link items) is the site's menu, if there is one: the menu of
+ * the header pages in `language` show, else of the one pages in the site's language show.
+ */
+export function headerMenu(state: ProjectState, language?: string): { node: InstanceNode; schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }> } | null {
+  return shellMenu(state, 'header', language);
 }
 
 /** How full a menu list is: its links and the most it holds, and its top-level links and the most of those (#1931). */
@@ -351,8 +356,8 @@ export function menuRoom(schema: Extract<ComponentDefinition['properties'][strin
  * menu, or its list is filled from somewhere else (a binding, or a list connected to a collection), as the engine then
  * adds no link to it.
  */
-export function shellMenuRoom(state: ProjectState, part: 'header' | 'footer'): ({ links: Array<Record<string, unknown>> } & MenuRoom) | null {
-  const menu = shellMenu(state, part);
+export function shellMenuRoom(state: ProjectState, part: 'header' | 'footer', language?: string): ({ links: Array<Record<string, unknown>> } & MenuRoom) | null {
+  const menu = shellMenu(state, part, language);
   if (!menu || isBinding(menu.node.props.links) || (menu.node.listSources && Object.hasOwn(menu.node.listSources, 'links'))) return null;
   const links = menu.node.props.links ?? menu.schema.default ?? [];
   if (!Array.isArray(links)) return null;
@@ -360,20 +365,90 @@ export function shellMenuRoom(state: ProjectState, part: 'header' | 'footer'): (
 }
 
 /** The header menu's room for a new page's link (see shellMenuRoom). */
-export const headerMenuRoom = (state: ProjectState) => shellMenuRoom(state, 'header');
+export const headerMenuRoom = (state: ProjectState, language?: string) => shellMenuRoom(state, 'header', language);
 /** The footer links' room for a new link (#1882; see shellMenuRoom). */
-export const footerMenuRoom = (state: ProjectState) => shellMenuRoom(state, 'footer');
+export const footerMenuRoom = (state: ProjectState, language?: string) => shellMenuRoom(state, 'footer', language);
 
-/** The shared header's or footer's instance whose `links` list (label + link items) is that part's menu, if there is one. */
-export function shellMenu(state: ProjectState, part: 'header' | 'footer'): { node: InstanceNode; schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }> } | null {
-  const shell = state.site.shell[part];
-  for (const id of shell.rootIds) {
-    const n = shell.nodes[id];
+type ShellMenu = { node: InstanceNode; schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }> };
+
+/** The first of the top-level nodes `ids` whose `links` list (label + link items) is a menu. */
+function menuAmong(state: ProjectState, shell: NodeTree, ids: readonly string[]): ShellMenu | null {
+  for (const id of ids) {
+    const n = Object.hasOwn(shell.nodes, id) ? shell.nodes[id] : undefined;
     if (n?.kind !== 'instance') continue;
     const schema = state.components[n.definitionId]?.properties.links;
     // A computed list fills itself from the site's pages: a menu link stored in it would never show.
     if (schema?.type === 'list' && !schema.feed && schema.fields.label?.type === 'string' && schema.fields.link?.type === 'link') return { node: n, schema };
   }
+  return null;
+}
+
+/**
+ * The shared header's or footer's instance whose `links` list (label + link items) is that part's menu, if there is
+ * one: in the part as pages in `language` show it (src/shared/shell-languages.ts), else as pages in the site's language do.
+ */
+export function shellMenu(state: ProjectState, part: 'header' | 'footer', language?: string): ShellMenu | null {
+  const shell = state.site.shell[part];
+  return menuAmong(state, shell, shownShellRoots(shell, language ?? siteLanguage(state.site)));
+}
+
+/**
+ * Every menu of the shared header or footer: the menu of its unmarked top-level nodes, then of each language's own
+ * (src/shared/shell-languages.ts), with the language it is shown in.
+ */
+export function shellMenus(state: ProjectState, part: 'header' | 'footer'): Array<ShellMenu & { language?: string }> {
+  const shell = state.site.shell[part];
+  const out: Array<ShellMenu & { language?: string }> = [];
+  for (const mark of ['', ...shellLanguages(shell)]) {
+    const menu = menuAmong(state, shell, shell.rootIds.filter((id) => (shellLanguage(Object.hasOwn(shell.nodes, id) ? shell.nodes[id] : undefined) ?? '') === mark));
+    if (menu) out.push(mark ? { ...menu, language: mark } : menu);
+  }
+  return out;
+}
+
+/**
+ * A part of the shared header or footer as a page in `language` shows it (src/shared/shell-languages.ts): the
+ * top-level nodes it shows and every node under them. The tree itself while none of its top-level nodes is marked.
+ */
+export function shellFor(tree: NodeTree, language: string): NodeTree {
+  const marks = shellLanguages(tree);
+  return marks.length ? shellMarked(tree, shellMarkFor(marks, language)) : tree;
+}
+
+/** A shared part's top-level nodes marked `mark` ('' for the unmarked ones), with every node under them. */
+function shellMarked(tree: NodeTree, mark: string): NodeTree {
+  const rootIds = tree.rootIds.filter((id) => (shellLanguage(Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined) ?? '') === mark);
+  const nodes: Record<string, GraphNode> = {};
+  for (const root of rootIds) for (const id of subtreeIds(tree, root)) nodes[id] = tree.nodes[id];
+  return { rootIds, nodes };
+}
+
+/** A shared part as `page` shows it: in the page's language (see shellFor). */
+export function pageShell(state: ProjectState, page: PageDoc, part: 'header' | 'footer'): NodeTree {
+  return shellFor(state.site.shell[part], pageLanguage(state.site, page));
+}
+
+/**
+ * Each version of a shared part that `pages` show (src/shared/shell-languages.ts): the part as they show it, and which
+ * of them show it, the version pages in the site's language show first, with its language mark ('' for none). Pages
+ * without a language of their own, an entry's, an archive's and the not-found page show that first one.
+ */
+export function shellVersions(state: ProjectState, part: 'header' | 'footer', pages: readonly PageDoc[]): Array<{ mark: string; tree: NodeTree; pages: PageDoc[] }> {
+  const tree = state.site.shell[part];
+  const marks = shellLanguages(tree);
+  if (!marks.length) return [{ mark: '', tree, pages: [...pages] }];
+  const siteMark = shellMarkFor(marks, siteLanguage(state.site));
+  const byMark = new Map<string, PageDoc[]>([[siteMark, []]]);
+  for (const page of pages) {
+    const mark = shellMarkFor(marks, pageLanguage(state.site, page));
+    byMark.set(mark, [...(byMark.get(mark) ?? []), page]);
+  }
+  return [...byMark].map(([mark, shown]) => ({ mark, tree: shellMarked(tree, mark), pages: shown }));
+}
+
+/** The top-level node of a shared part that `nodeId` is in (itself, for one), or null for a node in none. */
+export function shellRootOf(tree: NodeTree, nodeId: string): string | null {
+  for (const root of tree.rootIds) if (subtreeIds(tree, root).includes(nodeId)) return root;
   return null;
 }
 
@@ -595,7 +670,32 @@ export function anchorsInUse(state: ProjectState, owner: OwnerRef, exceptNodeId?
           ...(owner.kind === 'page' || owner.kind === 'template' ? [getTree(state, owner)] : [...Object.values(state.pages), ...templateTrees(state).map((t) => t.tree)])
         ];
   const out = new Set(RESERVED_ANCHORS);
-  for (const t of trees) for (const n of Object.values(t.nodes)) if (n.anchor && !(t === getTree(state, owner) && n.id === exceptNodeId)) out.add(n.anchor);
+  // In the shared header or footer, an anchor of a language's own version never meets one no page shows beside it.
+  const apart = owner.kind === 'shell' && exceptNodeId ? shellNodesApart(state, owner.id as 'header' | 'footer', exceptNodeId) : null;
+  for (const t of trees) for (const n of Object.values(t.nodes)) if (n.anchor && !(t === getTree(state, owner) && n.id === exceptNodeId) && !apart?.has(n.id)) out.add(n.anchor);
+  return out;
+}
+
+/**
+ * The nodes of the shared header and footer that no page shows beside `nodeId` of `part` (shared/shell-languages.ts):
+ * those of each version of its own one language has, where no language shows both.
+ */
+function shellNodesApart(state: ProjectState, part: 'header' | 'footer', nodeId: string): Set<string> {
+  const out = new Set<string>();
+  const parts = { header: state.site.shell.header, footer: state.site.shell.footer };
+  if (!shellLanguages(parts.header).length && !shellLanguages(parts.footer).length) return out;
+  const languages = [...new Set([siteLanguage(state.site), ...Object.values(state.pages).map((p) => pageLanguage(state.site, p))])];
+  /** The languages whose pages show the top-level node `root` of `tree`. */
+  const shownIn = (tree: NodeTree, root: string) => {
+    const marks = shellLanguages(tree);
+    const mark = shellLanguage(Object.hasOwn(tree.nodes, root) ? tree.nodes[root] : undefined) ?? '';
+    return new Set(languages.filter((l) => shellMarkFor(marks, l) === mark));
+  };
+  const at = shellRootOf(parts[part], nodeId);
+  if (at === null) return out;
+  const mine = shownIn(parts[part], at);
+  for (const tree of [parts.header, parts.footer])
+    for (const root of tree.rootIds) if (![...shownIn(tree, root)].some((l) => mine.has(l))) for (const id of subtreeIds(tree, root)) out.add(id);
   return out;
 }
 

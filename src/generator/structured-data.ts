@@ -13,12 +13,13 @@
  * Only what visitors are shown or the author set for the public is written: nothing from the project's private brief
  * or notes.
  */
-import type { ComponentDefinition, InstanceNode, NodeTree, ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { isBindingRef } from '@shared/types';
 import type { EffectiveSeo, SeoSubject } from '@shared/seo';
 import { isArticleDate } from '@shared/articles';
 import { partsShown, showsPart, type ShellPart } from '@shared/page-shell';
-import { isHomeVersion } from '@shared/languages';
+import { isHomeVersion, pageLanguage } from '@shared/languages';
+import { pageShell } from '@engine/tree';
 import { seoText } from '@shared/seo';
 import { inspectEntryStructuredData } from '@shared/entry-structured-data';
 import { buildArchiveGraph, buildSeoGraph, graphScriptText, trail, type GraphContext, type GraphContribution, type GraphContributor, type JsonValue, type SeoGraph, type TrailStep } from './seo-graph';
@@ -125,7 +126,10 @@ function contentShown(state: ProjectState, subject: GraphContext['meta']['subjec
   const shell = (part: ShellPart) => perRun(state, `structured-shell:${part}`, (s) => shellStructuredContent(s, part));
   if (subject.kind === 'page') {
     const page = Object.hasOwn(state.pages, subject.pageId) ? state.pages[subject.pageId] : undefined;
-    return page ? structuredContent(state, page, (part) => showsPart(page, part), shell) : null;
+    if (!page) return null;
+    // A page shows the header and footer in its language (src/shared/shell-languages.ts), each worked out once per language.
+    const language = pageLanguage(state.site, page).toLowerCase();
+    return structuredContent(state, page, (part) => showsPart(page, part), (part) => perRun(state, `structured-shell:${part}:${language}`, (s) => shellStructuredContent(s, part, language)));
   }
   const collection = state.collections[subject.collectionId];
   if (!collection) return null;
@@ -264,14 +268,18 @@ function searchPage(state: ProjectState, resolver: SeoResolver): EffectiveSeo | 
   // Nothing installed searches, or leads to code that does: no page can.
   const reached = new Map<string, boolean>();
   if (!Object.values(state.components).some((d) => !!d && (searchesFromAddress(d) || (d.kind === 'code' && codeReaches(state, d, searchesFromAddress, reached))))) return null;
-  // The shared header and footer, each read once for every page that shows it.
+  // The shared header and footer, each version read once for every page that shows it: in the page's language
+  // (shared/shell-languages.ts).
   const shell = new Map<string, boolean>();
-  const shellSearches = (part: string) => shell.get(part) ?? shell.set(part, treeSearches(state, state.site.shell[part as keyof typeof state.site.shell], reached)).get(part)!;
+  const shellSearches = (page: PageDoc, part: ShellPart) => {
+    const key = `${part}|${pageLanguage(state.site, page).toLowerCase()}`;
+    return shell.get(key) ?? shell.set(key, treeSearches(state, pageShell(state, page, part), reached)).get(key)!;
+  };
   let fallback: EffectiveSeo | null = null;
   for (const doc of resolver.published()) {
     if (doc.subject.kind !== 'page') continue;
     const page = state.pages[doc.subject.pageId];
-    if (!treeSearches(state, page, reached) && !partsShown(page).some(shellSearches)) continue;
+    if (!treeSearches(state, page, reached) && !partsShown(page).some((part) => shellSearches(page, part))) continue;
     if (doc.visibility.indexable) return doc;
     fallback ??= doc;
   }

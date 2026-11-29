@@ -5,7 +5,7 @@ import { applyOperations } from '@engine/apply';
 import { pageLinkUses, type PageLinkUse } from '@engine/page-links';
 import { dropHeaderLinks, dropOwnMenuLinks, followsPageOrder, menuItems } from '@engine/header-order';
 import { elementIds, pageIds, planSectionPick } from '@generator/checks';
-import { shellMenu } from '@engine/tree';
+import { shellMenus } from '@engine/tree';
 import { SECTION_NODE } from './sections';
 
 /**
@@ -68,11 +68,8 @@ function withoutMenuLinks(state: ProjectState, pageId: string, replacementId?: P
   const repeat = !followsPageOrder(state) && isHome && typeof replacementId === 'string' && replacementId && Object.hasOwn(state.pages, replacementId) ? replacementId : undefined;
   if (isHome && !followsPageOrder(state) && !repeat) return none;
   // Nothing in either menu links to the page: no copy of the project is needed to look.
-  const linked = (part: 'header' | 'footer') => {
-    const menu = shellMenu(state, part);
-    const items = menu && menuItems(menu);
-    return !!items?.some((it) => (it?.link as { target?: unknown } | undefined)?.target === pageId);
-  };
+  // Every language's own header and footer have menus of their own (shared/shell-languages.ts).
+  const linked = (part: 'header' | 'footer') => shellMenus(state, part).some((menu) => !!menuItems(menu)?.some((it) => (it?.link as { target?: unknown } | undefined)?.target === pageId));
   if (!isHome && !linked('header') && !linked('footer')) return none;
   const view = structuredClone(state);
   const dropped = isHome ? { header: dropHeaderLinks(view, pageId, repeat), footer: [] as string[] } : dropOwnMenuLinks(view, pageId);

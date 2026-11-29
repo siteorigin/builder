@@ -1,0 +1,109 @@
+import type { PageDoc, ProjectState } from '@shared/types';
+import { languageKey, pageLanguage, siteLanguage } from '@shared/languages';
+import { visitorTextLanguage } from '@shared/visitor-text';
+// index imports this module too: only its functions are used here, at generation time, never while loading.
+import { isDraftPage, routeId, translationVersions } from './index';
+
+/**
+ * The language switcher (SiteDoc.languageSwitcher): links at the end of the shared header's menu from the page a
+ * visitor is on to the same page in each of the site's other languages (its translation set, page.translationGroup),
+ * and to that language's Home where the page has no version in it. A language with neither is left out, and so is the
+ * page's own. Each link is named in its own language ("Español", "العربية"), as a visitor looking for it reads it.
+ */
+
+/** One link of the switcher, as a menu item of the shared header takes it. */
+export interface SwitcherLink {
+  id: string;
+  label: string;
+  link: { href: string };
+  sub?: false;
+}
+
+/** Where the switcher leads from each page and language, worked out once for the layout. */
+export interface LanguageSwitch {
+  /** By route ID, the links of each page with a version in another language. */
+  routes: Record<string, SwitcherLink[]>;
+  /**
+   * By the lower-case code of each language the site's pages are in, the links from a page in it that has no version
+   * in another language (and from an entry's, archive's or the not-found page): each other language's Home.
+   */
+  homes: Record<string, SwitcherLink[]>;
+}
+
+/** A language's own name for itself, starting with a capital where its script has them ("Español"), else the code. */
+export function nativeLanguageName(code: string): string {
+  try {
+    const name = new Intl.DisplayNames([code], { type: 'language', languageDisplay: 'standard' }).of(code);
+    if (!name || name.toLowerCase() === code.toLowerCase()) return code;
+    return name.charAt(0).toLocaleUpperCase(code) + name.slice(1);
+  } catch {
+    return code;
+  }
+}
+
+/** The published pages of the site, in page order, each once, without those whose address an archive page has. */
+function publishedPages(state: ProjectState, archived: ReadonlySet<string>): PageDoc[] {
+  const out: PageDoc[] = [];
+  for (const id of new Set(state.site.pageOrder)) {
+    const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
+    if (page && !isDraftPage(state, page) && !archived.has(routeId(page.route))) out.push(page);
+  }
+  return out;
+}
+
+/**
+ * Where the switcher leads, for a site whose pages are in more than one language; null for a site in one. `taken` are
+ * the item IDs the header's own menu links already have, which no switcher link takes.
+ */
+export function languageSwitch(state: ProjectState, archived: ReadonlySet<string>, taken: ReadonlySet<string> = new Set()): LanguageSwitch | null {
+  const pages = publishedPages(state, archived);
+  // The languages offered, by key, in the order their first page comes in, each named by that page's code.
+  const languages = new Map<string, string>();
+  for (const page of pages) {
+    const code = pageLanguage(state.site, page);
+    if (!languages.has(languageKey(code))) languages.set(languageKey(code), code);
+  }
+  if (languages.size < 2) return null;
+  // Each language's Home: the version of Home in it, else, for Home's own language, Home itself.
+  const home = Object.hasOwn(state.pages, state.site.homePageId) ? state.pages[state.site.homePageId] : undefined;
+  const homes = new Map<string, { route: string; language: string }>();
+  if (home) {
+    const versions = translationVersions(state, home);
+    for (const v of versions.length ? versions : [{ route: home.route, language: pageLanguage(state.site, home) }]) if (!homes.has(languageKey(v.language))) homes.set(languageKey(v.language), v);
+  }
+  // A link's ID: the language's, kept apart from every link the header's menu has of its own.
+  const ids = new Map<string, string>();
+  const idFor = (key: string) => {
+    let id = ids.get(key);
+    if (id) return id;
+    const base = `so-language-${key}`;
+    id = base;
+    for (let n = 2; taken.has(id); n++) id = `${base}-${n}`;
+    ids.set(key, id);
+    return id;
+  };
+  const link = (key: string, to: { route: string; language: string }): SwitcherLink => ({ id: idFor(key), label: nativeLanguageName(to.language), link: { href: to.route }, sub: false });
+  /** The links from a page in the language keyed `own`, to `direct` (its versions, by language key) or to Home. */
+  const linksFrom = (own: string, direct: ReadonlyMap<string, { route: string; language: string }>) => {
+    const out: SwitcherLink[] = [];
+    for (const key of languages.keys()) {
+      if (key === own) continue;
+      const to = direct.get(key) ?? homes.get(key);
+      if (to) out.push(link(key, to));
+    }
+    return out;
+  };
+  const switch_: LanguageSwitch = { routes: {}, homes: {} };
+  // From every language a page is in (each code it is written as, in lower case, as the layout names it), and the
+  // site's own (an entry's or archive's page).
+  const codes = new Set([siteLanguage(state.site), ...Object.values(state.pages).map((p) => pageLanguage(state.site, p))].map(visitorTextLanguage));
+  for (const code of [...codes].sort()) switch_.homes[code] = linksFrom(languageKey(code), new Map());
+  for (const page of pages) {
+    const versions = translationVersions(state, page);
+    if (!versions.length) continue;
+    const own = languageKey(pageLanguage(state.site, page));
+    const direct = new Map(versions.filter((v) => v.pageId !== page.id).map((v) => [languageKey(v.language), v] as const));
+    switch_.routes[routeId(page.route)] = linksFrom(own, direct);
+  }
+  return switch_;
+}

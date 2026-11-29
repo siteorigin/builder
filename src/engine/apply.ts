@@ -42,7 +42,8 @@ import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropR
 import { normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
 import { pageParents, planRouteMove, routeFolder, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
-import { LANGUAGE_CODE_ERROR, isLanguageCode, linkedGroup, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
+import { LANGUAGE_CODE_ERROR, isLanguageCode, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
+import { englishLanguageName, isShellLanguageMark, shellLanguage, shellLanguageMark, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-ids';
@@ -85,7 +86,7 @@ import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
-import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuSlot, instancesOf, isSubItem, shellMenu, shellMenuRoom, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
+import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -233,22 +234,28 @@ export function applyOperation(state: ProjectState, op: EditOperation, ctx: Appl
   const shown = headerTopLevelMarks(state);
   const result = applyOne(state, op, ctx);
   keepHeaderOrder(state, before);
-  // The menu's links as it now shows them, in their new order too, must not show more at its top level than it
-  // takes: the edit's own check counted them before the order was kept (#1931).
-  if (shown) {
-    const menu = headerMenu(state);
-    const links = menu?.node.props.links;
-    if (menu && Array.isArray(links)) refuseTopLevelGrowth(menu.schema, shown, links, `${state.components[menu.node.definitionId]?.name ?? 'Header'} → ${menu.schema.label}`);
+  // Each menu's links as it now shows them, in their new order too, must not show more at its top level than it
+  // takes: the edit's own check counted them before the order was kept (#1931). Each language's own header has its own.
+  for (const menu of shellMenus(state, 'header')) {
+    const was = shown.get(menu.node.id);
+    const links = menu.node.props.links;
+    if (was && Array.isArray(links)) refuseTopLevelGrowth(menu.schema, was, links, `${state.components[menu.node.definitionId]?.name ?? 'Header'} → ${menu.schema.label}`);
   }
   return result;
 }
 
-/** Which links of the header menu are marked to show under another, when its top level has a limit; null otherwise. */
-function headerTopLevelMarks(state: ProjectState): Array<{ sub: boolean }> | null {
-  const menu = headerMenu(state);
-  if (menu?.schema.maxTopLevel === undefined) return null;
-  const links = menu.node.props.links ?? menu.schema.default;
-  return Array.isArray(links) ? links.map((it) => ({ sub: isSubItem(it) })) : null;
+/**
+ * Which links of each header menu (by its placement's ID) are marked to show under another, for each whose top level
+ * has a limit.
+ */
+function headerTopLevelMarks(state: ProjectState): Map<string, Array<{ sub: boolean }>> {
+  const out = new Map<string, Array<{ sub: boolean }>>();
+  for (const menu of shellMenus(state, 'header')) {
+    if (menu.schema.maxTopLevel === undefined) continue;
+    const links = menu.node.props.links ?? menu.schema.default;
+    if (Array.isArray(links)) out.set(menu.node.id, links.map((it) => ({ sub: isSubItem(it) })));
+  }
+  return out;
 }
 
 function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): OpResult {
@@ -334,7 +341,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return keepingFormKeys(state, op, () => {
         const { node, schema } = listTarget(state, op.owner, op.nodeId, op.prop);
         // A link moved by hand in a menu that follows the pages would be put back by the next edit: it is refused.
-        if (followsPageOrder(state) && op.owner.kind === 'shell' && op.owner.id === 'header' && op.prop === 'links' && headerMenu(state)?.node.id === node.id)
+        if (followsPageOrder(state) && op.owner.kind === 'shell' && op.owner.id === 'header' && op.prop === 'links' && shellMenus(state, 'header').some((m) => m.node.id === node.id))
           fail('The header menu follows the page order, so its links move with the pages. Set the header menu order to "own" (site.update headerMenuOrder) to move its links by hand.');
         const list = [...((node.props[op.prop] as ListItem[]) ?? [])];
         const from = placedItemIndex(list, op.owner, node.id, op.itemId);
@@ -387,6 +394,10 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return redirectUpdate(state, op, ctx.entryAddressesAtStart);
     case 'redirect.remove':
       return redirectRemove(state, op.from, ctx.entryAddressesAtStart);
+    case 'shell.localize':
+      return shellLocalize(state, op);
+    case 'shell.unlocalize':
+      return shellUnlocalize(state, op);
     case 'brief.update':
       return briefUpdate(state, op);
     case 'task.add':
@@ -1297,9 +1308,10 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
  * none), while that list is the menu's own and has room at some level. Null when there is no such menu, it is filled
  * from somewhere else (a binding, or a list connected to a collection), or it is full.
  */
-function openMenu(state: ProjectState, part: 'header' | 'footer'): { node: InstanceNode; schema: NonNullable<ReturnType<typeof shellMenu>>['schema']; list: Array<Record<string, unknown>>; room: MenuRoom } | null {
-  const menu = shellMenu(state, part);
-  const room = shellMenuRoom(state, part);
+function openMenu(state: ProjectState, part: 'header' | 'footer', language?: string): { node: InstanceNode; schema: NonNullable<ReturnType<typeof shellMenu>>['schema']; list: Array<Record<string, unknown>>; room: MenuRoom } | null {
+  // The menu of the header or footer pages in `language` show (shared/shell-languages.ts), else the site's language.
+  const menu = shellMenu(state, part, language);
+  const room = shellMenuRoom(state, part, language);
   // The top level and the submenus have room of their own (#1931): each caller checks the level its link goes at.
   if (!menu || !room || !(room.top || room.sub)) return null;
   // A list still on its design's links starts from a copy of them: the design keeps its own.
@@ -1321,8 +1333,8 @@ function menuRow(state: ProjectState, schema: NonNullable<ReturnType<typeof shel
  * author asked to add to the site's menus. The footer keeps its own order. False (and nothing changed) when there is
  * no such list, it is full or filled from somewhere else, or its rows can't hold the link.
  */
-function addToFooterLinks(state: ProjectState, label: string, link: LinkValue): boolean {
-  const menu = openMenu(state, 'footer');
+function addToFooterLinks(state: ProjectState, label: string, link: LinkValue, language?: string): boolean {
+  const menu = openMenu(state, 'footer', language);
   if (!menu?.room.top) return false;
   const { node, schema, list } = menu;
   // A top-level link, whatever a new row of a list that groups links starts as.
@@ -1341,7 +1353,7 @@ function addToFooterLinks(state: ProjectState, label: string, link: LinkValue): 
 function addPageToMenus(state: ProjectState, page: PageDoc): { addedToNavigation: boolean; addedToFooter?: boolean } {
   const addedToNavigation = addToHeaderNavigation(state, page);
   if (pageParents(Object.values(state.pages)).get(page.id)) return { addedToNavigation };
-  return { addedToNavigation, addedToFooter: addToFooterLinks(state, page.navLabel || page.title, { type: 'page', target: page.id }) };
+  return { addedToNavigation, addedToFooter: addToFooterLinks(state, page.navLabel || page.title, { type: 'page', target: page.id }, pageLanguage(state.site, page)) };
 }
 
 /**
@@ -1350,7 +1362,8 @@ function addPageToMenus(state: ProjectState, page: PageDoc): { addedToNavigation
  * or its rows can't hold the link.
  */
 function addToHeaderNavigation(state: ProjectState, page: PageDoc): boolean {
-  const menu = openMenu(state, 'header');
+  // The menu of the header the page shows, in its language (shared/shell-languages.ts).
+  const menu = openMenu(state, 'header', pageLanguage(state.site, page));
   if (!menu) return false;
   const { node, schema, list, room } = menu;
   // A page inside another goes under the link to that page, when the menu has one and groups links.
@@ -1358,7 +1371,7 @@ function addToHeaderNavigation(state: ProjectState, page: PageDoc): boolean {
   // The bar and its submenus have room of their own: a full bar still takes a link in a submenu (#1931).
   if (!(slot.sub ? room.sub : room.top)) return false;
   // A menu that follows the pages takes it at its place in their order, at that level.
-  const at = followsPageOrder(state) ? followingSlot(state, list, page.id, slot) : slot.index;
+  const at = followsPageOrder(state) ? followingSlot(state, list, page.id, slot, undefined, { node, schema }) : slot.index;
   const item = menuRow(state, schema, { label: page.navLabel || page.title, link: { type: 'page', target: page.id }, ...(slot.sub ? { sub: true } : {}) });
   if (!item) return false;
   node.props.links = [...list.slice(0, at), item, ...list.slice(at)];
@@ -1406,9 +1419,8 @@ function relabelIndexLinks(state: ProjectState, collectionId: string, from: stri
   if (from === to) return;
   // A menu label keeps a line break in a name as a space, so labels are compared word for word.
   const words = (t: string) => t.replace(/\s+/g, ' ').trim();
-  for (const part of ['header', 'footer'] as const) {
-    const menu = shellMenu(state, part);
-    if (!menu) continue;
+  // Every language's own header and footer too (shared/shell-languages.ts).
+  for (const menu of [...shellMenus(state, 'header'), ...shellMenus(state, 'footer')]) {
     const { node, schema } = menu;
     const list = node.props.links;
     // A menu filled from somewhere else shows no links of its own; one still on its design's defaults links no index.
@@ -1581,8 +1593,63 @@ function applyArticle(page: PageDoc, op: ArticleFields) {
   }
 }
 
+/**
+ * Give a shared part a version of its own for a language (src/shared/shell-languages.ts): a copy of the top-level nodes
+ * that language's pages show now, marked with it. The copy keeps their anchors, as no page shows both.
+ */
+function shellLocalize(state: ProjectState, op: Op<'shell.localize'>): OpResult {
+  const tree = state.site.shell[op.part];
+  const language = shellLanguageMark(op.language);
+  if (!isShellLanguageMark(language)) fail(LANGUAGE_CODE_ERROR);
+  const what = op.part === 'header' ? 'header' : 'footer';
+  const name = languageLabel(language);
+  if (shellMarkFor([language], siteLanguage(state.site)) === language)
+    fail(`Pages in the site's language (${siteLanguage(state.site)}) show the ${what} every language without one of its own shows: change that one instead.`);
+  if (!Object.values(state.pages).some((p) => shellMarkFor([language], pageLanguage(state.site, p)) === language)) fail(`No page is in ${name} yet: set a page's language to it first (page.update language).`);
+  if (shellLanguages(tree).includes(language)) fail(`The ${what} already has a version of its own for ${name}. Edit that one.`);
+  const shown = shownShellRoots(tree, language);
+  if (!shown.length) fail(`The ${what} has nothing for ${name} pages to show yet.`);
+  const groups = new Map<string, string>();
+  const nodeIds = shown.map((id) => {
+    const copy = copySubtree(tree, tree, id, state, groups, true);
+    tree.nodes[copy].language = language;
+    return copy;
+  });
+  tree.rootIds.push(...nodeIds);
+  return { nodeIds };
+}
+
+/**
+ * After content moves in the shared header or footer: `roots` (now at its top level) show in `language` (none: in every
+ * language without its own), and the rest of `moved` sit inside other nodes, where nothing is marked.
+ */
+function markShellRoots(tree: NodeTree, roots: readonly string[], language: string | undefined, moved: readonly string[]) {
+  for (const id of moved) {
+    const node = own(tree.nodes, id);
+    if (!node) continue;
+    if (language && roots.includes(id)) node.language = language;
+    else delete node.language;
+  }
+}
+
+/** Remove a shared part's version of its own for a language: its pages show the one every other language shows again. */
+function shellUnlocalize(state: ProjectState, op: Op<'shell.unlocalize'>): OpResult {
+  const tree = state.site.shell[op.part];
+  const language = shellLanguageMark(op.language);
+  const marked = tree.rootIds.filter((id) => shellLanguage(own(tree.nodes, id)) === language);
+  if (!marked.length) fail(`The ${op.part} has no version of its own for ${languageLabel(language)}.`);
+  for (const id of marked) removeNode(tree, id);
+  return { removed: marked };
+}
+
+/** A language as an author reads it: "Spanish (es)", or the code alone. */
+function languageLabel(code: string): string {
+  const name = englishLanguageName(code);
+  return name !== code ? `${name} (${code})` : code;
+}
+
 /** Copy a node subtree from one tree into another, allocating new IDs. Returns the new root ID. */
-function copySubtree(from: NodeTree, to: NodeTree, nodeId: string, state: ProjectState, groups = new Map<string, string>()): string {
+function copySubtree(from: NodeTree, to: NodeTree, nodeId: string, state: ProjectState, groups = new Map<string, string>(), keepAnchors = false): string {
   const idMap = new Map<string, string>();
   for (const id of subtreeIds(from, nodeId)) idMap.set(id, newId('n'));
   // A copied detached gallery is a gallery of its own: its images move through the viewer together, apart. Copies made
@@ -1595,8 +1662,9 @@ function copySubtree(from: NodeTree, to: NodeTree, nodeId: string, state: Projec
       if (!groups.has(group)) groups.set(group, `${newId('g')}${group.includes('|') ? group.slice(group.indexOf('|')) : ''}`);
       n.detachedFrom!.group = groups.get(group);
     }
-    // Copies never reuse an anchor: HTML IDs must stay unique.
-    if (from === to) delete n.anchor;
+    // Copies never reuse an anchor: HTML IDs must stay unique. A language's own header or footer keeps them, as no page
+    // shows it beside the one it was copied from (shellLocalize).
+    if (from === to && !keepAnchors) delete n.anchor;
     if (n.kind === 'element' || n.kind === 'repeat') n.children = n.children.map((c) => idMap.get(c) ?? c);
     if (n.kind === 'slot' && Array.isArray(n.children)) n.children = n.children.map((c) => idMap.get(c) ?? c);
     if (n.kind === 'instance') {
@@ -2212,8 +2280,11 @@ function nodeMove(state: ProjectState, op: Op<'node.move'>): OpResult {
   const listsBefore = def ? new Map(listed.map((id) => [id, enclosingRepeatProp(def, id)])) : undefined;
   // A move within one slot changes nothing it holds; into another, the slot must take it.
   const landed = target === info.list ? () => {} : slotLanding(state, op.owner, tree, op.parentId, target);
+  // In the shared header or footer, what moves keeps showing in the language it showed in (shared/shell-languages.ts).
+  const language = op.owner.kind === 'shell' ? shellLanguage(own(tree.nodes, shellRootOf(tree, op.nodeId) ?? '')) : undefined;
   info.list.splice(info.index, 1);
   target.splice(Math.min(op.index, target.length), 0, op.nodeId);
+  if (op.owner.kind === 'shell') markShellRoots(tree, target === tree.rootIds ? [op.nodeId] : [], language, [op.nodeId]);
   landed([op.nodeId]);
   if (def && listsBefore) checkMovedItemFields(state, def, listsBefore);
   if (def && !settled) followRoot(def);
@@ -2467,6 +2538,8 @@ function nodeRemoveKeepContent(state: ProjectState, op: Op<'node.removeKeepConte
   } else {
     const landed = slotLanding(state, op.owner, tree, at.parentId, at.list);
     at.list.splice(at.index, 1, ...held);
+    // What the shared header's or footer's top-level node held shows in the language it showed in.
+    if (op.owner.kind === 'shell' && at.list === tree.rootIds) markShellRoots(tree, held, shellLanguage(n), held);
     delete tree.nodes[n.id];
     try {
       landed(held);
@@ -3872,6 +3945,11 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
   if (op.privacyConsent === true) s.privacyConsent = true;
   else if (op.privacyConsent === false) delete s.privacyConsent;
   if (op.verification !== undefined) setVerification(s, op.verification);
+  // The header's links to the site's other languages (shared/language-switcher.ts), stored only while on.
+  if (op.languageSwitcher !== undefined) {
+    if (op.languageSwitcher) s.languageSwitcher = true;
+    else delete s.languageSwitcher;
+  }
   // The header menu keeps its own order unless it follows the pages (engine/header-order.ts): stored only then.
   if (op.headerMenuOrder !== undefined) {
     if (op.headerMenuOrder === 'follow') s.headerMenuOrder = 'follow';
@@ -4184,6 +4262,9 @@ function createFromNode(state: ProjectState, op: Op<'component.createFromNode'>)
   // A component can be placed many times, so its root cannot hold a page-unique anchor: the placement keeps it.
   const anchor = rootNode.anchor;
   delete rootNode.anchor;
+  // So does a language's own header or footer: the placement shows on that language's pages (shared/shell-languages.ts).
+  const language = shellLanguage(rootNode);
+  delete rootNode.language;
   // The root's entrance stays with the placement too, so the section enters as before and the next one chooses its own.
   const appear = rootNode.kind === 'element' || rootNode.kind === 'instance' ? rootNode.appear : undefined;
   if (rootNode.kind === 'element' || rootNode.kind === 'instance') delete rootNode.appear;
@@ -4312,6 +4393,7 @@ function createFromNode(state: ProjectState, op: Op<'component.createFromNode'>)
   // Replace the subtree with an instance.
   const inst: InstanceNode = { id: newId('n'), kind: 'instance', definitionId: def.id, props };
   if (anchor) inst.anchor = anchor;
+  if (language) inst.language = language;
   if (appear) inst.appear = appear;
   if (Object.keys(instSlots).length) inst.slots = instSlots;
   const removed = new Set(subtreeIds(tree, op.nodeId));

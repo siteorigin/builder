@@ -492,6 +492,12 @@ interface NodeBase {
   /** Optional anchor ID for in-page links. */
   anchor?: string;
   /**
+   * Only on a top-level node of the shared header or footer: the language whose pages show it (a lower-case code such
+   * as "es"), with that part's other nodes marked the same, in place of its nodes marked with none, which every other
+   * page shows (src/shared/shell-languages.ts). Absent: shown on the pages of every language without nodes of its own.
+   */
+  language?: string;
+  /**
    * Where the node came from when its component placement was detached: the design's key (as in its class names), the
    * node there, and the options that styled it. The node carries inert copies of those classes (`so--d-…`), which no
    * component's rules match but the theme's own hooks still read (a dark section's colours, print rules).
@@ -1175,6 +1181,11 @@ export interface SiteDoc {
    * has its own order, which only the author changes.
    */
   headerMenuOrder?: 'follow';
+  /**
+   * Whether the shared header lists the site's other languages (src/shared/language-switcher.ts): links at the end of
+   * its menu from each page to the same page in each other language, else to that language's Home. Absent: none.
+   */
+  languageSwitcher?: boolean;
   themeId: string;
   /** Shared header and footer instances. */
   shell: { header: NodeTree; footer: NodeTree };

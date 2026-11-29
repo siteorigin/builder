@@ -9,7 +9,8 @@
 import { isBinding, type InstanceNode, type LinkValue, type OwnerRef, type ProjectState } from '@shared/types';
 import { canonicalRels, linkRels } from '@shared/link-rel';
 import type { EditOperation } from '@shared/ops';
-import { footerMenuRoom, headerMenu, headerMenuRoom, menuGroups, shellMenu, shownUnder } from '@engine/tree';
+import { footerMenuRoom, headerMenu, headerMenuRoom, menuGroups, shellMenu, shellMenus, shownUnder } from '@engine/tree';
+import { englishLanguageName } from '@shared/shell-languages';
 import { headerOrder } from '@engine/header-order';
 import { pageHeadings } from '@generator/checks';
 
@@ -74,11 +75,11 @@ export function renameLabels(state: ProjectState, pageId: string, from: string |
   }
   const nav = typeof page.navLabel === 'string' && page.navLabel ? page.navLabel : undefined;
   const chosen = nav !== undefined;
-  for (const part of ['header', 'footer'] as const) {
-    const menu = shellMenu(state, part);
-    const items = menu && menuItems(menu);
-    if (!menu || !items) continue;
-    const where = part === 'header' ? 'Header menu link' : 'Footer link';
+  // Every language's own header and footer too (shared/shell-languages.ts).
+  for (const [part, menu] of [...shellMenus(state, 'header').map((m) => ['header', m] as const), ...shellMenus(state, 'footer').map((m) => ['footer', m] as const)]) {
+    const items = menuItems(menu);
+    if (!items) continue;
+    const where = `${part === 'header' ? 'Header menu link' : 'Footer link'}${menu.language ? ` (${englishLanguageName(menu.language)})` : ''}`;
     for (const item of items) {
       if (!item || typeof item.id !== 'string' || !old(item.label) || !pageLink(item.link, pageId)) continue;
       out.push({

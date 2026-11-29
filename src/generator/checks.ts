@@ -14,7 +14,9 @@ import { publicUrl } from '@shared/public-url';
 import { entryRoute, findEntry, hasDetailPages, type SiteEntry } from '@shared/collections';
 import { archivePages } from '@shared/archives';
 import { entryQuery, feedRows } from '@shared/entry-feed';
-import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, shownUnder } from '@engine/tree';
+import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, pageShell, shellFor, shellVersions, shownUnder } from '@engine/tree';
+import { shellLanguages } from '@shared/shell-languages';
+import { siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
 import { formFieldSettingsHidden, isFormContract, namesFormFields, netlifyFormName, offersFormChoices } from '@shared/form-contract';
 import { inGenerationRun } from './structured-data';
@@ -751,7 +753,11 @@ export function structuredContent(state: ProjectState, tree: NodeTree, shows: (p
  * What the shared header or footer shows as structured data. In a cached run it is read once per state, and a page
  * depends on what they show, not on every edit to them; `structuredContent`'s caller may keep it for a run too.
  */
-export function shellStructuredContent(state: ProjectState, part: ShellPart): StructuredContent {
+export function shellStructuredContent(state: ProjectState, part: ShellPart, language?: string): StructuredContent {
+  // A part with versions of its own for some languages shows what the version for the page's language has, by default
+  // the one pages in the site's language show (src/shared/shell-languages.ts).
+  const tree = state.site.shell[part];
+  if (shellLanguages(tree).length) return structuredIn(state, [shellFor(tree, language ?? siteLanguage(state.site))]);
   return derived(state, `structured:${part}`, SHELL_STRUCTURED[part]);
 }
 
@@ -2983,7 +2989,8 @@ export function treeIdUses(state: ProjectState, owner: OwnerRef, tree: NodeTree)
 
 /** The trees a page renders, each with its owner, in order: the shared header when it shows it, its own content, the shared footer when it shows it. */
 export function pageTrees(state: ProjectState, page: PageDoc): Array<{ owner: OwnerRef; tree: NodeTree }> {
-  const shell = (part: ShellPart) => (showsPart(page, part) ? [{ owner: { kind: 'shell' as const, id: part }, tree: state.site.shell[part] }] : []);
+  // Each in the page's language (src/shared/shell-languages.ts).
+  const shell = (part: ShellPart) => (showsPart(page, part) ? [{ owner: { kind: 'shell' as const, id: part }, tree: pageShell(state, page, part) }] : []);
   return [...shell('header'), { owner: { kind: 'page', id: page.id }, tree: page }, ...shell('footer')];
 }
 
@@ -3267,8 +3274,10 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
     return layoutLinks.get(collectionId)!;
   };
   // The header and footer are checked on the pages that show each: they can differ.
-  const sources: Array<{ owner: SectionLinkIssue['owner']; tree: NodeTree; on: PageDoc[]; entry?: (typeof articles)[number] }> = [
-    ...SHELL_PARTS.map((part) => ({ owner: { kind: 'shell' as const, id: part }, tree: state.site.shell[part], on: pagesShowing(state, part) })).filter((src) => src.on.length > 0 || entries.length > 0 || archives.length > 0),
+  const sources: Array<{ owner: SectionLinkIssue['owner']; tree: NodeTree; on: PageDoc[]; entry?: (typeof articles)[number]; versionOnly?: boolean }> = [
+    // Each language's own version on the pages in that language (src/shared/shell-languages.ts); entries and archive
+    // pages show the first, the version pages in the site's language show.
+    ...SHELL_PARTS.flatMap((part) => shellVersions(state, part, pagesShowing(state, part)).map((v, i) => ({ owner: { kind: 'shell' as const, id: part }, tree: v.tree, on: v.pages, ...(i ? { versionOnly: true } : {}) }))).filter((src) => src.on.length > 0 || (!src.versionOnly && (entries.length > 0 || archives.length > 0))),
     ...pages.map((p) => ({ owner: { kind: 'page' as const, id: p.id }, tree: p as NodeTree, on: [p] })),
     // A collection's layout, as each of its published entries shows it (the entry's page is made when it is read).
     ...articles.filter((a) => hasSectionLinks(a.collection.settings.id)).map((a) => ({
@@ -3304,8 +3313,9 @@ export function missingSectionLinks(state: ProjectState, parts?: CheckParts): Se
       } else if (link.type === 'anchor' && link.target) {
         const fragment = link.target.replace(/^#/, '');
         const missing = src.on.filter((p) => !idsOf(p.id, hidden).has(fragment)).map((p) => p.id);
-        const lacking = src.owner.kind === 'shell' ? lackingIn(fragment, hidden) : src.entry && lacks(src.entry, fragment, hidden) ? [src.entry.entry.id] : [];
-        const listing = src.owner.kind === 'shell' && !entryIdsOf(hidden).has(fragment) ? archives : [];
+        // A language's own header or footer shows on its pages alone, never an entry's or an archive's.
+        const lacking = src.owner.kind === 'shell' ? (src.versionOnly ? [] : lackingIn(fragment, hidden)) : src.entry && lacks(src.entry, fragment, hidden) ? [src.entry.entry.id] : [];
+        const listing = src.owner.kind === 'shell' && !src.versionOnly && !entryIdsOf(hidden).has(fragment) ? archives : [];
         if (missing.length || lacking.length || listing.length)
           issue = { owner: src.owner, nodeId: reportId, key, label, inText, fragment, pages: missing, ...(lacking.length ? { entries: lacking } : {}), ...(listing.length ? { archives: listing } : {}) };
       }
@@ -3928,8 +3938,8 @@ function collectHeadings(state: ProjectState, pageId: string, shell: boolean): {
   if (!page) return { outline: [], uninspected: false };
   const trees: Array<[OwnerRef, NodeTree]> = [[{ kind: 'page', id: page.id }, page]];
   // The shared header and footer the page shows, each in its place around the page's own content.
-  if (shell && showsPart(page, 'header')) trees.unshift([{ kind: 'shell', id: 'header' }, state.site.shell.header]);
-  if (shell && showsPart(page, 'footer')) trees.push([{ kind: 'shell', id: 'footer' }, state.site.shell.footer]);
+  if (shell && showsPart(page, 'header')) trees.unshift([{ kind: 'shell', id: 'header' }, pageShell(state, page, 'header')]);
+  if (shell && showsPart(page, 'footer')) trees.push([{ kind: 'shell', id: 'footer' }, pageShell(state, page, 'footer')]);
   return headingsIn(state, trees);
 }
 

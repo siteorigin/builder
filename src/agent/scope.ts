@@ -452,6 +452,9 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'redirect.add': 'wider',
   'redirect.update': 'wider',
   'redirect.remove': 'wider',
+  // A language's own header or footer: what every page in that language shows.
+  'shell.localize': 'wider',
+  'shell.unlocalize': 'wider',
   'node.insert': 'insert',
   'node.remove': 'node',
   // One node, whose content takes its place in the same list: checkOne keeps the selection itself from it.

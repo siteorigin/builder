@@ -15,6 +15,8 @@
 import type { ComponentDefinition, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { isAppearPreset, isBinding, slotFallback } from '@shared/types';
 import { showsPart, type ShellPart } from '@shared/page-shell';
+import { pageLanguage } from '@shared/languages';
+import { shellFor } from '@engine/tree';
 import { isFormDefinition } from '@shared/form-contract';
 import { sha256Hex } from '@shared/sha256';
 import { siteEntries } from '@shared/collections';
@@ -256,12 +258,14 @@ class Checker {
     const site = this.siteBlocker();
     if (site) return site;
     if (this.addressesTaken().has(pageFile(page))) return { static: false, blocker: 'address' };
-    // In the order the page shows them: the header, the page's own content, the footer.
+    // In the order the page shows them: the header, the page's own content, the footer, each in the page's language
+    // (src/shared/shell-languages.ts).
     const shell = state.site?.shell;
+    const shown = (tree: NodeTree | undefined) => (tree && typeof tree === 'object' && Array.isArray(tree.rootIds) && tree.nodes && typeof tree.nodes === 'object' ? shellFor(tree, pageLanguage(state.site, page)) : tree);
     const trees: Array<[NodeTree | undefined, ShellPart | undefined]> = [
-      [shell?.header, 'header'],
+      [shown(shell?.header), 'header'],
       [page, undefined],
-      [shell?.footer, 'footer']
+      [shown(shell?.footer), 'footer']
     ];
     for (const [tree, part] of trees) {
       if (part && !showsPart(page, part)) continue;

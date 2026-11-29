@@ -47,7 +47,8 @@ import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNo
 import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { followNote } from '@shared/site-name';
 import { headerHiddenProps } from '@shared/header-logo';
-import { showsPart } from '@shared/page-shell';
+import { isShellPart, showsPart, type ShellPart } from '@shared/page-shell';
+import { englishLanguageName, shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf, shownShellRoots } from '@shared/shell-languages';
 import { pageParents, pageRows, pagesWithin, planRouteMove, routeLeaf } from '@shared/page-tree';
 import { validateRoute } from '@shared/routes';
 import { planPageAddress } from '@shared/page-address';
@@ -74,7 +75,7 @@ import { staticHtmlReason, staticHtmlVerdict, staticPageModule } from '@generato
 import type { UnlinkedButton } from '@generator/checks';
 import { catalogueComponent } from '@catalogue/index';
 import { formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
-import { anchorCapable, codeImportantProps, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, instancesOf, itemLinkPairs, shellMenu } from '@engine/tree';
+import { anchorCapable, codeImportantProps, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, instancesOf, itemLinkPairs, shellMenu, shellMenus } from '@engine/tree';
 import type { TableEdit } from '@engine/table';
 import { stateActionRuns } from '@engine/schema';
 import { inferredRole, placementRole, type InsertRole } from '@engine/insert-role';
@@ -955,15 +956,68 @@ function groupedItems(plan: ReturnType<typeof planLayers>, title: string, own: M
   return [...(ownItems.length ? [{ heading: title }, ...ownItems, { separator: true }] : []), { heading: groupCount(plan.group) }, ...batch];
 }
 
+/**
+ * A language's own version of the shared header or footer (shared/shell-languages.ts): on a page in another language
+ * than the site's that shows the shared one, a version of its own to translate; on a language's own, going back to the
+ * shared one. Nothing for a site in one language.
+ */
+function ShellLanguageAction({ state, part, nodeId, pageId }: { state: ProjectState; part: ShellPart; nodeId: string; pageId: string | null }) {
+  const tree = state.site.shell[part];
+  const mark = shellMarkOf(tree, nodeId);
+  if (mark === undefined) return null;
+  if (mark) {
+    const name = englishLanguageName(mark);
+    const label = `Use the shared ${part} on ${name} pages`;
+    return (
+      <div className="insp-scope-action">
+        <button type="button" className="btn btn-sm insp-inline-btn" title={`Removes this ${name} version: ${name} pages show the ${part} every other language shows.`} onClick={() => void applyOps([{ type: 'shell.unlocalize', part, language: mark }], label)}>
+          {label}
+        </button>
+      </div>
+    );
+  }
+  const page = pageId && Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+  if (!page || !showsPart(page, part)) return null;
+  const language = pageLanguage(state.site, page);
+  // The site's own language shows the shared one; a page already showing a version of its language's is not here.
+  if (languageKey(language) === languageKey(siteLanguage(state.site)) || shellMarkFor(shellLanguages(tree), language) !== '') return null;
+  const name = englishLanguageName(language);
+  const label = `Give ${name} pages their own ${part}`;
+  const localize = async () => {
+    const shown = shownShellRoots(tree, language);
+    const results = await applyOps([{ type: 'shell.localize', part, language: shellLanguageMark(language) }], label);
+    const copies = Array.isArray(results) ? (results[0] as { nodeIds?: unknown } | undefined)?.nodeIds : undefined;
+    // The copy of what was selected, or of its top-level node, is selected in its place, ready to translate.
+    const at = shown.findIndex((id) => shellMarkOf({ rootIds: [id], nodes: tree.nodes }, nodeId) !== undefined);
+    const copy = Array.isArray(copies) && at >= 0 ? copies[at] : undefined;
+    if (typeof copy === 'string') setState({ selection: { owner: { kind: 'shell', id: part }, instancePath: [], nodeId: copy } });
+  };
+  return (
+    <div className="insp-scope-action">
+      <button type="button" className="btn btn-sm insp-inline-btn" title={`A copy of this ${part} that only ${name} pages show, to translate its links, action and words.`} onClick={() => void localize()}>
+        {label}
+      </button>
+    </div>
+  );
+}
+
 function OwnerScope({ owner, state, aside }: { owner: OwnerRef; state: ProjectState; aside?: ReactNode }) {
   const pageId = useStore((s) => s.pageId);
+  const selection = useStore((s) => s.selection);
   if (owner.kind === 'shell') {
-    const { pages: n, here } = shellReach(state, owner.id, pageId);
+    // The selected node of this part, as its own tree holds it: a language's own version reaches that language's pages.
+    const nodeId = selection?.owner.kind === 'shell' && selection.owner.id === owner.id ? (selection.instancePath[0] ?? selection.nodeId) : undefined;
+    const { pages: n, here } = shellReach(state, owner.id, pageId, nodeId);
     // Which pages inherit it, by name: one edit here (a notice, a menu link) reaches every one of them.
-    const names = shellPageNames(state, owner.id);
+    const names = shellPageNames(state, owner.id, 5, nodeId);
+    const mark = isShellPart(owner.id) && nodeId !== undefined ? shellMarkOf(state.site.shell[owner.id], nodeId) : undefined;
     return (
       <Scope tone="shared" icon={<Users />} aside={aside}>
-        <strong>Shared {owner.id}.</strong> {here ? '' : 'Not shown on this page. '}
+        <strong>
+          Shared {owner.id}
+          {mark ? ` for ${englishLanguageName(mark)} pages` : ''}.
+        </strong>{' '}
+        {here ? '' : 'Not shown on this page. '}
         {n === 0 ? (
           'No page shows it.'
         ) : (
@@ -975,6 +1029,7 @@ function OwnerScope({ owner, state, aside }: { owner: OwnerRef; state: ProjectSt
             .
           </>
         )}
+        {isShellPart(owner.id) && nodeId !== undefined && <ShellLanguageAction state={state} part={owner.id} nodeId={nodeId} pageId={pageId} />}
       </Scope>
     );
   }
@@ -1313,7 +1368,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   // The shared footer's menu takes the header menu's links in one step (#575).
   const footerMenuId = owner.kind === 'shell' && owner.id === 'footer' ? shellMenu(state, 'footer')?.node.id : undefined;
   // The shared header's menu chooses its order over its links: its own, or the Pages order (#749).
-  const headerMenuId = owner.kind === 'shell' && owner.id === 'header' ? shellMenu(state, 'header')?.node.id : undefined;
+  // Each language's own header has a menu too (shared/shell-languages.ts), and the order applies to every one.
+  const headerMenuId = owner.kind === 'shell' && owner.id === 'header' ? shellMenus(state, 'header').find((m) => m.node.id === node.id)?.node.id : undefined;
   const fieldNote = (key: string) => (mediaNotes && Object.hasOwn(mediaNotes, key) ? mediaNotes[key] : undefined);
   const videoEmpty = !!video && !String(node.props.url ?? '').trim();
   const mapEmpty = !!map && !['address', 'latitude', 'longitude'].some((k) => String(node.props[k] ?? '').trim());

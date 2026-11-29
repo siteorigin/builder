@@ -13,14 +13,14 @@ import { STRUCTURED_DATA_PATCH_BRIEF, type EditOperation } from '@shared/ops';
 import { normalizeRoute, validateRoute } from '@shared/routes';
 import { collectionIndexRoutes } from '@shared/archives';
 import { newId } from '@shared/ids';
-import { isLanguageCode } from '@shared/languages';
+import { isLanguageCode, pageLanguage } from '@shared/languages';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { catalogueComponent, catalogueEntries } from '@catalogue/index';
 import { hasCollections, listsEntries } from '@shared/entry-feed';
 import { FORM_SERVICES, readsFormServices } from '@shared/form-contract';
 import { applyOperation } from '@engine/apply';
-import { headerMenuSlot, itemLinkPairs, menuRoom } from '@engine/tree';
+import { headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
 import { followText, joinedLines } from '@shared/contact-links';
 import { normalizeProp, normalizeScalar } from '@engine/values';
 import { compactPropsSchema, IMAGE_SCHEMA, REQUIRED_IMAGE_SCHEMA, type JsonSchema } from './propschema';
@@ -461,22 +461,16 @@ function checkValue(run: () => unknown, field: string, issues: FieldIssue[]) {
 // Navigation
 // ---------------------------------------------------------------------------
 
-function shellLinks(state: ProjectState, shell: 'header' | 'footer'): { node: InstanceNode; schema: Extract<PropSchema, { type: 'list' }>; items: ListItem[] } | null {
-  const tree = state.site.shell[shell];
-  for (const id of tree.rootIds) {
-    const n = tree.nodes[id];
-    if (n?.kind !== 'instance') continue;
-    const schema = state.components[n.definitionId]?.properties.links;
-    // A computed list fills itself from the site's pages: a link stored in it would never show.
-    if (schema?.type === 'list' && !schema.feed && schema.fields.label?.type === 'string' && schema.fields.link?.type === 'link')
-      // An unset list shows its default items, and an insertion starts from them.
-      return { node: n, schema, items: (n.props.links as ListItem[] | undefined) ?? (schema.default as ListItem[] | undefined) ?? [] };
-  }
-  return null;
+/** The menu of the header or footer a page shows: in the page's language (shared/shell-languages.ts). */
+function shellLinks(state: ProjectState, shell: 'header' | 'footer', pageId: string): { node: InstanceNode; schema: Extract<PropSchema, { type: 'list' }>; items: ListItem[] } | null {
+  const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
+  const menu = shellMenu(state, shell, page ? pageLanguage(state.site, page) : undefined);
+  // An unset list shows its default items, and an insertion starts from them.
+  return menu && { ...menu, items: (menu.node.props.links as ListItem[] | undefined) ?? (menu.schema.default as ListItem[] | undefined) ?? [] };
 }
 
 function navOps(state: ProjectState, shell: 'header' | 'footer', pageId: string, label: string): { ops: EditOperation[]; status: 'added' | 'present' | 'full' | 'unavailable' } {
-  const menu = shellLinks(state, shell);
+  const menu = shellLinks(state, shell, pageId);
   if (!menu) return { ops: [], status: 'unavailable' };
   if (menu.items.some((i) => (i.link as LinkValue | undefined)?.type === 'page' && (i.link as LinkValue).target === pageId)) return { ops: [], status: 'present' };
   // In the header, a page inside another goes under that page's link, as Add page puts it (see headerMenuSlot).

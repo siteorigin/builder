@@ -1236,7 +1236,7 @@ export interface ContentTarget {
 export function contentTarget(state: ProjectState, field: ContentField, currentPageId: string | null): ContentTarget | null {
   // An entry's fields open in the post writer instead (see entryTarget), and a setting where it is set (its destination).
   if (field.owner.kind === 'entry' || field.owner.kind === 'site' || field.setting) return null;
-  const pageId = field.owner.kind === 'page' ? (own(state.pages, field.owner.id) ? field.owner.id : undefined) : pageShowing(state, field.owner.id, currentPageId);
+  const pageId = field.owner.kind === 'page' ? (own(state.pages, field.owner.id) ? field.owner.id : undefined) : pageShowing(state, field.owner.id, currentPageId, field.nodeId);
   const tree = treeOf(state, field.owner);
   const node: GraphNode | undefined = tree && own(tree.nodes, field.nodeId);
   if (!pageId || !node) return null;

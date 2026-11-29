@@ -86,6 +86,9 @@ const LOOK: Record<OperationType, Look> = {
   'redirect.add': 'none',
   'redirect.update': 'none',
   'redirect.remove': 'none',
+  // What every page in a language shows around its content.
+  'shell.localize': 'shared',
+  'shell.unlocalize': 'shared',
   'node.insert': 'owner',
   'node.remove': 'owner',
   'node.removeKeepContent': 'owner',
