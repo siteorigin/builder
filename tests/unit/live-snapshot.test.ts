@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { HOST_PATH_PLACEHOLDER as P, liveSnapshot, scrubHostPaths } from '../../src/shared/live/snapshot';
+import type { Diagnostic } from '@shared/api';
+import { HOST_PATH_PLACEHOLDER as P, liveSnapshot, scrubHostPaths, withoutDiagnostics } from '../../src/shared/live/snapshot';
 
 const DIR = '/Users/ann/Sites/acme';
 const HOME = '/Users/ann';
@@ -38,12 +39,23 @@ function project(): ProjectState {
   return state;
 }
 
-const share = (state = project(), hostPaths = [DIR, HOME]) => liveSnapshot({ state, revision: 7, readOnly: true, aiBusy: true, runtime: 'starting', copyEditable: { theme_form: ['heading'] } }, hostPaths);
+/** Project health as the host found it: findings guests may see, and ones about what stays the author's. */
+const FINDINGS: Diagnostic[] = [
+  { severity: 'warning', code: 'IMAGE_UNFILLED', message: 'Home: Split hero shows an image with no picture chosen.', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_hero', site: 'n_hero|code|image' },
+  { severity: 'warning', code: 'LINK_BROKEN', message: `Home: the link to ${DIR}/drafts/plan.pdf goes nowhere.`, owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_link', site: `link:${DIR}/drafts/plan.pdf` },
+  { severity: 'error', code: 'SOURCE_INVALID', message: 'The source crm: SECRET-source-settings', owner: { kind: 'source', id: 'crm' } },
+  { severity: 'warning', code: 'SOURCE_MAPPING', message: 'The source “CRM” reads a field SECRET-field.', owner: { kind: 'source', id: 'crm' }, site: 'mapping:x' },
+  { severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: 'Lead 17: file:///Volumes/ClientIntake/SECRET-lead-17.json is not a source.', owner: { kind: 'entry', id: 'e1' }, site: 'source' },
+  { severity: 'warning', code: 'ENTRY_SOURCE_INVALID', message: 'Lead 17: where it was imported from is damaged.', owner: { kind: 'entry', id: 'e1' }, site: 'imported' },
+  { severity: 'error', code: 'SOURCE_ATTACHMENT', message: 'The Leads collection is synced from a source the project has no settings for.', owner: { kind: 'collection', id: 'leads' }, site: 'attached:crm' }
+];
+
+const share = (state = project(), hostPaths = [DIR, HOME]) => liveSnapshot({ state, revision: 7, readOnly: true, aiBusy: true, runtime: 'starting', copyEditable: { theme_form: ['heading'] }, diagnostics: FINDINGS }, hostPaths);
 
 describe('the project as guests are given it', () => {
   it('holds only the documents and whether they can be edited now', () => {
     const snap = share();
-    expect(Object.keys(snap).sort()).toEqual(['aiBusy', 'copyEditable', 'readOnly', 'revision', 'runtime', 'state']);
+    expect(Object.keys(snap).sort()).toEqual(['aiBusy', 'copyEditable', 'diagnostics', 'readOnly', 'revision', 'runtime', 'state']);
     expect(snap).toMatchObject({ revision: 7, readOnly: true, aiBusy: true, runtime: { state: 'starting' }, copyEditable: { theme_form: ['heading'] } });
     expect(Object.keys(snap.state).sort()).toEqual(['assets', 'collections', 'components', 'manifest', 'pages', 'site', 'themeLock', 'tokens'].sort());
   });
@@ -69,8 +81,23 @@ describe('the project as guests are given it', () => {
     expect(Object.keys(snap.state.site)).toContain(`${P}/note`);
     expect(JSON.stringify(snap).toLowerCase()).not.toContain(`${DIR}`.toLowerCase());
     // What a copy editor may change names properties as the shared designs do (#1318).
-    const named = liveSnapshot({ state: project(), revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: { theme_form: [`${DIR}/heading`] } }, [DIR, HOME]);
+    const named = liveSnapshot({ state: project(), revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: { theme_form: [`${DIR}/heading`] }, diagnostics: [] }, [DIR, HOME]);
     expect(named.copyEditable).toEqual({ theme_form: [`${P}/heading`] });
+  });
+
+  it('holds Project health’s findings for the documents (#1797), without those about what stays the author’s', () => {
+    const snap = share();
+    expect(snap.diagnostics!.map((d) => `${d.code}@${d.site ?? ''}`)).toEqual(['IMAGE_UNFILLED@n_hero|code|image', `LINK_BROKEN@link:${P}/drafts/plan.pdf`, 'ENTRY_SOURCE_INVALID@imported', 'SOURCE_ATTACHMENT@attached:crm']);
+    // A host path in a finding's words or where it points is replaced, as in the documents.
+    expect(snap.diagnostics![1]).toMatchObject({ message: `Home: the link to ${P}/drafts/plan.pdf goes nowhere.`, owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n_link' });
+    expect(JSON.stringify(snap.diagnostics)).not.toMatch(/SECRET/);
+    expect(JSON.stringify(snap).toLowerCase()).not.toContain(DIR.toLowerCase());
+    // The host's own list is left as it was.
+    expect(FINDINGS[1].site).toBe(`link:${DIR}/drafts/plan.pdf`);
+    // Without them, when the snapshot would not fit in a frame with them: everything else the same.
+    const { diagnostics: _d, ...rest } = snap;
+    expect(withoutDiagnostics(snap)).toEqual(rest);
+    expect(withoutDiagnostics(snap)).not.toHaveProperty('diagnostics');
   });
 
   it('leaves web addresses and other people’s folders as they are', () => {

@@ -745,6 +745,25 @@ describe('guests’ editor calls', () => {
     expect(event).toEqual({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'too-large', revision: 9 } });
   });
 
+  it('sends a snapshot without Project health’s findings when only they make it too large for one frame (#1797)', async () => {
+    const h = editor({ timings: { eventsMs: 5 } });
+    const { socket } = await letIn(h);
+    const findings = [{ severity: 'warning' as const, code: 'IMAGE_UNFILLED', message: 'x'.repeat(800 * 1024) }];
+    h.env.snapshot = { ...SNAPSHOT, revision: 9, diagnostics: findings };
+    call(socket, 'q1', 'project.snapshot');
+    const answer = await answerTo(socket, 'q1');
+    expect(answer).toMatchObject({ ok: true, result: { revision: 9 } });
+    expect((answer as { result: object }).result).not.toHaveProperty('diagnostics');
+    h.manager.editorChanged();
+    const event = await until(() => socket.sent.find((f) => f.type === 'rpc:event' && f.event === 'project:changed'), 'the event');
+    expect(event).toEqual({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...SNAPSHOT, revision: 9 } } });
+    // Findings that fit go with the documents.
+    const small = [{ severity: 'warning' as const, code: 'IMAGE_UNFILLED', message: 'Home: an empty picture.' }];
+    h.env.snapshot = { ...SNAPSHOT, revision: 10, diagnostics: small };
+    call(socket, 'q2', 'project.snapshot');
+    expect(await answerTo(socket, 'q2')).toMatchObject({ ok: true, result: { revision: 10, diagnostics: small } });
+  });
+
   it('sends guests each change once, however many come together, and the preview’s state when it changes', async () => {
     const h = editor({ timings: { eventsMs: 20 } });
     const { socket } = await letIn(h, 'viewer');

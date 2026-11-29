@@ -224,6 +224,17 @@ const unavailable = (message: string): RpcError => ({ code: 'UNAVAILABLE', messa
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 
+const SEVERITIES: ReadonlySet<unknown> = new Set(['error', 'warning', 'info']);
+
+/** Whether a value is one of Project health's findings, as the editor reads them. */
+const isDiagnostic = (d: unknown): boolean =>
+  isRecord(d) &&
+  SEVERITIES.has(d.severity) &&
+  typeof d.code === 'string' &&
+  typeof d.message === 'string' &&
+  (d.owner === undefined || (isRecord(d.owner) && typeof d.owner.kind === 'string' && typeof d.owner.id === 'string')) &&
+  ['nodeId', 'site', 'entryId'].every((key) => d[key] === undefined || typeof d[key] === 'string');
+
 /**
  * Whether a value is a snapshot as guests are sent them, with the documents the editor opens it by: the site and its
  * home page, the pages, components, tokens, assets and collections. Anything less is never shown.
@@ -233,6 +244,8 @@ function isSnapshot(value: unknown): value is LiveProjectSnapshot {
   if (typeof value.readOnly !== 'boolean' || typeof value.aiBusy !== 'boolean' || !isRecord(value.runtime) || typeof value.runtime.state !== 'string') return false;
   // What a copy editor may change, by design: lists of property names.
   if (!isRecord(value.copyEditable) || !Object.values(value.copyEditable).every((props) => Array.isArray(props) && props.every((p) => typeof p === 'string'))) return false;
+  // Project health's findings, when the host could send them (#1797): each one the editor can count and say.
+  if (value.diagnostics !== undefined && !(Array.isArray(value.diagnostics) && value.diagnostics.every(isDiagnostic))) return false;
   const state = value.state;
   if (!isRecord(state) || !isRecord(state.site) || typeof state.site.homePageId !== 'string' || !Array.isArray(state.site.pageOrder)) return false;
   if (!isRecord(state.pages) || !Object.hasOwn(state.pages, state.site.homePageId) || !isRecord(state.pages[state.site.homePageId])) return false;

@@ -1,0 +1,82 @@
+/**
+ * Project health for a live session's guests (#1797): the host sends what it finds wrong with the documents it shares,
+ * since some of it reads code guests are never sent, and nothing it found on its own disk.
+ */
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const env = vi.hoisted(() => ({ userData: '' }));
+vi.mock('electron', () => ({
+  app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
+  BrowserWindow: class {},
+  shell: { showItemInFolder: () => undefined },
+  nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
+  dialog: {},
+  utilityProcess: {}
+}));
+
+const { Controller } = await import('../../src/main/controller');
+const { ProjectSession } = await import('../../src/main/project/session');
+const { createStarterState } = await import('@catalogue/starters');
+const { keptSampleKey, isSampleFinding } = await import('@engine/sample-content');
+
+type Attaching = { attach(s: unknown, workspace: object, runtime: object): Promise<void> };
+
+const dirs: string[] = [];
+const controllers: InstanceType<typeof Controller>[] = [];
+const temp = (name: string) => {
+  const d = realpathSync(mkdtempSync(join(tmpdir(), `so-guest-health-${name}-`)));
+  dirs.push(d);
+  return d;
+};
+beforeEach(() => {
+  env.userData = temp('userdata');
+});
+afterEach(async () => {
+  for (const c of controllers.splice(0)) await c.close();
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+});
+
+/** A controller with the Component showcase starter open for editing, with no preview. */
+async function opened() {
+  const c = new Controller(() => null);
+  controllers.push(c);
+  const dir = join(temp('project'), 'site');
+  await (await ProjectSession.create(dir, createStarterState('showcase', 'Harbour', false))).close();
+  const session = await ProjectSession.open(dir, 'this-window');
+  await (c as unknown as Attaching).attach(session, {}, { state: 'error', message: 'No preview in this test.' });
+  return { c, session, opening: c.snapshot()!.workspaceKey };
+}
+
+const key = (d: { code: string; owner?: { kind: string; id: string }; nodeId?: string; site?: string }) => `${d.code}|${d.owner?.kind}:${d.owner?.id}|${d.nodeId ?? ''}|${d.site ?? ''}`;
+
+describe('Project health as a live session’s guests are sent it', () => {
+  it('is what the host finds wrong with the documents, including what only their code shows', async () => {
+    const { c, session, opening } = await opened();
+    const shared = c.guestSnapshot(opening)!;
+    const host = c.snapshot()!.diagnostics;
+    // Found by reading the theme components' code, which guests never get: an unfilled picture, a form going nowhere.
+    for (const code of ['IMAGE_UNFILLED', 'FORM_UNCONNECTED', 'HEADING_MISSING_H1']) expect(shared.diagnostics?.some((d) => d.code === code), code).toBe(true);
+    expect(shared.diagnostics!.map(key)).toEqual(session.documentDiagnostics(session.state).map(key));
+    // Each of them is one the host's own Project health shows.
+    const own = new Set(host.map(key));
+    expect(shared.diagnostics!.every((d) => own.has(key(d)))).toBe(true);
+    // Worked out once for the same documents: the same snapshot again.
+    expect(c.guestSnapshot(opening)).toBe(shared);
+  });
+
+  it('leaves out sample content the host keeps as it is, as soon as it is kept', async () => {
+    const { c, session, opening } = await opened();
+    const before = c.guestSnapshot(opening)!;
+    const sample = before.diagnostics!.find((d) => isSampleFinding(d) && d.site);
+    expect(sample, 'a sample finding to keep').toBeDefined();
+    c.saveLocalState({ keptSampleContent: [keptSampleKey(sample!)] }, opening);
+    const after = c.guestSnapshot(opening)!;
+    expect(after).not.toBe(before);
+    expect(after.revision).toBe(session.revision);
+    expect(after.diagnostics!.some((d) => key(d) === key(sample!))).toBe(false);
+    expect(after.diagnostics!.length).toBe(before.diagnostics!.length - before.diagnostics!.filter((d) => keptSampleKey(d) === keptSampleKey(sample!)).length);
+  });
+});

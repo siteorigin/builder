@@ -2,9 +2,10 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { BuilderApi, ProjectSnapshot, RemoteState } from '@shared/api';
-import type { LiveProjectSnapshot } from '@shared/live/snapshot';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+import { validateState } from '@engine/validate';
+import { liveSnapshot, type LiveProjectSnapshot } from '@shared/live/snapshot';
 
 /**
  * The editor as a remote shell (#766): one API whose calls reach this computer's project or, while the editor shows a
@@ -325,6 +326,20 @@ describe('the host’s project as the editor shows it', () => {
     const snap = snapshots.remoteSnapshot(admitted(), live(7));
     expect(snap).toMatchObject({ dir: '', revision: 7, readOnly: null, aiBusy: false, workspaceKey: 'remote:join-1', history: { canUndo: false, canRedo: false, entries: [] }, conflicts: [], runtime: { state: 'ready', url: 'http://127.0.0.1:4555' } });
     expect(snapshots.isRemoteOpening(snap.workspaceKey)).toBe(true);
+  });
+
+  it('shows Project health as the host found it for the documents it shares (#1797)', () => {
+    const host = createStarterState('showcase', 'Harbour', false);
+    const found = validateState(host);
+    const shared = liveSnapshot({ state: host, revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: found }, ['/Users/ann/Sites/harbour', '/Users/ann']);
+    // What only the code guests are never sent shows: an empty picture, a form that goes nowhere.
+    for (const role of ['collaborator', 'copy-editor', 'viewer'] as const) {
+      const snap = snapshots.remoteSnapshot(admitted({ role }), shared);
+      expect(snap.diagnostics).toEqual(found);
+      for (const code of ['IMAGE_UNFILLED', 'FORM_UNCONNECTED']) expect(snap.diagnostics.some((d) => d.code === code), code).toBe(true);
+    }
+    // A snapshot sent without them (too large for one frame with them) shows none, as before.
+    expect(snapshots.remoteSnapshot(admitted(), live(7)).diagnostics).toEqual([]);
   });
 
   it('is read-only, saying why, whenever the guest cannot edit it now', () => {

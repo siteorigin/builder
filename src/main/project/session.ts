@@ -4194,13 +4194,32 @@ export class ProjectSession extends EventEmitter {
   diagnostics(): Diagnostic[] {
     try {
       const missing = this.missingCode();
-      const problems = withoutKeptSamples(this.problemsOf(this.state), this.keptSamples.kept, this.keptSamples.fixtures);
+      const problems = this.documentDiagnostics(this.state);
       return missing.length ? [...missing, ...problems] : problems;
     } catch (e) {
       // A project from a newer version may not follow this version's shapes; it is open read-only anyway.
       if (this.readOnly) return [];
       throw e;
     }
+  }
+
+  /**
+   * What Project health finds wrong with `state`'s documents (this session's state or one it held, such as the one a
+   * live session's guests are sent), without the sample content the author kept as it is: nothing read from disk, so
+   * nothing of this computer's own. Worked out once per state.
+   */
+  documentDiagnostics(state: ProjectState): Diagnostic[] {
+    try {
+      return withoutKeptSamples(this.problemsOf(state), this.keptSamples.kept, this.keptSamples.fixtures);
+    } catch (e) {
+      if (this.readOnly) return [];
+      throw e;
+    }
+  }
+
+  /** What the author keeps of sample content now: a new object whenever that changes. */
+  get samplesKept(): object {
+    return this.keptSamples;
   }
 
   /**

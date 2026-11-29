@@ -6,9 +6,9 @@ import type { LiveApplyResult, LiveProjectSnapshot } from '@shared/live/snapshot
 /**
  * The host's project, as the remote shell's editor shows it (#766). A guest is sent the host's documents and what it
  * needs to know about editing them now (shared/live/snapshot.ts), never the host's own snapshot; this makes the
- * editor's snapshot from it, with everything that is the host's alone (its folder, history, diagnostics, conflicts,
- * versions, exports and the place it left each page) empty, and the project read-only whenever this guest cannot
- * edit it now. Pure, so it is tested on its own.
+ * editor's snapshot from it, with everything that is the host's alone (its folder, history, conflicts, versions,
+ * exports and the place it left each page) empty, and the project read-only whenever this guest cannot edit it now.
+ * Project health shows what the host found wrong with the documents (#1797). Pure, so it is tested on its own.
  */
 
 /** The opening of the host's project the editor shows for one join: never one of this computer's own. */
@@ -70,7 +70,8 @@ export function remoteSnapshot(remote: AdmittedRemote, live: LiveProjectSnapshot
     state: live.state,
     revision: live.revision,
     history: { canUndo: false, canRedo: false, entries: [] },
-    diagnostics: [],
+    // The host's findings for these documents: some read code guests are never sent, so only the host can find them.
+    diagnostics: live.diagnostics ?? [],
     runtime: remoteRuntime(remote),
     recoveryNotes: [],
     aiBusy: false,

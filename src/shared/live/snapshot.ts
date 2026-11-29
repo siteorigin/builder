@@ -1,12 +1,13 @@
-import type { RuntimeState } from '../api';
+import type { Diagnostic, RuntimeState } from '../api';
 import type { AssetRecord, AssetsDoc, Collection, ComponentDefinition, EntryDoc, ProjectManifest, ProjectState } from '../types';
 import type { RpcError } from './messages';
 
 /**
  * The project as a live session's guests are given it (#765): `project.snapshot` answers with it and `project:changed`
  * carries it. It is the host's project documents and what a guest needs to know about editing them now, and nothing
- * of the host's computer or editor: no folder, no opening, no exports, versions, history, conflicts, chat drafts,
- * diagnostics or error text. The host's own snapshot (ProjectSnapshot) never leaves the main process.
+ * of the host's computer or editor: no folder, no opening, no exports, versions, history, conflicts, chat drafts or
+ * error text. Of Project health it holds only what the documents themselves have wrong (#1797), never a check of the
+ * host's disk. The host's own snapshot (ProjectSnapshot) never leaves the main process.
  */
 export interface LiveProjectSnapshot {
   revision: number;
@@ -21,6 +22,12 @@ export interface LiveProjectSnapshot {
    * copyEditableProps), so a copy editor's editor offers those and no others (#1318). The host checks every edit again.
    */
   copyEditable: Record<string, string[]>;
+  /**
+   * What Project health finds wrong with these documents, as the host works it out (#1797): guests are never sent the
+   * code that some of it reads, so they could not work it out themselves. Absent when the snapshot would not fit in one
+   * frame with it.
+   */
+  diagnostics?: Diagnostic[];
 }
 
 /**
@@ -63,6 +70,8 @@ export interface LiveSnapshotSource {
   aiBusy: boolean;
   runtime: RuntimeState['state'];
   copyEditable: Record<string, string[]>;
+  /** What Project health finds wrong with `state`'s documents: none of the host's disk checks, nor its file conflicts. */
+  diagnostics: readonly Diagnostic[];
 }
 
 /** Stands in for a host path wherever one turns up in text. */
@@ -139,6 +148,19 @@ function scrub(value: unknown, pattern: RegExp): unknown {
   return out;
 }
 
+/**
+ * Whether a finding may go to guests: not one about a source's settings, which stay the author's (they name the secrets
+ * a source signs in with), nor about where a synced entry came from, which can be a file on the host's computer.
+ */
+const shareable = (d: Diagnostic) => d.owner?.kind !== 'source' && !(d.code === 'ENTRY_SOURCE_INVALID' && d.site === 'source');
+
+/** A snapshot without its findings: what is sent when it would not fit in one frame with them. */
+export function withoutDiagnostics(snapshot: LiveProjectSnapshot): LiveProjectSnapshot {
+  if (!snapshot.diagnostics) return snapshot;
+  const { diagnostics: _diagnostics, ...rest } = snapshot;
+  return rest;
+}
+
 function shareComponent(def: ComponentDefinition): LiveProjectState['components'][string] {
   const { sourcePath: _path, source: _source, ...rest } = def;
   return rest;
@@ -177,6 +199,8 @@ export function liveSnapshot(source: LiveSnapshotSource, hostPaths: readonly str
     aiBusy: source.aiBusy,
     runtime: { state: source.runtime },
     // Named as the documents are: a property's name holding a host path is scrubbed in both.
-    copyEditable: pattern ? (scrub(source.copyEditable, pattern) as Record<string, string[]>) : source.copyEditable
+    copyEditable: pattern ? (scrub(source.copyEditable, pattern) as Record<string, string[]>) : source.copyEditable,
+    // A finding's text can quote a document, or a path the host typed into one: scrubbed as the documents are.
+    diagnostics: source.diagnostics.filter(shareable).map((d) => (pattern ? (scrub(d, pattern) as Diagnostic) : { ...d }))
   };
 }

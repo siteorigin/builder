@@ -544,9 +544,16 @@ describe('what the review found (#766)', () => {
     g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(9), state: noHome } } });
     // Nor one that does not say, as lists of property names, what a copy editor may change (#1318).
     for (const copyEditable of [undefined, ['heading'], { hero: 'heading' }, { hero: [1] }, { hero: ['heading'], card: [null] }]) g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(10), copyEditable } } });
+    // Nor one whose Project health findings the editor could not count and say (#1797).
+    const finding = { severity: 'warning', code: 'IMAGE_UNFILLED', message: 'Home: an empty picture.', owner: { kind: 'page', id: 'pg_home' }, nodeId: 'n1', site: 'n1|image' };
+    for (const diagnostics of [{}, 'none', [null], [{ ...finding, severity: 'fatal' }], [{ ...finding, message: 7 }], [{ ...finding, owner: 'pg_home' }], [{ ...finding, owner: { kind: 'page' } }], [{ ...finding, nodeId: 3 }], [{ ...finding, site: null }]])
+      g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(10), diagnostics } } });
     expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3]);
     g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: snapshotAt(11, { copyEditable: { hero: ['heading'] } }) } });
     expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 11]);
+    g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: snapshotAt(12, { diagnostics: [finding as never, { severity: 'error', code: 'PAGE_EMPTY', message: 'About is empty.' }] }) } });
+    expect(g.changed.map((c) => c.snapshot.revision)).toEqual([3, 11, 12]);
+    expect(g.changed.at(-1)!.snapshot.diagnostics).toHaveLength(2);
   });
 
   it('ends a join whose access ran out while its connection was down', async () => {

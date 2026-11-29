@@ -827,7 +827,7 @@ export class Controller {
   private notesStore: { session: ProjectSession; store: NotesStore } | null = null;
   /** The snapshot guests were last given, and what it was made from (guestSnapshot): a copy of the whole project, let
    *  go as soon as the live session ends and when the project closes (#1039). */
-  private shared: (LiveSnapshotSource & { snapshot: LiveProjectSnapshot }) | null = null;
+  private shared: (LiveSnapshotSource & { kept: object; snapshot: LiveProjectSnapshot }) | null = null;
   /**
    * Each open project's documents as of its last change that finished, with that change's revision. A save installs
    * its documents before its files have all landed and its revision moves on, so guests are given these instead:
@@ -1025,12 +1025,16 @@ export class Controller {
     if (!s || !this.workspaceKey || opening !== this.workspaceKey) return null;
     const settled = this.settled.get(s) ?? { state: s.state, revision: s.revision };
     const source = { state: settled.state, revision: settled.revision, readOnly: !!s.readOnly, aiBusy: this.aiBusy(), runtime: this.runtimeStatus().state };
+    // Sample content the author keeps as it is leaves the guests' Project health too, at the same revision.
+    const kept = s.samplesKept;
     const last = this.shared;
-    if (last && last.state === source.state && last.revision === source.revision && last.readOnly === source.readOnly && last.aiBusy === source.aiBusy && last.runtime === source.runtime) return last.snapshot;
+    if (last && last.state === source.state && last.revision === source.revision && last.readOnly === source.readOnly && last.aiBusy === source.aiBusy && last.runtime === source.runtime && last.kept === kept) return last.snapshot;
     // What a copy editor may change is worked out from the same documents the guests are sent, once for each.
     const copyEditable = last && last.state === source.state ? last.copyEditable : copyEditableProps(source.state);
-    const snapshot = liveSnapshot({ ...source, copyEditable } satisfies LiveSnapshotSource, [s.dir, homedir()]);
-    this.shared = { ...source, copyEditable, snapshot };
+    // Project health of the documents the guests are sent (#1797), which may be a revision behind this session's own.
+    const diagnostics = last && last.state === source.state && last.kept === kept ? last.diagnostics : s.documentDiagnostics(source.state);
+    const snapshot = liveSnapshot({ ...source, copyEditable, diagnostics } satisfies LiveSnapshotSource, [s.dir, homedir()]);
+    this.shared = { ...source, copyEditable, diagnostics, kept, snapshot };
     return snapshot;
   }
 
@@ -3677,6 +3681,7 @@ export class Controller {
     if (state.keptSampleContent !== undefined || state.sampleFixtures !== undefined) {
       this.session.keepSamples(this.localState.keptSampleContent, this.localState.sampleFixtures);
       this.sendSnapshot();
+      this.live.editorChanged();
     }
   }
 
