@@ -2228,14 +2228,49 @@ describe('library images in the chat (#12)', () => {
     ]);
   });
 
-  it('refuses a picture the question did not offer, one removed since, or a malformed answer, and keeps waiting', async () => {
+  it('takes the author’s own library image as the answer, one the question did not offer (#1968)', async () => {
+    const env = await setup([
+      () => [call('q1', 'request_clarification', { question: 'Which photo shows Mateo?', assetIds: [first.id, second.id] })],
+      () => finish('Used your photo.'),
+      () => [call('q2', 'request_clarification', { question: 'Any photo for the footer?', choices: ['No'] })],
+      () => finish('Noted.'),
+      () => finish('Ok.')
+    ]);
+    await withLibrary(env);
+    const pending = env.run('Feature Mateo and ask me which photo');
+    const q = await waiting(env);
+    // The third photo was never offered: the author found it in Assets, or added it just now.
+    expect(env.orch.answer(runIdOf(env), q.id!, { assetId: third.id })).toBe(true);
+    await pending;
+    expect(toolResult(env.adapter.requests[1], 'q1')).toEqual({ ok: true, revision: 1, answer: `I chose the image "hero" (assetId: ${third.id}).` });
+    const asked = env.orch.conversation!.messages.find((m) => m.role === 'assistant')!.questions![0];
+    expect(asked).toMatchObject({ answered: 'hero', answeredAssetId: third.id, answeredImage: { assetId: third.id, name: 'hero' } });
+
+    // A question offering no pictures at all takes one too.
+    const footerRun = env.run('Ask me about the footer');
+    const footerQ = () => [...env.events].reverse().find((e) => e.message?.questions?.some((x) => x.text === 'Any photo for the footer?'));
+    for (let i = 0; i < 300 && !footerQ(); i++) await new Promise((res) => setTimeout(res, 10));
+    const ev = footerQ()!;
+    expect(env.orch.answer(ev.runId!, ev.message!.questions!.at(-1)!.id!, { assetId: first.id })).toBe(true);
+    await footerRun;
+    const footer = env.orch.conversation!.messages.filter((m) => m.role === 'assistant')[1].questions![0];
+    expect(footer).toMatchObject({ answeredAssetId: first.id, answeredImage: { assetId: first.id, name: 'hero' } });
+
+    // Replayed, the offer lists only what was offered, and the answer names the author's own image by its ID.
+    const before = env.adapter.requests.length;
+    await env.run('Thanks');
+    const said = env.adapter.requests[before].items.map((i) => [i.kind, textOf(i)]);
+    expect(said).toContainEqual(['assistant', `Which photo shows Mateo?\nChoices: image "hero" (assetId: ${first.id}) | image "hero" (assetId: ${second.id})`]);
+    expect(said).toContainEqual(['user', `I chose the image "hero" (assetId: ${third.id}).`]);
+    expect(said).toContainEqual(['user', `I chose the image "hero" (assetId: ${first.id}).`]);
+  });
+
+  it('refuses a picture not in the library, one removed since, or a malformed answer, and keeps waiting', async () => {
     const env = await setup([() => [call('q1', 'request_clarification', { question: 'Which photo?', assetIds: [first.id, second.id] })], () => finish('Done.')]);
     await withLibrary(env);
     const pending = env.run('Ask me which photo to use');
     const q = await waiting(env);
     const answer = env.orch.answer.bind(env.orch) as (...a: unknown[]) => boolean;
-    // A photo in the library with the same name, but not offered by this question.
-    expect(answer(runIdOf(env), q.id!, { assetId: third.id })).toBe(false);
     expect(answer(runIdOf(env), q.id!, { assetId: 'a_brandfont' })).toBe(false);
     expect(answer(runIdOf(env), q.id!, { assetId: 'a_notoffered' })).toBe(false);
     expect(answer(runIdOf(env), q.id!, { id: first.id })).toBe(false);

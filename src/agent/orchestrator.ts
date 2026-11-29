@@ -2,7 +2,7 @@ import { installedFonts } from '@catalogue/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatMode, type Conversation, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
+import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatMode, type Conversation, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant } from '@shared/collection-grant';
 import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
@@ -1665,14 +1665,19 @@ export class Orchestrator {
     const pending = run && run.id === runId ? run.pendingQuestion : null;
     if (!run || !pending || pending.id !== questionId || run.abort.signal.aborted) return false;
     const q = run.message.questions?.find((x) => x.id === questionId);
-    // An image answer must be one the question offered, and still in the project; a refused one leaves the question
-    // waiting. Typed text is the user's own answer, even if it reads like an asset ID.
+    // An image answer is a library image still in the project: one the question offered, or the author's own (picked
+    // from Assets or added just now, #1968), which the turn keeps by name since the question never listed it. A refused
+    // one leaves the question waiting. Typed text is the user's own answer, even if it reads like an asset ID.
     let chosen: ChatImageRef | undefined;
+    let own = false;
     if (typeof answer !== 'string') {
       const id = answer && typeof answer === 'object' ? (answer as { assetId?: unknown }).assetId : undefined;
-      chosen = q?.images?.find((i) => i.assetId === id);
       const session = this.deps.session();
-      if (!chosen || !session || !libraryImage(session.state, chosen.assetId)) return false;
+      const record = session ? libraryImage(session.state, id) : null;
+      if (!record) return false;
+      chosen = q?.images?.find((i) => i.assetId === record.id);
+      own = !chosen;
+      chosen ??= imageRef(record);
     }
     const text = chosen ? chosen.name : typeof answer === 'string' ? answer.trim() : '';
     if (!text) return false;
@@ -1680,6 +1685,7 @@ export class Orchestrator {
     if (q) {
       q.answered = text;
       if (chosen) q.answeredAssetId = chosen.assetId;
+      if (chosen && own) q.answeredImage = chosen;
     }
     // The author's answer, as it was taken: a stop while it waits for a save to land still leaves it given.
     run.learn?.({ type: 'answer', questionId, answer: text, ...(chosen ? { assetId: chosen.assetId } : {}) });
@@ -2045,7 +2051,7 @@ export class Orchestrator {
             items.push({ kind: 'assistant', text: choices.length ? `${q.text}\nChoices: ${choices.join(' | ')}` : q.text, toolCalls: [] });
             // An image answer names the image it chose; a very long pasted answer is replayed in part, as a live tool
             // result would be.
-            const picked = images.find((i) => i.assetId === q.answeredAssetId);
+            const picked = answeredImage(q, images);
             items.push({ kind: 'user', text: picked ? imageAnswer(picked) : q.answered.length > MAX_REPLAYED_ANSWER ? `${q.answered.slice(0, MAX_REPLAYED_ANSWER)}…` : q.answered });
           }
           // The turn as it was said, with where its change stands now: History's to say, not the summary's.

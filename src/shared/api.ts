@@ -975,8 +975,13 @@ export interface ChatQuestion {
   widen?: boolean;
   /** Library images offered as choices, shown as pictures before the text choices. */
   images?: ChatImageRef[];
-  /** The offered image the user chose; `answered` is then its name. */
+  /** The image the user chose, offered or their own; `answered` is then its name. */
   answeredAssetId?: string;
+  /**
+   * The user's own image that answered, one the question did not offer: picked from Assets, or dropped, pasted or
+   * uploaded as the answer (#1968). Absent when an offered image answered.
+   */
+  answeredImage?: ChatImageRef;
   /**
    * Set only by the app itself, never by the model: the question asks the user to allow an AI batch that changes where
    * contact forms send visitors' messages (#1130), and the editor shows it in its own dialog, each form's destination
@@ -1005,6 +1010,19 @@ export const TYPED_YES = /^\s*(y|yes|yeah|yep|ok|okay|sure|allow( it)?|go ahead|
 /** Whether an answer to a scope-widening question allows it: its first choice, or a plain typed yes. */
 export function grantsWider(q: Pick<ChatQuestion, 'widen' | 'choices'> | null | undefined, answer: unknown): boolean {
   return !!q?.widen && typeof answer === 'string' && (answer === q.choices?.[0] || TYPED_YES.test(answer));
+}
+
+/**
+ * The image that answered a question: one it offered, or the user's own (`answeredImage`), by `answeredAssetId`. Null
+ * for a text answer, or anything malformed in a transcript read back from disk. `offered` is the question's images as
+ * the caller has already read them.
+ */
+export function answeredImage(q: Pick<ChatQuestion, 'answeredAssetId' | 'answeredImage'>, offered: readonly ChatImageRef[]): ChatImageRef | null {
+  const id = q.answeredAssetId;
+  if (typeof id !== 'string') return null;
+  const own = q.answeredImage;
+  if (own && typeof own === 'object' && own.assetId === id && typeof own.name === 'string') return { assetId: id, name: own.name };
+  return offered.find((i) => i?.assetId === id) ?? null;
 }
 
 /** A turn's questions in order, including one stored by an earlier version as `question`. */
