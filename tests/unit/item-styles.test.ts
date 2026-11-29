@@ -324,17 +324,31 @@ describe('styling one repeated item', () => {
     expect(files.get(defFile(s.components[plan.definitionId]))).toContain('so_oi?.[plan.id]?.plan');
   });
 
-  // Release gap: the release's testimonials card declares no list and places no so_oi class, so one card cannot be styled alone (#81).
-  it.fails('styles a highlighted testimonial alone, as a featured plan is', () => {
+  it('styles one testimonial alone, a regular quote through its card and the large one through its own part', () => {
     let s = fresh();
     s = applyOperations(s, [{ type: 'node.insert', owner: owner(s), parentId: null, componentId: 'testimonials.grid' }]).state;
     const quotes = placedOf(s, 'testimonials.grid');
-    const highlighted = (quotes.props.items as ListItem[])[0].id;
-    s = apply(s, [{ type: 'node.setStyle', owner: owner(s), nodeId: quotes.id, partId: 'card', itemId: highlighted, scope: 'base', property: 'background', value: { token: 'color.surface-alt' } }]);
+    const def = s.components[quotes.definitionId];
+    for (const part of ['card', 'quote', 'featuredCard', 'featuredQuote']) expect(repeatedPartList(def, part)).toBe('items');
+    const items = quotes.props.items as ListItem[];
+    const large = items.find((i) => i.featured)!.id;
+    const regular = items.find((i) => !i.featured)!.id;
+    s = apply(s, [
+      { type: 'node.setStyle', owner: owner(s), nodeId: quotes.id, partId: 'card', itemId: regular, scope: 'base', property: 'background', value: { token: 'color.surface-alt' } },
+      { type: 'node.setStyle', owner: owner(s), nodeId: quotes.id, partId: 'featuredCard', itemId: large, scope: 'base', property: 'shadow', value: { token: 'shadow.md' } }
+    ]);
+    expect(validateState(s).filter((d) => d.severity === 'error')).toEqual([]);
     const files = generateProject(s);
-    const quoteCls = itemOverrideClass(quotes.id, 'card', highlighted);
-    expect(files.get('src/lib/siteorigin/styles/site.css')).toContain(`${`.${quoteCls}`.repeat(4)} {\n\tbackground: var(--so-color-surface-alt) !important;\n}`);
-    expect(files.get('src/routes/+page.svelte')).toContain(`so_oi={${JSON.stringify({ [highlighted]: { card: quoteCls } })}}`);
+    const cardCls = itemOverrideClass(quotes.id, 'card', regular);
+    const largeCls = itemOverrideClass(quotes.id, 'featuredCard', large);
+    const css = files.get('src/lib/siteorigin/styles/site.css')!;
+    expect(css).toContain(`${`.${cardCls}`.repeat(4)} {\n\tbackground: var(--so-color-surface-alt) !important;\n}`);
+    expect(css).toContain(`${`.${largeCls}`.repeat(4)} {`);
+    expect(files.get('src/routes/+page.svelte')).toContain(`so_oi={${JSON.stringify({ [regular]: { card: cardCls }, [large]: { featuredCard: largeCls } })}}`);
+    // The theme's code gives each card the class the page hands it by the card's ID, from the part its card is drawn as.
+    const code = files.get(defFile(def))!;
+    expect(code).toContain('item.featured ? so_oi?.[item.id]?.featuredCard : so_oi?.[item.id]?.card');
+    expect(code).toContain('item.featured ? so_oi?.[item.id]?.featuredQuote : so_oi?.[item.id]?.quote');
   });
 
   it('shows the item again where the shared style hides it, with the display its layout gives it', () => {
