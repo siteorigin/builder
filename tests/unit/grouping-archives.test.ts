@@ -42,7 +42,7 @@ function guide(): ProjectState {
       route: '/routes/',
       taxonomies: {
         massif: { label: 'Massif', terms: { valais: { label: 'Valais Alps' }, 'mont-blanc': { label: 'Mont Blanc' }, secret: { label: 'Secret' } } },
-        region: { label: 'Region', terms: { valais: { label: 'Valais' } } },
+        region: { label: 'Area', terms: { valais: { label: 'Valais' } } },
         categories: { label: 'Categories', terms: { valais: { label: 'Valais classics' } } }
       }
     } as EditOperation,
@@ -67,6 +67,10 @@ describe("a collection's own groupings", () => {
       ['/routes/massif/mont-blanc/', { taxonomy: 'massif', id: 'mont-blanc' }, 1, 1],
       ['/routes/region/valais/', { taxonomy: 'region', id: 'valais' }, 1, 1]
     ]);
+    // Newest first, two to a page, each of the term's records once.
+    expect([...pages[1].entryIds, ...pages[2].entryIds].sort()).toEqual(['en_dent', 'en_matterhorn', 'en_weisshorn']);
+    expect(pages[1].entryIds).toHaveLength(2);
+    expect(pages[3].entryIds).toEqual(['en_matterhorn']);
     expect(pages[1].next).toBe('/routes/massif/valais/page/2/');
     expect(pages[2].prev).toBe('/routes/massif/valais/');
     const out = files(s);
@@ -91,7 +95,7 @@ describe("a collection's own groupings", () => {
 
   it('say of themselves, by default, in the site language, which term of which grouping they list', () => {
     const s = guide();
-    expect(defaultArchiveDescription(s, 'routes', { taxonomy: 'region', id: 'valais' })).toBe('Routes in Valais (Region), from Alpine Guides.');
+    expect(defaultArchiveDescription(s, 'routes', { taxonomy: 'region', id: 'valais' })).toBe('Routes in Valais (Area), from Alpine Guides.');
     const fr = structuredClone(s);
     fr.site.language = 'fr';
     expect(defaultArchiveDescription(fr, 'routes', { taxonomy: 'massif', id: 'valais' })).toBe('Routes dans « Valais Alps » (Massif), de Alpine Guides.');
@@ -118,6 +122,33 @@ describe("a collection's own groupings", () => {
     expect(validateState(again).filter((d) => d.code.startsWith('REDIRECT') || d.code.startsWith('ROUTE'))).toEqual([]);
   });
 
+  it('keep the old addresses of a grouping a move removes, and take them back when the grouping returns', () => {
+    const s = guide();
+    const taxonomies = structuredClone(s.collections.routes.settings.taxonomies);
+    const { massif: _massif, ...withoutMassif } = structuredClone(taxonomies);
+    const sent = (x: ProjectState) => Object.fromEntries(liveRedirects(publishedState(x)).map((r) => [r.from, r.to]));
+    const moved = run(s, { type: 'collection.update', collectionId: 'routes', route: '/climbs/' } as EditOperation);
+    expect(sent(moved)).toMatchObject({ '/routes/massif/valais/': '/climbs/massif/valais/' });
+    // Moved again while the massifs go: the oldest address still leads on from where they were, not to a dead end at /climbs/.
+    const again = run(moved, { type: 'collection.update', collectionId: 'routes', route: '/ascents/', taxonomies: withoutMassif } as EditOperation);
+    expect(again.site.redirects).toContainEqual({ from: '/routes/massif/valais/', to: '/ascents/massif/valais/', archiveOf: 'routes' });
+    // So once they are back there, with a record filed under the massif again, it works again.
+    const refiled = run(again, { type: 'collection.update', collectionId: 'routes', taxonomies } as EditOperation, { type: 'entry.update', collectionId: 'routes', entryId: 'en_dent', terms: { massif: ['valais'] } } as EditOperation);
+    expect(sent(refiled)['/routes/massif/valais/']).toBe('/ascents/massif/valais/');
+    // Back at its first address without them, then given them again: their archives take their addresses back.
+    const back = run(moved, { type: 'collection.update', collectionId: 'routes', taxonomies: withoutMassif } as EditOperation, { type: 'collection.update', collectionId: 'routes', route: '/routes/' } as EditOperation);
+    const restored = run(back, { type: 'collection.update', collectionId: 'routes', taxonomies } as EditOperation, { type: 'entry.update', collectionId: 'routes', entryId: 'en_dent', terms: { massif: ['valais'] } } as EditOperation);
+    expect(archivePages(publishedState(restored)).map((p) => p.route)).toContain('/routes/massif/valais/');
+    expect(sent(restored)['/routes/massif/valais/']).toBeUndefined();
+    expect(validateState(restored).filter((d) => d.code.startsWith('REDIRECT') || d.code.startsWith('ROUTE') || d.code === 'ARCHIVE_ADDRESS_TAKEN')).toEqual([]);
+  });
+
+  it('count a hand-edited grouping with a reserved ID as damaged', () => {
+    const s = structuredClone(guide());
+    (s.collections.routes.settings.taxonomies as Record<string, unknown>).page = { label: 'Page', terms: {} };
+    expect(validateState(s).filter((d) => d.code === 'COLLECTION_INVALID').map((d) => d.message)).toContain('The Routes collection: its groupings are damaged.');
+  });
+
   it('refuse a grouping ID whose folder the archive pages already use, or a new grouping over addresses something else has', () => {
     const s = guide();
     const taxonomies = (extra: Record<string, unknown>) => ({ ...structuredClone(s.collections.routes.settings.taxonomies), ...extra });
@@ -126,6 +157,7 @@ describe("a collection's own groupings", () => {
     // The editor names a grouping called so with an ID of its own.
     expect(taxonomyIdFor('Page', [])).toBe('page-2');
     expect(taxonomyIdFor('Category', ['category-2'])).toBe('category-3');
+    expect(taxonomyIdFor('Tag', [])).toBe('tag-2');
     expect(taxonomyIdFor('Massif', [])).toBe('massif');
     const withPage = run(s, { type: 'page.create', pageId: 'pg_alps', title: 'Alps', route: '/routes/range/alps/' } as EditOperation);
     expect(() => run(withPage, { type: 'collection.update', collectionId: 'routes', taxonomies: taxonomies({ range: { label: 'Range' } }) } as EditOperation)).toThrow(
@@ -181,7 +213,13 @@ describe("a record's terms in one of its groupings", () => {
     }
     expect(JSON.stringify(s.collections.routes.settings.template)).not.toContain('"terms.region"');
     const { region: _region, ...rest } = structuredClone(s.collections.routes.settings.taxonomies);
-    expect(() => run(s, { type: 'collection.update', collectionId: 'routes', taxonomies: rest } as EditOperation)).toThrow(/shows Region\. Unbind it in the layout before removing it/);
+    expect(() => run(s, { type: 'collection.update', collectionId: 'routes', taxonomies: rest } as EditOperation)).toThrow(/shows Area\. Unbind it in the layout before removing it/);
+    // One it does not read can go.
+    const { massif: _massif, ...others } = structuredClone(s.collections.routes.settings.taxonomies);
+    for (const n of Object.values(nodes)) if (JSON.stringify(n.when) === '{"$entry":"terms.massif"}' || (JSON.stringify(n.text) ?? "").includes("terms.massif")) n.text = "Massif";
+    for (const n of Object.values(nodes)) if (JSON.stringify(n.when) === '{"$entry":"terms.massif"}') delete n.when;
+    expect(JSON.stringify(s.collections.routes.settings.template)).not.toContain('terms.massif');
+    expect(() => run(s, { type: 'collection.update', collectionId: 'routes', taxonomies: others } as EditOperation)).not.toThrow();
   });
 });
 
@@ -194,7 +232,7 @@ describe('the SEO view, for a term of one of its groupings', () => {
       ['/routes/category/valais/', 'Category', 'Valais classics'],
       ['/routes/massif/valais/', 'Massif', 'Valais Alps'],
       ['/routes/massif/mont-blanc/', 'Massif', 'Mont Blanc'],
-      ['/routes/region/valais/', 'Region', 'Valais']
+      ['/routes/region/valais/', 'Area', 'Valais']
     ]);
     s = run(s, { type: 'collection.update', collectionId: 'routes', termSearch: { taxonomyId: 'massif', termId: 'valais', description: ' Routes on the Valais peaks. ' } } as EditOperation);
     const terms = s.collections.routes.settings.taxonomies;
@@ -218,5 +256,7 @@ describe('the SEO view, for a term of one of its groupings', () => {
     expect(collectionGrantRefusal([op('massif')], grant, s.collections)).toBeNull();
     expect(collectionGrantRefusal([op('region')], grant, s.collections)).toMatch(/only the one index or archive/);
     expect(collectionGrantRefusal([op('categories')], grant, s.collections)).toMatch(/only the one index or archive/);
+    const other: EditOperation = { type: 'collection.update', collectionId: 'routes', termSearch: { taxonomyId: 'massif', termId: 'mont-blanc', description: 'x' } } as EditOperation;
+    expect(collectionGrantRefusal([other], grant, s.collections)).toMatch(/only the one index or archive/);
   });
 });

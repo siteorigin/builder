@@ -205,6 +205,7 @@ describe('a records layout', () => {
     s = run(s, { type: 'collection.update', collectionId: 'properties', taxonomies: rest });
     t = s.collections.properties.settings.template;
     expect(reads(t).has('terms.region')).toBe(false);
+    expect(reads(t).has('terms.region.links')).toBe(false);
     expect((named(t, 'Details') as ElementNode).children.map((id) => t.nodes[id].name)).toEqual(['Guide price', 'Bedrooms', 'Availability', 'Tags']);
     expect(isDefaultLayout(s, s.collections.properties.settings)).toBe(true);
   });

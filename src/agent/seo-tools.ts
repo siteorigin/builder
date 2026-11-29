@@ -300,7 +300,8 @@ export async function runArchiveSeo(args: ArchiveSeoArgs, host: ToolHost, callId
       } else term = { taxonomy: found[0], id: termId, label: has(found[0])!.label };
     }
   } else if (args.taxonomy !== undefined) issues.push({ field: 'termId', message: 'name the term whose archive to change, or leave taxonomy out for the index' });
-  if (args.noindex !== undefined && term?.taxonomy !== 'tags') issues.push({ field: 'noindex', message: 'only a tag\'s archive can ask search engines not to list it' });
+  // Unless the term is still to be named (an ID two groupings share), which says nothing of whether it is a tag.
+  if (args.noindex !== undefined && (term ? term.taxonomy !== 'tags' : args.termId === undefined)) issues.push({ field: 'noindex', message: 'only a tag\'s archive can ask search engines not to list it' });
   if (args.name !== undefined && !args.name.trim()) issues.push({ field: 'name', message: 'a name has words: leave name out to keep the one it has' });
   if (args.description === undefined && args.name === undefined && args.noindex === undefined) issues.push({ field: 'arguments', message: NOTHING });
   if (issues.length) return fieldError(issues, 'Nothing was applied.');

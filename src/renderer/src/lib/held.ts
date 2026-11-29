@@ -5,6 +5,7 @@ import { conditionRef, isBinding, isComparison, styleScopeKey } from '@shared/ty
 import { cellSpans, cellWords } from '@shared/table-cells';
 import { tableCell } from '@engine/values';
 import { keptPublishedAddresses } from '@shared/collections';
+import { groupingName } from '@shared/archives';
 import { getTheme } from '@catalogue/index';
 import { displayName, enclosingRepeatProp } from '@engine/tree';
 import { boundSchema } from '@engine/schema';
@@ -731,7 +732,9 @@ export function placeOf(state: ProjectState, op: EditOperation): string {
     const name = c?.settings.name ?? 'Collection';
     const search = op.termSearch;
     const term = search ? has(has(c?.settings.taxonomies ?? {}, search.taxonomyId)?.terms ?? {}, search.termId) : undefined;
-    return search ? `${term?.label ?? (search.taxonomyId === 'tags' ? 'Tag' : search.taxonomyId === 'categories' ? 'Category' : 'Term')} archive of ${name}` : `${name} index`;
+    // A term of another grouping says which, since two may have a term of one name.
+    const which = search && search.taxonomyId !== 'tags' && search.taxonomyId !== 'categories' ? ` (${c ? groupingName(c, search.taxonomyId) : search.taxonomyId})` : '';
+    return search ? `${term?.label ?? (search.taxonomyId === 'tags' ? 'Tag' : search.taxonomyId === 'categories' ? 'Category' : 'Term')}${which} archive of ${name}` : `${name} index`;
   }
   return 'Site settings';
 }

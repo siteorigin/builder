@@ -599,7 +599,7 @@ const newComponentAsk = (code: boolean): string =>
  */
 const NEW_COMPONENT_CLAUSE = ', or to make a new component (never just refuse)';
 /** The archive tool, in a site run's prompt, while the project has a collection whose index or archives it changes (#1962). */
-const archiveSeoNote = (state: ProjectState): string => (Object.keys(state.collections ?? {}).length ? "; update_archive_seo a collection index's or a category's or tag's archive: its description (a tag's also whether search engines may list it) and the name its search title shows" : '');
+const archiveSeoNote = (state: ProjectState): string => (Object.keys(state.collections ?? {}).length ? "; update_archive_seo a collection index's or a term's archive: its description (a tag's also whether search engines may list it) and the name its search title shows" : '');
 const noCodeNote = (code: boolean): string => (code ? '' : ' Svelte code needs Developer mode (off): say so when code is what they require.');
 
 /** `component`: the run has upsert_managed_component, which a small site run is given for a component request. */
