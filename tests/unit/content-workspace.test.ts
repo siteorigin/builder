@@ -507,6 +507,14 @@ describe('what the schema dialog says entries are for search engines (#1913)', (
     expect(schemaUpdateOp(saved.collections.shop, schemaDraftOf(saved.collections.shop))).toBeNull();
   });
 
+  it('saves no currency the dialog no longer shows, and leaves one that is not three letters A to Z for the engine to refuse', () => {
+    const c = shop().collections.shop;
+    const draft = schemaDraftOf(c);
+    expect(schemaUpdateOp(c, { ...draft, entryType: 'Person', currency: 'XYZ' })!.structuredData).toEqual({ type: 'Person' });
+    expect(schemaUpdateOp(c, { ...draft, entryType: 'Product', currency: 'uſd' })!.structuredData).toEqual({ type: 'Product', currency: 'uſd' });
+    expect(() => run(shop(), [schemaUpdateOp(c, { ...draft, entryType: 'Product', currency: 'uſd' })!])).toThrow(/not a currency code/);
+  });
+
   it('maps the fields of a type an entry is set to, and drops a fact whose field is removed', () => {
     let s = run(shop(), [
       { type: 'collection.update', collectionId: 'shop', structuredData: { type: 'Product', fields: { Product: { price: 'cost' }, Event: { startDate: 'starts' } } } } as EditOperation,

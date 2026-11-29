@@ -10,6 +10,7 @@ import { publishedState } from '@generator/index';
 import type { GraphNode, SeoGraph } from '@generator/seo-graph';
 import { applyOperations } from '@engine/apply';
 import { runSeoAudit } from '@engine/seo-audit';
+import { inspectEntryStructuredData } from '@shared/entry-structured-data';
 import { run, seoSite } from './fixtures/seo-site';
 
 const ROOT = 'https://example.com/studio/';
@@ -102,6 +103,52 @@ describe('what an entry’s page is about', () => {
 
   it('says a structured collection’s record is only a web page until its collection says what it is', () => {
     expect(entities(products())).toEqual([]);
+    expect(node(graphOf(products(), 'products', 'en_bowl'), `${BOWL}#webpage`)?.['@type']).toBe('WebPage');
+  });
+
+  it('reads each fact from its own field, checked as a page’s is', () => {
+    const s = run(
+      products({ type: 'Product', currency: 'USD', fields: { Product: { price: 'retailPrice', availability: 'where' }, Service: { serviceType: 'office' }, LocalBusiness: { address: 'office', telephone: 'role' }, Course: { price: 'retailPrice' } } }),
+      // A choice saves its option as a slug of its label.
+      { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', values: { where: 'in-stock', retailPrice: 0.0000001 } } as EditOperation
+    );
+    expect(entityOf(s, 'product')!.offers).toMatchObject({ price: '0.0000001', availability: 'https://schema.org/InStock' });
+    const as = (structuredType: string, state = s) => run(state, { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', structuredType } as EditOperation);
+    expect(entityOf(as('Service'), 'service')).toMatchObject({ serviceType: '10 Main St' });
+    // "Potter" is no telephone number: the business is described without one.
+    expect(entityOf(as('LocalBusiness'), 'localbusiness')).toEqual(expect.not.objectContaining({ telephone: expect.anything() }));
+    expect(inspectEntryStructuredData(as('LocalBusiness').collections.products.settings, as('LocalBusiness').collections.products.entries.en_bowl).issues).toEqual([expect.objectContaining({ fact: 'telephone', blocking: false })]);
+    // A course without its currency is still a course, with no offer.
+    const noCurrency = run(s, { type: 'collection.update', collectionId: 'products', structuredData: { type: 'Course', fields: { Course: { price: 'retailPrice' } } } } as EditOperation);
+    expect(entityOf(noCurrency, 'course')).toBeDefined();
+    expect(entityOf(noCurrency, 'course')!.offers).toBeUndefined();
+  });
+
+  it('states a number field’s own default, but not the 0 every number field starts with', () => {
+    const typed = { type: 'Product', currency: 'USD', fields: { Product: { price: 'retailPrice' } } };
+    const unset = run(products(typed), { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', values: { retailPrice: null } } as EditOperation);
+    expect(entities(unset)).toEqual([]);
+    const fields = { ...unset.collections.products.settings.fields, retailPrice: { type: 'number', label: 'Price', default: 25 } };
+    const priced = run(unset, { type: 'collection.update', collectionId: 'products', fields: fields as unknown as Record<string, Record<string, unknown>> } as EditOperation);
+    expect((entityOf(priced, 'product')!.offers as Record<string, unknown>).price).toBe('25');
+  });
+
+  it('says an offer address that links to a page of the site can’t be used', () => {
+    const s = run(
+      seoSite().state,
+      {
+        type: 'collection.create',
+        collectionId: 'shop',
+        kind: 'structured',
+        route: '/shop/',
+        fields: { cost: { type: 'number', label: 'Cost' }, buy: { type: 'link', label: 'Buy' } },
+        structuredData: { type: 'Product', currency: 'USD', fields: { Product: { price: 'cost', offerUrl: 'buy' } } }
+      } as EditOperation,
+      { type: 'entry.create', collectionId: 'shop', entryId: 'en_cup', title: 'Cup', draft: false, publishedAt: '2027-01-05', values: { cost: 9, buy: { type: 'page', target: 'pg_services' } } } as EditOperation
+    );
+    const found = inspectEntryStructuredData(s.collections.shop.settings, s.collections.shop.entries.en_cup);
+    expect(found.ready).toBe(true);
+    expect(found.issues).toEqual([expect.objectContaining({ fact: 'offerUrl', blocking: false })]);
   });
 
   it('describes a product with its offer from the fields its collection names, and no seller', () => {
@@ -145,8 +192,9 @@ describe('what an entry’s page is about', () => {
     expect(entityOf(back, 'person')).toBeDefined();
   });
 
-  it('keeps an event out until it says where it is, and one that ends before it starts', () => {
+  it('keeps an event out until it says when and where it is, and one that ends before it starts', () => {
     expect(entities(products({ type: 'Event', fields: { Event: { startDate: 'opens' } } }))).toEqual([]);
+    expect(entities(products({ type: 'Event', fields: { Event: { address: 'where' } } }))).toEqual([]);
     const s = run(seoSite().state, {
       type: 'collection.create',
       collectionId: 'events',
@@ -170,8 +218,11 @@ describe('what an entry’s page is about', () => {
   it('reads a fact from nothing once its field goes, keeping the type', () => {
     const s = products({ type: 'Product', currency: 'USD', fields: { Product: { price: 'retailPrice', availability: 'stock' } } });
     const { retailPrice: _gone, ...rest } = s.collections.products.settings.fields;
-    const after = run(s, { type: 'collection.update', collectionId: 'products', fields: rest as Record<string, Record<string, unknown>> } as EditOperation);
+    const after = run(s, { type: 'collection.update', collectionId: 'products', fields: rest as unknown as Record<string, Record<string, unknown>> } as EditOperation);
     expect(after.collections.products.settings.structuredData).toEqual({ type: 'Product', currency: 'USD', fields: { Product: { availability: 'stock' } } });
+    // A field that becomes a kind that can't state its fact likewise, the others kept.
+    const retyped = run(s, { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', values: { retailPrice: null } } as EditOperation, { type: 'collection.update', collectionId: 'products', fields: { ...s.collections.products.settings.fields, retailPrice: { type: 'date', label: 'Price' } } as unknown as Record<string, Record<string, unknown>> } as EditOperation);
+    expect(retyped.collections.products.settings.structuredData).toEqual({ type: 'Product', currency: 'USD', fields: { Product: { availability: 'stock' } } });
     expect(entities(after)).toEqual([]);
     const cleared = run(after, { type: 'collection.update', collectionId: 'products', structuredData: null } as EditOperation);
     expect(cleared.collections.products.settings.structuredData).toBeUndefined();
@@ -204,7 +255,36 @@ describe('the audit of entries’ structured data', () => {
     const f = findings(catalogue(3, { type: 'Product', currency: 'USD' }));
     expect(f).toHaveLength(1);
     expect(f[0].message).toMatch(/^3 entries of Products, .* are marked as a product, but their structured data can’t name them until the facts are complete: Add the price: choose the field it is read from\./);
-    expect(f[0].destination).toMatchObject({ kind: 'entry', collectionId: 'products', field: 'structuredType' });
+    // Only the collection's settings put it right: no single entry's control is offered as the fix.
+    expect(f[0].destination).toBeUndefined();
+    expect(f[0].explanation).toMatch(/chosen in the Products collection’s settings/);
+  });
+
+  it('says an entry’s own gap and its collection’s apart, though the same entry has both', () => {
+    let s = run(seoSite().state, {
+      type: 'collection.create',
+      collectionId: 'events',
+      kind: 'structured',
+      route: '/events/',
+      fields: { starts: { type: 'date', label: 'Starts' } },
+      structuredData: { type: 'Event', fields: { Event: { startDate: 'starts' } } }
+    } as EditOperation);
+    s = run(
+      s,
+      { type: 'entry.create', collectionId: 'events', entryId: 'en_fair1', title: 'Fair', draft: false, publishedAt: '2027-01-05' } as EditOperation,
+      { type: 'entry.create', collectionId: 'events', entryId: 'en_fair2', title: 'Market', draft: false, publishedAt: '2027-01-06', values: { starts: '2027-06-01' } } as EditOperation
+    );
+    const f = findings(s);
+    expect(f.map((x) => x.message).sort()).toEqual([
+      '2 entries of Events, “Market” (Events) among them, are marked as an event, but their structured data can’t name them until the facts are complete: Add where it takes place: a venue or an address: choose the field they are read from.',
+      '“Fair” (Events) is marked as an event, but its structured data can’t name it until the facts are complete: Add when it starts.'
+    ]);
+  });
+
+  it('asks for a product’s currency at once, beside its price', () => {
+    const f = findings(catalogue(1, { type: 'Product', fields: { Product: { price: 'retailPrice' } } }));
+    expect(f.map((x) => x.message).join(' ')).toMatch(/Add the price\./);
+    expect(f.map((x) => x.message).join(' ')).toMatch(/Choose the currency its prices are in\./);
   });
 
   it('names the one entry whose own value is missing', () => {
@@ -215,6 +295,7 @@ describe('the audit of entries’ structured data', () => {
   });
 
   it('finds nothing once every entry states what it needs', () => {
+    expect(findings(catalogue(2, { type: 'Product', currency: 'USD', fields: { Product: { price: 'retailPrice' } } }))).toHaveLength(1);
     const s = run(catalogue(2, { type: 'Product', currency: 'USD', fields: { Product: { price: 'retailPrice' } } }), { type: 'entry.update', collectionId: 'products', entryId: 'en_p0', values: { retailPrice: 5 } } as EditOperation);
     expect(findings(s)).toEqual([]);
   });

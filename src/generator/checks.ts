@@ -739,15 +739,22 @@ const SHELL_STRUCTURED: Record<ShellPart, (state: ProjectState) => StructuredCon
  * `tree` is a page, an entry's page as its collection's layout shows it (`entryArticle`), or a collection's archive
  * layout (`archiveLayout`); `shows` says which shared parts it shows, every one for a collection's pages.
  */
-export function structuredContent(state: ProjectState, tree: NodeTree, shows: (part: ShellPart) => boolean = () => true): StructuredContent {
-  // The shared header and footer are read once per run, and a page depends on what they show, not on every edit to them.
-  const shell = (part: ShellPart): StructuredContent => (shows(part) ? derived(state, `structured:${part}`, SHELL_STRUCTURED[part]) : { faq: [], businesses: [] });
+export function structuredContent(state: ProjectState, tree: NodeTree, shows: (part: ShellPart) => boolean = () => true, shellOf: (part: ShellPart) => StructuredContent = (part) => shellStructuredContent(state, part)): StructuredContent {
+  const shell = (part: ShellPart): StructuredContent => (shows(part) ? shellOf(part) : { faq: [], businesses: [] });
   const parts = [shell('header'), structuredIn(state, [tree]), shell('footer')];
   return { faq: parts.flatMap((p) => p.faq), businesses: parts.flatMap((p) => p.businesses) };
 }
 
+/**
+ * What the shared header or footer shows as structured data. In a cached run it is read once per state, and a page
+ * depends on what they show, not on every edit to them; `structuredContent`'s caller may keep it for a run too.
+ */
+export function shellStructuredContent(state: ProjectState, part: ShellPart): StructuredContent {
+  return derived(state, `structured:${part}`, SHELL_STRUCTURED[part]);
+}
+
 /** What `structuredContent` reads from page or shell trees, in their order. */
-interface StructuredContent {
+export interface StructuredContent {
   faq: FaqEntry[];
   businesses: BusinessFacts[];
 }

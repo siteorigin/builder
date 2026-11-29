@@ -678,22 +678,30 @@ export function entryStructuredDataFinding(state: ProjectState, d: EffectiveSeo,
   const found = inspectEntryStructuredData(e.collection.settings, e.entry);
   const issues = found.issues.filter((i) => !only || only(i));
   if (!issues.length) return null;
+  // Whether these issues keep the entity out; and whether anything does (another of its issues, said apart).
   const ready = !issues.some((i) => i.blocking);
   const what = entryTypePhrase(found.type);
-  const whose = count > 1 ? `${count} entries of ${seoText(e.collection.settings.name) || e.collection.settings.id}, ${named(state, d)} among them, are` : `${named(state, d)} is`;
+  const collectionName = seoText(e.collection.settings.name) || e.collection.settings.id;
+  const several = count > 1;
+  const whose = several ? `${count} entries of ${collectionName}, ${named(state, d)} among them,` : named(state, d);
+  // Only the collection's settings put right what every entry of it lacks: the field a fact is read from, the currency.
+  const shared = issues.every((i) => i.collection);
   return finding('entity', {
     severity: 'warning',
     code: ready ? 'SEO_ENTRY_STRUCTURED_DATA_UNUSABLE' : 'SEO_ENTRY_STRUCTURED_DATA_INCOMPLETE',
     message: ready
-      ? `${named(state, d)} has structured data that can’t all be used: ${issues.map((i) => i.message).join(' ')}`
-      : `${whose} marked as ${what}, but ${count > 1 ? 'their' : 'its'} structured data can’t name ${count > 1 ? 'them' : 'it'} until the facts are complete: ${issues.map((i) => i.message).join(' ')}`,
+      ? `${whose} ${several ? 'have' : 'has'} structured data that can’t all be used: ${issues.map((i) => i.message).join(' ')}`
+      : `${whose} ${several ? 'are' : 'is'} marked as ${what}, but ${several ? 'their' : 'its'} structured data can’t name ${several ? 'them' : 'it'} until the facts are complete: ${issues.map((i) => i.message).join(' ')}`,
     owner: ownerOf(d),
-    site: 'structuredType',
-    explanation: ready
-      ? 'Search engines and AI answer engines compare products, events, courses and places by the facts their pages state. A fact that can’t be used is left out on its own; the rest is written as before.'
-      : 'Search engines and AI answer engines compare products, events, courses and places by the facts their pages state. Until the facts it needs (a price, a start date, an address) are there, the page’s structured data leaves the entity out; the rest of it is written as before. The field each fact is read from is chosen in the collection’s settings.',
+    // Apart from the entry's own issues, which the same entry may have too.
+    site: shared ? `structuredData|${e.collection.settings.id}` : 'structuredType',
+    explanation: `Search engines and AI answer engines compare products, events, courses and places by the facts their pages state. ${
+      found.ready
+        ? 'A fact that can’t be used is left out on its own; the rest is written as before.'
+        : 'Until the facts it needs (a price and its currency, a start date, an address) are there, the page’s structured data leaves the entity out; the rest of it is written as before.'
+    }${shared ? ` The type, the field each fact is read from and the currency are chosen in the ${collectionName} collection’s settings.` : ''}`,
     aiFixable: false,
-    destination: { kind: 'entry', collectionId: e.collection.settings.id, entryId: e.entry.id, field: issues.some((i) => i.fact === 'title') ? 'title' : 'structuredType' }
+    ...(shared ? {} : { destination: { kind: 'entry' as const, collectionId: e.collection.settings.id, entryId: e.entry.id, field: issues.some((i) => i.fact === 'title') ? ('title' as const) : ('structuredType' as const) } })
   });
 }
 

@@ -4,7 +4,7 @@
  * edits, turned into the operations the engine takes. Plain functions over the project, tested without a renderer.
  */
 import type { Collection, CollectionFieldSchema, CollectionKind, CollectionStructuredData, CollectionTaxonomy, EntryStructuredFact, EntryStructuredType, ProjectState } from '@shared/types';
-import { ENTRY_TYPE_FACTS, MAPPED_TYPES, defaultEntryType, fieldStatesFact, isEntryStructuredType, type MappedType } from '@shared/entry-structured-data';
+import { ENTRY_TYPE_FACTS, MAPPED_TYPES, PRICED_TYPES, defaultEntryType, fieldStatesFact, isEntryStructuredType, type MappedType } from '@shared/entry-structured-data';
 import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { redirectRecords } from '@shared/redirects';
 import type { EditOperation } from '@shared/ops';
@@ -450,11 +450,14 @@ export function schemaDraftOf(collection: Collection): SchemaDraft {
  * The collection's structured-data setting as the settled draft makes it: each fact read from the field its row now
  * names, one whose field went or can no longer state it read from nothing. Undefined when it says nothing.
  */
-function draftStructuredData(draft: SchemaDraft): CollectionStructuredData | undefined {
+function draftStructuredData(collection: Collection, draft: SchemaDraft): CollectionStructuredData | undefined {
   const out: CollectionStructuredData = {};
   if (draft.entryType) out.type = draft.entryType;
-  const currency = draft.currency.trim().toUpperCase();
-  if (currency) out.currency = currency;
+  // Only while a type the dialog shows has prices, as only then does it show the currency; letters A to Z only are
+  // upper-cased, so anything else reaches the engine's check as typed.
+  const typed = draft.currency.trim();
+  const currency = /^[a-z]{3}$/i.test(typed) ? typed.toUpperCase() : typed;
+  if (currency && draftMappedTypes(collection, draft).some((t) => PRICED_TYPES.has(t))) out.currency = currency;
   const fields: NonNullable<CollectionStructuredData['fields']> = {};
   for (const type of MAPPED_TYPES) {
     const facts: Partial<Record<EntryStructuredFact, string>> = {};
@@ -648,9 +651,9 @@ export function schemaUpdateOp(collection: Collection, draft: SchemaDraft): Extr
   );
   if (!same(taxonomies, Object.fromEntries(Object.entries(own).map(([id, t]) => [id, { label: t.label, terms: t.terms }])))) op.taxonomies = taxonomies;
   // The whole setting, or null for none, once it says something else.
-  const structured = draftStructuredData(draft);
+  const structured = draftStructuredData(collection, draft);
   // Read the same way from what is saved, so the order it was written in never counts as a change.
-  if (!same(structured ?? null, draftStructuredData(was) ?? null)) op.structuredData = (structured ?? null) as typeof op.structuredData;
+  if (!same(structured ?? null, draftStructuredData(collection, was) ?? null)) op.structuredData = (structured ?? null) as typeof op.structuredData;
   return Object.keys(op).length > 2 ? op : null;
 }
 

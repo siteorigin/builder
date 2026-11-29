@@ -8,15 +8,15 @@
  * always were; a structured collection's records are plain web pages until the author says what they are, since a
  * product, a person or a course is no article.
  *
- * The facts are read from the entry's own values (a field it leaves empty has the field's default, but for a number,
- * which is never empty, so its default says nothing), each checked as a
+ * The facts are read from the entry's own values (a field it leaves empty has the field's default, but for a number
+ * field's 0, which every number field starts with and so says nothing), each checked as a
  * page's are (shared/page-structured-data.ts). The entity is written only once the facts it needs are there; the SEO
  * audit and the editor say which are missing.
  */
 import type { CollectionDoc, CollectionFieldSchema, CollectionStructuredData, EntryDoc, EntryStructuredFact, EntryStructuredType } from './types';
 import { POSTS_COLLECTION_ID, collectionKind } from './collections';
-import { checkAvailability, checkCurrency, checkEventDate, checkPrice, endsBeforeStart, STRUCTURED_LIMITS } from './page-structured-data';
-import { checkProfileUrl, type Checked } from './site-identity';
+import { checkAvailability, checkCurrency, checkEventDate, checkPrice, endsBeforeStart, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
+import { checkProfileUrl, checkTelephone, type Checked } from './site-identity';
 
 export const ENTRY_STRUCTURED_TYPES = ['Article', 'BlogPosting', 'Product', 'Service', 'Event', 'Person', 'Course', 'LocalBusiness', 'WebPage'] as const satisfies readonly EntryStructuredType[];
 export const ENTRY_STRUCTURED_TYPE_LABELS: Record<EntryStructuredType, string> = {
@@ -222,10 +222,13 @@ function checkLine(value: string, limit: number, what: string): Checked<string> 
 /** A fact as an entry's field holds it, checked: "" when it holds nothing. */
 function checkEntryFact(fact: EntryStructuredFact, value: unknown): Checked<string> {
   if (value === undefined || value === null || value === '') return ok('');
-  if (fact === 'price' && typeof value === 'number') return Number.isFinite(value) && value >= 0 ? ok(String(value)) : no(`“${value}” is not a price: a price is zero or more.`);
+  // A number as a price is written, never in exponent form (1e-7): checked as a typed one is.
+  if (fact === 'price' && typeof value === 'number')
+    return Number.isFinite(value) && value >= 0 ? checkPrice(value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 })) : no(`“${value}” is not a price: a price is zero or more.`);
   if (fact === 'offerUrl' && isRecord(value)) {
-    // A link field: only an address on the web is an offer's address.
-    if (value.type !== 'url' || typeof value.target !== 'string') return ok('');
+    // A link field: only an address on the web is an offer's address. One that goes nowhere says nothing.
+    if (typeof value.target !== 'string' || !value.target.trim()) return ok('');
+    if (value.type !== 'url') return no('The offer address is a link to a page of this site: link to its full web address (https://…) instead.');
     return checkProfileUrl(value.target, 'The offer address');
   }
   if (typeof value !== 'string') return no(`${ENTRY_FACT_LABELS[fact]} is text.`);
@@ -233,7 +236,10 @@ function checkEntryFact(fact: EntryStructuredFact, value: unknown): Checked<stri
     case 'price':
       return checkPrice(value);
     case 'availability':
-      return checkAvailability(value);
+      // A choice saves its option as a slug of its label ("in-stock" of In stock), which names the same availability.
+      return checkAvailability(PRODUCT_AVAILABILITY.find((a) => a.toLowerCase() === value.replace(/[^a-z]/gi, '').toLowerCase()) ?? value);
+    case 'telephone':
+      return checkTelephone(value);
     case 'offerUrl':
       return checkProfileUrl(value, 'The offer address');
     case 'startDate':
@@ -263,22 +269,23 @@ export function inspectEntryStructuredData(settings: CollectionDoc, entry: Entry
   for (const fact of ENTRY_TYPE_FACTS[type]) {
     const name = own(mapping, fact);
     const field = typeof name === 'string' ? own(settings.fields, name) : undefined;
-    if (!field || !fieldStatesFact(field, fact)) {
+    if (typeof name !== 'string' || !field || !fieldStatesFact(field, fact)) {
       unmapped.add(fact);
       continue;
     }
-    const stored = own(entry.values, name!);
-    // A number field is never empty, so its default (0, as a rule) says nothing of an entry that gives no number: a
-    // product without its price is not free.
-    const value = stored !== undefined ? stored : field.type === 'number' ? undefined : field.default;
+    const stored = own(entry.values, name);
+    // A number field is never empty, so a default of 0 says nothing of an entry that gives no number: a product without
+    // its price is not free. A default the author chose is what such an entry shows, and states.
+    const value = stored !== undefined ? stored : field.type === 'number' && field.default === 0 ? undefined : field.default;
     const c = checkEntryFact(fact, value);
     if (!c.ok) issues.push({ fact, message: `${field.label || name}: ${c.message}`, blocking: false, collection: false });
     else if (c.value) facts[fact] = c.value;
   }
-  if (PRICED_TYPES.has(type) && facts.price) {
+  // A product is no product to compare without its currency, which is said at once, beside a price still to come; a
+  // course is still a course without its price, so its currency is asked for once it has one.
+  if (type === 'Product' || (type === 'Course' && facts.price)) {
     const c = checkCurrency(typeof sd?.currency === 'string' ? sd.currency : '');
     if (c.ok && c.value) facts.currency = c.value;
-    // A Course is still a course without its price; a product is no product to compare.
     else issues.push({ fact: 'currency', message: 'Choose the currency its prices are in.', blocking: type === 'Product', collection: true });
   }
   if (type === 'Course' && !facts.currency) delete facts.price;

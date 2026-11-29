@@ -16,7 +16,7 @@
 import type { NodeTree, ProjectState } from '@shared/types';
 import type { SeoSubject } from '@shared/seo';
 import { isArticleDate } from '@shared/articles';
-import { partsShown, showsPart } from '@shared/page-shell';
+import { partsShown, showsPart, type ShellPart } from '@shared/page-shell';
 import { isHomeVersion } from '@shared/languages';
 import { seoText } from '@shared/seo';
 import { inspectEntryStructuredData } from '@shared/entry-structured-data';
@@ -26,7 +26,7 @@ import { archiveMetadata, createSeoResolver, type SeoResolver } from './seo-meta
 import { siteArchives } from './archive';
 import type { ArchivePage } from '@shared/archives';
 import { publicUrl } from '@shared/public-url';
-import { archiveLayout, entryArticle as entryPageTree, structuredContent } from './checks';
+import { archiveLayout, entryArticle as entryPageTree, shellStructuredContent, structuredContent } from './checks';
 import { searchesFromAddress } from './search';
 import { inspectPageStructuredData } from '@shared/page-structured-data';
 
@@ -86,7 +86,7 @@ const entryEntity: GraphContributor = ({ state, meta, ids }) => {
   }
   const name = seoText(entry.title);
   if (!name) return null;
-  const offer = () =>
+  const offer = (): Record<string, JsonValue> =>
     facts.price && facts.currency
       ? { offers: { '@type': 'Offer', price: facts.price, priceCurrency: facts.currency, ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined), ...opt('url', facts.offerUrl) } }
       : {};
@@ -120,17 +120,19 @@ const entryEntity: GraphContributor = ({ state, meta, ids }) => {
  * layout it shows (the ready-made cards show neither); each with the shared header and footer it shows.
  */
 function contentShown(state: ProjectState, subject: GraphContext['meta']['subject']) {
+  // The shared header and footer show the same on every document: read once per generator run, not once a page.
+  const shell = (part: ShellPart) => perRun(state, `structured-shell:${part}`, (s) => shellStructuredContent(s, part));
   if (subject.kind === 'page') {
     const page = Object.hasOwn(state.pages, subject.pageId) ? state.pages[subject.pageId] : undefined;
-    return page ? structuredContent(state, page, (part) => showsPart(page, part)) : null;
+    return page ? structuredContent(state, page, (part) => showsPart(page, part), shell) : null;
   }
   const collection = state.collections[subject.collectionId];
   if (!collection) return null;
   if (subject.kind === 'entry') {
     const entry = collection.entries[subject.entryId];
-    return entry ? structuredContent(state, entryPageTree(state, collection, entry, { body: true })) : null;
+    return entry ? structuredContent(state, entryPageTree(state, collection, entry, { body: true }), undefined, shell) : null;
   }
-  return structuredContent(state, archiveLayout(state, subject.collectionId) ?? { rootIds: [], nodes: {} });
+  return structuredContent(state, archiveLayout(state, subject.collectionId) ?? { rootIds: [], nodes: {} }, undefined, shell);
 }
 
 /**
