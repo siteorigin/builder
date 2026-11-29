@@ -531,6 +531,16 @@ function heldRefusal(state: ProjectState, start: ProjectState, ops: EditOperatio
   return null;
 }
 
+/**
+ * Why images the author added as their answer to the AI's question (#1968) cannot be saved while it waits, or null when
+ * they can: only new library images, in neither the project nor the run's checkpoint.
+ */
+function answerImportRefusal(state: ProjectState, start: ProjectState, ops: EditOperation[]): ToolError | null {
+  const fresh = (o: EditOperation) => o.type === 'asset.add' && o.asset.kind === 'image' && !Object.hasOwn(state.assets.assets, o.asset.id) && !Object.hasOwn(start.assets.assets, o.asset.id);
+  if (!ops.length || !ops.every(fresh)) return { code: 'INVALID_ARGUMENT', message: 'Only a new image can be added while the AI waits for your answer.', recoverable: false };
+  return null;
+}
+
 const plainObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
 /** The step of a stateDelta path that names the order of a list's items: no item's ID makes it (those are `#{id}`). */
@@ -3802,9 +3812,10 @@ export class ProjectSession extends EventEmitter {
       /**
        * The author's held edit, saved while AI run `runId` waits for their answer (#1281), with what each field it writes
        * held when they made it (`base`): it lands only while every one still holds that both in the project and in the
-       * run's checkpoint, which it is saved into too.
+       * run's checkpoint, which it is saved into too. `imports` instead: images the author added as their answer (#1968),
+       * new to both, saved into both the same way.
        */
-      asking?: { runId: string; base: unknown[] };
+      asking?: { runId: string; base: unknown[] } | { runId: string; imports: true };
     }
   ): Promise<ApplyResult> {
     // A form routing grant is good for one call at most, whichever way it goes, even one that never gets its turn.
@@ -3850,7 +3861,7 @@ export class ProjectSession extends EventEmitter {
       // Saved while the AI waits: only a typed edit of fields that hold, in the project and in the run's checkpoint, what
       // the author saw. One the run changed, or on something the run made, waits for the request to end.
       if (asking) {
-        const refusal = heldRefusal(this.state, this.activeRun!.beforeState, ops, asking.base);
+        const refusal = 'imports' in asking ? answerImportRefusal(this.state, this.activeRun!.beforeState, ops) : heldRefusal(this.state, this.activeRun!.beforeState, ops, asking.base);
         if (refusal) return { ok: false, revision: this.revision, error: refusal };
       }
       // Checked here, in turn with every other edit and with the editor's clipboard, so what it copies is what lands.

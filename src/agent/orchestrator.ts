@@ -1419,9 +1419,11 @@ export class Orchestrator {
    * not: it is working, stopping, or asking the app's own question about where forms send. The answer waits for every
    * save admitted before it, so the model hears of each: `done` says what one changed, or null when nothing was saved.
    */
-  admitSave(runId: string): { done: (edit: AuthorSave | null) => void } | null {
+  admitSave(runId: string, questionId?: string): { done: (edit: AuthorSave | null) => void } | null {
     const run = this.run;
     if (!run || run.id !== runId || !this.saveable(run)) return null;
+    // One meant for a question already answered is refused, even when the request asks another meanwhile (#1968).
+    if (questionId !== undefined && run.pendingQuestion!.id !== questionId) return null;
     const pending = run.pendingQuestion!;
     let finish!: () => void;
     const finished = new Promise<void>((r) => (finish = r));
@@ -1671,6 +1673,8 @@ export class Orchestrator {
     let chosen: ChatImageRef | undefined;
     let own = false;
     if (typeof answer !== 'string') {
+      // A question about scope or where forms send is answered in words or by its own choices, never with a picture.
+      if (q?.widen || q?.formRouting) return false;
       const id = answer && typeof answer === 'object' ? (answer as { assetId?: unknown }).assetId : undefined;
       const session = this.deps.session();
       const record = session ? libraryImage(session.state, id) : null;

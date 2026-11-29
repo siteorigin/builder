@@ -1321,6 +1321,11 @@ export interface ImportChoices {
   opening: string;
   /** The reviewed photos (convert or offer), with the fingerprint of what the review saw: one that has changed since is skipped. */
   files: Array<{ path: string; fingerprint: string; webCopy: boolean }>;
+  /**
+   * The image is the author's answer to question `questionId` of AI request `runId` (#1968): it is added while that
+   * request waits on that question, beside it as an edit saved while it asks is (#1281), and refused once it no longer does.
+   */
+  answering?: { runId: string; questionId: string };
 }
 
 /** A theme pack that was found but not loaded, and why. */

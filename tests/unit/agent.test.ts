@@ -1282,10 +1282,12 @@ describe('scope authority', () => {
     let runId = '';
     const env = await setup([
       () => [call('w1', 'request_clarification', { question: 'Change the brand colour site-wide?', widenScope: true })],
-      () => [call('w2', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#000080' }] })],
+      () => [call('w2', 'apply_operations', { expectedRevision: 1, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#000080' }] })],
       () => finish('Changed the brand colour.')
     ]);
     orchRef = env.orch;
+    const photo = { id: 'a_scope001', name: 'hero', file: 'static/assets/hero-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, width: 64, height: 48, hash: 'h', kind: 'image' as const, createdAt: '2026-01-01T00:00:00Z' };
+    expect((await env.session.apply({ operations: [{ type: 'asset.add', asset: photo }] }, { label: 'Import', source: 'user' })).ok).toBe(true);
     const homeId = env.session.state.site.homePageId;
     const nodeId = env.session.state.pages[homeId].rootIds[0];
     const r = await orchRef.send('Use navy for this and everywhere', { pageId: homeId, pageTitle: 'Home', selection: { owner: { kind: 'page', id: homeId }, instancePath: [], nodeId }, selectionLabel: 'Split hero', viewport: 1280 });
@@ -1293,6 +1295,11 @@ describe('scope authority', () => {
     for (let i = 0; i < 200 && !env.events.some((e) => e.message?.questions); i++) await new Promise((res) => setTimeout(res, 10));
     const q = env.events.find((e) => e.message?.questions)!.message!.questions![0];
     expect(q.choices[0]).toMatch(/Yes, allow/);
+    // A picture never answers a scope question, even one in the library (#1968).
+    const image = Object.values(env.session.state.assets.assets).find((a) => a.kind === 'image');
+    expect(image).toBeDefined();
+    expect(orchRef.answer(runId, q.id!, { assetId: image!.id })).toBe(false);
+    expect(q.answered).toBeUndefined();
     expect(orchRef.answer(runId, q.id!, q.choices[0])).toBe(true);
     while (orchRef.busy) await new Promise((res) => setTimeout(res, 10));
     expect(env.session.state.tokens.overrides['color.brand']).toBe('#000080');

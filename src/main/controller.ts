@@ -920,9 +920,10 @@ export class Controller {
   private landingIdle: Array<() => void> = [];
   /**
    * Admits a save of the author's held edit while AI request `runId` waits for their answer (Orchestrator.admitSave):
-   * null when it does not. `done` tells the request what was saved, or null for nothing.
+   * null when it does not, or (`questionId` given) waits on another question. `done` tells the request what was saved,
+   * or null for nothing.
    */
-  admitSave = (_runId: string): { done: (edit: AuthorSave | null) => void } | null => null;
+  admitSave = (_runId: string, _questionId?: string): { done: (edit: AuthorSave | null) => void } | null => null;
   /** The editor is sent each change against the copy it was sent before (#967), while it is the same page's. */
   private feed = new ProjectFeed();
   private feedTo: WebContents | null = null;
@@ -4191,6 +4192,29 @@ export class Controller {
     const picked = only ? files.filter((f) => isAssetOfKind(f, only)) : files;
     const refused = files.length - picked.length;
     const reviewed = new Map((choices?.files ?? []).map((f) => [f.path, f]));
+    // An image given as the answer to the question an AI request waits on (#1968) is added beside that request, as an
+    // edit saved while it asks is (#1281): admitted now, so an answer given meanwhile waits for it, and refused once the
+    // request no longer waits. With no request holding the project (an Ask), it is an ordinary import.
+    const answering = choices?.answering;
+    if (answering && only !== 'image') return { ok: false, assetIds: [], message: 'Only an image can answer the AI’s question.' };
+    const asking = answering && s.activeRun ? this.admitSave(answering.runId, answering.questionId) : null;
+    if (answering && s.activeRun && !asking) return { ok: false, assetIds: [], message: 'The AI is no longer waiting for your answer, so the image was not added.' };
+    try {
+      return await this.importAssetsNow(s, picked, refused, reviewed, only, asking && answering ? answering.runId : null);
+    } finally {
+      // The answer names the image, so the request is told nothing more about the import.
+      asking?.done(null);
+    }
+  }
+
+  private importAssetsNow(
+    s: ProjectSession,
+    picked: string[],
+    refused: number,
+    reviewed: Map<string, ImportChoices['files'][number]>,
+    only: 'image' | 'font' | 'document' | undefined,
+    askingRun: string | null
+  ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string }> {
     // Files are written before their asset records exist, so the session holds off sweeping assets meanwhile. The editor
     // has its answer once the pictures have landed; their copies follow in the same turn (#979), which the span covers.
     return this.serialImportAnswering(async () => {
@@ -4265,7 +4289,7 @@ export class Controller {
             const kinds = ['font', 'image', 'document'] as const;
             const one = kinds.find((k) => ops.every((o) => o.asset.kind === k));
             const noun = one ? [one, `${one}s`] : ['file', 'files'];
-            const r = await s.apply({ operations: ops }, { label: ops.length === 1 ? `Import ${noun[0]}` : `Import ${ops.length} ${noun[1]}`, source: 'user' });
+            const r = await s.apply({ operations: ops }, { label: ops.length === 1 ? `Import ${noun[0]}` : `Import ${ops.length} ${noun[1]}`, source: 'user', ...(askingRun ? { asking: { runId: askingRun, imports: true as const } } : {}) });
             if (!r.ok) {
               for (const a of waiting) claimed.delete(a.id);
               // A font's file already put back stays back, and is said so.
