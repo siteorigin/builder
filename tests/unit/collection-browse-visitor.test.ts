@@ -29,7 +29,7 @@ const ROUTE = archiveFile('/homes/');
 const LATER = '/homes/page/2/';
 
 /** Seven published homes, three to a page of the index, filed by region, with search, three filters and two sorts. */
-function site(): ProjectState {
+function site(language?: string): ProjectState {
   let s = createStarterState('business', 'Coast Realty', false);
   const apply = (...ops: EditOperation[]) => (s = applyOperations(s, ops).state);
   apply({
@@ -56,6 +56,7 @@ function site(): ProjectState {
     // Cliff Cottage is filed under a category too, whose archive its card links to before its title.
     apply({ type: 'entry.create', collectionId: 'homes', entryId, title, publishedAt: `2026-0${i + 1}-01`, draft: false, values: { price, garden }, terms: { region: [region], ...(entryId === 'en_cliff' ? { categories: ['coastal'] } : {}) } } as EditOperation)
   );
+  if (language) apply({ type: 'site.update', language });
   return s;
 }
 
@@ -167,12 +168,18 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
 
   /**
    * The page, hydrated; with `scripts: false` as a browser that runs none shows it. `index` answers each ask for the
-   * browse index. `at: 'later'` opens the index's second page instead of its first.
+   * browse index. `at: 'later'` opens the index's second page instead of its first. `built` serves another build of
+   * the first page in place of the shared one.
    */
   async function open(
-    opts: { scripts?: boolean; index?: (n: number) => 'ok' | 'fail' | Promise<'fail'>; at?: 'first' | 'later' } = {},
+    opts: {
+      scripts?: boolean;
+      index?: (n: number) => 'ok' | 'fail' | Promise<'fail'>;
+      at?: 'first' | 'later';
+      built?: { ssr: typeof ssr; chunks: typeof chunks };
+    } = {},
   ): Promise<Opened> {
-    const at = opts.at === 'later' ? { path: LATER, ...later } : { path: '/homes/', ssr, chunks, css };
+    const at = opts.at === 'later' ? { path: LATER, ...later } : { path: '/homes/', ...(opts.built ?? { ssr, chunks }), css };
     const page = await browser.newPage();
     const problems: string[] = [];
     page.on('console', (m) => {
@@ -322,6 +329,20 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await page.close();
     }
   });
+
+  it('says which language a reversed range is explained in, where the page has no wording of its own', async () => {
+    const files = generateProject(publishedState(site('fr')));
+    const { page } = await open({ built: { ssr: await serverRender(files), chunks: await bundle(files) } });
+    try {
+      await page.locator('.so-browse input[type="number"]').first().fill('2');
+      await page.locator('.so-browse input[type="number"]').nth(1).fill('1');
+      // Both where it is seen and where it is read out.
+      await expect.poll(() => page.locator('.so-browse__error').getAttribute('lang'), settled).toBe('en');
+      await expect(status(page).locator('[lang="en"]').textContent()).resolves.toBe(WRONG);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
 
   it('waits for a number to be typed before calling its range reversed', async () => {
     const { page, problems } = await open();

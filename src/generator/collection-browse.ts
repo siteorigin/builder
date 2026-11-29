@@ -489,9 +489,9 @@ export const BROWSE_SVELTE = String.raw`<script>
 	// A range is often reversed only until its number is typed in full, so it is pointed out once the typing pauses.
 	const pointed = $derived(reversed.filter((f) => f.key !== typing));
 	// With several number filters, what is announced says which.
-	const wrong = $derived(pointed.map((f) => (controls.filters.filter((o) => o.kind === 'range').length > 1 ? f.label + ': ' : '') + text().browseRange).join(' '));
+	const several = $derived(controls.filters.filter((f) => f.kind === 'range').length > 1);
 	const status = $derived(
-		!active ? '' : reversed.length ? wrong : failed ? text().browseFailed : !found ? text().browseLoading : !found.length ? text().browseNone : fill(found.length === 1 ? text().browseOne : text().browseMany, { count: found.length })
+		!active || reversed.length ? '' : failed ? text().browseFailed : !found ? text().browseLoading : !found.length ? text().browseNone : fill(found.length === 1 ? text().browseOne : text().browseMany, { count: found.length })
 	);
 
 	$effect(() => {
@@ -507,6 +507,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 		capture: () => ({ criteria: $state.snapshot(criteria), morePages: more_pages }),
 		restore: (saved) => {
 			({ query, choices, yesno, min, max, sort } = saved.criteria);
+			settle();
 			more_pages = saved.morePages;
 		}
 	}));
@@ -542,13 +543,19 @@ export const BROWSE_SVELTE = String.raw`<script>
 		return lowest !== null && highest !== null && lowest > highest;
 	}
 
+	/** Nothing is being typed any more, so a reversed range is pointed out. */
+	function settle() {
+		clearTimeout(pause);
+		typing = null;
+	}
+
 	/** A number typed into one end of a range. One already pointed out stays so until it is put right. */
 	function number(f, end, value) {
 		const said = pointed.includes(f);
 		end[f.key] = value;
-		clearTimeout(pause);
+		settle();
 		typing = !said && reversed.includes(f) ? f.key : null;
-		if (typing) pause = setTimeout(() => (typing = null), 1000);
+		if (typing) pause = setTimeout(settle, 1000);
 		changed();
 	}
 
@@ -570,6 +577,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 		min = {};
 		max = {};
 		sort = '';
+		settle();
 		changed();
 		await tick();
 		form?.querySelector('input, select')?.focus();
@@ -698,7 +706,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 	</fieldset>
 	<div class="so-browse__status">
 		<!-- A reversed range is read out here and shown by its own fields. -->
-		<p role="status" tabindex="-1" class={pointed.length ? 'so-browse__unseen' : undefined} bind:this={said}>{status}</p>
+		<p role="status" tabindex="-1" class={pointed.length ? 'so-browse__unseen' : undefined} bind:this={said}>{#each pointed as f, i (f.key)}{i ? ' ' : ''}{several ? f.label + ': ' : ''}<span lang={textLang('browseRange')}>{text().browseRange}</span>{:else}{status}{/each}</p>
 		{#if active && failed && !reversed.length}
 			<button type="button" form={detached} class="so-browse__button" onclick={fetchEntries}>{text().browseRetry}</button>
 		{/if}
