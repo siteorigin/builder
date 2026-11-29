@@ -234,9 +234,9 @@ function termRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWri
   const [op, ...rest] = ops;
   const refused = 'The term tool may change only the one term it was asked about, as it was asked to.';
   if (!op || rest.length || (op as { collectionId?: unknown }).collectionId !== grant.collectionId) return refused;
-  if (grant.action === 'rename' ? op.type !== 'collection.renameTerm' || op.newTermId !== grant.termId : op.type !== 'collection.removeTerm') return refused;
-  if (op.taxonomyId !== grant.taxonomyId || op.termId !== grant.termId) return refused;
-  if (op.type === 'collection.renameTerm' && op.label !== grant.label) return refused;
+  if (op.type !== 'collection.renameTerm' && op.type !== 'collection.removeTerm') return refused;
+  if ((grant.action === 'rename') !== (op.type === 'collection.renameTerm') || op.taxonomyId !== grant.taxonomyId || op.termId !== grant.termId) return refused;
+  if (op.type === 'collection.renameTerm' && (op.newTermId !== grant.termId || op.label !== grant.label)) return refused;
   const c = collectionIn(collections, grant.collectionId);
   if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
   return null;
