@@ -1286,7 +1286,11 @@ export async function measurePage(inspect: (pageId: string, width: number) => Pr
   const details = { pageId, viewport, ...(scheme ? { scheme } : {}) };
   try {
     const report = (await inspect(pageId, WIDTHS[viewport])) as { error?: unknown } | null;
-    if (!report || typeof report !== 'object' || report.error) return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${String(report?.error ?? 'no report')}`, { details });
+    if (!report || typeof report !== 'object' || report.error) {
+      // A check the editor could not finish names the palette it was measuring in, when it said.
+      const tried = (report as { scheme?: unknown } | null)?.scheme;
+      return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${String(report?.error ?? 'no report')}`, { details: { ...details, ...(!scheme && (tried === 'light' || tried === 'dark') ? { scheme: tried } : {}) } });
+    }
     const measured = measuredScheme(report);
     const envelope = { revision, pageId, viewport, width: WIDTHS[viewport], ...measured.scheme };
     return { ok: true, content: { ...envelope, report: fitInspection(envelope, measured.rest) }, report };
@@ -1693,10 +1697,13 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const a = args as z.infer<(typeof TOOL_ARGS)['inspect_layout']>;
       const resolved = pageIdFor(state, a.pageId);
       if (!resolved) return toolError('INVALID_ARGUMENT', 'Unknown page.', { details: { viewport: a.viewport } });
-      if (a.scheme === 'dark' && !hasDarkPalette(state.tokens)) return toolError('INVALID_ARGUMENT', SINGLE_PALETTE, { details: { pageId: resolved, viewport: a.viewport } });
+      const dual = hasDarkPalette(state.tokens);
+      // Filed under the palette asked for, so a refusal never stands in for a check of the light one.
+      if (a.scheme === 'dark' && !dual) return toolError('INVALID_ARGUMENT', SINGLE_PALETTE, { details: { pageId: resolved, viewport: a.viewport, scheme: a.scheme } });
       a.pageId = resolved;
-      // Asked for one palette, or the one the preview shows (the editor chooses it, and the report names it).
-      const scheme = a.scheme ? { scheme: a.scheme } : undefined;
+      // Asked for one palette, or the one the preview shows (the editor chooses it, and the report names it). A site
+      // with one palette is measured as the preview shows it, never forced to the device's light setting.
+      const scheme = a.scheme && dual ? { scheme: a.scheme } : undefined;
       // A narrowed check names the elements it measured, so it is never read as a check of the whole page.
       let targets: ElementRef[] | undefined;
       if (a.refs) {
@@ -1705,7 +1712,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         targets = found.targets;
       }
       // Measured from the project as the call read it.
-      if (!targets) return measurePage((pageId, width) => (scheme ? host.inspectLayout(pageId, width, scheme) : host.inspectLayout(pageId, width)), resolved, a.viewport, revision, a.scheme);
+      if (!targets) return measurePage((pageId, width) => (scheme ? host.inspectLayout(pageId, width, scheme) : host.inspectLayout(pageId, width)), resolved, a.viewport, revision, scheme?.scheme);
       try {
         const report = (await host.inspectLayout(a.pageId, WIDTHS[a.viewport], { targets, ...scheme })) as { error?: unknown; targets?: unknown } | null;
         // One measurement per element asked for, each saying whether it shows and where it rendered.
@@ -1731,7 +1738,10 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const a = args as z.infer<(typeof TOOL_ARGS)['inspect_component']>;
       const target = resolveInspectTarget(state, a);
       if ('error' in target) return toolError('INVALID_ARGUMENT', target.error);
-      if (a.scheme === 'dark' && !hasDarkPalette(state.tokens)) return toolError('INVALID_ARGUMENT', SINGLE_PALETTE);
+      const dualPalette = hasDarkPalette(state.tokens);
+      if (a.scheme === 'dark' && !dualPalette) return toolError('INVALID_ARGUMENT', SINGLE_PALETTE, { details: { scheme: a.scheme } });
+      // A site with one palette is shown as the preview shows it, never forced to the device's light setting.
+      if (!dualPalette) delete a.scheme;
       const cases = planComponentInspection(target);
       const offset = a.offset ?? 0;
       // Which check could not run, as a result that did would name it.

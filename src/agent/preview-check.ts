@@ -587,6 +587,8 @@ export class PreviewCheck {
         this.baselines.set(key, 'empty');
         continue;
       }
+      // A dark palette the run turned on has no colors from before it: it is compared with the light baseline instead.
+      if (scheme === 'dark' && !hasDarkPalette(this.start.tokens)) continue;
       // The run has already changed what this page shows: a measurement now would count its changes as the page's own.
       if (this.shared || this.edited.includes(pageId)) {
         this.baselines.set(key, 'unknown');

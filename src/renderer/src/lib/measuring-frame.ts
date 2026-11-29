@@ -37,9 +37,11 @@ export function measuringScheme(requested: unknown, darkPalette: boolean, previe
  * run. Without a palette to choose, it says none.
  */
 export function withMeasuredScheme(report: unknown, scheme: PaletteScheme | undefined): unknown {
-  if (!report || typeof report !== 'object' || Array.isArray(report) || (report as { error?: unknown }).error) return report;
+  if (!report || typeof report !== 'object' || Array.isArray(report)) return report;
+  // A check that could not run still names the palette it was for, so it is never filed under the other one.
+  if ((report as { error?: unknown }).error) return scheme ? { ...report, scheme } : report;
   const { colorScheme, ...rest } = report as Record<string, unknown>;
   if (!scheme) return rest;
-  if (colorScheme !== scheme) return { error: `The preview did not show the page in its ${scheme} colors.` };
+  if (colorScheme !== scheme) return { error: `The preview did not show the page in its ${scheme} colors.`, scheme };
   return { ...rest, scheme };
 }
