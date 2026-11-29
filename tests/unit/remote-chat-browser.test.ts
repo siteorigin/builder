@@ -1,0 +1,169 @@
+/**
+ * A collaborator's request that the host's AI setup stopped keeps its words (#1805). The host gives the request back,
+ * and the AI panel in the remote shell puts what was sent back in the box, about what it was about, to send again once
+ * the host has fixed its AI: whether the turn's ending arrives after the host took the request or before its answer
+ * did. A request that ended any other way leaves the box empty. The real panel runs in a real browser, its store and
+ * bridge driven from the test.
+ */
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { chromium, type Browser, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { LIVE_AI_SETUP_PROBLEM } from '@shared/live/ai';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://remote-chat.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { RemoteChat } from ${renderer('panels/RemoteChat')};`,
+  `import { useStore } from ${renderer('store')};`,
+  'window.__store = useStore;',
+  'const state = window.__project;',
+  "const remote = { phase: 'admitted', joinId: 'j1', relayUrl: 'https://relay.test', roomId: 'r1', displayName: 'Guest', hostConnected: true, reconnecting: false, guestId: 'g1', role: 'collaborator', projectName: 'Acme', guestExpiresAt: null, sessionExpiresAt: null, relayClockOffsetMs: 0, hostRuntime: 'ready', previewRevision: 1, previewUrl: null, previewProblem: null, tooLarge: false, participants: [] };",
+  "const remoteAi = { joinId: 'j1', access: { allowed: true, turnsLeft: 3 }, turns: [], activeRunId: null };",
+  "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', pageId: state.site.homePageId, remote, remoteAi, viewport: 1280, snapshot: { state, revision: 1, workspaceKey: 'remote:j1', conflicts: [], recentExports: [], diagnostics: [], history: { canUndo: false, canRedo: false } }, selection: null }));",
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(RemoteChat)));"
+].join('\n');
+
+/** The preload bridge: every call answers nothing, but a request to the host's AI waits until the test answers it. */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  const base = any('');
+  window.__sent = [];
+  const remote = new Proxy(any('remote'), {
+    get: (target, key) => key === 'aiSend' ? (joinId, text, context) => new Promise((answer) => window.__sent.push({ joinId, text, context, answer })) : target[key]
+  });
+  window.builder = new Proxy(base, { get: (target, key) => (key === 'remote' ? remote : target[key]) });
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: {
+      alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)]))
+    },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'remote-chat',
+        enforce: 'pre',
+        resolveId: (id) => (id === '\0entry' ? id : null),
+        load: (id) => (id === '\0entry' ? ENTRY : null)
+      }
+    ],
+    build: {
+      write: false,
+      minify: false,
+      cssCodeSplit: false,
+      rolldownOptions: {
+        input: '\0entry',
+        output: { format: 'iife', codeSplitting: false }
+      }
+    }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The panel did not bundle');
+  return chunk.code;
+}
+
+describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI setup stopped (#1805)', { timeout: 120_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let page: Page | null = null;
+  let errors: string[] = [];
+  const project = JSON.stringify(createStarterState('business', 'Acme', false)).replace(/</g, '\\u003c');
+  const box = () => page!.getByLabel('Ask the host’s AI');
+  const failed = (runId: string, summary: string, setupFailure: boolean) => ({
+    runId,
+    request: 'Make the heading bigger',
+    reply: '',
+    status: 'failed',
+    activities: [],
+    question: null,
+    result: { status: 'failed', summary, changes: [], ...(setupFailure ? { setupFailure: true } : {}) }
+  });
+  /** The host's turn as the guest's main process would hand it on: ended, so nothing is running. */
+  const ended = (turn: unknown) => page!.evaluate((t) => (window as never as { __store: { setState(p: unknown): void; getState(): { remoteAi: object } } }).__store.setState({ remoteAi: { ...(window as never as { __store: { getState(): { remoteAi: object } } }).__store.getState().remoteAi, turns: [t], activeRunId: null } }), turn);
+  const running = (runId: string) => page!.evaluate((id) => {
+    const store = (window as never as { __store: { setState(p: unknown): void; getState(): { remoteAi: object } } }).__store;
+    store.setState({ remoteAi: { ...store.getState().remoteAi, turns: [{ runId: id, request: 'Make the heading bigger', reply: '', status: 'preparing', activities: [], question: null, result: null }], activeRunId: id } });
+  }, runId);
+  const answerSend = (runId: string) => page!.evaluate((id) => (window as never as { __sent: Array<{ answer(v: unknown): void }> }).__sent.at(-1)!.answer({ ok: true, runId: id }), runId);
+  const sendDraft = async (text: string) => {
+    await box().fill(text);
+    await page!.getByRole('radio', { name: /This page/ }).check();
+    await page!.locator('.remote-chat-composer').evaluate((f) => (f as HTMLFormElement).requestSubmit());
+    await page!.waitForFunction(() => (window as never as { __sent: unknown[] }).__sent.length > 0);
+  };
+
+  beforeAll(async () => {
+    script = await bundle();
+    browser = await chromium.launch({ headless: true });
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page?.context().close();
+    page = null;
+    expect(errors).toEqual([]);
+  });
+
+  const open = async () => {
+    errors = [];
+    const context = await browser.newContext({ viewport: { width: 420, height: 800 }, reducedMotion: 'reduce' });
+    page = await context.newPage();
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+    await page.route(`${SITE}/**`, (route) => {
+      if (new URL(route.request().url()).pathname === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project};</script><script src="/app.js"></script></body>` });
+    });
+    await page.goto(`${SITE}/`);
+    await box().waitFor();
+  };
+
+  it('puts the words back once the host has taken the request and its setup stopped it', async () => {
+    await open();
+    await sendDraft('Make the heading bigger');
+    await answerSend('run-1');
+    await running('run-1');
+    await expect.poll(() => box().inputValue()).toBe('');
+    await ended(failed('run-1', LIVE_AI_SETUP_PROBLEM, true));
+    await expect.poll(() => box().inputValue()).toBe('Make the heading bigger');
+    // About what it was about when it was sent.
+    expect(await page!.getByRole('radio', { name: /This page/ }).isChecked()).toBe(true);
+    expect(await box().isDisabled()).toBe(false);
+  });
+
+  it('keeps the words when the setup stopped the request before the host’s answer came', async () => {
+    await open();
+    await sendDraft('Make the heading bigger');
+    await ended(failed('run-1', LIVE_AI_SETUP_PROBLEM, true));
+    await answerSend('run-1');
+    // Given a moment to take the answer in, it never empties the box.
+    await page!.waitForTimeout(100);
+    expect(await box().inputValue()).toBe('Make the heading bigger');
+  });
+
+  it('leaves the box empty when the request ended any other way', async () => {
+    await open();
+    await sendDraft('Make the heading bigger');
+    await answerSend('run-1');
+    await running('run-1');
+    await ended(failed('run-1', 'The host’s AI provider couldn’t finish this request.', false));
+    // Given a moment to put anything back, it puts nothing back.
+    await page!.waitForTimeout(100);
+    expect(await box().inputValue()).toBe('');
+  });
+});
