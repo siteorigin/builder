@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { AssetRecord, ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { EDITOR_VIEWS, type ChatImageRef, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions } from '@shared/api';
-import { findEntryToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
+import { findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
 import type { EditOperation, ToolError } from '@shared/ops';
 import { EditOperationSchema, LAYOUT_BINDING, legacyShellError, MODEL_BINDING, OPERATION_SCHEMAS, propertiesHash, type OperationType } from '@shared/ops';
 import { BLUR_LIMITS, MAX_GRID_TRACKS, STYLE_PROPS, TRANSLATE_LIMITS, type StylePropDef } from '@shared/styles';
@@ -9,13 +9,15 @@ import { addressSlug, normalizeRoute } from '@shared/routes';
 import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { catalogueComponent, searchCatalogue } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
-import { sourceHash } from '@engine/apply';
+import { sourceHash, assetUsages } from '@engine/apply';
 import { documentTypeLabel } from '@shared/document-files';
 import { LINK_HELP_MARK } from './propschema';
 import type { Diagnostic } from '@engine/validate';
 import type { ModelCapabilities, ToolDefinition } from './types';
-import { colorSchemeMode } from '@shared/color-scheme';
-import { agentProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, selectionAbridged, tokensSummary } from './context';
+import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
+import { isLanguageCode } from '@shared/languages';
+import { VISITOR_TEXT_KEYS, type VisitorTextKey } from '@shared/visitor-text';
+import { agentProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, selectionAbridged, tokensSummary, visitorTextRead } from './context';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
 import type { PerformanceStatus } from '@shared/performance';
@@ -72,7 +74,16 @@ const LAYOUT_OWNER = z.object({
 });
 
 export const TOOL_ARGS = {
-  read_project: z.object({ sections: z.array(z.enum(PROJECT_SECTIONS)).optional() }),
+  read_project: z.object({
+    sections: z.array(z.enum(PROJECT_SECTIONS)).optional(),
+    language: z.string().max(100).optional().describe('visitorText: one language ("fr", "pt-BR").'),
+    // The pieces' names are checked, not listed: every tool signature a model reads carries this argument.
+    keys: z
+      .array(z.string().refine((k) => (VISITOR_TEXT_KEYS as readonly string[]).includes(k), 'not a visitor text piece; name one a result lists'))
+      .max(VISITOR_TEXT_KEYS.length)
+      .optional()
+      .describe('visitorText: only these pieces, as moreKeys lists them.')
+  }),
   read_page: z.object({ pageId: z.string(), nodeId: z.string().optional().describe('Optional subtree to read.') }),
   inspect_element: z.object({
     owner,
@@ -89,7 +100,7 @@ export const TOOL_ARGS = {
     structure: z.boolean().optional().describe('Its design too.'),
     offset: z.number().int().min(0).optional().describe('With structure: next, from the last read.')
   }),
-  search_assets: z.object({ query: z.string().optional(), limit: z.number().int().min(1).max(50).optional() }),
+  search_assets: z.object({ query: z.string().optional(), limit: z.number().int().min(1).max(50).optional(), unusedOnly: z.boolean().optional() }),
   apply_operations: z.object({
     expectedRevision: z.number().int().describe('The revision you last read. Mismatches are rejected; read again and retry.'),
     scope: REQUESTED_SCOPE.optional().describe(SCOPE_NOTE),
@@ -119,14 +130,16 @@ export const TOOL_ARGS = {
       .min(1)
       .max(MAX_LAYOUT_TARGETS)
       .optional()
-      .describe("Findings' refs: measure only those elements. Omit for the whole page.")
+      .describe("Findings' refs: measure only those elements. Omit for the whole page."),
+    scheme: z.enum(['light', 'dark']).optional().describe("A site with a dark palette: measure in its light or dark colors, which contrast depends on. Omitted, the colors the preview shows. The result's scheme names the colors measured.")
   }),
   inspect_component: z.object({
     definitionId: z.string().optional().describe('A component of the project.'),
     componentId: z.string().optional().describe('Or a theme catalog component, whether or not the project has it yet.'),
     owner: owner.optional().describe('Or, with nodeId, a placement: its own content and variant choices are the starting point.'),
     nodeId: z.string().optional(),
-    offset: z.number().int().min(0).optional().describe('Continue a sweep: the offset a previous call returned in next.')
+    offset: z.number().int().min(0).optional().describe('Continue a sweep: the offset a previous call returned in next.'),
+    scheme: z.enum(['light', 'dark']).optional().describe("A site with a dark palette: measure in its light or dark colors, which contrast depends on. Omitted, the colors the preview shows. The result's scheme names the colors measured.")
   }),
   validate_project: VALIDATE_ARGS,
   audit_seo: AUDIT_SEO_ARGS,
@@ -150,10 +163,13 @@ export const TOOL_ARGS = {
   }),
   open_page: z.object({ page: z.string().min(1).max(600).describe('The page to open: its ID, its route (such as /about/) or its title, as the author named it.') }),
   open_in_editor: z.object({
-    view: z.enum(['entry', 'section', ...EDITOR_VIEWS]).describe('What to open: an entry of a collection in Content, a section on a page, or one of the editor views.'),
-    target: z.string().min(1).max(600).optional().describe('For entry: its ID, address, title or slug. For section: its node ID or its name. Nothing else takes it.'),
-    collection: z.string().min(1).max(200).optional().describe('For entry, optional: the collection it is in, by ID or name.'),
-    page: z.string().min(1).max(600).optional().describe('For section, optional: the page it is on (ID, route or title) when the author names one; otherwise the page they are on.')
+    view: z
+      .enum(['entry', 'section', 'outline', 'find_replace', 'component_studio', 'entry_layout', 'archive_layout', 'page_settings', 'page_seo', ...EDITOR_VIEWS])
+      .describe("What to open: an entry of a collection in Content, a section on a page, a page's outline, Find and replace, a component in Component Studio, a collection's entry or index layout, a page's settings or its Search & sharing, or one of the editor views."),
+    target: z.string().min(1).max(600).optional().describe("For entry: its ID, address, title or slug. For section: its node ID or its name. For component_studio: the component's ID or name. Nothing else takes it."),
+    collection: z.string().min(1).max(200).optional().describe('For entry, optional: the collection it is in, by ID or name. For entry_layout and archive_layout: the collection whose layout opens, by ID or name.'),
+    page: z.string().min(1).max(600).optional().describe('For section, optional: the page it is on (ID, route or title) when the author names one; otherwise the page they are on. For outline, optional: the page whose headings to show. For page_settings and page_seo: the page whose settings open.'),
+    query: z.string().min(1).max(200).optional().describe('For find_replace, optional: the words to look for, exactly as the author wrote them, when they named any.')
   }),
   save_version: z.object({ name: z.string().min(1).max(200).describe('The name the author gave the version, as they wrote it.') }),
   upsert_page_with_sections: UPSERT_ARGS,
@@ -187,7 +203,26 @@ export const TOOL_ARGS = {
     viewport: z.enum(['desktop', 'tablet', 'phone']).optional().describe('A width preset: desktop 1280px, tablet 834px, phone 390px.'),
     width: z.number().int().min(VIEWPORT_WIDTHS.min).max(VIEWPORT_WIDTHS.max).optional().describe('Or a width in CSS px.'),
     scheme: z.enum(['light', 'dark', 'system']).optional().describe("Preview colors: the site's light or dark palette, or this computer's setting."),
-    mode: z.enum(['edit', 'preview']).optional().describe('edit: click to select and change; preview: use the site as a visitor would.')
+    mode: z.enum(['edit', 'preview']).optional().describe('edit: click to select and change; preview: use the site as a visitor would.'),
+    studio: z
+      .object({
+        sample: z.enum(['defaults', 'long', 'empty']).optional().describe('The sample content: defaults (Starting content), long (Long copy) or empty (Empty fields).'),
+        variants: z
+          .array(z.object({ axis: z.string(), option: z.string() }).strict())
+          .min(1)
+          .max(20)
+          .optional()
+          .describe('The option to show on each variant axis named, by their IDs.'),
+        states: z
+          .array(z.object({ name: z.string(), value: z.union([z.boolean(), z.string(), z.number().int().min(0), z.null()]) }).strict())
+          .min(1)
+          .max(20)
+          .optional()
+          .describe("The value to preview each UI state at: true or false, an option's value, or an item's position from 0; null for where visitors start.")
+      })
+      .strict()
+      .optional()
+      .describe("Component Studio's preview bar, while it is open: what the component is shown with. Never changes the design.")
   }),
   step_history: z.object({
     direction: z.enum(['undo', 'redo']),
@@ -202,13 +237,13 @@ export type ToolName = keyof typeof TOOL_ARGS;
 const CONTRACT_READ = 'Read a component contract: property schema, parts, variants, slots and examples. Use before inserting or editing an unfamiliar component.';
 
 const DESCRIPTIONS: Record<ToolName, string> = {
-  read_project: 'Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants, plus the valid icon names), the installed components, or the site\'s own head code and custom CSS in full (siteCode, read alone: read it before replacing either with site.update).',
+  read_project: 'Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants, plus the valid icon names), the installed components, or the site\'s own head code and custom CSS in full (siteCode, read alone: read it before replacing either with site.update), or the wording visitors see from the site itself (visitorText, read alone: the author\'s custom wording and the defaults, by language; read it before reviewing, translating or changing that wording with site.update visitorText).',
   read_page: 'Read a page: its sections and their component instances, props (with list item IDs), variants, style overrides and nested content.',
   inspect_element:
     'Inspect one node: full props, the component property schema, public parts with allowed style controls, variants, slots and its position in the tree. With prop, read one content field whole instead (long rich text as Markdown), a part at a time: call again with the offset each part returns until next is null.',
   search_components: 'Search the theme catalog and project components by keywords. Returns componentIds or definitionIds you can insert with node.insert.',
   read_component: `${CONTRACT_READ} structure adds how its design is built.`,
-  search_assets: 'List imported images and downloadable documents (PDFs, spreadsheets) by name, file name and description, with the kind and assetId of each (names can repeat). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
+  search_assets: 'List images and downloadable documents by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
   apply_operations:
     'Apply a batch of typed edit operations atomically. Every operation is validated; on error nothing in the batch is applied and you get the exact problem. Operations refer to pages by ID: to fill a page you create, use the pageId this call returns in your next step. Call it at most once per step (one response of yours); the request carries on in your next step without the user replying.',
   read_source: "Read a component's Svelte source, with the properties of one that can be patched. Generated managed sources are read-only; a theme's code is patched on a project copy (component.fork); project code components can be patched.",
@@ -229,7 +264,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   open_page:
     'Open a page in the editor, as clicking it in Pages does: the canvas shows it and Pages selects it. Use it only when the author asks to go to, open, show or switch to a page, never to work on one; it changes nothing in the site. page is its ID, route or title. When no page is found, nothing opens: tell the author. When more than one page has the title, nothing opens: ask the author which one they meant. Say it was opened only after this succeeds.',
   open_in_editor:
-    'Open something in the editor for the author, as its own control does, when they ask to go to, open, show or select it: an entry of a collection in Content (view "entry", target its ID, address or title, collection to narrow it), a section on a page, selected and scrolled into view (view "section", target its node ID or name, page when they name another page), or a view: site_styles, seo (the SEO view), content, pages, layers, assets, settings, project_health, history, versions, project_brief, export (the Export dialog) or share (the Share menu). It changes nothing in the site. Export and Share only open: the author chooses the folder, publishes or starts sharing there. When nothing is found, or several things fit, nothing opens: say so, or ask which one. Say it was opened only after this succeeds.',
+    'Open something in the editor for the author, as its own control does, when they ask to go to, open, show or select it: an entry of a collection in Content (view "entry", target its ID, address or title, collection to narrow it), a section on a page, selected and scrolled into view (view "section", target its node ID or name, page when they name another page), a page\'s outline of headings (view "outline", page when they name one; never layers for it), Find and replace (view "find_replace", query the words to look for when they named any), one of the project\'s own components in Component Studio (view "component_studio", target its ID or name), a collection\'s layout on the canvas (view "entry_layout" for the layout its entries\' pages show, "archive_layout" for its index layout, collection its ID or name), a page\'s own settings in the Inspector (view "page_settings", page) or its Search & sharing settings (view "page_seo", page; the SEO view is "seo"), or a view: site_styles, seo (the SEO view), content, pages, layers, insert (the Insert panel), assets, settings, project_health, history, versions, project_brief, export (the Export dialog), client_review (Client review pages, in Export), share (the Share menu), redirects (Redirects, in Site styles) or code_workspace (the code workspace, with Developer mode on). It changes nothing in the site. Export, Client review pages and Share only open: the author chooses the folder, publishes, captures or starts sharing there. Find and replace only opens: it replaces nothing. When nothing is found, or several things fit, nothing opens: say so, or ask which one. Say it was opened only after this succeeds.',
   save_version:
     'Save the site as it is now as a named version (History, Versions), when the author asks to save a version or snapshot. name is the name they gave; ask for one if they gave none. It changes nothing in the site and adds no Undo step. Call it before any change this request makes: once the request has changed the site it is refused. Say it was saved only after this succeeds.',
   upsert_page_with_sections: UPSERT_DESCRIPTION,
@@ -251,7 +286,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'Change a collection\'s own layout, which every one of its pages shows: its entry pages (owner kind "template") or its index at the collection\'s address, with the index\'s later pages and category pages (kind "archive"). Read it first with read_layout. action "start" begins the index\'s own layout in place of the ready-made cards (a collection loop of linked titles and excerpts) and returns its sections with their IDs; "edit" applies operations to the layout atomically, each naming no owner, and node.insert without parentId adds a section. In the entry layout an element shows the entry its page is for with node.setBinding { "$entry": field }; inside a collection loop, { "$item": field } shows each row\'s entry. connect_collection_list connects a list or a loop in it. Call it at most once per step.',
   update_theme_component: UPDATE_THEME_COMPONENT_DESCRIPTION,
   set_preview:
-    "Change the editor's own preview controls, as the toolbar does: the canvas width (viewport preset or width), the preview colors (scheme; dark needs a site with a dark palette) and Edit or Preview mode (mode). Name only the settings the user asks for. It changes nothing on the site and records nothing in History. Returns what the controls now show (now) and any setting the editor could not change, with why (refused). It is not a measurement: inspect_layout checks a page at a width.",
+    "Change the editor's own preview controls, as the toolbar does: the canvas width (viewport preset or width), the preview colors (scheme; dark needs a site with a dark palette) and Edit or Preview mode (mode), and while Component Studio is open, its preview bar (studio): the sample content, the option shown on each variant axis and the value each UI state is previewed at. Name only the settings the user asks for. It changes nothing on the site and records nothing in History. Returns what the controls now show (now) and any setting the editor could not change, with why (refused). It is not a measurement: inspect_layout checks a page at a width.",
   step_history:
     "Undo or redo the author's recent changes in the editor's History, exactly as the toolbar's Undo and Redo do: undo takes back the latest change (the author's own or an AI request's), redo puts back the latest undone one; steps takes several at once. <editor_context> history says which change each would step now: when the user names a different change, do not call it, and say which change Undo would take back. Call it only when the user asks to undo, redo, revert or put back a change, and before changing anything else: it is the request's one change, and nothing more can be changed after it. Returns the step's label. To take back an older change with later ones left in place, do not use it: make that change again with the editing tools.",
   ...SELECTION_DESCRIPTIONS,
@@ -263,12 +298,12 @@ const DESCRIPTIONS: Record<ToolName, string> = {
  * the name and signature say it all. A tool missing here keeps its description.
  */
 const BRIEFS: Partial<Record<ToolName, string>> = {
-  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants; icon names), installed components, or siteCode alone (the site\'s head code and custom CSS in full).',
+  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants; icon names), installed components, siteCode alone (the site\'s head code and custom CSS in full), or visitorText alone (the custom and default visitor wording by language; language narrows it to one).',
   read_page: 'Its sections with props (and list item IDs), variants, styles and nested content.',
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: 'Theme and project components by keywords, with their IDs.',
   read_component: "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component.",
-  search_assets: 'Images and documents (link one as document:<assetId>) by name, each with its kind and assetId (names can repeat). You cannot see images.',
+  search_assets: 'Images and documents (link one as document:<assetId>) by name, each with its kind, assetId and uses (names can repeat). You cannot see images.',
   read_source: "A component's Svelte source. Only project code components can be patched: a theme's code on a project copy (component.fork).",
   apply_source_patch: 'Change a project code component (never generated files, config or dependencies) and its properties, with the revision and hash from read_source.',
   inspect_layout: 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots. refs (findings\' refs): just those elements, each\'s box in report.targets.',
@@ -280,7 +315,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
     'Ask the user one question and wait for the answer: when they ask you to interview them, ask them something or let them choose, when you would offer options (never list them in your reply instead), or when a wrong guess would change shared content. Up to four short, concrete choices; they can also type an answer. To choose between images, pass assetIds: they see the pictures. One question per call; then act on the answer.',
   locate_field: 'Where the author changes one content field: its value and the exact Inspector labels on the way to it, with an "Open in inspector" button.',
   open_page: 'Show a page in the editor (canvas and Pages), only when the author asks to go to one; changes nothing. page: ID, route or title. Not found: say so. Several match: ask which.',
-  open_in_editor: 'Open an entry (view "entry", target, collection), a section (view "section", target, page) or an editor view (site_styles, seo, content, pages, layers, assets, settings, project_health, history, versions, project_brief, export, share) when the author asks; changes nothing. Not found or several fit: say so or ask.',
+  open_in_editor: 'Open an entry (view "entry", target, collection), a section (view "section", target, page), a page outline (view "outline", page), Find and replace (view "find_replace", query), a component (view "component_studio", target), a collection layout (view "entry_layout" or "archive_layout", collection), a page\'s settings (view "page_settings" or "page_seo", page) or an editor view (site_styles, seo, content, pages, layers, insert, assets, settings, project_health, history, versions, project_brief, export, client_review, share, redirects, code_workspace) when the author asks; changes nothing. Not found or several fit: say so or ask.',
   save_version: 'Save a named version of the site, when the author asks; before any change, and never an Undo step. name: theirs.',
   upsert_page_with_sections: UPSERT_BRIEF,
   update_site_brand: BRAND_BRIEF,
@@ -299,7 +334,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   read_layout: 'The layout this request may change, as it is now, or one node of it.',
   edit_collection_layout: 'Change a collection\'s entry layout (template) or index layout (archive), read first with read_layout. "start" begins the index\'s own layout in place of the ready-made cards; "edit" applies operations, each with no owner. { "$entry": field } binds the entry layout to its entry; { "$item": field } a loop\'s row. Once per step.',
   update_theme_component: UPDATE_THEME_COMPONENT_BRIEF,
-  set_preview: "The editor's preview controls: canvas width (viewport or width), preview colors (scheme) and Edit or Preview (mode). Changes nothing on the site.",
+  set_preview: "The editor's preview controls: canvas width (viewport or width), preview colors (scheme), Edit or Preview (mode), and Component Studio's sample, variants and UI states (studio). Changes nothing on the site.",
   step_history: "The toolbar's Undo or Redo, when the user asks to undo or redo: the request's only change.",
   ...SELECTION_BRIEFS,
   ...DEFINITION_BRIEFS
@@ -309,8 +344,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
 const describe = (name: ToolName) => ({ description: DESCRIPTIONS[name], ...(BRIEFS[name] !== undefined ? { brief: BRIEFS[name] } : {}) });
 
 /** Operations the assistant never sends: images and component packages are added only by the verified importer,
- *  a theme update one component at a time through update_theme_component, pastes come from the editor's own Copy, and a component's properties are reordered
- *  in Edit everywhere, where its placement role is chosen too. A collection is shaped with define_collection, its entries written with upsert_collection_entry and shown with connect_collection_list: a run reaches collections only through them. */
+ *  a theme update one component at a time through update_theme_component, and pastes come from the editor's own Copy. A collection is shaped with define_collection, its entries written with upsert_collection_entry and shown with connect_collection_list: a run reaches collections only through them. */
 const NEVER_OFFERED = new Set<OperationType>([
   // A whole design in one call reaches the assistant through a tool of its own, never as a raw operation.
   'component.upsert',
@@ -321,8 +355,6 @@ const NEVER_OFFERED = new Set<OperationType>([
   'component.import',
   'theme.refresh',
   'node.paste',
-  'component.orderProperties',
-  'component.setInsertAs',
   'collection.create',
   'collection.update',
   'collection.remove',
@@ -339,6 +371,13 @@ const NEVER_OFFERED = new Set<OperationType>([
   // The project brief is the author's own (#518): a run changes it only with update_project_brief, offered when the
   // author asks (#1407), and session.apply refuses any other brief change from a run.
   'brief.update',
+  // The project's to-do list is the author's alone (#1927): never offered, and session.apply refuses it from a run.
+  'task.add',
+  'task.update',
+  'task.setDone',
+  'task.move',
+  'task.remove',
+  'task.clearCompleted',
   // So are external sources' settings (#676).
   'source.upsert',
   'source.remove'
@@ -401,7 +440,11 @@ const DEFINITION_OPERATIONS = new Set<OperationType>([
   'component.containerToSlot',
   'component.setState',
   'component.removeState',
-  'node.setStateAction'
+  'node.setStateAction',
+  // The order placements list its properties in, and where Insert puts a new placement (#1980): the design and its
+  // bindings stay as they are.
+  'component.orderProperties',
+  'component.setInsertAs'
 ]);
 
 /**
@@ -498,10 +541,7 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
                 OPERATION_SCHEMAS[t].omit({ allowDrops: true })
               : t === 'page.update' && only
                 ? // A run limited to a page changes its own settings: a new route or translation reaches other pages.
-                  OPERATION_SCHEMAS[t].omit({ route: true, linkTranslationTo: true, structuredData: true })
-              : t === 'page.update'
-                ? // What a page is for search engines states facts only the author has (a price, an event's date).
-                  OPERATION_SCHEMAS[t].omit({ structuredData: true })
+                  OPERATION_SCHEMAS[t].omit({ route: true, linkTranslationTo: true })
               : t === 'node.setBinding'
                 ? OPERATION_SCHEMAS[t].extend({ binding: layout === 'entry' ? LAYOUT_BINDING : MODEL_BINDING })
                 : OPERATION_SCHEMAS[t]
@@ -731,7 +771,7 @@ function entryWrite(state: ProjectState, open = false): ToolDefinition[] {
  * has no room left for them).
  */
 export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; versionRequest?: boolean }): RunTools {
-  const all = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask }), opts.editor, !!opts.ask);
+  const all = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
   // The export's measurements are the author's: never a collaborator's to read. A small window keeps its room for the
   // edit itself unless the request is about speed (as Project health's Improve with AI is).
   const dropped = opts.delegated || (all.focused && all.mode !== 'ask' && !opts.performanceRequest);
@@ -754,14 +794,17 @@ export interface EditorTools {
 
 /** Whether a request asks to see the preview another way: at a device's width or a number of pixels, in light or dark colors, or in Edit or Preview. */
 export const asksForPreview = (text: string): boolean =>
-  /\b(?:phones?|mobiles?|smartphones?|iphones?|android|tablets?|ipads?|desktops?|laptops?|viewport|widths?|\d{3,4}\s?px|pixels?|dark|light|colou?r scheme|night mode|preview|edit mode|screen sizes?|small screens?|wide screens?)\b/i.test(text);
+  /\b(?:phones?|mobiles?|smartphones?|iphones?|android|tablets?|ipads?|desktops?|laptops?|viewport|widths?|\d{3,4}\s?px|pixels?|dark|light|colou?r scheme|night mode|preview|edit mode|screen sizes?|small screens?|wide screens?|samples?|long (?:copy|text)|empty (?:optional )?fields|starting content|ui states?)\b/i.test(text);
 /** Whether a request asks to undo or redo a change. */
 export const asksForHistory = (text: string): boolean =>
   /\b(?:undo|undid|redo|redid|revert|roll\s?back|put (?:it |that |this )?back|take (?:it |that |this )?back|(?:go|step) back (?:a |one )?(?:step|change)|last (?:change|edit)s?|previous (?:change|edit|version))\b/i.test(text);
 
 /** The run's tools with the editor's controls after them, whatever task chose the rest. */
-function withEditorTools(run: RunTools, editor: EditorTools | undefined, ask: boolean): RunTools {
-  const wanted = (k: 'preview' | 'history') => !!editor?.[k] && (!run.focused || !!editor.asked?.[k]);
+function withEditorTools(run: RunTools, editor: EditorTools | undefined, ask: boolean, aboutDesign = false): RunTools {
+  // A small model on a component's own design, a question about it included, keeps the preview: Component Studio's bar
+  // shows it another way ("show the second tab", "the muted variant") in words no keyword list covers (#1980).
+  const design = aboutDesign || run.mode === 'definition' || run.mode === 'source';
+  const wanted = (k: 'preview' | 'history') => !!editor?.[k] && (!run.focused || !!editor.asked?.[k] || (k === 'preview' && design));
   const extra = [...(wanted('preview') ? [plainTool('set_preview')] : []), ...(wanted('history') && !ask ? [plainTool('step_history')] : [])];
   return extra.length ? { ...run, tools: [...run.tools, ...extra] } : run;
 }
@@ -1143,7 +1186,7 @@ export interface ToolHost {
    */
   inspectLayout(pageId: string, width: number, opts?: InspectLayoutOptions): Promise<unknown>;
   /** Show and measure a component in isolated previews, step by step (see inspect_component). */
-  inspectComponent?(steps: ComponentPreviewStep[]): Promise<ComponentPreviewResult[]>;
+  inspectComponent?(steps: ComponentPreviewStep[], scheme?: PaletteScheme): Promise<ComponentPreviewResult[]>;
   /** `images`: library images offered as choices, already checked to be in the project. */
   ask(question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[]): Promise<string>;
   /**
@@ -1193,6 +1236,8 @@ export interface ToolHost {
   shownPageId?(): string;
   /** Whether the request asks for a section on that page alone ("on this page"), never one elsewhere. */
   onlyShownPage?(): boolean;
+  /** Whether Developer mode is on for this run, for the code workspace and a code component open_in_editor opens (#1937). */
+  developerMode?(): boolean;
 }
 
 const WIDTHS = { phone: 390, tablet: 834, desktop: 1280 };
@@ -1204,6 +1249,7 @@ const VIEW_LABELS: Record<EditorView, string> = {
   content: 'the Content panel',
   pages: 'the Pages panel',
   layers: 'the Layers panel',
+  insert: 'the Insert panel',
   assets: 'the Assets panel',
   settings: 'Settings',
   project_health: 'Project health',
@@ -1211,7 +1257,23 @@ const VIEW_LABELS: Record<EditorView, string> = {
   versions: 'History, Versions',
   project_brief: 'the Project brief',
   export: 'the Export dialog',
-  share: 'the Share menu'
+  client_review: 'Client review pages, in Export',
+  share: 'the Share menu',
+  redirects: 'Redirects, in Site styles',
+  code_workspace: 'the code workspace'
+};
+
+/** The arguments each open_in_editor view takes beside view; one it does not take is refused, never ignored. */
+const OPEN_ARGS: Record<string, readonly ('target' | 'collection' | 'page' | 'query')[]> = {
+  entry: ['target', 'collection'],
+  section: ['target', 'page'],
+  outline: ['page'],
+  find_replace: ['query'],
+  component_studio: ['target'],
+  entry_layout: ['collection'],
+  archive_layout: ['collection'],
+  page_settings: ['page'],
+  page_seo: ['page']
 };
 
 /**
@@ -1219,10 +1281,45 @@ const VIEW_LABELS: Record<EditorView, string> = {
  * show it once the call succeeds (the orchestrator's open-editor event); nothing in the site changes.
  */
 function runOpenInEditor(a: z.infer<(typeof TOOL_ARGS)['open_in_editor']>, state: ProjectState, host: ToolHost): ToolOutcome {
-  const stray = (['target', 'collection', 'page'] as const).filter((k) => a[k] !== undefined && !((k === 'target' && (a.view === 'entry' || a.view === 'section')) || (k === 'collection' && a.view === 'entry') || (k === 'page' && a.view === 'section')));
-  if (stray.length) return toolError('INVALID_ARGUMENT', `view "${a.view}" takes no ${stray.join(' or ')}. Only entry takes target and collection; only section takes target and page.`);
+  const takes = OPEN_ARGS[a.view] ?? [];
+  const stray = (['target', 'collection', 'page', 'query'] as const).filter((k) => a[k] !== undefined && !takes.includes(k));
+  if (stray.length) return toolError('INVALID_ARGUMENT', `view "${a.view}" takes no ${stray.join(' or ')}. ${takes.length ? `It takes only ${takes.join(' and ')}.` : 'It takes nothing but view.'}`);
   const opened = (opening: EditorOpening, shown: Record<string, unknown>, note: string): ToolOutcome => ({ ok: true, openEditor: opening, content: { revision: host.revision(), opened: shown, note: `${note} Nothing in the site changed.` } });
   const asked = 'The editor has been asked to show it, as its own control does.';
+  const developer = host.developerMode?.() ?? false;
+  if (a.view === 'outline') {
+    const page = a.page ? findPageToOpen(state, a.page) : null;
+    if (page && !page.ok) return toolError('INVALID_ARGUMENT', page.message);
+    const pageId = page?.ok ? page.pageId : undefined;
+    return opened({ kind: 'outline', ...(pageId ? { pageId } : {}) }, { view: 'outline', label: 'the page outline (Layers, Headings)', ...(pageId ? { pageId, page: state.pages[pageId].title } : {}) }, `${asked} Layers shows ${pageId ? `the ${state.pages[pageId].title} page's` : "the page on screen's"} headings, in its Headings tab.`);
+  }
+  if (a.view === 'find_replace') {
+    const query = a.query?.trim();
+    return opened({ kind: 'find', ...(query ? { query } : {}) }, { view: 'find_replace', label: 'Find and replace', ...(query ? { query } : {}) }, `${asked}${query ? ` It looks for "${query}".` : ''} Nothing was replaced: the author replaces there.`);
+  }
+  if (a.view === 'component_studio') {
+    if (!a.target?.trim()) return toolError('INVALID_ARGUMENT', 'view "component_studio" needs target: the component\'s ID or name.');
+    const found = findComponentToOpen(state, a.target, developer);
+    if (!found.ok) return toolError('INVALID_ARGUMENT', found.message);
+    const def = state.components[found.value.definitionId];
+    return opened({ kind: 'component', definitionId: def.id }, { view: 'component_studio', definitionId: def.id, name: def.name }, `${asked} ${def.name} is open in Component Studio, where a change reaches everywhere it is placed.`);
+  }
+  if (a.view === 'entry_layout' || a.view === 'archive_layout') {
+    if (!a.collection?.trim()) return toolError('INVALID_ARGUMENT', `view "${a.view}" needs collection: the collection's ID or name.`);
+    const archive = a.view === 'archive_layout';
+    const found = findLayoutToOpen(state, a.collection, archive);
+    if (!found.ok) return toolError('INVALID_ARGUMENT', found.message);
+    const c = state.collections[found.value.collectionId];
+    return opened({ kind: 'layout', collectionId: c.settings.id, archive }, { view: a.view, collection: c.settings.name, collectionId: c.settings.id }, `${asked} ${c.settings.name}'s ${archive ? 'index layout' : 'entry layout'} is open on the canvas, with its layers.`);
+  }
+  if (a.view === 'page_settings' || a.view === 'page_seo') {
+    if (!a.page?.trim()) return toolError('INVALID_ARGUMENT', `view "${a.view}" needs page: the page's ID, route or title.`);
+    const page = findPageToOpen(state, a.page);
+    if (!page.ok) return toolError('INVALID_ARGUMENT', page.message);
+    const seo = a.view === 'page_seo';
+    const title = state.pages[page.pageId].title;
+    return opened({ kind: 'pageSettings', pageId: page.pageId, section: seo ? 'seo' : 'settings' }, { view: a.view, pageId: page.pageId, page: title }, `${asked} The ${title} page is selected, with ${seo ? 'its Search & sharing settings' : 'its settings'} open in the Inspector.`);
+  }
   if (a.view === 'entry' || a.view === 'section') {
     if (!a.target?.trim()) return toolError('INVALID_ARGUMENT', `view "${a.view}" needs target: the ${a.view === 'entry' ? "entry's ID, address or title" : "section's node ID or name"}.`);
     if (a.view === 'entry') {
@@ -1244,37 +1341,66 @@ function runOpenInEditor(a: z.infer<(typeof TOOL_ARGS)['open_in_editor']>, state
     return opened({ kind: 'section', ...found.value }, { pageId: found.value.pageId, page: state.pages[found.value.pageId].title, nodeId: found.value.ref.nodeId, name: displayName(state, node) }, `${asked} It is selected on its page and scrolled into view.`);
   }
   const view = a.view;
-  const only = view === 'export' ? ' Nothing was exported: the author chooses where it goes and starts it there.' : view === 'share' ? ' Nothing was shared: the author starts sharing there.' : '';
+  if (view === 'code_workspace' && !developer) return toolError('INVALID_ARGUMENT', 'The code workspace opens only with Developer mode on. Nothing was opened: tell the author they can turn it on in Settings > General (you cannot).');
+  const only = view === 'export' ? ' Nothing was exported: the author chooses where it goes and starts it there.' : view === 'client_review' ? ' Nothing was captured: the author makes the pages there.' : view === 'share' ? ' Nothing was shared: the author starts sharing there.' : '';
   return opened({ kind: 'view', view }, { view, label: VIEW_LABELS[view] }, `${asked}${only}`);
 }
 
 /** set_preview: what the editor shows after, and what it could not change. A call that changes nothing it asked fails. */
 async function runSetPreview(a: z.infer<(typeof TOOL_ARGS)['set_preview']>, host: ToolHost): Promise<ToolOutcome> {
   if (!host.controlPreview) return toolError('SCOPE_MISMATCH', "The editor's preview controls cannot be changed from this request. The author can change them in the toolbar.", { recoverable: false });
-  if (a.viewport === undefined && a.width === undefined && a.scheme === undefined && a.mode === undefined) return toolError('INVALID_ARGUMENT', 'Name at least one of viewport, width, scheme or mode.');
+  const studio = a.studio && (a.studio.sample !== undefined || a.studio.variants || a.studio.states) ? a.studio : undefined;
+  if (a.viewport === undefined && a.width === undefined && a.scheme === undefined && a.mode === undefined && !studio) return toolError('INVALID_ARGUMENT', 'Name at least one of viewport, width, scheme, mode or studio.');
   if (a.viewport !== undefined && a.width !== undefined) return toolError('INVALID_ARGUMENT', 'Give viewport or width, not both.');
-  const r = await host.controlPreview({ ...(a.viewport ? { viewport: a.viewport } : {}), ...(a.width !== undefined ? { width: a.width } : {}), ...(a.scheme ? { scheme: a.scheme } : {}), ...(a.mode ? { mode: a.mode } : {}) });
+  // A request about a component changes only that component's studio, never another the author has opened since.
+  const about = host.definitionTarget?.()?.definitionId;
+  const r = await host.controlPreview({
+    ...(a.viewport ? { viewport: a.viewport } : {}),
+    ...(a.width !== undefined ? { width: a.width } : {}),
+    ...(a.scheme ? { scheme: a.scheme } : {}),
+    ...(a.mode ? { mode: a.mode } : {}),
+    ...(studio ? { studio: { ...(about ? { definitionId: about } : {}), ...studio } } : {})
+  });
   if ('error' in r) return toolError('CONFLICT', `The preview controls could not be changed: ${r.error}`, { recoverable: false });
   if (!r.now || typeof r.now.width !== 'number' || !Array.isArray(r.changed) || !Array.isArray(r.refused) || !r.refused.every((x) => typeof x?.reason === 'string')) return toolError('CONFLICT', 'The preview controls could not be changed: the editor gave no answer.', { recoverable: false });
-  const asked = (['viewport', 'width', 'scheme', 'mode'] as const).filter((k) => a[k] !== undefined);
+  const asked = [...(['viewport', 'width', 'scheme', 'mode'] as const).filter((k) => a[k] !== undefined), ...(studio ? ['studio'] : [])];
   // Every setting asked for refused: nothing the user wanted happened, which the reply must say.
   if (r.refused.length && r.refused.length >= asked.length) return toolError('CONFLICT', r.refused.map((x) => x.reason).join(' '), { recoverable: false, details: { now: r.now } });
   return { ok: true, content: { revision: host.revision(), now: r.now, changed: r.changed, ...(r.refused.length ? { refused: r.refused } : {}) } };
 }
 
 /**
+ * The palette a layout report was measured in, for the top of its result where it is never cut (#2001), and the
+ * report without it. A site with one palette has none.
+ */
+function measuredScheme(report: object): { scheme: { scheme?: PaletteScheme }; rest: Record<string, unknown> } {
+  const { scheme, ...rest } = report as Record<string, unknown>;
+  return { scheme: scheme === 'light' || scheme === 'dark' ? { scheme } : {}, rest };
+}
+
+/** Why a site with one palette cannot be measured in dark colors. */
+const SINGLE_PALETTE = 'This site has a single color palette, so it has no dark colors to measure. Omit scheme.';
+
+/**
  * Measure a page in the live preview at a width, for the model's inspect_layout and the application's own check
  * alike. A preview that is not running, did not load or did not answer is a check that could not run, never a clean
  * result; it names the page and width it was for in its details. `pageId` is an existing page's ID.
  */
-export async function measurePage(inspect: (pageId: string, width: number) => Promise<unknown>, pageId: string, viewport: keyof typeof WIDTHS, revision: number): Promise<ToolOutcome> {
+export async function measurePage(inspect: (pageId: string, width: number) => Promise<unknown>, pageId: string, viewport: keyof typeof WIDTHS, revision: number, scheme?: PaletteScheme): Promise<ToolOutcome> {
+  // `scheme`: the palette asked for, which a check that could not run names with its page and width.
+  const details = { pageId, viewport, ...(scheme ? { scheme } : {}) };
   try {
     const report = (await inspect(pageId, WIDTHS[viewport])) as { error?: unknown } | null;
-    if (!report || typeof report !== 'object' || report.error) return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${String(report?.error ?? 'no report')}`, { details: { pageId, viewport } });
-    const envelope = { revision, pageId, viewport, width: WIDTHS[viewport] };
-    return { ok: true, content: { ...envelope, report: fitInspection(envelope, report) }, report };
+    if (!report || typeof report !== 'object' || report.error) {
+      // A check the editor could not finish names the palette it was measuring in, when it said.
+      const tried = (report as { scheme?: unknown } | null)?.scheme;
+      return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${String(report?.error ?? 'no report')}`, { details: { ...details, ...(!scheme && (tried === 'light' || tried === 'dark') ? { scheme: tried } : {}) } });
+    }
+    const measured = measuredScheme(report);
+    const envelope = { revision, pageId, viewport, width: WIDTHS[viewport], ...measured.scheme };
+    return { ok: true, content: { ...envelope, report: fitInspection(envelope, measured.rest) }, report };
   } catch (e) {
-    return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${(e as Error).message}`, { details: { pageId, viewport } });
+    return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${(e as Error).message}`, { details });
   }
 }
 
@@ -1346,7 +1472,7 @@ export function fitInspection<R>(envelope: Record<string, unknown>, report: R): 
   return r as R;
 }
 
-type AssetSummary = ReturnType<typeof assetSummary>;
+type AssetSummary = ReturnType<typeof assetSummary> & { uses: number };
 
 /**
  * Assets found by search_assets, cut when they must be to fit one result, so every one listed keeps what tells it
@@ -1466,6 +1592,12 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read siteCode on its own: sections ["siteCode"]. Read the other sections in another call.');
         return { ok: true, content: { revision: host.revision(), siteCode: siteCodeRead(state) } };
       }
+      // The visitor wording is read alone as well: it is long, and each language is its own read.
+      if (a.sections?.includes('visitorText')) {
+        if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read visitorText on its own: sections ["visitorText"]. Read the other sections in another call.');
+        if (a.language !== undefined && !isLanguageCode(a.language)) return toolError('INVALID_ARGUMENT', 'language must be a code such as "fr" or "pt-BR".');
+        return { ok: true, content: { revision: host.revision(), visitorText: visitorTextRead(state, a.language, a.keys as VisitorTextKey[] | undefined) } };
+      }
       const out: Record<string, unknown> = projectSummary(state, host.revision());
       if (a.sections?.includes('tokens')) {
         out.tokens = tokensSummary(state);
@@ -1572,15 +1704,19 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const q = (a.query ?? '').toLowerCase();
       // Fonts are assets too, but never linked or shown as content: they are left out before the limit. Words match a
       // document by its format too ("pdf", "spreadsheet"), and anything by the name of the file it was added from.
-      const list = Object.values(state.assets.assets)
+      const usage = assetUsages(state);
+      const matched = Object.values(state.assets.assets)
         .filter((x) => !!x && libraryAttachment(state, x.id) === x)
-        .map(assetSummary)
-        .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' ? x.format : x.altSuggestion].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q))
-        .slice(0, a.limit ?? 20);
+        .map((x): AssetSummary => ({ ...assetSummary(x), uses: usage[x.id] ?? 0 }))
+        .filter((x) => !a.unusedOnly || x.uses === 0)
+        .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' ? x.format : x.altSuggestion].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q));
+      const list = matched.slice(0, a.limit ?? 20);
+      const beyond = matched.length - list.length;
       const { assets, omitted } = fitAssets(list);
       const documents = list.some((x) => x.kind === 'document') ? ' A document is a file visitors download: link a button, a menu item or another link field to it with { type: "document", target: assetId } (written as text: "document:<assetId>"). Text links cannot go to a document.' : '';
       const left = omitted ? ` ${omitted} more matched but did not fit: search with narrower words, or a lower limit.` : '';
-      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}` } };
+      const past = beyond ? ` ${beyond} more matched beyond the limit: raise it (up to 50) or search with narrower words.` : '';
+      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}${past}` } };
     }
     case 'apply_operations': {
       const a = args as z.infer<(typeof TOOL_ARGS)['apply_operations']>;
@@ -1676,7 +1812,13 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const a = args as z.infer<(typeof TOOL_ARGS)['inspect_layout']>;
       const resolved = pageIdFor(state, a.pageId);
       if (!resolved) return toolError('INVALID_ARGUMENT', 'Unknown page.', { details: { viewport: a.viewport } });
+      const dual = hasDarkPalette(state.tokens);
+      // Filed under the palette asked for, so a refusal never stands in for a check of the light one.
+      if (a.scheme === 'dark' && !dual) return toolError('INVALID_ARGUMENT', SINGLE_PALETTE, { details: { pageId: resolved, viewport: a.viewport, scheme: a.scheme } });
       a.pageId = resolved;
+      // Asked for one palette, or the one the preview shows (the editor chooses it, and the report names it). A site
+      // with one palette is measured as the preview shows it, never forced to the device's light setting.
+      const scheme = a.scheme && dual ? { scheme: a.scheme } : undefined;
       // A narrowed check names the elements it measured, so it is never read as a check of the whole page.
       let targets: ElementRef[] | undefined;
       if (a.refs) {
@@ -1685,9 +1827,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         targets = found.targets;
       }
       // Measured from the project as the call read it.
-      if (!targets) return measurePage((pageId, width) => host.inspectLayout(pageId, width), resolved, a.viewport, revision);
+      if (!targets) return measurePage((pageId, width) => (scheme ? host.inspectLayout(pageId, width, scheme) : host.inspectLayout(pageId, width)), resolved, a.viewport, revision, scheme?.scheme);
       try {
-        const report = (await host.inspectLayout(a.pageId, WIDTHS[a.viewport], { targets })) as { error?: unknown; targets?: unknown } | null;
+        const report = (await host.inspectLayout(a.pageId, WIDTHS[a.viewport], { targets, ...scheme })) as { error?: unknown; targets?: unknown } | null;
         // One measurement per element asked for, each saying whether it shows and where it rendered.
         // An element the preview could not measure is no answer, never one that does not show.
         const answered = (t: unknown) => {
@@ -1698,22 +1840,27 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         // A preview that is not running or did not load is a failed check, never a clean result; nor is a narrowed
         // check that did not say what it found for each element.
         if (!report || typeof report !== 'object' || report.error || !measured)
-          return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${String(report?.error ?? (report ? 'the elements were not measured' : 'no report'))}`, { details: { pageId: resolved, viewport: a.viewport } });
-        const envelope = { revision, pageId: resolved, viewport: a.viewport, width: WIDTHS[a.viewport], scope: 'elements' as const };
-        const shaped = { ...report, targets: measured.map((t, i) => ({ ref: targetRef(a.refs![i]), ...t })) };
+          return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${String(report?.error ?? (report ? 'the elements were not measured' : 'no report'))}`, { details: { pageId: resolved, viewport: a.viewport, ...scheme } });
+        const measuredIn = measuredScheme(report);
+        const envelope = { revision, pageId: resolved, viewport: a.viewport, width: WIDTHS[a.viewport], ...measuredIn.scheme, scope: 'elements' as const };
+        const shaped = { ...measuredIn.rest, targets: measured.map((t, i) => ({ ref: targetRef(a.refs![i]), ...t })) };
         return { ok: true, content: { ...envelope, report: fitInspection(envelope, shaped) } };
       } catch (e) {
-        return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${(e as Error).message}`, { details: { pageId: resolved, viewport: a.viewport } });
+        return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${(e as Error).message}`, { details: { pageId: resolved, viewport: a.viewport, ...scheme } });
       }
     }
     case 'inspect_component': {
       const a = args as z.infer<(typeof TOOL_ARGS)['inspect_component']>;
       const target = resolveInspectTarget(state, a);
       if ('error' in target) return toolError('INVALID_ARGUMENT', target.error);
+      const dualPalette = hasDarkPalette(state.tokens);
+      if (a.scheme === 'dark' && !dualPalette) return toolError('INVALID_ARGUMENT', SINGLE_PALETTE, { details: { scheme: a.scheme } });
+      // A site with one palette is shown as the preview shows it, never forced to the device's light setting.
+      if (!dualPalette) delete a.scheme;
       const cases = planComponentInspection(target);
       const offset = a.offset ?? 0;
       // Which check could not run, as a result that did would name it.
-      const which = { definitionId: target.def.id, ...(target.placement ? { placement: target.placement } : {}), ...(offset ? { offset } : {}) };
+      const which = { definitionId: target.def.id, ...(target.placement ? { placement: target.placement } : {}), ...(offset ? { offset } : {}), ...(a.scheme ? { scheme: a.scheme } : {}) };
       // Never one of the sweep's windows: a call past its end leaves a check that measured every case a clean one.
       if (offset >= cases.length) return toolError('INVALID_ARGUMENT', `There are ${cases.length} cases to measure; offset ${offset} is past the last.`);
       const failed = (message: string, recoverable?: boolean) => toolError('VALIDATION_FAILED', `The component could not be inspected: ${message}`, { details: which, recoverable });
@@ -1723,7 +1870,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const revision = host.revision();
       let results: ComponentPreviewResult[];
       try {
-        results = await host.inspectComponent(inspectionSteps(target, window));
+        const steps = inspectionSteps(target, window);
+        results = await (a.scheme ? host.inspectComponent(steps, a.scheme) : host.inspectComponent(steps));
       } catch (e) {
         return failed((e as Error).message);
       }
@@ -1874,6 +2022,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
     case 'bind_definition_field':
     case 'manage_component_prop':
     case 'manage_component_state':
+    case 'set_component_placement':
     case 'style_definition_element':
     case 'add_definition_variant':
     case 'insert_definition_node':

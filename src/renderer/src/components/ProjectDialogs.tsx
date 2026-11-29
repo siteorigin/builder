@@ -8,7 +8,7 @@ import { showcaseHome, showcasePages } from '@catalogue/showcase';
 import { isImeComposing } from '../lib/ime';
 import { endEditingHold, settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
-import { api, errorText, toast, useStore } from '../store';
+import { api, errorText, memoryRelease, toast, useStore } from '../store';
 import { loadEditor } from '../lib/editor-module';
 import { usePackPreview, usePreviewExtent } from './PackPreview';
 import { Field, Modal, Spinner, SwitchRow } from './ui';
@@ -280,6 +280,7 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
             onClick={async (e) => {
               keepFocusInDialog(e.currentTarget);
               setSince(Date.now());
+              memoryRelease.forgone();
               try {
                 const r = await api.projects.trustAndOpen(project.dir, project.replaces ? { replaces: project.replaces } : undefined);
                 if (!r.ok) {
@@ -831,6 +832,8 @@ function NewProjectForm({ onClose }: { onClose: () => void }) {
     setStepSince(Date.now());
     setProgress({ step: 'files', message: 'Preparing project files…' });
     perfMark('create.requested', { starter, sampleImages: images });
+    // Nothing a closed project left is given back while this one is made and opened (lib/release-memory.ts).
+    memoryRelease.forgone();
     let r: { ok: boolean; message?: string };
     try {
       r = await api.projects.create({ name: name.trim(), parentDir: parent, starter, sampleImages: images, themeId: theme.id, attempt: id });

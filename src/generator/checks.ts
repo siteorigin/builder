@@ -647,8 +647,8 @@ export function codePartsHidden(def: ComponentDefinition, inst: InstanceNode, ar
 }
 
 /**
- * The images the first section of a page (or an entry's page, `entry`) renders where its markup loads them eagerly, in
- * the order the page renders them, until `each` returns true. Left out: images authored inside a list, which load
+ * The images the first section of a page (or an entry's page, `entry`), or the section `root`, renders where its markup
+ * loads them eagerly, in the order the page renders them, until `each` returns true. Left out: images authored inside a list, which load
  * lazily (an image the page supplies to a slot a design shows inside its list is not one of those), images inside a
  * code component, whose markup is its own, whatever a component's starting state does not render, and images hidden
  * at every size by themselves or what is around them. `def` is the design the image belongs to (none for the page's).
@@ -660,9 +660,10 @@ export function firstSectionImages(
   tree: NodeTree,
   entry: { collectionId: string; entryId: string } | undefined,
   each: (n: GraphNode & { kind: 'image' }, scope: Scope, def: ComponentDefinition | undefined) => boolean,
-  code?: (def: ComponentDefinition, props: Record<string, unknown>, scope: Scope) => boolean
+  code?: (def: ComponentDefinition, props: Record<string, unknown>, scope: Scope) => boolean,
+  root: string | undefined = tree.rootIds[0]
 ): void {
-  const first = tree.rootIds[0];
+  const first = root;
   if (!first) return;
   let done = false;
   // The sizes each node on the way down hides what renders inside it at, as the page renders it (a design that shows

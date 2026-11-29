@@ -10,7 +10,7 @@ import { dirname, join, posix, resolve } from 'node:path';
 import { compile } from 'svelte/compiler';
 import { render } from 'svelte/server';
 import type { Component } from 'svelte';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, type Browser, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { EditOperation } from '@shared/ops';
@@ -29,7 +29,7 @@ const ROUTE = archiveFile('/homes/');
 const LATER = '/homes/page/2/';
 
 /** Seven published homes, three to a page of the index, filed by region, with search, three filters and two sorts. */
-function site(): ProjectState {
+function site(language?: string): ProjectState {
   let s = createStarterState('business', 'Coast Realty', false);
   const apply = (...ops: EditOperation[]) => (s = applyOperations(s, ops).state);
   apply({
@@ -56,6 +56,7 @@ function site(): ProjectState {
     // Cliff Cottage is filed under a category too, whose archive its card links to before its title.
     apply({ type: 'entry.create', collectionId: 'homes', entryId, title, publishedAt: `2026-0${i + 1}-01`, draft: false, values: { price, garden }, terms: { region: [region], ...(entryId === 'en_cliff' ? { categories: ['coastal'] } : {}) } } as EditOperation)
   );
+  if (language) apply({ type: 'site.update', language });
   return s;
 }
 
@@ -167,10 +168,18 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
 
   /**
    * The page, hydrated; with `scripts: false` as a browser that runs none shows it. `index` answers each ask for the
-   * browse index. `at: 'later'` opens the index's second page instead of its first.
+   * browse index. `at: 'later'` opens the index's second page instead of its first. `built` serves another build of
+   * the first page in place of the shared one.
    */
-  async function open(opts: { scripts?: boolean; index?: (n: number) => 'ok' | 'fail'; at?: 'first' | 'later' } = {}): Promise<Opened> {
-    const at = opts.at === 'later' ? { path: LATER, ...later } : { path: '/homes/', ssr, chunks, css };
+  async function open(
+    opts: {
+      scripts?: boolean;
+      index?: (n: number) => 'ok' | 'fail' | Promise<'fail'>;
+      at?: 'first' | 'later';
+      built?: { ssr: typeof ssr; chunks: typeof chunks };
+    } = {},
+  ): Promise<Opened> {
+    const at = opts.at === 'later' ? { path: LATER, ...later } : { path: '/homes/', ...(opts.built ?? { ssr, chunks }), css };
     const page = await browser.newPage();
     const problems: string[] = [];
     page.on('console', (m) => {
@@ -180,14 +189,14 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     let asked = 0;
     const scripts = opts.scripts !== false;
     const html = `<!doctype html><html lang="en"${scripts ? ' class="so-js"' : ''}><head><meta charset="utf-8">${at.ssr.head}<style>${at.css}</style></head><body><div id="app">${at.ssr.body}</div>${scripts ? '<script type="module" src="/app.js"></script>' : ''}</body></html>`;
-    await page.route('**/*', (route) => {
+    await page.route('**/*', async (route) => {
       const url = new URL(route.request().url());
       if (url.origin !== ORIGIN) return route.abort();
       if (url.pathname === at.path) return route.fulfill({ contentType: 'text/html', body: html });
       const name = url.pathname.slice(1);
       if (name === 'homes-index.js') {
         asked++;
-        if ((opts.index?.(asked) ?? 'ok') === 'fail') return route.fulfill({ status: 500, body: '' });
+        if (((await opts.index?.(asked)) ?? 'ok') === 'fail') return route.fulfill({ status: 500, body: '' });
       }
       if (at.chunks.has(name)) return route.fulfill({ contentType: 'text/javascript', body: at.chunks.get(name)! });
       return route.fulfill({ status: 404, body: '' });
@@ -206,6 +215,9 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     try {
       await expect(titles(page)).resolves.toEqual(['Reef View', 'Café Corner', 'Quay Flat']);
       expect(await page.locator('.so-archive__pages').count()).toBe(1);
+      // Records list their facts, not a publication date (#1857).
+      await expect(page.locator('.so-archive__card').first().locator('.so-archive__facts').innerText()).resolves.toMatch(/Price\s+990,000/);
+      expect(await page.locator('.so-archive__meta, .so-archive__card time').count()).toBe(0);
       // Nothing loads until a control is used.
       expect(loads()).toBe(0);
       const search = page.getByRole('search', { name: 'Browse Homes' });
@@ -213,6 +225,9 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await expect.poll(() => status(page).innerText()).toBe('1 match');
       await expect(titles(page)).resolves.toEqual(['Orchard Farm']);
       await expect(page.locator('.so-archive__title a').getAttribute('href')).resolves.toBe('/homes/orchard-farm/');
+      // A match from a later page shows its facts as the page's own cards do.
+      await expect(page.locator('.so-archive__facts').innerText()).resolves.toMatch(/Price\s+510,000/);
+      expect(await page.locator('.so-archive__meta, .so-archive__card time').count()).toBe(0);
       // The page's own cards and page links are not shown meanwhile.
       expect(await page.locator('.so-archive__pages').count()).toBe(0);
       await search.getByRole('searchbox', { name: 'Search' }).fill('CAFE corner');
@@ -256,6 +271,123 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await search.getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Title: A to Z' });
       await expect.poll(() => titles(page)).toEqual(['Café Corner', 'Cliff Cottage', 'Dune House']);
       expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  const WRONG = 'The minimum must be at or below the maximum.';
+  // Longer than the pause the page waits for before it points a reversed range out.
+  const settled = { timeout: 5000 };
+
+  /** What a field says of itself to assistive technology. */
+  async function described(page: Page, field: Locator): Promise<{ invalid: string | null; says: string | null }> {
+    const id = await field.getAttribute('aria-describedby');
+    return { invalid: await field.getAttribute('aria-invalid'), says: id ? await page.locator(`[id="${id}"]`).textContent() : null };
+  }
+
+  it('says a reversed range is the problem, on the fields too, until the range is put right', async () => {
+    const { page, problems } = await open();
+    try {
+      const price = page.getByRole('group', { name: 'Price' });
+      const min = price.getByRole('spinbutton', { name: 'Minimum' });
+      const max = price.getByRole('spinbutton', { name: 'Maximum' });
+      const valid = async () => {
+        for (const field of [min, max]) await expect(described(page, field)).resolves.toEqual({ invalid: null, says: null });
+        expect(await price.getByText(WRONG).count()).toBe(0);
+      };
+      // One end alone is open, whatever its sign.
+      await min.fill('900000');
+      await expect.poll(() => status(page).innerText()).toBe('1 match');
+      await valid();
+      await min.fill('');
+      await max.fill('-1');
+      await expect.poll(() => status(page).innerText()).toBe('Nothing matches.');
+      await valid();
+      // As numbers these are the wrong way round; as words they would not be.
+      await min.fill('1000000');
+      await max.fill('9');
+      await expect.poll(() => status(page).innerText(), settled).toBe(WRONG);
+      for (const field of [min, max]) await expect(described(page, field)).resolves.toEqual({ invalid: 'true', says: WRONG });
+      await expect(price.getByText(WRONG).isVisible()).resolves.toBe(true);
+      // Seen once, by its fields: the status that reads it out takes no room.
+      expect((await status(page).boundingBox())!.width).toBeLessThanOrEqual(1);
+      // A range that is the right way round and holds nothing is still an honest empty result.
+      await min.fill('180000');
+      await max.fill('200000');
+      await expect.poll(() => status(page).innerText()).toBe('Nothing matches.');
+      expect((await status(page).boundingBox())!.width).toBeGreaterThan(1);
+      await valid();
+      // The same number both ways is a range, not a reversed one.
+      await min.fill('210000');
+      await max.fill('210000');
+      await expect.poll(() => status(page).innerText()).toBe('1 match');
+      await expect(titles(page)).resolves.toEqual(['Quay Flat']);
+      await valid();
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('says which language a reversed range is explained in, where the page has no wording of its own', async () => {
+    const files = generateProject(publishedState(site('fr')));
+    const { page } = await open({ built: { ssr: await serverRender(files), chunks: await bundle(files) } });
+    try {
+      await page.locator('.so-browse input[type="number"]').first().fill('2');
+      await page.locator('.so-browse input[type="number"]').nth(1).fill('1');
+      // Both where it is seen and where it is read out.
+      await expect.poll(() => page.locator('.so-browse__error').getAttribute('lang'), settled).toBe('en');
+      await expect(status(page).locator('[lang="en"]').textContent()).resolves.toBe(WRONG);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  it('waits for a number to be typed before calling its range reversed', async () => {
+    const { page, problems } = await open();
+    try {
+      await page.getByRole('spinbutton', { name: 'Minimum' }).fill('400000');
+      // Every message that appears, however briefly.
+      await page.evaluate(`window.seen = 0; new MutationObserver(() => { if (document.querySelector('.so-browse__error')) window.seen++; }).observe(document.body, { subtree: true, childList: true });`);
+      // 5, 50 and so on are all below the minimum until the last digit.
+      await page.getByRole('spinbutton', { name: 'Maximum' }).pressSequentially('500000', { delay: 30 });
+      await expect.poll(() => titles(page)).toEqual(['Cliff Cottage']);
+      await expect(page.evaluate('window.seen')).resolves.toBe(0);
+      expect(problems).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  });
+
+  it('shows a reversed range before the entries load, in place of the cards, however loading goes', async () => {
+    let fail = () => {};
+    const held = new Promise<'fail'>((done) => (fail = () => done('fail')));
+    const { page, loads } = await open({ index: (n) => (n === 1 ? held : 'ok') });
+    try {
+      const price = page.getByRole('group', { name: 'Price' });
+      const max = price.getByRole('spinbutton', { name: 'Maximum' });
+      const width = (await price.boundingBox())!.width;
+      await price.getByRole('spinbutton', { name: 'Minimum' }).fill('400000');
+      await max.fill('2');
+      // Still loading.
+      await expect.poll(() => status(page).innerText(), settled).toBe(WRONG);
+      await expect(titles(page)).resolves.toEqual([]);
+      // The message wraps under the two fields rather than widening them.
+      expect((await price.boundingBox())!.width).toBeCloseTo(width, 0);
+      const failed = page.waitForResponse((r) => r.url().endsWith('/homes-index.js'));
+      fail();
+      await failed;
+      // Time for the page to take the failure in.
+      await page.waitForTimeout(200);
+      await expect(status(page).innerText()).resolves.toBe(WRONG);
+      await expect(titles(page)).resolves.toEqual([]);
+      expect(await page.getByRole('button', { name: 'Try again' }).count()).toBe(0);
+      await max.fill('500000');
+      await expect.poll(() => status(page).innerText()).toBe('The list could not load.');
+      await expect(titles(page)).resolves.toEqual(['Reef View', 'Café Corner', 'Quay Flat']);
+      await expect(page.getByRole('button', { name: 'Try again' }).isVisible()).resolves.toBe(true);
+      expect(loads()).toBe(1);
     } finally {
       await page.close();
     }

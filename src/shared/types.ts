@@ -1150,8 +1150,9 @@ export interface SiteDoc {
    * left behind by a new Home page told not to keep it), lowercased, with that page's ID. An address an export
    * delivered is otherwise kept working for its page whenever the page has left it, however it left (an undone move
    * too, src/shared/published.ts), so these say which of them stay gone. Undo takes one back with the edit that left it.
+   * An address delivered for a collection entry's page names the entry instead (#1888).
    */
-  droppedAddresses?: Array<{ from: string; pageId: string }>;
+  droppedAddresses?: Array<{ from: string; pageId: string } | { from: string; entryId: string }>;
   /**
    * The host the website is published on, for the HTTP 301 rules written beside each old address's page
    * (src/generator/host-redirects.ts): `netlify` forces its `_redirects` rules past those pages, `vercel` adds a
@@ -1372,6 +1373,45 @@ export interface ProjectBriefDoc {
   description?: string;
   /** Free-form working notes: the client, the audience, what the site should achieve. */
   notes?: string;
+}
+
+/** The site settings a project task can lead to, each opened in Site styles at its field (EditorDestination 'site'). */
+export type TaskSiteField = 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'search' | 'crawlerPolicy' | 'redirects';
+
+/**
+ * Where a project task leads in the editor (#1927): a page, a section placed on a page (a node of the page's own
+ * tree), a collection's entry, or a site setting. It names the place by its IDs, so it follows the page or entry
+ * through a rename, and says it has gone when that place is deleted.
+ */
+export type ProjectTaskTarget =
+  | { kind: 'page'; pageId: string }
+  | { kind: 'section'; pageId: string; nodeId: string }
+  /** Entry IDs are unique across the project, so an entry is found by its ID alone. */
+  | { kind: 'entry'; entryId: string }
+  | { kind: 'site'; field: TaskSiteField };
+
+/** One item of the project's to-do list. */
+export interface ProjectTask {
+  /** Stable for the task's life: edits, moves and ticks keep it. */
+  id: string;
+  /** One line, as typed. */
+  title: string;
+  /** Ticked off. */
+  done: boolean;
+  /** A longer note about the task. Absent while empty. */
+  note?: string;
+  target?: ProjectTaskTarget;
+}
+
+/**
+ * The project's to-do list (#1927): `siteorigin/tasks.json`, the follow-up work its author keeps track of, private to
+ * the project as the brief is. It travels with the project folder, Duplicate project and saved versions, and never
+ * reaches the website or an export. Absent while the list is empty.
+ */
+export interface ProjectTasksDoc {
+  schemaVersion: number;
+  /** In the author's order, done and to-do together. */
+  items: ProjectTask[];
 }
 
 export interface ThemeLock {
@@ -1736,6 +1776,8 @@ export interface ProjectState {
   collections: Record<string, Collection>;
   /** The private project brief. Absent while it is empty, as for every project stored before it existed. */
   brief?: ProjectBriefDoc;
+  /** The private project to-do list. Absent while it has no tasks. */
+  tasks?: ProjectTasksDoc;
   /** External sources by ID. Absent or empty for a project without any. */
   sources?: Record<string, SourceDoc>;
   /** The page addresses the website has been exported with (see shared/published). Absent until the first export. */
@@ -1746,6 +1788,11 @@ export interface ProjectState {
 export interface PublishedDoc {
   /** Each exported page address, lowercased, and the ID of the page it led to when it was last exported. */
   pages: Record<string, string>;
+  /**
+   * Each exported address of a collection entry's own page, lowercased, and the ID of the entry it led to when it was
+   * last exported (#1888). An address is in one of the two maps, never both: the one whose page it last led to.
+   */
+  entries: Record<string, string>;
 }
 
 // ---------------------------------------------------------------------------

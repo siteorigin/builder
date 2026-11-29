@@ -211,9 +211,12 @@ export function exportedCounts(pages: number, entries: SiteEntry[]): string {
   return `${pages} page${pages === 1 ? '' : 's'}${entries.length ? ` and ${entryCounts(entries, 'entry')}` : ''}`;
 }
 
-/** Whether an export's result may say "Nothing to fix.": it finished with no notes, and the dialog listed nothing to fix. */
-export function nothingToFix(result: { ok: boolean; warnings: string[]; fixesListed?: readonly unknown[] }): boolean {
-  return result.ok && !result.warnings.length && !result.fixesListed?.length;
+/**
+ * Whether an export's result may say "Nothing to fix.": it finished with no notes, the dialog listed nothing to fix, and
+ * no edit saved while it was built is missing from it (#1892).
+ */
+export function nothingToFix(result: { ok: boolean; warnings: string[]; fixesListed?: readonly unknown[]; laterEdits?: true }): boolean {
+  return result.ok && !result.warnings.length && !result.fixesListed?.length && !result.laterEdits;
 }
 
 /**

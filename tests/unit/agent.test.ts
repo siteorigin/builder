@@ -9,16 +9,17 @@ import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
-import { LIMITS } from '@agent/orchestrator';
+import { LIMITS, plainFailure } from '@agent/orchestrator';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
-import { asksToOpenInEditor, asksToSaveVersion, findSectionToOpen } from '@agent/editor-nav';
+import { asksToOpenInEditor, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
+import { openingInSite } from '@shared/editor-opening';
 import { findingsOf, inTurns, introducedProblems, MEASURE_AT_ONCE, requestedWidths } from '@agent/preview-check';
 import { authorityFor, canEditContracts, checkAuthority, OP_REACH, partReach, requestAuthority, requestedAuthority, widenChoices, type Authority } from '@agent/scope';
 import { OPERATION_SCHEMAS, type EditOperation, type OperationType } from '@shared/ops';
 import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import { displayName, subtreeIds } from '@engine/tree';
 import { catalogueIndex, compactNode, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars } from '@agent/context';
-import { applyOperations } from '@engine/apply';
+import { applyOperations, assetUsages } from '@engine/apply';
 import { developerModeReason } from '@engine/developer-mode';
 import { drafts } from '@engine/draft';
 import { COMPONENT_BLUEPRINTS } from '@agent/examples';
@@ -229,7 +230,10 @@ describe('agent orchestrator', () => {
       () => [{ type: 'done', stopReason: 'tool_use', text: '', toolCalls: [{ id: 'u3', name: 'update_site_brand', arguments: JSON.stringify({ brandColor: '#1f4e79', headingFont: 'Georgia' }) }] }],
       () => [step('u4', 'upsert_page_with_sections', { slug: 'visits', title: 'Visits', sections: [{ componentId: 'hero.split' }, { componentId: 'features.grid' }] }, used(42_600, 42_300, 300))],
       () => [{ type: 'text', delta: 'Done.' }, { type: 'done', stopReason: 'end', text: 'Done.', toolCalls: [], usage: { inputTokens: 43_000, outputTokens: 5, cachedInputTokens: 42_600, cacheWriteTokens: 400 } }]
-    ]);
+    ],
+      // Room enough that the budget never collapses a read: this is about what stays the same, not about the budget.
+      { capabilities: { contextWindowTokens: 130_000 } }
+    );
     session = env.session;
     const { result } = await env.run('Change the hero heading and the brand, and add a Visits page');
     expect(result?.status).toBe('completed');
@@ -772,6 +776,164 @@ describe('opening entries, sections and editor views, and saving versions, from 
     expect(lastResult(adapter, 1).error.message).toMatch(/takes no target/);
     expect(openings(events)).toEqual([]);
   });
+
+  describe('the places #1937 added', () => {
+    const pageId = (session: ProjectSession, title: string) => Object.values(session.state.pages).find((p) => p.title === title)!.id;
+    /** A Journal with entry pages and an index of its own, a Notes collection whose index still shows the ready-made cards, and a Team with no pages at all. */
+    const withCollections = async (session: ProjectSession) => {
+      const r = await session.apply(
+        {
+          operations: [
+            { type: 'collection.create', collectionId: 'journal', name: 'Journal', singularName: 'Post', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } },
+            { type: 'collection.update', collectionId: 'journal', archiveTemplate: 'start' },
+            { type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages: { detail: true, archive: true } },
+            { type: 'collection.create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: false, archive: false } }
+          ] as EditOperation[]
+        },
+        { label: 'Collections', source: 'user' }
+      );
+      expect(r.ok, JSON.stringify(r.error)).toBe(true);
+    };
+    const withComponents = async (session: ProjectSession) => {
+      const r = await session.apply({ operations: [{ type: 'component.create', definitionId: 'proj.pricing-a1b2c', name: 'Pricing table' }, { type: 'component.createCode', name: 'Greeting', source: '<p>Hi</p>\n', properties: {} }] as EditOperation[] }, { label: 'Components', source: 'user' });
+      expect(r.ok, JSON.stringify(r.error)).toBe(true);
+    };
+
+    it("opens the page outline, not Layers, on the page named or the one on screen (the issue's first request)", async () => {
+      const { session, run, adapter, events } = await setup([() => [calls(['a', 'open_in_editor', { view: 'outline' }], ['b', 'open_in_editor', { view: 'outline', page: 'About' }])], () => finish('The outline is open.')]);
+      const revision = session.revision;
+      const { result } = await run('Open the page outline so I can check our heading hierarchy', { mode: 'ask' });
+      expect(offered(adapter)).toContain('open_in_editor');
+      expect(adapter.requests[0].system).toContain('The page outline is view outline, never layers');
+      expect(openings(events)).toEqual([{ kind: 'outline' }, { kind: 'outline', pageId: pageId(session, 'About') }]);
+      expect(result).toMatchObject({ status: 'no-changes', changes: [] });
+      expect(session.revision).toBe(revision);
+    });
+
+    it('opens Find and replace with what to look for, Insert, Redirects and Client review pages', async () => {
+      const { run, adapter, events } = await setup([
+        () => [calls(['a', 'open_in_editor', { view: 'find_replace', query: ' Acme Ltd ' }], ['b', 'open_in_editor', { view: 'insert' }], ['c', 'open_in_editor', { view: 'redirects' }], ['d', 'open_in_editor', { view: 'client_review' }])],
+        () => finish('All open.')
+      ]);
+      await run('Open find and replace for "Acme Ltd", then the Insert panel, Redirects and client review pages', { mode: 'ask' });
+      expect(openings(events)).toEqual([{ kind: 'find', query: 'Acme Ltd' }, { kind: 'view', view: 'insert' }, { kind: 'view', view: 'redirects' }, { kind: 'view', view: 'client_review' }]);
+      expect(JSON.stringify(adapter.requests[1].items)).toMatch(/Nothing was replaced/);
+    });
+
+    it('opens the code workspace only with Developer mode on', async () => {
+      const off = await setup([() => [call('a', 'open_in_editor', { view: 'code_workspace' })], () => finish('It needs Developer mode.')], { codeEnabled: false });
+      await off.run('Open the code workspace', { mode: 'ask' });
+      expect(lastResult(off.adapter, 1).error.message).toMatch(/only with Developer mode on/);
+      expect(openings(off.events)).toEqual([]);
+      const on = await setup([() => [call('a', 'open_in_editor', { view: 'code_workspace' })], () => finish('Open.')], { codeEnabled: true });
+      await on.run('Open the code workspace', { mode: 'ask' });
+      expect(openings(on.events)).toEqual([{ kind: 'view', view: 'code_workspace' }]);
+    });
+
+    it("opens a project component in Component Studio by name, and a code one only with Developer mode on", async () => {
+      const { session, run, adapter, events } = await setup([() => [call('a', 'open_in_editor', { view: 'component_studio', target: 'the pricing table component' })], () => [call('b', 'open_in_editor', { view: 'component_studio', target: 'Greeting' })], () => finish('Done.')], { codeEnabled: false });
+      await withComponents(session);
+      await run('Open the Pricing table component in Component Studio, then Greeting', { mode: 'ask' });
+      expect(openings(events)).toEqual([{ kind: 'component', definitionId: 'proj.pricing-a1b2c' }]);
+      expect(lastResult(adapter, 2).error.message).toMatch(/code component, which opens in Component Studio only with Developer mode on/);
+    });
+
+    it('says which components it knows when none has the name', async () => {
+      const { session, run, adapter, events } = await setup([() => [call('a', 'open_in_editor', { view: 'component_studio', target: 'Hero' })], () => finish('None.')]);
+      await withComponents(session);
+      await run('Open the Hero component in Component Studio', { mode: 'ask' });
+      expect(lastResult(adapter, 1).error.message).toMatch(/No component of the project's own is called "Hero".*"Pricing table" \(proj\.pricing-a1b2c\)/);
+      expect(openings(events)).toEqual([]);
+    });
+
+    it("opens a collection's entry and index layouts, never starting one or opening one it has no pages for", async () => {
+      const { session, run, adapter, events } = await setup([
+        () => [calls(['a', 'open_in_editor', { view: 'entry_layout', collection: 'post' }], ['b', 'open_in_editor', { view: 'archive_layout', collection: 'Journal' }])],
+        () => [calls(['c', 'open_in_editor', { view: 'archive_layout', collection: 'notes' }], ['d', 'open_in_editor', { view: 'entry_layout', collection: 'Team' }])],
+        () => finish('Done.')
+      ]);
+      await withCollections(session);
+      const revision = session.revision;
+      await run('Open the blog post layout and the Journal index layout, then the Notes index layout and the Team layout', { mode: 'ask' });
+      expect(openings(events)).toEqual([
+        { kind: 'layout', collectionId: 'journal', archive: false },
+        { kind: 'layout', collectionId: 'journal', archive: true }
+      ]);
+      const [notes, team] = (adapter.requests[2].items.slice(-2) as { content: string }[]).map((i) => JSON.parse(i.content).error.message);
+      expect(notes).toMatch(/still shows the ready-made cards/);
+      expect(team).toMatch(/entries have no pages/);
+      expect(session.state.collections.notes.settings.archiveTemplate).toBeUndefined();
+      expect(session.revision).toBe(revision);
+    });
+
+    it("opens a page's settings and its Search & sharing in the Inspector", async () => {
+      const { session, run, events } = await setup([() => [calls(['a', 'open_in_editor', { view: 'page_seo', page: 'about' }], ['b', 'open_in_editor', { view: 'page_settings', page: '/contact/' }])], () => finish('Open.')]);
+      await run('Open Search & sharing for About, then Page settings for Contact', { mode: 'ask' });
+      expect(openings(events)).toEqual([
+        { kind: 'pageSettings', pageId: pageId(session, 'About'), section: 'seo' },
+        { kind: 'pageSettings', pageId: pageId(session, 'Contact'), section: 'settings' }
+      ]);
+    });
+
+    it('refuses arguments the new views do not take, and asks for those they need', async () => {
+      const { run, adapter, events } = await setup([() => [calls(['a', 'open_in_editor', { view: 'outline', target: 'Intro' }], ['b', 'open_in_editor', { view: 'page_seo' }], ['c', 'open_in_editor', { view: 'insert', query: 'x' }])], () => finish('Done.')]);
+      await run('Open the page outline', { mode: 'ask' });
+      const messages = (adapter.requests[1].items.slice(-3) as { content: string }[]).map((i) => JSON.parse(i.content).error.message);
+      expect(messages).toEqual(['view "outline" takes no target. It takes only page.', 'view "page_seo" needs page: the page\'s ID, route or title.', 'view "insert" takes no query. It takes nothing but view.']);
+      expect(openings(events)).toEqual([]);
+    });
+
+    it("finds a component by its whole name before the name without \"component\", and a code one with Developer mode on", () => {
+      const state = applyOperations(createStarterState('business', 'Test', false), [
+        { type: 'component.create', definitionId: 'proj.pricing-a1b2c', name: 'Pricing' },
+        { type: 'component.create', definitionId: 'proj.pricingc-a1b2c', name: 'Pricing component' },
+        { type: 'component.createCode', name: 'Greeting', source: '<p>Hi</p>\n', properties: {} }
+      ] as EditOperation[]).state;
+      expect(findComponentToOpen(state, 'Pricing component', false)).toEqual({ ok: true, value: { definitionId: 'proj.pricingc-a1b2c' } });
+      expect(findComponentToOpen(state, 'the pricing', false)).toEqual({ ok: true, value: { definitionId: 'proj.pricing-a1b2c' } });
+      const greeting = Object.values(state.components).find((d) => d.name === 'Greeting')!;
+      expect(findComponentToOpen(state, 'greeting component', true)).toEqual({ ok: true, value: { definitionId: greeting.id } });
+      expect(findComponentToOpen(state, 'greeting', false).ok).toBe(false);
+      // A built-in component has no Studio of its own here.
+      const builtIn = Object.values(state.components).find((d) => d.owner !== 'project')!;
+      expect(findComponentToOpen(state, builtIn.id, true).ok).toBe(false);
+    });
+
+    it('never opens a page, component or layout gone or turned off since it was found', () => {
+      const state = applyOperations(createStarterState('business', 'Test', false), [
+        { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } },
+        { type: 'collection.update', collectionId: 'journal', archiveTemplate: 'start' },
+        { type: 'component.create', definitionId: 'proj.pricing-a1b2c', name: 'Pricing' }
+      ] as EditOperation[]).state;
+      const about = Object.values(state.pages).find((p) => p.title === 'About')!.id;
+      const open = [{ kind: 'outline' }, { kind: 'outline', pageId: about }, { kind: 'pageSettings', pageId: about, section: 'seo' }, { kind: 'component', definitionId: 'proj.pricing-a1b2c' }, { kind: 'layout', collectionId: 'journal', archive: true }, { kind: 'layout', collectionId: 'journal', archive: false }, { kind: 'find' }] as const;
+      for (const o of open) expect(openingInSite(state, o), JSON.stringify(o)).toBe(true);
+      const gone = structuredClone(state);
+      delete gone.pages[about];
+      delete gone.components['proj.pricing-a1b2c'];
+      delete gone.collections.journal.settings.archiveTemplate;
+      expect(open.map((o) => openingInSite(gone, o))).toEqual([true, false, false, false, false, true, true]);
+      gone.collections.journal.settings.pages = { detail: false, archive: false };
+      expect(openingInSite(gone, { kind: 'layout', collectionId: 'journal', archive: false })).toBe(false);
+      expect(openingInSite(state, { kind: 'component', definitionId: Object.values(state.components).find((d) => d.owner !== 'project')!.id })).toBe(false);
+    });
+
+    it("tells the model an index layout turned off while a question was answered was not opened", async () => {
+      let session!: ProjectSession;
+      const { session: s, run, adapter, events } = await setup([
+        async () => {
+          expect((await session.apply({ operations: [{ type: 'collection.update', collectionId: 'journal', pages: { detail: true, archive: false } }] as EditOperation[] }, { label: 'Index off', source: 'user' })).ok).toBe(true);
+          return [call('nav', 'open_in_editor', { view: 'archive_layout', collection: 'Journal' })];
+        },
+        () => finish('It has gone.')
+      ]);
+      session = s;
+      await withCollections(session);
+      await run('Open the Journal index layout', { mode: 'ask' });
+      expect(lastResult(adapter, 1)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/layout was turned off, or the collection deleted, while you answered/) } });
+      expect(openings(events)).toEqual([]);
+    });
+  });
 });
 
 /** The name a placed section shows (its own, else its component's), as the editor and open_in_editor call it. */
@@ -819,6 +981,27 @@ describe('asksToOpenInEditor and asksToSaveVersion (#1406)', () => {
     damaged.collections = { odd: { settings: { id: 'odd', name: 7, singularName: { x: 1 } }, entries: { en_x: { id: 'en_x', title: null } } } } as never;
     expect(() => asksToOpenInEditor('open Pricing', damaged)).not.toThrow();
     expect(asksToOpenInEditor('pull up Pricing', damaged)).toBe(false);
+  });
+  it.each([
+    'Open the page outline so I can check our heading hierarchy',
+    'Show me the headings on the About page',
+    'Open Find and replace',
+    'Open find and replace for "Acme Ltd"',
+    'Open Redirects',
+    'Open the Insert panel',
+    'Open client review pages',
+    'Open the code workspace',
+    'Open the Hero component in Component Studio',
+    'Open the blog post layout',
+    'Open the Journal index layout',
+    'Open Search & sharing for Pricing',
+    'Open Page settings for About',
+    'Open Insert'
+  ])('hears "%s" as opening one of the surfaces #1937 added', (text) => {
+    expect(asksToOpenInEditor(text, state)).toBe(true);
+  });
+  it.each(['Add a redirect from /old to /new', 'Insert a hero section', 'Find the phone number and replace it with 555 0100', 'Change the layout of the hero', 'Make the headings bigger', 'Insert a testimonials block on the About page', 'Change the page settings for About to hide it from search'])('hears "%s" as an edit, not opening anything', (text) => {
+    expect(asksToOpenInEditor(text, state)).toBe(false);
   });
   it.each(['Save a version snapshot called Before spring launch and export my website', 'take a snapshot', 'Create a checkpoint named v1', 'save a version', 'Save a version of the site called Launch', 'Create a version of the website named Draft 2', 'Create a version called Launch', 'Make a backup of my website', 'Create a named version called Launch'])('hears "%s" as saving a version', (text) => {
     expect(asksToSaveVersion(text)).toBe(true);
@@ -1144,13 +1327,13 @@ describe('read-only questions (#203)', () => {
       const props = (name: string) => Object.keys((tool(name).parameters as { properties: Record<string, unknown> }).properties).sort();
       const profiles = (tool('validate_project').parameters as { properties: { profile: { enum: string[] } } }).properties.profile.enum;
       if (focused) {
-        expect(props('inspect_layout'), label).toEqual(['pageId', 'viewport']);
+        expect(props('inspect_layout'), label).toEqual(['pageId', 'scheme', 'viewport']);
         // Whichever a model reads, signature brief or native description, it never says to pass refs.
         for (const text of [tool('inspect_layout').brief, tool('inspect_layout').description]) expect(text, label).not.toMatch(/refs/);
         expect(props('validate_project'), label).toEqual(['profile']);
         expect(profiles, label).toEqual(['schema', 'component']);
       } else {
-        expect(props('inspect_layout'), label).toEqual(['pageId', 'refs', 'viewport']);
+        expect(props('inspect_layout'), label).toEqual(['pageId', 'refs', 'scheme', 'viewport']);
         expect([...profiles].sort(), label).toEqual(['component', 'preview', 'project', 'schema']);
       }
     }
@@ -2418,14 +2601,36 @@ describe('library images in the chat (#12)', () => {
     await env.run('Which files can I link to?');
     const all = toolResult(env.adapter.requests[1], 's1');
     expect(all.assets).toEqual([
-      { kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF' },
-      { kind: 'image', assetId: first.id, name: 'hero', width: 1536, height: 1024, description: 'Reading nook by the window', altSuggestion: 'An armchair by a sunny window' },
-      { kind: 'document', assetId: prices.id, name: 'Prices', format: 'Excel spreadsheet' }
+      { kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF', uses: 0 },
+      { kind: 'image', assetId: first.id, name: 'hero', width: 1536, height: 1024, description: 'Reading nook by the window', altSuggestion: 'An armchair by a sunny window', uses: 0 },
+      { kind: 'document', assetId: prices.id, name: 'Prices', format: 'Excel spreadsheet', uses: 0 }
     ]);
     expect(all.note).toContain('{ type: "document", target: assetId }');
     // The name of the file it was added from finds it, and so does what kind of document it is.
     expect(toolResult(env.adapter.requests[2], 's2').assets.map((a: { assetId: string }) => a.assetId)).toEqual([guide.id]);
     expect(toolResult(env.adapter.requests[3], 's3').assets.map((a: { assetId: string }) => a.assetId)).toEqual([prices.id]);
+  });
+
+  it('counts each asset\'s uses across the project and lists only the unused ones on request (#2022)', async () => {
+    const env = await setup([
+      () => [call('s1', 'search_assets', {})],
+      () => [call('s2', 'search_assets', { unusedOnly: true, limit: 1 })],
+      () => finish('Found them.')
+    ]);
+    await withLibrary(env);
+    const shared = await env.session.apply({ operations: [{ type: 'site.update', socialImage: first.id }] }, { label: 'Share', source: 'user' });
+    expect(shared.ok).toBe(true);
+    const counts = assetUsages(env.session.state);
+    await env.run('Which images are unused?');
+    const all = toolResult(env.adapter.requests[1], 's1').assets as Array<{ assetId: string; uses: number }>;
+    for (const a of all) expect(a.uses).toBe(counts[a.assetId] ?? 0);
+    expect(counts[first.id]).toBeGreaterThan(0);
+    expect(all.find((a) => a.assetId === first.id)!.uses).toBe(counts[first.id]);
+    const unused = toolResult(env.adapter.requests[2], 's2').assets as Array<{ assetId: string; uses: number }>;
+    expect(unused).toHaveLength(1);
+    expect(unused.every((a) => a.uses === 0)).toBe(true);
+    // The unused ones past the limit are counted, not silently dropped.
+    expect(toolResult(env.adapter.requests[2], 's2').note).toMatch(/\d+ more matched beyond the limit/);
   });
 
   it('lists as many whole assets as fit one result, and says how many more matched (#1924)', async () => {
@@ -2442,7 +2647,7 @@ describe('library images in the chat (#12)', () => {
     expect(Array.isArray(found.assets)).toBe(true);
     expect(found.assets.length).toBeGreaterThan(0);
     expect(found.assets.length).toBeLessThan(50);
-    for (const a of found.assets) expect(Object.keys(a).sort()).toEqual(['assetId', 'format', 'kind', 'name', 'originalName']);
+    for (const a of found.assets) expect(Object.keys(a).sort()).toEqual(['assetId', 'format', 'kind', 'name', 'originalName', 'uses']);
     expect(found.note).toContain(`${50 - found.assets.length} more matched but did not fit`);
   });
 
@@ -2934,8 +3139,9 @@ describe('tool definitions', () => {
     expect(withCode.types).not.toContain('node.paste');
     // A component package is read and checked by the editor's import, never sent as an operation (#371).
     expect(withCode.types).not.toContain('component.import');
-    // A component's placement role is chosen in Component Studio (#661).
-    expect(withCode.types).not.toContain('component.setInsertAs');
+    // A component's placement role and property order are a run's to change on its design (#1980).
+    expect(withCode.types).toContain('component.setInsertAs');
+    expect(withCode.types).toContain('component.orderProperties');
     expect(withCode.required).not.toContain('scope');
     const noCode = applySchema(toolDefinitions({ codeEnabled: false }));
     for (const t of ['component.createCode', 'component.updateSource', 'component.convertToCode', 'node.paste', 'asset.relink', 'component.import']) expect(noCode.types).not.toContain(t);
@@ -4546,6 +4752,23 @@ describe('a code component part reaches the text its code marks inside it (#1416
     expect(refused.error).not.toHaveProperty('author');
     const step = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.activities?.length)?.message?.activities?.find((a) => a.tool === 'apply_operations');
     expect(step).toMatchObject({ status: 'error', detail: 'This would change more than the selection, so nothing was changed.' });
+  });
+
+  it('shows the author a plain line for a failed step with no wording of its own, never the model message (#1975)', async () => {
+    let session!: ProjectSession;
+    const env = await setup([
+      () => [call('c1', 'apply_operations', { expectedRevision: session.revision, operations: [{ type: 'node.copy', owner: { kind: 'page', id: homeId(session.state) }, nodeId: 'notknown', toOwner: { kind: 'page', id: homeId(session.state) }, toParentId: 'root', toIndex: 0 }] })],
+      () => finish('Could not do that.')
+    ]);
+    session = env.session;
+    await env.run('copy a thing');
+    const refused = resultOf(env.adapter.requests[1]);
+    expect(refused.ok).toBe(false);
+    const step = [...env.events].reverse().find((e) => e.kind === 'message' && e.message?.activities?.length)?.message?.activities?.find((a) => a.tool === 'apply_operations');
+    expect(step).toMatchObject({ status: 'error', detail: plainFailure(refused.error.code) });
+    expect(refused.error.message).toMatch(/notknown/);
+    expect(step?.detail).not.toBe(refused.error.message);
+    expect(step?.detail).not.toMatch(/notknown|node\.copy|repair|\.\./);
   });
 
   it('changes a button label inside the selected Panel of a Call to action', async () => {

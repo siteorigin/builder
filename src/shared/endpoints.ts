@@ -151,10 +151,12 @@ export const GET${handler} = ({ url }) => {
 	return json({ hello: url.searchParams.get('name') ?? 'world' });
 };
 
-/** POST ${route} with a JSON body. */
+/** POST ${route} with a JSON body, or a form's answers (a contact or signup form whose endpoint is ${route}). */
 export const POST${handler} = async ({ request }) => {
-	const body = await request.json().catch(() => null);
-	if (body === null) return json({ error: 'Send a JSON body.' }, { status: 400 });
+	const type = request.headers.get('content-type') ?? '';
+	const form = type.startsWith('multipart/form-data') || type.startsWith('application/x-www-form-urlencoded');
+	const body = form ? Object.fromEntries(await request.formData()) : await request.json().catch(() => null);
+	if (body === null) return json({ error: 'Send a JSON body or a form.' }, { status: 400 });
 	return json({ received: body }, { status: 201 });
 };
 `;

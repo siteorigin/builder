@@ -5,6 +5,7 @@ import { agentDiscovery, oneLine } from '@shared/llms';
 import { toolOverrides, webMcpOn } from '@shared/webmcp';
 import { searchService } from '@shared/site-search';
 import { hasCode } from '@shared/site-code';
+import { inspectPageStructuredData } from '@shared/page-structured-data';
 import { fathomSiteId } from '@shared/integrations';
 import { crawlerRules, storedCrawlerPolicy } from '@shared/crawler-policy';
 import type { CollectionFieldSchema, ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, SlotDef } from '@shared/types';
@@ -26,8 +27,9 @@ import { teaserFields } from '@shared/page-teasers';
 import { pageParents } from '@shared/page-tree';
 import { notFoundCopy } from '@shared/not-found';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
-import { isLanguageCode, pageLanguage, siteDirection, translationPeers } from '@shared/languages';
-import { ownVisitorTextFor } from '@shared/visitor-text';
+import { isLanguageCode, pageLanguage, siteDirection, siteLanguage, translationPeers } from '@shared/languages';
+import { builtInLanguage } from '@shared/built-in-language';
+import { ownVisitorTextFor, resolveVisitorText, visitorTextLanguage, VISITOR_TEXT_KEYS, VISITOR_TEXT_LANGUAGES, type VisitorTextKey } from '@shared/visitor-text';
 import { normalizeRoute } from '@shared/routes';
 import { seoText } from '@shared/seo';
 import { themeUpdateNote, themeUpdatesSummary } from './theme-update';
@@ -146,6 +148,73 @@ function visitorTextSummary(state: ProjectState): { visitorTextSet?: Record<stri
   return Object.keys(set).length ? { visitorTextSet: set } : {};
 }
 
+/** How much visitor wording one read_project result holds before it leaves the rest to a read of its own. */
+const VISITOR_TEXT_READ_CHARS = 14000;
+/** The longest language code the read names, as the tool's `language` argument takes it. */
+export const VISITOR_TEXT_CODE_LIMIT = 100;
+/** How many characters of left-out language codes one result names; past that it counts the rest. */
+const VISITOR_TEXT_LISTED_CHARS = 6000;
+
+/**
+ * The wording visitors see from the site itself, by language, for read_project's visitorText section. With no
+ * `language`: the site's language, each page's, and every language the author has wording for. For each, `custom` is
+ * the author's wording stored under exactly that code (what site.update visitorText changes; "" there clears a piece)
+ * and `defaults` what every piece shows without it: the author's wording for the primary language, or the built-in
+ * wording. A piece shows custom[key] when it has one, else defaults[key]. `builtIn` names the wording a language has
+ * built in; null means its defaults are English. `keys` narrows the pieces. What does not fit one result is named:
+ * `notShown` languages and, within the first, `moreKeys`.
+ */
+export function visitorTextRead(state: ProjectState, language?: string, keys?: readonly VisitorTextKey[]): Record<string, unknown> {
+  const site = state.site;
+  const all = site.visitorText && typeof site.visitorText === 'object' && !Array.isArray(site.visitorText) ? site.visitorText : undefined;
+  // Only languages the author has said something in: a hand-edited entry with no usable wording is no language here.
+  const stored = all && !language ? Object.keys(all).filter((code) => isLanguageCode(code) && Object.keys(ownVisitorTextFor(site, code)).length > 0) : [];
+  const wanted = language ? [language] : [siteLanguage(site), ...site.pageOrder.map((id) => state.pages[id]).filter(Boolean).map((p) => pageLanguage(site, p)), ...stored];
+  const codes = new Map<string, string>();
+  for (const code of wanted) if (code.length <= VISITOR_TEXT_CODE_LIMIT && !codes.has(visitorTextLanguage(code))) codes.set(visitorTextLanguage(code), code);
+  const pieces = keys?.length ? VISITOR_TEXT_KEYS.filter((k) => keys.includes(k)) : [...VISITOR_TEXT_KEYS];
+  const entries: Array<Record<string, unknown>> = [];
+  const left: string[] = [];
+  let size = 0;
+  for (const [key, code] of codes) {
+    const own = ownVisitorTextFor(site, key);
+    // What the language says without the author's wording for exactly this code, which is what clearing it restores.
+    const without = all ? Object.fromEntries(Object.entries(all).filter(([k]) => visitorTextLanguage(k) !== key)) : undefined;
+    const words = resolveVisitorText({ visitorText: without }, key).words;
+    const shown = [...pieces];
+    const more: VisitorTextKey[] = [];
+    const entry = () => ({
+      language: code,
+      builtIn: builtInLanguage(key),
+      custom: Object.fromEntries(shown.filter((k) => k in own).map((k) => [k, own[k]])),
+      defaults: Object.fromEntries(shown.map((k) => [k, words[k]])),
+      ...(more.length ? { moreKeys: [...more].reverse() } : {})
+    });
+    if (entries.length) {
+      // Later languages come whole or wait for a read of their own.
+      if (size + JSON.stringify(entry()).length > VISITOR_TEXT_READ_CHARS) {
+        left.push(code);
+        continue;
+      }
+    } else {
+      // The first comes as far as it fits, the rest of its pieces named for a read with keys.
+      while (shown.length > 1 && JSON.stringify(entry()).length > VISITOR_TEXT_READ_CHARS) more.push(shown.pop()!);
+    }
+    const done = entry();
+    size += JSON.stringify(done).length;
+    entries.push(done);
+  }
+  let room = VISITOR_TEXT_LISTED_CHARS;
+  const named = left.filter((code) => (room -= code.length + 3) >= 0);
+  const cut = left.length > 0 || entries.some((e) => e.moreKeys);
+  return {
+    builtInLanguages: VISITOR_TEXT_LANGUAGES,
+    languages: entries,
+    ...(left.length ? { notShown: named, ...(named.length < left.length ? { notShownMore: left.length - named.length } : {}) } : {}),
+    ...(cut ? { note: 'Not everything fits one result. Read each notShown language with read_project sections ["visitorText"] and language, and each moreKeys list with keys.' } : {})
+  };
+}
+
 /** Whether a site setting names an image the library has, as the website's icon and sharing image must. */
 const libraryHasImage = (state: ProjectState, id: unknown) => typeof id === 'string' && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id]?.kind === 'image';
 
@@ -163,11 +232,14 @@ function siteSeoSummary(state: ProjectState) {
  * used), and whether it is kept from search engines or from the site's own search. Nothing when it has none, so a
  * site with many pages stays small; read_page shows the words.
  */
-function pageSeoSummary(p: PageDoc): { seo?: Record<string, true> } {
+function pageSeoSummary(p: PageDoc): { seo?: Record<string, true | string> } {
   const seo = p.seo && typeof p.seo === 'object' ? p.seo : {};
   // Read as the website reads them (generator/seo-metadata.ts): any value that is set keeps the page out.
   const flags = { titleSet: !!seoText(seo.title), descriptionSet: !!seoText(seo.description), noindex: !!seo.noindex, searchHidden: !!seo.searchHidden };
-  const set = Object.fromEntries(Object.entries(flags).filter(([, on]) => on)) as Record<string, true>;
+  const set: Record<string, true | string> = Object.fromEntries(Object.entries(flags).filter(([, on]) => on)) as Record<string, true>;
+  // What the page is for search engines, when it is more than a web page: its type; read_page gives the facts.
+  const kind = inspectPageStructuredData(seo.structuredData).type;
+  if (seo.structuredData !== undefined && seo.structuredData !== null) set.structuredData = kind === 'WebPage' ? 'unusable' : kind;
   return Object.keys(set).length ? { seo: set } : {};
 }
 
@@ -235,7 +307,7 @@ export function projectSummary(state: ProjectState, revision: number) {
       ...(searchService(state.site) ? { search: { provider: 'searchsocket', ...searchService(state.site) } } : {}),
       // Which crawlers robots.txt keeps out, as the website reads the policy, once it differs from the default (site.update crawlerPolicy).
       ...crawlerPolicySummary(state.site),
-      // Which pieces of visitor text have the author's own wording, by language; their words are not repeated here.
+      // Which pieces of visitor text have the author's own wording, by language; their words are not repeated here (read_project sections ["visitorText"] has them).
       ...visitorTextSummary(state),
       // The site's own head code and CSS, and its integrations (site.update headCode, globalCss, integrations).
       ...siteCodeSummary(state.site)
@@ -491,7 +563,10 @@ export function pageDetail(state: ProjectState, pageId: string) {
     id: p.id,
     title: p.title,
     route: p.route,
-    seo: p.seo,
+    // Its structured data is shown once, below, as the website reads it.
+    seo: p.seo?.structuredData === undefined ? p.seo : Object.fromEntries(Object.entries(p.seo).filter(([k]) => k !== 'structuredData')),
+    // What the page's structured data says as the website reads it: its type, facts, and what is missing.
+    ...(p.seo?.structuredData ? { structuredData: inspectPageStructuredData(p.seo.structuredData) } : {}),
     ...(p.updatedAt !== undefined ? { updatedAt: p.updatedAt } : {}),
     showHeader: p.showHeader,
     showFooter: p.showFooter,

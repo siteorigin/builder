@@ -82,12 +82,12 @@ describe('composer headroom for a local model', () => {
     // Constrained JSON is what "auto" runs for a model with no profile of its own.
     expect(messageRoom(32_768, 'auto')).toBe(16_384);
     expect(messageRoom(32_768, 'constrained-json')).toBe(16_384);
-    expect(messageRoom(8192, 'auto')).toBe(8192 - 3584 - 1024);
+    expect(messageRoom(8192, 'auto')).toBe(8192 - 4096 - 1024);
     // Native tools: the small set below 64,000 tokens, the full set from there.
     expect(messageRoom(12_288, 'native')).toBe(12_288 - 11_264 - 1024);
     expect(messageRoom(65_536, 'native')).toBe(32_768);
     expect(messageRoom(8192, 'native')).toBe(0);
-    expect(messageRoom(8192, 'constrained-json')).toBe(8192 - 3584 - 1024);
+    expect(messageRoom(8192, 'constrained-json')).toBe(8192 - 4096 - 1024);
     // From the focused cutoff up the full set leaves the half free; under it, the small set's reserve can bind.
     expect(messageRoom(FOCUSED_WINDOW_TOKENS, 'native')).toBe(FOCUSED_WINDOW_TOKENS / 2);
     expect(messageRoom(20_000, 'native')).toBe(20_000 - 11_264 - 1024);
@@ -177,10 +177,10 @@ describe('composer headroom for a local model', () => {
     expect(over).toMatchObject({ kind: 'draft', windowTokens: 32_768, roomTokens: 16_384, assumed: true, draftTokens: 16_385 });
     expect(over.text).toBe("This message is longer than the local model's assumed 32,768-token context leaves room for (about 16,384 tokens). Send the copy a few sections at a time, or load the model with a larger context and set that size in AI settings.");
     // A size set in Settings is the one used; an unusable one is not.
-    expect(warn(a(3584))).toBeNull();
-    expect(warn(a(3585), { contextWindow: 8192 })).toMatchObject({ kind: 'draft', windowTokens: 8192, assumed: false });
-    expect(warn(a(3585), { contextWindow: 8192 })!.text).toContain('match that size in AI settings');
-    expect(warn(a(3585), { contextWindow: 3 })).toBeNull();
+    expect(warn(a(3072))).toBeNull();
+    expect(warn(a(3073), { contextWindow: 8192 })).toMatchObject({ kind: 'draft', windowTokens: 8192, assumed: false });
+    expect(warn(a(3073), { contextWindow: 8192 })!.text).toContain('match that size in AI settings');
+    expect(warn(a(3073), { contextWindow: 3 })).toBeNull();
     // Chinese, Japanese and Korean characters count a token each, as the assistant counts them.
     expect(warn('お'.repeat(16_384))).toBeNull();
     expect(warn('お'.repeat(16_385))?.kind).toBe('draft');
@@ -197,10 +197,10 @@ describe('composer headroom for a local model', () => {
     expect(long.text).toContain("assumed 131,072-token context");
     // The server's size replaces the profile's, in either direction, and is not an assumption.
     expect(warn(draft, { reportedWindow: 65_536 })).toBeNull();
-    const small = warn(a(3585), { model, reportedWindow: 8192 })!;
+    const small = warn(a(3073), { model, reportedWindow: 8192 })!;
     expect(small).toMatchObject({ kind: 'draft', windowTokens: 8192, assumed: false });
     // Nothing to change in AI settings when the size came from the server.
-    expect(small.text).toBe("This message is longer than the local model's 8,192-token context leaves room for (about 3,584 tokens). Send the copy a few sections at a time, or load the model with a larger context.");
+    expect(small.text).toBe("This message is longer than the local model's 8,192-token context leaves room for (about 3,072 tokens). Send the copy a few sections at a time, or load the model with a larger context.");
     // With both, the smaller one.
     const held = warn(draft, { model, contextWindow: 8192, reportedWindow: 65_536 })!;
     expect(held).toMatchObject({ windowTokens: 8192, assumed: false });

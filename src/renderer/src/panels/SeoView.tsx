@@ -11,6 +11,9 @@ import { seoOverviewOnce, seoOverviewProblems, type SeoImageStatus, type SeoOver
 import { isDraftPage } from '@generator/index';
 import { isReadOnlyCollection } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
+import { aiHandoffOffered } from '../lib/remote-session';
+import { archiveHandoff } from '../lib/seoHandoff';
+import { AiHandoffButton } from '../components/AiHandoff';
 import { leaveField } from '../lib/leave-field';
 import { LengthMeter, SeoAiAction, SeoPreview, useDocumentPreview, useTypedSeo, type TypedSeoOn } from './SeoPreview';
 import { openSiteSharing } from './SharingPreview';
@@ -572,6 +575,7 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
   const noAddress = !publicUrl(seen.site);
   const clear = !!row && !findings.length && !noAddress;
   const { collectionId, term } = subject;
+  const offersAi = useStore(aiHandoffOffered);
   const collection = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   if (!collection) return null;
   const name = collection.settings.name || collectionId;
@@ -605,6 +609,12 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
                 </li>
               )}
             </ul>
+          )}
+          {/* Its description is the one of its words the AI writes: its title is its name, and its image the site's. */}
+          {offersAi && !locked && row?.problems.some((p) => p === 'description-missing' || p === 'description-length') && archiveHandoff(state, collectionId, term) && (
+            <div className="seo-preview-ai">
+              <AiHandoffButton label="Fix with AI" request={() => archiveHandoff(getState().snapshot?.state ?? state, collectionId, term)} />
+            </div>
           )}
           {clear && (
             <p className="seo-clear">
