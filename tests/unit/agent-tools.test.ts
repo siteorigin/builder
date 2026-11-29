@@ -17,7 +17,7 @@ import { checkProps, connectPendingLinks, newMacroMemory, runUpsert, UPSERT_BRIE
 import { checkAuthority, type Authority } from '@agent/scope';
 import type { ToolHost } from '@agent/tools';
 import { applyOperations } from '@engine/apply';
-import { VISITOR_TEXT_KEYS } from '@shared/visitor-text';
+import { VISITOR_TEXT_KEYS, visitorTextLimit } from '@shared/visitor-text';
 import type { EditOperation } from '@shared/ops';
 import { compactPropsSchema, hasOpenSchema, propsJsonSchema } from '@agent/propschema';
 import { pageDetail, projectSummary, propSchemaSummary } from '@agent/context';
@@ -3988,7 +3988,8 @@ describe('read_project visitorText section', () => {
   });
 
   it('pages one language that is too long for a result by its pieces, so every piece can be read', async () => {
-    const long = Object.fromEntries(VISITOR_TEXT_KEYS.map((k) => [k, 'ü'.repeat(300)]));
+    // Each piece as long as it can be: the not-found page's have their own limits.
+    const long = Object.fromEntries(VISITOR_TEXT_KEYS.map((k) => [k, 'ü'.repeat(visitorTextLimit(k))]));
     const state = stateIn('en', { type: 'site.update', visitorText: { language: 'en', text: long } });
     const seen = new Set<string>();
     let keys: string[] | undefined;
@@ -3999,7 +4000,7 @@ describe('read_project visitorText section', () => {
       expect(JSON.stringify(out).length).toBeLessThan(24000);
       expect(Object.keys(entry.defaults).sort()).toEqual(Object.keys(entry.custom).sort());
       for (const k of Object.keys(entry.custom)) {
-        expect(entry.custom[k]).toBe('ü'.repeat(300));
+        expect(entry.custom[k]).toBe(long[k]);
         seen.add(k);
       }
       if (!entry.moreKeys) break;

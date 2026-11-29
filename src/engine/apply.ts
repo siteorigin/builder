@@ -3718,10 +3718,6 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     if (op.socialImage && own(state.assets.assets, op.socialImage)?.kind !== 'image') fail('Social image asset not found.');
     s.socialImage = op.socialImage;
   }
-  // Empty text restores the default wording.
-  if (op.notFoundHeading !== undefined) s.notFoundHeading = op.notFoundHeading.trim() || undefined;
-  if (op.notFoundMessage !== undefined) s.notFoundMessage = op.notFoundMessage.trim() || undefined;
-  if (op.notFoundLinkLabel !== undefined) s.notFoundLinkLabel = op.notFoundLinkLabel.trim() || undefined;
   // Agentic discovery (shared/llms.ts): each setting is stored only while it differs from its default.
   if (op.llmsTxt !== undefined) {
     if (op.llmsTxt) delete s.llmsTxt;
@@ -3833,7 +3829,7 @@ function setVisitorText(site: ProjectState['site'], language: string, text: Reco
   for (const key of Object.keys(all)) if (visitorTextLanguage(key) === code) delete all[key];
   for (const key of VISITOR_TEXT_KEYS) {
     if (!Object.hasOwn(text, key) || text[key] === undefined) continue;
-    const value = ownVisitorText(text[key]);
+    const value = ownVisitorText(text[key], key);
     if (value) own[key] = value;
     else delete own[key];
   }

@@ -18,7 +18,7 @@ import { childLists, displayName, enclosingRepeatProp, getTree, subtreeIds } fro
 import { slotDecl } from '@engine/slots';
 import { shownSlots } from '@engine/theme-updates';
 import { TABLE_LIMITS } from '@engine/table';
-import { effectiveTokens, isDraftPage } from '@generator/index';
+import { effectiveTokens, isDraftPage, notFoundLanguageSections } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict } from '@generator/static-pages';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { catalogueEntries, getTheme } from '@catalogue/index';
@@ -134,6 +134,12 @@ function summarizeValue(v: unknown, pages: RichPages, depth = 0): unknown {
 function pageLanguageSummary(state: ProjectState, p: PageDoc): { language?: string; translations?: string[] } {
   const peers = translationPeers(state, p);
   return { ...(isLanguageCode(p.language) ? { language: p.language } : {}), ...(peers.length ? { translations: peers.map((t) => t.id) } : {}) };
+}
+
+/** What the not-found page says in the site's language, and in each language section it changes to (see notFoundLanguageSections). */
+function notFoundPageSummary(state: ProjectState) {
+  const sections = notFoundLanguageSections(state).map((s) => ({ under: s.route, language: s.language, ...notFoundCopy(state.site, s.language) }));
+  return { ...notFoundCopy(state.site), ...(sections.length ? { sections } : {}) };
 }
 
 /** The pieces of visitor text with the author's own wording, by language, or nothing when there are none. */
@@ -301,7 +307,10 @@ export function projectSummary(state: ProjectState, revision: number) {
       seo: siteSeoSummary(state),
       // Who publishes the site, as its pages tell search engines (site.update identity changes it).
       ...(state.site.identity ? { identity: state.site.identity } : {}),
-      notFoundPage: notFoundCopy(state.site),
+      // The not-found page's wording (visitor text notFoundHeading, notFoundMessage, notFoundLinkLabel) in the site's
+      // language, and in each language section's: at a missing address under a translated Home it reads in that Home's
+      // language and leads to it.
+      notFoundPage: notFoundPageSummary(state),
       // What the website offers AI agents beside its pages (site.update llmsTxt, llmsFull, markdownMirrors, llmsSummary, webmcp).
       ...agentDiscoverySummary(state.site),
       // Which search Site search runs, once it is not the site's own index (site.update search).

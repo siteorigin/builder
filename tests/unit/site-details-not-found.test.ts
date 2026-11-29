@@ -59,17 +59,20 @@ describe('Site details', () => {
 });
 
 describe('Not-found page', () => {
-  it('counts the wordings of the author’s own in its closed heading, and nothing while every one is built in', () => {
+  it('counts the wordings of the author’s own, in every language, in its closed heading, and nothing while every one is built in', () => {
     expect(notFoundScope({})).toBeUndefined();
-    expect(notFoundScope({ notFoundHeading: 'Lost?', notFoundMessage: 'Try the menu.' })).toBe('2 changed');
-    expect(notFoundScope({ notFoundLinkLabel: 'Home' })).toBe('1 changed');
+    expect(notFoundScope({ visitorText: { en: { notFoundHeading: 'Lost?', notFoundMessage: 'Try the menu.' } } })).toBe('2 changed');
+    expect(notFoundScope({ visitorText: { en: { notFoundLinkLabel: 'Home' } } })).toBe('1 changed');
+    // Each language's own wording counts, and the rest of the visitor text never does.
+    expect(notFoundScope({ visitorText: { en: { notFoundHeading: 'Lost?', menu: 'Menu' }, ur: { notFoundHeading: 'صفحہ نہیں ملا' }, UR: { notFoundMessage: 'معذرت' } } })).toBe('3 changed');
+    expect(notFoundScope({ visitorText: { en: { menu: 'Menu' } } })).toBeUndefined();
   });
 
   it('treats wording that shows nothing as empty, as the built page does', () => {
     for (const blank of ['   ', '⠀', '​', 'ㅤ ']) {
       expect(showsNothing(blank)).toBe(true);
       expect(ownWording(blank)).toBe('');
-      expect(notFoundScope({ notFoundHeading: blank })).toBeUndefined();
+      expect(notFoundScope({ visitorText: { en: { notFoundHeading: blank } } })).toBeUndefined();
     }
     expect(ownWording('Lost?')).toBe('Lost?');
     expect(ownWording(42)).toBe('');
