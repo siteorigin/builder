@@ -321,9 +321,12 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid, 
   // field's, so an import started meanwhile still lands. Any other change of the value wins over the import.
   const saved = useRef<string | null>(null);
   const current = JSON.stringify(assetId !== undefined ? { assetId } : { url: address });
+  // The value as last drawn, for a save made later by an import still on its way.
+  const latest = useRef(current);
+  latest.current = current;
   const commit = (v: { assetId: string } | { url: string }) => {
     // A save of what the field already holds changes nothing, so no arrival is waited for.
-    saved.current = JSON.stringify(v) === current ? null : JSON.stringify(v);
+    saved.current = JSON.stringify(v) === latest.current ? null : JSON.stringify(v);
     onChange(v);
   };
   useEffect(() => () => void turn.current++, []);
