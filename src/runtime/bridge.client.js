@@ -1944,10 +1944,16 @@ function targetOf(url) {
 }
 /** Where a form posts: its action, or the page itself when it has none (as Netlify Forms do). */
 const postsTo = (form) => destinationOf(formAttr(form, 'action') || location.href);
-/** Where a form would send a live test: an address of its own on another site. Netlify only receives on the deployed site. */
+/**
+ * Where a form would send a live test: an address of its own on another site, or one of this site's own API endpoints
+ * (/api/…, #1879), which the preview's server runs, from a theme form that says it sends to one (data-project-endpoint)
+ * and so sends from its own code, where a live test is seen. Netlify only receives on the deployed site.
+ */
 function liveTarget(form) {
   const to = formAttr(form, 'action') && !isNetlify(form) ? targetOf(formAttr(form, 'action')) : '';
-  return to && new URL(to).origin !== location.origin ? to : '';
+  if (!to) return '';
+  const u = new URL(to);
+  return u.origin !== location.origin || (Element.prototype.hasAttribute.call(form, 'data-project-endpoint') && u.pathname.startsWith('/api/')) ? to : '';
 }
 
 function hash(text) {

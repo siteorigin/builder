@@ -929,7 +929,7 @@ export function formConnectionDiagnostic(state: ProjectState, owner: OwnerRef, l
   // A setting written by hand that cannot be read as text is not this check's to report, and must not stop the others.
   const problemOf = (props: () => Record<string, unknown>) => {
     try {
-      return formConnectionProblem(def, props());
+      return formConnectionProblem(def, props(), state.site);
     } catch {
       return undefined;
     }
