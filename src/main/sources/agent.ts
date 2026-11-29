@@ -12,6 +12,7 @@ import type { SourceSettingsDraft, SourceSyncResult } from '@shared/api';
 import { freeSourceId, SOURCE_ADAPTERS, sourceConversionKey, sourceEndpoint, sourceFingerprint, sourceOfCollection, sourceRequestChanges, sourceSecretNames, sourceSendingKey } from '@shared/sources';
 import type { SourceConnectChange, SourceConnectResult, SourceConnectReview, SourceInspectResult, SourceToolHost, SourceToolIssue, SourceVerifyResult } from '@agent/source-tools';
 import { converterProblems, readsItsOwnWay } from './converter';
+import { redactSecrets } from './redact';
 import { holdsSecret, inspectSource, sampleSource, signInApproved, sourceDraftState, unapprovedMessage } from './sync';
 import type { SyncRunner } from './client';
 import type { SecretStore } from './secrets';
@@ -347,12 +348,28 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     return Promise.race([deps.sync(project, sourceId, runId, signal), stopped]);
   };
 
+  /**
+   * `r` with none of the user's saved secrets in its message (#1964): a failure can quote any source's name, and
+   * settings edited outside the app can hold anything in one, another source's too.
+   */
+  const redacted = async <T extends { ok: boolean; message?: string; issues?: SourceToolIssue[] }>(r: T): Promise<T> => {
+    const project = deps.project();
+    if (r.ok || !project) return r;
+    let values: string[];
+    try {
+      values = await deps.stores(project).secrets.values(project.state.manifest.projectId);
+    } catch {
+        return { ...r, message: 'It could not be checked for your secrets, so what went wrong is not shown.', ...(r.issues ? { issues: [] } : {}) } as T;
+    }
+    return { ...r, ...(typeof r.message === 'string' ? { message: redactSecrets(r.message, values) } : {}), ...(r.issues ? { issues: r.issues.map((i) => ({ ...i, message: redactSecrets(i.message, values) })) } : {}) } as T;
+  };
+
   return (signal, runId) => ({
     inspect: (sourceId, fingerprint) => linked(signal, (s) => inspect(sourceId, fingerprint, s)),
     verify: (sourceId, change) => linked(signal, (s) => verify(sourceId, change, s)),
     approve,
-    connect: (change, confirm) => linked(signal, (s) => connect(change, confirm, s)),
+    connect: (change, confirm) => linked(signal, (s) => connect(change, confirm, s)).then(redacted),
     approveConnect: (ticket) => approveConnect(ticket, runId),
-    sync: (sourceId) => linked(signal, (s) => sync(sourceId, runId, s))
+    sync: (sourceId) => linked(signal, (s) => sync(sourceId, runId, s)).then(redacted)
   });
 }

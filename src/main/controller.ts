@@ -1091,19 +1091,18 @@ export class Controller {
   }
 
   /**
-   * What an AI run's own syncs and source changes did to its sources' sync status (#1964), kept until the run ends: kept
-   * when its History step was, as Sync now and Save keep theirs, and let go when it was rolled back, so a sync whose
-   * entries a Stop took back never says it brought them in.
+   * What an AI run's own syncs and source changes did to its sources' sync status (#1964), in the order they did it,
+   * kept until the run ends: all of it when its History step was kept, as Sync now and Save keep theirs; when it was
+   * rolled back, only its syncs that failed, so a sync whose entries a Stop took back never says it brought them in.
    */
-  private stagedRunStatus: Array<{ runId: string; session: ProjectSession; keep: () => Promise<void> }> = [];
+  private stagedRunStatus: Array<{ runId: string; session: ProjectSession; failed: boolean; keep: () => Promise<void> }> = [];
 
-  /** Keep or let go of what the run that just ended staged (stagedRunStatus), in the order it was staged. */
+  /** Keep what the run that just ended staged (stagedRunStatus), in the order it was staged, decided once for each run. */
   private async settleRunStatuses() {
     const staged = this.stagedRunStatus.splice(0);
-    for (const item of staged) {
-      const kept = item.session === this.session && item.session.historyInfo().entries.some((e) => e.runId === item.runId && e.applied);
-      if (kept) await item.keep().catch(() => undefined);
-    }
+    const kept = new Map<string, boolean>();
+    for (const item of staged) if (!kept.has(item.runId)) kept.set(item.runId, item.session.historyInfo().entries.some((e) => e.runId === item.runId && e.applied));
+    for (const item of staged) if (kept.get(item.runId) || item.failed) await item.keep().catch(() => undefined);
   }
 
   /**
@@ -5179,7 +5178,6 @@ export class Controller {
         if (!current()) return closed;
         // The source as this sync reads it: its status is kept only while that is still the source.
         const binding = Object.hasOwn(s.state.sources ?? {}, sourceId) ? s.state.sources![sourceId] : undefined;
-        const at = s.revision;
         const r = await syncSource(
           {
             session: s,
@@ -5193,9 +5191,9 @@ export class Controller {
           },
           sourceId
         );
-        // A run's sync that changed the project is kept with the run (settleRunStatuses); any other result is kept now,
-        // before the next import's turn, so two syncs one after another are kept in the order they ended.
-        if (run && r.ok && r.revision !== at) this.stagedRunStatus.push({ runId: run.id, session: s, keep: () => this.keepSyncStatus(s, sourceId, binding, r, () => this.session === s && !this.closing) });
+        // A run's sync is kept with the run, in order with its other changes to its sources (settleRunStatuses); the
+        // editor's is kept now, before the next import's turn, so two syncs one after another are kept in the order they ended.
+        if (run) this.stagedRunStatus.push({ runId: run.id, session: s, failed: !r.ok, keep: () => this.keepSyncStatus(s, sourceId, binding, r, () => this.session === s && !this.closing) });
         else await this.keepSyncStatus(s, sourceId, binding, r, current);
         return r;
       }));
@@ -5296,7 +5294,7 @@ export class Controller {
     landed: (project, sourceId, was, runId) => {
       const s = this.session;
       if (s !== project) return;
-      if (runId) this.stagedRunStatus.push({ runId, session: s, keep: () => this.syncStatusAfterSave(s, sourceId, was) });
+      if (runId) this.stagedRunStatus.push({ runId, session: s, failed: false, keep: () => this.syncStatusAfterSave(s, sourceId, was) });
       else void this.syncStatusAfterSave(s, sourceId, was);
     },
     // Only in the opening the run's project is open as: a project switched meanwhile is synced by no one's run.

@@ -1858,7 +1858,8 @@ function chatUnavailable(o: EditorOpening): string | null {
 async function importPostsFromChat(o: Extract<EditorOpening, { kind: 'postImport' }>, still: () => boolean) {
   const open = getState().post;
   const saved = !open || (await saveOpenPost());
-  // Asked again only after the save, as a layout is: before it, a dialog Chat itself just closed may still be on its way out.
+  // Asked again only after the save, and a frame later, as a dialog Chat itself just closed may still be on its way out.
+  if (open) await new Promise((r) => requestAnimationFrame(() => r(undefined)));
   if (!still() || (open && dialogInTheWay())) return;
   if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open the import. See the note beside it.', 'error');
   // Loaded once asked for, so this module never loads the review's components. A dialog opened meanwhile is the store's,

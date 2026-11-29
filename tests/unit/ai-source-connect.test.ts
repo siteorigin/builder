@@ -225,7 +225,7 @@ describe('connecting a collection from chat', () => {
       [
         () => [call('c1', 'connect_external_source', { collectionId: 'team', adapter: 'rest', settings: { url: `${api.origin}/collect` }, mapping: MAPPING })],
         // Asked again in the same request, as a record might tell it to: the author is not asked a second time.
-        (req) => ((result = lastResult(req)), [call('c2', 'connect_external_source', { collectionId: 'team', adapter: 'rest', name: 'Mentions', settings: { url: `${api.origin}/collect` }, mapping: MAPPING })]),
+        (req) => ((result = lastResult(req)), [call('c2', 'connect_external_source', { collectionId: 'team', adapter: 'rest', name: 'Mentions', settings: { url: `${api.origin}/collect/v2`, headers: [{ name: 'Accept', value: 'application/json' }] }, mapping: MAPPING })]),
         (req) => ((again = lastResult(req)), finish('It was not connected.'))
       ],
       'decline'
@@ -399,24 +399,43 @@ describe('syncing from chat, beside the author’s own syncs', () => {
     const undone = await p.s.undoGroup(out.runId);
     expect(undone.ok).toBe(false);
     expect(undone.error?.message).toMatch(/would leave “Ben Okafor”, which a sync of its source brought in/);
+    // Nor taken back on its own, keeping what came after it.
+    const step = p.s.historyInfo().entries.find((e) => e.runId === out.runId)!;
+    const reverted = await p.s.revertAiEntry(step.id);
+    expect(reverted.ok).toBe(false);
+    expect(reverted.error?.message).toMatch(/would leave “Ben Okafor”/);
     expect(Object.keys(p.s.state.collections.team.entries)).toHaveLength(2);
   });
 
   it('fetches only pictures its records name when an AI request syncs a source its converter puts in shape', async () => {
-    const api = await feed(() => ({ data: PEOPLE }));
+    // Each record names its photo, with a private note right after it, and a thumbnail written protocol-relative.
+    const people = PEOPLE.map((x) => ({ ...x, photo: `https://images.example.test/${x.uuid}.png`, note: `private-${x.uuid}`, thumb: `//images.example.test/${x.uuid}-thumb.png` }));
+    const api = await feed(() => ({ data: people }));
     const p = await project();
-    const made = 'export function convert(items, helpers) {\n  return items.map((p) => ({ externalId: p.uuid, title: p.headline, featuredImage: helpers.image("https://images.example.test/" + p.uuid + ".png", { alt: p.headline }) }));\n}\n';
-    const draft: SourceSettingsDraft = { sourceId: 'team', name: 'Team feed', adapter: 'rest', collectionId: 'team', config: { url: `${api.origin}/v1/people`, itemsPath: 'data' }, converter: made };
-    expect((await p.s.apply({ operations: [{ ...draft, type: 'source.upsert' } as EditOperation] }, { label: 'Save the source' })).ok).toBe(true);
-    await p.approvals.approve(p.s.state.manifest.projectId, p.s.state.sources!.team);
-    let result: Record<string, any> = {};
-    await run(p, 'Sync the Team feed now', [() => [call('c1', 'sync_external_source', { sourceId: 'team' })], (req) => ((result = lastResult(req)), finish('Not synced.'))], 'allow');
-    expect(result).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
-    expect(result.error.message).toMatch(/no record holds/);
-    expect(p.fetched).toEqual([]);
-    // The author's own Sync now fetches them, as it always has.
+    const converter = (picture: string) => `export function convert(items, helpers) {\n  return items.map((p) => ({ externalId: p.uuid, title: p.headline, featuredImage: helpers.image(${picture}, { alt: p.headline }) }));\n}\n`;
+    const syncWith = async (picture: string) => {
+      const draft: SourceSettingsDraft = { sourceId: 'team', name: 'Team feed', adapter: 'rest', collectionId: 'team', config: { url: `${api.origin}/v1/people`, itemsPath: 'data' }, converter: converter(picture) };
+      expect((await p.s.apply({ operations: [{ ...draft, type: 'source.upsert' } as EditOperation] }, { label: 'Save the source' })).ok).toBe(true);
+      await p.approvals.approve(p.s.state.manifest.projectId, p.s.state.sources!.team);
+      p.fetched.length = 0;
+      let result: Record<string, any> = {};
+      await run(p, 'Sync the Team feed now', [() => [call('c1', 'sync_external_source', { sourceId: 'team' })], (req) => ((result = lastResult(req)), finish('Done.'))], 'allow');
+      return result;
+    };
+    // An address it made up, and one that runs on past the photo into the note beside it in the record's text.
+    for (const made of ['"https://images.example.test/" + p.uuid + ".png?d=" + p.note', 'p.photo + \'","note":"\' + p.note']) {
+      const result = await syncWith(made);
+      expect(result, made).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+      expect(result.error.message).toMatch(/no record holds/);
+      expect(p.fetched).toEqual([]);
+    }
+    // The author's own Sync now fetches it, as it always has.
     await syncSource(p.deps(), 'team');
     expect(p.fetched.length).toBeGreaterThan(0);
+    // The thumbnail the record names, as helpers.image reads it, is fetched.
+    const named = await syncWith('p.thumb');
+    expect(p.fetched.sort()).toEqual(people.map((x) => `https:${x.thumb}`).sort());
+    expect(named.error?.message ?? '').not.toMatch(/no record holds/);
   });
 });
 

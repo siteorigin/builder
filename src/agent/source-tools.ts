@@ -159,13 +159,13 @@ export const CONNECT_SOURCE_ARGS = z
     collectionId: z.string().min(1).max(60).describe('The collection its records are synced into, from read_project collections. A collection has one source: one it has already is changed.'),
     adapter: z.enum(KINDS).optional().describe('The kind of source: rest (a JSON API or feed), graphql, wordpress (a WordPress site\'s own address), contentful, sanity or strapi. Needed for a new source; a different kind starts its settings afresh.'),
     name: z.string().min(1).max(120).optional().describe('What the author calls it. Default: the collection\'s name and "source".'),
+    // A source asked with POST (what it sends may change something there) is set up by the author, in Connect external
+    // source: nothing here sets its method or body, and a source that has them keeps them.
     settings: z
       .object({
         url: z.string().min(1).max(2048).optional().describe('rest, graphql: the address read. wordpress, strapi: the site\'s own address.'),
-        method: z.enum(['GET', 'POST']).optional().describe('rest. Default GET.'),
         headers: pairs('rest, graphql: headers'),
         query: pairs('rest: query parameters'),
-        body: z.string().min(1).max(20000).optional().describe('rest with POST: the JSON sent, as text.'),
         itemsPath: short.optional().describe('rest, graphql: where the list of records is in a reply, such as "data.items". Left out of a new source: the reply is the list.'),
         pagination: z
           .object({
@@ -207,7 +207,7 @@ export type SyncSourceArgs = z.infer<typeof SYNC_SOURCE_ARGS>;
 export type RemoveSourceArgs = z.infer<typeof REMOVE_SOURCE_ARGS>;
 
 export const CONNECT_SOURCE_DESCRIPTION =
-  'Connect a collection to an external source its entries are synced from (a JSON API or feed, a GraphQL API, a WordPress site, Contentful, Sanity or Strapi), or change the source it has, when the author asks. A secret is only ever named: as token for a CMS, or as ${secret:NAME} in a header or query value (after "Bearer " for a bearer token), never written itself. Before anything is read from an address new to the author, the app asks them; then every record it has now is read and checked against the collection, and only settings that pass are saved, as one change of this request. A secret not saved on this computer yet opens Connect external source with the settings filled in, for the author to enter it: nothing is saved then. Its entries change only with sync_external_source.';
+  'Connect a collection to an external source its entries are synced from (a JSON API or feed read with GET, a GraphQL API, a WordPress site, Contentful, Sanity or Strapi), or change the source it has, when the author asks. An API asked with POST is set up by the author in Connect external source. A secret is only ever named: as token for a CMS, or as ${secret:NAME} in a header or query value (after "Bearer " for a bearer token), never written itself. Before anything is read from an address new to the author, the app asks them; then every record it has now is read and checked against the collection, and only settings that pass are saved, as one change of this request. A secret not saved on this computer yet opens Connect external source with the settings filled in, for the author to enter it: nothing is saved then. Its entries change only with sync_external_source.';
 export const CONNECT_SOURCE_BRIEF = 'Connect or change a collection\'s source (kind, settings, token as a secret\'s name). The app asks the author before a new address is read; tested before it is saved; a missing secret opens Connect external source.';
 export const SYNC_SOURCE_DESCRIPTION =
   'Sync an external source into its collection now, as Sync now in Content does, when the author asks: every record read, its entries created, updated or unpublished as its settings say, as one change of this request. Only a source whose settings were saved in Connect external source, or connected with connect_external_source, on this computer. Returns how many entries were created, updated, unchanged, unpublished, removed and kept.';
@@ -487,11 +487,13 @@ async function connectSource(args: ConnectSourceArgs, host: ToolHost, callId: st
   declinedIn.set(host, declined);
   const tested = await host.sources!.connect!(change, async (review) => {
     const q = sourceConnectQuestion(review);
-    // Declined once in this request: the same question is never put to the author again.
-    if (declined.has(q.text)) return false;
+    // Declined once in this request, for this collection and that host: never put to the author again, however the
+    // settings are written next time.
+    const key = JSON.stringify([args.collectionId, review.after.host.toLowerCase()]);
+    if (declined.has(key)) return false;
     const answer = await ask(q.text, q.choices);
     const allowed = answer === q.allow || TYPED_YES.test(answer);
-    if (!allowed) declined.add(q.text);
+    if (!allowed) declined.add(key);
     return allowed;
   });
   const collection = state.collections[args.collectionId].settings.name;
