@@ -22,7 +22,7 @@ const CONTROL = /[\u0000-\u001f\u007f]/;
 const HOSTNAME = /^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]{2,}$/i;
 const IFRAME_OPEN = /^<iframe(?=[\s/>])((?:[^>"']|"[^"]*"|'[^']*')*)>/i;
 const ATTRIBUTE = /([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'<>${'`'}]+)))?/g;
-const ENTITIES = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', sol: '/', colon: ':', quest: '?', equals: '=', num: '#', percnt: '%', plus: '+', comma: ',', period: '.', semi: ';', excl: '!', lpar: '(', rpar: ')', lowbar: '_', hyphen: '-', dash: '-', tilde: '~' };
+const ENTITIES = { amp: '&', quot: '"', apos: "'", lt: '<', gt: '>', nbsp: ' ', sol: '/', colon: ':', quest: '?', equals: '=', num: '#', percnt: '%', plus: '+', comma: ',', period: '.', semi: ';', excl: '!', lpar: '(', rpar: ')', lowbar: '_' };
 const SIZES = { '16:9': '16 / 9', '4:3': '4 / 3', '1:1': '1 / 1', fixed: null };
 const HEIGHT = { min: 100, max: 1600, default: 480 };
 
@@ -38,7 +38,7 @@ function decode(s) {
 			const code = name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : parseInt(name.slice(1), 10);
 			return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
 		}
-		return ENTITIES[name.toLowerCase()] ?? whole;
+		return Object.hasOwn(ENTITIES, name.toLowerCase()) ? ENTITIES[name.toLowerCase()] : whole;
 	});
 }
 
@@ -112,7 +112,7 @@ export function embedFrameSvelte(instrument = false): string {
 					loading="lazy"
 					referrerpolicy="strict-origin-when-cross-origin"
 				></iframe>
-			{:else}
+			{:else if clickToLoad}
 				<button type="button" class="so-embed__show" onclick={show}>
 					<svg class="so-embed__icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1zm1 4v8h14V9H5z" fill="currentColor" /></svg>
 					<span class="so-embed__label">{text().embedShow}</span>

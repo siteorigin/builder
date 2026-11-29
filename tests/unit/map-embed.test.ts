@@ -77,7 +77,9 @@ const EMBEDS: [string, string][] = [
   ['https://www.opentable.com/widget/reservation/loader?rid=1#top', 'https://www.opentable.com/widget/reservation/loader?rid=1#top'],
   // An unquoted value keeps its own '=', and a named character reference reads as HTML reads it.
   ['<iframe src=https://calendar.example/widget?room=west></iframe>', 'https://calendar.example/widget?room=west'],
-  ['<iframe src="https://calendar.example/book&sol;intro"></iframe>', 'https://calendar.example/book/intro']
+  ['<iframe src="https://calendar.example/book&sol;intro"></iframe>', 'https://calendar.example/book/intro'],
+  // A name that is no character reference, even one every object has, stays as it is.
+  ['<iframe src="https://calendar.example/book?a=&constructor;&tilde;"></iframe>', 'https://calendar.example/book?a=&constructor;&tilde;']
 ];
 /** Pastes both readers refuse. */
 const NOT_EMBEDS = [
@@ -272,6 +274,8 @@ describe('the map and embed helpers', () => {
     expect(clean).toMatch(/src=\{source\.src\}\s*title=\{name\}\s*\{sandbox\}[\s\S]*loading="lazy"/);
     expect(clean).toMatch(/origin === window\.location\.origin \? EMBED_SANDBOX_OWN_SITE : EMBED_SANDBOX/);
     expect(clean).toContain('frame?.focus()');
+    // Content that loads at once shows no button it cannot act on before the page's script runs.
+    expect(clean).toMatch(/\{:else if clickToLoad\}\s*<button/);
     expect(EMBED_SANDBOX.split(' ')).toEqual(['allow-scripts', 'allow-same-origin', 'allow-forms', 'allow-popups', 'allow-popups-to-escape-sandbox']);
     expect(EMBED_SANDBOX).not.toMatch(/allow-top-navigation|allow-modals|allow-downloads/);
     const dev = embedFrameSvelte(true);
