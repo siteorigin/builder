@@ -1,74 +1,123 @@
 import './EditorSkeleton.css';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { api, useStore } from '../store';
-import { Spinner, useWindowWidth } from './ui';
+import { useWindowWidth } from './ui';
 import { compactSidePanels, fitPanels, toolbarTier } from '../lib/layout';
 import { useToolbarChrome } from '../lib/window-chrome';
 
-/** An opening shorter than this shows only the outline: the one loading sign appears once the wait is noticeable
+/** An opening shorter than this shows only the outline: its sign of progress starts once the wait is noticeable
  *  (Fluent's one second: under it, no wait animation at all). */
-const CHIP_AFTER_MS = 1000;
-/** How long the sign takes to fade in (EditorSkeleton.css sk-chip-in). */
-const CHIP_FADE_MS = 150;
+const SIGN_AFTER_MS = 1000;
+/** Below this preview width the outline is a phone's page: the menu folded, the hero's words above its picture. */
+const NARROW_PAGE = 768;
 
 /**
- * Whether the opening has run long enough to show its loading sign, and whether it is only now appearing (so it fades
- * in once, and the canvas's copy of a sign already showing on the outline before it does not fade in again).
+ * Whether the opening has run long enough to show its sign of progress, and when that sign began, so every outline
+ * drawn for one opening (the window's, then the canvas's) sweeps in step rather than starting over.
  */
-function useLoadingSign(): { shown: boolean; into: number | null } {
+function useLoadingSign(): { shown: boolean; began: number } {
   const since = useStore((s) => s.openingSince);
   const [ticks, tick] = useState(0);
-  const elapsed = since === null ? Infinity : performance.now() - since;
-  const left = CHIP_AFTER_MS - elapsed;
+  const began = since === null ? -Infinity : since + SIGN_AFTER_MS;
+  const left = began - performance.now();
   // A timer can wake a fraction of a millisecond early: it then sets another for what is left.
   useEffect(() => {
     if (left <= 0) return;
     const t = setTimeout(() => tick((n) => n + 1), Math.ceil(left) + 1);
     return () => clearTimeout(t);
   }, [since, ticks]); // eslint-disable-line react-hooks/exhaustive-deps
-  // How far into its fade-in the sign is, so the canvas's copy of it carries on where the outline's left off.
-  return { shown: left <= 0, into: left <= 0 && -left < CHIP_FADE_MS ? -left : null };
+  return { shown: left <= 0, began };
 }
 
 /**
- * The page the canvas is about to show, as an outline, with the one sign that the project is on its way. Drawn where the
- * page will be (the frame's size, under the strip above it), on the canvas's own dotted ground, so the page takes its
- * place without anything moving; on the editor's canvas it is given the frame's own size, and lifts off the page by a
- * short fade once the page has arrived (`leaving`). Decorative: the opening is announced once, by App.
+ * The page the canvas is about to show, as an outline of a brochure page (its header, a hero of words beside a
+ * picture, a row of names, the next section's heading and its cards), drawn at the page's own width and scaled as the
+ * frame will be, so a phone-width page is outlined as a phone's and a desktop page fitted to a narrow canvas keeps its
+ * desktop layout. It sits where the page will be (the frame's size, under the strip above it), on the canvas's own
+ * dotted ground, so the page takes its place without anything moving; on the editor's canvas it is given the frame's
+ * own size, and lifts off the page by a short fade once the page has arrived (`leaving`).
+ *
+ * Its one sign of progress, once the wait is noticeable, is a soft sheen sweeping across the page's shapes. With
+ * motion reduced the sheen stays still and the strip above the page says the preview is loading instead. Decorative:
+ * the opening is announced once, by App.
  */
-export function CanvasSkeleton({ label, leaving = false }: { label: string; leaving?: boolean }) {
+export function CanvasSkeleton({ leaving = false }: { leaving?: boolean }) {
   const sign = useLoadingSign();
   // A sign showing as the page arrives fades with the outline; one not showing yet never appears during the fade.
   const signedBefore = useRef(false);
   if (!leaving) signedBefore.current = sign.shown;
+  const live = sign.shown && (!leaving || signedBefore.current);
+  // Where in its sweep the sheen is: set once, when this outline first shows it, from when the opening's sign began.
+  const phase = useRef<number | null>(null);
+  if (live && phase.current === null) phase.current = Number.isFinite(sign.began) ? Math.max(0, Math.round(performance.now() - sign.began)) : 0;
   // The frame's width as the canvas will draw it (Canvas.tsx zoom): at Fit the page's own width, narrowed to the
   // pasteboard; at a set zoom, scaled. Its height is the pasteboard's, under the strip (EditorSkeleton.css).
   const viewport = useStore((s) => s.viewport);
   const zoom = useStore((s) => s.zoom);
-  const width: CSSProperties = { ['--sk-page-w' as string]: zoom === 'fit' ? `min(${viewport}px, 100% - 56px)` : `${viewport * zoom}px` };
+  const page: CSSProperties = {
+    ['--sk-page-w' as string]: zoom === 'fit' ? `min(${viewport}px, 100% - 56px)` : `${viewport * zoom}px`,
+    ['--sk-vw' as string]: viewport,
+    ['--sk-phase' as string]: `-${phase.current ?? 0}ms`
+  };
   return (
-    <div className={`canvas-skeleton${leaving ? ' leaving' : ''}`} aria-hidden="true" data-testid="canvas-skeleton">
-      <div className="sk-page" style={width}>
-        <div className="sk-page-nav">
-          <span className="sk-bar sk-logo" />
-          <span className="sk-page-links">
-            <span className="sk-bar" />
-            <span className="sk-bar" />
-            <span className="sk-bar" />
-            <span className="sk-bar sk-cta" />
-          </span>
+    <div className={`canvas-skeleton${leaving ? ' leaving' : ''}`} style={page} aria-hidden="true" data-testid="canvas-skeleton">
+      {live && <p className="sk-caption">Loading preview…</p>}
+      <div className={`sk-page${live ? ' live' : ''}`} data-layout={viewport < NARROW_PAGE ? 'narrow' : 'wide'}>
+        <div className="sk-sheet">
+          <div className="sk-nav">
+            <span className="sk-bar sk-logo" />
+            <span className="sk-links">
+              <span className="sk-bar" />
+              <span className="sk-bar" />
+              <span className="sk-bar" />
+              <span className="sk-bar sk-cta" />
+            </span>
+            <span className="sk-menu" />
+          </div>
+          <div className="sk-hero">
+            <div className="sk-copy">
+              <span className="sk-bar sk-kicker" />
+              <span className="sk-bar sk-heading" />
+              <span className="sk-bar sk-heading" />
+              <span className="sk-bar sk-heading" />
+              <span className="sk-bar sk-text" />
+              <span className="sk-bar sk-text" />
+              <span className="sk-bar sk-text" />
+              <span className="sk-bar sk-text" />
+              <span className="sk-actions">
+                <span className="sk-bar sk-button" />
+                <span className="sk-bar sk-button ghost" />
+              </span>
+            </div>
+            <span className="sk-media" />
+          </div>
+          <div className="sk-band">
+            <span className="sk-bar sk-text" />
+            <span className="sk-logos">
+              <span className="sk-bar" />
+              <span className="sk-bar" />
+              <span className="sk-bar" />
+              <span className="sk-bar" />
+              <span className="sk-bar" />
+            </span>
+          </div>
+          <div className="sk-next">
+            <span className="sk-bar sk-kicker" />
+            <span className="sk-bar sk-heading" />
+            <span className="sk-bar sk-heading" />
+          </div>
+          <div className="sk-cards">
+            {[0, 1, 2].map((i) => (
+              <span key={i} className="sk-card">
+                <span className="sk-bar sk-icon" />
+                <span className="sk-bar sk-title" />
+                <span className="sk-bar sk-text" />
+                <span className="sk-bar sk-text" />
+              </span>
+            ))}
+          </div>
         </div>
-        <span className="sk-section" />
-        <span className="sk-bar sk-line" />
-        <span className="sk-bar sk-line short" />
       </div>
-      {/* Leaving, it fades with the outline. */}
-      {sign.shown && (!leaving || signedBefore.current) && (
-        <div className={`sk-loading${sign.into !== null ? ' fresh' : ''}`} style={sign.into !== null ? { animationDelay: `-${Math.round(sign.into)}ms` } : undefined}>
-          <Spinner decorative />
-          <span>{label}</span>
-        </div>
-      )}
     </div>
   );
 }
@@ -104,9 +153,11 @@ export function EditorSkeleton({ name }: { name: string | null }) {
   return (
     <div className="editor-skeleton" aria-hidden="true" inert data-testid="editor-skeleton">
       <div className={`sk-toolbar${mac ? ' mac' : ''}`} data-tier={toolbarTier(windowWidth, chrome)}>
+        {/* What is known already is shown as itself: the project's name, where the toolbar will put it. */}
         <div className="sk-toolbar-start">
           <span className="sk-bar sk-switcher" />
-          <span className="sk-bar sk-title" />
+          <span className="sk-bar sk-icon" />
+          {name ? <span className="sk-name">{name}</span> : <span className="sk-bar sk-title" />}
         </div>
         <div className="sk-toolbar-mid">
           <span className="sk-bar sk-segment" />
@@ -123,6 +174,9 @@ export function EditorSkeleton({ name }: { name: string | null }) {
           {[0, 1, 2, 3, 4, 5].map((i) => (
             <span key={i} className="sk-bar sk-rail-btn" />
           ))}
+          {/* The rail's last button, Site styles, sits under its own rule (Editor.tsx). */}
+          <span className="sk-rail-sep" />
+          <span className="sk-bar sk-rail-btn" />
         </div>
         {leftTab && (
           <div className="sk-side" style={{ width: shown.left }}>
@@ -133,7 +187,7 @@ export function EditorSkeleton({ name }: { name: string | null }) {
           </div>
         )}
         <div className="sk-canvas">
-          <CanvasSkeleton label={name ? `Opening ${name}…` : 'Opening…'} />
+          <CanvasSkeleton />
         </div>
         {showDock && (
           <div className="sk-dock" style={{ width: shown.right }}>

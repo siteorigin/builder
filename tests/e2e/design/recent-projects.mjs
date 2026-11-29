@@ -198,9 +198,9 @@ await shot('hover-latest', '.recent-item.latest .recent-go', LIGHT);
 await fresh(RECENTS, LAPTOP, 'hold');
 await win.locator('.recent-card', { hasText: 'Tide & Timber' }).click();
 // The sign comes up after a short delay of its own (useLoadingSign), later still on a busy machine.
-await win.waitForSelector('.editor-skeleton .sk-loading', { timeout: 10000 });
+await win.waitForSelector('.editor-skeleton .sk-page.live', { timeout: 10000 });
 await pause(200);
-await shot('opening-laptop', '.editor-skeleton .sk-loading', LIGHT, 'Opening');
+await shot('opening-laptop', '.editor-skeleton .sk-name', LIGHT, 'Tide & Timber');
 
 await app.close();
 cleanup();

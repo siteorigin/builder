@@ -204,14 +204,16 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     expect(await clickAndLook('Acme Bakery')).toEqual({ outline: true, welcome: false, canvas: true });
     expect(await opens()).toEqual([]);
     await expect.poll(statusText).toContain('Opening Acme Bakery…');
-    // The outline alone answers the click: its one loading sign shows only once the wait is noticeable (a second).
-    expect(await count('.sk-loading')).toBe(0);
+    // The outline alone answers the click, with the project's name where the toolbar will put it: its one loading sign,
+    // the sheen across the page, starts only once the wait is noticeable (a second).
+    expect(await text('.editor-skeleton .sk-name')).toBe('Acme Bakery');
+    expect(await count('.sk-page.live')).toBe(0);
     await page.clock.runFor(900 - FRAME_MS);
     // Real time passing, as it does on a loaded machine, is not the opening's.
     await new Promise((r) => setTimeout(r, 300));
-    expect(await count('.sk-loading')).toBe(0);
+    expect(await count('.sk-page.live')).toBe(0);
     await page.clock.runFor(200);
-    await expect.poll(() => text('.sk-loading')).toBe('Opening Acme Bakery…');
+    await expect.poll(() => count('.sk-page.live')).toBe(1);
     await page.clock.resume();
     // Nothing in the outline is reachable or read out, and Welcome is kept, not drawn.
     expect(await page.locator('.editor-skeleton').getAttribute('aria-hidden')).toBe('true');
