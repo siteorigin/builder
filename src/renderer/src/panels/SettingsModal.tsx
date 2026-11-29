@@ -125,6 +125,8 @@ export function SettingsModal() {
   const [replacing, setReplacing] = useState<Partial<Record<ProviderId, boolean>>>({});
   const [modelDrafts, setModelDrafts] = useState<Partial<Record<ProviderId, string>>>({});
   useEffect(() => void refreshProviders(), []);
+  // A test still running when Settings closes describes nothing on screen, and must not switch Chat when it answers.
+  useEffect(() => () => void (testRun.current += 1), []);
   // Each change can change what Chat shows (the provider, the local server, its model or its last check).
   const updateSettings = useCallback(async (patch: SettingsPatch) => void (await saveSettings(patch)), []);
   // Opened straight to a section (from chat, say), focus starts on that section's tab rather than the first one.
@@ -209,7 +211,8 @@ export function SettingsModal() {
                 try {
                   setProviders(await api.ai.setKey(p, submitted));
                   setKeys((k) => (k[p].trim() === submitted ? { ...k, [p]: '' } : k));
-                  if (failedDrafts[p] !== keyEdits[p]) saved.push(p);
+                  // A local server key proves nothing about the server: only a passing test switches Chat to it.
+                  if (p !== 'local' && failedDrafts[p] !== keyEdits[p]) saved.push(p);
                 } catch (e) {
                   // Settings stays open on the key that failed, still typed, and says why.
                   setKeyNotice({ provider: p, kind: 'failed', message: errorText(e) });
@@ -303,7 +306,8 @@ export function SettingsModal() {
     setKeyNotice({ provider, kind: 'saved' });
     if (tested) setTest({ ...tested, draft: false, signature: signatureFor(undefined, 0, 'saved', keyRevision + 1) });
     void update({ ai: { setupAcknowledged: true } });
-    if (!failedTest) activateSetUp([provider]);
+    // A local server key proves nothing about the server: only a passing test switches Chat to it.
+    if (!failedTest && !isLocal) activateSetUp([provider]);
     // The field and Save key are gone, so focus moves on to the next step: testing the key, or (when it is already
     // tested) the saved key's own row. Focus the user has already moved elsewhere stays where it is.
     requestAnimationFrame(() => {
@@ -680,29 +684,36 @@ export function SettingsModal() {
 
   // Which provider Chat uses, and a way to switch to the one on screen once it can take a message (#1855). A local
   // server's address is not enough: its card must have found it answering, with the saved model, and no failed check.
-  const activeLabel = nameOf(activeProvider);
-  const activeReady = !!providers.find((p) => p.id === activeProvider)?.configured;
+  // The saved choice, not the tab's fallback: with none chosen, Chat uses nothing, as the Share menu says.
+  const chosen = settings.ai.provider;
+  const activeReady = !!providers.find((p) => p.id === chosen)?.configured;
+  const localTestFailed = !!test && test.provider === 'local' && !test.ok && !test.draft;
   const canUse =
-    provider !== activeProvider &&
+    provider !== chosen &&
     !!status?.configured &&
-    (!isLocal || (localServer?.phase === 'ready' && !localServer.missing && !(status.check && !status.check.ok)));
+    (!isLocal || (localServer?.phase === 'ready' && !localServer.missing && !(status.check && !status.check.ok) && !localTestFailed));
+  const instead = canUse ? '' : isLocal && status?.configured ? ` Once ${label} answers, you can use it instead.` : ` Set up ${label} below to use it instead.`;
   const activeLine = (
     <div className="settings-provider-active" id="settings-provider-active" tabIndex={-1}>
       <span>
-        {provider === activeProvider
+        {provider === chosen
           ? `Chat uses ${label}${activeReady ? '' : ', which isn’t set up yet'}.`
-          : `Chat uses ${activeLabel}${activeReady ? '' : ', which isn’t set up'}.${canUse ? '' : ` Set up ${label} below to use it instead.`}`}
+          : chosen
+            ? `Chat uses ${nameOf(chosen)}${activeReady ? '' : ', which isn’t set up'}.${instead}`
+            : `Chat has no provider chosen yet.${instead}`}
       </span>
       {canUse && (
         <button
           type="button"
           className="btn btn-sm"
           onClick={() =>
-            void chooseProvider(provider).then(() => {
-              // The button is gone once Chat uses it: focus stays on the line that now says so.
-              const at = document.activeElement;
-              if (!at || at === document.body || !at.isConnected) focusById('settings-provider-active');
-            })
+            void chooseProvider(provider).then(() =>
+              // The button is gone once Chat uses it: focus that had nowhere to go lands on the line that says so.
+              requestAnimationFrame(() => {
+                const at = document.activeElement;
+                if (!at || at === document.body || !at.isConnected) document.getElementById('settings-provider-active')?.focus();
+              })
+            )
           }
         >
           Use {label}

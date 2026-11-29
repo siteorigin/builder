@@ -94,6 +94,9 @@ describe('the provider a setup in Settings switches Chat to (#1855)', () => {
     // The one set up is not ready after all (its save was refused), or it is already the one in use.
     expect(providerToActivate([status('openai', false), status('anthropic', false), status('local', true)], 'openai', 'anthropic')).toBeNull();
     expect(providerToActivate([status('openai', true), status('anthropic', false), status('local', true)], 'openai', 'openai')).toBeNull();
+    // Any provider in use that is set up holds, not only OpenAI; with none chosen, the one set up is taken.
+    expect(providerToActivate([status('openai', false), status('anthropic', true), status('local', true)], 'anthropic', 'local')).toBeNull();
+    expect(providerToActivate([status('openai', false), status('anthropic', true), status('local', true)], null, 'anthropic')).toBe('anthropic');
     // Before the statuses load, nothing is known to be set up.
     expect(providerToActivate([], 'openai', 'anthropic')).toBeNull();
   });
