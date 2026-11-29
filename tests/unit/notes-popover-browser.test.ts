@@ -36,6 +36,7 @@ const BRIDGE = `
         window.__calls.push([path, ...args]);
         return Promise.resolve(window.__answer(path, args));
       }
+      if (path.startsWith('ai.')) window.__calls.push([path]);
       return any('');
     }
   });
@@ -161,6 +162,24 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     const at = await page.evaluate<{ pageId: string; selection: unknown; toasts: string[] }>('(() => { const s = window.__store.getState(); return { pageId: s.pageId, selection: s.selection, toasts: s.toasts.map((t) => t.text) }; })()');
     expect(at).toMatchObject({ pageId: other, selection: null });
     expect(at.toasts).toContain('What that note was pinned to is no longer on the page.');
+  });
+
+  it('offers Fix with AI on an open note, which puts a request about it in the AI message box without sending it (#2000)', async () => {
+    await open();
+    await page.evaluate(`window.__store.setState({ conversation: { id: 'c1', title: '', messages: [] } })`);
+    await page.click('.notes-btn');
+    await page.locator('.notes-popover').waitFor();
+    // Only the open note offers it.
+    expect(await page.locator('.notes-list[aria-label="Open notes"] .notes-ai').count()).toBe(1);
+    expect(await page.locator('.notes-done .notes-ai').count()).toBe(0);
+    expect(await page.getAttribute('.notes-ai', 'aria-label')).toBe('Fix with AI');
+    await page.click('.notes-ai');
+    expect(await page.locator('.notes-popover').count()).toBe(0);
+    const after = await page.evaluate<{ drafts: string; tab: string; pageId: string; selection: unknown }>('(() => { const s = window.__store.getState(); return { drafts: JSON.stringify(s.chatDrafts), tab: s.rightTab, pageId: s.pageId, selection: s.selection }; })()');
+    expect(after).toMatchObject({ tab: 'chat', pageId: other, selection: target });
+    expect(after.drafts).toContain('Address pinned feedback note n1 on the');
+    expect(after.drafts).toContain('Ann (viewer) wrote: “Swap this hero photo”');
+    expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([]);
   });
 
   it('keeps a guest’s unsent note while the host pauses notes, and sends it once they are back (#1508)', async () => {
