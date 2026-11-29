@@ -1795,9 +1795,9 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/versions.mjs', kind: 'e2e', step: 'the versions are still there after closing and reopening the project' },
       { test: 'tests/e2e/versions.mjs', kind: 'e2e', step: 'delete a version once the author confirms' },
       { test: 'tests/unit/saved-versions.test.ts', kind: 'unit' },
-      { test: 'tests/unit/restore.test.ts', kind: 'unit' }
-    ],
-    gaps: [{ missing: 'Save a version of the site… from the command menu is never chosen by a test', owner: 'history' }]
+      { test: 'tests/unit/restore.test.ts', kind: 'unit' },
+      { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' }
+    ]
   },
   {
     id: 'history.read-only',
@@ -1965,11 +1965,12 @@ export const INTERACTIONS: Interaction[] = [
     area: 'preview',
     intent: 'Share the project live: start a session, send the link, let people in as viewers or collaborators, and manage who is in it until it ends',
     start: 'A project open, no live session, the relay in its local simulator',
-    routes: ['toolbar:Share', 'dialog:Share a live session › Session length', 'dialog:Share a live session › Start live session', 'dialog:Live session › Copy', 'status:Join requests › Admit as Viewer', 'status:Join requests › Admit as Collaborator', 'dialog:Live session › Decline', 'dialog:Live session › Role', 'dialog:Live session › Access', 'dialog:Live session › Remove', 'dialog:Live session › Lock room', 'dialog:Live session › Extend', 'dialog:Live session › Allow AI editing', 'item:SharePopover:<data>', 'dialog:Live session › End session', 'dialog:Live session › Escape'],
+    routes: ['toolbar:Share', 'command:share', 'dialog:Share a live session › Session length', 'dialog:Share a live session › Start live session', 'dialog:Live session › Copy', 'status:Join requests › Admit as Viewer', 'status:Join requests › Admit as Collaborator', 'dialog:Live session › Decline', 'dialog:Live session › Role', 'dialog:Live session › Access', 'dialog:Live session › Remove', 'dialog:Live session › Lock room', 'dialog:Live session › Extend', 'dialog:Live session › Allow AI editing', 'item:SharePopover:<data>', 'dialog:Live session › End session', 'dialog:Live session › Escape'],
     outcome: 'The invite link points at the configured relay and is copied on start and on Copy; a waiting guest is announced and is let in with the chosen role, or declined; role, a guest’s own end of access, the lock, an extension and a removal reach the guests; a removed guest’s socket closes and its preview cookie is refused at once; Allow AI editing lets a collaborator’s requests run on the host’s AI, and turning it off stops one running and refuses the next; a dropped relay connection is taken back with the session’s signed key, every admitted guest still in the room; guests follow the host’s page and width; ending the session, or closing the project, ends it for every guest and leaves Share as it was',
     scenario: 'business · none · relay simulator',
     proof: [
       { test: L_SHARE, kind: 'e2e', step: 'Share starts a live session and copies its invite link' },
+      { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' },
       { test: L_SHARE, kind: 'e2e', step: 'a guest waiting is announced, and admitted from the notice' },
       { test: L_SHARE, kind: 'e2e', step: 'guests follow the host’s page and width' },
       { test: L_SHARE, kind: 'e2e', step: 'the popover admits and declines, and manages the roster' },
@@ -2069,13 +2070,14 @@ export const INTERACTIONS: Interaction[] = [
     area: 'export',
     intent: 'Show a client chosen pages as pictures at desktop and phone widths, in one file they can open from Downloads without Builder, a server or the internet',
     start: 'Business site open, the Export dialog’s Client review pages opened',
-    routes: ['menu:File > Export…', 'dialog:Export › Client review pages', 'dialog:Export › Capture page', 'dialog:Export › Save as one file', 'dialog:Export › Client review › Show in folder'],
+    routes: ['menu:File > Export…', 'command:client-review', 'dialog:Export › Client review pages', 'dialog:Export › Capture page', 'dialog:Export › Save as one file', 'dialog:Export › Client review › Show in folder'],
     outcome:
       'Capturing pictures each chosen page at each width and lists the new edition; saving an edition writes one HTML file holding every picture, the pages’ titles, the widths’ names and the edition ID, with a note that links, menus and forms need a live preview, and the file opens from disk with no network and asks for nothing; a changed or missing picture, a link in the edition, or a place inside the project writes nothing',
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit', step: 'captures chosen pages and saves an earlier edition as one file from a folded Client review section (#1134)' },
       { test: 'tests/unit/review-edition.test.ts', kind: 'unit', step: 'writes one HTML file with every picture, title, width and the edition ID, where the chooser says, and can show it' },
+      { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/review-sheet-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/review-sheet.test.ts', kind: 'unit' },
       { test: 'tests/unit/review-ipc.test.ts', kind: 'unit' }
@@ -2676,6 +2678,20 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/site-details.mjs', kind: 'e2e', step: 'the favicon and social image are chosen from the visual picker' },
       { test: 'tests/unit/site-url.test.ts', kind: 'unit' },
       { test: 'tests/unit/site-icons.test.ts', kind: 'unit' }
+    ]
+  },
+  {
+    id: 'settings.redirects',
+    area: 'settings',
+    intent: 'Send visitors from old addresses to the pages that replaced them',
+    start: 'Business site, Site styles › Redirects',
+    routes: ['command:redirects', 'panel:Site styles › Redirects'],
+    outcome: 'Redirects opens Site styles with its Redirects section expanded and Add redirect focused; a redirect is added, edited and removed there, and its problems are named on the row',
+    scenario: 'Business starter · none',
+    proof: [
+      { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/redirect-form-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/redirects.test.ts', kind: 'unit' }
     ]
   },
   {

@@ -538,8 +538,10 @@ export function ExportModal() {
       ...(closeButtonRef.current && !closeButtonRef.current.disabled ? [closeButtonRef.current] : [])
     ].find((b) => !b.closest('.export-history, .client-review') && b.offsetParent !== null);
   // The dialog opens on its first control in the body, which can be a recent export below everything the body says.
+  // Opened at Client review pages (from the command menu), it stays there, unfolded with its toggle focused.
+  const atReview = useStore((s) => s.modal?.kind === 'export' && s.modal.section === 'review');
   useEffect(() => {
-    if (!document.activeElement?.closest('.export-history, .client-review')) return;
+    if (atReview || !document.activeElement?.closest('.export-history, .client-review')) return;
     firstControl()?.focus();
     rootRef.current?.parentElement?.scrollTo({ top: 0 });
   }, []);
@@ -934,7 +936,7 @@ export function ExportModal() {
             {health && <HealthSummary notes={health} disabled={locked} />}
             {plan && pagesText?.long && <PageLists published={plan.published} drafts={plan.drafts} />}
             {history}
-            {state && <ClientReview key={workspaceKey} state={state} workspaceKey={workspaceKey} blocked={websiteUnavailable} otherBusy={!!busy} busy={reviewBusy} onBusy={setReviewBusy} />}
+            {state && <ClientReview key={workspaceKey} state={state} startOpen={atReview} workspaceKey={workspaceKey} blocked={websiteUnavailable} otherBusy={!!busy} busy={reviewBusy} onBusy={setReviewBusy} />}
           </>
         )}
       </div>

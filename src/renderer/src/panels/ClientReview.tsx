@@ -49,10 +49,10 @@ function editionSummary(m: ReviewEditionManifest): string {
  * Builder, server or network. Folded until opened, so the dialog's exports stay first. Capturing builds the website, so
  * it waits on what stops an export (`blocked`); saving an edition only reads the project and is always offered.
  */
-export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, onBusy }: { state: ProjectState; workspaceKey: string | undefined; blocked: boolean; otherBusy: boolean; busy: ReviewBusy | null; onBusy: (b: ReviewBusy | null) => void }) {
+export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, onBusy, startOpen = false }: { state: ProjectState; workspaceKey: string | undefined; blocked: boolean; otherBusy: boolean; busy: ReviewBusy | null; onBusy: (b: ReviewBusy | null) => void; startOpen?: boolean }) {
   const bodyId = useId();
   const listId = useId();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(startOpen);
   const pages = useMemo(() => reviewPages(publishedState(state)), [state]);
   const [chosen, setChosen] = useState<string[]>(() => [pages.find((p) => p.route === '/')?.route ?? pages[0]?.route].filter((r): r is string => !!r));
   const [editions, setEditions] = useState<ReviewEditionManifest[] | null>(null);
@@ -181,7 +181,7 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
     <section className="client-review" aria-labelledby={`${bodyId}-title`}>
       <h3 className="client-review-title" id={`${bodyId}-title`}>
         {/* Kept open while it works, so its progress and outcome stay where the author is reading. */}
-        <button type="button" className="btn btn-sm btn-ghost client-review-toggle" aria-expanded={open} aria-controls={bodyId} aria-disabled={(open && !!busy) || undefined} onClick={() => !(open && busy) && setOpen(!open)}>
+        <button type="button" className="btn btn-sm btn-ghost client-review-toggle" data-autofocus={startOpen || undefined} aria-expanded={open} aria-controls={bodyId} aria-disabled={(open && !!busy) || undefined} onClick={() => !(open && busy) && setOpen(!open)}>
           <ChevronRight size={14} aria-hidden /> Client review pages
         </button>
       </h3>
