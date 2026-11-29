@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { ArrowRight, CircleAlert, Folder, FolderOpen, Moon, Pin, Plus, Search, Settings, Sun, Users, X } from 'lucide-react';
 import type { RecentProject, TrustRequest } from '@shared/api';
-import { api, errorText, getState, restoreLayout, setState, toast, useStore, whenThemesReady } from './store';
+import { api, errorText, getState, memoryRelease, restoreLayout, setState, toast, useStore, whenThemesReady } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { Disclosure, openDialogs, Spinner } from './components/ui';
 import { NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
@@ -17,7 +17,6 @@ import { RecentPreviewIntent } from './lib/recent-preview-intent';
 import starterRoom from './assets/starter-room.webp';
 import './Welcome.css';
 import { prefetchKeptPage, releaseKeptPage } from './lib/kept-page';
-import { memoryRelease } from './lib/release-memory';
 
 export function BrandMark() {
   return (

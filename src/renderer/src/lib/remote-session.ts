@@ -8,7 +8,7 @@ import type { LiveAiTurn } from '@shared/live/ai';
 import { LIVE_BATCH_LABEL_MAX } from '@shared/live/limits';
 import { refKey, type ProjectState } from '@shared/types';
 import { pageShowing } from '@shared/page-shell';
-import { api, confirmDialog, getState, keepUnsent, SAID_ELSEWHERE, setState, toast, transport, useStore, type State } from '../store';
+import { api, confirmDialog, getState, keepUnsent, memoryRelease, SAID_ELSEWHERE, setState, toast, transport, useStore, type State } from '../store';
 import { IDLE_LIVE, sharedSelection } from './live-session';
 import { presenceOf } from './live-host';
 import { remoteApplyResult, remoteOpening, remoteSnapshot, type AdmittedRemote } from './remote-snapshot';
@@ -18,7 +18,6 @@ import { readUnsent, sameUnsent, typedBeingSent, type UnsentText } from './pendi
 import { fieldKey } from './held';
 import { keptDraftsIn } from './kept-drafts';
 import type { RemoteApi } from './transport';
-import { memoryRelease } from './release-memory';
 
 /**
  * The editor's side of being a guest in another computer's live session: the remote shell (#766). The main process

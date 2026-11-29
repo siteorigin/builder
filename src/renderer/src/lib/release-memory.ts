@@ -5,9 +5,10 @@
  * it. So once Welcome has stood, uncovered and with no open, create or join begun, for `RELEASE_AFTER_MS` after a close,
  * the renderer is asked to give it back (Electron's webFrame.clearCache, `api.app.releaseMemory`): once per close,
  * never at a fresh launch, never while a project is open or opening, and never in the moments a reopen made at once
- * needs (#1808).
+ * needs (#1808). An open that closes the project before it (File > Open Project… over an open project) goes through
+ * the bridge, which gives nothing back while it is under way (src/preload/release-gate.ts). The editor window's own
+ * is `memoryRelease` (store.ts).
  */
-import { api } from '../store';
 
 /**
  * How long Welcome stands after a close before the memory goes back: long past a reopen made at once (the benchmark's
@@ -52,18 +53,14 @@ export function createMemoryRelease(release: () => void, afterMs = RELEASE_AFTER
       stop();
     },
     stands() {
-      standing++;
-      restart();
+      // Only Welcome's coming and going counts: a second standing while it already stands moves nothing.
+      if (standing++ === 0) restart();
       let ended = false;
       return () => {
         if (ended) return;
         ended = true;
-        standing--;
-        restart();
+        if (--standing === 0) stop();
       };
     }
   };
 }
-
-/** The editor window's own. */
-export const memoryRelease = createMemoryRelease(() => api.app.releaseMemory());

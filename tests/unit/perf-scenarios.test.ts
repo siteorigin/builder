@@ -2143,41 +2143,53 @@ describe('memory', () => {
     expect(chainFor(['welcomeReopens']).map((s) => s.name)).toEqual(['launch', 'welcomeReopens']);
     expect(() => chainFor(['welcomeReopens', 'open'])).toThrow('Memory scenarios (welcomeReopens) are run on their own');
     expect(() => chainFor(['welcomeReopens', 'reopen'])).toThrow('are run one at a time');
+    // Each reading's editor its own figure, so a growth taken between the wrong two readings shows.
     const all = [
       reading('welcome', 150, 'rest', { editor: 100 }),
       reading('canvas1', 260, 'rest', { editor: 140, devServer: 300 }),
       reading('canvas2', 262, 'rest', { editor: 145, devServer: 310 }),
       reading('closed1', 190, 'rest', { editor: 104 }),
-      reading('closed30', 195, 'rest', { editor: 106 }),
-      reading('closed31', 196, 'rest', { editor: 107 }),
-      reading('closed32', 197, 'rest', { editor: 105, preview: 30 })
+      reading('closed30', 195, 'rest', { editor: 110 }),
+      reading('closed31', 196, 'rest', { editor: 117 }),
+      reading('closed32', 197, 'rest', { editor: 125, preview: 30 })
     ];
-    // The resident set the main process gives for the editor 16 s after each close read; the editor's own copy of the
-    // mark carries the editor's counters, never the figure.
-    const resident: Array<[number, number]> = [[1, 230], [30, 231], [31, 339], [32, 340]];
-    const marks = resident.flatMap(([close, mib], i) => [
-      m('welcomeReopens.editorWorkingSet', 1000 * (i + 1), { attrs: { scenario: 'welcomeReopens', close, bytes: mib * MiB } }),
-      r('welcomeReopens.editorWorkingSet', 1000 * (i + 1), { attrs: { scenario: 'welcomeReopens', close, bytes: 1 } })
-    ]);
+    // The resident set the main process gave for the editor 16 s after each close read: down at the 31st here, so the
+    // step's sign shows. The editor's own copy of each mark, and another scenario's mark, never stand in for it.
+    const resident: Array<[number, number]> = [[1, 230], [30, 339], [31, 231], [32, 240]];
+    const marks = [
+      m('welcomeReopens.editorWorkingSet', 500, { attrs: { scenario: 'reopen', close: 30, bytes: 999 * MiB } }),
+      ...resident.flatMap(([close, mib], i) => [
+        r('welcomeReopens.editorWorkingSet', 1000 * (i + 1), { attrs: { scenario: 'welcomeReopens', close, bytes: 7 * MiB } }),
+        m('welcomeReopens.editorWorkingSet', 1000 * (i + 1), { attrs: { scenario: 'welcomeReopens', close, bytes: mib * MiB } })
+      ])
+    ];
     const got = welcomeReopens.measure(new Trace(marks), facts, all);
     expect(got.missing).toEqual([]);
     const v = (k: string) => got.metrics[k].value / (got.metrics[k].unit === 'memory' ? MiB : 1);
-    expect([v('memory.welcome.mem.editor'), v('memory.canvas1.mem.editor'), v('memory.canvas2.mem.devServer'), v('memory.closed31.mem.editor'), v('memory.closed32.processes.preview')]).toEqual([100, 140, 310, 107, 1]);
+    expect(WELCOME_REOPEN_READINGS.map((label) => v(`memory.${label}.mem.editor`))).toEqual([100, 140, 145, 104, 110, 117, 125]);
+    expect([v('memory.canvas2.mem.devServer'), v('memory.closed32.processes.preview'), v('memory.closed1.heap.editor')]).toEqual([310, 1, 20]);
     // The editor's footprint at rest, read after a collection, and its resident set before one are two figures.
-    expect(resident.map(([close]) => v(`welcomeReopens.closed${close}.editorWorkingSet`))).toEqual([230, 231, 339, 340]);
-    expect(v('welcomeReopens.step31.editorWorkingSet')).toBe(108);
-    expect([v('memory.firstClose.growth.mem.editor'), v('memory.step31.growth.mem.editor'), v('memory.laterCloses.growth.mem.editor'), v('memory.overWelcome.growth.mem.editor')]).toEqual([4, 1, 1, 5]);
-    expect([v('memory.overWelcome.growth.mem.preview'), v('memory.overWelcome.growth.processes'), v('memory.overWelcome.growth.total')]).toEqual([30, 1, 82]);
-    // A close's resident set not read is missing, never zero, and so is the step that needs it.
-    const unread = welcomeReopens.measure(new Trace(marks.filter((x) => !(x.proc === 'main' && x.attrs?.close === 31))), facts, all);
-    expect(unread.missing).toEqual(['welcomeReopens.editorWorkingSet (close 31)']);
-    expect(unread.metrics['welcomeReopens.step31.editorWorkingSet']).toBeUndefined();
+    expect(resident.map(([close]) => v(`welcomeReopens.closed${close}.editorWorkingSet`))).toEqual([230, 339, 231, 240]);
+    expect(v('welcomeReopens.step31.growth.editorWorkingSet')).toBe(-108);
+    expect([v('memory.firstClose.growth.mem.editor'), v('memory.step31.growth.mem.editor'), v('memory.laterCloses.growth.mem.editor'), v('memory.overWelcome.growth.mem.editor')]).toEqual([4, 7, 21, 25]);
+    expect([v('memory.overWelcome.growth.mem.preview'), v('memory.overWelcome.growth.processes'), v('memory.overWelcome.growth.total')]).toEqual([30, 1, 102]);
+    // A close's resident set not read, or read as nothing (the system gave no figure), is missing, never a zero, and so
+    // is the step that needs it.
+    for (const bad of [null, { bytes: 0 }, { bytes: null }, { bytes: 'n/a' }]) {
+      const marked = bad === null ? marks.filter((x) => !(x.proc === 'main' && x.attrs?.scenario === 'welcomeReopens' && x.attrs?.close === 31)) : marks.map((x) => (x.proc === 'main' && x.attrs?.scenario === 'welcomeReopens' && x.attrs?.close === 31 ? { ...x, attrs: { ...x.attrs, ...bad } } : x));
+      const unread = welcomeReopens.measure(new Trace(marked as PerfRecord[]), facts, all);
+      expect(unread.missing).toEqual(['welcomeReopens.editorWorkingSet (close 31)']);
+      expect(unread.metrics['welcomeReopens.closed31.editorWorkingSet']).toBeUndefined();
+      expect(unread.metrics['welcomeReopens.step31.growth.editorWorkingSet']).toBeUndefined();
+      expect(unread.metrics['welcomeReopens.closed30.editorWorkingSet'].value).toBe(339 * MiB);
+    }
     // A reading not taken, and every growth that needs it, is missing.
     const lacking = welcomeReopens.measure(new Trace(marks), facts, all.filter((x) => x.label !== 'closed30'));
     expect(lacking.missing).toEqual(['memory reading closed30']);
-    expect(Object.keys(lacking.metrics).some((k) => k.startsWith('memory.step31'))).toBe(false);
+    expect(Object.keys(lacking.metrics).some((k) => k.startsWith('memory.step31') || k.startsWith('memory.closed30'))).toBe(false);
+    expect(lacking.metrics['memory.laterCloses.growth.mem.editor'].value).toBe(21 * MiB);
     // A peak is not a reading at rest.
-    expect(welcomeReopens.measure(new Trace(marks), facts, all.map((x) => (x.label === 'canvas2' ? { ...x, kind: 'peak' as const } : x))).missing).toEqual(['memory reading canvas2']);
+    for (const label of ['canvas2', 'closed31']) expect(welcomeReopens.measure(new Trace(marks), facts, all.map((x) => (x.label === label ? { ...x, kind: 'peak' as const } : x))).missing).toEqual([`memory reading ${label}`]);
   });
 
   it('memoryBrowse: report the canvas, the pages and the previews, what each stretch left behind, and a reading not taken as missing', () => {

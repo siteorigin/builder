@@ -8,12 +8,11 @@ import { showcaseHome, showcasePages } from '@catalogue/showcase';
 import { isImeComposing } from '../lib/ime';
 import { endEditingHold, settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
-import { api, errorText, toast, useStore } from '../store';
+import { api, errorText, memoryRelease, toast, useStore } from '../store';
 import { loadEditor } from '../lib/editor-module';
 import { usePackPreview, usePreviewExtent } from './PackPreview';
 import { Field, Modal, Spinner, SwitchRow } from './ui';
 import { perfMark, perfMarkAtCommit } from '../lib/perf';
-import { memoryRelease } from '../lib/release-memory';
 import './ProjectDialogs.css';
 
 /*

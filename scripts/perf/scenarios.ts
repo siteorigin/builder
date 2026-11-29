@@ -2974,13 +2974,15 @@ export const welcomeReopens: Scenario = {
       expect((await snapshotOf(win)) === null, `a project is still open after close ${cycle}`);
       const read = (WELCOME_REOPEN_CLOSES as readonly number[]).includes(cycle);
       if (read) {
-        await sleep(closedAt + WELCOME_RSS_AFTER_MS - Date.now());
+        await sleep(Math.max(0, closedAt + WELCOME_RSS_AFTER_MS - Date.now()));
         const editor = await sameEditor(`after close ${cycle}`);
+        // A figure the system could not give (Electron reports 0 then) is no reading: never a resident set of nothing.
+        expect(Number.isFinite(editor.workingSet) && editor.workingSet > 0, `the editor's resident set could not be read after close ${cycle}`);
         await ctx.mark('welcomeReopens.editorWorkingSet', { scenario: 'welcomeReopens', close: cycle, bytes: editor.workingSet });
       }
-      // Welcome is left as long after every close, read or not, so every cycle is the same work: never a run of
-      // reopens made at once (that is quickReopen's).
-      await sleep(closedAt + CLOSED_AFTER_MS - Date.now());
+      // Welcome is left at least as long after every close, read or not: never a run of reopens made at once (that is
+      // quickReopen's).
+      await sleep(Math.max(0, closedAt + CLOSED_AFTER_MS - Date.now()));
       if (read) await probe.rest(`closed${cycle}`);
     }
     await sameEditor('after the last close');
@@ -2991,15 +2993,22 @@ export const welcomeReopens: Scenario = {
     for (const label of WELCOME_REOPEN_READINGS) readingMetrics(m, label, reading(label));
     for (const [name, from, to] of WELCOME_REOPEN_GROWTHS) growthMetrics(m, name, reading(from), reading(to));
     // The editor's resident set 16 s after the closes read, before any collection of the reading's: the figure #1941 saw.
+    // A mark without a figure is missing, never a zero.
     const resident = new Map<number, number>();
     for (const close of WELCOME_REOPEN_CLOSES) {
-      const mark = m.need(`welcomeReopens.editorWorkingSet (close ${close})`, trace.first('welcomeReopens.editorWorkingSet', (r) => forScenario('welcomeReopens', 'main')(r) && r.attrs?.close === close));
-      if (!mark) continue;
-      resident.set(close, Number(mark.attrs?.bytes));
-      m.count(`welcomeReopens.closed${close}.editorWorkingSet`, Number(mark.attrs?.bytes), 'memory');
+      const what = `welcomeReopens.editorWorkingSet (close ${close})`;
+      const mark = trace.first('welcomeReopens.editorWorkingSet', (r) => forScenario('welcomeReopens', 'main')(r) && r.attrs?.close === close);
+      const bytes = typeof mark?.attrs?.bytes === 'number' && Number.isFinite(mark.attrs.bytes) && mark.attrs.bytes > 0 ? mark.attrs.bytes : undefined;
+      if (bytes === undefined) {
+        m.need(what, undefined);
+        continue;
+      }
+      resident.set(close, bytes);
+      m.count(`welcomeReopens.closed${close}.editorWorkingSet`, bytes, 'memory');
     }
+    // Signed, as a growth is (results.ts isGrowthMetric): never read as a percentage of itself.
     const [before, after] = [resident.get(30), resident.get(31)];
-    if (before !== undefined && after !== undefined) m.count('welcomeReopens.step31.editorWorkingSet', after - before, 'memory');
+    if (before !== undefined && after !== undefined) m.count('welcomeReopens.step31.growth.editorWorkingSet', after - before, 'memory');
     return m;
   }
 };

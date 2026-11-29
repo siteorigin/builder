@@ -324,6 +324,21 @@ describe('memory in results', () => {
     expect(changeMarkdown(compareResults(x, y), x, y)).toContain('| edit.delta | -5 | -3 | 40.0% |');
   });
 
+  it('read a scenario’s own growth as signed too: a step that changed sign is changed, never a percentage (#1941)', () => {
+    const step = 'welcomeReopens.step31.growth.editorWorkingSet';
+    const rss = 'welcomeReopens.closed31.editorWorkingSet';
+    const run = (s: number, r: number) => result([memoryCase({ 'memory.closed31.total': [300, 300, 300], [step]: [s, s, s], [rss]: [r, r, r] })]);
+    const [a, b] = [run(-20, 300), run(20, 240)];
+    const metrics = compareResults(a, b)[0].metrics;
+    const grew = metrics.find((m) => m.metric === step)!;
+    expect([grew.delta, grew.changePct, grew.verdict]).toEqual([40 * MiB, null, 'changed']);
+    const md = changeMarkdown(compareResults(a, b), a, b);
+    expect(md).toMatch(/\| welcomeReopens\.step31\.growth\.editorWorkingSet \| -20\.0 MiB \| 20\.0 MiB \| changed \|/);
+    expect(md).not.toContain('200.0%');
+    // A reading's own figure is not a growth: it keeps its percentage.
+    expect(metrics.find((m) => m.metric === rss)!.changePct).toBe(-20);
+  });
+
   it('print the editor’s DOM as counts in its reading’s table, and its growth as a signed count, never a percentage', () => {
     const run = (elements: number, grew: number) =>
       result([memoryCase({ 'memory.canvas.total': [600, 600, 600], 'memory.canvas.processes': [3, 3, 3], 'memory.canvas.dom.editor.elements': [elements, elements, elements], 'memory.edits.growth.total': [1, 1, 1], 'memory.edits.growth.processes': [0, 0, 0], 'memory.edits.growth.dom.editor.elements': [grew, grew, grew] }, [['canvas', 'rest']])]);

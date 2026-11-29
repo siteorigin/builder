@@ -30,6 +30,19 @@ describe('giving back what a closed project left in the editor’s renderer (#19
     expect(release).toHaveBeenCalledTimes(1);
   });
 
+  it('owes nothing more once given back: Welcome covered and uncovered again gives nothing back twice for one close', () => {
+    vi.useFakeTimers();
+    const { r, release } = made();
+    r.owed();
+    const ended = r.stands();
+    vi.advanceTimersByTime(AFTER);
+    expect(release).toHaveBeenCalledTimes(1);
+    ended();
+    r.stands();
+    vi.advanceTimersByTime(AFTER * 10);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
   it('gives nothing back at a fresh launch: Welcome standing with no project closed owes nothing', () => {
     vi.useFakeTimers();
     const { r, release } = made();
@@ -68,6 +81,11 @@ describe('giving back what a closed project left in the editor’s renderer (#19
     r.forgone();
     vi.advanceTimersByTime(AFTER * 10);
     expect(release).not.toHaveBeenCalled();
+    // Nor once the chooser is closed and Welcome stands afresh: that close is forgone.
+    const again = r.stands();
+    vi.advanceTimersByTime(AFTER * 10);
+    expect(release).not.toHaveBeenCalled();
+    again();
     // The next close owes again, and is given back in its own time.
     r.owed();
     vi.advanceTimersByTime(AFTER);
@@ -88,19 +106,40 @@ describe('giving back what a closed project left in the editor’s renderer (#19
     expect(release).toHaveBeenCalledTimes(1);
   });
 
-  it('ends a standing once however often it is ended, and counts while any standing is left', () => {
+  it('counts from when Welcome first stood while any standing is left, and ends a standing once however often it is ended', () => {
     vi.useFakeTimers();
     const { r, release } = made();
     r.owed();
     const first = r.stands();
+    vi.advanceTimersByTime(AFTER / 2);
+    // A second standing, and the first one's end, while Welcome stands throughout, move nothing.
     const second = r.stands();
     first();
     first();
-    vi.advanceTimersByTime(AFTER);
+    vi.advanceTimersByTime(AFTER / 2 - 1);
+    expect(release).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
     expect(release).toHaveBeenCalledTimes(1);
-    r.owed();
+    // The last standing ended: a close owes again, and nothing counts until Welcome stands again.
     second();
+    second();
+    r.owed();
     vi.advanceTimersByTime(AFTER * 2);
+    expect(release).toHaveBeenCalledTimes(1);
+    r.stands();
+    vi.advanceTimersByTime(AFTER);
+    expect(release).toHaveBeenCalledTimes(2);
+  });
+
+  it('waits the time it is given', () => {
+    vi.useFakeTimers();
+    const release = vi.fn();
+    const r = createMemoryRelease(release, 50);
+    r.owed();
+    r.stands();
+    vi.advanceTimersByTime(49);
+    expect(release).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
     expect(release).toHaveBeenCalledTimes(1);
   });
 });

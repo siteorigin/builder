@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import { api, applyAiEvent, detachedRun, getState, persistChatState, persistPlaces, projectHistory, restoreLayout, restoreRightTab, saveLocal, savedAltReview, setState, showConversation, claimNavigation, toast, transport, useStore, whenThemesReady } from './store';
+import { api, applyAiEvent, detachedRun, getState, memoryRelease, persistChatState, persistPlaces, projectHistory, restoreLayout, restoreRightTab, saveLocal, savedAltReview, setState, showConversation, claimNavigation, toast, transport, useStore, whenThemesReady } from './store';
 import { cleanDrafts, cleanGrants, cleanImages, moveDraft, moveImages, restorePlan } from './lib/chatDrafts';
 import { readFirstSteps } from '@shared/first-steps';
 import { Welcome } from './Welcome';
@@ -30,7 +30,6 @@ import { perfMarkAtCommit, perfOn, perfWork } from './lib/perf';
 import { editorModule, loadEditor } from './lib/editor-module';
 import { askRecentsEarly, takeEarlyRecents } from './lib/early-recents';
 import { followForTrace, reasonOf, traceEditor } from './lib/trace';
-import { memoryRelease } from './lib/release-memory';
 
 /** What Undo and Redo, and keys forwarded from the preview frame, act on right now. */
 function historyContext(): HistoryContext {

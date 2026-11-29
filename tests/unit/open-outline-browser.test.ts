@@ -364,6 +364,19 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await expect.poll(releases).toBe(1);
     await page.clock.runFor(60_000);
     expect(await releases()).toBe(1);
+    // Closed again, and the outline drawn over Welcome by an open this window's cards did not start: nothing counts
+    // while it covers Welcome, and the whole wait starts once Welcome is uncovered.
+    await send('project:closed', undefined);
+    await so('set', { openingProject: { id: 99, name: 'Coast Florist' }, openingSince: 0 });
+    await expect.poll(() => visible('.editor-skeleton')).toBe(true);
+    await page.clock.runFor(60_000);
+    expect(await releases()).toBe(1);
+    await so('set', { openingProject: null, openingSince: null });
+    await expect.poll(() => visible('.welcome')).toBe(true);
+    await page.clock.runFor(9_999);
+    expect(await releases()).toBe(1);
+    await page.clock.runFor(1);
+    await expect.poll(releases).toBe(2);
     // Closed again, then a recent project opened at once (#1808): nothing goes while it opens, nor once it has failed.
     await send('project:closed', undefined);
     await page.clock.runFor(1_000);
@@ -373,7 +386,7 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     await answerOpen({ ok: false, message: 'The project folder could not be read.' });
     await expect.poll(() => visible('.welcome')).toBe(true);
     await page.clock.runFor(60_000);
-    expect(await releases()).toBe(1);
+    expect(await releases()).toBe(2);
     // Closed again, and File > Open Project… chosen just before the ten seconds, its chooser left open: Welcome still
     // shows, and nothing goes for that close.
     await send('project:closed', undefined);
@@ -383,7 +396,7 @@ describe.skipIf(!browserInstalled)('opening a recent project shows one loading s
     expect((await opens())[1]).toEqual(['open', null, null]);
     await page.clock.runFor(60_000);
     expect(await visible('.welcome')).toBe(true);
-    expect(await releases()).toBe(1);
+    expect(await releases()).toBe(2);
   });
 
   it('keeps Welcome for an open that starts with a chooser (Find folder…)', async () => {
