@@ -90,6 +90,7 @@ beforeAll(async () => {
         <details><summary><h4>FAQ</h4></summary><p>Folded answer</p></details>
         <ul><li><h2 hidden>Gone</h2>Item under a hidden heading</li></ul>
         <ul><li>Parent <ol><li>Child</li></ol> tail</li></ul>
+        <ul><li>Options<div><ul style="display:contents"><li>Basic</li></ul></div>Details</li></ul>
         <script>window.secret = "Script words";</script>
         <select><option>Option words</option></select>
       </main>
@@ -192,7 +193,9 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
       { type: 'heading', level: 4, text: 'FAQ' },
       { type: 'item', list: 3, ordered: false, text: 'Item under a hidden heading' },
       { type: 'item', list: 4, ordered: false, text: 'Parent tail' },
-      { type: 'item', list: 5, ordered: true, text: 'Child' }
+      { type: 'item', list: 5, ordered: true, text: 'Child' },
+      { type: 'item', list: 6, ordered: false, text: 'Options Details' },
+      { type: 'item', list: 7, ordered: false, text: 'Basic' }
     ];
     expect(desk.copy).toEqual({ complete: true, blocks });
     // At a phone width, the phone's words in place of the desktop's, and the rest as they were.

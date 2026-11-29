@@ -190,13 +190,17 @@ const COPY = `(() => {
         continue;
       }
       if (c.nodeType !== Node.ELEMENT_NODE) continue;
+      // A list item's own list still ends the line it is on.
+      if (noLists && LISTS.has(c.localName)) {
+        out += '\\n';
+        continue;
+      }
       const how = accept(c);
       if (how === NodeFilter.FILTER_REJECT) continue;
       if (how === NodeFilter.FILTER_SKIP) {
         out += textOf(c, inLine, noLists);
         continue;
       }
-      if (noLists && LISTS.has(c.localName)) continue;
       if (c.localName === 'br') {
         out += '\\n';
         continue;
@@ -225,7 +229,8 @@ const COPY = `(() => {
   const readAlready = (node) => {
     const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
     const li = el && el.closest('li');
-    if (!li || (li === node && node.nodeType === Node.ELEMENT_NODE) || !read.has(li)) return false;
+    // What holds one of its lists (a wrapper around it) is walked for that list.
+    if (!li || (li === node && node.nodeType === Node.ELEMENT_NODE) || !read.has(li) || (node.nodeType === Node.ELEMENT_NODE && node.querySelector('ul, ol, menu'))) return false;
     const list = el.closest('ul, ol, menu');
     return !(list && li.contains(list));
   };
