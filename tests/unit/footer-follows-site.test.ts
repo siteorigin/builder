@@ -9,6 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { shellMenu } from '@engine/tree';
 import { followNote, followsSiteDescription, siteDescriptionNote } from '@shared/site-name';
+import { visibleReach } from '@agent/preview-check';
 
 const apply = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops);
 const run = (s: ProjectState, ...ops: EditOperation[]) => apply(s, ...ops).state;
@@ -164,5 +165,18 @@ describe('the footer’s tagline and the site’s description', () => {
     s = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer(s).id, prop: 'tagline', value: 'Calm rooms, made  well.' });
     s = run(s, { type: 'site.update', description: 'Calm rooms, made to last.' });
     expect(tagline(s)).toBe('Calm rooms, made to last.');
+  });
+});
+
+describe('what the AI’s preview check counts as reaching the shared parts', () => {
+  it('counts a collection added to the menus, and a description the footer’s tagline shows', () => {
+    const s = createStarterState('business', 'Riverside Studio', false);
+    expect(visibleReach([{ type: 'collection.create', collectionId: 'posts', addToNavigation: true }], s).shared).toBe(true);
+    expect(visibleReach([{ type: 'collection.create', collectionId: 'posts' }], s).shared).toBe(false);
+    expect(visibleReach([{ type: 'site.update', description: 'Furniture repair in Marlow.' }], s).shared).toBe(true);
+    // The same description, or one the footer doesn't show, is search only.
+    expect(visibleReach([{ type: 'site.update', description: s.site.description }], s).shared).toBe(false);
+    const own = run(s, { type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer(s).id, prop: 'tagline', value: 'Repairs since 1962.' });
+    expect(visibleReach([{ type: 'site.update', description: 'Furniture repair in Marlow.' }], own).shared).toBe(false);
   });
 });

@@ -857,6 +857,21 @@ describe('update_site_brand', () => {
     expect(await compileProject(s)).toEqual([]);
   });
 
+  it('keeps a tagline asked for in the same call as a new description the tagline followed (#1882)', async () => {
+    const start = createStarterState('business', 'Test Studio', false);
+    const was = start.site.description;
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Fast, honest repairs across the harbour.', tagline: was })], () => finish()]);
+    await run('New description, same tagline');
+    expect(session.state.site.description).toBe('Fast, honest repairs across the harbour.');
+    expect(shellProps(session.state, 'footer').tagline).toBe(was);
+  });
+
+  it('carries a new description into the footer’s tagline that showed the old one (#1882)', async () => {
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Fast, honest repairs across the harbour.' })], () => finish()]);
+    await run('New description');
+    expect(shellProps(session.state, 'footer').tagline).toBe('Fast, honest repairs across the harbour.');
+  });
+
   it('refuses a font that is not installed, naming the field, and changes nothing', async () => {
     const { session, adapter, run } = await setup([() => [call('f1', 'update_site_brand', { siteName: 'Nope', headingFont: 'Comic Sans', brandColor: 'blue' })], () => finish()]);
     await run('Rebrand');
