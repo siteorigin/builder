@@ -152,21 +152,40 @@ describe('text files attached to a request (#1925)', () => {
     expect(env.adapter.requests).toHaveLength(0);
   });
 
-  it('lets older parts of a file go once a small window is nearly full, keeping where to read them again', () => {
-    const big = 'x'.repeat(10000);
+  /** A run that has read `parts` of a file, each `size` characters, one per turn, in a 16,000-token window. */
+  const budgeted = (parts: Array<{ offset: number; size: number }>) => {
     const items: CanonicalItem[] = [{ kind: 'user', text: 'Read the CSV' }];
-    for (let i = 0; i < 5; i++) {
+    parts.forEach(({ offset, size }, i) => {
       const id = `r${i}`;
-      items.push({ kind: 'assistant', text: '', toolCalls: [{ id, name: 'read_attached_file', arguments: JSON.stringify({ fileId: prices.id, offset: i * 10000 }) }] });
-      items.push({ kind: 'tool_result', callId: id, name: 'read_attached_file', content: JSON.stringify({ ok: true, revision: 1, fileId: prices.id, name: 'prices.csv', chars: 60000, offset: i * 10000, nextOffset: (i + 1) * 10000, text: big }) });
-    }
+      items.push({ kind: 'assistant', text: '', toolCalls: [{ id, name: 'read_attached_file', arguments: JSON.stringify({ fileId: prices.id, offset }) }] });
+      items.push({ kind: 'tool_result', callId: id, name: 'read_attached_file', content: JSON.stringify({ ok: true, revision: 1, fileId: prices.id, name: 'prices.csv', chars: 60000, offset, nextOffset: offset + size, text: 'x'.repeat(size) }) });
+    });
     const r = applyContextBudget(items, { system: 'You edit websites.', tools: [], capabilities: { contextWindowTokens: 16000, maxOutputTokens: 2000 }, isMutation: () => false, revision: 1 });
+    return { r, bodies: items.filter((i): i is Extract<CanonicalItem, { kind: 'tool_result' }> => i.kind === 'tool_result').map((i) => JSON.parse(i.content)) };
+  };
+
+  it('lets older parts of a file go only when the request would not fit otherwise, keeping where to read them again', () => {
+    const { r, bodies } = budgeted([0, 1, 2, 3, 4, 5].map((i) => ({ offset: i * 10000, size: 10000 })));
     expect(r.overflow).toBe(false);
-    const bodies = items.filter((i): i is Extract<CanonicalItem, { kind: 'tool_result' }> => i.kind === 'tool_result').map((i) => JSON.parse(i.content));
-    // The oldest parts went first, each with the characters it held and how to read them again; the latest stay whole.
+    // The oldest part went first, with the characters it held and how to read them again; the latest stay whole.
     expect(bodies[0]).toEqual({ ok: true, revision: 1, superseded: `read_attached_file "prices.csv" (fileId ${prices.id}), characters 0–10000 of 60000. Read this part again (offset 0) before relying on its text.` });
-    expect(bodies.at(-1).text).toBe(big);
-    expect(bodies.at(-2).text).toBe(big);
+    expect(bodies.filter((b) => b.superseded).length).toBeLessThan(6);
+    expect(bodies.at(-1).text).toHaveLength(10000);
+    expect(bodies.at(-2).text).toHaveLength(10000);
+  });
+
+  it('keeps parts that fit together, however full the window, and never lets a shorter read stand in for a longer one', () => {
+    // Past the window's hard limit, but with room to answer: every part is kept, so none has to be read again.
+    const full = budgeted([0, 1, 2, 3, 4].map((i) => ({ offset: i * 10000, size: 10000 })));
+    expect(full.r.overflow).toBe(false);
+    expect(full.r.estimate).toBeGreaterThan(full.r.available * 0.8);
+    expect(full.bodies.every((b) => typeof b.text === 'string')).toBe(true);
+    // The start read again, shorter: the longer read still holds characters it did not return.
+    const shorter = budgeted([{ offset: 0, size: 10000 }, { offset: 10000, size: 10000 }, { offset: 0, size: 500 }, { offset: 20000, size: 9000 }, { offset: 29000, size: 9000 }]);
+    expect(shorter.bodies[0].text).toHaveLength(10000);
+    // And the same part read again whole does stand in for it.
+    const again = budgeted([{ offset: 0, size: 10000 }, { offset: 10000, size: 10000 }, { offset: 0, size: 10000 }, { offset: 20000, size: 9000 }, { offset: 29000, size: 9000 }]);
+    expect(again.bodies[0].superseded).toMatch(/characters 0–10000/);
   });
 
   it('names a summarised request’s text files by ID, so they can still be read', () => {

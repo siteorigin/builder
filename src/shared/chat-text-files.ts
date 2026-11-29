@@ -46,11 +46,12 @@ export function textBytes(text: string): number {
 }
 
 /**
- * Control characters a text file never holds: everything below a space but tab, line feed and carriage return. (Each
- * of those three takes two characters as JSON, so a part read of a file always fits in one tool result.)
+ * Control characters a text file never holds: everything below a space but tab, line feed, form feed and carriage
+ * return. (Each of those takes two characters as JSON, so a part read of a file always fits in one tool result; a
+ * vertical tab would take six.)
  */
 // eslint-disable-next-line no-control-regex
-const BINARY = /[\u0000-\u0008\u000B-\u000C\u000E-\u001F]/;
+const BINARY = /[\u0000-\u0008\u000B\u000E-\u001F]/;
 /** Half of a surrogate pair standing alone: no UTF-8 text decodes to one. */
 const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
 
@@ -59,7 +60,13 @@ export function textFileName(path: string): string {
   const base = fileBaseName(path);
   if (base.length <= MAX_NAME) return base;
   const ext = /\.[^.]+$/.exec(base)?.[0] ?? '';
-  return `${base.slice(0, MAX_NAME - ext.length - 1)}…${ext}`;
+  // By whole characters, so an emoji is never cut in half.
+  let head = '';
+  for (const ch of base) {
+    if (head.length + ch.length > MAX_NAME - ext.length - 1) break;
+    head += ch;
+  }
+  return `${head}…${ext}`;
 }
 
 /**
@@ -90,7 +97,7 @@ export const filesBytes = (files: readonly ChatTextFile[]): number => files.redu
 export function readTextFile(raw: unknown): ChatTextFile | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const f = raw as Record<string, unknown>;
-  if (typeof f.id !== 'string' || !/^tf_[a-z0-9]+$/.test(f.id) || typeof f.name !== 'string' || typeof f.text !== 'string') return null;
+  if (typeof f.id !== 'string' || !/^tf_[a-z0-9]{1,32}$/.test(f.id) || typeof f.name !== 'string' || typeof f.text !== 'string') return null;
   const name = textFileName(f.name);
   if (!isTextFileName(name) || !f.text.trim() || textBytes(f.text) > MAX_TEXT_FILE_BYTES || BINARY.test(f.text) || LONE_SURROGATE.test(f.text)) return null;
   return { id: f.id, name, text: f.text };

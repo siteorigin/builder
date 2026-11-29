@@ -64,9 +64,10 @@ describe('which files can be attached, and how they are read', () => {
     expect(decodeTextFile('terms.md', enc('# Terms\r\n\n\tCafé “quoted”'))).toEqual({ text: '# Terms\r\n\n\tCafé “quoted”' });
     expect(decodeTextFile('a.csv', new Uint8Array([0xef, 0xbb, 0xbf, ...enc('a,b\n1,2')]))).toEqual({ text: 'a,b\n1,2' });
     expect(decodeTextFile('x.txt', new Uint8Array([0x68, 0x00, 0x69]))).toEqual({ error: '“x.txt” isn’t a text file.' });
-    // A vertical tab or form feed takes six characters as JSON: a part read of such a file would not fit one result.
+    // A vertical tab takes six characters as JSON: a part read of such a file would not fit one result.
     expect(decodeTextFile('vt.txt', enc('a\u000bb'))).toEqual({ error: '“vt.txt” isn’t a text file.' });
-    expect(decodeTextFile('ff.txt', enc('a\u000cb'))).toEqual({ error: '“ff.txt” isn’t a text file.' });
+    // A form feed takes two, as a tab does: it is text.
+    expect(decodeTextFile('ff.txt', enc('a\u000cb'))).toEqual({ text: 'a\u000cb' });
     expect(decodeTextFile('latin.txt', new Uint8Array([0x63, 0x61, 0x66, 0xe9]))).toEqual({ error: '“latin.txt” isn’t UTF-8 text. Save it as UTF-8 and attach it again.' });
     expect(decodeTextFile('blank.md', enc('  \n '))).toEqual({ error: '“blank.md” is empty.' });
     expect(decodeTextFile('none.md', new Uint8Array())).toEqual({ error: '“none.md” is empty.' });
@@ -141,6 +142,10 @@ describe('text files with the unsent message', () => {
     expect(name.endsWith('….md')).toBe(true);
     expect(checkTextFiles(r.added)).toEqual({ files: r.added });
     expect(drafts.cleanTextFiles(r.files)).toEqual(r.files);
+    // Never half an emoji.
+    const shortened = textFileName(`${'a'.repeat(194)}😀😀😀.csv`);
+    expect(shortened).toBe(`${'a'.repeat(194)}….csv`);
+    expect(readTextFile({ id: 'tf_x', name: `${'b'.repeat(194)}😀zzz.tsv`, text: 'x' })?.name).toBe(`${'b'.repeat(194)}….tsv`);
   });
 
   it('counts a message’s room in bytes of UTF-8, not characters', () => {

@@ -72,6 +72,8 @@ interface ReadInfo {
   entryId?: string;
   /** inspect_layout: the elements it was narrowed to (see layoutScope), absent for a check of the whole page. */
   scope?: string;
+  /** read_attached_file: the characters of the file it returned, from the first to just past the last. */
+  range?: [number, number];
 }
 
 /** What read_project adds to the summary on request; pages and the shared header and footer come with every read. */
@@ -166,9 +168,13 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     return { ...base, target: `seo-audit:${JSON.stringify([pageId, pillar, Number(args.offset ?? 0), Number(args.linkOffset ?? 0)])}` };
   }
   if (item.name === 'read_attached_file') {
-    // Each part of a file the user attached (#1925) is its own read: the same part read again stands in for it.
+    // A part of a file the user attached (#1925): only a later read that returned at least the same characters stands in
+    // for it. One cut short says nothing certain about what it returned, so it never stands in for another.
     const fileId = String(body?.fileId ?? args.fileId ?? '');
-    return fileId ? { ...base, target: `attached:${JSON.stringify([fileId, Number(body?.offset ?? args.offset ?? 0)])}` } : null;
+    if (!fileId) return null;
+    const from = Number(body?.offset ?? args.offset ?? 0);
+    const range: [number, number] = [from, typeof body?.text === 'string' ? from + body.text.length : from];
+    return { ...base, ...(typeof body?.text === 'string' ? {} : { partial: true }), target: `attached:${fileId}`, range };
   }
   if (item.name === 'audit_performance') {
     // The page it was narrowed to, the part it showed, and the measurement it read: a newer export is a new read.
@@ -193,6 +199,8 @@ function replaces(newer: ReadInfo, older: ReadInfo): boolean {
   if (newer.name === 'read_project') return older.extras!.every((s) => newer.extras!.includes(s));
   // A check of some elements never stands in for one of the page, nor of other elements.
   if (newer.name === 'inspect_layout' && newer.scope !== undefined) return newer.scope === older.scope;
+  // A part of an attached file is replaced only by one that returned all of its characters.
+  if (newer.name === 'read_attached_file') return !newer.partial && newer.range![0] <= older.range![0] && newer.range![1] >= older.range![1];
   // Only a complete read is known to show every line it covers.
   if (newer.name === 'read_source') return !newer.partial && newer.lines![0] <= older.lines![0] && newer.lines![1] >= older.lines![1];
   return true;
@@ -374,20 +382,21 @@ export function applyContextBudget(
           collapsed.add(r);
         }
       }
-      // A part of a file the user attached never goes stale, but can be read again: the older parts go next, oldest
-      // first, so a small window can read a long file through (#1925).
-      for (const r of reads) {
-        if (collapsed.has(r) || r.index >= protectedFrom || estimate <= available * HARD_LIMIT) continue;
-        if (r.name === 'read_attached_file') {
-          collapse(r);
-          collapsed.add(r);
-        }
-      }
       // A contract or a source does not go stale by itself (a change that removes one need not name it), so it
       // is only given up after the reads it was used with, once anything has changed.
       for (const r of reads) {
         if (collapsed.has(r) || r.index >= protectedFrom || estimate <= available * HARD_LIMIT) continue;
         if ((r.name === 'read_component' || r.name === 'read_source') && r.index < lastMutation) collapse(r);
+      }
+      // A part of a file the user attached never goes stale, and the model may need several parts at once, so they go
+      // last, oldest first, and only while the request would otherwise not fit: a small window can then still read a
+      // long file through, and parts that fit together are never given up (#1925).
+      for (const r of reads) {
+        if (collapsed.has(r) || r.index >= protectedFrom || window - estimate >= Math.min(MIN_OUTPUT_TOKENS, maxOutputTokens)) continue;
+        if (r.name === 'read_attached_file') {
+          collapse(r);
+          collapsed.add(r);
+        }
       }
     }
   }
