@@ -829,7 +829,7 @@ type RuleSet = {
 const containerLists = (): Record<ContainerScope, string[]> => ({ 'cq-narrow': [], 'cq-medium': [], 'cq-wide': [] });
 const sizeLists = (): Record<StyleScope, string[]> => ({ base: [], phone: [], tablet: [], desktop: [], ...containerLists() });
 const copyLists = () => ({ phone: [] as string[], tablet: [] as string[] });
-const newRules = (): RuleSet => ({ base: [], wide: [], phone: [], tablet: [], desktop: [], container: containerLists(), reduced: [], states: { groupHover: sizeLists(), groupFocus: sizeLists(), hover: sizeLists(), focus: sizeLists(), active: sizeLists() }, copies: { rest: copyLists(), groupHover: copyLists(), groupFocus: copyLists(), hover: copyLists(), focus: copyLists(), active: copyLists() } });
+const newRules = (): RuleSet => ({ base: [], wide: [], phone: [], tablet: [], desktop: [], container: containerLists(), reduced: [], states: { groupHover: sizeLists(), groupFocus: sizeLists(), hover: sizeLists(), selected: sizeLists(), focus: sizeLists(), active: sizeLists() }, copies: { rest: copyLists(), groupHover: copyLists(), groupFocus: copyLists(), hover: copyLists(), selected: copyLists(), focus: copyLists(), active: copyLists() } });
 const WIDE_QUERY = '(min-width: 768px)';
 /**
  * Where each interactive state applies. `:where()` adds no weight, so a state rule is exactly as strong as the rule it
@@ -838,7 +838,17 @@ const WIDE_QUERY = '(min-width: 768px)';
  * keyboard, so the card it wraps (its one child) shows those states with it. A card that is a link itself takes them
  * on its own element.
  */
-const STATE_PSEUDO: Record<Exclude<StyleState, GroupStyleState>, string> = { hover: ':hover', focus: ':focus-visible, .so-action:focus-visible > *', active: ':active, .so-action:active > *' };
+const STATE_PSEUDO: Record<Exclude<StyleState, GroupStyleState>, string> = { hover: ':hover', selected: '[aria-selected="true"], [aria-pressed="true"], [aria-expanded="true"]', focus: ':focus-visible, .so-action:focus-visible > *', active: ':active, .so-action:active > *' };
+/**
+ * A `selected` rule is written six pseudo-classes heavier than its element's own selector (`:not(:root)` holds for
+ * every element but the page's root and weighs a class), in every layer alike. The theme styles a chosen tab, segment
+ * or toggle itself, with rules as heavy as three or four classes (a segmented control's chosen button, a tab's chosen
+ * label), and what the author sets for it must win over them, and over every layer's resting values and hover, focus
+ * and pressed rules: a chosen button looks chosen wherever its colours are set at rest. The layers keep their order
+ * among themselves (a variant's, placement's or item's over the design's), and written last of the states. The styles the Inspector shows and the
+ * folds of detaching and pasting rank a selected rule above every resting one to match (SELECTED_STATE_BOOST).
+ */
+const SELECTED_WEIGHT = ':not(:root)'.repeat(6);
 /** Hover rules apply only where a pointer can hover, so a tap on a touch screen never leaves one stuck on. */
 const HOVER_QUERY = '(hover: hover)';
 /**
@@ -1177,7 +1187,7 @@ function addStateRules(rules: RuleSet, raw: string, input: ResponsiveStyles, opt
       if (!props || typeof props !== 'object') continue;
       const decls: string[] = [];
       const media = opts.link ? undefined : opts.media;
-      const selector = wrap(group ? groupStateSelector(base, state) : `${base}:where(${STATE_PSEUDO[state]})`);
+      const selector = wrap(group ? groupStateSelector(base, state) : `${base}:where(${STATE_PSEUDO[state]})${state === 'selected' ? SELECTED_WEIGHT : ''}`);
       for (const k of Object.keys(props).sort((a, b) => ORDER(a) - ORDER(b) || a.localeCompare(b))) {
         if (!isStateStyleProp(k, state)) continue;
         if (k === 'backgroundImage') {

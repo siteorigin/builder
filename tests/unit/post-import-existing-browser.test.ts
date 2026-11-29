@@ -7,7 +7,7 @@ import { resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import type { PostImportPreview, PostImportPreviewPost } from '@shared/api';
+import type { PostImportPreview, PostImportPreviewPage, PostImportPreviewPost } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -37,7 +37,7 @@ const BRIDGE = `
   window.__calls = [];
   window.__modal = undefined;
   const project = new Proxy({}, { get: (_, key) =>
-    key === 'commitPostImport' ? async (...a) => (window.__calls.push(['commit', ...a]), { ok: true, imported: 1, updated: a[3] === 'update' ? 2 : 0 })
+    key === 'commitPostImport' ? async (...a) => (window.__calls.push(['commit', ...a]), window.__result ?? { ok: true, imported: 1, updated: a[3] === 'update' ? 2 : 0 })
     : key === 'cancelPostImport' ? async (...a) => void window.__calls.push(['cancel', ...a])
     : any('project.' + String(key)) });
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
@@ -78,6 +78,8 @@ const preview = (posts: PostImportPreviewPost[], over: Partial<PostImportPreview
   archiveRedirects: { kept: 0, pending: 0, lost: [] },
   skipped: [],
   oldSiteLinks: [],
+  pages: [],
+  pageAddresses: { kept: 0, pending: 0, lost: 0 },
   problems: [],
   update: { posts: posts.filter((p) => p.existing).length, pictures: 2, missing: [], newTerms: { categories: [], tags: [] }, oldSiteLinks: [], archiveRedirects: { kept: 0, pending: 0, lost: [] }, problems: [] },
   ...over
@@ -101,7 +103,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(errors).toEqual([]);
   });
 
-  const open = async (p: PostImportPreview) => {
+  const open = async (p: PostImportPreview, ready = 'post-import-existing-count') => {
     page = await (await browser.newContext({ viewport: { width: 1200, height: 800 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -113,7 +115,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
       return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${project}; window.__preview = ${data};</script><script src="/app.js"></script>` });
     });
     await page.goto(`${SITE}/`);
-    await page.getByTestId('post-import-existing-count').waitFor();
+    await page.getByTestId(ready).waitFor();
   };
 
   it('says every post is already here and, skipping them, only closes', async () => {
@@ -191,5 +193,58 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     await page.getByTestId('post-import-confirm').click();
     await page.waitForFunction('window.__modal === null');
     expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'skip']]);
+  });
+
+  const wpPage = (title: string, over: Partial<PostImportPreviewPage> = {}): PostImportPreviewPage => ({ title, from: title, route: `/${title.toLowerCase()}/`, oldPath: `/${title.toLowerCase()}/`, draft: false, notes: [], ...over });
+
+  it('issue 1847: lists the export’s pages, those to check first with why, and imports them with the posts', async () => {
+    const p = preview([post('Autumn'), post('Winter', { existing: true })], {
+      pages: [
+        wpPage('Membership'),
+        wpPage('About us', { route: '/about-2/', oldPath: '/about/', lostAddress: '/about/', notes: ['Its old address (/about/) can’t keep working, because it is the address of the page “About”.'] }),
+        wpPage('Plans', { draft: true, draftReason: 'it was private' }),
+        wpPage('Hours', { existing: true })
+      ],
+      pageAddresses: { kept: 2, pending: 1, lost: 1 }
+    });
+    p.update!.posts = 1;
+    await open(p);
+    expect(await page.getByTestId('post-import-pages-count').textContent()).toBe('2 published · 1 draft · 1 already here');
+    await page.getByText(/^1 keeps working · 1 once its page is published · 1 can’t$/).waitFor();
+    // The page whose old address another holds is shown with why, and so is the draft; the rest come in as they are.
+    await page.getByRole('heading', { name: 'Check these 2 pages' }).waitFor();
+    const rows = page.getByTestId('post-import-page-row');
+    expect(await rows.allTextContents()).toEqual([
+      'About us/about-2/Its old address (/about/) can’t keep working, because it is the address of the page “About”.',
+      'PlansDraft/plans/Kept as a draft: it was private.',
+      'Membership/membership/',
+      'Hours/hours/'
+    ]);
+    await page.getByRole('heading', { name: '1 other page comes in as it is' }).waitFor();
+    await page.getByText('1 page is already in the project, so it will be left as it is').waitFor();
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 1 post and 3 pages');
+    await page.getByTestId('post-import-update').check();
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 1 post and 3 pages, and update 1 post');
+    await page.getByLabel('Skip them').check();
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__toasts')).toEqual(['Imported 1 post and 3 pages.']);
+  });
+
+  it('issue 1847: imports an export of pages alone, with no collection to go into, and says when they are all here', async () => {
+    const only = preview([], { pages: [wpPage('Contact')], pageAddresses: { kept: 1, pending: 0, lost: 0 }, update: undefined });
+    await open(only, 'post-import-confirm');
+    expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 1 page');
+    expect(await page.getByText(/^Into$/).count()).toBe(0);
+    expect(await page.getByText(/^Posts$/).count()).toBe(0);
+    // What the import did, as it answers: never the review's count in its place.
+    await page.evaluate('window.__result = { ok: true, imported: 0, updated: 0, importedPages: 2 }');
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__toasts')).toEqual(['Imported 2 pages.']);
+    await page.context().close();
+    await open(preview([], { pages: [wpPage('Contact', { existing: true })], update: undefined }), 'post-import-pages-count');
+    await page.getByRole('heading', { name: 'This page is already in the project' }).waitFor();
+    expect(await page.getByTestId('post-import-confirm').count()).toBe(0);
   });
 });

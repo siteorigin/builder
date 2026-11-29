@@ -4,14 +4,14 @@ import { projectFontFamilies } from '@shared/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
+import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatChange, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
 import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
 import { seoArchive, seoViewGlance } from './seo-view-context';
 import type { SourceWriteGrant } from '@shared/sources';
 import type { SourceToolHost } from './source-tools';
-import type { AssetRecord, GraphNode, ProjectState } from '@shared/types';
+import type { AssetRecord, ElementRef, GraphNode, ProjectState } from '@shared/types';
 import type { PerformanceStatus } from '@shared/performance';
 import { isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
 import { autoTitle, byRecentActivity, cleanTitle, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
@@ -30,7 +30,7 @@ import { activityLabel } from './activity-label';
 import { asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, asksForCollection, asksToFindText, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -41,7 +41,7 @@ import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank,
 import { outsideOffer, themeUpdateNote } from './theme-update';
 import { mentionedNow, MENTION_GUIDANCE } from './mentions';
 import { maskMentions, plainMentions, readMentions } from '@shared/chat-mentions';
-import { authorityCheck, authorityLabel, canEditContracts, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, widenChoices, type Authority } from './scope';
+import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, selectionGroupProblem, selectionRoots, widenChoices, type Authority } from './scope';
 import { connectPendingLinks, newMacroMemory } from './macros';
 import { untilStopped } from './validation';
 import { SAYS_DEVELOPER_MODE, developerModeCheck } from '@engine/developer-mode';
@@ -108,7 +108,7 @@ const QUESTION_TOOLS = new Set(['request_clarification', 'request_wider_scope'])
  * Reads of the project, the catalogue, images and the live preview: none changes anything or asks the author, so the
  * ones a response asks for one after another run together (#976), each still reported in its turn.
  */
-const OVERLAPPING_TOOLS = new Set(['read_attached_file', 'read_project', 'read_page', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_components', 'search_assets', 'list_collection_entries', 'read_collection_entry', 'audit_seo', 'audit_performance', 'locate_field', 'inspect_layout']);
+const OVERLAPPING_TOOLS = new Set(['read_attached_file', 'read_project', 'read_page', 'read_layout', 'read_component', 'read_source', 'inspect_element', 'search_components', 'search_assets', 'search_site_content', 'list_collection_entries', 'read_collection_entry', 'audit_seo', 'audit_performance', 'locate_field', 'inspect_layout']);
 /** A message that only asks to carry on with the previous request, as the Continue button sends it. */
 const CONTINUE = /^\s*(please )?(continue|carry on|keep going|go on|resume|finish( it| the rest| up)?)( please)?[\s.!]*$/i;
 
@@ -177,7 +177,7 @@ export interface RunSession {
   undoGroup(runId: string): Promise<{ ok: boolean; error?: { message: string } }>;
   /**
    * Undo or redo `steps` History entries for the run, which the author asked for (#1405): the toolbar's step, the
-   * author's own. Only a run that has changed nothing can; afterwards it holds nothing and may change nothing more.
+   * author's own. Only a run that has changed nothing can, once; the run goes on from where the step leaves the project (#2012).
    */
   stepHistoryForRun?(runId: string, direction: 'undo' | 'redo', steps: number): Promise<{ ok: boolean; revision: number; label?: string; error?: ToolError }>;
   /** Save a named version for the run, which the author asked for (#1406): only while the run has changed nothing. */
@@ -587,6 +587,13 @@ ${rules} Mention anything a tool found that the user needs to act on.`;
     if (mode === 'selection')
       return `You edit one selected element of a small business website; its current content is in <editor_context>. Change only it, and ask first with request_wider_scope when the request needs more.${images ? ' An image is set by its assetId, and one the user attached is in <editor_context>.' : ''}${documents}
 ${rules} Mention anything a tool found that the user needs to act on.`;
+    // Only a run about layers selected together (#2064) is a small model's general one.
+    if (mode === 'general')
+      return `You edit several layers of a small business website that the user selected together: selection and selectedTogether in <editor_context>, each with its nodeId.
+- apply_operations changes them by their IDs: content (node.setContent), look (node.setStyle), names (node.rename), a placement's properties, variant and list items (instance.setProp, instance.setVariant, instance.listInsert, instance.listRemove, instance.listMove), and content inside them (node.insert, node.remove, node.move within them). Change every one the request is about, in one batch when you can. connect_collection_list, when offered, shows a collection's entries in a list in them.
+- inspect_element reads one of them whole; read_component reads a component's properties; read_project reads the site's collections and their fields.
+- request_clarification asks the user one question and waits for the answer. Ask with widenScope: true before changing anything outside them: the app rejects those changes until the user allows them.${images ? ' An image is set by its assetId; you cannot see images, and search_assets lists the library.' : ''}
+${rules} Mention anything a tool found that the user needs to act on.`;
     if (mode === 'page')
       return `You build and edit one page of a small business website, made of ready-made section components.
 - This request may change only the page in <editor_context> currentPage, which lists its sections. Build or rewrite it with upsert_page_with_sections and its route: from a short request, an opening section, the content the page is for, and usually a closing call to action. removeOtherSections: true replaces the sections already there. Internal links use routes such as /contact/.
@@ -614,13 +621,20 @@ ${themeGuidance(theme)}`;
 - update_selected_props changes its content; send only what changes.
 - edit_selected_list changes one item of a list.
 - edit_selected_table changes one cell, row or column of a table, by the IDs in its content.
-- style_selected_element changes its look. Use scope "phone", "tablet" or "desktop" for one screen size, "base" for all, or "cq-narrow", "cq-medium" or "cq-wide" for the width of the column it sits in (a box with containerType "inline-size" around it). A card or other repeated part is styled for every item; pass itemId to style one item alone (only that card, plan or testimonial). Add state "hover", "focus" or "active" for how it looks while hovered, keyboard-focused or pressed; "groupHover" or "groupFocus" while the card around it (a container with interactionGroup) is hovered or holds focus.
+- style_selected_element changes its look. Use scope "phone", "tablet" or "desktop" for one screen size, "base" for all, or "cq-narrow", "cq-medium" or "cq-wide" for the width of the column it sits in (a box with containerType "inline-size" around it). A card or other repeated part is styled for every item; pass itemId to style one item alone (only that card, plan or testimonial). Add state "hover", "selected" (chosen tab or toggle), "focus" or "active" for how it looks hovered, selected, focused or pressed; "groupHover" or "groupFocus" while the card around it (a container with interactionGroup) is hovered or holds focus.
 - request_wider_scope asks the user first, when the request needs changes outside this element.${
       images
         ? `
 - An image is set by its assetId; you cannot see images. search_assets lists the library (two images can share a name), an image the user attached is in <editor_context>, and request_clarification with assetIds lets the user choose between images by sight. An image's description is a private note: never write it as alt text (start from altSuggestion).${documents}`
         : ''
     }
+${shared}`;
+  // Only a run about layers selected together (#2064) is a small model's general one.
+  if (mode === 'general')
+    return `You edit several layers of a small business website that the user selected together: selection and selectedTogether in <editor_context>, each with its nodeId.
+- apply_operations changes them by their IDs: content (node.setContent), look (node.setStyle), names (node.rename), a placement's properties, variant and list items (instance.setProp, instance.setVariant, instance.listInsert, instance.listRemove, instance.listMove), and content inside them (node.insert, node.remove, node.move within them). Change every one the request is about, in one batch when you can. connect_collection_list, when offered, shows a collection's entries in a list in them.
+- inspect_element reads one of them whole; read_component reads a component's properties; read_project reads the site's collections and their fields.
+- request_clarification asks the user one question and waits for the answer. Ask with widenScope: true before changing anything outside them: the app rejects those changes until the user allows them.${images ? ' An image is set by its assetId; you cannot see images, and search_assets lists the library.' : ''}
 ${shared}`;
   if (mode === 'definition')
     return `You edit the design of one reusable component of a small business website: editingComponent in <editor_context>, and the node selected in it if there is one. Every placement of the component shows each change.
@@ -878,8 +892,13 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? OPEN_EDITOR_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '');
+  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? OPEN_EDITOR_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '');
 }
+
+/** Finding words across the site (#1948): one search, rather than reading every page and entry. */
+const CONTENT_SEARCH_GUIDANCE = '\n\nTo find where words appear across the site, call search_site_content rather than reading each page.';
+/** Replacing words across the site (#1948): one undoable batch, rather than rewriting each page. */
+const CONTENT_REPLACE_GUIDANCE = `${CONTENT_SEARCH_GUIDANCE} When the author asks to change the same words wherever they appear (a name, phone number or email), call replace_site_text once rather than rewriting each page, and report what it left alone.`;
 
 /** Opening an entry, a section or one of the editor's views the author asked for (#1406): it moves the editor, never the site. */
 const OPEN_EDITOR_GUIDANCE =
@@ -932,7 +951,7 @@ How the website is modeled:
 - A component may have named slots, where each placement holds content of its own. currentPage and read_page list them as slotInfo, empty ones included: by slot name, its label, how many children it holds and, when restricted, a contract (it takes any of the listed categories, componentIds or primitives, at most max; read_component lists the IDs moreComponentIds counts). Fill one with node.insert, parentId = that placement's node ID and slot = the slot name, plus a componentId, definitionId or primitive; node.move and node.copy take the same parentId and slot. A plain container (an element) takes parentId without slot. So build columns and card layouts from a component with slots, or a container, holding subcomponents.
 - Links are objects: { "type": "page", "target": "<pageId>" } for internal pages (never use a URL for an internal page), { "type": "url", "target": "https://…" }, { "type": "email", "target": "name@example.com" }, { "type": "tel", "target": "+1…" }, and { "type": "collection", "target": "<collectionId>" } for a collection's index, such as the blog's list of posts.
 - Images are { "assetId": "<asset id>" | null, "alt": "…" }. You cannot see images: use an image the user attached by its assetId, choose by name/description, or let the user pick between images by sight with request_clarification assetIds. Two images can share a name; the assetId tells them apart. An image's description is a private note: never write it as alt text (start from altSuggestion).
-- Styles use node.setStyle with a responsive scope ("base" for all sizes, "phone" / "tablet" / "desktop" for one range, or "cq-narrow" / "cq-medium" / "cq-wide" for the width of the nearest box with containerType "inline-size" around it, such as a column) and prefer token values like { "token": "space.lg" } or { "token": "color.brand" }. For component instances pass partId (see the component's parts). A part repeated per list item (its parts entry has repeatsPerItemOf) styles every item; add itemId to style one item alone (only that card, plan or testimonial), leaving its siblings on the shared style, and node.resetStyles with partId + itemId returns it to the shared style. Add state ("hover", "focus" for keyboard, "active" while pressed) to style that state only (${STATE_STYLE_WORDS}). State "groupHover" or "groupFocus" styles it while the nearest container marked as an interaction group around it (node.setContent field "interactionGroup": true, a card) is hovered or holds focus, and may also set translateX, translateY, scale and rotate.
+- Styles use node.setStyle with a responsive scope ("base" for all sizes, "phone" / "tablet" / "desktop" for one range, or "cq-narrow" / "cq-medium" / "cq-wide" for the width of the nearest box with containerType "inline-size" around it, such as a column) and prefer token values like { "token": "space.lg" } or { "token": "color.brand" }. For component instances pass partId (see the component's parts). A part repeated per list item (its parts entry has repeatsPerItemOf) styles every item; add itemId to style one item alone (only that card, plan or testimonial), leaving its siblings on the shared style, and node.resetStyles with partId + itemId returns it to the shared style. Add state ("hover", "selected" for a chosen tab, "focus" for keyboard, "active" while pressed) to style that state only (${STATE_STYLE_WORDS}). State "groupHover" or "groupFocus" styles it while the nearest container marked as an interaction group around it (node.setContent field "interactionGroup": true, a card) is hovered or holds focus, and may also set translateX, translateY, scale and rotate.
 - Site-wide brand changes (colors, fonts, spacing scale) use token.set. Only make site-wide changes when the user asks for them.
 - A site can give visitors a dark palette beside its light one: token.setColorScheme with mode "system" (follows the visitor's device) or "toggle" (also a Light/Dark switch in the header) makes one from the light colors; "single" goes back to one palette. Change a color in the dark palette with token.set and scheme "dark" (read_project sections ["tokens"] shows colorSchemeMode and each color's darkValue). A plain token.set changes the light palette.
 
@@ -1624,6 +1643,16 @@ export class Orchestrator {
       if (context.selection && !Object.hasOwn(def!.tree!.nodes, context.selection.instancePath[0] ?? context.selection.nodeId))
         return { ok: false, message: `${context.selectionLabel || 'The selected element'} is no longer in ${def.name}. Choose what to change, then send again.` };
     }
+    // Layers selected together (#2064) are whole layers beside the selection, in one list of its page or design, as the
+    // author saw them: one gone or moved since is not guessed past, as it would change what the request is about.
+    if (context.additionalSelections !== undefined) {
+      // Bound to what the request is about: the component edited everywhere, or the request's own page.
+      const owner = context.selection?.owner;
+      const bound = context.component ? owner?.kind === 'component' && owner.id === context.component.id : owner?.kind === 'page' && owner.id === context.pageId;
+      const problem = (context.scope !== undefined && context.scope !== 'selection') || !bound ? 'unreadable' : selectionGroupProblem(session.state, context.selection, context.additionalSelections);
+      if (problem === 'unreadable') return { ok: false, message: 'Your message could not be read. Try sending it again.' };
+      if (problem === 'gone') return { ok: false, message: 'Some of the selected layers are no longer where they were. Choose what to change, then send again.' };
+    }
     // A request about a post names it alone: the post the author had open, which its collection still has. It carries no
     // selection, component or scope, so nothing on the page under the writer can be taken for its target.
     if (context.post !== undefined) {
@@ -1969,8 +1998,12 @@ export class Orchestrator {
     // may change: the run lets go of the project and ends before anything is sent. So does a layout (#679).
     const layoutSent = userMsg.context?.template;
     const layoutGone = !!layoutSent && !liveLayout(session.state, { kind: layoutSent.archive ? 'archive' : 'template', id: layoutSent.collectionId });
-    if (!ask && ((userMsg.context?.scope === 'page' && !Object.hasOwn(session.state.pages, userMsg.context.pageId)) || layoutGone)) {
-      const gone = layoutGone ? `The ${typeof layoutSent!.name === 'string' && layoutSent!.name.trim() ? layoutSent!.name.trim() : 'collection'} ${layoutSent!.archive ? 'index layout' : 'layout'} is no longer in the site.` : `${userMsg.context!.pageTitle || 'That page'} is no longer in the site.`;
+    // So do layers selected together (#2064) of which one has gone, or left the others, since the request was checked:
+    // an edit already on its way lands before the lock, and the request is never carried out on only some of them.
+    const sent = userMsg.context;
+    const groupMoved = !!sent?.additionalSelections && selectionGroupProblem(session.state, sent.selection, sent.additionalSelections) !== null;
+    if (!ask && ((userMsg.context?.scope === 'page' && !Object.hasOwn(session.state.pages, userMsg.context.pageId)) || layoutGone || groupMoved)) {
+      const gone = groupMoved ? 'Some of the selected layers are no longer where they were.' : layoutGone ? `The ${typeof layoutSent!.name === 'string' && layoutSent!.name.trim() ? layoutSent!.name.trim() : 'collection'} ${layoutSent!.archive ? 'index layout' : 'layout'} is no longer in the site.` : `${userMsg.context!.pageTitle || 'That page'} is no longer in the site.`;
       try {
         await session.abortRun();
       } catch (e) {
@@ -1979,10 +2012,11 @@ export class Orchestrator {
         await finish('failed', `${gone} The request could not let go of the project (${why}). Reopen the project before going on.`, { error: why });
         return;
       }
-      await finish('failed', `${gone} ${UNCHANGED}`, { error: layoutGone ? 'layout removed' : 'page removed' });
+      await finish('failed', `${gone} ${UNCHANGED}`, { error: groupMoved ? 'layers moved' : layoutGone ? 'layout removed' : 'page removed' });
       return;
     }
-    const startState = structuredClone(session.state);
+    // Moved to where a History step leaves the project (#2012): what the run changes is measured from there.
+    let startState = structuredClone(session.state);
     // A question reads the site as it was asked about, even while the author goes on editing it.
     const startRevision = session.revision;
     // Problems the project already had (including components that already fail to build) are not the run's. Each is
@@ -1990,7 +2024,7 @@ export class Orchestrator {
     // message somewhere new is a new problem. Read with the state a question answers about, before anything is awaited.
     // A collaborator's request hears nothing of the project's external sources, whose problems name them.
     const projectDiagnostics = (): Diagnostic[] => (run.delegation ? session.diagnostics().filter((d) => !d.code?.startsWith('SOURCE_') && d.owner?.kind !== 'source') : session.diagnostics());
-    const startDiagnostics: Diagnostic[] = projectDiagnostics();
+    let startDiagnostics: Diagnostic[] = projectDiagnostics();
     /** History as the request starts: whether each earlier turn's change is in the site it reads. */
     const steps = session.historyInfo();
     /** The project the run reads: as asked about for a question, as it is now for an edit. */
@@ -2047,6 +2081,8 @@ export class Orchestrator {
     const collectionAsked = !ask && (asksForCollection(userMsg.text, session.state) || (CONTINUE.test(userMsg.text) && !!request && asksForCollection(request, session.state)));
     const sourceAsked = asksForSource(userMsg.text, session.state) || (CONTINUE.test(userMsg.text) && !!request && asksForSource(request, session.state));
     const performanceAsked = asksForPerformance(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksForPerformance(request));
+    /** The author asks to find words, or change them wherever they are (#1948): only then is a run that may change the site offered the site-wide search and replace. */
+    const contentAsked = asksToFindText(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksToFindText(request));
     /** The author asks to go to a page (#1357): only then is the run offered open_page. A collaborator's request never moves the host's editor. */
     const pageAsked = !run.delegation && asksToOpenPage(userMsg.text, session.state);
     // The brief is the author's own (#518): only their own message, asking in so many words, lets a run change it
@@ -2070,7 +2106,11 @@ export class Orchestrator {
     // Stopped meanwhile, the run ends without waiting for the build (it goes on in its workers, its result unused).
     const startBuild: Diagnostic[] = ask ? [] : await untilStopped(this.deps.compileAll(), signal).catch(() => []);
     const baseline = new Map<string, number>();
-    if (!ask) for (const d of [...startDiagnostics, ...startBuild]) if (d.severity === 'error') baseline.set(diagnosticKey(d), (baseline.get(diagnosticKey(d)) ?? 0) + 1);
+    const countBaseline = (diags: Diagnostic[]) => {
+      baseline.clear();
+      for (const d of diags) if (d.severity === 'error') baseline.set(diagnosticKey(d), (baseline.get(diagnosticKey(d)) ?? 0) + 1);
+    };
+    if (!ask) countBaseline([...startDiagnostics, ...startBuild]);
     /** The errors among `diags` the run introduced, and those it found already there (each one matched once). */
     const sortErrors = (diags: Diagnostic[]) => {
       const left = new Map(baseline);
@@ -2112,7 +2152,8 @@ export class Orchestrator {
       const label = briefOnly(executedOps) ? BRIEF_RUN_LABEL : named;
       if (delegation) return session.completeRun(guestRunLabel(label, delegation.guestName), delegation.guestName, () => !run.abort.signal.aborted && !delegation.check());
       // A request with a review edition to capture (#1984) is stopped, and undone, up to the moment its changes are kept.
-      return reviewQueued ? session.completeRun(label, undefined, () => !run.abort.signal.aborted) : session.completeRun(label);
+      // So is one that stepped History (#2012): kept after a Stop, its changes would take away the step's Redo.
+      return reviewQueued || stepped ? session.completeRun(label, undefined, () => !run.abort.signal.aborted) : session.completeRun(label);
     };
     const selected = selectionTarget(userMsg.context?.selection);
     if (selected && partTexts) selected.texts = partTexts;
@@ -2127,15 +2168,26 @@ export class Orchestrator {
     /** Cleared on the first turn, before any call, when the request fits the model's window only without the brief. */
     // The brief is the author's own, kept from guests (shared/live/snapshot.ts): a collaborator's request never reads it.
     let briefShown = !delegation;
-    /** The History step this request took, when the author asked it to undo or redo (#1405): its one change. */
+    /**
+     * The History step this request took, when the author asked it to undo or redo (#1405): the author's own step, which
+     * stays however the run ends. The run goes on from where it leaves the project (#2012), so a change asked for after
+     * it is the run's own, undone with the run.
+     */
     let stepped: { direction: 'undo' | 'redo'; steps: number; label?: string } | null = null;
+    /** After the step, the last change the run tried was refused and none landed after it: the request is not finished. */
+    let followUpRefused = false;
+    /** A change landed after the step, whether or not the session still holds it as the run's (a commit that failed part way). */
+    let landedAfterStep = false;
+    /** The step as the card lists it: a change already in History, never one this turn's Undo takes back. */
+    const stepChanges = (): ChatChange[] => (stepped ? [{ label: steppedText(stepped), historyStep: stepped.direction }] : []);
     /**
      * The editor's own controls (#1405), for the author's own requests: a guest's request never moves the host's view
      * or History. Undo and Redo only for a request that may change the site, from a session that can run them.
      */
     const editor: EditorTools = delegation
       ? {}
-      : { preview: !!this.deps.controlPreview, history: !ask && !!session.stepHistoryForRun, asked: { preview: asksForPreview(userMsg.text), history: asksForHistory(userMsg.text) } };
+      : // A "continue" carries on a request that may have stepped History already: it never steps it again.
+        { preview: !!this.deps.controlPreview, history: !ask && !!session.stepHistoryForRun && !CONTINUE.test(userMsg.text), asked: { preview: asksForPreview(userMsg.text), history: asksForHistory(userMsg.text) } };
     /** What Undo and Redo would step now, read as each step's tools are chosen. */
     const historyNext = () => {
       const h = session.historyInfo();
@@ -2160,7 +2212,9 @@ export class Orchestrator {
       toolsForRun({
         editor,
         state: session.state,
-        selection: authority.kind === 'selection' ? selected : null,
+        selection: authority.kind === 'selection' && !authority.others?.length ? selected : null,
+        // Layers selected together are each named by their ID (#2064).
+        group: authority.kind === 'selection' && authority.others?.length ? authority.owner : null,
         // A part of a placement (as the run's authority reads it) never changes its component's design.
         ...(authority.kind === 'selection' ? { selectionPart: !!authority.part } : {}),
         widened: authority.kind === 'site' ? selected : null,
@@ -2181,6 +2235,7 @@ export class Orchestrator {
         ...(collectionAsked || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post)) ? { collectionRequest: true } : {}),
         ...(sourceAsked ? { sourceRequest: true } : {}),
         ...(performanceAsked ? { performanceRequest: true } : {}),
+        ...(contentAsked ? { contentRequest: true } : {}),
         ...(delegation ? { delegated: true } : {}),
         ...(pageAsked ? { pageRequest: true } : {}),
         ...(openAsked ? { openRequest: true } : {}),
@@ -2310,6 +2365,22 @@ export class Orchestrator {
         current.tools.some((t) => t.name === 'validate_project') ? 'validate_project shows them' : 'the author sees them in Project health',
         indent
       );
+    /**
+     * The layers selected together with the selection (#2064), each described as the selection is while the room a page's
+     * first look would have lasts, and past that by its ID alone, for inspect_element to read: every one is named.
+     */
+    const selectedTogether = (refs: ElementRef[]) => {
+      let room = glanceChars;
+      return refs.map((r) => {
+        const d = describeSelection(readState(), r, { operations: !(constrainedJson && current.focused && !ask) });
+        const size = d ? JSON.stringify(d).length : 0;
+        if (d && size <= room) {
+          room -= size;
+          return d;
+        }
+        return { owner: r.owner, nodeId: r.nodeId, details: 'not shown here: inspect_element reads it' };
+      });
+    };
     /** This request's own message: what a new conversation would still have to send. */
     const requestMessage = () => `${userMsg.text}\n\n<editor_context>\n${JSON.stringify(
         {
@@ -2326,6 +2397,8 @@ export class Orchestrator {
           // Edit everywhere: the request is about this component's design, shown through a placement on currentPage.
           ...(ctx?.component ? { editingComponent: editingComponent(readState(), ctx.component) } : {}),
           selection: selection ? { label: ctx?.selectionLabel, ...selection } : null,
+          // The layers selected together with it in Layers (#2064): the request is about every one of them.
+          ...(selection && ctx?.additionalSelections?.length ? { selectedTogether: selectedTogether(ctx.additionalSelections) } : {}),
           previewWidth: ctx?.viewport,
           // What Undo and Redo would step, by History's labels (#1405): data like the rest, which a guest's edit may
           // have named, so it is never put in the tool's instructions.
@@ -2353,6 +2426,8 @@ export class Orchestrator {
                 ? `only the ${authority.label} component's own design (owner component:${authority.definitionId}): its nodes and its properties, defaults, parts, variants and slots, unless the user approves more via request_clarification with widenScope`
                 : authority.part
                   ? `only the selected part${authority.part.partId ? ` "${authority.part.partId}"` : ''}${authority.part.itemId ? ` of item ${authority.part.itemId}` : ''} of ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}): the content it shows and its styles, nothing else in the component, unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`
+                  : authority.others?.length
+                    ? `only ${authority.label}, the layers selected together (owner ${authority.owner.kind}:${authority.owner.id}, nodes ${selectionRoots(authority).join(', ')}, which a call's scope targetIds may name several of): each of them and what is inside it, never what holds them, unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`
                   : `only ${authority.label} (owner ${authority.owner.kind}:${authority.owner.id}, node ${authority.nodeId}) unless the user approves more via ${current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification with widenScope'}`,
           ...(diagnosticsRoom > 0 ? { diagnostics: diagnostics() } : {}),
           // A selection, page or component edit needs that, not the whole site; the rest is one read away if it is widened.
@@ -2374,9 +2449,28 @@ export class Orchestrator {
     const executedOps: EditOperation[] = [];
     const opResults: unknown[] = [];
     /** The latest layout and image check of each page at each width. */
-    const inspections = new InspectionLog();
+    let inspections = new InspectionLog();
     /** What the run changed of what pages show, for the preview check it passes before it finishes (#742). */
-    const preview = new PreviewCheck(startState, requestText, ctx?.viewport);
+    let preview = new PreviewCheck(startState, requestText, ctx?.viewport);
+    /**
+     * The History step landed (#2012): the run goes on from the project it leaves, as if it had started there. What the
+     * step brought back (a problem an undone fix had solved, say) is the author's, never the run's to repair, and a page
+     * measured before it says nothing of the page now.
+     */
+    const startFromStep = async () => {
+      startState = structuredClone(session.state);
+      startDiagnostics = projectDiagnostics();
+      const build = await untilStopped(this.deps.compileAll(), signal).catch(() => []);
+      countBaseline([...startDiagnostics, ...build]);
+      inspections = new InspectionLog();
+      preview = new PreviewCheck(startState, requestText, ctx?.viewport);
+      executedOps.length = 0;
+      opResults.length = 0;
+      // A page draft rejected before the step names sections as they were then: never repaired onto the page now.
+      for (const route of macros.drafts.keys()) (macros.outdated ??= new Set()).add(route);
+      // Nor does a change that failed before it count against the same change sent after it.
+      failures.clear();
+    };
     /**
      * The final checks: each page check's latest result, then `unchecked` (changed pages the preview check left out),
      * then validation and the build, from `diags`.
@@ -2469,6 +2563,9 @@ export class Orchestrator {
     const resultItem = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => {
       // (#1984) Every change to the site the model sends ends here, refused before it ran or not; only one that lands clears it.
       if (MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief') editRefused = outcome.ok ? editRefused && !outcome.mutated : true;
+      // A change after the History step (#2012): one refused and never made leaves the request partly done. A second
+      // step, refused, is not one of them.
+      if (stepped && MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief' && call.name !== 'step_history') followUpRefused = outcome.ok ? followUpRefused && !outcome.mutated : true;
       return resultItemOf(call, outcome);
     };
     const resultItemOf = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({ kind: 'tool_result', callId: call.id, name: call.name, content: serializeResult(outcome.content, call.name, outcome.ok && mutatingCall(call)), isError: !outcome.ok });
@@ -2501,8 +2598,7 @@ export class Orchestrator {
         const id = newId('q');
         run.pendingQuestion = {
           id,
-          // Once the run let go of the project for a History step, there is no run for a held edit to be saved into.
-          saveable: !routing && !stepped,
+          saveable: !routing,
           saving: new Set(),
           edits: [],
           resolve: (a) => {
@@ -2557,7 +2653,6 @@ export class Orchestrator {
      */
     const landSaved = async (saved: { id: string; digest: string }, place: SavedInsertPlace, revision: number): Promise<Inserted> => {
       if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
-      if (stepped) return refused('CONFLICT', `This request ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}, so it can change nothing more. Tell the user what was done; they can ask for more changes in a new message.`, false);
       if (authority.kind !== 'site') {
         const widen = current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification (widenScope: true)';
         return refused('SCOPE_MISMATCH', `A saved component comes into the project with its design, the components it needs, its site styles and images, which this request may not change. Nothing was inserted. Ask the user with ${widen} before inserting it.`, true, 'This would change more than the assistant set out to change, so nothing was changed.');
@@ -2621,6 +2716,17 @@ export class Orchestrator {
       layoutLimit: () => (authority.kind === 'template' ? { owner: authority.owner, label: authority.label } : null),
       // A question changes nothing, whatever it was sent with.
       siteWide: () => !ask && authority.kind === 'site',
+      // What the run may change, asked of edits a tool plans before it sends them (replace_site_text keeps only matches in reach).
+      outsideReach: (operations: EditOperation[]) => {
+        if (ask) return READ_ONLY_REFUSAL;
+        // A guest's request changes only what the guest could change by hand (see apply).
+        const guest = delegation ? checkEditBatch('collaborator', { operations }) : null;
+        if (guest && !guest.ok) return guest.error.message;
+        // One edit is checked against the project as it is, as the first step of a walk would: without the walk's setup.
+        const step = operations.length === 1 ? authorityCheck(session.state, operations, authority) : null;
+        if (typeof step === 'function') return step(session.state, operations[0]);
+        return operations.length === 1 ? step : checkAuthority(session.state, operations, authority);
+      },
       state: readState,
       revision: readRevision,
       // A question reads the problems the project had as it was asked about.
@@ -2664,9 +2770,12 @@ export class Orchestrator {
         ? {
             stepHistory: async (direction: 'undo' | 'redo', count: number) => {
               if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
-              if (stepped) return refused('CONFLICT', `This request already ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}, its one change. For another step, the author can ask again or use the toolbar.`, false);
+              if (stepped) return refused('CONFLICT', `This request already ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}: one History step per request. For another, the author can ask again or use the toolbar.`, false);
               const r = await session.stepHistoryForRun!(runId, direction, count);
-              if (r.ok) stepped = { direction, steps: count, ...(r.label ? { label: r.label } : {}) };
+              if (r.ok) {
+                stepped = { direction, steps: count, ...(r.label ? { label: r.label } : {}) };
+                await startFromStep();
+              }
               return r;
             }
           }
@@ -2679,8 +2788,6 @@ export class Orchestrator {
         // Nothing in this run can get past these: no corrected call would be applied.
         if (ask) return refused('SCOPE_MISMATCH', READ_ONLY_REFUSAL, false);
         if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
-        // A request that stepped History has let go of the project: that step was its change (#1405).
-        if (stepped) return refused('CONFLICT', `This request ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}, so it can change nothing more. Tell the user what was done; they can ask for more changes in a new message.`, false);
         // Asset records are created only by the verified importer, never by the model.
         if (operations.some((o) => o.type === 'asset.add' || o.type === 'asset.relink')) return refused('SCOPE_MISMATCH', 'The assistant cannot add images. Ask the user to import them, then use search_assets.', false);
         if (operations.some((o) => o.type === 'asset.edit')) return refused('SCOPE_MISMATCH', 'The assistant cannot crop or turn images. Ask the user to do it in Assets, with Crop and rotate.', false);
@@ -2852,7 +2959,6 @@ export class Orchestrator {
       return out;
     };
     const notCreated = (w: MissingPage) => `The page ${describePage(w)} was not created.`;
-    /** After a History step, the pages the request also asked for that it could not make: the step was its one change. */
     /**
      * Capture the client review edition this request queued (#1984), now that its changes are kept: never for a request
      * left unfinished, whose edition would show pages it never made, nor once it was stopped. What came of it is said
@@ -2902,11 +3008,33 @@ export class Orchestrator {
         await finish(status, summary, { error, usage, repair });
         return;
       }
-      // A History step the run took stays, however the run ends after it (#1405): it is the change the card reports,
-      // never one undone with the run, and the request is not one to send again.
+      // A History step the run took stays, however the run ends after it (#1405): it is the author's, never undone with
+      // the run. What the run changed after it is (#2012), back to where the step left the project.
       if (stepped) {
         const said = steppedText(stepped);
-        await finish('completed', `${said}. ${summary}`, { error, usage, changes: [{ label: said }], ...(notMade().length ? { checks: notMade() } : {}) });
+        const after = session.runChanged() || landedAfterStep;
+        let r: Awaited<ReturnType<typeof session.abortRun>>;
+        if (after) drafts.reverted = true;
+        try {
+          r = await session.abortRun();
+        } catch (e) {
+          const why = (e as Error).message;
+          await finish('failed', `${said}. ${summary} The changes made after it could not all be undone (${why}). Check the project before going on.`, { error: why, usage, changes: stepChanges() });
+          return;
+        }
+        if (r.conflict) {
+          await finish('conflicted', `${said}. ${summary} A file was changed outside the app, so the AI changes made after it were kept for you to review.`, { error, usage, changes: [...stepChanges(), ...describeOps(executedOps, startState, session.state, opResults)] });
+          return;
+        }
+        // Changes after the step that could not be confirmed undone (the project taken over, a save left unsettled):
+        // reopening settles them, and the card never says they are gone.
+        if (after && !r.restored) {
+          await finish('failed', `${said}. ${summary} The changes made after it could not be confirmed undone. Reopen the project and check it before going on.`, { error, usage, changes: stepChanges() });
+          return;
+        }
+        // The step stays, and the request ended before it finished: partly done, whatever came after the step.
+        const left = [...evidence, ...notMade()];
+        await finish('partial', `${said}. ${summary}${after ? ' The changes made after it were undone.' : ''}`, { error, usage, changes: stepChanges(), ...(left.length ? { checks: left } : {}) });
         return;
       }
       let r: Awaited<ReturnType<typeof session.abortRun>>;
@@ -3019,11 +3147,12 @@ export class Orchestrator {
       msg.text = '';
       // Connecting links can take the project back to how it was: then nothing is kept, and nothing is partial.
       if (!committed) {
-        await finish('failed', `Stopped after ${what} without making any changes.`, { error, usage, checks: [{ status: 'issue', text: `Stopped at ${what} before the request was finished.` }] });
+        if (stepped) await finish('partial', `${steppedText(stepped)}. Stopped after ${what} without making any other changes.`, { error, usage, changes: stepChanges(), checks: [{ status: 'issue', text: `Stopped at ${what} before the request was finished.` }] });
+        else await finish('failed', `Stopped after ${what} without making any changes.`, { error, usage, checks: [{ status: 'issue', text: `Stopped at ${what} before the request was finished.` }] });
         return;
       }
       await finish('partial', `I reached ${what} before finishing, so I stopped here. The changes so far are checked and kept, and you can undo them in one step. Reply "continue" to carry on.`, {
-        changes,
+        changes: [...stepChanges(), ...changes],
         checks: [
           ...buildChecks(diags, unresolved),
           ...links.missing.map((r): ChatCheck => ({ status: 'issue', text: `Links to ${r} do not go anywhere yet.` })),
@@ -3441,7 +3570,7 @@ export class Orchestrator {
           const waiting = carried?.missing ?? [];
           if (signal.aborted) throw new Error('Canceled');
           // A page that was rejected or skipped and never retried counts even if nothing else changed.
-          if (!stepped && !session.runChanged() && (macros.drafts.size || missing().length || waiting.length) && !nudged) {
+          if (!session.runChanged() && (macros.drafts.size || missing().length || waiting.length) && !nudged) {
             resumeForNudge(completenessNudge([], waiting, current.tools.some((t) => t.name === 'upsert_page_with_sections'), [...macros.drafts.keys()], missing(), authority.kind === 'page' ? authority.label : undefined));
             continue outer;
           }
@@ -3535,21 +3664,28 @@ export class Orchestrator {
             const kept = unfinished.length ? (committed ? `The changes made so far are checked and kept.${again}` : `Nothing was changed.${again ? ' Press Continue, or reply "continue", to try again.' : ''}`) : '';
             const summary = unfinished.length ? `This request is not finished yet. ${unfinished.join(' ')} ${kept}` : finalText || 'Done.';
             const left = needs(finalText, !committed);
+            // After a History step, a change the run tried and never made leaves the request partly done (#2012).
+            const refusedAfterStep = !unfinished.length && followUpRefused;
             // Changes kept beside what the answer says still needs Developer mode are part of the request, not all of it
             // (#2049). It is not left unfinished for Continue: what is left waits on the setting, not on another pass.
-            const status = unfinished.length ? (committed ? 'partial' : 'no-changes') : committed && left.needs ? 'partial' : 'completed';
+            const status = unfinished.length ? (committed ? 'partial' : 'no-changes') : (committed && left.needs) || refusedAfterStep ? 'partial' : 'completed';
             // A request left partly for Developer mode is not finished either: no client review edition of it.
-            const review = await captureReview(unfinished.length > 0 || !!left.needs);
+            const review = await captureReview(unfinished.length > 0 || !!left.needs || refusedAfterStep);
+            const notDone: ChatCheck[] = refusedAfterStep ? [{ status: 'issue', text: FOLLOW_UP_REFUSED }] : [];
             // An unfinished request already says so; its check says why no edition was captured.
-            await finish(status, `${summary}${unfinished.length ? '' : reviewSaid(review)}`, { changes: unfinished.length && !committed ? [] : changes, ...reviewFields(review, checks), canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...left });
+            await finish(status, `${summary}${unfinished.length ? '' : reviewSaid(review)}`, { changes: [...stepChanges(), ...(unfinished.length && !committed ? [] : changes)], ...reviewFields(review, [...checks, ...notDone]), canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...left });
           } else if (stepped) {
             // The request's change was the History step it took (#1405): the author's own step, which Undo and Redo
-            // in the toolbar take back, never this turn's. The run already let go of the project for it.
+            // in the toolbar take back, never this turn's. The run lets go of the project, having changed nothing after it.
+            await completeRun('AI (no changes)');
             msg.text = finalText;
             const said = steppedText(stepped);
-            const left = notMade();
-            const review = await captureReview(left.length > 0);
-            await finish('completed', `${finalText || `${said}.`}${reviewSaid(review)}`, { usage, changes: [{ label: said }], ...reviewFields(review, left) });
+            // A change it tried after the step and never made, a page it did not build, or what it says waits on Developer
+            // mode (#2049), leaves it partly done (#2012).
+            const left = [...notMade(), ...(followUpRefused ? [{ status: 'issue', text: FOLLOW_UP_REFUSED } satisfies ChatCheck] : [])];
+            const dev = needs(finalText, true);
+            const review = await captureReview(left.length > 0 || !!dev.needs);
+            await finish(left.length || dev.needs ? 'partial' : 'completed', `${finalText || `${said}.`}${reviewSaid(review)}`, { usage, changes: stepChanges(), ...reviewFields(review, left), ...dev });
           } else {
             await completeRun('AI (no changes)');
             msg.text = finalText;
@@ -3575,6 +3711,8 @@ export class Orchestrator {
         // Calls are reported in order, and reads that come one after another run together. Only the first change of
         // a turn is applied: each change moves the revision, so later ones in the same turn were planned against stale state.
         let mutationTried = false;
+        /** The History step landed in this response: every change after it here was planned before it (#2012). */
+        let steppedNow = false;
         // An answer that says the author saved edits of their own while it waited (#1281): every change after it in this
         // response was planned before the model knew of them.
         let authorEdited = false;
@@ -3636,11 +3774,20 @@ export class Orchestrator {
             for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, planned) : []) rememberPage(wanted, { ...p, reason: 'skipped' });
             continue;
           }
-          // After a History step, a change is refused for good, never sent again (see host.apply).
-          if (revisionBound && stepped && tools.some((t) => t.name === call.name)) {
-            // A page it would have made is still owed: the card names it.
-            if (call.name === 'apply_operations') for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'rejected' });
-            items.push(resultItem(call, stamp(toolError('CONFLICT', `Not applied: this request ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}, its one change, so it can change nothing more. Tell the user what was done; they can ask for more changes in a new message.`, { recoverable: false }), readRevision())));
+          // A change sent beside the History step in the same response was planned against the project before it (#2012):
+          // it is sent back, to be made in the next step against what the step left.
+          if (mutating && stepped && steppedNow && call.name !== 'step_history' && tools.some((t) => t.name === call.name)) {
+            const skipped = stamp(
+              toolError(
+                'STALE_REVISION',
+                `Skipped, not applied: step_history ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)} earlier in this response, so this change was planned against the project before that. Read again whatever it changes, then send it in your next step, against the current revision (${readRevision()}).`
+              ),
+              readRevision()
+            );
+            learnResult(call, skipped);
+            items.push(resultItem(call, skipped));
+            // Which pages it would create is read from the project the step left, as its retry will be.
+            for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, readState()) : []) rememberPage(wanted, { ...p, reason: 'skipped' });
             continue;
           }
           if (revisionBound && mutationTried) {
@@ -3694,6 +3841,8 @@ export class Orchestrator {
           if (outcome.ok && outcome.mutated) {
             // Whatever comes later in this turn was planned against the revision this just moved.
             mutationTried = true;
+            if (call.name === 'step_history') steppedNow = true;
+            else if (stepped) landedAfterStep = true;
             mutated = true;
             executedOps.push(...(outcome.ops ?? []));
             opResults.push(...(outcome.results ?? (outcome.ops ?? []).map(() => ({}))));
@@ -3731,8 +3880,8 @@ export class Orchestrator {
             // Only a change that keeps failing ends the run; a read or check that fails (a preview that is
             // not running) costs a step but never throws away the work.
             // A tool this step did not offer never ran, so it says nothing about the change itself.
-            // After a History step every change is refused for good: that is no failure of the change itself.
-            const counts = mutating && offered && !stepped;
+            // A second History step, refused, is no failure of the change: it never ends the run and its work.
+            const counts = mutating && offered && !(stepped && call.name === 'step_history');
             // A rejected batch is all or nothing: the pages it would have created are still owed.
             if (mutating && offered && call.name === 'apply_operations') for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'rejected' });
             const n = counts ? (failures.get(key) ?? 0) + 1 : 0;
@@ -3793,6 +3942,8 @@ async function withCodePartTexts(session: RunSession, authority: Authority): Pro
 }
 
 /** How a History step a request took is named: its entry's label, or how many it took. */
+/** What the card says of a change a request tried after its History step and never made (#2012). */
+const FOLLOW_UP_REFUSED = 'A change this request tried after that step was not made. Ask for it again in a new message.';
 const steppedName = (s: { steps: number; label?: string }) => (s.label ? `"${s.label}"` : `${s.steps} changes`);
 /** The step, said on the result card (#1405). */
 const steppedText = (s: { direction: 'undo' | 'redo'; steps: number; label?: string }) => `${s.direction === 'undo' ? 'Undid' : 'Redid'} ${steppedName(s)}`;

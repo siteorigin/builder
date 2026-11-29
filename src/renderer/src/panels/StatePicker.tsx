@@ -4,17 +4,18 @@ import { isGroupStyleState } from '@shared/types';
 import { setState } from '../store';
 import { statesWithChanges } from '../lib/style-source';
 
-export const STATE_LABEL: Record<StyleState, string> = { groupHover: 'Group hover', groupFocus: 'Group focus', hover: 'Hover', focus: 'Focus', active: 'Active' };
+export const STATE_LABEL: Record<StyleState, string> = { groupHover: 'Group hover', groupFocus: 'Group focus', hover: 'Hover', selected: 'Selected', focus: 'Focus', active: 'Active' };
 /** When a state's changes show, for the note under the picker and each option's tooltip. */
 const STATE_WHEN: Record<StyleState, string> = {
   groupHover: 'while the pointer is anywhere over its card',
   groupFocus: 'while anything in its card has focus',
   hover: 'while the pointer is over it',
+  selected: 'while it is the chosen tab, an on toggle or an open disclosure',
   focus: 'while it has keyboard focus',
   active: 'while it is pressed'
 };
 /** The order the picker lists states in: the element's own, then its group's. */
-const PICKER_STATES: StyleState[] = ['hover', 'focus', 'active', 'groupHover', 'groupFocus'];
+const PICKER_STATES: StyleState[] = ['hover', 'selected', 'focus', 'active', 'groupHover', 'groupFocus'];
 
 /** "Hover", "Hover and Focus", "Hover, Focus and Active". */
 const listNames = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`);

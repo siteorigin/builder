@@ -382,7 +382,7 @@ function styleResets(op: Omit<Extract<EditOperation, { type: 'node.resetStyles' 
   return states?.length ? states.map((st) => ({ ...op, scope, state: st })) : [{ ...op, scope }];
 }
 /** A reset's name: `words`, or with only some states reset, which ones ("Reset hover and focus styles"). */
-const RESET_STATE_WORDS: Record<StyleState, string> = { groupHover: 'group hover', groupFocus: 'group focus', hover: 'hover', focus: 'focus', active: 'active' };
+const RESET_STATE_WORDS: Record<StyleState, string> = { groupHover: 'group hover', groupFocus: 'group focus', hover: 'hover', selected: 'selected', focus: 'focus', active: 'active' };
 const resetWords = (words: string, states?: StyleState[]) => {
   const names = (states ?? []).map((st) => RESET_STATE_WORDS[st]);
   return names.length ? `Reset ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0]} styles` : words;
@@ -1033,10 +1033,12 @@ function clipboardActions(owner: OwnerRef, plan: ReturnType<typeof planLayers>):
 function SelectionActions({ title, selection, items, group, ask = true }: { title: string; selection: ElementRef; items: MenuItem[]; group?: string; ask?: boolean }) {
   const menu = useMenu();
   const askKeys = useAskAiKeys();
+  // A collection layout's request is about the whole layout, as one of its layers' is: never named as about these alone.
+  const together = !!group && selection.owner.kind !== 'template' && selection.owner.kind !== 'archive';
   return (
     <>
       {ask && (
-        <button className="icon-btn" aria-label={`Edit ${title} with AI…`} title={`Edit ${title} with AI… (${platformKeys(askKeys.hint)})`} onClick={() => askAiAbout(selection)}>
+        <button className="icon-btn" aria-label={`Edit ${together ? `the ${group} selected` : title} with AI…`} title={`Edit ${together ? `the ${group} selected` : title} with AI… (${platformKeys(askKeys.hint)})`} onClick={() => askAiAbout(selection, true)}>
           <Sparkles />
         </button>
       )}

@@ -461,6 +461,8 @@ interface ActiveRunInfo {
   startRevision: number;
   written: Map<string, Set<string | null>>;
   hashes: Map<string, { text: string; hash: string }>;
+  /** The run took its one History step (stepHistoryForRun, #2012): its checkpoint is where that step left the project. */
+  stepped?: true;
 }
 
 /**
@@ -718,6 +720,12 @@ type PersistOptions = CommitOptions & {
    * journaled step, so stopping the run, or a crash, keeps the edit, and the run's own step never holds it.
    */
   rebaseRun?: ProjectState;
+  /**
+   * The active run with this ID is taking its History step (stepHistoryForRun, #2012): the change is the author's Undo
+   * or Redo, never the run's own work, so no run marker names it, and the run's checkpoint moves to the project it
+   * leaves as its documents, cursor and revision take their places. The run holds the project throughout.
+   */
+  checkpointRun?: string;
   /**
    * Files the change removes that are already gone from disk, as the project knows (a code component's file deleted
    * outside the app, #1540): their absence is what the change expects there. A file back at one of them is still kept.
@@ -2738,7 +2746,7 @@ export class ProjectSession extends EventEmitter {
         throw new DiskConflictError(path);
       }
       const target = nextDocs.get(path);
-      const already = !this.activeRun && target !== undefined && disk !== null && sameContent(path, disk, target);
+      const already = (!this.activeRun || !!opts.checkpointRun) && target !== undefined && disk !== null && sameContent(path, disk, target);
       if (!sameContent(path, disk, this.docs.get(path) ?? null) && !already) throw new DiskConflictError(path);
       return true;
     };
@@ -2748,8 +2756,9 @@ export class ProjectSession extends EventEmitter {
       await this.storeBlobs(blobs);
       blobs.clear();
       // The marker an edit saved into the checkpoint leaves goes with its journal instead: until that is on disk, a crash
-      // restores the checkpoint without it, and the files without it are still the run's own.
-      if (!rebased) await this.writeRunMarker(nextDocs);
+      // restores the checkpoint without it, and the files without it are still the run's own. A run's History step is
+      // the author's: its marker already names nothing (stepHistoryForRun).
+      if (!rebased && !opts.checkpointRun) await this.writeRunMarker(nextDocs);
     }
     const rebasedMarker = run && rebased ? await this.runMarker(rebased, nextDocs) : undefined;
     const runMarker = rebasedMarker?.marker;
@@ -2838,6 +2847,8 @@ export class ProjectSession extends EventEmitter {
           }
           if (planned) this.history = planned.history;
           this.revision++;
+          // The run's History step is taken: it goes on from the project the step leaves, with nothing of its own yet.
+          if (opts.checkpointRun && this.activeRun?.id === opts.checkpointRun) this.activeRun = { ...this.runCheckpoint(opts.checkpointRun), stepped: true };
           return this.publishGenerated(false, generated);
         });
         const files = changedFiles;
@@ -2874,7 +2885,7 @@ export class ProjectSession extends EventEmitter {
       // Stopped by a file saved outside the app before anything was replaced: nothing of this change is on disk, so
       // its journal goes and the project carries on (an AI request's own recovery marker is left to its rollback). An
       // edit saved into a run's checkpoint left the run's marker as it was, so that goes on too.
-      if (journaled && installed === 0 && (!this.activeRun || !!runMarker) && e instanceof DiskConflictError) {
+      if (journaled && installed === 0 && (!this.activeRun || !!runMarker || !!opts.checkpointRun) && e instanceof DiskConflictError) {
         const cleared = await removeDurable(this.local('journal.json')).then(
           () => true,
           () => false
@@ -3668,6 +3679,34 @@ export class ProjectSession extends EventEmitter {
       await this.publishGenerated(false);
     });
     this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles: [path], label: 'Restore generated file', source: 'user' } satisfies SessionEvent);
+  }
+
+  /**
+   * Run `write`, which creates, renames or deletes project code files at `paths` from the code workspace (#1873), and
+   * then bring the generated files up to date with what it left: a server hook of the project's own takes the generated
+   * one's place, and route files of its own take a page's route module's (see publishGeneratedNow). Called in the
+   * project's turn (whileOwner), so nothing else the app does comes between the change and the files that follow from
+   * it, and the preview takes both as one update. Nothing follows a change `landed` says did not land. Null when the
+   * generated files are up to date, or why they are not (or why the change was not made at all: a save unfinished).
+   */
+  async codeFilesChangedLocked(paths: string[], write: () => Promise<void>, landed: () => boolean): Promise<string | null> {
+    // A save that did not finish holds the generated files as they are until the project is reopened (see persist).
+    if (this.unsettled) return 'The project’s last save did not finish, so a file that changes what SiteOrigin Builder generates can’t be changed until the project is reopened.';
+    let changedFiles: string[] = [];
+    let failed: string | null = null;
+    await this.publishing(async () => {
+      await write();
+      // A change refused (a name taken, a file changed meanwhile) left the files as they were: nothing follows from it.
+      if (!landed()) return;
+      for (const p of paths) this.landing?.add(p);
+      try {
+        changedFiles = await this.publishInstalled();
+      } catch (e) {
+        failed = `The generated files could not be brought up to date: ${(e as Error).message} Reopen the project to try again.`;
+      }
+    });
+    if (landed()) this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles: [...new Set([...paths, ...changedFiles])], label: 'Change code files', source: 'user' } satisfies SessionEvent);
+    return failed;
   }
 
   private async saveLocalState() {
@@ -5787,7 +5826,8 @@ export class ProjectSession extends EventEmitter {
    * nearer the present are taken back, or the ones before it redone), or nothing changes. Only where it arrives is
    * checked as a whole project, since nothing in between is ever saved.
    */
-  private async travel(to: number): Promise<ApplyResult> {
+  /** `checkpointRun`: the active run taking this step for the author (stepHistoryForRun), which goes on from where it leaves. */
+  private async travel(to: number, checkpointRun?: string): Promise<ApplyResult> {
     const h = this.history;
     const direction = to < h.cursor ? 'undo' : 'redo';
     // In the order they are taken back or put back.
@@ -5843,7 +5883,7 @@ export class ProjectSession extends EventEmitter {
     let changed: string[];
     try {
       // The cursor moves in the same journaled change as the documents, so a crash never separates them.
-      changed = (await this.persist(next, { label: `${direction === 'undo' ? 'Undo' : 'Redo'} ${steps.length === 1 ? steps[0].label : what}`, history: false, cursor: to, source: 'user' })).changedDocs;
+      changed = (await this.persist(next, { label: `${direction === 'undo' ? 'Undo' : 'Redo'} ${steps.length === 1 ? steps[0].label : what}`, history: false, cursor: to, source: 'user', ...(checkpointRun ? { checkpointRun } : {}) })).changedDocs;
     } catch (e) {
       if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
       throw e;
@@ -5918,17 +5958,19 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
-   * Undo or redo `steps` History entries for the AI run `runId`, which the author asked to do just that (#1405): the
-   * same step the toolbar's Undo or Redo takes, recorded as the author's, never as an AI change. The run lets go of
-   * the project for it, so it must have changed nothing, and the project must be at the revision the run started from:
-   * an edit of the author's saved while it waited moves what "the latest change" is, and the step is refused. Once taken,
-   * the run holds nothing (completeRun and abortRun find no run) and can change nothing more.
+   * Undo or redo `steps` History entries for the AI run `runId`, which the author asked to do (#1405): the same step the
+   * toolbar's Undo or Redo takes, recorded as the author's, never as an AI change. The run must have changed nothing,
+   * and the project must be at the revision the run started from: an edit of the author's saved while it waited moves
+   * what "the latest change" is, and the step is refused. One step per run. The run holds the project throughout and
+   * goes on from where the step leaves it (#2012): its checkpoint moves there, so what it changes next is its own
+   * History entry after the step, and stopping it takes back only that, never the step.
    */
   stepHistoryForRun(runId: string, direction: 'undo' | 'redo', steps = 1): Promise<ApplyResult> {
     return this.serialize(async () => {
       const run = this.activeRun;
       const refuse = (code: ToolErrorCode, message: string, recoverable = false): ApplyResult => ({ ok: false, revision: this.revision, error: { code, message, recoverable } });
       if (!run || run.id !== runId) return refuse('CONFLICT', 'This request no longer holds the project.');
+      if (run.stepped) return refuse('CONFLICT', `This request already stepped History once, so it cannot also ${direction}. The author can ${direction} from the toolbar once it finishes.`);
       if (this.runChanged()) return refuse('CONFLICT', `This request has already changed the site, so it cannot also ${direction}. The author can ${direction} from the toolbar once it finishes.`);
       if (this.revision !== run.startRevision) return refuse('STALE_REVISION', `The author saved changes while this request ran, so its ${direction} might take back other changes than they meant. Nothing was ${direction === 'undo' ? 'undone' : 'redone'}: ask them to send it again.`);
       const blocked = await this.writeBlocked();
@@ -5938,36 +5980,23 @@ export class ProjectSession extends EventEmitter {
       const left = direction === 'undo' ? h.cursor : h.entries.length - h.cursor;
       if (!left) return refuse('INVALID_ARGUMENT', `Nothing to ${direction}.`);
       if (to < 0 || to > h.entries.length) return refuse('INVALID_ARGUMENT', `Only ${left} ${left === 1 ? 'change' : 'changes'} can be ${direction === 'undo' ? 'undone' : 'redone'}.`, true);
-      // Unchanged since its checkpoint, the run's project is the author's as it was: letting go of it restores nothing.
-      const at = { revision: this.revision, cursor: h.cursor };
       const label = steps === 1 ? h.entries[direction === 'undo' ? h.cursor - 1 : h.cursor].label : undefined;
-      this.activeRun = null;
-      /** Nothing of the step was written: the run may hold the project again, as it was. Once anything was, the step
-       *  is the author's and stays (restoring the run would let its rollback write the old documents under a moved cursor). */
-      const untouched = () => this.revision === at.revision && this.history.cursor === at.cursor && !this.unsettled;
-      // A marker left behind names no document the run changed, so reopening restores nothing from it.
-      const letGo = () => removeDurable(this.local('sessions', 'active-run.json')).catch(() => undefined);
-      let r: ApplyResult;
+      // The run's marker names nothing before the step moves the cursor: the run changed nothing, so its checkpoint and
+      // the one the step leaves both restore nothing, and a crash on either side of the step finds no AI work to undo.
+      // A version an earlier refused save of the run named is let go with it. Written before anything moves, so a
+      // failure here leaves the run holding the project as it was.
+      await atomicWrite(this.local('sessions', 'active-run.json'), toJson({ id: run.id, paths: {} } satisfies RunMarker));
+      const at = { revision: this.revision, cursor: h.cursor };
       try {
-        r = await this.travel(to);
+        return await this.travel(to, run.id);
       } catch (e) {
-        if (untouched()) {
-          this.activeRun = run;
-          throw e;
-        }
-        // Saved, and something after the save failed (a listener): the step landed, and is reported as it stands. A
-        // save that did not finish is reopening's to settle, and is no success.
-        await letGo();
+        // Nothing was written: the run holds the project at its checkpoint, as before.
+        if (this.revision === at.revision && this.history.cursor === at.cursor && !this.unsettled) throw e;
+        // Saved, and something after the save failed (a listener): the step landed with the run's new checkpoint, and
+        // is reported as it stands. A save that did not finish is reopening's to settle, and is no success.
         if (this.history.cursor !== to || this.unsettled) throw e;
         return { ok: true, revision: this.revision, ...(label ? { label } : {}) };
       }
-      if (!r.ok) {
-        if (untouched()) this.activeRun = run;
-        else await letGo();
-        return r;
-      }
-      await letGo();
-      return r;
     });
   }
 
@@ -6341,12 +6370,16 @@ export class ProjectSession extends EventEmitter {
       if (!(await this.stillOwner())) return this.readOnly?.reason ?? LOCK_UNCHECKED;
       if (this.unsettled) return UNSETTLED;
       if (this.pending.size) return 'A project file was changed outside SiteOrigin Builder. Resolve it in Project health first.';
-      const before = new Map(this.docs);
-      // A state is never changed in place (src/engine/draft.ts): the one the run starts from is kept as it is.
-      this.activeRun = { id: runId, before, beforeState: this.state, startRevision: this.revision, written: new Map(), hashes: new Map() };
+      this.activeRun = this.runCheckpoint(runId);
       await this.writeRunMarker();
       return null;
     }));
+  }
+
+  /** A run `runId` holding the project as it is now, with nothing of its own written yet. */
+  private runCheckpoint(runId: string): ActiveRunInfo {
+    // A state is never changed in place (src/engine/draft.ts): the one the run starts from is kept as it is.
+    return { id: runId, before: new Map(this.docs), beforeState: this.state, startRevision: this.revision, written: new Map(), hashes: new Map() };
   }
 
   /**

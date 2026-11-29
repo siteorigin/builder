@@ -93,7 +93,7 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   // asks the AI about it until that page shows again (#578, #700).
   const covered = canvasCovered(activeWorkspace(s));
   if (askAi) {
-    askAiAbout(covered ? null : s.selection);
+    askAiAbout(covered ? null : s.selection, true);
     return true;
   }
   if (mod && key.toLowerCase() === 'z') {

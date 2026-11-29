@@ -1739,7 +1739,7 @@ describe('selection tools', () => {
     );
     await run('Darken it on hover and press', heroRef(session.state));
     const tool = adapter.requests[0].tools.find((t) => t.name === 'style_selected_element');
-    // The starter's hero holds no interaction group, so the group states are not offered.
+    // The starter's hero holds no interaction group, so the group states are not offered, nor any button to choose.
     expect((tool?.parameters as { properties: Record<string, { enum?: string[] }> }).properties.state?.enum).toEqual(['hover', 'focus', 'active']);
     expect(tool?.description).toContain('Add state "hover", "focus" (keyboard) or "active" (pressed)');
     expect(tool?.description).toContain('hover and focus may also shift and scale it');
@@ -1747,7 +1747,7 @@ describe('selection tools', () => {
     // Padding on hover would move what is around it: the whole call is refused before anything is applied, naming the field.
     const refused = JSON.stringify(lastResult(adapter.requests[1]));
     expect(refused).toContain('styles[1].property');
-    expect(refused).toContain('cannot change on hover, focus or press');
+    expect(refused).toContain('cannot change on hover, focus, press or selection');
     const root = nodeAt(session.state, 0).overrides?.root;
     expect(root?.['base:hover']).toEqual({ background: { token: 'color.brand' } });
     expect(root?.['phone:active']).toEqual({ shadow: { token: 'shadow.sm' } });
@@ -1778,6 +1778,21 @@ describe('selection tools', () => {
     expect(refused).toContain('cannot change while pressed');
     expect(refused).toContain('A group state (its card hovered or focused) can change it.');
     expect(nodeAt(session.state, 0).overrides?.heading).toEqual({ 'base:groupHover': { translateY: '-4px' } });
+  });
+
+  it('offers the selected state only on a component whose buttons can be chosen', () => {
+    const s = createStarterState('business', 'Test', false);
+    const def = s.components[designOnHome(s, HERO_DESIGN, 0).definitionId];
+    const offered = () => {
+      const tool = selectionTools(s, { owner: { kind: 'page', id: s.site.homePageId }, nodeId: pageAt(s, '/')!.rootIds[0] })!.find((t) => t.name === 'style_selected_element');
+      return (tool?.parameters as { properties: Record<string, { enum?: string[]; description?: string }> }).properties.state;
+    };
+    expect(offered().enum).toEqual(['hover', 'focus', 'active']);
+    expect(offered().description).not.toContain('selected');
+    // Its design declares UI state, which its buttons set: a chosen tab or an on toggle can be styled.
+    def.state = { open: { type: 'boolean', label: 'Open', initial: false } };
+    expect(offered().enum).toEqual(['hover', 'focus', 'active', 'selected']);
+    expect(offered().description).toContain('selected (a chosen tab or an on toggle)');
   });
 
   it('lifts and animates the selection with the typed motion properties (#351)', async () => {

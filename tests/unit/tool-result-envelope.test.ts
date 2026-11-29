@@ -165,6 +165,9 @@ const CASES = {
   search_components: { where: 'site', ok: () => ({ query: 'pricing' }), fail: () => ({ query: 'pricing', limit: 99 }), code: 'INVALID_ARGUMENT' },
   read_component: { where: 'site', ok: () => ({ componentId: 'features.grid' }), fail: () => ({ componentId: 'nothing.here' }), code: 'INVALID_ARGUMENT' },
   search_assets: { where: 'site', ok: () => ({ query: 'kiln' }), fail: () => ({ limit: 0 }), code: 'INVALID_ARGUMENT' },
+  // Words across the whole site (#1948): the site's name is found wherever it shows, and replaced in one batch.
+  search_site_content: { where: 'site', request: 'Find Envelope everywhere', ok: () => ({ query: 'Envelope' }), fail: () => ({ query: '' }), code: 'INVALID_ARGUMENT' },
+  replace_site_text: { where: 'site', request: 'Replace Envelope with Parcel everywhere', ok: () => ({ query: 'Envelope', replacement: 'Parcel' }), fail: () => ({ query: 'Envelope', replacement: 'Parcel', matchIds: ['not-a-match'] }), code: 'INVALID_ARGUMENT' },
   apply_operations: {
     where: 'site',
     ok: (s, revision) => ({ expectedRevision: revision, operations: [{ type: 'page.update', pageId: s.site.homePageId, title: 'Start here' }] }),
@@ -267,7 +270,8 @@ const CASES = {
   insert_definition_node: { where: 'design', ok: () => ({ parentId: 'content', primitive: 'paragraph', text: 'Made by hand' }), fail: () => ({ parentId: 'heading', primitive: 'icon' }), code: 'VALIDATION_FAILED' },
   remove_definition_node: { where: 'design', ok: () => ({ nodeId: 'secondary' }), fail: () => ({ nodeId: 'node_gone' }), code: 'VALIDATION_FAILED' },
   set_preview: { where: 'ask', ok: () => ({ viewport: 'phone' }), fail: () => ({}), code: 'INVALID_ARGUMENT' },
-  step_history: { where: 'site', seed: authorEdit, ok: () => ({ direction: 'undo' }), fail: () => ({ direction: 'sideways' }), code: 'INVALID_ARGUMENT' },
+  // Asked in so many words: a "go on" carries on a request, and never steps History again (#2012).
+  step_history: { where: 'site', seed: authorEdit, request: 'Undo my last change', ok: () => ({ direction: 'undo' }), fail: () => ({ direction: 'sideways' }), code: 'INVALID_ARGUMENT' },
   open_in_editor: { where: 'ask', request: 'Open Site Styles', ok: () => ({ view: 'site_styles' }), fail: () => ({ view: 'entry', target: 'Nowhere at all' }), code: 'INVALID_ARGUMENT' },
   read_attached_file: { where: 'ask', context: { textFiles: [NOTES_FILE] }, ok: () => ({ fileId: NOTES_FILE.id }), fail: () => ({ fileId: 'tf_missing' }), code: 'INVALID_ARGUMENT' },
   save_version: { where: 'site', request: 'Save a version called Before launch', ok: () => ({ name: 'Before launch' }), fail: () => ({ name: '   ' }), code: 'INVALID_ARGUMENT' },

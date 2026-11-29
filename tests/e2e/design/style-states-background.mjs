@@ -102,7 +102,7 @@ await card.scrollIntoViewIfNeeded();
 await card.click({ modifiers: ['Alt'], position: { x: 6, y: 6 } });
 await openInspector(win);
 await expandStyle();
-await shot('states-card-default', '.style-scope', LIGHT, { check: count(4) });
+await shot('states-card-default', '.style-scope', LIGHT, { check: count(5) });
 
 // ---- Background image on the card ----
 const bgRow = '.style-row[data-prop="backgroundImage"]';
@@ -160,7 +160,7 @@ const heading = card.locator('h3').first();
 await heading.click({ modifiers: ['Alt'] });
 await expandStyle();
 await dock.locator('.style-scope').scrollIntoViewIfNeeded();
-await shot('states-default', '.style-scope', BOTH, { check: count(6) });
+await shot('states-default', '.style-scope', BOTH, { check: count(7) });
 await stateRadio('Hover').click();
 await win.waitForFunction(() => document.querySelector('.style-scope-note strong')?.textContent?.startsWith('Hover'), null, { timeout: 10000 });
 // A hover change of its own, so Hover carries the "has its own changes" mark.

@@ -25,10 +25,10 @@ import { generateHostRedirects } from '@generator/host-redirects';
 import { MAX_ENTRY_CHARS } from '@engine/values';
 import { resolveLink } from '../../src/generator/index';
 import { runSeoAudit } from '@engine/seo-audit';
-import { resolveRedirects } from '@shared/redirects';
+import { redirectRecords, resolveRedirects } from '@shared/redirects';
 import { readWordPress, wordpressDay } from '../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
-import { checkPlan, knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
+import { checkPlan, importedPageId, knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
 import { postImportPreview } from '../../src/main/posts-import/preview';
 import { createSourceReader, type ReadReply, type ReadRequest, type ReaderHandle } from '../../src/main/posts-import/client';
 import { readFrontmatter, markdownToHtml } from '../../src/main/posts-import/markdown';
@@ -118,7 +118,7 @@ describe('reading a WordPress export', () => {
       { key: 'm4', ref: 'https://riverside.example/wp-content/uploads/2019/05/missing.jpg', problem: 'it is not in the chosen folder' }
     ]);
     expect(winter.featured).toBe('m2');
-    expect(source.skipped).toEqual(['1 page (“About us”): only posts are imported.', '1 post (“Old post”) in the trash or never started.']);
+    expect(source.skipped).toEqual(['1 page (“About us”): pages come in only when posts are imported into Posts.', '1 post (“Old post”) in the trash or never started.']);
   });
 
   it('refuses a file that is not a WordPress export, or is damaged, with a reason', async () => {
@@ -908,7 +908,10 @@ describe('reading posts in batches', () => {
     expect(batches.map((b) => b.length)).toEqual([POSTS_PER_BATCH, POSTS_PER_BATCH]);
     expect([...batches.flat(), ...rest.posts]).toEqual(whole.posts);
     expect({ ...rest, posts: [] }).toEqual({ ...whole, posts: [] });
-    expect(whole.skipped).toEqual(['1 page (“About”): only posts are imported.']);
+    expect(whole.skipped).toEqual(['1 page (“About”): pages come in only when posts are imported into Posts.']);
+    // Asked for, the pages come whole in the answer, however the posts are handed over.
+    const withPages = await readWordPress(file, {}, () => undefined, undefined, true);
+    expect([withPages.pages!.map((p) => p.title), withPages.skipped]).toEqual([['About'], []]);
   });
 
   it('hands a Markdown folder’s posts over as it reads them, the same way', async () => {
@@ -2317,5 +2320,382 @@ describe('importing posts into a collection other than Posts (#1917)', () => {
     const bodiless = structuredClone(s);
     bodiless.collections.notices.settings.hasBody = false;
     expect(planPostImport(bodiless, structuredClone(source), '2026-11-24', { collectionId: 'notices' }).problems).toEqual(['Entries of the Notices collection have no text of their own, so the posts’ text would have nowhere to go. Turn on entry text in its settings, then import again.']);
+  });
+});
+
+describe('importing a WordPress export’s pages (#1847)', () => {
+  const page = (id: number, fields: Record<string, string>, body = '') =>
+    `<wp:post_id>${id}</wp:post_id><wp:post_type>page</wp:post_type>${Object.entries(fields)
+      .map(([k, v]) => `<${k}><![CDATA[${v}]]></${k}>`)
+      .join('')}<content:encoded><![CDATA[${body}]]></content:encoded>`;
+  const live = (title: string, slug: string, link: string) => ({ title, 'wp:post_name': slug, link, 'wp:status': 'publish' });
+  const at = (state: ProjectState, route: string) => Object.values(state.pages).find((p) => p.route === route);
+  /** A page's sections, top to bottom, as their component and texts. */
+  const sectionsOf = (state: ProjectState, route: string) => {
+    const p = at(state, route)!;
+    return p.rootIds.map((id) => p.nodes[id]).map((n) => (n.kind === 'instance' ? [state.components[n.definitionId].componentId, n.props.heading ?? null, Array.isArray(n.props.body) ? text(n.props.body as RichText) : null] : [n.kind]));
+  };
+  const read = (file: string, s: ProjectState) => readWordPress(file, pages(s), undefined, knownPosts(s), true);
+  const isListBlockLike = (b: RichText[number]): b is Extract<RichText[number], { items: unknown }> => 'items' in b;
+
+  it('brings the issue’s pages in at their old addresses, and a post’s link to one goes to it', async () => {
+    const s = site();
+    const source = await read(
+      wxr([
+        item(1, { title: 'Spring open day', link: 'https://old.example/2020/spring/', 'wp:status': 'publish', 'wp:post_date': '2020-03-01 00:00:00' }, '<p>Join us. <a href="https://old.example/membership/">Become a member</a>.</p>'),
+        item(2, { title: 'Summer fair', link: 'https://old.example/2020/summer/', 'wp:status': 'publish', 'wp:post_date': '2020-06-01 00:00:00' }, '<p>Stalls and music.</p>'),
+        item(3, { title: 'Autumn plans', link: 'https://old.example/?p=3', 'wp:status': 'draft' }, '<p>Coming soon.</p>'),
+        page(20, live('Membership', 'membership', 'https://old.example/membership/'), '<h2>Join</h2><p>Members get <strong>early</strong> tickets. See the <a href="/accessibility/">access guide</a>.</p>'),
+        page(21, live('Accessibility', 'accessibility', 'https://old.example/accessibility/'), '<p>Step-free entrance.</p><ul><li>Ramps</li><li>Lifts</li></ul>'),
+        page(22, live('Programme archive', 'programme-archive', 'https://old.example/programme-archive/'), '<p>Past programmes.</p>')
+      ]),
+      s
+    );
+    expect(source.skipped).toEqual([]);
+    expect(source.pages!.map((p) => [p.key, p.title, p.oldPath, p.draft])).toEqual([
+      ['wp:20', 'Membership', '/membership/', false],
+      ['wp:21', 'Accessibility', '/accessibility/', false],
+      ['wp:22', 'Programme archive', '/programme-archive/', false]
+    ]);
+    const { plan, after } = commit(s, source);
+    const membership = at(after, '/membership/')!;
+    const access = at(after, '/accessibility/')!;
+    expect(membership.id).toBe(importedPageId('https://old.example', '20'));
+    // The same WordPress ID on another site, or another installation on the same host, is another page.
+    expect(new Set([membership.id, importedPageId('https://other.example', '20'), importedPageId('https://old.example/news', '20'), importedPageId('https://old.example', '21')]).size).toBe(4);
+    expect([membership.title, membership.draft, access.title, at(after, '/programme-archive/')?.title]).toEqual(['Membership', undefined, 'Accessibility', 'Programme archive']);
+    // The title in the page's introduction, the text below it: a section heading one level down, as a page's text keeps it.
+    expect(sectionsOf(after, '/membership/')).toEqual([
+      ['intro.page', 'Membership', null],
+      ['content.text', '', ['Join', 'Members get early tickets. See the access guide.']]
+    ]);
+    const body = (at(after, '/membership/')!.nodes[membership.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
+    expect(body[0]).toMatchObject({ type: 'h3' });
+    expect(JSON.stringify(body)).toContain(`{"type":"page","target":"${access.id}"}`);
+    expect(sectionsOf(after, '/accessibility/')[1]).toEqual(['content.text', '', ['Step-free entrance.', 'Ramps | Lifts']]);
+    // The post links to the page, not the old site's address; the draft is still a draft.
+    const entries = Object.values(after.collections.posts.entries);
+    const spring = entries.find((e) => e.title === 'Spring open day')!;
+    expect(JSON.stringify(spring.body)).toContain(`{"type":"page","target":"${membership.id}"}`);
+    expect(entries.find((e) => e.title === 'Autumn plans')!.draft).toBe(true);
+    expect(plan.oldSiteLinks).toEqual([]);
+    // Each page is at its own old address: nothing to send on, and nothing lost.
+    expect((after.site.redirects ?? []).filter((r) => 'pageId' in r && r.pageId)).toEqual([]);
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+    const preview = postImportPreview('r', plan);
+    expect(preview.pages.map((p) => [p.title, p.route, p.draft, p.notes])).toEqual([
+      ['Membership', '/membership/', false, []],
+      ['Accessibility', '/accessibility/', false, []],
+      ['Programme archive', '/programme-archive/', false, []]
+    ]);
+    expect(preview.pageAddresses).toEqual({ kept: 3, pending: 0, lost: 0 });
+    // The website links the post to the page's new address.
+    const link = spring.body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link?.type === 'page')!.link;
+    expect(resolveLink(link, { state: publishedState(after) } as Parameters<typeof resolveLink>[1])?.href).toBe('/membership/');
+  });
+
+  it('gives a page whose old address is taken one beside it, keeps the old one working where it can, and says why where it can’t', async () => {
+    const s = applyOperations(site(), [{ type: 'page.create', title: 'Staff', route: '/about/staff/' }] as EditOperation[]).state;
+    const about = at(s, '/about/')!;
+    // An old address the author already sends somewhere is held too.
+    s.site.redirects = [{ from: '/old-visit/', to: '/contact/', custom: true }];
+    const source = await read(
+      wxr([
+        // The site's own address is Home's here; WordPress's front page, by its ID, is the page imported from it.
+        item(1, { title: 'News', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p><a href="https://old.example/">Home</a> and <a href="/?page_id=10">welcome</a>.</p>'),
+        // WordPress's front page is at the site's own address, as Home is here.
+        page(10, live('Welcome', 'home', 'https://old.example/'), '<p>Welcome to the bakery.</p>'),
+        page(11, live('About us', 'about', 'https://old.example/about/'), '<p>Our story.</p>'),
+        page(12, live('Team', 'team', 'https://old.example/about/team/'), '<p>The bakers.</p>'),
+        page(13, live('Visit', 'old-visit', 'https://old.example/old-visit/'), '<p>Find us.</p>'),
+        // The blog's own address: the posts' collection lists them there.
+        page(14, live('Blog', 'blog', 'https://old.example/blog/'), '<p>Latest news.</p>'),
+        // Deeper than a page's address can be, but an old address that can still send visitors on.
+        page(15, live('Deep', 'deep', 'https://old.example/a/b/c/d/deep/'), '<p>Far down.</p>'),
+        // Its address is a page of the project's own: it goes beside it, in the same folder.
+        page(16, live('Staff', 'staff', 'https://old.example/about/staff/'), '<p>Everyone.</p>')
+      ]),
+      s
+    );
+    const { plan, after } = commit(s, source);
+    const rows = plan.pages.map((p) => [p.title, p.route, p.redirectFrom ?? null, p.lostAddress ?? null]);
+    expect(rows).toEqual([
+      ['Welcome', '/home/', null, '/'],
+      ['About us', '/about-2/', null, '/about/'],
+      ['Team', '/about/team/', null, null],
+      ['Visit', '/old-visit-2/', null, '/old-visit/'],
+      ['Blog', '/blog-2/', null, '/blog/'],
+      ['Deep', '/deep/', '/a/b/c/d/deep/', null],
+      ['Staff', '/about/staff-2/', null, '/about/staff/']
+    ]);
+    const notes = Object.fromEntries(plan.pages.map((p) => [p.title, p.notes]));
+    expect(notes['Welcome']).toEqual(['Its old address (/) can’t keep working, because it is the Home page.']);
+    expect(notes['About us']).toEqual([`Its old address (/about/) can’t keep working, because it is the address of the page “${about.title}”.`]);
+    expect(notes['Visit']).toEqual(['Its old address (/old-visit/) can’t keep working, because it is already a redirect to /contact/.']);
+    expect(notes['Blog']).toEqual(['Its old address (/blog/) can’t keep working, because it is the address of the Posts collection.']);
+    expect(notes['Deep']).toEqual([]);
+    const deep = at(after, '/deep/')!;
+    expect(after.site.redirects).toContainEqual({ from: '/a/b/c/d/deep/', custom: true, pageId: deep.id });
+    const welcome = at(after, '/home/')!;
+    const news = Object.values(after.collections.posts.entries)[0];
+    expect(news.body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((x) => (x.link ? [x.link] : []))).toEqual([
+      { type: 'page', target: s.site.homePageId },
+      { type: 'page', target: welcome.id }
+    ]);
+    // Nothing the project had moved: Home, About and the author's redirect are as they were.
+    expect(at(after, '/')!.id).toBe(s.site.homePageId);
+    expect(at(after, '/about/')!.id).toBe(about.id);
+    expect(after.site.redirects).toContainEqual({ from: '/old-visit/', to: '/contact/', custom: true });
+    const preview = postImportPreview('r', plan);
+    expect(preview.pageAddresses).toEqual({ kept: 2, pending: 0, lost: 5 });
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('takes a page’s old address as routes spell it, and keeps a draft’s working once it is published', async () => {
+    const s = site();
+    const source = await read(
+      wxr([
+        // An old address spelled as no page's can be (its capitals) is the page's own once written as routes are, as a
+        // post's is.
+        page(10, live('Visit us', 'visit-us', 'https://old.example/Visit-Us/'), '<p>Find us.</p>'),
+        page(11, { ...live('Plans', 'plans', 'https://old.example/plans/'), 'wp:status': 'draft' }, '<p>Soon.</p>'),
+        page(12, { ...live('Members', 'members', 'https://old.example/members/'), 'wp:status': 'private' }, '<p>Hidden.</p>'),
+        // An address WordPress read by its query has no path to keep: it is neither kept nor lost.
+        page(13, live('Plain', 'plain', 'https://old.example/?page_id=13'), '<p>Plain.</p>')
+      ]),
+      s
+    );
+    const { plan, after } = commit(s, source);
+    expect(plan.pages.map((p) => [p.title, p.route, p.draft, p.draftReason ?? null, p.lostAddress ?? null])).toEqual([
+      ['Visit us', '/visit-us/', false, null, null],
+      ['Plans', '/plans/', true, null, null],
+      ['Members', '/members/', true, 'it was private', null],
+      ['Plain', '/plain/', false, null, null]
+    ]);
+    expect(at(after, '/plans/')!.draft).toBe(true);
+    expect(postImportPreview('r', plan).pageAddresses).toEqual({ kept: 3, pending: 2, lost: 0 });
+    // An export of pages alone makes no collection, and needs none.
+    expect(plan.collection.create).toBe(false);
+    expect(after.collections).toEqual(s.collections);
+  });
+
+  it('links pages and posts each way: a page’s link to a post goes to the post’s own old address, kept working for it', async () => {
+    const s = site();
+    const source = await read(
+      wxr([
+        item(1, { title: 'Spring menu', link: 'https://old.example/2020/spring-menu/', 'wp:status': 'publish', 'wp:post_date': '2020-03-01 00:00:00' }, '<p><a href="https://old.example/?page_id=20">Visit</a> or <a href="/hours/">hours</a>.</p>'),
+        item(2, { title: 'Winter menu', link: 'https://old.example/2020/winter-menu/', 'wp:status': 'draft', 'wp:post_date': '2020-12-01 00:00:00' }, '<p>Cold.</p>'),
+        page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="/?p=1&amp;utm_source=page">the spring menu</a>, <a href="https://old.example/2020/winter-menu/">the winter menu</a> and <a href="/?page_id=21#times">our hours</a>.</p>'),
+        page(21, { ...live('Hours', 'hours', 'https://old.example/hours/'), 'wp:status': 'draft' }, '<p>Open daily. Back to <a href="https://old.example/visit/">visiting</a>.</p>')
+      ]),
+      s
+    );
+    const { plan, after } = commit(s, source);
+    const visit = at(after, '/visit/')!;
+    const hours = at(after, '/hours/')!;
+    const spring = Object.values(after.collections.posts.entries).find((e) => e.title === 'Spring menu')!;
+    // The post's links to the pages, by ID and by address, go to them.
+    expect(spring.body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((x) => (x.link ? [x.link] : []))).toEqual([
+      { type: 'page', target: visit.id },
+      { type: 'page', target: hours.id }
+    ]);
+    expect(plan.posts[0].notes).toEqual(['It links to the page “Hours”, which arrives as a draft: publish that page, or change the link, before the website is exported.']);
+    const visitBody = (visit.nodes[visit.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
+    expect(visitBody.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((x) => (x.link ? [x.link] : []))).toEqual([
+      { type: 'url', target: 'https://old.example/2020/spring-menu/?utm_source=page' },
+      { type: 'url', target: 'https://old.example/2020/winter-menu/' },
+      { type: 'page', target: hours.id }
+    ]);
+    const visitPlan = plan.pages.find((p) => p.title === 'Visit')!;
+    expect(visitPlan.notes).toEqual([
+      'The link “/?page_id=21#times” opens its page at the top: an imported page has no section “#times” to go to.',
+      'It links to the page “Hours”, which arrives as a draft: publish that page, or change the link, before the website is exported.'
+    ]);
+    // The pages' links to the posts' old addresses are named in the review, with where each sends visitors.
+    expect(plan.oldSiteLinks).toEqual([
+      { url: 'https://old.example/2020/spring-menu/?utm_source=page', posts: 0, pages: 1, to: '/blog/spring-menu/', post: true },
+      { url: 'https://old.example/2020/winter-menu/', posts: 0, pages: 1, to: '/blog/winter-menu/', post: true, pending: true }
+    ]);
+    // What each note warned of: the website can't be exported until Hours is published or the links change.
+    expect(validateState(after).filter((d) => d.severity === 'error').map((d) => [d.code, d.owner])).toEqual([
+      ['LINK_TO_DRAFT', { kind: 'page', id: visit.id }],
+      ['LINK_TO_DRAFT', { kind: 'entry', id: spring.id }]
+    ]);
+  });
+
+  it('says a page’s link to a post already here waits once updating makes that post a draft, at its own old address too', async () => {
+    const s = site();
+    const post = (status: string) => item(1, { title: 'News', 'wp:post_name': 'news', link: 'https://old.example/blog/news/', 'wp:status': status, 'wp:post_date': '2020-01-01 00:00:00' }, '<p>Hello.</p>');
+    const first = commit(s, await read(wxr([post('publish')]), s)).after;
+    expect(Object.values(first.collections.posts.entries)[0].slug).toBe('news');
+    const plan = planPostImport(first, await read(wxr([post('private'), page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="/blog/news/">the news</a>.</p>')]), first), '2026-11-24');
+    const row = (existing: 'skip' | 'update') => selectPlan(plan, existing).oldSiteLinks;
+    expect(row('skip')).toEqual([{ url: 'https://old.example/blog/news/', posts: 0, pages: 1, to: '/blog/news/', post: true }]);
+    expect(row('update')).toEqual([{ url: 'https://old.example/blog/news/', posts: 0, pages: 1, to: '/blog/news/', post: true, pending: true }]);
+  });
+
+  it('knows the pages of an export imported before, wherever they are now, and leaves them as they are', async () => {
+    const s = site();
+    const file = wxr([
+      item(1, { title: 'News', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>See <a href="/membership/">membership</a>.</p>'),
+      page(20, live('Membership', 'membership', 'https://old.example/membership/'), '<p>Join.</p>')
+    ]);
+    const first = commit(s, await read(file, s)).after;
+    const membership = at(first, '/membership/')!;
+    // The author renames and moves it; a page of their own takes its old address.
+    const moved = applyOperations(first, [
+      { type: 'page.update', pageId: membership.id, title: 'Join us', route: '/join/' },
+      { type: 'page.create', title: 'Members', route: '/membership/' }
+    ] as EditOperation[]).state;
+    const again = planPostImport(moved, await read(file, moved), '2026-11-24');
+    expect(again.problems).toEqual([]);
+    expect(again.pages.map((p) => [p.pageId, p.title, p.route, p.existing])).toEqual([[membership.id, 'Join us', '/join/', true]]);
+    const preview = postImportPreview('r', again);
+    expect(preview.pages).toEqual([{ title: 'Join us', from: 'Membership', route: '/join/', draft: false, oldPath: '/membership/', existing: true, notes: [] }]);
+    expect(preview.pageAddresses).toEqual({ kept: 0, pending: 0, lost: 0 });
+    // A later export without the page: a new post's link to it by its ID still goes to it, where it now is.
+    const later = wxr([item(2, { title: 'Later', link: 'https://old.example/2020/later/', 'wp:status': 'publish', 'wp:post_date': '2020-02-01 00:00:00' }, '<p>See <a href="/?page_id=20">membership</a>.</p>')]);
+    const laterPlan = planPostImport(moved, await read(later, moved), '2026-11-24');
+    expect(laterPlan.posts.find((p) => p.title === 'Later')!.body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'page', target: membership.id });
+    expect(planOperations(selectPlan(again, 'skip'), new Map()).filter((op) => op.type.startsWith('page.') || op.type === 'node.insert')).toEqual([]);
+    // Undone, the page comes in again, as new.
+    expect(planPostImport(s, await read(file, s), '2026-11-24').pages[0].existing).toBeUndefined();
+  });
+
+  it('imports an export of pages alone where the blog’s address is taken, and says when an export has neither', async () => {
+    const s = site();
+    s.pages[s.site.homePageId] = { ...s.pages[s.site.homePageId] };
+    const blog = applyOperations(s, [{ type: 'page.create', title: 'Blog', route: '/blog/' }] as EditOperation[]).state;
+    const { plan, after } = commit(blog, await read(wxr([page(10, live('Contact', 'contact-us', 'https://old.example/contact-us/'), '<p>Call us.</p>')]), blog));
+    expect(plan.posts).toEqual([]);
+    expect(at(after, '/contact-us/')!.title).toBe('Contact');
+    expect(Object.keys(after.collections)).toEqual(Object.keys(blog.collections));
+    expect(planPostImport(blog, await read(wxr([]), blog), '2026-11-24').problems).toEqual(['export.xml has no posts or pages to import.']);
+    // With no posts, the blog's address is no one's: a page may have it.
+    const free = commit(site(), await read(wxr([page(11, live('Blog', 'blog', 'https://old.example/blog/'), '<p>Our notes.</p>')]), site()));
+    expect([free.plan.pages[0].route, free.after.collections]).toEqual(['/blog/', site().collections]);
+  });
+
+  it('brings an export’s pages alone into a project whose Posts can’t take posts, and says so when it has posts too', async () => {
+    const s = applyOperations(site(), [{ type: 'collection.create', collectionId: 'posts' }] as EditOperation[]).state;
+    s.collections.posts.settings.hasBody = false;
+    const pagesOnly = await read(wxr([page(10, live('Contact', 'contact-us', 'https://old.example/contact-us/'), '<p>Call us.</p>')]), s);
+    const { after } = commit(s, pagesOnly);
+    expect(at(after, '/contact-us/')!.title).toBe('Contact');
+    expect(after.collections.posts.settings).toEqual(s.collections.posts.settings);
+    const withPost = await read(wxr([item(1, published), page(10, live('Contact', 'contact-us', 'https://old.example/contact-us/'), '<p>Call us.</p>')]), s);
+    expect(planPostImport(s, withPost, '2026-11-24').problems).toEqual(['Entries of the Posts collection have no text of their own, so the posts’ text would have nowhere to go. Turn on entry text in its settings, then import again.']);
+  });
+
+  it('never takes a post that has no old address for Home, nor gives a page’s link to it the site’s own address', async () => {
+    const s = site();
+    const source = await read(
+      wxr([
+        item(7, { title: 'Menu', link: '', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>Back <a href="https://old.example/">home</a>.</p>'),
+        page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="/?p=7">the menu</a>.</p>')
+      ]),
+      s
+    );
+    expect(source.posts[0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'page', target: s.site.homePageId });
+    expect(source.pages![0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'url', target: 'https://old.example/?p=7' });
+  });
+
+  it('keeps a long page’s text in sections that each hold it, says what a page’s text can’t keep, and cuts what is past them', async () => {
+    const s = site();
+    const para = (i: number) => `<p>${`Paragraph ${i} `.padEnd(1990, 'x')}</p>`;
+    const long = Array.from({ length: 25 }, (_, i) => para(i)).join('');
+    const huge = Array.from({ length: 90 }, (_, i) => para(i)).join('');
+    const extras = '<p>Intro.</p><figure><img src="https://old.example/wp-content/uploads/a.jpg" alt="A"></figure><table><tr><td>Mon</td><td>9–5</td></tr></table><pre>code</pre><hr><ul><li>One<ul><li>Two</li></ul></li></ul>';
+    const source = await read(wxr([page(10, live('Long', 'long', 'https://old.example/long/'), long), page(11, live('Huge', 'huge', 'https://old.example/huge/'), huge), page(12, live('Mixed', 'mixed', 'https://old.example/mixed/'), extras)]), s);
+    const { plan, after } = commit(s, source);
+    const [longPage, hugePage, mixed] = plan.pages;
+    expect(longPage.sections.map((b) => b.length)).toEqual([10, 10, 5]);
+    expect([longPage.draft, longPage.notes]).toEqual([false, []]);
+    expect(sectionsOf(after, '/long/').map((x) => x[0])).toEqual(['intro.page', 'content.text', 'content.text', 'content.text']);
+    expect(hugePage.sections.length).toBe(8);
+    expect([hugePage.draft, hugePage.draftReason]).toEqual([true, 'its text was longer than a page holds, so it was cut']);
+    expect(hugePage.notes).toEqual(['Its text was longer than a page holds, so it ends after 80 of its 90 paragraphs.']);
+    expect(mixed.notes).toEqual([
+      'A picture in its text was left out: a page’s text holds no pictures. Add it to the page in a section of its own.',
+      'Its table became lines of text, one a row: a page’s text holds no tables.',
+      'Its block of code became ordinary text.',
+      'Lists inside its lists became items of the lists around them.',
+      'Its dividing line was left out: a page’s text holds none.'
+    ]);
+    expect(sectionsOf(after, '/mixed/')[1]).toEqual(['content.text', '', ['Intro.', 'Mon · 9–5', 'code', 'One | Two']]);
+    // A page's pictures are never imported into the library.
+    expect(plan.media).toEqual([]);
+  });
+
+  it('holds the addresses an export delivered for a page an undo took away, which come back with it, unless the blog has one now', async () => {
+    const s = site();
+    const guide = importedPageId('https://old.example', '20');
+    const blog = importedPageId('https://old.example', '21');
+    const dropped = importedPageId('https://old.example', '22');
+    // As an undo leaves it: the pages gone, the addresses the last export delivered for them still recorded; one the
+    // author let go of stays gone.
+    s.published = { pages: { '/2021/guide/': guide, '/blog/': blog, '/legacy/': dropped }, entries: {} };
+    s.site.droppedAddresses = [{ from: '/legacy/', pageId: dropped }];
+    const source = await read(
+      wxr([
+        item(1, { title: 'Guide notes', link: 'https://old.example/2021/guide/', 'wp:status': 'publish', 'wp:post_date': '2021-01-01 00:00:00' }, '<p>Notes.</p>'),
+        page(20, live('Guide', 'guides', 'https://old.example/guides/'), '<p>The guide.</p>'),
+        page(21, live('Blog', 'blog', 'https://old.example/blog/'), '<p>News.</p>'),
+        page(22, live('Legacy', 'legacy-page', 'https://old.example/legacy-page/'), '<p>Old.</p>'),
+        item(2, { title: 'Legacy notes', link: 'https://old.example/legacy/', 'wp:status': 'publish', 'wp:post_date': '2021-01-02 00:00:00' }, '<p>Notes.</p>')
+      ]),
+      s
+    );
+    const { plan, after } = commit(s, source);
+    expect(plan.posts[0].notes).toContain('Its old address (/2021/guide/) can’t keep working, because it is already the old address of “Guide”.');
+    expect(plan.posts[1].redirectFrom).toBe('/legacy/');
+    expect(plan.pages.map((p) => [p.title, p.route, p.redirectFrom ?? null, p.lostAddress ?? null])).toEqual([
+      ['Guide', '/guides/', null, null],
+      ['Blog', '/blog-2/', null, '/blog/'],
+      ['Legacy', '/legacy-page/', null, null]
+    ]);
+    expect(plan.pages[1].notes).toEqual(['Its old address (/blog/) can’t keep working, because it is the address of the Posts collection.']);
+    // The website sends the guide's old address on to it again, and none to the blog's page.
+    expect(redirectRecords(after).filter((r) => r.pageId)).toEqual([{ from: '/2021/guide/', pageId: guide }]);
+  });
+
+  it('parts a paragraph longer than a section holds and says so, keeps a deep old address off folder names some computers refuse, and warns of a link to a draft page', async () => {
+    const s = applyOperations(site(), [{ type: 'page.create', title: 'Plans', route: '/plans/', draft: true }] as EditOperation[]).state;
+    const words = Array.from({ length: 2500 }, (_, i) => `word${String(i).padStart(4, '0')}`).join(' ');
+    const source = await read(
+      wxr([
+        item(1, { title: 'News', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>See <a href="/plans/">our plans</a>.</p>'),
+        page(10, live('Essay', 'essay', 'https://old.example/essay/'), `<p>${words}</p>`),
+        page(11, live('Support', 'support', 'https://old.example/archive/2024/aux/venues/support/'), '<p>Help.</p>'),
+        // Nor a page's own address: it goes beside it, numbered.
+        page(12, live('Aux', 'aux', 'https://old.example/help/aux/'), '<p>The aux room.</p>')
+      ]),
+      s
+    );
+    const { plan } = commit(s, source);
+    const [essay, support, aux] = plan.pages;
+    expect([aux.route, aux.lostAddress, aux.notes]).toEqual(['/help/aux-2/', '/help/aux/', ['Its old address (/help/aux/) can’t keep working, because “aux” can’t be the name of a folder on every computer.']]);
+    expect([essay.draft, essay.sections.map((x) => x.length)]).toEqual([false, [1, 1]]);
+    expect(essay.sections.flat().map((b) => ('spans' in b ? b.spans.map((x) => x.text).join('') : '')).join(' ')).toBe(words);
+    expect(essay.notes).toEqual(['A paragraph or list longer than a text section holds was parted in two or more: check where.']);
+    expect([support.route, support.lostAddress]).toEqual(['/support/', '/archive/2024/aux/venues/support/']);
+    expect(support.notes).toEqual(['Its old address (/archive/2024/aux/venues/support/) can’t keep working, because “aux” can’t be the name of a folder on every computer.']);
+    expect(plan.posts[0].notes).toEqual(['It links to the page “Plans”, which is a draft: publish that page, or change the link, before the website is exported.']);
+  });
+
+  it('parts a list or paragraph longer than a section holds, keeps a heading with its text, and counts sections by their blocks too', async () => {
+    const s = site();
+    const items = Array.from({ length: 201 }, (_, i) => `<li>${`Programme ${i} `.padEnd(100, 'x')}</li>`).join('');
+    const many = Array.from({ length: 499 }, (_, i) => `<p>Line ${i}</p>`).join('') + '<h3>Last part</h3><p>After the heading.</p><hr><p>End.</p>';
+    const source = await read(wxr([page(10, live('Archive', 'archive', 'https://old.example/archive/'), `<ul>${items}</ul><p>Contact us for more.</p>`), page(11, live('Many', 'many', 'https://old.example/many/'), many)]), s);
+    const { plan, after } = commit(s, source);
+    const [archive, manyPage] = plan.pages;
+    // The list goes on in a second section, the paragraph after it with it: nothing is cut.
+    expect([archive.draft, archive.sections.map((x) => x.map((b) => (isListBlockLike(b) ? b.items.length : b.type)))]).toEqual([false, [[200], [1, 'p']]]);
+    expect(sectionsOf(after, '/archive/').length).toBe(3);
+    // 499 lines and a heading fill a section's 500 blocks: the heading goes on with the text under it.
+    expect(manyPage.sections.map((x) => x.length)).toEqual([499, 3]);
+    expect(manyPage.sections[1][0]).toMatchObject({ type: 'h3', spans: [{ text: 'Last part' }] });
+    expect(manyPage.notes).toEqual(['Its dividing line was left out: a page’s text holds none.']);
   });
 });

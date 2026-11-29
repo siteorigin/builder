@@ -43,7 +43,12 @@ const CSS = `body { margin: 0; font: 16px/1.4 sans-serif }
 .garrow { color: rgb(0, 0, 0) }
 @media (hover: hover) { ${groupStateSelector('.garrow', 'groupHover')} { color: rgb(255, 0, 0) } }
 ${groupStateSelector('.garrow', 'groupFocus')} { color: rgb(0, 0, 255) }
-.escaped:is(.unused, .esc\\:focus-within) { color: rgb(0, 128, 0) }`;
+.escaped:is(.unused, .esc\\:focus-within) { color: rgb(0, 128, 0) }
+.tab { background: rgb(255, 255, 255); color: rgb(0, 0, 0) }
+.tab:where([aria-selected="true"], [aria-pressed="true"], [aria-expanded="true"]):not(:root) { background: rgb(255, 0, 0) }
+.menu[aria-pressed="true"] { color: rgb(0, 0, 255) }
+.attr { color: rgb(0, 0, 0) }
+.attr[title="[aria-selected=true]"]:hover { color: rgb(0, 128, 0) }`;
 const FRAME = `<!doctype html><html><head><style id="site">${CSS}</style></head><body>
 <main data-so-node="s" data-so-ctx="page:p">
   <div class="card" data-so-node="c" data-so-ctx="page:p">Card</div>
@@ -60,6 +65,11 @@ const FRAME = `<!doctype html><html><head><style id="site">${CSS}</style></head>
     <div class="so-group" data-so-node="g2" data-so-ctx="page:p"><span class="garrow" data-so-node="gb" data-so-ctx="page:p">Inner arrow</span></div>
     <dialog id="modal" class="so-group" data-so-node="g3" data-so-ctx="page:p"><div class="so-group" data-so-node="g4" data-so-ctx="page:p"><span class="garrow" data-so-node="gc" data-so-ctx="page:p">Arrow in a dialog</span></div></dialog></div>
   <p class="escaped esc:focus-within" id="escaped">Escaped</p>
+  <button class="tab" role="tab" aria-selected="false" data-so-node="t1" data-so-ctx="page:p">First</button>
+  <button class="tab" role="tab" aria-selected="false" data-so-node="t2" data-so-ctx="page:p">Second</button>
+  <button class="tab menu" aria-expanded="false" data-so-node="m" data-so-ctx="page:p">Menu</button>
+  <button class="tab" aria-selected="true" data-so-node="t3" data-so-ctx="page:p">Chosen</button>
+  <p class="attr" title="[aria-selected=true]" data-so-node="at" data-so-ctx="page:p">Attribute text</p>
 </main><script type="module" src="/bridge.js"></script></body></html>`;
 
 let browser: Browser;
@@ -163,6 +173,36 @@ describe.skipIf(!browserInstalled)('showing the selected element in a hover, foc
     await force('hover', 'k');
     await expect.poll(() => paint('.fancy')).toBe(RED);
     expect(await marked()).toEqual(['fancy=hover']);
+  });
+
+  it('shows a chosen tab, an on toggle or an open disclosure rule on the selected element, from the attribute its control carries', async () => {
+    expect(await paint(at('t1'))).toBe(WHITE);
+    await force('selected', 't1');
+    await expect.poll(() => paint(at('t1'))).toBe(RED);
+    expect(await marked()).toEqual(['t1=selected']);
+    // Its siblings keep their look, a tab already chosen shows it as it does anyway, and a real attribute is never touched.
+    expect(await paint(at('t2'))).toBe(WHITE);
+    expect(await frame.evaluate<string>(`document.querySelector('[data-so-node="t1"]').getAttribute('aria-selected')`)).toBe('false');
+    // Another selection takes the mark; a disclosure takes the rule through its own attribute.
+    await force('selected', 'm');
+    await expect.poll(() => paint(at('m'))).toBe(RED);
+    expect(await marked()).toEqual(['m=selected']);
+    expect(await paint(at('t1'))).toBe(WHITE);
+    // The theme's rule for a pressed toggle never shows on a control that carries no aria-pressed.
+    expect(await paint(at('m'), 'color')).toBe('rgb(0, 0, 0)');
+    await force('selected', 't2');
+    await expect.poll(() => paint(at('t2'))).toBe(RED);
+    await force(null);
+    await expect.poll(() => paint(at('t2'))).toBe(WHITE);
+    expect(await marked()).toEqual([]);
+    // A tab chosen for real keeps its rule whether or not the editor shows the state.
+    expect(await paint(at('t3'))).toBe(RED);
+  });
+
+  it('reads text between quotes in a selector as text, even where it looks like a selected control', async () => {
+    await force('hover', 'at');
+    await expect.poll(() => paint(at('at'), 'color')).toBe(GREEN);
+    expect(await marked()).toEqual(['at=hover']);
   });
 
   it('shows a group state through the interaction groups around the selected element, never on it', async () => {

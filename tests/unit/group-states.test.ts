@@ -68,7 +68,7 @@ const warnings = (s: ProjectState, code: string) => validateState(s).filter((d) 
 
 describe('group states in the style map', () => {
   it('are two more states, written before the element’s own', () => {
-    expect(STYLE_STATES).toEqual(['groupHover', 'groupFocus', 'hover', 'focus', 'active']);
+    expect(STYLE_STATES).toEqual(['groupHover', 'groupFocus', 'hover', 'focus', 'active', 'selected']);
     expect(parseStyleScopeKey('phone:groupHover')).toEqual({ scope: 'phone', state: 'groupHover' });
     expect(parseStyleScopeKey('base:groupFocus')).toEqual({ scope: 'base', state: 'groupFocus' });
     expect(parseStyleScopeKey('base:group')).toBeNull();
@@ -86,7 +86,7 @@ describe('group states in the style map', () => {
     for (const p of STATE_STYLE_PROPS) expect(isStateStyleProp(p, 'groupHover'), p).toBe(true);
     for (const p of ['paddingBlock', 'transition', 'transformOrigin', 'hidden', 'customCss']) expect(isStateStyleProp(p, 'groupHover'), p).toBe(false);
     expect(stateStyleError('translateX', 'hover')).toBeNull();
-    expect(stateStyleError('rotate', 'hover')).toMatch(/cannot change on hover, focus or press.*group state .* can change it/);
+    expect(stateStyleError('rotate', 'hover')).toMatch(/cannot change on hover, focus, press or selection.*group state .* can change it/);
     expect(stateStyleError('translateX', 'active')).toMatch(/cannot change while pressed.*group state .* can change it/);
     expect(stateStyleError('paddingBlock', 'groupFocus')).toMatch(/cannot change while its group has focus/);
   });
@@ -524,6 +524,7 @@ describe('the assistant', () => {
     const state = (tool?.parameters as { properties: { state: { enum: string[]; description: string } } }).properties.state;
     return { states: state.enum, named: tool!.description.includes('groupHover') || state.description.includes('groupHover') };
   }
+  // None of these designs has a button to choose, so "selected" is not offered either.
   const OWN = ['hover', 'focus', 'active'];
   const ALL = ['groupHover', 'groupFocus', 'hover', 'focus', 'active'];
 
