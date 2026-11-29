@@ -11,7 +11,7 @@ import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { geotaggedJpeg } from './fixtures/photos';
 
-const env = vi.hoisted(() => ({ userData: '', served: [] as string[], unstartable: false, oldAddress: 'redirected' as 'redirected' | 'missing' | 'elsewhere' | 'queryless' | 'page' }));
+const env = vi.hoisted(() => ({ userData: '', served: [] as string[], unstartable: false, oldAddress: 'redirected' as 'redirected' | 'missing' | 'elsewhere' | 'queryless' | 'temporary' | 'page' }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -27,9 +27,9 @@ const filesIn = (dir: string): string[] =>
 /**
  * The stand-in server, under the base path: the one endpoint, the prerendered pages, then the files, then each route
  * module's permanent redirect as SvelteKit answers it (`redirects`: the decoded address without its trailing slash,
- * with the module's Location and whether the query goes along).
+ * with the module's Location, whether the query goes along, and the status it answers with).
  */
-const handlerJs = (base: string, redirects: Record<string, { location: string; query: boolean }>) => `import { existsSync, readFileSync, statSync } from 'node:fs';
+const handlerJs = (base: string, redirects: Record<string, { location: string; query: boolean; status: number }>) => `import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 const dir = dirname(fileURLToPath(import.meta.url));
@@ -50,7 +50,7 @@ export const handler = (req, res, next) => {
 	}
 	const moved = REDIRECTS[decodeURIComponent(url.pathname).replace(/\\/$/, '')];
 	if (moved) {
-		res.statusCode = 301;
+		res.statusCode = moved.status;
 		res.setHeader('location', moved.location + (moved.query ? url.search : ''));
 		return res.end();
 	}
@@ -80,7 +80,7 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     if (existsSync(join(dir, 'static'))) cpSync(join(dir, 'static'), assets, { recursive: true });
     // A route that is not prerendered (an old address a Node.js server answers with a redirect) gets no file: its
     // module's redirect is answered by the server, as SvelteKit answers it.
-    const redirects: Record<string, { location: string; query: boolean }> = {};
+    const redirects: Record<string, { location: string; query: boolean; status: number }> = {};
     const unprerendered = new Set<string>();
     for (const f of filesIn(join(dir, 'src/routes')).filter((f) => f.endsWith('+page.js'))) {
       const module = readFileSync(join(dir, 'src/routes', f), 'utf8');
@@ -89,7 +89,7 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
       if (env.oldAddress === 'page') continue;
       unprerendered.add(dirname(f));
       const [, location, rest] = /redirect\(301, ("(?:[^"\\]|\\.)*")(.*)\);/.exec(module)!;
-      if (env.oldAddress !== 'missing') redirects[`${paths.base}/${dirname(f)}`] = { location: env.oldAddress === 'elsewhere' ? `${paths.base}/` : JSON.parse(location), query: rest.includes('url.search') && env.oldAddress !== 'queryless' };
+      if (env.oldAddress !== 'missing') redirects[`${paths.base}/${dirname(f)}`] = { location: env.oldAddress === 'elsewhere' ? `${paths.base}/` : JSON.parse(location), query: rest.includes('url.search') && env.oldAddress !== 'queryless', status: env.oldAddress === 'temporary' ? 302 : 301 };
     }
     for (const f of filesIn(join(dir, 'src/routes')).filter((f) => f.endsWith('+page.svelte'))) {
       if (unprerendered.has(dirname(f))) continue;
@@ -301,7 +301,7 @@ describe('what a Node.js server must not answer', () => {
 
 describe('the old addresses a Node.js server keeps', () => {
   it('stops, delivering nothing, when the server answers one with anything but its permanent redirect', async () => {
-    const answers = { missing: 'HTTP 404', elsewhere: 'a redirect to /harbour/?siteorigin-check=1', queryless: 'a redirect to /harbour/contact/' } as const;
+    const answers = { missing: 'HTTP 404', elsewhere: 'a redirect to /harbour/', queryless: 'a redirect to /harbour/contact/ without the query', temporary: 'HTTP 302' } as const;
     for (const [mode, answer] of Object.entries(answers) as Array<[keyof typeof answers, string]>) {
       const { c } = await site('node', { base: '/harbour', vercel: true });
       env.oldAddress = mode;

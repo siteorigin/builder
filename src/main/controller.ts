@@ -452,34 +452,36 @@ function spelledExactly(root: string, file: string): boolean {
   return true;
 }
 
-/** A built website served for the export's own look at it (Controller.serveBuild), at its base path, ending in "/". */
 /**
  * The first old address the Node.js server built from `live`, served at `origin`, does not answer with a permanent
- * redirect (HTTP 301) to where it leads now, as generateRedirectModule has it, with what it answered instead. Null when
- * every one does, or the check is called off.
+ * redirect (HTTP 301) to where it leads now, as generateRedirectModule has it, with what it answered instead. Each is
+ * asked as a bookmark has it and with a query, which a move within the site keeps. Null when every one answers, or the
+ * check is called off.
  */
 export async function unredirectedAddress(live: ProjectState, origin: string, signal?: AbortSignal): Promise<{ from: string; to: string; answer: string } | null> {
   const mount = basePath(live);
-  // Asked with a query, which a move within the site keeps.
-  const query = '?siteorigin-check=1';
   for (const { from, to } of liveRedirects(live)) {
-    const expected = nodeRedirectLocation(live, to) + (isExternalRedirect(to) ? '' : query);
-    let answer: string;
-    try {
-      const res = await fetch(origin + mount + routeUrl(from) + query, { redirect: 'manual', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
-      await res.body?.cancel();
-      const location = res.headers.get('location');
-      if (res.status === 301 && location === expected) continue;
-      answer = res.status === 301 ? `a redirect to ${location ?? 'nowhere'}` : `HTTP ${res.status}`;
-    } catch (e) {
-      if (signal?.aborted) return null;
-      answer = `no answer (${e instanceof Error ? e.message : String(e)})`;
+    const location = nodeRedirectLocation(live, to);
+    for (const query of ['', '?siteorigin-check=1']) {
+      const expected = location + (isExternalRedirect(to) ? '' : query);
+      let answer: string;
+      try {
+        const res = await fetch(origin + mount + routeUrl(from) + query, { redirect: 'manual', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
+        await res.body?.cancel();
+        const got = res.headers.get('location');
+        if (res.status === 301 && got === expected) continue;
+        answer = res.status !== 301 ? `HTTP ${res.status}` : got === location ? `a redirect to ${location} without the query` : `a redirect to ${got ?? 'nowhere'}`;
+      } catch (e) {
+        if (signal?.aborted) return null;
+        answer = `no answer (${e instanceof Error ? e.message : String(e)})`;
+      }
+      return { from, to: location, answer };
     }
-    return { from, to: nodeRedirectLocation(live, to), answer };
   }
   return null;
 }
 
+/** A built website served for the export's own look at it (Controller.serveBuild), at its base path, ending in "/". */
 interface ServedBuild {
   url: string;
   stop(): Promise<void>;
