@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generatePathsJson, generateProject } from '@generator/index';
-import { generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
+import { generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
 import { deployTarget, runsOnNode } from '@shared/deploy-target';
 import { validateOperation } from '@shared/ops';
 import type { EditOperation } from '@shared/ops';
@@ -66,6 +66,10 @@ describe('the deployment target', () => {
     // Nor the hosts' caching rules: adapter-node caches its hashed files itself.
     expect(generateProject(moved).has(HOST_HEADERS_FILE)).toBe(true);
     expect(files.has(HOST_HEADERS_FILE)).toBe(false);
+    // Nor GitHub Pages' .nojekyll (#1905): a server build is never published there.
+    expect(generateProject(starter()).get(NOJEKYLL_FILE)).toBe('');
+    expect(generateProject(moved).get(NOJEKYLL_FILE)).toBe('');
+    expect(files.has(NOJEKYLL_FILE)).toBe(false);
     expect([...files.keys()].some((f) => f.startsWith('src/routes/old'))).toBe(true);
   });
 
@@ -204,6 +208,9 @@ describe('what a Node.js server goes out with', () => {
     const plain = projectReadme('Harbour Lane');
     expect(plain).toContain('### Not-found page');
     expect(plain).toContain('build the static website into build/');
+    // #1905: the static README says to upload the hidden .nojekyll; a server is never published to GitHub Pages.
+    expect(plain).toContain('keep the hidden `.nojekyll` file (`static/.nojekyll`, `build/.nojekyll` after a build) at the top of the folder it publishes');
+    expect(node).not.toContain('.nojekyll');
     expect(isGeneratedReadme(plain)).toBe(true);
   });
 });
