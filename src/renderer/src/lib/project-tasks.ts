@@ -10,6 +10,7 @@ import { getState, setState, toast } from '../store';
 import { openPost, revealSection, selectPage, setMode } from './actions';
 import { openEditorDestination } from './open-destination';
 import { activeWorkspace } from './workspace';
+import { postShown } from './posts';
 
 const GONE: Record<ProjectTaskTarget['kind'], string> = { page: 'Page removed', section: 'Section removed', entry: 'Entry removed', site: '' };
 const GONE_TOAST: Record<ProjectTaskTarget['kind'], string> = {
@@ -88,9 +89,12 @@ export function taskLinkChoices(): { here: TaskLinkChoice[]; site: TaskLinkChoic
   const here: TaskLinkChoice[] = [];
   if (state) {
     const workspace = activeWorkspace(s);
-    // A post's preview can have followed a link elsewhere: only the writer says which post is in front.
-    const post = s.post && workspace === 'write' ? findEntry(state, s.post.entryId) : undefined;
+    // What the Posts workspace shows: the post in the writer, or where its preview is now (it may have followed a link
+    // to another post or a page), as the toolbar names it.
+    const shown = workspace === 'write' || workspace === 'preview' ? postShown(state, workspace, s.post, s.postPreviewAt) : null;
+    const post = shown?.kind === 'post' && shown.ref ? findEntry(state, shown.ref.entryId) : undefined;
     if (post) here.push({ label: `This entry: ${post.entry.title?.trim() || 'Untitled entry'}`, target: { kind: 'entry', entryId: post.entry.id } });
+    else if (shown?.kind === 'page' && Object.hasOwn(state.pages, shown.pageId)) here.push({ label: `This page: ${state.pages[shown.pageId].title?.trim() || 'Untitled page'}`, target: { kind: 'page', pageId: shown.pageId } });
     else if (workspace === null && !s.definitionMode && !s.templateMode && s.pageId && Object.hasOwn(state.pages, s.pageId)) {
       const page = state.pages[s.pageId];
       here.push({ label: `This page: ${page.title?.trim() || 'Untitled page'}`, target: { kind: 'page', pageId: s.pageId } });

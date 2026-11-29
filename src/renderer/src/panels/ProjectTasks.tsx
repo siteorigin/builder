@@ -46,19 +46,19 @@ function TaskList() {
   const { open, done } = taskGroups(items);
   const menu = useMenu();
   const [noteFor, setNoteFor] = useState<string | null>(null);
-  // Why a task's title as typed can't be saved (it is empty), shown under it.
-  const [titleProblem, setTitleProblem] = useState<{ id: string; message: string } | null>(null);
+  // Why each task's title as typed can't be saved (it is empty), by task, shown under it.
+  const [titleProblems, setTitleProblems] = useState<Record<string, string>>({});
   const titleId = useId();
 
   /**
    * Focus a task's checkbox (or the field for a new task) once a change to the list has landed: the row it was on has
-   * moved to the other group, or gone. Only while focus is still in the list or was dropped with the row, never taken
-   * back from somewhere the author went meanwhile.
+   * moved to the other group, or gone. Only while focus is where the change was asked from (`from`), or was dropped with
+   * its row, never taken back from wherever the author went meanwhile, in the list or out of it.
    */
-  const focusTask = (id: string | undefined) =>
+  const focusTask = (id: string | undefined, from: Element | null) =>
     requestAnimationFrame(() => {
       const at = document.activeElement;
-      if (at && at !== document.body && !at.closest('[data-tasks]')) return;
+      if (at && at !== document.body && at !== from) return;
       const el = id ? document.querySelector<HTMLElement>(`[data-task="${CSS.escape(id)}"] .task-check`) : null;
       (el ?? document.getElementById(TASK_COMPOSER_ID))?.focus();
     });
@@ -74,16 +74,18 @@ function TaskList() {
     const i = group.findIndex((t) => t.id === task.id);
     const anchor = group[i + by];
     if (!anchor) return;
+    const from = document.activeElement;
     gesture(async () => {
-      if (await change([{ type: 'task.move', taskId: task.id, anchorId: anchor.id, side: by < 0 ? 'before' : 'after' }], 'Move project task')) focusTask(task.id);
+      if (await change([{ type: 'task.move', taskId: task.id, anchorId: anchor.id, side: by < 0 ? 'before' : 'after' }], 'Move project task')) focusTask(task.id, from);
     });
   };
   const remove = (task: ProjectTask) => {
     const group = task.done ? done : open;
     const i = group.findIndex((t) => t.id === task.id);
     const next = group[i + 1] ?? group[i - 1];
+    const from = document.activeElement;
     gesture(async () => {
-      if (await change([{ type: 'task.remove', taskId: task.id }], 'Remove project task')) focusTask(next?.id);
+      if (await change([{ type: 'task.remove', taskId: task.id }], 'Remove project task')) focusTask(next?.id, from);
     });
   };
   const setTarget = (task: ProjectTask, target: ProjectTaskTarget | null) => gesture(() => change([{ type: 'task.update', taskId: task.id, target }], target ? 'Link project task' : 'Unlink project task'));
@@ -132,8 +134,9 @@ function TaskList() {
           aria-describedby={held}
           onChange={(e) => {
             const value = e.currentTarget.checked;
+            const from = e.currentTarget;
             // The row moves to the other group: its checkbox there keeps the focus.
-            gesture(async () => (await change([{ type: 'task.setDone', taskId: task.id, done: value }], value ? 'Complete project task' : 'Reopen project task')) && focusTask(task.id));
+            gesture(async () => (await change([{ type: 'task.setDone', taskId: task.id, done: value }], value ? 'Complete project task' : 'Reopen project task')) && focusTask(task.id, from));
           }}
         />
         <div className="task-body">
@@ -146,15 +149,21 @@ function TaskList() {
             keep={`task:${task.id}:title`}
             keepWhile={() => projectTasks(useStore.getState().snapshot?.state ?? {}).some((t) => t.id === task.id)}
             readOnly={locked}
-            aria-describedby={[titleProblem?.id === task.id ? `${titleId}-${task.id}-problem` : '', held ?? ''].filter(Boolean).join(' ') || undefined}
-            aria-invalid={titleProblem?.id === task.id || undefined}
+            aria-describedby={[titleProblems[task.id] ? `${titleId}-${task.id}-problem` : '', held ?? ''].filter(Boolean).join(' ') || undefined}
+            aria-invalid={!!titleProblems[task.id] || undefined}
             check={(v) => (v.trim() ? null : { message: 'A task needs a title. To take it off the list, remove it.' })}
-            onProblem={(p) => setTitleProblem((cur) => (p ? { id: task.id, message: p.message } : cur?.id === task.id ? null : cur))}
+            onProblem={(p) =>
+              setTitleProblems((cur) => {
+                if (p) return { ...cur, [task.id]: p.message };
+                const { [task.id]: _gone, ...rest } = cur;
+                return rest;
+              })
+            }
             onCommit={(v) => change([{ type: 'task.update', taskId: task.id, title: v.trim() }], 'Edit project task')}
           />
-          {titleProblem?.id === task.id && (
+          {titleProblems[task.id] && (
             <p id={`${titleId}-${task.id}-problem`} className="field-error">
-              {titleProblem.message}
+              {titleProblems[task.id]}
             </p>
           )}
           {showNote && (
@@ -230,7 +239,7 @@ function TaskList() {
           <div className="tasks-done-head">
             <h4>Completed ({done.length})</h4>
             {!locked && (
-              <button type="button" className="btn btn-sm btn-ghost" aria-disabled={hold ? true : undefined} aria-describedby={held} onClick={() => gesture(() => change([{ type: 'task.clearCompleted' }], 'Clear completed project tasks').then((r) => r && focusTask(undefined)))}>
+              <button type="button" className="btn btn-sm btn-ghost" aria-disabled={hold ? true : undefined} aria-describedby={held} onClick={(e) => { const from = e.currentTarget; gesture(() => change([{ type: 'task.clearCompleted' }], 'Clear completed project tasks').then((r) => r && focusTask(undefined, from))); }}>
                 Clear completed
               </button>
             )}
@@ -265,6 +274,7 @@ function Composer({ full, hold, held, linkMenu, triggerProps }: { full: boolean;
     if (title.length > TEXT_LIMITS.taskTitle) return setProblem(tooLongMessage(title.length, TEXT_LIMITS.taskTitle));
     pending.current = true;
     const sent = { text, target };
+    const from = document.activeElement;
     const r = await applyOps([{ type: 'task.add', taskId: newTaskId(), title, ...(target ? { target } : {}) }], 'Add project task');
     pending.current = false;
     if (!r) return;
@@ -272,9 +282,10 @@ function Composer({ full, hold, held, linkMenu, triggerProps }: { full: boolean;
     if (latest.current.text === sent.text) setText('');
     if (latest.current.target === sent.target) setTarget(undefined);
     setProblem(null);
-    // Added with the Add button: the field takes focus for the next task, as Enter leaves it there.
+    // Added with the Add button: the field takes focus for the next task, as Enter leaves it there. Not when the author
+    // went elsewhere meanwhile (the link button, another task).
     const at = document.activeElement;
-    if (!at || at === document.body || at.closest('.task-composer')) document.getElementById(TASK_COMPOSER_ID)?.focus();
+    if (!at || at === document.body || at === from) document.getElementById(TASK_COMPOSER_ID)?.focus();
   };
 
   return (

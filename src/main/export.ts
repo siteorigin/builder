@@ -205,11 +205,12 @@ export function isProjectBrief(root: string, p: string): boolean {
 
 /**
  * The project's to-do list (#1927), or a copy an editor or a file manager left beside it, however it named it
- * (`tasks.json~`, `.tasks.json.swp`, `#tasks.json#`, `tasks (1).json`, `tasks - Copy.json`, `Copy of tasks.json`): any
- * file at the top of `siteorigin/` named for tasks, as a snapshot and the starter's .gitignore leave out. The documents
- * of the site there are named otherwise. Without case: on a case-insensitive disk, another spelling is the same file.
+ * (`tasks.json~`, `.tasks.json.swp`, `#tasks.json#`, `tasks (1).json`, `tasks - Copy.json`, `Copy of tasks.json`): a
+ * JSON file at the top of `siteorigin/` named for tasks, as the starter's .gitignore leaves out. The documents of the
+ * site there are named otherwise, and a folder is never one. Without case: on a case-insensitive disk, another
+ * spelling is the same file.
  */
-const TASKS_COPY_RE = /^siteorigin\/[^/]*tasks[^/]*$/i;
+const TASKS_COPY_RE = /^siteorigin\/[^/]*tasks[^/]*\.json[^/]*$/i;
 
 /** Is `p` the to-do list of the project in `root`, or a copy of it left beside it? */
 export function isProjectTasks(root: string, p: string): boolean {

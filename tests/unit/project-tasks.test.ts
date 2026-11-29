@@ -387,7 +387,8 @@ describe('copies and views of the project', () => {
     for (const name of ['tasks.json', 'tasks.json~', '.tasks.json.swp', '#tasks.json#', '.#tasks.json', 'tasks.json.bak', 'Tasks.JSON', 'tasks (2).json', 'tasks copy.json', 'tasks - Copy.json', 'Copy of tasks.json', 'old-tasks.json']) expect(isProjectTasks('/p', join('/p', 'siteorigin', name)), name).toBe(true);
     expect(isProjectTasks('/p', join('/p', 'SiteOrigin', 'TASKS.json'))).toBe(true);
     // Only at the top of siteorigin/: a page or a public file named for tasks is the site's own.
-    for (const p of [['tasks.json'], ['siteorigin', 'pages', 'tasks.json'], ['static', 'siteorigin', 'tasks.json'], ['siteorigin', 'site.json']]) expect(isProjectTasks('/p', join('/p', ...p)), p.join('/')).toBe(false);
+    // A folder there named for tasks is no copy of the list, and goes with an export.
+    for (const p of [['tasks.json'], ['siteorigin', 'pages', 'tasks.json'], ['static', 'siteorigin', 'tasks.json'], ['siteorigin', 'site.json'], ['siteorigin', 'build-tasks']]) expect(isProjectTasks('/p', join('/p', ...p)), p.join('/')).toBe(false);
     expect(isPrivateProjectFile('/p', join('/p', 'siteorigin', 'brief.json'))).toBe(true);
     expect(isPrivateProjectFile('/p', join('/p', 'siteorigin', 'Copy of tasks.json'))).toBe(true);
     expect(isPrivateProjectFile('/p', join('/p', 'siteorigin', 'site.json'))).toBe(false);
@@ -411,7 +412,8 @@ describe('copies and views of the project', () => {
     } finally {
       await removePreviewStage(stage);
     }
-    expect(previewFsPolicy('/p').deny).toEqual(expect.arrayContaining(['**/siteorigin/tasks*.json*', '**/siteorigin/.tasks*.json*', '**/siteorigin/#tasks.json#']));
+    // The preview server refuses the list and any copy of it (Vite matches these without case, dotfiles included).
+    expect(previewFsPolicy('/p').deny).toEqual(expect.arrayContaining(['**/siteorigin/*tasks*.json*']));
   });
 
   it('never reach the website, a publication or a live session’s guests', () => {
