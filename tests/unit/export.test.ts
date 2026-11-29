@@ -1567,8 +1567,12 @@ describe('addresses outside the site’s mount (#1867)', () => {
   });
 
   it('suggests an address that stays inside the website, escaped dot segments and all', () => {
-    expect(explainBuildFailure(mounted(), kit('/%2E%2E/icon.svg')).message).toContain('Change it to /walk/icon.svg,');
+    // SvelteKit names /%252E%252E/ as /%2E%2E/: a folder of that name, not a step out, spelled as it was.
+    expect(explainBuildFailure(mounted(), kit('/%2E%2E/icon.svg')).message).toContain('Change it to /walk/%252E%252E/icon.svg,');
+    expect(explainBuildFailure(mounted(), kit('/a/../../icon.svg')).message).toContain('Change it to /walk/icon.svg,');
     expect(explainBuildFailure(mounted(), kit('/files/a%2Fb.pdf')).message).toContain('Change it to /walk/files/a%2Fb.pdf,');
+    expect(explainBuildFailure(mounted(), kit('/img/a%20b.svg')).message).toContain('goes to /img/a%20b.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk/img/a%2520b.svg,');
+    expect(explainBuildFailure(mounted(), kit('//cdn/icon.svg')).message).toContain('goes to //cdn/icon.svg, which is outside the website’s address /walk/, so the website cannot be built. Change it to /walk//cdn/icon.svg,');
   });
 
   it('finds an address among a srcset’s candidates, spelled with escapes', () => {

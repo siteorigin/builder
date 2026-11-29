@@ -2249,17 +2249,23 @@ export function headCodeLinksTo(site: ProjectState['site'], path: string): boole
   return false;
 }
 
-/** An address SvelteKit named, decoded, as a path to say and the path under the site's sub-path that works, both resolved and without a query or fragment. */
+/**
+ * An address SvelteKit named (decoded with decodeURI) as the path to say, without a query or fragment and never decoded
+ * again, and the path under the site's sub-path that works: spelled as an address again and resolved as a browser
+ * resolves it, so no dot segment leads back out.
+ */
 function mountedAddress(path: string, mount: string): { shown: string; inside: string } {
-  // Spelled as an address again, keeping the escapes decodeURI keeps (%23, %2F), then resolved as a browser resolves it.
-  const spelled = encodeURI(path).replace(/%25([0-9A-Fa-f]{2})/g, '%$1');
+  const shown = path.replace(/[?#][\s\S]*$/, '');
+  // decodeURI keeps the escapes of the characters an address reserves (%23, %2F and the like): they stay escapes.
+  const spelled = encodeURI(shown).replace(/%25(2[346BCF]|3[ABDF]|40)/gi, '%$1');
   let resolved: string;
   try {
-    resolved = new URL(spelled, 'http://site.invalid').pathname;
+    // After the origin, not against it, so a path that starts with // stays a path rather than naming a host.
+    resolved = new URL(`http://site.invalid${spelled.startsWith('/') ? '' : '/'}${spelled}`).pathname;
   } catch {
-    resolved = spelled.replace(/[?#][\s\S]*$/, '');
+    resolved = spelled;
   }
-  return { shown: decodeAddress(resolved), inside: `${mount}${resolved}` };
+  return { shown, inside: `${mount}${resolved}` };
 }
 
 /**
