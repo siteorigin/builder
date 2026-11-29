@@ -129,6 +129,18 @@ describe('activity labels', () => {
     // A page named in the call is where the section is looked for; a page the tool cannot find opens nothing.
     expect(label('open_in_editor', { view: 'section', target: hero, page: 'Home' }, { state, shownPageId: about.id })).toBe(`Showing "${displayName(state, home.nodes[hero])}"`);
     for (const page of ['pg_missing', ' ']) expect(label('open_in_editor', { view: 'section', target: hero, page }, ctx), page).toBe('Showing a section');
+    // The places #1937 added, named as the tool finds them (#1929): never by an ID.
+    expect(label('open_in_editor', { view: 'outline' }, ctx)).toBe('Showing the page outline');
+    expect(label('open_in_editor', { view: 'outline', page: about.id }, ctx)).toBe('Showing the outline of About');
+    expect(label('open_in_editor', { view: 'component_studio', target: DESIGN }, ctx)).toBe('Opening the Price card component in Component Studio');
+    expect(label('open_in_editor', { view: 'component_studio', target: 'proj.gone-abcde' }, ctx)).toBe('Opening a component in Component Studio');
+    expect(label('open_in_editor', { view: 'entry_layout', collection: 'posts' }, ctx)).toBe('Opening the Posts layout');
+    // Posts' index shows the ready-made cards: the tool opens no index layout for it, so none is named.
+    expect(label('open_in_editor', { view: 'archive_layout', collection: 'posts' }, ctx)).toBe("Opening a collection's index layout");
+    expect(label('open_in_editor', { view: 'page_seo', page: '/about/' }, ctx)).toBe('Opening Search & sharing for About');
+    expect(label('open_in_editor', { view: 'page_settings', page: 'pg_missing' }, ctx)).toBe('Opening the settings of a page');
+    for (const view of ['find_replace', 'insert', 'redirects', 'client_review', 'code_workspace']) expect(label('open_in_editor', { view }, ctx), view).not.toMatch(RAW);
+    expect(label('open_in_editor', { view: 'find_replace', query: 'Acme' }, ctx)).toBe('Opening Find and replace');
     expect(label('read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' }, ctx)).toBe('Reading "Spring open studio"');
     expect(label('upsert_collection_entry', { collectionId: 'posts', title: 'Summer fair' }, ctx)).toBe('Adding "Summer fair" to Posts');
     expect(label('list_collection_entries', { collectionId: 'posts' }, ctx)).toBe('Listing the Posts entries');

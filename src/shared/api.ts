@@ -1086,15 +1086,30 @@ export interface AiEvent {
   opening?: EditorOpening;
 }
 
-/** The editor's views the assistant can open when the author asks it to (open_in_editor, #1406). */
-export const EDITOR_VIEWS = ['site_styles', 'seo', 'content', 'pages', 'layers', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'share'] as const;
+/**
+ * The editor's views the assistant can open when the author asks it to, each needing nothing named (open_in_editor,
+ * #1406, #1937): the sidebar's panels, Site styles and its Redirects, and the dialogs. The code workspace only with
+ * Developer mode on.
+ */
+export const EDITOR_VIEWS = ['site_styles', 'seo', 'content', 'pages', 'layers', 'insert', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'client_review', 'share', 'redirects', 'code_workspace'] as const;
 export type EditorView = (typeof EDITOR_VIEWS)[number];
 
 /**
- * What the assistant opens in the editor for the author (#1406): an entry in Content's writer, a placed section on a
- * page (selected and brought into view), or one of the editor's views. Opening one changes nothing in the site.
+ * What the assistant opens in the editor for the author (#1406, #1937): an entry in Content's writer, a placed section
+ * on a page (selected and brought into view), a page's outline (Layers, Headings; the page on screen when none is
+ * named), Find and replace (with what to look for, when the author said), one of the project's components in Component
+ * Studio, a collection's entry or index layout on the canvas, a page's own settings or its Search & sharing in the
+ * Inspector, or one of the editor's views. Opening one changes nothing in the site.
  */
-export type EditorOpening = { kind: 'entry'; collectionId: string; entryId: string } | { kind: 'section'; pageId: string; ref: ElementRef } | { kind: 'view'; view: EditorView };
+export type EditorOpening =
+  | { kind: 'entry'; collectionId: string; entryId: string }
+  | { kind: 'section'; pageId: string; ref: ElementRef }
+  | { kind: 'outline'; pageId?: string }
+  | { kind: 'find'; query?: string }
+  | { kind: 'component'; definitionId: string }
+  | { kind: 'layout'; collectionId: string; archive: boolean }
+  | { kind: 'pageSettings'; pageId: string; section: 'settings' | 'seo' }
+  | { kind: 'view'; view: EditorView };
 
 /** One file in an import review: what it is, and what importing it would add to Assets. */
 export interface ImportReviewRow {

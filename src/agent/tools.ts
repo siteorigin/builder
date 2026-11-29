@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { AssetRecord, ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { EDITOR_VIEWS, type ChatImageRef, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions } from '@shared/api';
-import { findEntryToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
+import { findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
 import type { EditOperation, ToolError } from '@shared/ops';
 import { EditOperationSchema, LAYOUT_BINDING, legacyShellError, MODEL_BINDING, OPERATION_SCHEMAS, propertiesHash, type OperationType } from '@shared/ops';
 import { BLUR_LIMITS, MAX_GRID_TRACKS, STYLE_PROPS, TRANSLATE_LIMITS, type StylePropDef } from '@shared/styles';
@@ -152,10 +152,13 @@ export const TOOL_ARGS = {
   }),
   open_page: z.object({ page: z.string().min(1).max(600).describe('The page to open: its ID, its route (such as /about/) or its title, as the author named it.') }),
   open_in_editor: z.object({
-    view: z.enum(['entry', 'section', ...EDITOR_VIEWS]).describe('What to open: an entry of a collection in Content, a section on a page, or one of the editor views.'),
-    target: z.string().min(1).max(600).optional().describe('For entry: its ID, address, title or slug. For section: its node ID or its name. Nothing else takes it.'),
-    collection: z.string().min(1).max(200).optional().describe('For entry, optional: the collection it is in, by ID or name.'),
-    page: z.string().min(1).max(600).optional().describe('For section, optional: the page it is on (ID, route or title) when the author names one; otherwise the page they are on.')
+    view: z
+      .enum(['entry', 'section', 'outline', 'find_replace', 'component_studio', 'entry_layout', 'archive_layout', 'page_settings', 'page_seo', ...EDITOR_VIEWS])
+      .describe("What to open: an entry of a collection in Content, a section on a page, a page's outline, Find and replace, a component in Component Studio, a collection's entry or index layout, a page's settings or its Search & sharing, or one of the editor views."),
+    target: z.string().min(1).max(600).optional().describe("For entry: its ID, address, title or slug. For section: its node ID or its name. For component_studio: the component's ID or name. Nothing else takes it."),
+    collection: z.string().min(1).max(200).optional().describe('For entry, optional: the collection it is in, by ID or name. For entry_layout and archive_layout: the collection whose layout opens, by ID or name.'),
+    page: z.string().min(1).max(600).optional().describe('For section, optional: the page it is on (ID, route or title) when the author names one; otherwise the page they are on. For outline, optional: the page whose headings to show. For page_settings and page_seo: the page whose settings open.'),
+    query: z.string().min(1).max(200).optional().describe('For find_replace, optional: the words to look for, exactly as the author wrote them, when they named any.')
   }),
   save_version: z.object({ name: z.string().min(1).max(200).describe('The name the author gave the version, as they wrote it.') }),
   upsert_page_with_sections: UPSERT_ARGS,
@@ -231,7 +234,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   open_page:
     'Open a page in the editor, as clicking it in Pages does: the canvas shows it and Pages selects it. Use it only when the author asks to go to, open, show or switch to a page, never to work on one; it changes nothing in the site. page is its ID, route or title. When no page is found, nothing opens: tell the author. When more than one page has the title, nothing opens: ask the author which one they meant. Say it was opened only after this succeeds.',
   open_in_editor:
-    'Open something in the editor for the author, as its own control does, when they ask to go to, open, show or select it: an entry of a collection in Content (view "entry", target its ID, address or title, collection to narrow it), a section on a page, selected and scrolled into view (view "section", target its node ID or name, page when they name another page), or a view: site_styles, seo (the SEO view), content, pages, layers, assets, settings, project_health, history, versions, project_brief, export (the Export dialog) or share (the Share menu). It changes nothing in the site. Export and Share only open: the author chooses the folder, publishes or starts sharing there. When nothing is found, or several things fit, nothing opens: say so, or ask which one. Say it was opened only after this succeeds.',
+    'Open something in the editor for the author, as its own control does, when they ask to go to, open, show or select it: an entry of a collection in Content (view "entry", target its ID, address or title, collection to narrow it), a section on a page, selected and scrolled into view (view "section", target its node ID or name, page when they name another page), a page\'s outline of headings (view "outline", page when they name one; never layers for it), Find and replace (view "find_replace", query the words to look for when they named any), one of the project\'s own components in Component Studio (view "component_studio", target its ID or name), a collection\'s layout on the canvas (view "entry_layout" for the layout its entries\' pages show, "archive_layout" for its index layout, collection its ID or name), a page\'s own settings in the Inspector (view "page_settings", page) or its Search & sharing settings (view "page_seo", page; the SEO view is "seo"), or a view: site_styles, seo (the SEO view), content, pages, layers, insert (the Insert panel), assets, settings, project_health, history, versions, project_brief, export (the Export dialog), client_review (Client review pages, in Export), share (the Share menu), redirects (Redirects, in Site styles) or code_workspace (the code workspace, with Developer mode on). It changes nothing in the site. Export, Client review pages and Share only open: the author chooses the folder, publishes, captures or starts sharing there. Find and replace only opens: it replaces nothing. When nothing is found, or several things fit, nothing opens: say so, or ask which one. Say it was opened only after this succeeds.',
   save_version:
     'Save the site as it is now as a named version (History, Versions), when the author asks to save a version or snapshot. name is the name they gave; ask for one if they gave none. It changes nothing in the site and adds no Undo step. Call it before any change this request makes: once the request has changed the site it is refused. Say it was saved only after this succeeds.',
   upsert_page_with_sections: UPSERT_DESCRIPTION,
@@ -282,7 +285,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
     'Ask the user one question and wait for the answer: when they ask you to interview them, ask them something or let them choose, when you would offer options (never list them in your reply instead), or when a wrong guess would change shared content. Up to four short, concrete choices; they can also type an answer. To choose between images, pass assetIds: they see the pictures. One question per call; then act on the answer.',
   locate_field: 'Where the author changes one content field: its value and the exact Inspector labels on the way to it, with an "Open in inspector" button.',
   open_page: 'Show a page in the editor (canvas and Pages), only when the author asks to go to one; changes nothing. page: ID, route or title. Not found: say so. Several match: ask which.',
-  open_in_editor: 'Open an entry (view "entry", target, collection), a section (view "section", target, page) or an editor view (site_styles, seo, content, pages, layers, assets, settings, project_health, history, versions, project_brief, export, share) when the author asks; changes nothing. Not found or several fit: say so or ask.',
+  open_in_editor: 'Open an entry (view "entry", target, collection), a section (view "section", target, page), a page outline (view "outline", page), Find and replace (view "find_replace", query), a component (view "component_studio", target), a collection layout (view "entry_layout" or "archive_layout", collection), a page\'s settings (view "page_settings" or "page_seo", page) or an editor view (site_styles, seo, content, pages, layers, insert, assets, settings, project_health, history, versions, project_brief, export, client_review, share, redirects, code_workspace) when the author asks; changes nothing. Not found or several fit: say so or ask.',
   save_version: 'Save a named version of the site, when the author asks; before any change, and never an Undo step. name: theirs.',
   upsert_page_with_sections: UPSERT_BRIEF,
   update_site_brand: BRAND_BRIEF,
@@ -1195,6 +1198,8 @@ export interface ToolHost {
   shownPageId?(): string;
   /** Whether the request asks for a section on that page alone ("on this page"), never one elsewhere. */
   onlyShownPage?(): boolean;
+  /** Whether Developer mode is on for this run, for the code workspace and a code component open_in_editor opens (#1937). */
+  developerMode?(): boolean;
 }
 
 const WIDTHS = { phone: 390, tablet: 834, desktop: 1280 };
@@ -1206,6 +1211,7 @@ const VIEW_LABELS: Record<EditorView, string> = {
   content: 'the Content panel',
   pages: 'the Pages panel',
   layers: 'the Layers panel',
+  insert: 'the Insert panel',
   assets: 'the Assets panel',
   settings: 'Settings',
   project_health: 'Project health',
@@ -1213,7 +1219,23 @@ const VIEW_LABELS: Record<EditorView, string> = {
   versions: 'History, Versions',
   project_brief: 'the Project brief',
   export: 'the Export dialog',
-  share: 'the Share menu'
+  client_review: 'Client review pages, in Export',
+  share: 'the Share menu',
+  redirects: 'Redirects, in Site styles',
+  code_workspace: 'the code workspace'
+};
+
+/** The arguments each open_in_editor view takes beside view; one it does not take is refused, never ignored. */
+const OPEN_ARGS: Record<string, readonly ('target' | 'collection' | 'page' | 'query')[]> = {
+  entry: ['target', 'collection'],
+  section: ['target', 'page'],
+  outline: ['page'],
+  find_replace: ['query'],
+  component_studio: ['target'],
+  entry_layout: ['collection'],
+  archive_layout: ['collection'],
+  page_settings: ['page'],
+  page_seo: ['page']
 };
 
 /**
@@ -1221,10 +1243,45 @@ const VIEW_LABELS: Record<EditorView, string> = {
  * show it once the call succeeds (the orchestrator's open-editor event); nothing in the site changes.
  */
 function runOpenInEditor(a: z.infer<(typeof TOOL_ARGS)['open_in_editor']>, state: ProjectState, host: ToolHost): ToolOutcome {
-  const stray = (['target', 'collection', 'page'] as const).filter((k) => a[k] !== undefined && !((k === 'target' && (a.view === 'entry' || a.view === 'section')) || (k === 'collection' && a.view === 'entry') || (k === 'page' && a.view === 'section')));
-  if (stray.length) return toolError('INVALID_ARGUMENT', `view "${a.view}" takes no ${stray.join(' or ')}. Only entry takes target and collection; only section takes target and page.`);
+  const takes = OPEN_ARGS[a.view] ?? [];
+  const stray = (['target', 'collection', 'page', 'query'] as const).filter((k) => a[k] !== undefined && !takes.includes(k));
+  if (stray.length) return toolError('INVALID_ARGUMENT', `view "${a.view}" takes no ${stray.join(' or ')}. ${takes.length ? `It takes only ${takes.join(' and ')}.` : 'It takes nothing but view.'}`);
   const opened = (opening: EditorOpening, shown: Record<string, unknown>, note: string): ToolOutcome => ({ ok: true, openEditor: opening, content: { revision: host.revision(), opened: shown, note: `${note} Nothing in the site changed.` } });
   const asked = 'The editor has been asked to show it, as its own control does.';
+  const developer = host.developerMode?.() ?? false;
+  if (a.view === 'outline') {
+    const page = a.page ? findPageToOpen(state, a.page) : null;
+    if (page && !page.ok) return toolError('INVALID_ARGUMENT', page.message);
+    const pageId = page?.ok ? page.pageId : undefined;
+    return opened({ kind: 'outline', ...(pageId ? { pageId } : {}) }, { view: 'outline', label: 'the page outline (Layers, Headings)', ...(pageId ? { pageId, page: state.pages[pageId].title } : {}) }, `${asked} Layers shows ${pageId ? `the ${state.pages[pageId].title} page's` : "the page on screen's"} headings, in its Headings tab.`);
+  }
+  if (a.view === 'find_replace') {
+    const query = a.query?.trim();
+    return opened({ kind: 'find', ...(query ? { query } : {}) }, { view: 'find_replace', label: 'Find and replace', ...(query ? { query } : {}) }, `${asked}${query ? ` It looks for "${query}".` : ''} Nothing was replaced: the author replaces there.`);
+  }
+  if (a.view === 'component_studio') {
+    if (!a.target?.trim()) return toolError('INVALID_ARGUMENT', 'view "component_studio" needs target: the component\'s ID or name.');
+    const found = findComponentToOpen(state, a.target, developer);
+    if (!found.ok) return toolError('INVALID_ARGUMENT', found.message);
+    const def = state.components[found.value.definitionId];
+    return opened({ kind: 'component', definitionId: def.id }, { view: 'component_studio', definitionId: def.id, name: def.name }, `${asked} ${def.name} is open in Component Studio, where a change reaches everywhere it is placed.`);
+  }
+  if (a.view === 'entry_layout' || a.view === 'archive_layout') {
+    if (!a.collection?.trim()) return toolError('INVALID_ARGUMENT', `view "${a.view}" needs collection: the collection's ID or name.`);
+    const archive = a.view === 'archive_layout';
+    const found = findLayoutToOpen(state, a.collection, archive);
+    if (!found.ok) return toolError('INVALID_ARGUMENT', found.message);
+    const c = state.collections[found.value.collectionId];
+    return opened({ kind: 'layout', collectionId: c.settings.id, archive }, { view: a.view, collection: c.settings.name, collectionId: c.settings.id }, `${asked} ${c.settings.name}'s ${archive ? 'index layout' : 'entry layout'} is open on the canvas, with its layers.`);
+  }
+  if (a.view === 'page_settings' || a.view === 'page_seo') {
+    if (!a.page?.trim()) return toolError('INVALID_ARGUMENT', `view "${a.view}" needs page: the page's ID, route or title.`);
+    const page = findPageToOpen(state, a.page);
+    if (!page.ok) return toolError('INVALID_ARGUMENT', page.message);
+    const seo = a.view === 'page_seo';
+    const title = state.pages[page.pageId].title;
+    return opened({ kind: 'pageSettings', pageId: page.pageId, section: seo ? 'seo' : 'settings' }, { view: a.view, pageId: page.pageId, page: title }, `${asked} The ${title} page is selected, with ${seo ? 'its Search & sharing settings' : 'its settings'} open in the Inspector.`);
+  }
   if (a.view === 'entry' || a.view === 'section') {
     if (!a.target?.trim()) return toolError('INVALID_ARGUMENT', `view "${a.view}" needs target: the ${a.view === 'entry' ? "entry's ID, address or title" : "section's node ID or name"}.`);
     if (a.view === 'entry') {
@@ -1246,7 +1303,8 @@ function runOpenInEditor(a: z.infer<(typeof TOOL_ARGS)['open_in_editor']>, state
     return opened({ kind: 'section', ...found.value }, { pageId: found.value.pageId, page: state.pages[found.value.pageId].title, nodeId: found.value.ref.nodeId, name: displayName(state, node) }, `${asked} It is selected on its page and scrolled into view.`);
   }
   const view = a.view;
-  const only = view === 'export' ? ' Nothing was exported: the author chooses where it goes and starts it there.' : view === 'share' ? ' Nothing was shared: the author starts sharing there.' : '';
+  if (view === 'code_workspace' && !developer) return toolError('INVALID_ARGUMENT', 'The code workspace opens only with Developer mode on. Nothing was opened: tell the author they can turn it on in Settings > General (you cannot).');
+  const only = view === 'export' ? ' Nothing was exported: the author chooses where it goes and starts it there.' : view === 'client_review' ? ' Nothing was captured: the author makes the pages there.' : view === 'share' ? ' Nothing was shared: the author starts sharing there.' : '';
   return opened({ kind: 'view', view }, { view, label: VIEW_LABELS[view] }, `${asked}${only}`);
 }
 

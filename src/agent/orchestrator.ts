@@ -3,7 +3,7 @@ import { installedFonts } from '@catalogue/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatMode, type Conversation, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
+import { CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatMode, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant } from '@shared/collection-grant';
 import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
@@ -801,7 +801,7 @@ function instructions(state: ProjectState, run: RunTools, constrained: boolean):
 
 /** Opening an entry, a section or one of the editor's views the author asked for (#1406): it moves the editor, never the site. */
 const OPEN_EDITOR_GUIDANCE =
-  "\n\nWhen the author asks to open, go to, show or select an entry of a collection, a section on a page, or one of the editor's views (Site styles, the SEO view, Content, Pages, Layers, Assets, Settings, Project health, History, Versions, the Project brief, Export or Share), call open_in_editor for it, and confirm in one short sentence what is open. Asked for several, open each in the order they named them; asked for one or another, open the first that exists. The panel that lists a site's collections and their entries is called Content. Export and Share only open their controls: never say the site was exported, published or shared. If nothing matches, say so; if more than one could, ask which. Never call open_in_editor for a request that only asks to change something.";
+  "\n\nWhen the author asks to open, go to, show or select an entry of a collection, a section on a page, a page's outline of headings, Find and replace, one of the project's components in Component Studio, a collection's entry or index layout, a page's settings or its Search & sharing, or one of the editor's views (Site styles, the SEO view, Content, Pages, Layers, Insert, Assets, Settings, Project health, History, Versions, the Project brief, Export, Client review pages, Share, Redirects or the code workspace), call open_in_editor for it, and confirm in one short sentence what is open. The page outline is view outline, never layers; Search & sharing for one page is page_seo, the SEO view is seo. Asked for several, open each in the order they named them; asked for one or another, open the first that exists. The panel that lists a site's collections and their entries is called Content. Export, Client review pages and Share only open their controls: never say the site was exported, published, captured or shared; Find and replace only opens, replacing nothing. If nothing matches, say so; if more than one could, ask which. Never call open_in_editor for a request that only asks to change something.";
 
 /** Saving a named version the author asked for (#1406): no change to the site, and nothing to undo. */
 const SAVE_VERSION_GUIDANCE =
@@ -2349,6 +2349,8 @@ export class Orchestrator {
       // The page on screen when the request was sent, for a section it asks to go to; never the model's to read (#1406).
       onlyShownPage: () => asksForThisPage(userMsg.text),
       shownPageId: () => (typeof ctx?.shownPageId === 'string' && Object.hasOwn(readState().pages, ctx.shownPageId) ? ctx.shownPageId : (ctx?.pageId ?? readState().site.homePageId)),
+      // The code workspace and a code component open only with Developer mode on, never for a collaborator (#1937).
+      developerMode: () => codeEnabled,
       ...(versionAsked && !delegation && !ask && session.saveVersionForRun
         ? {
             saveVersion: async (name: string) => {
@@ -3304,7 +3306,7 @@ export class Orchestrator {
             reached.ok && reached.openPage && !Object.hasOwn(session.state.pages, reached.openPage)
               ? stamp(toolError('INVALID_ARGUMENT', 'That page was deleted while you answered. Nothing was opened: tell the author so.'), readRevision())
               : reached.ok && reached.openEditor && !openingInSite(session.state, reached.openEditor)
-                ? stamp(toolError('INVALID_ARGUMENT', `That ${reached.openEditor.kind === 'entry' ? 'entry' : 'section'} was deleted while you answered. Nothing was opened: tell the author so.`), readRevision())
+                ? stamp(toolError('INVALID_ARGUMENT', `${STALE_OPENING[reached.openEditor.kind] ?? 'That was deleted'} while you answered. Nothing was opened: tell the author so.`), readRevision())
                 : reached;
           // Kept before a repeated failure can end the run with this result never sent. A call Stop cut short is not,
           // unless its change landed first: the outcome says whether it was rolled back.
@@ -3410,4 +3412,7 @@ async function withCodePartTexts(session: RunSession, authority: Authority): Pro
 const steppedName = (s: { steps: number; label?: string }) => (s.label ? `"${s.label}"` : `${s.steps} changes`);
 /** The step, said on the result card (#1405). */
 const steppedText = (s: { direction: 'undo' | 'redo'; steps: number; label?: string }) => `${s.direction === 'undo' ? 'Undid' : 'Redid'} ${steppedName(s)}`;
+
+/** What an opening found before the site changed under a question names, for the model (#1406, #1937). */
+const STALE_OPENING: Partial<Record<EditorOpening['kind'], string>> = { entry: 'That entry was deleted', section: 'That section was deleted', outline: 'That page was deleted', pageSettings: 'That page was deleted', component: 'That component was deleted', layout: "That collection's layout was turned off, or the collection deleted," };
 
