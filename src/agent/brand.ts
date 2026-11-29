@@ -21,7 +21,7 @@ import { checkEmail, checkTelephone } from '@shared/site-identity';
 import { detailPlaces } from '@engine/business-details';
 import { isLanguageCode } from '@shared/languages';
 import { checkPublicUrl } from '@shared/public-url';
-import { BRAND_PROP, COPYRIGHT_PROP, TAGLINE_PROP, brandLabel, brandPlacements, followsSiteDescription, followsSiteName, siteNameText } from '@shared/site-name';
+import { BRAND_PROP, COPYRIGHT_PROP, TAGLINE_PROP, brandLabel, brandPlacements, followsSiteDescription, followsSiteName, siteNameText, taglinePlacements } from '@shared/site-name';
 import { fieldError, type FieldIssue } from './macros';
 import type { JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
@@ -328,13 +328,20 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   const copyright = (value: string): EditOperation[] => footers.filter((n) => args.siteName !== undefined || n.props[COPYRIGHT_PROP] !== value).map((n) => ({ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: n.id, prop: COPYRIGHT_PROP, value }));
   if (args.copyright !== undefined && args.siteName !== undefined) ops.push(...copyright(''));
   const details = Object.keys(identity).length ? { identity } : {};
-  // A tagline asked for with a new description that it follows (shared/site-name.ts) is cleared first, as the copyright
-  // line is: an empty tagline follows nothing, so the description is never carried into a tagline about to be replaced
-  // (nor refused for one too short to hold it). It is set after, so it wins as it was asked for (#1882).
-  const taglineAt = shellInstance(state, 'footer');
-  const taglineSchema = taglineAt ? state.components[taglineAt.definitionId]?.properties[TAGLINE_PROP] : undefined;
-  const replacesTagline = args.tagline !== undefined && !!taglineAt && taglineSchema?.type === 'string' && args.description !== undefined && args.description !== state.site.description && followsSiteDescription(state, taglineAt, TAGLINE_PROP) === true;
-  if (replacesTagline && taglineSchema?.type === 'string' && !taglineSchema.required) ops.push({ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: taglineAt!.id, prop: TAGLINE_PROP, value: '' });
+  // The tagline asked for goes in every footer that holds one (#1882). One that follows the description (shared/site-name.ts)
+  // takes it before the description changes, so the description is never carried into a tagline about to be replaced,
+  // nor refused for one too short to hold it: an empty tagline first while the words asked for are the old description
+  // (an empty one follows nothing), or the words themselves. Each is set again after, so it wins as it was asked for.
+  const taglines = args.tagline !== undefined ? taglinePlacements(state) : [];
+  const describes = args.description !== undefined && args.description !== state.site.description;
+  const following = describes ? taglines.filter((p) => followsSiteDescription(state, p.node, TAGLINE_PROP) === true) : [];
+  const sameWords = (a: string, b: string) => a.replace(/\s+/g, ' ').trim() === b.replace(/\s+/g, ' ').trim();
+  const setTagline = (node: InstanceNode, value: string): EditOperation => ({ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: node.id, prop: TAGLINE_PROP, value });
+  for (const p of following) {
+    const required = p.def.properties[TAGLINE_PROP].type === 'string' && !!(p.def.properties[TAGLINE_PROP] as { required?: boolean }).required;
+    if (!sameWords(args.tagline!, state.site.description)) ops.push(setTagline(p.node, args.tagline!));
+    else if (!required) ops.push(setTagline(p.node, ''));
+  }
   if (args.siteName !== undefined || args.description !== undefined || (args.tagline !== undefined && !state.site.description) || Object.keys(seo).length || details.identity) {
     const description = args.description ?? (!state.site.description ? args.tagline : undefined);
     ops.push({ type: 'site.update', ...(args.siteName !== undefined ? { name: args.siteName } : {}), ...(description !== undefined ? { description } : {}), ...seo, ...details });
@@ -348,14 +355,13 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     for (const p of brandPlacements(state))
       if (followsSiteName(state, p.node, BRAND_PROP) === false) warnings.push(`The ${p.part} keeps its own name, “${brandLabel(p)}”, so it still shows that. Set its siteName with instance.setProp if it should change too.`);
   }
+  // Compared with what each footer shows (its own words, or its design's): writing the words it already shows would
+  // release the mark that keeps an author's tagline through description changes (InstanceNode.keepsText).
+  for (const p of taglines) {
+    const shown = Object.hasOwn(p.node.props, TAGLINE_PROP) ? p.node.props[TAGLINE_PROP] : p.def.properties[TAGLINE_PROP].default;
+    if (following.includes(p) || shown !== args.tagline) ops.push(setTagline(p.node, args.tagline!));
+  }
   if (footer) {
-    if (args.tagline !== undefined) {
-      // Compared with what the footer shows (its own words, or its design's): writing the words it already shows would
-      // release the mark that keeps an author's tagline through description changes (InstanceNode.keepsText).
-      const def = state.components[footer.definitionId]?.properties[TAGLINE_PROP];
-      const shown = Object.hasOwn(footer.props, TAGLINE_PROP) ? footer.props[TAGLINE_PROP] : def?.default;
-      if (def && (replacesTagline || shown !== args.tagline)) ops.push({ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.id, prop: TAGLINE_PROP, value: args.tagline });
-    }
 
     const schema = state.components[footer.definitionId]?.properties.contact;
     if (schema?.type === 'list') {
