@@ -25,7 +25,7 @@ import { generateHostRedirects } from '@generator/host-redirects';
 import { MAX_ENTRY_CHARS } from '@engine/values';
 import { resolveLink } from '../../src/generator/index';
 import { runSeoAudit } from '@engine/seo-audit';
-import { resolveRedirects } from '@shared/redirects';
+import { redirectRecords, resolveRedirects } from '@shared/redirects';
 import { readWordPress, wordpressDay } from '../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
 import { checkPlan, importedPageId, knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
@@ -2614,6 +2614,52 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(sectionsOf(after, '/mixed/')[1]).toEqual(['content.text', '', ['Intro.', 'Mon · 9–5', 'code', 'One | Two']]);
     // A page's pictures are never imported into the library.
     expect(plan.media).toEqual([]);
+  });
+
+  it('holds the addresses an export delivered for a page an undo took away, which come back with it, unless the blog has one now', async () => {
+    const s = site();
+    const guide = importedPageId('https://old.example', '20');
+    const blog = importedPageId('https://old.example', '21');
+    // As an undo leaves it: the pages gone, the addresses the last export delivered for them still recorded.
+    s.published = { pages: { '/2021/guide/': guide, '/blog/': blog }, entries: {} };
+    const source = await read(
+      wxr([
+        item(1, { title: 'Guide notes', link: 'https://old.example/2021/guide/', 'wp:status': 'publish', 'wp:post_date': '2021-01-01 00:00:00' }, '<p>Notes.</p>'),
+        page(20, live('Guide', 'guides', 'https://old.example/guides/'), '<p>The guide.</p>'),
+        page(21, live('Blog', 'blog', 'https://old.example/blog/'), '<p>News.</p>')
+      ]),
+      s
+    );
+    const { plan, after } = commit(s, source);
+    expect(plan.posts[0].notes).toContain('Its old address (/2021/guide/) can’t keep working, because it is already the old address of “Guide”.');
+    expect(plan.pages.map((p) => [p.title, p.route, p.redirectFrom ?? null, p.lostAddress ?? null])).toEqual([
+      ['Guide', '/guides/', null, null],
+      ['Blog', '/blog-2/', null, '/blog/']
+    ]);
+    expect(plan.pages[1].notes).toEqual(['Its old address (/blog/) can’t keep working, because it is the address of the Posts collection.']);
+    // The website sends the guide's old address on to it again, and none to the blog's page.
+    expect(redirectRecords(after).filter((r) => r.pageId)).toEqual([{ from: '/2021/guide/', pageId: guide }]);
+  });
+
+  it('parts a paragraph longer than a section holds and says so, keeps a deep old address off folder names some computers refuse, and warns of a link to a draft page', async () => {
+    const s = applyOperations(site(), [{ type: 'page.create', title: 'Plans', route: '/plans/', draft: true }] as EditOperation[]).state;
+    const words = Array.from({ length: 2500 }, (_, i) => `word${String(i).padStart(4, '0')}`).join(' ');
+    const source = await read(
+      wxr([
+        item(1, { title: 'News', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>See <a href="/plans/">our plans</a>.</p>'),
+        page(10, live('Essay', 'essay', 'https://old.example/essay/'), `<p>${words}</p>`),
+        page(11, live('Support', 'support', 'https://old.example/archive/2024/aux/venues/support/'), '<p>Help.</p>')
+      ]),
+      s
+    );
+    const { plan } = commit(s, source);
+    const [essay, support] = plan.pages;
+    expect([essay.draft, essay.sections.map((x) => x.length)]).toEqual([false, [1, 1]]);
+    expect(essay.sections.flat().map((b) => ('spans' in b ? b.spans.map((x) => x.text).join('') : '')).join(' ')).toBe(words);
+    expect(essay.notes).toEqual(['A paragraph or list longer than a text section holds was parted in two or more: check where.']);
+    expect([support.route, support.lostAddress]).toEqual(['/support/', '/archive/2024/aux/venues/support/']);
+    expect(support.notes).toEqual(['Its old address (/archive/2024/aux/venues/support/) can’t keep working, because “aux” can’t be the name of a folder on every computer.']);
+    expect(plan.posts[0].notes).toEqual(['It links to the page “Plans”, which is a draft: publish that page, or change the link, before the website is exported.']);
   });
 
   it('parts a list or paragraph longer than a section holds, keeps a heading with its text, and counts sections by their blocks too', async () => {

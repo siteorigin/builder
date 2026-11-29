@@ -643,7 +643,9 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const linked = new Set(links.flatMap((t) => (t.startsWith(POST_LINK_PREFIX) ? [t.slice(POST_LINK_PREFIX.length)] : [])));
     const linkedEntries = new Set(links.filter((t) => !t.startsWith(POST_LINK_PREFIX)));
     const linkedPages = pageLinksOf(p.body);
-    const planned = { ...planBody(p, media, missing, entryIds, pageIds, notes, noSection), notes, linked, linkedEntries, linkedPages };
+    // And the project's own pages it links to (read so), which may be drafts.
+    const projectPages = new Set(p.body.flatMap((b) => spanRuns(b).flat()).flatMap((s) => (s.link?.type === 'page' && Object.hasOwn(state.pages, s.link.target) ? [s.link.target] : [])));
+    const planned = { ...planBody(p, media, missing, entryIds, pageIds, notes, noSection), notes, linked, linkedEntries, linkedPages, projectPages };
     if (opts.consume) (p as { body: RichText }).body = [];
     return planned;
   });
@@ -687,6 +689,10 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
         if (e?.draft) notes.push(`It links to “${clip(e.title, 200).text}”, which is a draft: publish that post, or change the link, before the website is exported.`);
       }
       notes.push(...draftPageNotes(texts[i].linkedPages));
+      for (const id of texts[i].projectPages) {
+        const pg = state.pages[id];
+        if (pg.draft && id !== state.site.homePageId) notes.push(`It links to the page “${clip(pg.title, 200).text}”, which is a draft: publish that page, or change the link, before the website is exported.`);
+      }
     }
     const { slug, wanted } = slugs[i];
     const entryRoute = `${route}${slug}/`;
@@ -839,8 +845,11 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     if (p.oldPath && at === null) {
       lostAddress = p.oldPath;
       notes.push(`Its old address (${p.oldPath}) can’t keep working, because ${outside(mount)}.`);
-    } else if (at !== null && lower(at) !== lower(pr) && !ownAddress(at, pageId)) {
+    } else if (at !== null && lower(at) !== lower(pr)) {
       const k = lower(at);
+      // One an export delivered for this very page comes back with it, while nothing else has its address since.
+      const own = ownAddress(at, pageId);
+      const device = at.slice(1, -1).split('/').find(isDeviceName);
       // A draft keeps its old address as a published page does: the website sends visitors there once it is published.
       // An old address may be deeper than a page's can be (see redirectSourceProblem), but kept only as it is spelled.
       const why =
@@ -850,7 +859,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
             ? `${validateRoute(at) ?? `it is not spelled as the website’s addresses are (${normalizeRoute(at)})`}`
             : withPosts && !target && k === lower(route)
             ? `it is the address of the ${name} collection`
-            : taken.has(k)
+            : taken.has(k) && !own
               ? heldBy(taken.get(k)!)
               : planned.has(k)
                 ? 'an imported post has that address'
@@ -862,10 +871,15 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
                       ? 'another imported page had it too'
                       : forCollection(at) || archiveRouteOwner(state, at)
                         ? 'it is kept for a collection’s archive pages'
-                        : (redirectSourceProblem(at) ?? '');
+                        : device
+                          ? `“${device}” can’t be the name of a folder on every computer`
+                          : (redirectSourceProblem(at) ?? '');
       if (why === '') {
-        redirectFrom = at;
-        pageRedirects.add(k);
+        // Its own comes back with it: nothing more to send on.
+        if (!own) {
+          redirectFrom = at;
+          pageRedirects.add(k);
+        }
       } else {
         lostAddress = p.oldPath;
         notes.push(`Its old address (${p.oldPath}) can’t keep working, because ${why.charAt(0).toLowerCase()}${why.slice(1).replace(/\.$/, '')}.`);
@@ -1262,12 +1276,21 @@ function planPageText(p: SourcePage, pageIds: Map<string, string>, notes: string
     else if (isListBlock(b) && b.depth) nested++;
   }
   // A list or paragraph longer than a section holds is parted where it can be, so the rest of the text still fits.
-  const blocks = withoutArticleForms(p.body.filter((b) => !isRuleBlock(b)).map((b) => mapRuns(b, relink))).flatMap(fitBlock);
+  let parted = 0;
+  let renumbered = 0;
+  const blocks = withoutArticleForms(p.body.filter((b) => !isRuleBlock(b)).map((b) => mapRuns(b, relink))).flatMap((b) => {
+    const parts = fitBlock(b);
+    if (parts.length > 1 && b.type === 'ol') renumbered++;
+    else if (parts.length > 1) parted++;
+    return parts;
+  });
   if (pictures) notes.push(`${pictures === 1 ? 'A picture in its text was' : `${pictures} pictures in its text were`} left out: a page’s text holds no pictures. Add ${pictures === 1 ? 'it' : 'them'} to the page in a section of ${pictures === 1 ? 'its' : 'their'} own.`);
   if (tables) notes.push(`${tables === 1 ? 'Its table' : `Its ${tables} tables`} became lines of text, one a row: a page’s text holds no tables.`);
   if (code) notes.push(`${code === 1 ? 'Its block of code' : `Its ${code} blocks of code`} became ordinary text.`);
   if (nested) notes.push('Lists inside its lists became items of the lists around them.');
   if (rules) notes.push(`${rules === 1 ? 'Its dividing line was' : `Its ${rules} dividing lines were`} left out: a page’s text holds none.`);
+  if (parted) notes.push(`${parted === 1 ? 'A paragraph or list' : `${parted} paragraphs or lists`} longer than a text section holds ${parted === 1 ? 'was' : 'were'} parted in two or more: check where.`);
+  if (renumbered) notes.push(`${renumbered === 1 ? 'A numbered list' : `${renumbered} numbered lists`} longer than a text section holds ${renumbered === 1 ? 'was' : 'were'} parted, so ${renumbered === 1 ? 'its' : 'their'} numbers start again in the next section.`);
   const sections: RichText[] = [];
   let current: RichText = [];
   let chars = 0;
@@ -1345,10 +1368,13 @@ function fitBlock(b: RichBlock): RichBlock[] {
         break;
       }
       const at = text.lastIndexOf(' ', room);
-      const cut = at > room / 2 ? at : room;
+      let cut = at > room / 2 ? at : room;
+      // Never half of a character written in two code units (an emoji).
+      if (cut === room && /[\uD800-\uDBFF]/.test(text[cut - 1] ?? '')) cut--;
       if (cut > 0) spans.push({ ...s, text: text.slice(0, cut) });
       flush();
-      text = text.slice(cut).trimStart();
+      // Only the space it was parted at goes: a line break or a space that keeps words together stays.
+      text = text.slice(cut).replace(/^ /, '');
     }
   }
   flush();
