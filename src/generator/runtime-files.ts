@@ -837,14 +837,18 @@ export const DRAFTS_JS = `/**
  * message that was sent never comes back. A form takes part with data-keep-draft on the <form>, data-draft-field
  * naming each answer's control (every radio button of one question, or a checkbox, carries its question's name, and
  * a radio button may name its choice with data-draft-choice), aria-busy="true" from the moment it submits (before
- * anything in its submit handler waits) until the reply, and a reset once the message has been sent.
+ * anything in its submit handler waits) until the reply, a reset once the message has been sent, and a
+ * draftsendfailed event once it could not be. A form shows its own sending state, as though it had sent the message
+ * itself, while a draftsendstate event's detail says 'sending', and its ordinary state again once it says 'idle'.
  *
- * A message stays the visitor's until its form resets to say it went, and a form still does that after it has left
- * the page. A visitor who follows a link while their message is sending therefore finds it again with Back unless
- * it went, and the entry says which, in a note after the form: that it was sent (the form is empty), or that it may
- * not have been (the answers are back). A form that has left the page cannot say that its send failed, so the note
- * says only what is known. It is the one thing drawn here, in the wording the layout passes in; site.css styles it
- * with rules a theme's own outweigh.
+ * A message stays the visitor's until its form resets to say it went, and a form still does that, or says its send
+ * failed, after it has left the page. A visitor who follows a link while their message is sending therefore finds
+ * it again with Back unless it went. While the send can still answer in this tab, the copy given back shows it
+ * sending, and cannot send the message a second time; once it answers, or when the visitor comes back after it has,
+ * the entry says how it went, in a note after the form: that it was sent (the form is empty), or that it was not
+ * (the answers are back). Once the page has been loaded again, nothing can say how a message on its way went, so the
+ * note says only that it may not have been sent. It is the one thing drawn here, in the wording the layout passes
+ * in; site.css styles it with rules a theme's own outweigh.
  *
  * SvelteKit's snapshot() holds the drafts, in memory and in the tab's session storage, never in the address or in
  * anything sent to a server. Besides them, the tab keeps only an opaque id for each message it has sent.
@@ -863,6 +867,12 @@ const settled = new WeakSet();
 const messages = new WeakMap();
 // Messages on their way, by the form sending them. One that is no longer busy without the reset was not sent.
 const sending = new WeakMap();
+// The same messages by id, with the answers each went with, while the send can still answer in this tab.
+const pending = new Map();
+// Messages whose send said it failed after its form had left the page, by id, until they are sent again.
+const failed = new Set();
+// Copies given back of a message still on its way, which show it sending and cannot send it again.
+const locked = new WeakSet();
 // Forms listened to for that reset on the form itself: once a form has left the page, it no longer reaches the document.
 const heard = new WeakSet();
 // Forms given back a message that left while it was sending, with the answers that message holds. A copy is that
@@ -884,10 +894,8 @@ const spoken = new Map();
 let speaking = false;
 
 // The theme's marks for a sent message and for one that did not go: a tick, and a circle with an exclamation mark.
-const MARKS = {
-	sent: '<path d="M13.25 4.75 6.5 11.5 2.75 7.75"/>',
-	unconfirmed: '<circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v3.75"/><circle cx="8" cy="11.1" r="0.9" fill="currentColor" stroke="none"/>'
-};
+const WARNING = '<circle cx="8" cy="8" r="6.25"/><path d="M8 4.75v3.75"/><circle cx="8" cy="11.1" r="0.9" fill="currentColor" stroke="none"/>';
+const MARKS = { sent: '<path d="M13.25 4.75 6.5 11.5 2.75 7.75"/>', failed: WARNING, unconfirmed: WARNING };
 
 // A field can shadow a form's own methods (one named "matches"), so the DOM's are called directly.
 function call(node, method, ...args) {
@@ -976,6 +984,21 @@ function moveOn(form) {
 	if (!returned.has(form)) return;
 	if (!unchanged(form)) messages.set(form, newMessage());
 	returned.delete(form);
+	unlock(form);
+}
+
+// Has a form show the message it was given back as on its way, or no longer.
+function tell(form, state) {
+	call(form, 'dispatchEvent', new CustomEvent('draftsendstate', { detail: state }));
+}
+
+function lock(form) {
+	locked.add(form);
+	tell(form, 'sending');
+}
+
+function unlock(form) {
+	if (locked.delete(form)) tell(form, 'idle');
 }
 
 // Every form on the page, known by where it is (the page itself or the header and footer around it), its fields,
@@ -1017,7 +1040,7 @@ function announce() {
 // announced. Politely: the visitor has just arrived, and the page's own announcement comes first.
 function note(form, kind, message) {
 	unnote(form);
-	const words = kind === 'sent' ? wording().formSent : wording().formUnconfirmed;
+	const words = kind === 'sent' ? wording().formSent : kind === 'failed' ? wording().formFailed : wording().formUnconfirmed;
 	if (!words) return;
 	const line = document.createElement('p');
 	line.className = 'so-draft-note so-draft-note--' + kind;
@@ -1048,6 +1071,8 @@ function delivered(form) {
 	const message = sending.get(form);
 	if (!message) return;
 	sending.delete(form);
+	pending.delete(message);
+	failed.delete(message);
 	messages.delete(form);
 	markSent(message);
 	for (const { form: other } of forms()) {
@@ -1058,9 +1083,29 @@ function delivered(form) {
 		}
 		returned.delete(other);
 		messages.delete(other);
+		unlock(other);
 		// The prototype method, in case a field is named "reset".
 		HTMLFormElement.prototype.reset.call(other);
 		note(other, 'sent', message);
+	}
+}
+
+// The form says its message could not be sent. A copy given back that showed it sending is the visitor's again, and
+// says so; a form that has left the page leaves the next Back to its entry to say it.
+function undelivered(form) {
+	const message = sending.get(form);
+	if (!message) return;
+	sending.delete(form);
+	pending.delete(message);
+	if (call(form, 'getRootNode') !== document) failed.add(message);
+	for (const { form: other } of forms()) {
+		if (other === form || returned.get(other)?.message !== message) continue;
+		if (!unchanged(other)) {
+			moveOn(other);
+			continue;
+		}
+		unlock(other);
+		note(other, 'failed');
 	}
 }
 
@@ -1071,8 +1116,12 @@ function capture() {
 	const drafts = [];
 	for (const { form, key, n } of forms()) {
 		const busy = call(form, 'getAttribute', 'aria-busy') === 'true';
-		// Done without the reset that says it went: it was not sent, and is a draft again.
-		if (!busy) sending.delete(form);
+		// Done without the reset that says it went (or never sent at all, its answers refused): it was not sent, and
+		// is a draft again.
+		if (!busy && sending.has(form)) {
+			pending.delete(sending.get(form));
+			sending.delete(form);
+		}
 		if (!unchanged(form)) moveOn(form);
 		const values = answered(form).map((a) => [a.field, a.value]);
 		if (!values.some(([, value]) => value)) {
@@ -1107,6 +1156,8 @@ function restore(kept) {
 		if (draft.receipt === true) continue;
 		settled.add(form);
 		messages.set(form, draft.message);
+		// Still on its way, from this entry or (by its id) an older one that held the same message before it was sent.
+		const going = pending.get(draft.message);
 		const controls = answers(form);
 		for (const [field, value] of Array.isArray(draft.values) ? draft.values : []) {
 			if (typeof value !== 'string') continue;
@@ -1123,13 +1174,22 @@ function restore(kept) {
 				if (choice) choice.checked = true;
 			}
 		}
-		if (left) {
+		if (going !== undefined) {
+			// The same answers are that message, which shows it sending until it answers. Any others (an answer the form
+			// already had, kept over the message's, or an older draft of it) are a message of their own.
+			if (valuesOf(form) === going) {
+				returned.set(form, { message: draft.message, values: going });
+				lock(form);
+				continue;
+			}
+			messages.set(form, newMessage());
+		} else if (left) {
 			// An answer the form already had, kept over the message's, makes what it shows a message of its own.
 			const values = JSON.stringify(draft.values);
 			if (valuesOf(form) === values) returned.set(form, { message: draft.message, values });
 			else messages.set(form, newMessage());
-			note(form, 'unconfirmed');
 		}
+		if (left) note(form, going === undefined && failed.has(draft.message) ? 'failed' : 'unconfirmed');
 	}
 }
 
@@ -1144,10 +1204,20 @@ export function keepDrafts(text) {
 			if (!form) return;
 			settled.add(form);
 			unnote(form);
+			// A form that let the visitor change a copy shown sending holds a message of its own, free to send.
+			if (locked.has(form) && !unchanged(form)) moveOn(form);
 		};
 		const submitted = (event) => {
 			const form = draftForm(event);
 			if (!form) return;
+			// A copy of a message still on its way never sends it again, whatever asks it to: the form never hears it.
+			if (locked.has(form)) {
+				event.preventDefault();
+				event.stopPropagation();
+				return;
+			}
+			// A form already sending refuses another send itself: what it shows now is not what is on its way.
+			if (call(form, 'getAttribute', 'aria-busy') === 'true') return;
 			settled.add(form);
 			unnote(form);
 			// Sending again a message given back, unchanged, keeps its id: whichever send goes, every copy is retired.
@@ -1155,12 +1225,16 @@ export function keepDrafts(text) {
 			let message = messages.get(form);
 			if (!message) messages.set(form, (message = newMessage()));
 			sending.set(form, message);
+			pending.set(message, valuesOf(form));
+			failed.delete(message);
 			if (heard.has(form)) return;
 			heard.add(form);
 			// After the form's own handlers, which it has from before any submit; on the page, the document hears it.
 			call(form, 'addEventListener', 'reset', (event) => {
 				if (!event.defaultPrevented && call(form, 'getRootNode') !== document) delivered(form);
 			});
+			// On the form itself, so it is heard after the form has left the page too.
+			call(form, 'addEventListener', 'draftsendfailed', () => undelivered(form));
 		};
 		// Heard once the form's own handlers have run, so a reset they cancel changes nothing.
 		const reset = (event) => {

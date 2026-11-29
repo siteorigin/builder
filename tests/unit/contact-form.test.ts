@@ -34,6 +34,7 @@ const CHOICE = { id: 'f4', label: 'Service', name: 'service', type: 'choice', re
 const SENT = 'Thank you. Your message has been sent.';
 const FAILED = 'Sorry, your message could not be sent. Please try again or contact us directly.';
 const UNCONFIRMED = 'Your message may not have been sent. What you entered is still here, so you can send it again.';
+const SENDING = 'Sending your message…';
 
 /** An exported site with a contact form (or another of the theme's forms) on its home page. */
 function exportedSite(componentId = 'contact.form') {
@@ -1131,7 +1132,7 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       });
     }, 20_000);
 
-    it('gives a message back when its send fails after the visitor has left, says it may not have gone, and retires it once sent again (issue #1415)', async () => {
+    it('gives a message back when its send fails after the visitor has left, says it did not go, and retires it once sent again (issue #1415)', async () => {
       const CHOICES = { ...PROPS, fields: [...FIELDS, { ...CHOICE, required: false }, { id: 'f5', label: 'Send me a copy', name: 'copy', type: 'checkbox', required: false, placeholder: '' }] };
       await withForm(CHOICES, async ({ page, field, button, status, values, leave, arrive, nextPost }) => {
         const note = () => page.locator('.so-draft-note').innerText();
@@ -1147,10 +1148,10 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await arrive([CHOICES], leftWhileSending);
         expect(await values()).toEqual(ENQUIRY);
         expect(await ticked()).toEqual(['Lighting', 'yes']);
-        // Beside the form, as plain text, and read out by the site's one polite live region.
-        await expect.poll(note).toBe(UNCONFIRMED);
+        // Beside the form, as plain text, and read out by the site's one polite live region. The form heard it fail.
+        await expect.poll(note).toBe(FAILED);
         expect(await page.locator('.so-draft-note').getAttribute('role')).toBeNull();
-        await expect.poll(() => page.locator('.so-draft-announce[role="status"]').textContent()).toBe(UNCONFIRMED);
+        await expect.poll(() => page.locator('.so-draft-announce[role="status"]').textContent()).toBe(FAILED);
         // Sent again from there: the note gives way to the form's own progress, the same answers go, and no copy returns.
         await button.click();
         expect(await page.locator('.so-draft-note').count()).toBe(0);
@@ -1165,35 +1166,40 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       });
     }, 20_000);
 
-    it('empties a copy given back before the reply once the message turns out to have gone, unless the visitor has changed it (issue #1415)', async () => {
-      await withForm(PROPS, async ({ page, field, button, values, leave, arrive, nextPost }) => {
+    it('empties a copy given back before the reply once the message turns out to have gone, unless it shows other answers (issue #1415)', async () => {
+      await withForm(PROPS, async ({ page, field, button, status, values, editable, leave, arrive, restore, nextPost }) => {
         const note = () => page.locator('.so-draft-note').innerText();
         await fillEnquiry(field);
         await button.click();
         const first = await nextPost();
-        // Back before the service has answered: it may yet go, so the answers come back and the note says so.
+        // Back before the service has answered: it may yet go, so the answers come back showing it on its way.
         const left = await leave();
         await arrive([PROPS], left);
         expect(await values()).toEqual(ENQUIRY);
-        await expect.poll(note).toBe(UNCONFIRMED);
+        await expect.poll(status).toBe(SENDING);
+        expect(await page.locator('.so-draft-note').count()).toBe(0);
         await first.respond(200);
         await expect.poll(values).toEqual(EMPTY);
         await expect.poll(note).toBe(SENT);
         await leave();
 
-        // Changed before the reply: a message of its own, which the first one going never empties, retires or calls sent.
+        // Another answer kept over the message's (the browser's own, from before the page was ready): a message of its
+        // own, which can be sent, and which the first one going never empties, retires or calls sent.
         await arrive([PROPS]);
         await fillEnquiry(field);
         await button.click();
         const second = await nextPost();
         const leftAgain = await leave();
-        await arrive([PROPS], leftAgain);
-        await field('Message').fill('A question about materials, and timber');
-        expect(await page.locator('.so-draft-note').count()).toBe(0);
+        await arrive([PROPS]);
+        await page.evaluate(`document.querySelector('main textarea').value = 'A question about materials, and timber'`);
+        await restore(leftAgain);
+        expect(await values()).toEqual(['Ada', 'ada@example.com', 'A question about materials, and timber']);
+        expect(await editable()).toEqual([true, true, true]);
+        await expect.poll(note).toBe(UNCONFIRMED);
         await second.respond(200);
         await expect.poll(() => stored(page)).toContain(kept(leftAgain)!.drafts[0].message);
         expect(await values()).toEqual(['Ada', 'ada@example.com', 'A question about materials, and timber']);
-        expect(await page.locator('.so-draft-note').count()).toBe(0);
+        expect(await page.locator('.so-draft-note').allInnerTexts()).toEqual([UNCONFIRMED]);
         const changed = await leave();
         expect(kept(changed)?.drafts[0].message).not.toBe(kept(leftAgain)!.drafts[0].message);
         await arrive([PROPS], changed);
@@ -1201,25 +1207,163 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       });
     }, 20_000);
 
-    it('keeps a copy given back while its message is still sending from going again until the reply (issue #1840)', async () => {
-      await withForm(PROPS, async ({ page, field, button, values, leave, arrive, nextPost, fetches, posts }) => {
-        await fillEnquiry(field);
-        await button.click();
-        const first = await nextPost();
-        const left = await leave();
-        await arrive([PROPS], left);
-        expect(await values()).toEqual(ENQUIRY);
-        // The first send can still answer in this tab: sending the copy again would send the message twice.
-        await button.click();
+    describe('Back while the message is still sending (issue #1840)', () => {
+      const SIGNUP_PROPS = { provider: 'endpoint', endpoint: `${ORIGIN}/f/abc`, fields: [FIELDS[1]] };
+      /** Every way a visitor or a script can ask the copy to send: the button, Enter, and requestSubmit(). */
+      const tryToSend = async (page: Page, field: (label: string) => ReturnType<Page['getByLabel']>, label: string) => {
+        await page.evaluate(`document.querySelector('main form button[type="submit"]').click()`);
+        await field(label).press('Enter');
         await page.evaluate(`document.querySelector('main form').requestSubmit()`);
-        expect(await fetches()).toBe(1);
-        await first.respond(200);
-        await expect.poll(values).toEqual(EMPTY);
-        await expect.poll(() => page.locator('.so-draft-note').innerText()).toBe(SENT);
-        expect(await fetches()).toBe(1);
-        expect(posts).toHaveLength(1);
-      });
-    }, 20_000);
+      };
+
+      it('shows the copy given back sending, never sends it again, and empties it once the first send goes', async () => {
+        await withForm(PROPS, async ({ page, field, button, status, values, editable, leave, arrive, nextPost, fetches, posts }) => {
+          await fillEnquiry(field);
+          await button.click();
+          const first = await nextPost();
+          const left = await leave();
+          await arrive([PROPS], left);
+          expect(await values()).toEqual(ENQUIRY);
+          // The first send can still answer in this tab: the copy is that send, on its way, as though the visitor had stayed.
+          await expect.poll(status).toBe(SENDING);
+          expect(await page.locator('main form').getAttribute('aria-busy')).toBe('true');
+          expect(await button.getAttribute('aria-disabled')).toBe('true');
+          expect(await editable()).toEqual([false, false, false]);
+          expect(await page.locator('.so-draft-note').count()).toBe(0);
+          await tryToSend(page, field, 'Name');
+          expect(await fetches()).toBe(1);
+          // Away and Back again while it still sends: still the same send.
+          const leftAgain = await leave();
+          await arrive([PROPS], leftAgain);
+          await expect.poll(status).toBe(SENDING);
+          await tryToSend(page, field, 'Name');
+          expect(await fetches()).toBe(1);
+          await first.respond(200);
+          await expect.poll(values).toEqual(EMPTY);
+          await expect.poll(() => page.locator('.so-draft-note').innerText()).toBe(SENT);
+          expect(await editable()).toEqual([true, true, true]);
+          expect(await status()).not.toBe(SENDING);
+          expect(await fetches()).toBe(1);
+          expect(posts).toHaveLength(1);
+        });
+      }, 20_000);
+
+      it('gives the answers back to send again once the first send fails, and sends them once', async () => {
+        await withForm(PROPS, async ({ page, field, button, status, values, editable, leave, arrive, nextPost, fetches }) => {
+          await fillEnquiry(field);
+          await button.click();
+          const failing = await nextPost();
+          await arrive([PROPS], await leave());
+          await expect.poll(status).toBe(SENDING);
+          await tryToSend(page, field, 'Name');
+          expect(await fetches()).toBe(1);
+          await failing.respond(503);
+          await expect.poll(() => page.locator('.so-draft-note').innerText()).toBe(FAILED);
+          expect(await values()).toEqual(ENQUIRY);
+          expect(await editable()).toEqual([true, true, true]);
+          expect(await button.getAttribute('aria-disabled')).toBeNull();
+          await button.click();
+          const retried = await nextPost();
+          expect(retried.body).toMatchObject({ name: 'Ada', email: 'ada@example.com', message: 'A question about materials' });
+          expect(await fetches()).toBe(2);
+          await retried.respond(200);
+          await expect.poll(status).toBe(SENT);
+          expect(await values()).toEqual(EMPTY);
+        });
+      }, 20_000);
+
+      it('locks a copy from an older entry that held the same message before it was sent, but not other answers', async () => {
+        await withForm(PROPS, async ({ page, field, button, status, values, editable, capture, leave, arrive, restore, nextPost, fetches }) => {
+          await fillEnquiry(field);
+          // The entry as SvelteKit kept it when the tab was hidden, just before the visitor sent the message.
+          const beforeSending = await capture();
+          expect(kept(beforeSending)?.drafts[0].sending).toBeUndefined();
+          await button.click();
+          const first = await nextPost();
+          await leave();
+          await arrive([PROPS], beforeSending);
+          await expect.poll(status).toBe(SENDING);
+          await tryToSend(page, field, 'Name');
+          expect(await fetches()).toBe(1);
+          await leave();
+          // The same entry with an answer the browser kept over the message's: a message of its own, free to send.
+          await arrive([PROPS]);
+          await page.evaluate(`document.querySelector('main input').value = 'Ada Lovelace'`);
+          await restore(beforeSending);
+          expect(await values()).toEqual(['Ada Lovelace', ...ENQUIRY.slice(1)]);
+          expect(await editable()).toEqual([true, true, true]);
+          await button.click();
+          const own = await nextPost();
+          expect(own.body).toMatchObject({ name: 'Ada Lovelace' });
+          await first.respond(200);
+          await own.respond(200);
+          await expect.poll(status).toBe(SENT);
+          await leave();
+          // Once sent, the older entry's copy of the first message never comes back.
+          await arrive([PROPS], beforeSending);
+          expect(await values()).toEqual(EMPTY);
+        });
+      }, 20_000);
+
+      it('never takes answers changed on the sending form, and refused, for the message on its way', async () => {
+        await withForm(PROPS, async ({ page, field, button, values, editable, leave, arrive, nextPost, fetches }) => {
+          await fillEnquiry(field);
+          await button.click();
+          const first = await nextPost();
+          // A script changes an answer of the form while it sends, and asks it to send again: the form refuses.
+          await page.evaluate(`document.querySelector('main textarea').value = 'Something else'`);
+          await page.evaluate(`document.querySelector('main form').requestSubmit()`);
+          expect(await fetches()).toBe(1);
+          await arrive([PROPS], await leave());
+          const changed = ['Ada', 'ada@example.com', 'Something else'];
+          expect(await values()).toEqual(changed);
+          // Not what is on its way: a message of its own, kept once the first one goes.
+          expect(await editable()).toEqual([true, true, true]);
+          await first.respond(200);
+          await expect.poll(() => page.evaluate<string>(`JSON.stringify({ ...sessionStorage })`)).toContain('siteorigin-drafts-sent');
+          expect(await values()).toEqual(changed);
+          await arrive([PROPS], await leave());
+          expect(await values()).toEqual(changed);
+        });
+      }, 20_000);
+
+      it('says only that the message may not have gone after the page loads again', async () => {
+        await withForm(PROPS, async ({ page, field, button, status, values, editable, leave, arrive, nextPost }) => {
+          await fillEnquiry(field);
+          await button.click();
+          await nextPost();
+          const left = await leave();
+          await page.reload();
+          await arrive([PROPS], left);
+          expect(await values()).toEqual(ENQUIRY);
+          await expect.poll(() => page.locator('.so-draft-note').innerText()).toBe(UNCONFIRMED);
+          expect(await status()).not.toBe(SENDING);
+          expect(await editable()).toEqual([true, true, true]);
+        });
+      }, 20_000);
+
+      it('shows a signup given back sending too, and sends it once', async () => {
+        const signup = await bundleForm('block.signup');
+        await withForm(
+          SIGNUP_PROPS,
+          async ({ page, field, nextPost, leave, arrive, fetches, status }) => {
+            await field('Email').fill('ada@example.com');
+            await page.locator('main form button[type="submit"]').click();
+            const first = await nextPost();
+            await arrive([SIGNUP_PROPS], await leave());
+            await expect.poll(() => field('Email').inputValue()).toBe('ada@example.com');
+            await expect.poll(status).toBe(SENDING);
+            await tryToSend(page, field, 'Email');
+            expect(await fetches()).toBe(1);
+            await first.respond(200);
+            await expect.poll(() => field('Email').inputValue()).toBe('');
+            await expect.poll(() => page.locator('.so-draft-note').innerText()).toBe(SENT);
+            expect(await fetches()).toBe(1);
+          },
+          signup
+        );
+      }, 30_000);
+    });
 
     it('gives a message back after a failed send, older copies included, and keeps an unsent draft from another visit after a send', async () => {
       await withForm(PROPS, async ({ page, field, button, status, alert, values, capture, leave, arrive, nextPost }) => {
@@ -1275,12 +1419,12 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         const left = await leave();
         for (const post of posts) await post.respond(503);
         await arrive([ENQUIRY_FORM, CALLBACK_FORM], left);
-        await expect.poll(() => page.locator('.so-draft-note').allInnerTexts()).toEqual([UNCONFIRMED, UNCONFIRMED]);
-        await expect.poll(() => page.locator('.so-draft-announce').textContent()).toBe(`Ask about a project: ${UNCONFIRMED} Book a callback: ${UNCONFIRMED}`);
+        await expect.poll(() => page.locator('.so-draft-note').allInnerTexts()).toEqual([FAILED, FAILED]);
+        await expect.poll(() => page.locator('.so-draft-announce').textContent()).toBe(`Ask about a project: ${FAILED} Book a callback: ${FAILED}`);
         // One ends when the visitor types in its form; the other's stands, and nothing is read out again.
         await page.locator('main form').nth(0).getByLabel('Name').fill('Ada Lovelace');
-        expect(await page.locator('.so-draft-note').allInnerTexts()).toEqual([UNCONFIRMED]);
-        expect(await page.locator('.so-draft-announce').textContent()).toBe(`Ask about a project: ${UNCONFIRMED} Book a callback: ${UNCONFIRMED}`);
+        expect(await page.locator('.so-draft-note').allInnerTexts()).toEqual([FAILED]);
+        expect(await page.locator('.so-draft-announce').textContent()).toBe(`Ask about a project: ${FAILED} Book a callback: ${FAILED}`);
       });
     }, 20_000);
 

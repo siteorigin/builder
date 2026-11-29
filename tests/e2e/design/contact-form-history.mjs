@@ -230,10 +230,12 @@ await leaveWhileSending({
   status: 'pending',
   name: 'back-while-sending-3--default',
   then: async ({ reply, section, answered }) => {
-    // Changed before the reply: a message of its own, which the first one going never empties or calls sent.
-    await section.locator('form').getByLabel('Message').fill('We are after floor-to-ceiling shelves either side of a fireplace, in oak if possible. The room is in a 1920s villa, and we would like it fitted before winter.');
+    // The copy is the send still on its way (issue #1840): busy, its answers read-only, and nothing more is sent.
+    const form = section.locator('form');
+    if ((await form.getAttribute('aria-busy')) !== 'true' || (await form.getByLabel('Message').isEditable())) throw new Error('The copy given back while sending is not shown sending');
+    await form.evaluate((f) => f.requestSubmit());
     await reply(200);
-    await shot('back-while-sending-edited-then-sent--default', section, async () => answered.join() === '200', 'the held reply went after the visitor changed the copy');
+    await shot('back-while-sending-locked-then-sent--default', section, async () => answered.join() === '200', 'the held reply went, and the copy sent nothing more');
   }
 });
 
