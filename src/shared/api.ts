@@ -687,7 +687,7 @@ export type EditorDestination =
   | { kind: 'element'; owner: OwnerRef; nodeId: string; entryId?: string }
   /** Colors in Site styles, showing one of the site's palettes, with a colour's row (`token`) focused when there is one. */
   | { kind: 'colors'; scheme: 'light' | 'dark'; token?: string }
-  /** One field of a placement's content: a property, one field of an object (`field`), or of a list item (`itemId` and `field`). */
+  /** One field of a placement's content: a property, one field of an object (`field`), of a list item (`itemId` and `field`), or a table's row (`itemId`), column (`field`) or cell (both). */
   | { kind: 'prop'; owner: OwnerRef; nodeId: string; prop: string; itemId?: string; field?: string };
 
 /** One note about an export, in the order the export said it, with where to fix what it describes when it can be fixed. */

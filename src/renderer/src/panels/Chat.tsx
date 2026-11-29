@@ -26,10 +26,9 @@ import { activeWorkspace } from '../lib/workspace';
 import { seoDocument } from '../lib/seo-view';
 import { compactSidePanels } from '../lib/layout';
 import { saveOpenPost } from '../lib/post-draft';
-import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, retryableId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
+import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, storedLocations, retryableId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
 import { summaryNow, turnState } from '@shared/turns';
 import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
-import { isLocatedDestination } from '@engine/locate';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
 import { insertMention, mentionOptions, mentionQuery, type MentionOption, type MentionQuery } from '../lib/chatMentions';
@@ -2851,16 +2850,6 @@ const AssistantMessage = memo(function AssistantMessage({
     </div>
   );
 });
-
-/** The located places of a result read back from disk: anything malformed is left out, never shown broken. */
-function storedLocations(list: unknown): FieldLocation[] {
-  if (!Array.isArray(list)) return [];
-  return list.filter((l): l is FieldLocation => {
-    if (!l || typeof l !== 'object') return false;
-    const x = l as Partial<FieldLocation>;
-    return isLocatedDestination(x.destination) && Array.isArray(x.path) && x.path.length > 0 && x.path.every((p) => typeof p === 'string');
-  });
-}
 
 /**
  * Open a located place where it is now: a component's field on its page, selected in the Inspector with the list item

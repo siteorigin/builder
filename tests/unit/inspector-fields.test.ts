@@ -7,6 +7,7 @@ import { effectiveTokens } from '@generator/index';
 import { CRAWLER_PRESET_LABELS } from '@shared/crawler-policy';
 import { applyOperations } from '@engine/apply';
 import { P } from '@catalogue/dsl';
+import { installComponent, makeInstance } from '@engine/install';
 
 /** Issue #203: answers name the Inspector's own labels, worked out the way the Inspector draws them. */
 
@@ -28,6 +29,48 @@ describe('locateField', () => {
     const { state, contact, details, hours } = business();
     const r = locateField(state, { owner: { kind: 'page', id: contact.id }, nodeId: details.id, prop: 'items', itemId: hours.id, field: 'value' });
     expect(r).toEqual({ ok: true, pageId: contact.id, owner: { kind: 'page', id: contact.id }, path: ['Contact', 'Contact details', 'Content', 'Contact methods', 'Hours', 'Value'], value: 'Monday to Friday, 9am – 5pm' });
+  });
+
+  it('names a Data table cell by its row and column, with the cell text as its value (#2028)', () => {
+    const { state, pageNamed } = business();
+    const about = pageNamed('About');
+    const table = {
+      columns: [{ id: 'col_time', label: 'Time' }, { id: 'col_host', label: 'Host' }, { id: 'col_room', label: '' }],
+      rows: [{ id: 'row_nine', cells: { col_time: '9:00 AM', col_host: 'Elena Vance' } }, { id: 'row_blank', cells: {} }]
+    };
+    const node = makeInstance(state.components[installComponent(state, 'data.table')], { table });
+    about.nodes[node.id] = node;
+    about.rootIds.push(node.id);
+    const owner = { kind: 'page' as const, id: about.id };
+    const at = (itemId?: string, field?: string) => locateField(state, { owner, nodeId: node.id, prop: 'table', ...(itemId ? { itemId } : {}), ...(field ? { field } : {}) });
+    const whole = at();
+    expect(whole.ok).toBe(true);
+    const head = whole.ok ? whole.path : [];
+    expect(head.slice(0, 3)).toEqual(['About', 'Data table', 'Content']);
+    expect(at('row_nine', 'col_host')).toEqual({ ok: true, pageId: about.id, owner, path: [...head, 'Rows', '9:00 AM · Elena Vance', 'Host'], value: 'Elena Vance' });
+    // A row with nothing in it goes by its position, and a column without a name by its own; an empty cell is ''.
+    expect(at('row_blank', 'col_room')).toMatchObject({ ok: true, path: [...head, 'Rows', 'Row 2', 'Column 3'], value: '' });
+    // A whole row, and a column's name alone, in the Columns list.
+    expect(at('row_nine')).toMatchObject({ ok: true, path: [...head, 'Rows', '9:00 AM · Elena Vance'], value: [{ column: 'Time', text: '9:00 AM' }, { column: 'Host', text: 'Elena Vance' }, { column: 'Column 3', text: '' }] });
+    expect(at(undefined, 'col_time')).toMatchObject({ ok: true, path: [...head, 'Columns', 'Time'], value: 'Time' });
+    // A row or column that has gone is said so, with the IDs and names that are there.
+    const goneRow = at('row_gone', 'col_host');
+    expect(goneRow).toMatchObject({ ok: false, message: 'Table in Data table no longer has that row.' });
+    expect(!goneRow.ok && goneRow.hint).toContain('row_nine (9:00 AM · Elena Vance)');
+    expect(!goneRow.ok && goneRow.hint).toContain('col_host (Host)');
+    const goneColumn = at('row_nine', 'col_gone');
+    expect(goneColumn).toMatchObject({ ok: false, message: 'Table in Data table no longer has that column.' });
+    expect(!goneColumn.ok && goneColumn.hint).toContain('col_time (Time)');
+    // A long row's name is cut short in the hint, so every ID still fits.
+    node.props.table = { ...table, rows: [{ id: 'row_long', cells: { col_time: 'x'.repeat(300) } }] };
+    const long = at('row_gone');
+    expect(!long.ok && long.hint).toContain(`row_long (${'x'.repeat(39)}…)`);
+    node.props.table = structuredClone(table);
+    // Found by ID, not position: moved rows and columns are still the same cell.
+    table.rows.reverse();
+    table.columns.reverse();
+    node.props.table = structuredClone(table);
+    expect(at('row_nine', 'col_host')).toMatchObject({ ok: true, path: [...head, 'Rows', 'Elena Vance · 9:00 AM', 'Host'], value: 'Elena Vance' });
   });
 
   it('names a single field, and a field shown inside a group under its short label', () => {
@@ -449,9 +492,11 @@ describe('locate', () => {
     expect(isLocatedDestination({ kind: 'entry', collectionId: 'posts', entryId: 'en_1', field: 'body', picture: 2 })).toBe(false);
     expect(isLocatedDestination({ kind: 'prop', owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'items', itemId: 'i_1', field: 'value' })).toBe(true);
     expect(isLocatedDestination({ kind: 'prop', owner: { kind: 'archive', id: 'posts' }, nodeId: 'n_1', prop: 'heading' })).toBe(true);
-    // An object's field names only the field; a list item's field names both.
+    // An object's field or a table's column names only the field, a table's row only the item (#2028); a list item's field names both.
     expect(isLocatedDestination({ kind: 'prop', owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'primary', field: 'link' })).toBe(true);
-    expect(isLocatedDestination({ kind: 'prop', owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'items', itemId: 'i_1' })).toBe(false);
+    expect(isLocatedDestination({ kind: 'prop', owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'table', itemId: 'row_1' })).toBe(true);
+    expect(isLocatedDestination({ kind: 'prop', owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'table', itemId: 7 })).toBe(false);
+    expect(isLocatedDestination({ kind: 'prop', owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'table', itemId: 'row_1', field: null })).toBe(false);
     expect(isLocatedDestination({ kind: 'prop', owner: { kind: 'shell', id: 'sidebar' }, nodeId: 'n_1', prop: 'x' })).toBe(false);
     // The flat shape results had before (#1949) is left out.
     expect(isLocatedDestination({ owner: { kind: 'page', id: 'pg_1' }, nodeId: 'n_1', prop: 'heading' })).toBe(false);

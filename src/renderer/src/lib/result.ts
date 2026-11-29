@@ -2,7 +2,7 @@
 import type { ChatChange, ChatContext, ChatMessage, FieldLocation, LocatedDestination } from '@shared/api';
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { hasArchivePages, hasDetailPages } from '@shared/collections';
-import { locate, locateField } from '@engine/locate';
+import { isLocatedDestination, locate, locateField } from '@engine/locate';
 import { refExists, resolveRef } from './model';
 import { pageShowing, partName } from '@shared/page-shell';
 import { layoutName, postTitle, requestComponentId, targetableDesign } from './chatTarget';
@@ -124,6 +124,16 @@ export function changeTarget(state: ProjectState, currentPageId: string | null, 
   }
   if (exists) return { pageId, selection: ref };
   return { pageId, selection: null, note: `That element is no longer on ${owner.kind === 'page' ? state.pages[pageId].title : `the shared ${owner.id}`}. Showing the page instead.` };
+}
+
+/** The located places of a result read back from disk: anything malformed is left out, never shown broken. */
+export function storedLocations(list: unknown): FieldLocation[] {
+  if (!Array.isArray(list)) return [];
+  return list.filter((l): l is FieldLocation => {
+    if (!l || typeof l !== 'object') return false;
+    const x = l as Partial<FieldLocation>;
+    return isLocatedDestination(x.destination) && Array.isArray(x.path) && x.path.length > 0 && x.path.every((p) => typeof p === 'string');
+  });
 }
 
 /**

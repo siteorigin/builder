@@ -167,8 +167,8 @@ export const TOOL_ARGS = {
           owner,
           nodeId: z.string().describe('The placed component (an instance node ID from read_page).'),
           prop: z.string().describe('Its property, as read_page shows it, for example "items".'),
-          itemId: z.string().optional().describe('For a list property: the id of one item.'),
-          field: z.string().optional().describe('For a list item, or an object property: its field, for example "value".')
+          itemId: z.string().optional().describe('For a list property: the id of one item. For a table: one row\'s id ("row_…").'),
+          field: z.string().optional().describe('For a list item, or an object property: its field, for example "value". For a table: one column\'s id ("col_…"); with itemId that row\'s cell, alone the column\'s name.')
         }),
         z.object({ kind: z.literal('site'), field: z.enum(SITE_FIELDS as [string, ...string[]]).describe('The site setting in Site styles.') }),
         z.object({ kind: z.literal('colors'), scheme: z.enum(['light', 'dark']).describe('The palette: dark only on a site with dark colors.'), token: z.string().optional().describe('A color token ID; leave out for the palette itself.') }),
