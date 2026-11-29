@@ -16,6 +16,7 @@ import type { JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
 import type { AuthorityGrants } from './scope';
 import { applyFailure } from './result';
+import { OPEN_COLLECTION_ID } from './collection-tools';
 
 /** The owner shape every tool shares, so a constrained grammar spells it once (see tools.ts). */
 const owner = z.object({ kind: z.enum(['page', 'shell', 'component', 'template', 'archive']), id: z.string() });
@@ -80,13 +81,14 @@ const schemaOf = (args: z.ZodType): JsonSchema & { properties: Record<string, un
 
 /**
  * connect_collection_list's schema for one run: the collections as a closed choice, with "$current" where the run is in
- * a collection's layout. `owner`: the one owner a run limited to a layout writes.
+ * a collection's layout. `owner`: the one owner a run limited to a layout writes. `open`: any collection ID, in a run
+ * offered define_collection, whose new collection a closed choice could not hold (#1952).
  */
-export function connectListSchema(state: ProjectState, pinned?: OwnerRef): JsonSchema {
+export function connectListSchema(state: ProjectState, pinned?: OwnerRef, open = false): JsonSchema {
   const schema = schemaOf(CONNECT_LIST_ARGS);
   const ids = [...Object.keys(state.collections ?? {}).sort(), ...(pinned?.kind === 'template' || pinned?.kind === 'archive' ? [CURRENT_COLLECTION] : [])];
   const query = schema.properties.query as { properties: Record<string, Record<string, unknown>> };
-  query.properties.collectionId = { ...query.properties.collectionId, enum: ids };
+  query.properties.collectionId = open ? { ...query.properties.collectionId, description: OPEN_COLLECTION_ID } : { ...query.properties.collectionId, enum: ids };
   if (pinned) schema.properties.owner = { type: 'object', properties: { kind: { type: 'string', enum: [pinned.kind] }, id: { type: 'string', enum: [pinned.id] } }, required: ['kind', 'id'], additionalProperties: false, description: 'This request may change only this layout.' };
   return schema;
 }

@@ -25,7 +25,7 @@ import { BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, brandToolSchema, runBrand }
 import { PAGE_SEO_ARGS, PAGE_SEO_BRIEF, PAGE_SEO_DESCRIPTION, pageSeoToolSchema, runPageSeo, runSiteSeo, SITE_SEO_ARGS, SITE_SEO_BRIEF, SITE_SEO_DESCRIPTION, siteSeoToolSchema } from './seo-tools';
 import { CONNECT_LIST_ARGS, CONNECT_LIST_BRIEF, CONNECT_LIST_DESCRIPTION, connectListSchema, runConnectList } from './collection-lists';
 import { hasSources, INSPECT_SOURCE_ARGS, INSPECT_SOURCE_BRIEF, INSPECT_SOURCE_DESCRIPTION, runInspectSource, runWriteSource, WRITE_SOURCE_ARGS, WRITE_SOURCE_BRIEF, WRITE_SOURCE_DESCRIPTION, type SourceToolHost } from './source-tools';
-import { collectionToolSchemas, DEFINE_COLLECTION_ARGS, DEFINE_COLLECTION_BRIEF, DEFINE_COLLECTION_DESCRIPTION, defineCollectionSchema, runDefineCollection, UPSERT_PINNED_ENTRY_BRIEF, UPSERT_PINNED_ENTRY_DESCRIPTION, LIST_ENTRIES_ARGS, LIST_ENTRIES_BRIEF, LIST_ENTRIES_DESCRIPTION, READ_ENTRY_ARGS, READ_ENTRY_BRIEF, READ_ENTRY_DESCRIPTION, runListEntries, runReadEntry, runUpsertEntry, UPSERT_ENTRY_ARGS, UPSERT_ENTRY_BRIEF, UPSERT_ENTRY_DESCRIPTION } from './collection-tools';
+import { collectionToolSchemas, OPEN_COLLECTION_ID, DEFINE_COLLECTION_ARGS, DEFINE_COLLECTION_BRIEF, DEFINE_COLLECTION_DESCRIPTION, defineCollectionSchema, runDefineCollection, UPSERT_PINNED_ENTRY_BRIEF, UPSERT_PINNED_ENTRY_DESCRIPTION, LIST_ENTRIES_ARGS, LIST_ENTRIES_BRIEF, LIST_ENTRIES_DESCRIPTION, READ_ENTRY_ARGS, READ_ENTRY_BRIEF, READ_ENTRY_DESCRIPTION, runListEntries, runReadEntry, runUpsertEntry, UPSERT_ENTRY_ARGS, UPSERT_ENTRY_BRIEF, UPSERT_ENTRY_DESCRIPTION } from './collection-tools';
 import { PROJECT_SECTIONS } from './budget';
 import { hasCode } from '@shared/site-code';
 import { hasCollections } from '@shared/entry-feed';
@@ -599,10 +599,11 @@ function askTools(state: ProjectState, codeEnabled: boolean, entry?: { collectio
   return [...tools.map(contractRead), ...posts, ...(layout ? [pinnedReadLayout()] : []), ...(sources && !entry && !layout && hasSources(state) ? [plainTool('inspect_source_sample')] : [])];
 }
 
-/** The reads of a collection's entries, while the project has a collection to read. */
-function entryReads(state: ProjectState): ToolDefinition[] {
-  if (!hasCollections(state)) return [];
-  const schemas = collectionToolSchemas(state);
+/** The reads of a collection's entries, while the project has a collection to read, or `open` (#1952): in a run offered
+ *  define_collection, from its first step, naming any collection. */
+function entryReads(state: ProjectState, open = false): ToolDefinition[] {
+  if (!open && !hasCollections(state)) return [];
+  const schemas = collectionToolSchemas(state, undefined, open);
   return [
     { name: 'list_collection_entries', ...describe('list_collection_entries'), parameters: schemas.list },
     { name: 'read_collection_entry', ...describe('read_collection_entry'), parameters: schemas.read }
@@ -650,11 +651,12 @@ export function asksForCollection(text: string, state?: ProjectState): boolean {
 
 /**
  * The collection's shape, and connecting lists to its entries (#679). `owner`: the one owner a run limited to a page or
- * a layout connects lists in. Connecting needs a collection to connect to.
+ * a layout connects lists in. Connecting needs a collection to connect to, unless `open` (#1952): a run offered
+ * define_collection connects lists to the one it makes, from its first step.
  */
 const defineCollectionTool = (): ToolDefinition => ({ name: 'define_collection', ...describe('define_collection'), parameters: defineCollectionSchema() });
-const connectListTools = (state: ProjectState, owner?: OwnerRef): ToolDefinition[] =>
-  hasCollections(state) ? [{ name: 'connect_collection_list', ...describe('connect_collection_list'), parameters: connectListSchema(state, owner) }] : [];
+const connectListTools = (state: ProjectState, owner?: OwnerRef, open = false): ToolDefinition[] =>
+  open || hasCollections(state) ? [{ name: 'connect_collection_list', ...describe('connect_collection_list'), parameters: connectListSchema(state, owner, open) }] : [];
 
 /**
  * The tools of a run limited to one collection layout (#679): the layout read as it is now, its nodes one at a time,
@@ -682,13 +684,15 @@ const SITE_LAYOUT_TYPES = new Set<OperationType>([...LAYOUT_OPERATIONS].filter((
  * A whole-site run's tools for its collections' own layouts (#1408): each layout read as it is now, the index's own
  * layout started in place of the ready-made cards, and either changed with a layout run's operations. Offered while a
  * collection has pages of its own to lay out; a small model gets the few operations a layout run's small set has.
+ * `open` (#1952): offered from a run's first step to name any collection, as one offered define_collection lays out
+ * the one it makes.
  */
-function siteLayoutTools(state: ProjectState, focused: boolean): ToolDefinition[] {
+function siteLayoutTools(state: ProjectState, focused: boolean, open = false): ToolDefinition[] {
   const ids = Object.keys(state.collections ?? {})
     .filter((id) => hasDetailPages(state.collections[id]?.settings))
     .sort();
-  if (!ids.length) return [];
-  const owner = LAYOUT_OWNER.extend({ id: z.enum(ids as [string, ...string[]]).describe("The collection's ID.") });
+  if (!open && !ids.length) return [];
+  const owner = LAYOUT_OWNER.extend({ id: open ? z.string().describe(OPEN_COLLECTION_ID) : z.enum(ids as [string, ...string[]]).describe("The collection's ID.") });
   const operations = z.array(offeredOperations(false, false, focused ? FOCUSED_LAYOUT_OPERATIONS : LAYOUT_OPERATIONS, 'entry', true)).min(1).max(MAX_BATCH_OPERATIONS).optional().describe(TOOL_ARGS.edit_collection_layout.shape.operations.description ?? '');
   const json = (args: z.ZodType) => {
     const schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
@@ -706,9 +710,10 @@ function siteLayoutTools(state: ProjectState, focused: boolean): ToolDefinition[
   ];
 }
 
-/** The tool that writes a post, while the project has a collection to write one in. */
-function entryWrite(state: ProjectState): ToolDefinition[] {
-  return hasCollections(state) ? [{ name: 'upsert_collection_entry', ...describe('upsert_collection_entry'), parameters: collectionToolSchemas(state).upsert }] : [];
+/** The tool that writes a post, while the project has a collection to write one in, or `open` (#1952): in a run offered
+ *  define_collection, from its first step, naming any collection. */
+function entryWrite(state: ProjectState, open = false): ToolDefinition[] {
+  return open || hasCollections(state) ? [{ name: 'upsert_collection_entry', ...describe('upsert_collection_entry'), parameters: collectionToolSchemas(state, undefined, open).upsert }] : [];
 }
 
 /**
@@ -885,6 +890,7 @@ function runTools(opts: {
     const lists = pageId && (!focused || opts.collectionRequest) ? connectListTools(state, { kind: 'page', id: pageId }) : [];
     return { tools: [upsert, ...seo, ...own, ...updates, ...lists, ...entryReads(state)], mode: 'page', focused, code: codeEnabled };
   }
+  const defines = !focused || !!opts.collectionRequest;
   const macros: ToolDefinition[] = [
     { name: 'upsert_page_with_sections', ...describe('upsert_page_with_sections'), parameters: upsertToolSchema(state, undefined, focused) },
     { name: 'update_site_brand', ...describe('update_site_brand'), parameters: brandToolSchema(state) },
@@ -893,11 +899,13 @@ function runTools(opts: {
     ...(!focused || opts.componentRequest ? [managedComponentTool()] : []),
     // A new kind of content (a Team, Projects) is a collection, made and shown with these: a small model gets them when
     // the request asks for one or names one the project has, so its window stays for pages otherwise.
-    ...(!focused || opts.collectionRequest ? [defineCollectionTool(), ...connectListTools(state)] : []),
+    // Offered define_collection, the run fills, shows and lays out what it makes with the rest from its first step,
+    // naming any collection (#1952): tools first offered once one exists read to a model as tools it never has.
+    ...(defines ? [defineCollectionTool(), ...connectListTools(state, undefined, true)] : []),
     // A collection's index and entry pages are its layouts', changed with their own tools (#1408).
-    ...(!focused || opts.collectionRequest ? siteLayoutTools(state, focused) : []),
-    ...entryWrite(state),
-    ...entryReads(state),
+    ...(defines ? siteLayoutTools(state, focused, true) : []),
+    ...entryWrite(state, defines),
+    ...entryReads(state, defines),
     // How a connected source's records become entries: a small model gets these when the request asks about a source.
     ...(hasSources(state) && (!focused || opts.sourceRequest) ? SOURCE_TOOLS.map(plainTool) : [])
   ];

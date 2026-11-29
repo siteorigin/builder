@@ -125,7 +125,7 @@ export const UPSERT_PINNED_ENTRY_BRIEF = `Only the fields given change; categori
 function collectionFor(state: ProjectState, id: string): { collection: Collection } | { error: FieldIssue } {
   if (Object.hasOwn(state.collections ?? {}, id)) return { collection: state.collections[id] };
   const ids = Object.keys(state.collections ?? {}).sort();
-  return { error: { field: 'collectionId', message: ids.length ? `there is no collection "${id}". Collections: ${ids.join(', ')}` : 'this project has no collections yet. The author adds one in the Posts panel' } };
+  return { error: { field: 'collectionId', message: ids.length ? `there is no collection "${id}". Collections: ${ids.join(', ')}` : 'this project has no collections yet: define_collection makes one, where the request may change the whole site; otherwise the author adds one in the Posts panel' } };
 }
 
 /** The entry a call names in its collection. */
@@ -669,21 +669,28 @@ const schemaOf = (args: z.ZodType): JsonSchema & { properties: Record<string, un
   return schema;
 };
 
-/** The project's collections, by ID, as a closed choice: a small model then never names one it does not have. */
-function collectionChoice(state: ProjectState, only?: string): Record<string, unknown> {
+/** What an open collection ID says (#1952): a run that may make a collection names the one it made in the same request. */
+export const OPEN_COLLECTION_ID = 'The collection\'s ID: one read_project lists, or one define_collection made in this request.';
+
+/**
+ * The project's collections, by ID, as a closed choice: a small model then never names one it does not have. `open`:
+ * any ID, in a run offered define_collection, whose new collection the choice could not hold (#1952).
+ */
+function collectionChoice(state: ProjectState, only?: string, open = false): Record<string, unknown> {
+  if (open && only === undefined) return { type: 'string', description: OPEN_COLLECTION_ID };
   const ids = only !== undefined ? [only] : Object.keys(state.collections ?? {}).sort();
   return { type: 'string', enum: ids, ...(only !== undefined ? { description: 'This request may change only this post.' } : {}) };
 }
 
 /**
  * The three tools' schemas for one run. `pin`: the one entry a run limited to a post reads and writes, with no way to
- * name another, nor to create one.
+ * name another, nor to create one. `open`: any collection ID, for a run offered define_collection (#1952).
  */
-export function collectionToolSchemas(state: ProjectState, pin?: { collectionId: string; entryId: string }): { list: JsonSchema; read: JsonSchema; upsert: JsonSchema } {
+export function collectionToolSchemas(state: ProjectState, pin?: { collectionId: string; entryId: string }, open = false): { list: JsonSchema; read: JsonSchema; upsert: JsonSchema } {
   const list = schemaOf(LIST_ENTRIES_ARGS);
   const read = schemaOf(READ_ENTRY_ARGS);
   const upsert = schemaOf(UPSERT_ENTRY_ARGS);
-  const choice = collectionChoice(state, pin?.collectionId);
+  const choice = collectionChoice(state, pin?.collectionId, open);
   list.properties.collectionId = choice;
   read.properties.collectionId = choice;
   upsert.properties.collectionId = choice;

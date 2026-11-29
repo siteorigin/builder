@@ -115,6 +115,48 @@ const constrained = { toolCalling: 'constrained-json' as const, contextWindowTok
 const native = { toolCalling: 'native' as const, contextWindowTokens: 100000 };
 
 describe('define_collection', () => {
+  it('comes with the tools that fill, show and lay out a collection it makes, from the first step of a project with none (#1952)', async () => {
+    const s = studio();
+    expect(Object.keys(s.collections ?? {})).toEqual([]);
+    const downstream = ['upsert_collection_entry', 'list_collection_entries', 'read_collection_entry', 'connect_collection_list', 'read_layout', 'edit_collection_layout'];
+    const runs = [
+      toolsForRun({ state: s, selection: null, capabilities: native, codeEnabled: false, definitionOps: true }),
+      toolsForRun({ state: s, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false, collectionRequest: true })
+    ];
+    for (const run of runs) {
+      const names = run.tools.map((t) => t.name);
+      expect(names, `${run.focused}`).toContain('define_collection');
+      for (const n of downstream) expect(names, `${n} (focused ${run.focused})`).toContain(n);
+      // Each names a collection by any ID, as the one define_collection makes in this request has none to choose from yet.
+      const params = (n: string) => run.tools.find((t) => t.name === n)!.parameters as { properties: Record<string, { type?: string; enum?: unknown; properties?: Record<string, { type?: string; enum?: unknown }> }> };
+      const ids = [
+        ...['upsert_collection_entry', 'list_collection_entries', 'read_collection_entry'].map((n) => [n, params(n).properties.collectionId] as const),
+        ['connect_collection_list', params('connect_collection_list').properties.query.properties!.collectionId] as const,
+        ...['read_layout', 'edit_collection_layout'].map((n) => [n, params(n).properties.owner.properties!.id] as const)
+      ];
+      for (const [n, id] of ids) {
+        expect(id.type, n).toBe('string');
+        expect(id.enum, n).toBeUndefined();
+      }
+      for (const t of run.tools.filter((x) => downstream.includes(x.name))) expect(findForbiddenShapes(toStrictSchema(t.parameters)), t.name).toEqual([]);
+      if (run.focused) for (const compact of [false, true]) expect(findForbiddenShapes(envelopeSchema(run.tools, { compact })), 'envelope').toEqual([]);
+    }
+    // A small model not asked for a collection keeps its window for pages: none of them.
+    const plain = toolsForRun({ state: s, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false }).tools.map((t) => t.name);
+    for (const n of ['define_collection', ...downstream]) expect(plain, n).not.toContain(n);
+    // Made, filled and read in one go, with the tools the run started with.
+    const { h, now } = host(s);
+    expect((await tool(h, 'define_collection', { action: 'create', collectionId: 'team', name: 'Team', kind: 'structured', pages: { detail: true, archive: true }, fields: [{ name: 'role', type: 'string' }] })).ok).toBe(true);
+    const wrote = await tool(h, 'upsert_collection_entry', { collectionId: 'team', title: 'Ana', values: [{ field: 'role', value: 'Designer' }] });
+    expect(wrote.ok, JSON.stringify(wrote.content)).toBe(true);
+    expect(Object.values(now().collections.team.entries).map((e) => e.title)).toEqual(['Ana']);
+    // An ID no collection has is still refused, with the ones there are.
+    expect((await tool(h, 'list_collection_entries', { collectionId: 'nope' })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/there is no collection "nope"\. Collections: team/) } });
+    const nowhere = await tool(h, 'connect_collection_list', { owner: { kind: 'page', id: now().site.homePageId }, nodeId: homeGrid(now()), prop: 'items', query: { collectionId: 'nope' }, fields: [{ itemField: 'title', entryField: 'title' }] });
+    expect(nowhere.ok, JSON.stringify(nowhere.content)).toBe(false);
+    expect((now().pages[now().site.homePageId].nodes[homeGrid(now())] as InstanceNode).listSources).toBeUndefined();
+  });
+
   it('creates a structured collection with custom fields and groupings, and refuses a mistyped action', async () => {
     const { h, now } = host(studio());
     const made = await tool(h, 'define_collection', {
@@ -586,14 +628,16 @@ describe("a whole-site request and a collection's own layouts (#1408)", () => {
     return session;
   }
 
-  it('offers the layout tools to a whole-site run alone, and finds a collection by its address', () => {
+  it('offers the layout tools to a whole-site run alone, and finds a collection by its address', async () => {
     const s = listings();
     const site = toolsForRun({ state: s, selection: null, capabilities: native, codeEnabled: false, definitionOps: true });
     expect(site.mode).toBe('site');
     const edit = site.tools.find((t) => t.name === 'edit_collection_layout')!;
     expect(site.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['read_layout', 'edit_collection_layout']));
-    const params = edit.parameters as { properties: { owner: { properties: { id: { enum: string[] } } }; operations: unknown } };
-    expect(params.properties.owner.properties.id.enum).toEqual(['listings']);
+    const params = edit.parameters as { properties: { owner: { properties: { id: { type: string; enum?: string[] } } }; operations: unknown } };
+    // Any collection's ID, as the run may make the one it lays out (#1952); one without such a layout is refused when named.
+    expect(params.properties.owner.properties.id).toMatchObject({ type: 'string' });
+    expect(params.properties.owner.properties.id.enum).toBeUndefined();
     // Each operation names no owner (the call's is theirs), and the entry layout's elements may read the entry.
     expect(JSON.stringify(params.properties.operations)).not.toContain('"owner"');
     expect(JSON.stringify(params.properties.operations)).toContain('"$entry"');
@@ -630,11 +674,12 @@ describe("a whole-site request and a collection's own layouts (#1408)", () => {
     const design = Object.keys(s.components)[0];
     expect(toolsForRun({ state: s, selection: null, capabilities: native, codeEnabled: false, definitionOps: true, definition: true, definitionTarget: null }).tools.map((t) => t.name)).toEqual(expect.arrayContaining(['read_layout', 'edit_collection_layout']));
     expect(toolsForRun({ state: s, selection: null, capabilities: native, codeEnabled: false, definitionOps: true, definition: true, definitionTarget: { definitionId: design } }).tools.map((t) => t.name)).not.toContain('edit_collection_layout');
-    // A collection with no pages of its own has no layout to change.
+    // A collection with no pages of its own has no layout to change: named anyway, it is refused.
     const data = studio();
     data.collections = team().collections;
     data.collections.team.settings.pages = { detail: false, archive: false };
-    expect(toolsForRun({ state: data, selection: null, capabilities: native, codeEnabled: false, definitionOps: true }).tools.map((t) => t.name)).not.toContain('edit_collection_layout');
+    const refused = await tool(sessionHost(await open(data)), 'read_layout', { owner: { kind: 'template', id: 'team' } });
+    expect(refused.content).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/no entry pages of its own/) } });
   });
 
   it('starts the index layout of a collection, changes it, and never starts it twice', async () => {
@@ -832,9 +877,10 @@ describe('in an AI turn', () => {
     expect(env.adapter.requests).toHaveLength(5);
     // The model is told each photo's name and asset ID, and nothing else about it.
     expect(editorContext(env.adapter.requests[0]).attachedImages).toEqual([{ assetId: ANA.id, name: 'Ana' }, { assetId: BO.id, name: 'Bo' }]);
-    // The collection tools are there from the start; the entry tool names Team once it exists.
-    expect(env.adapter.requests[0].tools.map((t) => t.name)).toContain('define_collection');
-    expect(JSON.stringify(env.adapter.requests[1].tools.find((t) => t.name === 'upsert_collection_entry')!.parameters)).toContain('"team"');
+    // The collection tools are there from the start, each the same once Team exists (#1952).
+    const collectionTools = (i: number) => env.adapter.requests[i].tools.filter((t) => ['define_collection', 'upsert_collection_entry', 'list_collection_entries', 'read_collection_entry', 'connect_collection_list', 'read_layout', 'edit_collection_layout'].includes(t.name));
+    expect(collectionTools(0).map((t) => t.name).sort()).toEqual(['connect_collection_list', 'define_collection', 'edit_collection_layout', 'list_collection_entries', 'read_collection_entry', 'read_layout', 'upsert_collection_entry']);
+    expect(collectionTools(1)).toEqual(collectionTools(0));
     const team = env.session.state.collections.team;
     const members = Object.values(team.entries).sort((a, b) => a.title.localeCompare(b.title));
     expect(members.map((e) => [e.title, e.values.role, (e.values.photo as { assetId: string }).assetId])).toEqual([
