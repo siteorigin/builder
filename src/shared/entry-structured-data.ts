@@ -222,9 +222,9 @@ function checkLine(value: string, limit: number, what: string): Checked<string> 
 /** A fact as an entry's field holds it, checked: "" when it holds nothing. */
 function checkEntryFact(fact: EntryStructuredFact, value: unknown): Checked<string> {
   if (value === undefined || value === null || value === '') return ok('');
-  // A number as a price is written, never in exponent form (1e-7): checked as a typed one is.
-  if (fact === 'price' && typeof value === 'number')
-    return Number.isFinite(value) && value >= 0 ? checkPrice(value.toLocaleString('en-US', { useGrouping: false, maximumFractionDigits: 20 })) : no(`“${value}” is not a price: a price is zero or more.`);
+  // A number as it is written, checked as a typed price is: one too small or too large to write without an exponent
+  // (1e-7) is refused rather than rounded, and -0 is 0.
+  if (fact === 'price' && typeof value === 'number') return Number.isFinite(value) && value >= 0 ? checkPrice(String(value === 0 ? 0 : value)) : no(`“${value}” is not a price: a price is zero or more.`);
   if (fact === 'offerUrl' && isRecord(value)) {
     // A link field: only an address on the web is an offer's address. One that goes nowhere says nothing.
     if (typeof value.target !== 'string' || !value.target.trim()) return ok('');
@@ -237,7 +237,7 @@ function checkEntryFact(fact: EntryStructuredFact, value: unknown): Checked<stri
       return checkPrice(value);
     case 'availability':
       // A choice saves its option as a slug of its label ("in-stock" of In stock), which names the same availability.
-      return checkAvailability(PRODUCT_AVAILABILITY.find((a) => a.toLowerCase() === value.replace(/[^a-z]/gi, '').toLowerCase()) ?? value);
+      return checkAvailability(PRODUCT_AVAILABILITY.find((a) => a.toLowerCase() === value.trim().replace(/[\s_-]+/g, '').toLowerCase()) ?? value);
     case 'telephone':
       return checkTelephone(value);
     case 'offerUrl':

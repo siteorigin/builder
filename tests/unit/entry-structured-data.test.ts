@@ -110,9 +110,13 @@ describe('what an entry’s page is about', () => {
     const s = run(
       products({ type: 'Product', currency: 'USD', fields: { Product: { price: 'retailPrice', availability: 'where' }, Service: { serviceType: 'office' }, LocalBusiness: { address: 'office', telephone: 'role' }, Course: { price: 'retailPrice' } } }),
       // A choice saves its option as a slug of its label.
-      { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', values: { where: 'in-stock', retailPrice: 0.0000001 } } as EditOperation
+      { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', values: { where: 'in-stock', retailPrice: 12.25 } } as EditOperation
     );
-    expect(entityOf(s, 'product')!.offers).toMatchObject({ price: '0.0000001', availability: 'https://schema.org/InStock' });
+    expect(entityOf(s, 'product')!.offers).toMatchObject({ price: '12.25', availability: 'https://schema.org/InStock' });
+    // Neither a price written with an exponent nor a stock status with more in it than its words is guessed at.
+    const odd = run(s, { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', values: { where: '0 in stock', retailPrice: 1e-21 } } as EditOperation);
+    expect(entities(odd)).toEqual([]);
+    expect(inspectEntryStructuredData(odd.collections.products.settings, odd.collections.products.entries.en_bowl).issues.map((i) => i.fact)).toEqual(['price', 'availability', 'price']);
     const as = (structuredType: string, state = s) => run(state, { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', structuredType } as EditOperation);
     expect(entityOf(as('Service'), 'service')).toMatchObject({ serviceType: '10 Main St' });
     // "Potter" is no telephone number: the business is described without one.
