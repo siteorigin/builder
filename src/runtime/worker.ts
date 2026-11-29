@@ -16,7 +16,7 @@ import { guardProjectFolder } from './folder-guard';
 import { canonicalDir, frameAncestorsCsp, framePolicyPlugin, liveGuestPlugin, previewFsPolicy, unwatched } from './policy';
 import { collectGarbage, createIdleCollector, heapGrowth, IDLE_COLLECT, idleCollectPlugin, type IdleCollector } from './idle-collect';
 import { createPublicationGate, type GateServer, type PublicationGate } from './publication-gate';
-import { waitForPreviewPage } from './preview-ready';
+import { PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage } from './preview-ready';
 import { serveBuilt } from './serve-built';
 
 type Msg =
@@ -64,7 +64,8 @@ async function loadVite(dir: string) {
  * after that file changes, even while a cache-busted request sees the new table. A newly added page then hydrates
  * against an undefined loader. Invalidate only this module when its file changes. */
 function clientManifestPlugin(dir: string): Plugin {
-  const file = join(dir, '.svelte-kit', 'generated', 'dev', 'client', 'app.js');
+  const file = join(dir, PREVIEW_CLIENT_DIRECTORY, 'app.js');
+  const alias = previewClientAlias(dir);
   const stamp = () => {
     try {
       const s = statSync(file);
@@ -85,7 +86,14 @@ function clientManifestPlugin(dir: string): Plugin {
   };
   return {
     name: 'siteorigin-client-manifest-freshness',
+    enforce: 'pre',
     configureServer(s) {
+      if (alias) {
+        s.middlewares.use((req, _res, next) => {
+          if (req.url && (req.method === 'GET' || req.method === 'HEAD')) req.url = alias(req.url);
+          next();
+        });
+      }
       let previousStamp = stamp();
       let previousRoutes = routes();
       const timer = setInterval(() => {

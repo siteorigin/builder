@@ -1,0 +1,43 @@
+// Projects under percent-bearing paths still get a hydrated preview and pick up new routes.
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { chooseMenu, createProject, eventually, launch, scratch, step } from './harness.mjs';
+
+const { WORK, cleanup } = scratch('percent-project-path');
+const { app, win, errors } = await launch(WORK);
+
+try {
+  for (const folder of ['Fieldwork 50% café', 'Fieldwork 50%20']) {
+    step(`create and preview a project under ${folder}`);
+    const parentDir = join(WORK, folder);
+    mkdirSync(parentDir);
+    const frame = await createProject(win, { name: 'Widewater Studio', parentDir, starter: 'business', sampleImages: false });
+    const toolbar = win.locator('.toolbar');
+    await toolbar.getByRole('radio', { name: 'Preview', exact: true }).click();
+    await frame.locator('html[data-so-bridge="preview"]').waitFor();
+    await frame.locator('html').evaluate(() => (window.percentPathTest = true));
+    // The preview canvas is scaled to fit. Activate the real link in the frame.
+    await frame.locator('main').getByRole('link', { name: 'About the studio', exact: true }).first().evaluate((link) => link.click());
+    await eventually(async () => assert.equal(await frame.locator('html').evaluate(() => location.pathname), '/about/'));
+    assert.equal(await frame.locator('html').evaluate(() => window.percentPathTest), true);
+
+    step('add a page while that preview is running');
+    const result = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'page.create', title: 'Workshop details', route: '/workshop-details/', starter: 'intro' }] }));
+    assert.equal(result.ok, true, result.error?.message);
+    await toolbar.getByRole('radio', { name: 'Edit', exact: true }).click();
+    const pages = win.locator('.rail').getByRole('button', { name: 'Pages', exact: true });
+    if (await pages.getAttribute('aria-pressed') !== 'true') await pages.click();
+    await win.locator('.side-panel-view:not([hidden]) [data-page]').filter({ hasText: 'Workshop details' }).click();
+    await frame.getByRole('heading', { name: 'Workshop details' }).waitFor({ timeout: 20000 });
+    await frame.locator('html[data-so-editing]').waitFor();
+    assert.equal(await frame.locator('html').evaluate(() => location.pathname), '/workshop-details/');
+    await chooseMenu(app, ['File', 'Close Project']);
+    await win.locator('.welcome').waitFor();
+  }
+  assert.deepEqual(errors, []);
+} finally {
+  await app.close();
+  cleanup();
+}
+console.log('percent-project-path: passed');

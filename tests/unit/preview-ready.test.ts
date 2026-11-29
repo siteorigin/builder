@@ -1,5 +1,23 @@
 import { describe, expect, it, vi } from 'vitest';
-import { waitForPreviewPage } from '../../src/runtime/preview-ready';
+import { PREVIEW_CLIENT_DIRECTORY, previewClientAlias, waitForPreviewPage } from '../../src/runtime/preview-ready';
+
+describe('generated preview client URLs', () => {
+  it.each(['Workshop 50% café', 'Workshop 50%20 café'])('preserves the literal folder name in %s', (folder) => {
+    const alias = previewClientAlias(`/projects/${folder}`)!;
+    const browserPath = (file: string) => {
+      const url = new URL(`/@fs/projects/${folder}${PREVIEW_CLIENT_DIRECTORY}${file}`, 'http://localhost');
+      return url.pathname + url.search;
+    };
+    expect(alias(browserPath('app.js'))).toBe(`${PREVIEW_CLIENT_DIRECTORY}app.js`);
+    expect(alias(browserPath('nodes/2.js?import&t=123'))).toBe(`${PREVIEW_CLIENT_DIRECTORY}nodes/2.js?import&t=123`);
+    expect(alias(browserPath('matchers.js'))).toBe(browserPath('matchers.js'));
+    expect(alias(`/@fs/elsewhere${PREVIEW_CLIENT_DIRECTORY}app.js`)).toBe(`/@fs/elsewhere${PREVIEW_CLIENT_DIRECTORY}app.js`);
+  });
+
+  it('needs no alias for ordinary and Unicode folder names', () => {
+    expect(previewClientAlias('/projects/café 講座')).toBeNull();
+  });
+});
 
 describe('preview page readiness', () => {
   it('waits until the browser manifest has a loader for every server-rendered node', async () => {
