@@ -27,11 +27,11 @@ const apply = async (operations, label) => {
 const htmlLang = (html) => html.match(/<html[^>]*\slang="([^"]*)"/)?.[1] ?? null;
 /** The alternates in a page's HTML, each with the path its address resolves to from the page itself. */
 const alternates = (html, pagePath) => [...html.matchAll(/<link rel="alternate" hreflang="([^"]+)" href="([^"]+)"/g)].map((m) => `${m[1]} ${new URL(m[2], `http://site${pagePath}`).pathname}`);
-const BOTH = ['en /about/', 'fr /fr/a-propos/'];
+const BOTH = ['en /about/', 'fr /fr/a-propos/', 'x-default /about/'];
 const PUBLIC = 'https://harbour-lane.example';
 /** The raw addresses of a page's alternates, as search engines read them: full ones only. */
 const alternateHrefs = (html) => [...html.matchAll(/<link rel="alternate" hreflang="[^"]+" href="([^"]+)"/g)].map((m) => m[1]);
-const FULL = [`${PUBLIC}/about/`, `${PUBLIC}/fr/a-propos/`];
+const FULL = [`${PUBLIC}/about/`, `${PUBLIC}/fr/a-propos/`, `${PUBLIC}/about/`];
 
 /** Open Page settings for a page through its row in Pages, as an author does. */
 async function pageSettings(title) {
