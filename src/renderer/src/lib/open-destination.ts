@@ -25,7 +25,8 @@ const SITE_FIELDS: Record<Extract<EditorDestination, { kind: 'site' }>['field'],
   crawlerPolicy: { section: 'site-crawlers', focus: '#site-crawler-preset' },
   // The first redirect with a problem, by its Edit button.
   redirects: { section: 'site-redirects', focus: '.so-redirect.has-problem .so-redirect-edit' },
-  search: { section: 'site-search', focus: '#site-search-endpoint' }
+  search: { section: 'site-search', focus: '#site-search-endpoint' },
+  headCode: { section: 'site-code', focus: '#site-head-code' }
 };
 
 /** The control each Search & sharing field of a page is reached by (see the page Inspector). */

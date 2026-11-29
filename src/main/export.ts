@@ -98,7 +98,9 @@ import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
 import { isPageModule, ownRouteFiles } from './project/page-module';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
-import { BUILD_FAILED_UNPLACED, type ExportNote, type MissingAssetFiles } from '@shared/api';
+import { BUILD_FAILED_UNPLACED, type EditorDestination, type ExportNote, type MissingAssetFiles } from '@shared/api';
+import { headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
+import { siteMount } from '@shared/crawler-policy';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
 import { NOT_FOUND_FILE, notFoundPath } from '@shared/not-found';
 import type { ReviewPage } from '@shared/review-edition';
@@ -2048,11 +2050,13 @@ export function blankPageWarnings(state: ProjectState): string[] {
  */
 const MISSING_ID = /no element with id|handleMissingId|prerender_missing_id/i;
 
-export function explainBuildFailure(state: ProjectState, build: BuildReport, ctx: BuildFailureContext = {}): { message: string; warnings: string[]; details: string; pageId?: string } {
+export function explainBuildFailure(state: ProjectState, build: BuildReport, ctx: BuildFailureContext = {}): { message: string; warnings: string[]; details: string; pageId?: string; fixes?: EditorDestination[] } {
   const read = readBuildFailure(state, build, ctx);
   const all = read.entries;
   const dynamic = dynamicRoutesFailure(state, read);
   if (dynamic) return dynamic;
+  const outside = outsideMountFailure(state, read);
+  if (outside) return outside;
   if (!MISSING_ID.test(all.join('\n'))) return generalFailure(read);
   const done = (message: string, warnings: string[]) => ({ message, warnings, details: read.report(message) });
   // The lines that name the page and the missing ID come first, so a long build log cannot push them out.
@@ -2087,6 +2091,61 @@ function dynamicRoutesFailure(state: ProjectState, read: ExplainedBuild): { mess
   const message = `The website is built as a static website, which cannot answer ${routes.length === 1 ? 'an API endpoint' : 'API endpoints'} that need${routes.length === 1 ? 's' : ''} a server${named ? `: ${named}` : ''}. Choose Node.js server under Deployment in Site settings (with Developer mode on) to export ${routes.length === 1 ? 'it' : 'them'}, then export again.`;
   const warnings = ['An endpoint whose answer never changes can stay on a static website: add `export const prerender = true` to its +server.js or +server.ts file.', 'A page whose own +page.js or +page.server.js reads the request (its query, cookies or headers) needs a server too.'];
   return { message, warnings, details: read.report(message) };
+}
+
+/**
+ * SvelteKit's refusal of an address its prerender followed outside the site's sub-path (prerender_path_outside_base):
+ * the address, as SvelteKit decoded it, and the page that linked to it, when it says.
+ */
+const OUTSIDE_BASE = /`([^`\s]+)`(?: \(\w+ from `([^`\s]*)`\))? does not begin with `base`/;
+/** An attribute's value in head markup, quoted either way or not at all. */
+const ATTRIBUTE_VALUE = /=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+const decodeAddress = (s: string) => {
+  try {
+    return decodeURI(s);
+  } catch {
+    return s;
+  }
+};
+
+/**
+ * The address in the site's Head code that is `path` as SvelteKit's prerender reads it (from the site's root, its
+ * query and fragment aside, decoded), as the author typed it; undefined when Head code has none. A srcset's candidates
+ * are each an address.
+ */
+export function headCodeAddress(site: ProjectState['site'], path: string): string | undefined {
+  const code = headCodeWithoutComments(siteHeadCode(site));
+  for (const m of code.matchAll(ATTRIBUTE_VALUE)) {
+    const value = (m[1] ?? m[2] ?? m[3]).replace(/&amp;/gi, '&');
+    for (const candidate of value.split(',').map((c) => c.trim().split(/[\t\n\f\r ]+/)[0])) {
+      if (!candidate.startsWith('/') || candidate.startsWith('//')) continue;
+      const pathname = candidate.split(/[?#]/)[0];
+      if (pathname === path || decodeAddress(pathname) === path) return candidate;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * A build that stopped at an address outside the site's sub-path (the Public URL's path), most often one typed from the
+ * site's root in Head code, which is kept as typed where Custom CSS is moved under the sub-path (#1867): said with the
+ * address, the sub-path and the address that works, and the way to Head code (when it holds it) and to Public URL.
+ * Null for any other failure, and for a site at the root of its domain.
+ */
+function outsideMountFailure(state: ProjectState, read: ExplainedBuild): { message: string; warnings: string[]; details: string; fixes: EditorDestination[] } | null {
+  const mount = siteMount(state.site);
+  if (!mount) return null;
+  const hit = read.entries.map((e) => OUTSIDE_BASE.exec(e)).find(Boolean);
+  if (!hit) return null;
+  const [, path, referrer] = hit;
+  const typed = headCodeAddress(state.site, path);
+  const inside = `${mount}${typed ?? path}`;
+  const message = typed
+    ? `Head code links to ${typed}, which is outside the website’s address ${mount}/, so the website cannot be built. Change it to ${inside} in Head code, or change the Public URL, then export again.`
+    : `${referrer ? `A link on ${referrer}` : 'A link'} goes to ${path}, which is outside the website’s address ${mount}/, so the website cannot be built. Change it to ${inside}, or change the Public URL, then export again.`;
+  const warnings = typed ? ['Addresses in Head code are kept as you typed them. Custom CSS is the only custom code moved under the Public URL’s path.'] : [];
+  const fixes: EditorDestination[] = [...(typed ? [{ kind: 'site', field: 'headCode' } as const] : []), { kind: 'site', field: 'baseUrl' }];
+  return { message, warnings, details: read.report(message), fixes };
 }
 
 /**

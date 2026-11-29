@@ -557,6 +557,15 @@ export function ExportModal() {
     <button className="btn btn-sm btn-primary export-fix" disabled={!!reviewBusy} onClick={() => openAsset(shown.assetId!)}>
       Open in Assets
     </button>
+  ) : shown && !shown.ok && shown.fixes?.length ? (
+    // The settings a failed build names as the cause (#1867), the most direct one as the primary action.
+    <>
+      {shown.fixes.map((d, i) => (
+        <button key={i} className={`btn btn-sm export-fix${i ? '' : ' btn-primary'}`} disabled={!!reviewBusy} onClick={() => openEditorDestination(d)}>
+          {destinationLabel(d)}
+        </button>
+      ))}
+    </>
   ) : null;
   const [notesOpen, setNotesOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -896,7 +905,7 @@ export function ExportModal() {
                     </span>
                   ))
                 )}
-                {!shown.ok && shown.details && <span className="export-note-next">{shown.message === UNEXPECTED_FAILURE || shown.message === BUILD_FAILED_UNPLACED ? 'Try exporting again. If it keeps failing, use Copy details and send the report to your developer or support.' : 'Check the page or component named above in the editor, then export again. If you can’t fix it, use Copy details and send the report to your developer or support.'}</span>}
+                {!shown.ok && shown.details && <span className="export-note-next">{shown.message === UNEXPECTED_FAILURE || shown.message === BUILD_FAILED_UNPLACED ? 'Try exporting again. If it keeps failing, use Copy details and send the report to your developer or support.' : shown.fixes?.length ? 'If you can’t fix it, use Copy details and send the report to your developer or support.' : 'Check the page or component named above in the editor, then export again. If you can’t fix it, use Copy details and send the report to your developer or support.'}</span>}
               </div>
             </div>
             {/* Guidance for the host, not a note about the website: it is never counted among the notes to review. */}

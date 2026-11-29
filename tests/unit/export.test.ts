@@ -1498,3 +1498,36 @@ describe('copying a folder entry by entry', () => {
     if (process.platform !== 'win32') expect(statSync(join(dest, 'sub')).mode & 0o777).toBe(0o750);
   });
 });
+
+describe('addresses outside the site’s mount (#1867)', () => {
+  const kit = (path: string, referrer?: string) => `Error: \`${path}\`${referrer ? ` (linked from \`${referrer}\`)` : ''} does not begin with \`base\`. You can fix this by using \`resolve('${path}')\` from \`$app/paths\`. The base path is configurable from \`paths.base\``;
+  const mounted = (headCode?: string) => {
+    const s = createStarterState('business', 'Studio', false);
+    s.site.baseUrl = 'https://ochre-walk.example/walk/';
+    if (headCode !== undefined) s.site.headCode = headCode;
+    return s;
+  };
+
+  it('names the Head code link and the mount, and leads to both places to fix it', () => {
+    const s = mounted('<link rel="preload" as="image" href="/assets/audit-local-pattern.svg">');
+    const r = explainBuildFailure(s, { error: kit('/assets/audit-local-pattern.svg', '/walk/'), logs: [] });
+    expect(r.message).toContain('Head code');
+    expect(r.message).toContain('/assets/audit-local-pattern.svg');
+    expect(r.message).toContain('/walk/');
+    expect(r.message).toContain('/walk/assets/audit-local-pattern.svg');
+    expect(r.fixes).toEqual([
+      { kind: 'site', field: 'headCode' },
+      { kind: 'site', field: 'baseUrl' }
+    ]);
+    expect(r.warnings.join('\n')).not.toMatch(/did not say what went wrong/);
+    expect(r.details).toContain('/assets/audit-local-pattern.svg');
+  });
+
+  it('names the address and the mount when the link is not in Head code', () => {
+    const r = explainBuildFailure(mounted(), { error: 'Prerendering failed', logs: [kit('/files/brochure.pdf', '/walk/about/')] });
+    expect(r.message).toContain('/files/brochure.pdf');
+    expect(r.message).toContain('/walk/');
+    expect(r.message).not.toContain('Head code');
+    expect(r.fixes).toEqual([{ kind: 'site', field: 'baseUrl' }]);
+  });
+});
