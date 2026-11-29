@@ -148,13 +148,39 @@ describe.skipIf(!browserInstalled)('pasting formatted text into the post writer'
     expect((await paste('<p><br></p>', clip, 0)).body).toEqual([{ type: 'p', spans: [{ text: 'Plain ' }, { text: 'heavy', strong: true }, { text: 'slant', em: true }] }]);
   });
 
-  it('keeps only the words of what the text cannot hold', async () => {
+  it('keeps only the words of what the text cannot hold, and a table and a block of code as they are (#1880)', async () => {
     const clip = `<style>p{color:red}</style><script>alert(1)</script><div class="x"><p style="color:red">Kept <a href="javascript:alert(1)">words</a><img src="a.png" alt="pic"></p>
       <table><tr><td>Cell</td><td>two</td></tr></table><pre>line one
-line two</pre><iframe src="https://example.com"></iframe><a href="so-link:{&quot;type&quot;:&quot;url&quot;,&quot;target&quot;:&quot;https://evil.example&quot;}">copied</a></div>`;
+  line two</pre><iframe src="https://example.com"></iframe><a href="so-link:{&quot;type&quot;:&quot;url&quot;,&quot;target&quot;:&quot;https://evil.example&quot;}">copied</a></div>`;
     const { body, html } = await paste('<p><br></p>', clip, 0);
-    expect(body).toEqual([p('Kept words'), p('Cell two'), { type: 'p', spans: [{ text: 'line one\nline two' }] }, p('copied')]);
+    expect(body).toEqual([p('Kept words'), { type: 'table', rows: [[[{ text: 'Cell' }], [{ text: 'two' }]]] }, { type: 'pre', spans: [{ text: 'line one\n  line two' }] }, p('copied')]);
     expect(html).not.toMatch(/<img|<script|<iframe|style=|href/);
+  });
+
+  it('keeps code, blocks of code, tables, rules and lists inside lists as Notion and Google Docs copy them (#1880)', async () => {
+    const clip = `<p>Run <code>npm ci</code> first.</p><pre><code class="language-js">const a = 1;
+if (a) {
+  go();
+}</code></pre><hr><table><thead><tr><th>Plan</th><th>Price</th></tr></thead><tbody><tr><td><b>Basic</b></td><td><a href="/about">$5</a></td></tr></tbody></table>
+      <ul><li>One<ul><li>Inner</li></ul></li><li>Two</li></ul>`;
+    const { ok, body } = await paste('<p><br></p>', clip, 0);
+    expect(ok).toBe(true);
+    expect(body).toEqual([
+      { type: 'p', spans: [{ text: 'Run ' }, { text: 'npm ci', code: true }, { text: ' first.' }] },
+      { type: 'pre', spans: [{ text: 'const a = 1;\nif (a) {\n  go();\n}' }] },
+      { type: 'hr' },
+      { type: 'table', head: true, rows: [[[{ text: 'Plan' }], [{ text: 'Price' }]], [[{ text: 'Basic', strong: true }], [{ text: '$5', link: { type: 'page', target: 'about' } }]]] },
+      { type: 'ul', items: [[{ text: 'One' }]] },
+      { type: 'ul', depth: 1, items: [[{ text: 'Inner' }]] },
+      { type: 'ul', items: [[{ text: 'Two' }]] }
+    ]);
+    // Pasted into a list item, a list inside a list goes in as its own list, inside the item it was pasted after.
+    const nested = await paste('<ul><li>Top</li></ul>', '<ul><li>a<ol><li>b</li></ol></li></ul><p>x</p>', 3);
+    expect(nested.body).toEqual([
+      { type: 'ul', items: [[{ text: 'Top' }], [{ text: 'a' }]] },
+      { type: 'ol', depth: 1, items: [[{ text: 'b' }]] },
+      p('x')
+    ]);
   });
 
   it('leaves the rest of a list as it is when words are pasted into one item', async () => {

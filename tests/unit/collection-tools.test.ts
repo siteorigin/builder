@@ -211,6 +211,33 @@ describe('collection tools for every model', () => {
     expect(entry(now(), 'en_spring').seo).toBeUndefined();
   });
 
+  it('writes code, blocks of code, tables, rules and lists inside lists from body lines, reading lines side by side together (#1880)', async () => {
+    const { h, now } = host(blog());
+    const body = ['Run `npm ci` first.', '```', '- not a list', '  kept', '```', '| Plan | Price |', '| --- | --- |', '| Basic | $5 |', '---', '- One', '  1. Step', '- Two'];
+    const r = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', body });
+    expect(r.ok).toBe(true);
+    expect(entry(now(), 'en_spring').body).toEqual([
+      { type: 'p', spans: [{ text: 'Run ' }, { text: 'npm ci', code: true }, { text: ' first.' }] },
+      { type: 'pre', spans: [{ text: '- not a list\n  kept' }] },
+      { type: 'table', head: true, rows: [[[{ text: 'Plan' }], [{ text: 'Price' }]], [[{ text: 'Basic' }], [{ text: '$5' }]]] },
+      { type: 'hr' },
+      { type: 'ul', items: [[{ text: 'One' }]] },
+      { type: 'ol', depth: 1, items: [[{ text: 'Step' }]] },
+      { type: 'ul', items: [[{ text: 'Two' }]] }
+    ]);
+  });
+
+  it('changes a list inside a list item alone, at its depth (#1880)', async () => {
+    const { h, now } = host(blog());
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', body: ['- Parent', '  1. Child'] })).ok).toBe(true);
+    const read = await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' });
+    const { blocks, revision } = read.content as unknown as { blocks: Array<{ block: number; hash?: string }>; revision: number };
+    const child = blocks.find((b) => b.block === 1)!;
+    const r = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', blockEdit: { block: 1, hash: child.hash, revision, text: '  1. Renamed' } });
+    expect(r.ok).toBe(true);
+    expect(entry(now(), 'en_spring').body).toEqual([{ type: 'ul', items: [[{ text: 'Parent' }]] }, { type: 'ol', depth: 1, items: [[{ text: 'Renamed' }]] }]);
+  });
+
   it('edits only the fields it is sent, keeping every other detail, and keeps the pictures a rewrite reads back', async () => {
     const before = blog();
     const { h, now } = host(before);

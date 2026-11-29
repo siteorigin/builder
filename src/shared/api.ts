@@ -937,6 +937,11 @@ export interface ChatMessage {
     canUndo: boolean;
     /** Versions of the site the request saved when the author asked (#1406), by name: kept however it ended, and no change to Undo. */
     versionsSaved?: string[];
+    /**
+     * The client review edition the request captured once its changes were kept (#1984): offered on the card as "Save
+     * HTML review sheet…", which saves that edition by its ID. Kept however the turn's changes end, as the edition is.
+     */
+    reviewEdition?: ChatReviewEdition;
     error?: string;
     /** The run's tokens in all, and each answered model turn's in order: null where the provider did not report them. */
     usage?: TokenUsage & { turns?: Array<TokenUsage | null> };
@@ -985,6 +990,14 @@ export interface ChatMessage {
    * the admission it came under (a guest's later requests hear that admission's turns alone).
    */
   guest?: { name: string; id: string };
+}
+
+/** A client review edition an AI request captured (#1984): its ID, when it was made, and how many of its pictures were taken. */
+export interface ChatReviewEdition {
+  editionId: string;
+  createdAt: string;
+  captured: number;
+  total: number;
 }
 
 /** A version of a code component's source that an AI run wrote, kept after the project let it go. */
@@ -1068,7 +1081,7 @@ export interface Conversation {
  */
 export interface ConversationState {
   conversation: Conversation;
-  run: { runId: string; status: RunStatus; mode: ChatMode; conversationId: string; saveable?: boolean } | null;
+  run: { runId: string; status: RunStatus; mode: ChatMode; conversationId: string; saveable?: boolean; capturing?: boolean } | null;
 }
 
 export interface ConversationSummary {
@@ -1098,6 +1111,8 @@ export interface AiEvent {
    * (project.saveWhileAsking, #1281). Absent for the app's own question about where forms send.
    */
   saveable?: boolean;
+  /** With a status: the request is capturing the client review edition it asked for, its changes kept (#1984), so Stop undoes nothing. */
+  capturing?: boolean;
   /**
    * With `text`: the turn's text, whole; or, with `at`, the piece it gained, which follows its first `at` characters
    * (the text sent before). A turn streams as pieces, so what is sent grows with the reply, not with its square.

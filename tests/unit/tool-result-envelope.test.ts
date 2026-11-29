@@ -250,7 +250,9 @@ const CASES = {
   set_preview: { where: 'ask', ok: () => ({ viewport: 'phone' }), fail: () => ({}), code: 'INVALID_ARGUMENT' },
   step_history: { where: 'site', seed: authorEdit, ok: () => ({ direction: 'undo' }), fail: () => ({ direction: 'sideways' }), code: 'INVALID_ARGUMENT' },
   open_in_editor: { where: 'ask', request: 'Open Site Styles', ok: () => ({ view: 'site_styles' }), fail: () => ({ view: 'entry', target: 'Nowhere at all' }), code: 'INVALID_ARGUMENT' },
-  save_version: { where: 'site', request: 'Save a version called Before launch', ok: () => ({ name: 'Before launch' }), fail: () => ({ name: '   ' }), code: 'INVALID_ARGUMENT' }
+  save_version: { where: 'site', request: 'Save a version called Before launch', ok: () => ({ name: 'Before launch' }), fail: () => ({ name: '   ' }), code: 'INVALID_ARGUMENT' },
+  list_review_editions: { where: 'site', request: 'Which client review editions do I have?', ok: () => ({}), fail: () => 'all of them', code: 'INVALID_ARGUMENT' },
+  capture_review_edition: { where: 'site', request: 'Capture a client review edition of Home', ok: () => ({ routes: ['/'] }), fail: () => ({ routes: ['/nowhere/'] }), code: 'INVALID_ARGUMENT' }
 } satisfies Record<ToolName, Case>;
 
 /** A measured case, as the component preview reports one with nothing wrong. */
@@ -305,6 +307,9 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
       if (session.activeRun?.id !== 'run_envelope') await session.beginRun('run_envelope');
       return session.saveVersionForRun('run_envelope', name);
     },
+    // As a run the author asked for a client review edition lists and queues one (#1984).
+    reviewEditions: async () => [],
+    queueReviewEdition: (pages, widths) => ({ ok: true, pages, widths }),
     macros: newMacroMemory(),
     selection: () => (sel ? { owner: sel.owner, nodeId: sel.nodeId } : null),
     definitionTarget: () => (where === 'design' ? { definitionId: design } : null),
@@ -459,6 +464,8 @@ function runner(session: ProjectSession, turns: Array<(req: CanonicalModelReques
     onBusyChange: () => undefined,
     sources: () => sourcesOf(session),
     controlPreview: previewAnswer,
+    reviewEditions: async () => [],
+    captureReviewEdition: async () => ({ ok: false, message: 'Review pages cannot be captured here.' }),
     ...extra
   });
   const run = async (text: string, ctx: Partial<ChatContext> = {}) => {

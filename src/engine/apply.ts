@@ -4304,7 +4304,16 @@ function withoutPageLinks(schema: PropSchema, v: unknown): unknown {
       return sitesLink(v as LinkValue) ? { type: 'none', target: '' } : v;
     case 'richtext':
       // Older strings and malformed blocks hold no links and pass through as they are.
-      return Array.isArray(v) ? v.map((b) => (!b || typeof b !== 'object' ? b : Array.isArray(b.items) ? { ...b, items: b.items.map((it: unknown) => (Array.isArray(it) ? it.map(unlinked) : it)) } : Array.isArray(b.spans) ? { ...b, spans: b.spans.map(unlinked) } : b)) : v;
+      return Array.isArray(v)
+        ? v.map((b) => {
+            if (!b || typeof b !== 'object') return b;
+            const run = (it: unknown) => (Array.isArray(it) ? it.map(unlinked) : it);
+            if (Array.isArray(b.items)) return { ...b, items: b.items.map(run) };
+            // A table's cells, each a run of its own.
+            if (Array.isArray(b.rows)) return { ...b, rows: b.rows.map((r: unknown) => (Array.isArray(r) ? r.map(run) : r)) };
+            return Array.isArray(b.spans) ? { ...b, spans: b.spans.map(unlinked) } : b;
+          })
+        : v;
     case 'list':
       return Array.isArray(v)
         ? v.map((it) => (it && typeof it === 'object' ? { ...it, ...Object.fromEntries(Object.entries(schema.fields).filter(([f]) => Object.hasOwn(it, f)).map(([f, fs]) => [f, withoutPageLinks(fs, (it as Record<string, unknown>)[f])])) } : it))
