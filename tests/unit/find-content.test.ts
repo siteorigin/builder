@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { GraphNode, InstanceNode, LinkValue, ListItem, ProjectState, PropSchema, RichText } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { labelKeyFor, missingSectionLinks, renderedContent, shippedCode } from '@generator/checks';
+import { FOUNDATION_OBJECT_TEXT, labelKeyFor, missingSectionLinks, renderedContent, shippedCode, siteLinks } from '@generator/checks';
 import { pageText } from '@generator/search';
 import { findTheme } from '@catalogue/index';
 import { contentFields, contentTarget, entryTarget, findContent, placedSections, planReplace, sampleContactMatches, sectionMatches, type ContentMatch } from '../../src/renderer/src/lib/find-content';
@@ -699,6 +699,126 @@ describe('the release’s own sections (#1341)', () => {
     quote.s.assets.assets.a_portrait = { id: 'a_portrait' } as never;
     quote.node.props.portrait = { assetId: 'a_portrait', alt: '' };
     expect(findContent(quote.s, 'QZ')).toEqual([]);
+  });
+
+  it('finds and replaces the words a section keeps in an object property, as it does a list item’s (#1776)', () => {
+    const bento = insert(fresh(), 'features.bento');
+    const featured = (bento.s.components[bento.node.definitionId].properties.featured as { default: Record<string, unknown> }).default;
+    const items = structuredClone((bento.node.props.items ?? (bento.s.components[bento.node.definitionId].properties.items as { default: ListItem[] }).default) as ListItem[]);
+    items[0].title = 'ORIONBENTO Standard Card';
+    bento.node.props.items = items;
+    bento.node.props.featured = { ...featured, title: 'ORIONBENTO Featured', description: 'ORIONBENTO copy' };
+    expect(labels(bento.s, 'ORIONBENTO')).toEqual([
+      ['Featured card title', undefined],
+      ['Featured card description', undefined],
+      [expect.stringMatching(/ › ORIONBENTO Standard Card › Title$/), undefined]
+    ]);
+    const { after } = apply(bento.s, findContent(bento.s, 'ORIONBENTO Featured'), 'Studio');
+    // One field of the object changes; its other fields stay as they are.
+    expect(instanceOf(after, 'features.bento', home(after).id).props.featured).toEqual({ ...featured, title: 'Studio', description: 'ORIONBENTO copy' });
+
+    const compare = insert(fresh(), 'pricing.compare');
+    const plan = (compare.s.components[compare.node.definitionId].properties.planOne as { default: Record<string, unknown> }).default;
+    compare.node.props.planOne = { ...plan, name: 'ORIONPLAN Studio' };
+    expect(labels(compare.s, 'ORIONPLAN')).toEqual([['First plan name', undefined]]);
+    // The third plan shows only while it has a name, and its words with it.
+    const third = (compare.s.components[compare.node.definitionId].properties.planThree as { default: Record<string, unknown> }).default;
+    compare.node.props.planThree = { ...third, name: '', price: 'ORIONPRICE' };
+    expect(findContent(compare.s, 'ORIONPRICE')).toEqual([]);
+  });
+
+  it('lists an object’s link beside the label that names it, and only where the release shows both (#1776)', () => {
+    const bento = insert(fresh(), 'features.bento');
+    const featured = (bento.s.components[bento.node.definitionId].properties.featured as { default: Record<string, unknown> }).default;
+    const going = { type: 'url', target: 'https://example.org/featured' };
+    // A label with nowhere to go, and a destination with no label, are both left out of the site.
+    bento.node.props.featured = { ...featured, linkLabel: 'ORIONLINK', link: { type: 'none', target: '' } };
+    expect(findContent(bento.s, 'ORIONLINK')).toEqual([]);
+    bento.node.props.featured = { ...featured, linkLabel: '', link: going };
+    expect(findContent(bento.s, 'example.org/featured')).toEqual([]);
+    expect(siteLinks(bento.s).filter((l) => l.nodeId === bento.node.id)).toEqual([]);
+    // Nor is a label of spaces, which the release's `has()` reads as none.
+    bento.node.props.featured = { ...featured, linkLabel: '   ', link: going };
+    expect(findContent(bento.s, 'example.org/featured')).toEqual([]);
+    expect(siteLinks(bento.s).filter((l) => l.nodeId === bento.node.id)).toEqual([]);
+    bento.node.props.featured = { ...featured, linkLabel: 'ORIONLINK', link: going };
+    expect(labels(bento.s, 'ORIONLINK')).toEqual([['Featured card link label', undefined]]);
+    expect(findContent(bento.s, 'example.org/featured').map((m) => [m.field.label, m.kind, m.blocked])).toEqual([['Featured card link', 'link', undefined]]);
+    // The site's own list of links names it by the label beside it.
+    expect(siteLinks(bento.s).filter((l) => l.nodeId === bento.node.id).map((l) => [l.label, l.link])).toEqual([['ORIONLINK', going]]);
+
+    // A plan's action shows as a button with somewhere to go, and the third plan's not at all without a name.
+    const compare = insert(fresh(), 'pricing.compare');
+    const third = (compare.s.components[compare.node.definitionId].properties.planThree as { default: Record<string, unknown> }).default;
+    const quote = { type: 'url', target: 'https://example.org/quote' };
+    compare.node.props.planThree = { ...third, actionLabel: 'ORIONQUOTE', actionLink: quote };
+    expect(labels(compare.s, 'ORIONQUOTE')).toEqual([['Third plan action label', undefined]]);
+    expect(siteLinks(compare.s).filter((l) => l.nodeId === compare.node.id).map((l) => l.label)).toEqual(['ORIONQUOTE']);
+    compare.node.props.planThree = { ...third, name: ' ', actionLabel: 'ORIONQUOTE', actionLink: quote };
+    expect(findContent(compare.s, 'ORIONQUOTE')).toEqual([]);
+    expect(findContent(compare.s, 'example.org/quote')).toEqual([]);
+    expect(siteLinks(compare.s).filter((l) => l.nodeId === compare.node.id)).toEqual([]);
+  });
+
+  it('changes an object a design hands its section on that design’s placement, and nothing a design fixes (#1776)', () => {
+    const { s } = insert(fresh(), 'features.bento');
+    const bento = Object.values(s.components).find((d) => d.owner === 'theme' && d.componentId === 'features.bento')!;
+    const featured = (bento.properties.featured as { default: Record<string, unknown> }).default;
+    const design = projectDesign(s, {
+      componentId: 'project.highlight',
+      name: 'Highlight',
+      properties: { card: { type: 'object', label: 'Card', fields: (bento.properties.featured as { fields: Record<string, PropSchema> }).fields, default: { ...featured, title: 'ORIONCARD design' } } as PropSchema },
+      parts: { root: { nodeId: 'root', label: 'Highlight' } },
+      build: (b) => b.el('root', 'section', { name: 'Highlight' }, [])
+    });
+    design.tree!.nodes.whole = { id: 'whole', kind: 'instance', definitionId: bento.id, props: { featured: { $prop: 'card' } } } as InstanceNode;
+    design.tree!.nodes.fixed = { id: 'fixed', kind: 'instance', definitionId: bento.id, props: { featured: { ...featured, title: 'ORIONFIXED' } } } as InstanceNode;
+    (design.tree!.nodes.root as { children: string[] }).children.push('whole', 'fixed');
+    const placed = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, definitionId: design.id }]);
+    const node = placed.results[0].nodeId as string;
+    const card = findContent(placed.state, 'ORIONCARD');
+    expect(card.map((m) => [m.field.source, m.blocked])).toEqual([[{ kind: 'prop', prop: 'card', field: 'title' }, undefined]]);
+    const { after } = apply(placed.state, card, 'Studio');
+    expect((after.pages[s.site.homePageId].nodes[node] as InstanceNode).props.card).toMatchObject({ title: 'Studio design', description: featured.description });
+    // Words the design itself writes into its section are no field of the placement.
+    expect(findContent(placed.state, 'ORIONFIXED').map((m) => m.field.source)).toEqual([undefined]);
+  });
+
+  it('vouches only for object text the release’s markup shows, as it shows it (#1776)', () => {
+    // FOUNDATION_OBJECT_TEXT in src/generator/checks.ts: each field is shown as an element's words, and a label beside
+    // a link of its own as a button's showing that link, which the site leaves out without a destination.
+    const s = fresh();
+    for (const pack of ['foundation', 'foundation-alt']) {
+      const theme = findTheme(pack)!;
+      for (const [componentId, paths] of Object.entries(FOUNDATION_OBJECT_TEXT)) {
+        const def = theme.components.find((c) => c.componentId === componentId && c.kind === 'code')!;
+        const source = def.source ?? '';
+        expect(shippedCode(s, def), componentId).toBeUndefined();
+        // The comparison renders each plan as `plan`, the third only while it has a name; the bento its card directly.
+        const ref = componentId === 'pricing.compare' ? 'plan' : 'featured';
+        if (componentId === 'pricing.compare') {
+          expect(source).toMatch(/\{\s*\.\.\.planOne,\s*key:\s*'one'\s*\}/);
+          expect(source).toMatch(/\{\s*\.\.\.planTwo,\s*key:\s*'two'\s*\}/);
+          expect(source).toMatch(/has\(planThree\?\.name\)\s*&&\s*\{\s*\.\.\.planThree,\s*key:\s*'three'\s*\}/);
+          // The price in a part of its own inside the plans row, as its gate reads it.
+          expect(source).toMatch(/<tr class=\{\['compare__plans', so_o\?\.plans\]\}>/);
+          expect(source).toMatch(/\{#if has\(plan\.price\)\}<p class=\{\['compare__price', so_o\?\.price\]\}>\{plan\.price\}<\/p>\{\/if\}/);
+        } else {
+          expect(source).toMatch(/<ul class=\{\['bento__grid', so_o\?\.grid\]\}>/);
+          expect(source).toMatch(/<li class=\{\['bento__featured', so_o\?\.featured\]\}>/);
+        }
+        for (const path of paths) {
+          const [prop, field] = path.split('.');
+          const schema = def.properties[prop];
+          expect(schema?.type === 'object' && schema.fields[field]?.type, `${pack} ${path}`).toBe('string');
+          const fields = schema.type === 'object' ? schema.fields : {};
+          const link = Object.keys(fields).find((k) => fields[k].type === 'link' && labelKeyFor(k) === field);
+          const words = new RegExp(`>\\{${ref}\\??\\.${field}\\}<`);
+          expect(words.test(source), `${pack} ${path} shown as words`).toBe(true);
+          if (link) expect(source, `${pack} ${path} a button's`).toMatch(new RegExp(`\\{#if has\\(${ref}\\??\\.${field}\\)\\}\\s*<SoLink link=\\{${ref}\\.${link}\\} appearance="(?:text|secondary|primary)"[^>]*>\\{${ref}\\.${field}\\}</SoLink>`));
+        }
+      }
+    }
   });
 
   it('reads the frame a design chooses for a screenshot hero it places from what that design is given', () => {

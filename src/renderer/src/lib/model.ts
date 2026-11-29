@@ -48,8 +48,9 @@ export interface BridgeDesc {
 }
 
 /**
- * Text of a code placement the canvas types over: the placement's property, or one field of one item of its list
- * property, as its code marked it (see shared/code-text.ts). `rich` when the property is rich text.
+ * Text of a code placement the canvas types over: the placement's property, one field of its object property, or one
+ * field of one item of its list property, as its code marked it (see shared/code-text.ts). `rich` when the property
+ * is rich text. A field with no `itemId` is the object's.
  */
 export interface CodeTextTarget {
   owner: OwnerRef;
@@ -315,7 +316,9 @@ export function codeTextTarget(state: ProjectState, d: Pick<BridgeDesc, 'ctx' | 
   if (isBinding(placed) || isEntryBinding(placed)) return null;
   const target: CodeTextTarget = { owner: p.owner, nodeId: placement.id, prop: marked.prop, rich: field.rich, label: field.label };
   if (marked.field === undefined) return target;
-  if (Object.hasOwn(placement.listSources ?? {}, marked.prop)) return null;
+  // An object's field names no item; a list's names the one it is.
+  if (field.object) return marked.itemId === undefined ? { ...target, field: marked.field } : null;
+  if (marked.itemId === undefined || Object.hasOwn(placement.listSources ?? {}, marked.prop)) return null;
   const items = placed === undefined ? field.list!.default : placed;
   if (!Array.isArray(items) || !items.some((it) => (it as { id?: unknown } | null)?.id === marked.itemId)) return null;
   return { ...target, field: marked.field, itemId: marked.itemId };
@@ -334,6 +337,13 @@ export function codeTextShown(state: ProjectState, t: CodeTextTarget): unknown {
   const props = (placement.props ?? {}) as Record<string, unknown>;
   const value = Object.hasOwn(props, t.prop) ? props[t.prop] : schema.default;
   if (t.field === undefined) return value;
+  // An object's field: the placement's own, or else the object's default for it, or else the field's, as the site fills it in.
+  if (schema.type === 'object' && t.itemId === undefined) {
+    if (!Object.hasOwn(schema.fields, t.field)) return undefined;
+    const obj = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+    const d = (schema.default ?? {}) as Record<string, unknown>;
+    return Object.hasOwn(obj, t.field) ? obj[t.field] : Object.hasOwn(d, t.field) ? d[t.field] : schema.fields[t.field].default;
+  }
   if (schema.type !== 'list' || !Array.isArray(value)) return undefined;
   const item = value.find((it) => (it as { id?: unknown } | null)?.id === t.itemId) as Record<string, unknown> | undefined;
   if (!item || typeof item !== 'object') return undefined;

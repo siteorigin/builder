@@ -674,7 +674,9 @@ async function check(source: string, opts: CheckOptions, reach: Reach): Promise<
   };
   visit(ast.instance, 0, null, 'instance', []);
   visit(ast.fragment, 0, null, 'fragment', []);
-  if (opts.contract) for (const p of contractProblems(ast, opts.contract)) add(p.severity, p.message, p.node);
+  // Text markers are held to the properties the contract names, or else to the ones the manifest declares (the
+  // Source editor's check gives them there alone): whether a field is a list's or an object's says how it is marked.
+  if (opts.contract) for (const p of contractProblems(ast, { ...opts.contract, properties: opts.contract.properties ?? opts.manifest?.properties })) add(p.severity, p.message, p.node);
   if (opts.manifest) for (const p of manifestProblems(ast, opts.manifest, strict)) add(p.severity, p.message, p.node);
   if (opts.tokens) for (const p of unknownTokenProblems(source, opts.tokens, strict ? 'error' : 'warning')) add(p.severity, p.message, { type: 'Text', start: p.offset });
   return { problems, sinks };
@@ -1863,21 +1865,28 @@ function textMarkerProblems(ast: Node, locals: ReturnType<typeof propsLocals>, p
     const written = args.some((a) => a.type === 'SpreadElement') ? null : literalText(args[0]);
     const path = written === null ? null : parseCodeTextPath(written);
     if (path === null) {
-      out.push({ severity: 'error', message: written === null ? `Name the text marked with its property written out (${example}): the editor cannot tell which property an expression names.` : `“${written}” is not a property (“heading”) or a list's field (“features.title”).`, node: n });
+      out.push({ severity: 'error', message: written === null ? `Name the text marked with its property written out (${example}): the editor cannot tell which property an expression names.` : `“${written}” is not a property (“heading”), an object's field (“featured.title”) or a list's field (“features.title”).`, node: n });
       return;
     }
     const none = (a: Node | undefined) => (a?.type === 'Literal' && a.value === null) || (a?.type === 'Identifier' && a.name === 'undefined');
-    if (path.field !== undefined && (args.length !== 2 || none(args[1]))) {
-      out.push({ severity: 'error', message: `Give the item's ID with a list's field (${hook.local}?.('${written}', item.id)), so the editor knows which item the text is.`, node: n });
-      return;
-    }
     if (path.field === undefined && args.length !== 1) {
       out.push({ severity: 'error', message: `“${written}” is a property, not a list's field: mark it without an item (${hook.local}?.('${written}')).`, node: n });
       return;
     }
-    if (!properties) return;
-    const field = codeTextField(properties, path);
-    if ('problem' in field) out.push({ severity: 'error', message: `${field.problem} Mark only text the component declares.`, node: n });
+    // A field is an object's, marked without an item, or a list's, marked with its item's ID: the properties say which.
+    // Without them, either is well formed.
+    const field = properties ? codeTextField(properties, path) : undefined;
+    if (field && 'problem' in field) {
+      out.push({ severity: 'error', message: `${field.problem} Mark only text the component declares.`, node: n });
+      return;
+    }
+    if (path.field === undefined) return;
+    if (field?.object) {
+      if (args.length !== 1) out.push({ severity: 'error', message: `“${path.prop}” is an object, not a list: mark its field without an item (${hook.local}?.('${written}')).`, node: n });
+      return;
+    }
+    if (field?.list ? args.length !== 2 || none(args[1]) : args.length > 2 || (args.length === 2 && none(args[1])))
+      out.push({ severity: 'error', message: `Give the item's ID with a list's field (${hook.local}?.('${written}', item.id)), so the editor knows which item the text is.`, node: n });
   });
   // The hook is the preview's, given to this placement alone. Handed on to a component the code places (by name, in a
   // spread or bound), replaced, or passed to a function or snippet, it could write a marker into the published site,

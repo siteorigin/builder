@@ -282,6 +282,19 @@ describe('the delete dialog’s review', () => {
     expect(pageLinkUses(s, contact.id).find((u) => u.link === items[0].link)?.label).toBe('Book a visit');
   });
 
+  it('names an object’s link by the label beside it in the object, else by the object’s name (#1776)', () => {
+    const s = fresh();
+    const contact = pageAt(s, '/contact/');
+    const placed = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'features.bento' }]).state;
+    const bento = placed.pages[s.site.homePageId].nodes[Object.keys(placed.pages[s.site.homePageId].nodes).find((id) => placed.pages[s.site.homePageId].nodes[id].kind === 'instance' && placed.components[(placed.pages[s.site.homePageId].nodes[id] as InstanceNode).definitionId]?.componentId === 'features.bento')!] as InstanceNode;
+    const link = { type: 'page' as const, target: contact.id };
+    bento.props.featured = { ...(bento.props.featured as object), linkLabel: 'Book a visit', link };
+    expect(pageLinkUses(placed, contact.id).find((u) => u.link === link)?.label).toBe('Book a visit');
+    const unnamed = { type: 'page' as const, target: contact.id };
+    bento.props.featured = { ...(bento.props.featured as object), linkLabel: '', link: unnamed };
+    expect(pageLinkUses(placed, contact.id).find((u) => u.link === unnamed)?.label).toBe('Featured card');
+  });
+
   it('asks once for each section the replacement lacks, and deletes only once each has an answer', () => {
     const linked = linkedToSection();
     const { contact, about } = linked;

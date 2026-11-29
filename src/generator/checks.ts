@@ -30,7 +30,7 @@ import { selectedVariants, selectedVariantStyles, startingVariants } from '@shar
 import { itemStylesOf, liveItemStyles } from '@shared/item-styles';
 import { CODE_TEXT_ATTR, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { findTheme } from '@catalogue/index';
-import { shippedAsIs, shippedOnceSlots } from '@engine/shipped-copy';
+import { rendersAsShipped, shippedAsIs, shippedOnceSlots } from '@engine/shipped-copy';
 import { headingInMarkdownOnly, shippedButtonsOutline, shippedOutline, shownWhenChosen } from './shipped-outlines';
 
 const BUTTONS = new Set(['primary', 'secondary', 'text', 'light']);
@@ -1494,9 +1494,22 @@ const CODE_TEXT_MARKER = new RegExp(`${CODE_TEXT_ATTR}\\s*=\\s*\\{\\s*[A-Za-z_$]
 const markedPaths = new WeakMap<ComponentDefinition, string[]>();
 
 /**
+ * Text Foundation's sections show from an object property, which their release does not mark for typing over (#1776):
+ * the bento's featured card, and each plan the comparison names. Builder vouches for its own release here, as it does
+ * for its sections' copy (src/engine/shipped-copy.ts), only while a section renders exactly as the app ships it, so
+ * Find and Replace and Project health read these words as they read the marked ones. FOUNDATION_GATES says when each
+ * shows. tests/unit/find-content.test.ts reads each committed release's Svelte source to hold the list to that.
+ */
+export const FOUNDATION_OBJECT_TEXT: Readonly<Record<string, readonly string[]>> = {
+  'features.bento': ['featured.title', 'featured.description', 'featured.linkLabel'],
+  'pricing.compare': ['planOne', 'planTwo', 'planThree'].flatMap((plan) => ['name', 'price', 'period', 'actionLabel'].map((f) => `${plan}.${f}`))
+};
+
+/**
  * The text a Foundation code section shows, as its markup marks it for typing over on the canvas (src/shared/code-text.ts):
- * property names, and `list.field` for its lists' items. Read from the section as the pack ships it, never the project's
- * copy, which a publication takes the markers out of; each path must still name text among the project's properties.
+ * property names, `object.field` for its objects' fields, and `list.field` for its lists' items. Read from the section
+ * as the pack ships it, never the project's copy, which a publication takes the markers out of; each path must still
+ * name text among the project's properties. With them, the object text Builder vouches for (FOUNDATION_OBJECT_TEXT).
  * Undefined for any other code, a copy made unique included: what that shows is up to its own markup.
  */
 function foundationText(def: ComponentDefinition): Set<string> | undefined {
@@ -1505,6 +1518,8 @@ function foundationText(def: ComponentDefinition): Set<string> | undefined {
   if (!shipped?.source) return undefined;
   let paths = markedPaths.get(shipped);
   if (!paths) markedPaths.set(shipped, (paths = [...new Set([...shipped.source.matchAll(CODE_TEXT_MARKER)].map((m) => m[2]))]));
+  const vouched = Object.hasOwn(FOUNDATION_OBJECT_TEXT, def.componentId) && rendersAsShipped(def) ? FOUNDATION_OBJECT_TEXT[def.componentId] : [];
+  if (vouched.length) paths = [...new Set([...paths, ...vouched])];
   return new Set(
     paths.filter((p) => {
       const path = parseCodeTextPath(p);
@@ -1517,20 +1532,51 @@ function foundationText(def: ComponentDefinition): Set<string> | undefined {
  * What decides whether a Foundation section shows a piece of marked text: the placement, the item, and the option it
  * shows on an axis (undefined for an axis bound to UI state, which can change while the page is open).
  */
-type GateContext = { state: ProjectState; props: Record<string, unknown>; item: Record<string, unknown>; variant: (axis: string) => string | undefined };
+type GateContext = {
+  state: ProjectState;
+  props: Record<string, unknown>;
+  item: Record<string, unknown>;
+  variant: (axis: string) => string | undefined;
+  /** Whether the placement hides these parts (outermost first) at every size. */
+  hidden: (parts: readonly string[]) => boolean;
+};
+
+/** Whether the comparison shows its third plan: only while it has a name. */
+const thirdPlanShown = ({ state, props }: GateContext) => shown((props.planThree as { name?: unknown } | undefined)?.name, state);
+
+/**
+ * The comparison's plan text (FOUNDATION_OBJECT_TEXT): a name shows in the plans row and over each feature's value,
+ * and an action in the last row, while the plans row holds the price and period, the price in a part of its own. The
+ * third plan shows none of it without a name.
+ */
+const COMPARE_PLAN_GATES: Record<string, (c: GateContext) => boolean> = Object.fromEntries(
+  (['planOne', 'planTwo', 'planThree'] as const).flatMap((plan) =>
+    (
+      [
+        ['name', () => true],
+        ['price', (c: GateContext) => !c.hidden(['plans', 'price'])],
+        ['period', (c: GateContext) => !c.hidden(['plans'])],
+        ['actionLabel', () => true]
+      ] as const
+    ).map(([field, gate]) => [`${plan}.${field}`, (c: GateContext) => (plan !== 'planThree' || thirdPlanShown(c)) && gate(c)])
+  )
+);
 
 /**
  * Marked text a Foundation section's markup shows only in some states, where having words is not enough: the
  * screenshot hero's frame title only in its window frame, the comparison's highlight label only over a highlighted
- * plan it shows (its third only while that has a name), and a testimonial's initials only without a portrait.
+ * plan it shows (its third only while that has a name) and its plans' words as COMPARE_PLAN_GATES says, the bento's
+ * featured card only while its placement shows it, and a testimonial's initials only without a portrait.
  */
 const FOUNDATION_GATES: Record<string, Record<string, (c: GateContext) => boolean>> = {
   'hero.screenshot': { frameTitle: ({ variant }) => [undefined, 'window'].includes(variant('frame')) },
+  'features.bento': Object.fromEntries(['featured.title', 'featured.description', 'featured.linkLabel'].map((path) => [path, (c: GateContext) => !c.hidden(['grid', 'featured'])])),
   'pricing.compare': {
-    highlightLabel: ({ state, props, variant }) => {
-      const plan = variant('highlight');
-      return plan === undefined || plan === 'one' || plan === 'two' || (plan === 'three' && shown((props.planThree as { name?: unknown } | undefined)?.name, state));
-    }
+    highlightLabel: (c) => {
+      const plan = c.variant('highlight');
+      return plan === undefined || plan === 'one' || plan === 'two' || (plan === 'three' && thirdPlanShown(c));
+    },
+    ...COMPARE_PLAN_GATES
   },
   'block.testimonial': { initials: ({ state, props }) => !shown(props.portrait, state) }
 };
@@ -1688,12 +1734,16 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
         const path = (k: string) => (list ? `${list}.${k}` : k);
         const value = (k: string) => (Object.hasOwn(values, k) ? values[k] : (schemas[k] as { default?: unknown } | undefined)?.default);
         if (!marked) return undefined;
-        if (schemas[key].type === 'link') return marked.has(path(labelKeyFor(key))) ? 'shown' : undefined;
+        const gated = (k: string) => {
+          const gate = FOUNDATION_GATES[def.componentId]?.[path(k)];
+          return !gate || gate({ state, props, item: values, variant, hidden: (parts) => codePartsHidden(def, n, parts) });
+        };
+        // A link shows with the marked label that names it, in the states that label shows in.
+        if (schemas[key].type === 'link') return marked.has(path(labelKeyFor(key))) ? (gated(labelKeyFor(key)) ? 'shown' : 'hidden') : undefined;
         if (!marked.has(path(key))) return undefined;
         const link = Object.keys(schemas).find((k) => schemas[k].type === 'link' && labelKeyFor(k) === key);
         if (link && !resolveLink(value(link) as LinkValue | undefined, { state })) return 'hidden';
-        const gate = FOUNDATION_GATES[def.componentId]?.[path(key)];
-        return !gate || gate({ state, props, item: values, variant }) ? 'shown' : 'hidden';
+        return gated(key) ? 'shown' : 'hidden';
       };
       /** A field this code may read as a setting (or in ways its markup alone decides): never changed from here. */
       const guard = (f: PlacementField | undefined) => {
@@ -1729,6 +1779,25 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
       };
       for (const [key, schema] of Object.entries(def.properties)) {
         const field = fieldOf(key);
+        if (schema.type === 'object') {
+          // Each field of an object, as a field of the placement's object: directly, or through a design handing on the
+          // whole object (not one of its fields, nor a list item's).
+          const rows = fromRows(key);
+          const value = props[key];
+          // No object to read fields from shows none of them: code that reads it anyway decides what it does.
+          if (!value || typeof value !== 'object' || Array.isArray(value)) {
+            if (!shows || !shows.has(key)) guard(field);
+            continue;
+          }
+          const whole = !rows && field && field.itemId === undefined && field.field === undefined ? field : undefined;
+          for (const f of Object.keys(schema.fields)) {
+            const source = whole ? { prop: whole.prop, field: f } : undefined;
+            const markup = known(schema.fields, value as Record<string, unknown>, f, key);
+            if (shows && !shows.has(key) && !shows.has(`${key}.${f}`)) guard(source);
+            else if (markup !== 'hidden') take(schema.fields, value as Record<string, unknown>, f, source, `${placement}|${key}|${f}`, !shows && markup !== 'shown', rows);
+          }
+          continue;
+        }
         if (schema.type !== 'list') {
           // A shipped component's setting is not listed, and whatever else shows its field may not change it. Words the
           // site leaves out here (a button with nowhere to go) are not listed either, but are no setting.
@@ -2767,7 +2836,7 @@ export const labelKeyFor = (key: string) => (key.endsWith('Link') ? `${key.slice
  * shipped header (`which`) shows its notice's link only beside the notice's words, which a label alone does not show.
  */
 function codeLinks(def: ComponentDefinition, props: Record<string, unknown>, reportId: string, placement: string, out: RenderedLink[], which?: string) {
-  const take = (schemas: Record<string, PropSchema>, values: Record<string, unknown>, key: string, fallback: { text: string; shown: boolean }, at: string) => {
+  const take = (schemas: Record<string, PropSchema>, values: Record<string, unknown>, key: string, fallback: { text: string; shown: boolean }, at: string, inObject = false) => {
     const schema = schemas[key];
     // A list item without the field shows the field's default, as the site does.
     const v = Object.hasOwn(values, key) ? values[key] : (schema as { default?: unknown } | undefined)?.default;
@@ -2775,13 +2844,23 @@ function codeLinks(def: ComponentDefinition, props: Record<string, unknown>, rep
     if (schema?.type !== 'link' || !isLinkValue(v)) return;
     const labelKey = labelKeyFor(key);
     const paired = schemas[labelKey]?.type === 'string';
-    if (paired && !values[labelKey]) return;
+    // An object's button shows only with words beside it, more than spaces, as the release's `has()` reads them.
+    if (paired && (inObject ? !words(values[labelKey]) : !values[labelKey])) return;
     const label = String((paired ? values[labelKey] : undefined) ?? fallback.text).trim();
     out.push({ link: v, label, reportId, key: at, inText: false, ...(paired || fallback.shown ? {} : { unnamed: true }) });
   };
   for (const [key, schema] of Object.entries(def.properties)) {
     if (which === 'shell.header' && key === 'noticeLink' && !headerNoticeLinkNamed(props)) continue;
     take(def.properties, props, key, { text: schema.label, shown: false }, `${placement}:${key}`);
+    // An object's fields, each named by the label field beside it, else by the object's name. The comparison's third
+    // plan shows nothing without a name.
+    if (schema.type === 'object') {
+      const obj = props[key];
+      if (!obj || typeof obj !== 'object' || Array.isArray(obj)) continue;
+      if (key === 'planThree' && def.componentId === 'pricing.compare' && rendersAsShipped(def) && !words((obj as { name?: unknown }).name)) continue;
+      for (const f of Object.keys(schema.fields)) take(schema.fields, obj as Record<string, unknown>, f, { text: schema.label, shown: false }, `${placement}:${key}:${f}`, true);
+      continue;
+    }
     if (schema.type !== 'list' || !Array.isArray(props[key])) continue;
     (props[key] as Array<Record<string, unknown>>).forEach((item, i) => {
       if (!item || typeof item !== 'object') return;
