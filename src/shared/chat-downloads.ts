@@ -17,8 +17,9 @@ export const MAX_DOWNLOADS = 4;
 export const MAX_DOWNLOAD_BYTES = 256 * 1024;
 /** The most one turn makes across its files, in bytes of UTF-8. */
 export const MAX_DOWNLOAD_TURN_BYTES = 512 * 1024;
-/** The longest name given to a file, in characters before its extension. */
+/** The longest name given to a file, in characters before its extension, and in bytes of UTF-8 (file systems allow 255 in all). */
 const MAX_STEM = 100;
+const MAX_STEM_BYTES = 200;
 
 /** What a format is called on the card: "Markdown", "CSV", "JSON", "Text". */
 export function downloadFormatLabel(format: DownloadFormat): string {
@@ -42,20 +43,26 @@ const UNSAFE = /[\u0000-\u001F\u007F<>:"/\\|?*]/g;
  * refuses, no extension of its own, and the format's extension. "../reports/launch.html" as Markdown is "launch.md".
  */
 export function downloadFileName(raw: unknown, format: DownloadFormat): string {
-  let stem = (typeof raw === 'string' ? raw : '').normalize('NFC').split(/[\\/]/).pop() ?? '';
-  stem = stem.replace(UNSAFE, '').replace(/\s+/g, ' ').trim();
+  let stem = (typeof raw === 'string' ? raw : '').split(/[\\/]/).pop() ?? '';
+  // Composed once what a file system refuses is gone, so reading the name back makes the same name.
+  stem = stem.replace(UNSAFE, '').normalize('NFC').replace(/\s+/g, ' ').trim();
   // Whatever extension it gave itself goes: the format says what it is. A number after a dot ("Q3.2026") is a name.
   stem = stem.replace(/\.[a-z][a-z0-9]{0,7}$/i, '');
   // Never hidden, and never ending in what Windows drops.
   stem = stem.replace(/^[.\s]+|[.\s]+$/g, '');
   let short = '';
+  let bytes = 0;
   for (const ch of stem) {
-    if (short.length + ch.length > MAX_STEM) break;
+    const size = utf8Bytes(ch);
+    if (short.length + ch.length > MAX_STEM || bytes + size > MAX_STEM_BYTES) break;
     short += ch;
+    bytes += size;
   }
   stem = short.replace(/[.\s]+$/g, '');
   if (!stem) stem = 'download';
-  if (RESERVED.test(stem)) stem = `${stem}-file`;
+  // Windows keeps a device's name whatever follows its first dot ("CON.sales").
+  const first = stem.split('.')[0];
+  if (RESERVED.test(first.trim())) stem = `${first.trim()}-file${stem.slice(first.length)}`;
   return `${stem}.${format}`;
 }
 

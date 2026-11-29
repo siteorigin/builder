@@ -2980,6 +2980,9 @@ function Reply({ m, recipient, latest = false, canCompose = false, children }: {
   );
 }
 
+/** The generated files being saved now, by opening, conversation and file (see GeneratedFileRow). */
+const savingFiles = new Set<string>();
+
 /** The files a turn made for the author to save (#1926), each with its name, format, size and Save…. */
 function GeneratedFiles({ files }: { files: ChatGeneratedFile[] }) {
   return (
@@ -2997,10 +3000,14 @@ function GeneratedFiles({ files }: { files: ChatGeneratedFile[] }) {
  */
 function GeneratedFileRow({ file }: { file: ChatGeneratedFile }) {
   const conversationId = useStore((s) => s.conversation?.id ?? null);
-  const [saving, setSaving] = useState(false);
+  const opening = useStore((s) => s.snapshot?.workspaceKey ?? null);
+  const key = `${opening}\n${conversationId}\n${file.id}`;
+  // Held across the row going and coming back (another thread opened meanwhile): one save of a file at a time.
+  const [saving, setSaving] = useState(() => savingFiles.has(key));
+  useEffect(() => setSaving(savingFiles.has(key)), [key]);
   const save = async () => {
-    const opening = getState().snapshot?.workspaceKey;
-    if (saving || !conversationId || !opening) return;
+    if (savingFiles.has(key) || !conversationId || !opening) return;
+    savingFiles.add(key);
     setSaving(true);
     try {
       const r = await api.ai.saveGeneratedFile(conversationId, file.id, opening);
@@ -3011,6 +3018,7 @@ function GeneratedFileRow({ file }: { file: ChatGeneratedFile }) {
     } catch (e) {
       if (getState().snapshot?.workspaceKey === opening) toast(`“${file.name}” was not saved: ${(e as Error).message}`, 'error');
     } finally {
+      savingFiles.delete(key);
       setSaving(false);
     }
   };

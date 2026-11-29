@@ -3,7 +3,7 @@ import type { BaseWindow, KeyboardEvent, MenuItem, SaveDialogOptions } from 'ele
 import { join, dirname, normalize, relative, isAbsolute } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { availableParallelism, release } from 'node:os';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 // First, so the trace (src/main/perf.ts) starts before anything else this module imports is evaluated.
 import { perf } from './perf';
 import { PERF_ARG, PERF_GLOBAL } from '@shared/perf';
@@ -1260,7 +1260,18 @@ function registerIpc() {
       projectDir: session.dir,
       isInside,
       stillOpen: () => controller.openingKey === key && controller.session === session,
-      write: (path, data) => atomicWrite(path, data)
+      write: async (path, data, fresh) => {
+        const open = () => controller.openingKey === key && controller.session === session;
+        if (!fresh) return (await atomicWrite(path, data, { beforeReplace: async () => open() })) ? 'written' : 'closed';
+        try {
+          await writeFile(path, data, { flag: 'wx' });
+        } catch (e) {
+          if ((e as NodeJS.ErrnoException).code === 'EEXIST') return 'exists';
+          throw e;
+        }
+        return 'written';
+      },
+      saved: (path) => controller.allowReveal(path)
     });
   });
   handle('ai:send', (text: string, ctx, conversationId?: string, recipient?: unknown) => sendAi(text, ctx, typeof conversationId === 'string' ? conversationId : undefined, recipient));

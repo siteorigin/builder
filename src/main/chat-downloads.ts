@@ -24,7 +24,13 @@ export interface SaveGeneratedFileDeps {
   isInside(dir: string, path: string): boolean;
   /** The project the file was asked for is still open. */
   stillOpen(): boolean;
-  write(path: string, data: Buffer): Promise<unknown>;
+  /**
+   * Write the copy: replacing what is at `path` (a name the chooser confirmed), or with `fresh` only where nothing is.
+   * Says whether it was written, whether the project closed before it took its place, or that a file is already there.
+   */
+  write(path: string, data: Buffer, fresh: boolean): Promise<'written' | 'closed' | 'exists'>;
+  /** The copy was saved at `path`, outside the project: it may be revealed. */
+  saved?(path: string): void;
 }
 
 /** The stored copy's bytes when it is still exactly what its turn made, or null. */
@@ -56,14 +62,15 @@ export async function saveGeneratedFile(d: SaveGeneratedFileDeps): Promise<Gener
   if (!chosen) return { ok: false };
   if (!d.stillOpen()) return { ok: false, message: GENERATED_FILE_CLOSED };
   // A name typed without an extension takes the format's, but never lands on a file the chooser did not ask about.
-  let dest = chosen;
-  if (!extname(chosen)) {
-    dest = `${chosen}.${file.format}`;
+  const fresh = !extname(chosen);
+  const dest = fresh ? `${chosen}.${file.format}` : chosen;
+  const taken = { ok: false as const, message: `“${basename(dest)}” is already there. Save again and choose another name.` };
+  if (fresh) {
     const there = await fs.lstat(dest).then(
       () => true,
-      () => false
+      (e: NodeJS.ErrnoException) => e.code !== 'ENOENT'
     );
-    if (there) return { ok: false, message: `“${basename(dest)}” is already there. Save again and choose another name.` };
+    if (there) return taken;
   }
   // A file written into the project would be one of its own, outside its history.
   if (d.isInside(d.projectDir, dest)) return { ok: false, message: 'Choose a location outside the project folder.' };
@@ -73,10 +80,15 @@ export async function saveGeneratedFile(d: SaveGeneratedFileDeps): Promise<Gener
   const bytes = await readStored(again.source, again.file);
   if (!bytes) return { ok: false, message: GENERATED_FILE_GONE };
   if (!d.stillOpen()) return { ok: false, message: GENERATED_FILE_CLOSED };
+  let wrote: Awaited<ReturnType<SaveGeneratedFileDeps['write']>>;
   try {
-    await d.write(dest, bytes);
+    // A name the app completed is created only where nothing is: never over a file that came meanwhile.
+    wrote = await d.write(dest, bytes, fresh);
   } catch (e) {
     return { ok: false, message: `“${file.name}” was not saved: ${e instanceof Error ? e.message : String(e)}` };
   }
+  if (wrote === 'closed') return { ok: false, message: GENERATED_FILE_CLOSED };
+  if (wrote === 'exists') return taken;
+  d.saved?.(dest);
   return { ok: true, path: dest, message: `Saved “${basename(dest)}”.` };
 }

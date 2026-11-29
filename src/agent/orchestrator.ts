@@ -996,6 +996,20 @@ function batchChecks(state: ProjectState, ops: EditOperation[], steps: Array<str
   return steps.map((step, i) => (typeof step === 'function' ? found[walked.indexOf(i)] : step));
 }
 
+/**
+ * Whether conversation `id`'s generated files folder, under the chat folder `dir`, is the conversation's own (#1926):
+ * plain folders all the way down, never a link that leads into the site's files or anywhere else.
+ */
+async function privateFolder(dir: string, id: string): Promise<boolean> {
+  let at = dir;
+  for (const part of generatedFilesDir(id)) {
+    at = join(at, part);
+    const st = await fs.lstat(at).catch(() => null);
+    if (!st || st.isSymbolicLink() || !st.isDirectory()) return false;
+  }
+  return true;
+}
+
 export class Orchestrator {
   private run: ActiveRun | null = null;
 
@@ -1240,7 +1254,10 @@ export class Orchestrator {
     for (const m of read.conversation.messages) {
       if (m?.role !== 'assistant') continue;
       const file = storedGeneratedFiles(m.result?.files).find((f) => f.id === fileId);
-      if (file) return { file, source: join(dir, ...generatedFilesDir(read.conversation.id), generatedFileStoredName(file)) };
+      if (!file) continue;
+      // Read only from the conversation's own folders, never through a link to somewhere else.
+      if (!(await privateFolder(dir, read.conversation.id))) return null;
+      return { file, source: join(dir, ...generatedFilesDir(read.conversation.id), generatedFileStoredName(file)) };
     }
     return null;
   }
@@ -1348,10 +1365,11 @@ export class Orchestrator {
       await this.queueFileChange(async () => {
         if (session.readOnly) throw new Error(session.readOnly.reason);
         if (this.deps.session() !== session) throw new Error('The project changed, so the conversation was not deleted.');
+        // Its generated files go first (#1926): a delete that can't remove them fails with the conversation still
+        // listed, so it can be asked for again, and never leaves them behind a conversation that is gone.
+        await fs.rm(join(dir, id), { recursive: true, force: true });
         await fs.rm(join(dir, `${id}.json`), { force: true });
         deleted.add(id);
-        // Its generated files go with it (#1926). Gone from the list already, a folder that stays costs only space.
-        await fs.rm(join(dir, id), { recursive: true, force: true }).catch(() => undefined);
       });
     } finally {
       removing.delete(id);
@@ -1958,16 +1976,30 @@ export class Orchestrator {
       const { opening, session: owner, dir, conv, deleted } = run.transcript;
       const notSaved = (why: string): { files: ChatGeneratedFile[]; checks: ChatCheck[] } => ({ files: [], checks: made.map((d): ChatCheck => ({ status: 'issue', text: `The file “${d.file.name}” could not be kept: ${why}` })) });
       const target = join(dir, ...generatedFilesDir(conv.id));
+      const still = () => opening === this.opening && !owner.readOnly && !deleted.has(conv.id);
       try {
         const wrote = await this.queueFileChange(async () => {
-          if (opening !== this.opening || owner.readOnly || deleted.has(conv.id)) return false;
+          if (!still()) return false;
           await fs.mkdir(target, { recursive: true });
-          for (const d of made) await fs.writeFile(join(target, generatedFileStoredName(d.file)), d.content, { flag: 'wx' });
+          // Only into the conversation's own folders: never through a link to somewhere else, the site's own files say.
+          if (!(await privateFolder(dir, conv.id))) throw new Error('its folder in the project’s chat history is not a plain folder.');
+          // Only the files this run created are taken back when one can't be written.
+          const created: string[] = [];
+          try {
+            for (const d of made) {
+              if (!still()) throw new Error('the project or the conversation changed while it was saved.');
+              const path = join(target, generatedFileStoredName(d.file));
+              await fs.writeFile(path, d.content, { flag: 'wx' });
+              created.push(path);
+            }
+          } catch (e) {
+            await Promise.all(created.map((path) => fs.rm(path, { force: true }).catch(() => undefined)));
+            throw e;
+          }
           return true;
         });
         if (!wrote) return notSaved('the project or the conversation changed while it was made.');
       } catch (e) {
-        await Promise.all(made.map((d) => fs.rm(join(target, generatedFileStoredName(d.file)), { force: true }).catch(() => undefined)));
         return notSaved(`${e instanceof Error ? e.message : String(e)} Ask for it again.`);
       }
       return { files: made.map((d) => d.file), checks: [] };
@@ -2167,7 +2199,13 @@ export class Orchestrator {
      * Never a guest's, whose turn has nowhere to offer it, nor one in a project open read-only, whose conversations are
      * never written.
      */
-    const downloadAsked = !run.delegation && !session.readOnly && (asksForDownload(maskMentions(userMsg.text)) || (CONTINUE.test(userMsg.text) && !!request && asksForDownload(maskMentions(request))));
+    const downloadAsked =
+      !run.delegation &&
+      !session.readOnly &&
+      (asksForDownload(maskMentions(userMsg.text)) ||
+        (CONTINUE.test(userMsg.text) && !!request && asksForDownload(maskMentions(request))) ||
+        // A conversation that has made one goes on offering it: "make another for the French pages".
+        earlier.some((m) => m?.role === 'assistant' && storedGeneratedFiles(m.result?.files).length > 0));
     /** The author asks to save a component to their personal library, or to use one from it (#1970): only then may the run write to it, or insert from it. */
     const libraryAsked = (asks: (text: string) => boolean) => !run.delegation && (asks(maskMentions(userMsg.text)) || (CONTINUE.test(userMsg.text) && !!request && asks(maskMentions(request))));
     const libraryWanted = { save: libraryAsked(asksToSaveToLibrary), use: libraryAsked(asksToUseLibrary) };
