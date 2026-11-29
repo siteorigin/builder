@@ -25,7 +25,7 @@ afterEach(() => dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force
 const local = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32_000 };
 const names = (t: ToolDefinition[]) => t.map((x) => x.name);
 const tool = (t: ToolDefinition[], name: string) => t.find((x) => x.name === name)!;
-type Schema = { enum?: string[]; anyOf?: Schema[]; properties?: Record<string, Schema>; type?: string | string[] };
+type Schema = { enum?: string[]; anyOf?: Schema[]; properties?: Record<string, Schema>; items?: Schema; type?: string | string[] };
 const prop = (t: ToolDefinition, ...path: string[]): Schema => path.reduce<Schema>((s, k) => s.properties![k], t.parameters as Schema);
 const MICRO = ['edit_definition_node', 'bind_definition_field', 'manage_component_prop', 'style_definition_element', 'add_definition_variant', 'insert_definition_node', 'remove_definition_node'];
 
