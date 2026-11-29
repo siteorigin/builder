@@ -15,7 +15,9 @@ import { LINK_HELP_MARK } from './propschema';
 import type { Diagnostic } from '@engine/validate';
 import type { ModelCapabilities, ToolDefinition } from './types';
 import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
-import { agentProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, selectionAbridged, tokensSummary } from './context';
+import { isLanguageCode } from '@shared/languages';
+import { VISITOR_TEXT_KEYS, type VisitorTextKey } from '@shared/visitor-text';
+import { agentProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, selectionAbridged, tokensSummary, visitorTextRead } from './context';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
 import type { PerformanceStatus } from '@shared/performance';
@@ -72,7 +74,16 @@ const LAYOUT_OWNER = z.object({
 });
 
 export const TOOL_ARGS = {
-  read_project: z.object({ sections: z.array(z.enum(PROJECT_SECTIONS)).optional() }),
+  read_project: z.object({
+    sections: z.array(z.enum(PROJECT_SECTIONS)).optional(),
+    language: z.string().max(100).optional().describe('visitorText: one language ("fr", "pt-BR").'),
+    // The pieces' names are checked, not listed: every tool signature a model reads carries this argument.
+    keys: z
+      .array(z.string().refine((k) => (VISITOR_TEXT_KEYS as readonly string[]).includes(k), 'not a visitor text piece; name one a result lists'))
+      .max(VISITOR_TEXT_KEYS.length)
+      .optional()
+      .describe('visitorText: only these pieces, as moreKeys lists them.')
+  }),
   read_page: z.object({ pageId: z.string(), nodeId: z.string().optional().describe('Optional subtree to read.') }),
   inspect_element: z.object({
     owner,
@@ -226,7 +237,7 @@ export type ToolName = keyof typeof TOOL_ARGS;
 const CONTRACT_READ = 'Read a component contract: property schema, parts, variants, slots and examples. Use before inserting or editing an unfamiliar component.';
 
 const DESCRIPTIONS: Record<ToolName, string> = {
-  read_project: 'Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants, plus the valid icon names), the installed components, or the site\'s own head code and custom CSS in full (siteCode, read alone: read it before replacing either with site.update).',
+  read_project: 'Project summary: revision, pages (IDs and routes), shared header/footer, project components. Optional sections add site tokens, the theme catalog (every component with its compact property signature, style parts and variants, plus the valid icon names), the installed components, or the site\'s own head code and custom CSS in full (siteCode, read alone: read it before replacing either with site.update), or the wording visitors see from the site itself (visitorText, read alone: the author\'s custom wording and the defaults, by language; read it before reviewing, translating or changing that wording with site.update visitorText).',
   read_page: 'Read a page: its sections and their component instances, props (with list item IDs), variants, style overrides and nested content.',
   inspect_element:
     'Inspect one node: full props, the component property schema, public parts with allowed style controls, variants, slots and its position in the tree. With prop, read one content field whole instead (long rich text as Markdown), a part at a time: call again with the offset each part returns until next is null.',
@@ -287,7 +298,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
  * the name and signature say it all. A tool missing here keeps its description.
  */
 const BRIEFS: Partial<Record<ToolName, string>> = {
-  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants; icon names), installed components, or siteCode alone (the site\'s head code and custom CSS in full).',
+  read_project: 'Revision, pages (IDs and routes), header/footer and project components. sections adds tokens, the catalog (components with properties, parts, variants; icon names), installed components, siteCode alone (the site\'s head code and custom CSS in full), or visitorText alone (the custom and default visitor wording by language; language narrows it to one).',
   read_page: 'Its sections with props (and list item IDs), variants, styles and nested content.',
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: 'Theme and project components by keywords, with their IDs.',
@@ -1580,6 +1591,12 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (a.sections?.includes('siteCode')) {
         if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read siteCode on its own: sections ["siteCode"]. Read the other sections in another call.');
         return { ok: true, content: { revision: host.revision(), siteCode: siteCodeRead(state) } };
+      }
+      // The visitor wording is read alone as well: it is long, and each language is its own read.
+      if (a.sections?.includes('visitorText')) {
+        if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read visitorText on its own: sections ["visitorText"]. Read the other sections in another call.');
+        if (a.language !== undefined && !isLanguageCode(a.language)) return toolError('INVALID_ARGUMENT', 'language must be a code such as "fr" or "pt-BR".');
+        return { ok: true, content: { revision: host.revision(), visitorText: visitorTextRead(state, a.language, a.keys as VisitorTextKey[] | undefined) } };
       }
       const out: Record<string, unknown> = projectSummary(state, host.revision());
       if (a.sections?.includes('tokens')) {

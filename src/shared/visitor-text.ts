@@ -1,6 +1,8 @@
 import type { SiteDoc } from './types';
 import { siteLanguage } from './languages';
 import { clipText } from './not-found';
+import { builtInLanguage, BUILT_IN_LANGUAGES, type BuiltInLanguage } from './built-in-language';
+import { DE, ES, FR, IT, JA, KO, NL, PT, ZH, ZH_HANT } from './visitor-text-translations';
 
 /**
  * The words a generated site says on its own, around the author's content: the skip link, the menu and submenu
@@ -539,11 +541,11 @@ const HE: VisitorText = {
   archiveTagDescription: '{collection} עם התגית {tag}, מאת {site}.'
 };
 
-/** Built-in wording by primary language subtag. Hebrew is also known by its old code. */
-const BUILT_IN: Record<string, VisitorText> = { en: EN, ar: AR, he: HE, iw: HE };
+/** Built-in wording by language (built-in-language.ts says which a code reads). Hebrew is also known by its old code. */
+const BUILT_IN: Record<BuiltInLanguage, VisitorText> = { en: EN, ar: AR, he: HE, es: ES, fr: FR, de: DE, pt: PT, it: IT, nl: NL, ja: JA, zh: ZH, 'zh-Hant': ZH_HANT, ko: KO };
 
 /** The languages with built-in wording, as Site styles names them. */
-export const VISITOR_TEXT_LANGUAGES = ['en', 'ar', 'he'];
+export const VISITOR_TEXT_LANGUAGES: readonly string[] = BUILT_IN_LANGUAGES;
 
 /** A language code as visitor text is kept under it: lower case, so "ar-EG" and "ar-eg" share their wording. */
 export const visitorTextLanguage = (code: string): string => code.toLowerCase();
@@ -559,8 +561,8 @@ export function ownVisitorText(value: unknown): string {
 
 /** The built-in wording for a language: its own when there is some, English otherwise. */
 export function builtInVisitorText(language: string): VisitorText {
-  const primary = visitorTextLanguage(language).split('-')[0];
-  return Object.hasOwn(BUILT_IN, primary) ? BUILT_IN[primary] : EN;
+  const built = builtInLanguage(language);
+  return built ? BUILT_IN[built] : EN;
 }
 
 /** The author's wording for one language, read defensively: site.json may have been edited by hand. */
@@ -612,7 +614,7 @@ export function resolveVisitorText(site: Pick<SiteDoc, 'visitorText'>, language:
   const exact = ownFor(site, code);
   const general = primary === code ? {} : ownFor(site, primary);
   const builtIn = builtInVisitorText(code);
-  const fallsBackToEnglish = !Object.hasOwn(BUILT_IN, primary);
+  const fallsBackToEnglish = !builtInLanguage(code);
   const words = {} as VisitorText;
   const english: VisitorTextKey[] = [];
   for (const key of VISITOR_TEXT_KEYS) {

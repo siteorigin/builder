@@ -1,5 +1,6 @@
 import type { SiteDoc } from './types';
 import { siteDirection, siteLanguage } from './languages';
+import { builtInLanguage, type BuiltInLanguage } from './built-in-language';
 
 /**
  * The page visitors see at an address the site does not have. It is built as `404.html` at the root of the
@@ -17,8 +18,8 @@ export const NOT_FOUND_DEFAULTS = {
   linkLabel: 'Go to the home page'
 };
 
-/** The built-in wording in other languages, by primary language subtag. */
-const NOT_FOUND_TRANSLATIONS: Record<string, typeof NOT_FOUND_DEFAULTS> = {
+/** The built-in wording in other languages, by language (built-in-language.ts says which a code reads). */
+const NOT_FOUND_TRANSLATIONS: Partial<Record<BuiltInLanguage, typeof NOT_FOUND_DEFAULTS>> = {
   ar: {
     heading: 'الصفحة غير موجودة',
     message: 'عذرًا، لا توجد صفحة على هذا العنوان. ربما نُقلت، أو ربما كُتب العنوان بشكل خاطئ.',
@@ -28,14 +29,63 @@ const NOT_FOUND_TRANSLATIONS: Record<string, typeof NOT_FOUND_DEFAULTS> = {
     heading: 'הדף לא נמצא',
     message: 'מצטערים, אין דף בכתובת הזו. ייתכן שהוא הועבר, או שהכתובת הוקלדה בטעות.',
     linkLabel: 'מעבר לדף הבית'
+  },
+  es: {
+    heading: 'Página no encontrada',
+    message: 'Lo sentimos, no hay ninguna página en esta dirección. Puede que se haya movido o que la dirección esté mal escrita.',
+    linkLabel: 'Ir a la página de inicio'
+  },
+  fr: {
+    heading: 'Page introuvable',
+    message: 'Désolé, il n’y a aucune page à cette adresse. Elle a peut-être été déplacée, ou l’adresse comporte une faute de frappe.',
+    linkLabel: 'Aller à la page d’accueil'
+  },
+  de: {
+    heading: 'Seite nicht gefunden',
+    message: 'Leider gibt es unter dieser Adresse keine Seite. Sie wurde möglicherweise verschoben, oder die Adresse enthält einen Tippfehler.',
+    linkLabel: 'Zur Startseite'
+  },
+  pt: {
+    heading: 'Página não encontrada',
+    message: 'Desculpe, não há nenhuma página neste endereço. Ela pode ter sido movida ou o endereço pode estar digitado incorretamente.',
+    linkLabel: 'Ir para a página inicial'
+  },
+  it: {
+    heading: 'Pagina non trovata',
+    message: 'Spiacenti, a questo indirizzo non c’è nessuna pagina. Potrebbe essere stata spostata, oppure l’indirizzo potrebbe contenere un errore di battitura.',
+    linkLabel: 'Vai alla home page'
+  },
+  nl: {
+    heading: 'Pagina niet gevonden',
+    message: 'Sorry, op dit adres staat geen pagina. Mogelijk is de pagina verplaatst, of is het adres verkeerd getypt.',
+    linkLabel: 'Naar de homepage'
+  },
+  ja: {
+    heading: 'ページが見つかりません',
+    message: '申し訳ありません。このアドレスにページはありません。移動されたか、アドレスが間違っている可能性があります。',
+    linkLabel: 'トップページへ'
+  },
+  zh: {
+    heading: '找不到页面',
+    message: '抱歉，找不到此地址对应的页面。页面可能已迁移，也可能是网址输入有误。',
+    linkLabel: '前往首页'
+  },
+  'zh-Hant': {
+    heading: '找不到頁面',
+    message: '抱歉，找不到您要瀏覽的頁面。頁面可能已移至其他位置，或是網址輸入有誤。',
+    linkLabel: '前往首頁'
+  },
+  ko: {
+    heading: '페이지를 찾을 수 없습니다',
+    message: '죄송합니다. 이 주소에는 페이지가 없습니다. 페이지가 이동되었거나 주소가 잘못 입력되었을 수 있습니다.',
+    linkLabel: '홈페이지로 이동'
   }
 };
-NOT_FOUND_TRANSLATIONS.iw = NOT_FOUND_TRANSLATIONS.he;
 
 /** The page's built-in wording in a language: its own when there is some, English otherwise. */
 export function notFoundDefaults(language: string): typeof NOT_FOUND_DEFAULTS {
-  const primary = language.toLowerCase().split('-')[0];
-  return Object.hasOwn(NOT_FOUND_TRANSLATIONS, primary) ? NOT_FOUND_TRANSLATIONS[primary] : NOT_FOUND_DEFAULTS;
+  const built = builtInLanguage(language);
+  return (built && NOT_FOUND_TRANSLATIONS[built]) || NOT_FOUND_DEFAULTS;
 }
 
 /** The longest wording an author can set for each. */
