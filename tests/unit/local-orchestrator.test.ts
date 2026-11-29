@@ -686,13 +686,13 @@ describe('the loaded context window', () => {
 
   it('keeps the tools a run started with when the server reports a smaller window part way through', async () => {
     const { run } = await setup({ toolMode: 'native' }, { context: { windowTokens: 200_000 } }, true, 'local', 'blank');
-    const vllm = JSON.stringify({ code: 400, message: "This model's maximum context length is 62000 tokens. However, you requested 64192 tokens (56000 in the messages, 8192 in the completion)." });
+    const vllm = JSON.stringify({ code: 400, message: "This model's maximum context length is 63000 tokens. However, you requested 65192 tokens (57000 in the messages, 8192 in the completion)." });
     server.script({ frames: [`error: ${vllm}\n\n`] }, toolCallReply('read_project', {}), textReply('Done.'));
     const { result } = await run('What do I have?');
     expect(result?.status).toBe('no-changes');
     const names = (i: number) => (chatPosts()[i].body.tools as Array<{ function: { name: string } }>).map((t) => t.function.name);
     expect(chatPosts().map((p) => p.body.max_tokens)).toEqual([8192, 6000, expect.any(Number)]);
-    // 62,000 is below the size where the small set takes over (and above what a code run's full set and a read take), but the run already offered apply_operations.
+    // 63,000 is below the size where the small set takes over (and above what a code run's full set and a read take), but the run already offered apply_operations.
     expect(names(0)).toContain('apply_operations');
     expect(names(2)).toContain('apply_operations');
   });
