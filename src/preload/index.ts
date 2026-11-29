@@ -1,8 +1,9 @@
-import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { contextBridge, ipcRenderer, webFrame, webUtils } from 'electron';
 import type { BuilderApi } from '@shared/api';
 import { editorScheme } from '@shared/appearance';
 import { PERF_ARG } from '@shared/perf';
 import { chromePlatform } from '@shared/chrome-platform';
+import { createReleaseGate } from './release-gate';
 
 // The editor's first paint is in its Appearance: its root element is marked as soon as it exists, before any style
 // is computed, with the Appearance saved now (asked for on every page load, so a reload is not left with an older
@@ -27,25 +28,29 @@ if (!markAppearance()) {
 }
 
 const invoke = (channel: string) => (...args: unknown[]) => ipcRenderer.invoke(channel, ...args);
-const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:progress', 'review:progress', 'runtime:status', 'preview:load-failed', 'project-check:update', 'ai:event', 'appearance', 'inspect:request', 'component-preview:request', 'component-preview:cancel', 'preview-control:request', 'menu:command', 'menu:history', 'menu:open', 'input:key', 'lifecycle:request', 'projects:unpacking', 'projects:opening', 'live:state', 'live:request', 'live:presence', 'remote:state', 'remote:changed', 'remote:reload', 'remote:presence', 'remote:ai', 'remote:notes', 'notes:changed']);
+// The renderer gives back what a closed project left, never while a project is being opened, made or joined (release-gate.ts).
+const releaseGate = createReleaseGate(() => webFrame.clearCache());
+const opening = (channel: string) => releaseGate.during(invoke(channel));
+ipcRenderer.on('project:closed', () => releaseGate.closed());
+const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:progress', 'review:progress', 'export:progress', 'runtime:status', 'preview:load-failed', 'project-check:update', 'ai:event', 'appearance', 'inspect:request', 'component-preview:request', 'component-preview:cancel', 'preview-control:request', 'menu:command', 'menu:history', 'menu:open', 'input:key', 'lifecycle:request', 'projects:unpacking', 'projects:opening', 'live:state', 'live:request', 'live:presence', 'remote:state', 'remote:changed', 'remote:reload', 'remote:presence', 'remote:ai', 'remote:notes', 'notes:changed']);
 
 const api: BuilderApi = {
   platform: chromePlatform(process.argv, process.platform),
-  app: { info: invoke('app:info'), catalogue: invoke('app:catalogue'), packPreview: invoke('packs:preview'), getSettings: invoke('app:getSettings'), gitRuntime: invoke('app:gitRuntime'), setSettings: invoke('app:setSettings'), openExternal: invoke('app:openExternal'), buildDetails: invoke('app:buildDetails'), showThemesFolder: invoke('app:showThemesFolder'), quit: invoke('app:quit'), recordShortcut: invoke('app:recordShortcut'), chooseExternalEditor: invoke('app:chooseExternalEditor') } as BuilderApi['app'],
+  app: { info: invoke('app:info'), catalogue: invoke('app:catalogue'), packPreview: invoke('packs:preview'), getSettings: invoke('app:getSettings'), gitRuntime: invoke('app:gitRuntime'), setSettings: invoke('app:setSettings'), openExternal: invoke('app:openExternal'), buildDetails: invoke('app:buildDetails'), showThemesFolder: invoke('app:showThemesFolder'), quit: invoke('app:quit'), recordShortcut: invoke('app:recordShortcut'), chooseExternalEditor: invoke('app:chooseExternalEditor'), releaseMemory: () => releaseGate.release() } as BuilderApi['app'],
   edit: { undo: invoke('edit:undo'), redo: invoke('edit:redo') } as BuilderApi['edit'],
   dialogs: { chooseFolder: invoke('dialogs:chooseFolder'), chooseImages: async () => [], defaultProjectsFolder: invoke('dialogs:defaultProjectsFolder') } as BuilderApi['dialogs'],
   projects: {
     recents: invoke('projects:recents'),
     removeRecent: invoke('projects:removeRecent'),
     pinRecent: invoke('projects:pinRecent'),
-    create: invoke('projects:create'),
+    create: opening('projects:create'),
     cancelCreate: invoke('projects:cancelCreate'),
     websiteTools: invoke('projects:websiteTools'),
-    open: invoke('projects:open'),
+    open: opening('projects:open'),
     keptPicture: invoke('projects:keptPicture'),
     cancelOpen: invoke('projects:cancelOpen'),
     warm: invoke('projects:warm'),
-    trustAndOpen: invoke('projects:trustAndOpen'),
+    trustAndOpen: opening('projects:trustAndOpen'),
     close: invoke('projects:close'),
     duplicate: invoke('projects:duplicate'),
     reveal: invoke('projects:reveal')
@@ -109,6 +114,8 @@ const api: BuilderApi = {
     deleteVersion: invoke('project:deleteVersion'),
     exportSource: invoke('project:exportSource'),
     exportStatic: invoke('project:exportStatic'),
+    stopExport: invoke('project:stopExport'),
+    recheckExportPages: invoke('project:recheckExportPages'),
     reviewEditions: invoke('project:reviewEditions'),
     captureReviewEdition: invoke('project:captureReviewEdition'),
     stopReviewCapture: invoke('project:stopReviewCapture'),
@@ -128,7 +135,7 @@ const api: BuilderApi = {
     readSavedCopy: invoke('project:readSavedCopy'),
     dismissSavedCopy: invoke('project:dismissSavedCopy'),
     restoreSavedCopy: invoke('project:restoreSavedCopy'),
-    unlock: invoke('project:unlock'),
+    unlock: opening('project:unlock'),
     saveLocalState: invoke('project:saveLocalState'),
     validateSource: invoke('project:validateSource'),
     flush: invoke('project:flush'),
@@ -183,7 +190,7 @@ const api: BuilderApi = {
     state: invoke('live:state')
   } as BuilderApi['live'],
   remote: {
-    join: invoke('remote:join'),
+    join: opening('remote:join'),
     leave: invoke('remote:leave'),
     state: invoke('remote:state'),
     snapshot: invoke('remote:snapshot'),

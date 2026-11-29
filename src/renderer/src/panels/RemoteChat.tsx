@@ -13,6 +13,7 @@ import { pastedImageFiles } from '../lib/chatDrafts';
 import { questionHint } from '../lib/chatQuestions';
 import { registerUnsent } from '../lib/pending';
 import { Spinner, useMenu } from '../components/ui';
+import { CopyText } from '../components/CopyText';
 import { boundaryOf, FOLLOW_PX, GUEST_WIDEN_NOTE, Md, outcome, PHASE, sizeToFit, StripParts } from './Chat';
 import './Chat.css';
 import './RemoteChat.css';
@@ -813,6 +814,7 @@ function Turn({ turn, latest, onContinue }: { turn: LiveAiTurn; latest: boolean;
               <Md text={turn.reply} />
             </div>
           )}
+          {ended && turn.reply && <CopyText text={turn.reply} what="reply" className="result-copy" />}
           {/* Each question it asked stays with it, with its answer: the guest's, or the host's from its own window. */}
           {turn.answers?.map((a, i) => (
             <div key={i} className="answered">
@@ -855,6 +857,7 @@ function Outcome({ turn, result: r, latest, onContinue }: { turn: LiveAiTurn; re
               <Md text={summary} />
             </div>
           )}
+          {summary && <CopyText text={summary} what="summary" className="result-copy" />}
           {r.error && <p className="remote-chat-error">{r.error}</p>}
           {r.changes.length > 0 && (
             <ul className="changes" aria-label="What changed">

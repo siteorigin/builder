@@ -14,6 +14,7 @@ import type {
   OwnerRef,
   PageDoc,
   ProjectState,
+  ProjectTask,
   PropSchema,
   ResponsiveStyles,
   StyleScope,
@@ -41,7 +42,7 @@ import { LANGUAGE_CODE_ERROR, isLanguageCode, linkedGroup, siteLanguageProblem, 
 import { newId } from '@shared/ids';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-ids';
-import { checkPublicUrl } from '@shared/public-url';
+import { checkPublicUrl, publicUrl } from '@shared/public-url';
 import { patchIdentity } from '@shared/site-identity';
 import { patchPageStructuredData } from '@shared/page-structured-data';
 import { patchCrawlerPolicy } from '@shared/crawler-policy';
@@ -55,7 +56,7 @@ import { feedRowFields } from '@shared/entry-feed';
 import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, collectionRouteOwner, findEntry, hasArchivePages, keptPublishedAddresses, siteEntries } from '@shared/collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 import { collectionIndexRoutes } from '@shared/archives';
-import { loopText, redirectSourceProblem, redirectTargetProblem, resolveRedirects } from '@shared/redirects';
+import { externalRedirectProblem, isExternalRedirect, loopText, normalizeExternalRedirect, redirectSourceProblem, redirectTargetProblem, resolveRedirects } from '@shared/redirects';
 import { type AddressOwner, publishedOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
 import { planPageAddress } from '@shared/page-address';
 import { finishSourceSync, sourceRemove, sourceUpsert, type SourceSyncGrant } from './sources';
@@ -85,6 +86,7 @@ import { followText, joinedLines } from '@shared/contact-links';
 import { carrySiteName, releaseKept, siteNameText } from '@shared/site-name';
 import { BUSINESS_DETAILS, carryBusinessDetails, detailTexts, fillBusinessDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
 import { briefFilled, briefText } from '@shared/brief';
+import { MAX_TASKS, projectTasks } from '@shared/tasks';
 import { clone, definitionHash, freshListIds, installComponent, makeInstance, placedItemId, placedItemIndex } from './install';
 import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, requireValue, storedAlt } from './values';
 import { editTable } from './table';
@@ -362,6 +364,13 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return redirectRemove(state, op.from, ctx.entryAddressesAtStart);
     case 'brief.update':
       return briefUpdate(state, op);
+    case 'task.add':
+    case 'task.update':
+    case 'task.setDone':
+    case 'task.move':
+    case 'task.remove':
+    case 'task.clearCompleted':
+      return taskOp(state, op);
     case 'component.create':
       return componentCreate(state, op);
     case 'component.upsert':
@@ -1036,7 +1045,7 @@ function typedSitePath(input: string, what: string): string {
 /** Where a redirect from `from` sends visitors, as `op` names it: exactly one page, collection entry or address. */
 function redirectTarget(state: ProjectState, op: Op<'redirect.add'> | Op<'redirect.update'>, from: string): Pick<SiteRedirect, 'pageId' | 'entryId' | 'to'> {
   const given = [op.pageId, op.entryId, op.to].filter((v) => v !== undefined);
-  if (given.length !== 1) fail('Choose where the old address sends visitors: a page, a post, or another address of the site.');
+  if (given.length !== 1) fail('Choose where the old address sends visitors: a page, a post, or an address (of the site, or another site’s https:// address).');
   if (op.pageId !== undefined) {
     own(state.pages, op.pageId) ?? fail('The page to send visitors to does not exist.');
     return { pageId: op.pageId };
@@ -1045,6 +1054,19 @@ function redirectTarget(state: ProjectState, op: Op<'redirect.add'> | Op<'redire
     if (!siteEntries(state).some((e) => e.entry.id === op.entryId)) fail(findEntry(state, op.entryId) ? 'That post has no page on the website, so nothing can be sent to it.' : 'The post to send visitors to does not exist.');
     return { entryId: op.entryId };
   }
+  const typed = op.to!.trim();
+  if (isExternalRedirect(typed)) {
+    const bad = externalRedirectProblem(typed);
+    if (bad) fail(`${typed}: ${bad}`);
+    const kept = normalizeExternalRedirect(typed);
+    // The site's own published address is an address of the site: a loop could not be told from there.
+    const own = publicUrl(state.site);
+    const ownUrl = own ? new URL(own) : null;
+    const under = ownUrl && ownUrl.origin === new URL(kept).origin && (ownUrl.pathname === '/' || new URL(kept).pathname.startsWith(ownUrl.pathname.replace(/\/?$/, '/')));
+    if (under) fail(`${typed}: That is an address of this site. Type it as an address starting with "/", such as /services/.`);
+    return { to: kept };
+  }
+  if (/^[a-z][a-z0-9+.-]*:/i.test(typed)) fail(`${typed}: Another site’s address must start with https://, such as https://shop.example.com/.`);
   const to = typedSitePath(op.to!, 'Where it goes');
   const err = redirectTargetProblem(to);
   if (err) fail(`${to}: ${err}`);
@@ -3470,6 +3492,74 @@ function briefUpdate(state: ProjectState, op: Op<'brief.update'>): OpResult {
 }
 
 /**
+ * The project's private to-do list (#1927). Each operation names its task by ID; the list keeps the author's order, done
+ * and to-do together, and is no document at all once it holds no task, as for a project that never had one.
+ */
+function taskOp(state: ProjectState, op: Op<'task.add' | 'task.update' | 'task.setDone' | 'task.move' | 'task.remove' | 'task.clearCompleted'>): OpResult {
+  const items = [...projectTasks(state)];
+  const at = (id: string): number => {
+    const i = items.findIndex((t) => t.id === id);
+    if (i < 0) fail(`There is no task ${id} in the project's to-do list.`);
+    return i;
+  };
+  switch (op.type) {
+    case 'task.add': {
+      if (items.some((t) => t.id === op.taskId)) fail(`The to-do list already has a task ${op.taskId}.`);
+      if (items.length >= MAX_TASKS) fail(`The to-do list holds at most ${MAX_TASKS} tasks. Remove or clear some first.`);
+      const task: ProjectTask = { id: op.taskId, title: op.title, done: false };
+      if (op.note) task.note = op.note;
+      if (op.target) task.target = op.target;
+      items.splice(op.beforeId === undefined ? items.length : at(op.beforeId), 0, task);
+      break;
+    }
+    case 'task.update': {
+      if (op.title === undefined && op.note === undefined && op.target === undefined) fail('task.update needs a title, note or link to change.');
+      const i = at(op.taskId);
+      const task = { ...items[i] };
+      if (op.title !== undefined) task.title = op.title;
+      if (op.note === null || op.note === '') delete task.note;
+      else if (op.note !== undefined) task.note = op.note;
+      if (op.target === null) delete task.target;
+      else if (op.target !== undefined) task.target = op.target;
+      items[i] = task;
+      break;
+    }
+    case 'task.setDone': {
+      const i = at(op.taskId);
+      if (items[i].done === op.done) return {};
+      items[i] = { ...items[i], done: op.done };
+      break;
+    }
+    case 'task.move': {
+      // Within its group (to do, or completed), in the places that group holds in the list: the other group's tasks
+      // keep theirs, so moving a task down and back up leaves the list as it was.
+      if (op.anchorId === op.taskId) fail('A task cannot move beside itself.');
+      const done = items[at(op.taskId)].done;
+      if (items[at(op.anchorId)].done !== done) fail('A task moves among the tasks to do, or among the completed ones, not from one to the other.');
+      const slots = items.flatMap((t, i) => (t.done === done ? [i] : []));
+      const group = slots.map((i) => items[i]);
+      const [task] = group.splice(group.findIndex((t) => t.id === op.taskId), 1);
+      const anchor = group.findIndex((t) => t.id === op.anchorId);
+      group.splice(op.side === 'before' ? anchor : anchor + 1, 0, task);
+      slots.forEach((slot, k) => (items[slot] = group[k]));
+      break;
+    }
+    case 'task.remove':
+      items.splice(at(op.taskId), 1);
+      break;
+    case 'task.clearCompleted': {
+      const left = items.filter((t) => !t.done);
+      if (left.length === items.length) return {};
+      items.splice(0, items.length, ...left);
+      break;
+    }
+  }
+  if (items.length) state.tasks = { schemaVersion: state.tasks?.schemaVersion ?? SCHEMA_VERSION, items };
+  else delete state.tasks;
+  return {};
+}
+
+/**
  * Change the site's search settings (shared/site-search.ts): only the fields given, each checked as the website will
  * use it. The site's own index is no setting, so it is stored as none; the SearchSocket fields stay for a switch back.
  */
@@ -4214,7 +4304,16 @@ function withoutPageLinks(schema: PropSchema, v: unknown): unknown {
       return sitesLink(v as LinkValue) ? { type: 'none', target: '' } : v;
     case 'richtext':
       // Older strings and malformed blocks hold no links and pass through as they are.
-      return Array.isArray(v) ? v.map((b) => (!b || typeof b !== 'object' ? b : Array.isArray(b.items) ? { ...b, items: b.items.map((it: unknown) => (Array.isArray(it) ? it.map(unlinked) : it)) } : Array.isArray(b.spans) ? { ...b, spans: b.spans.map(unlinked) } : b)) : v;
+      return Array.isArray(v)
+        ? v.map((b) => {
+            if (!b || typeof b !== 'object') return b;
+            const run = (it: unknown) => (Array.isArray(it) ? it.map(unlinked) : it);
+            if (Array.isArray(b.items)) return { ...b, items: b.items.map(run) };
+            // A table's cells, each a run of its own.
+            if (Array.isArray(b.rows)) return { ...b, rows: b.rows.map((r: unknown) => (Array.isArray(r) ? r.map(run) : r)) };
+            return Array.isArray(b.spans) ? { ...b, spans: b.spans.map(unlinked) } : b;
+          })
+        : v;
     case 'list':
       return Array.isArray(v)
         ? v.map((it) => (it && typeof it === 'object' ? { ...it, ...Object.fromEntries(Object.entries(schema.fields).filter(([f]) => Object.hasOwn(it, f)).map(([f, fs]) => [f, withoutPageLinks(fs, (it as Record<string, unknown>)[f])])) } : it))

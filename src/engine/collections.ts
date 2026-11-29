@@ -34,7 +34,7 @@ import { customFieldName, entryFieldLabel, entryFieldSchema } from '@shared/entr
 import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { addressSlug, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
-import { isImageBlock, isRichBlock } from '@shared/richtext';
+import { articleOnly, isImageBlock, isRichBlock } from '@shared/richtext';
 import { newId } from '@shared/ids';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { EngineError, allTrees, fail } from './tree';
@@ -1560,7 +1560,8 @@ function referenceProblems(state: ProjectState, f: ReferenceFieldSchema, v: unkn
 }
 
 /** A block only an entry's own text (an article) has: a section heading or a picture. */
-const isArticleBlock = (b: unknown) => !!b && typeof b === 'object' && ((b as { type?: unknown }).type === 'h2' || isImageBlock(b as RichText[number]));
+/** A block only an article's text keeps (a section heading, a picture, code, a table, a rule, a list inside a list). */
+const isArticleBlock = (b: unknown) => !!b && typeof b === 'object' && ((b as { type?: unknown }).type === 'h2' || isImageBlock(b as RichText[number]) || (isRichBlock(b) && articleOnly(b) !== null));
 
 /** What is wrong with where a synced entry came from, as a hand edit leaves it, or null. */
 /** Whether a stored or given WordPress origin is not a site's address and a post ID. */

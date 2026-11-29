@@ -1,3 +1,4 @@
+import type { PaletteScheme } from './color-scheme';
 import type { EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
 import type { EndpointEnvironment, EnvChange } from './endpoint-env';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
@@ -35,6 +36,11 @@ export interface InspectLayoutOptions {
   targets?: ElementRef[];
   /** List only the findings on these elements (validate_project narrowed to them). */
   focus?: string[];
+  /**
+   * On a site with a dark palette, the palette to measure the page in; omitted, the one the canvas previews (the
+   * device's when it follows the device). The report says which it measured (`scheme`). A single-palette site has one.
+   */
+  scheme?: PaletteScheme;
 }
 
 export interface RecentProject {
@@ -153,6 +159,8 @@ export interface Diagnostic {
   entryId?: string;
   /** For sample content: what holds it within its section or setting, and the words or photo it still shows (see the engine's Diagnostic). */
   sample?: { what: string; words?: string; photo?: true };
+  /** For text a placement's design makes hard to read: the placement's property its colour comes from (see the engine's Diagnostic). */
+  prop?: string;
 }
 
 /**
@@ -319,6 +327,8 @@ export interface VersionReview {
   components: number;
   /** The image and font library changes. */
   library: boolean;
+  /** The project's to-do list changes: the version holds other tasks, or none (#1927). */
+  tasks: boolean;
   /** Files put back in the project folder: missing now, or holding something else. */
   files: string[];
   /** Of those, the files there now holding something else: Undo leaves them as the version has them. */
@@ -449,6 +459,8 @@ export interface ProjectSnapshot {
   workspaceKey: string;
   /** What this opening of the project exported, newest first. */
   recentExports: RecentExport[];
+  /** How each external source's last syncs in the editor went (#1859), by source ID: kept on this computer, never in the project. */
+  sourceSyncStatus?: Record<string, SourceSyncStatus>;
   /** What the last website export measured of each page's first visit (#1488), and whether the project changed since. */
   performance?: PerformanceStatus | null;
   /** Named versions of the site saved in this project. */
@@ -680,8 +692,43 @@ export interface ExportNote {
   destination?: EditorDestination;
 }
 
+/** A page of a delivered website, at its address on the website (under the base path) and with its title, and why. */
+export interface ExportCheckedPage {
+  route: string;
+  title: string;
+  /** Why it was not checked, or what it showed: lower case, with no closing full stop ("the export ran out of time to open it"). */
+  detail: string;
+}
+
+/**
+ * What the browser check of a delivered website left to do (#1890): the pages it could not open, which nobody has
+ * yet seen start in a browser, and those a later check found showing the site's error page. Kept with the export it
+ * describes, under an id of its own, so checking the pages again updates that delivery and no other.
+ */
+export interface ExportBrowserCheck {
+  id: string;
+  /** How many pages the website has to check, all told. */
+  total: number;
+  /** The site's public address path ('' or "/studio"): where the pages are once it is served. */
+  basePath: string;
+  /** Built as a Node.js server, which only starting it serves. */
+  nodeServer?: boolean;
+  unchecked: ExportCheckedPage[];
+  failed: ExportCheckedPage[];
+  /**
+   * Where in `unchecked` the next check begins: just after the pages the last one had time to begin, so pages that
+   * keep running out of time never keep the rest from being checked.
+   */
+  next?: number;
+}
+
+/** Checking a delivered website's unchecked pages again: what is left to check now, or why it could not be done. */
+export type RecheckExportResult = { ok: true; check: ExportBrowserCheck; passed: number } | { ok: false; message: string };
+
 /** A production build's failure when nothing in its output names where it was: no page, address or component (#1395). */
 export const BUILD_FAILED_UNPLACED = 'The production build failed.';
+/** What a website export the author called off says (#1891): it delivered nothing, and touched nothing delivered before. */
+export const EXPORT_CANCELLED = 'Website export canceled. Nothing was saved, and earlier exports are unchanged.';
 
 export interface ExportResult {
   ok: boolean;
@@ -716,10 +763,28 @@ export interface ExportResult {
   pages?: ReviewPage[];
   /** A review build of a website built as a Node.js server (shared/deploy-target.ts): served by starting it. */
   nodeServer?: boolean;
+  /** The author called the website export off before its files were put in place (#1891): nothing was delivered or recorded. */
+  cancelled?: boolean;
+  /**
+   * A website export whose project has website content it left out (#1892): an edit committed while it was built, by the
+   * author or a collaborator. The export delivers the snapshot `revision` stands for; exporting again includes the edit.
+   */
+  laterEdits?: true;
+  /** A delivered website some of whose pages the browser check could not open: never one of the warnings. */
+  browserCheck?: ExportBrowserCheck;
 }
 
 /** A collection layout an export failure leads to (ExportResult.layout): an entry's layout on that entry, or the index layout. */
 export type ExportLayoutTarget = { collectionId: string; entryId: string; archive?: never } | { collectionId: string; archive: true; entryId?: never };
+
+/**
+ * Where a website export has got to (#1891): preparing the isolated copy it builds from, building it, checking the built
+ * files, opening its pages in a browser (`done` of `total` finished), putting the folder or ZIP file together, and
+ * saving it where it goes. It can be called off until it is saving.
+ */
+export type ExportStage = { phase: 'prepare' } | { phase: 'build' } | { phase: 'verify' } | { phase: 'browser'; done: number; total: number } | { phase: 'package' } | { phase: 'save' };
+/** An `export:progress` event: a stage of the website export asked for with `id` (BuilderApi.project.exportStatic). */
+export type ExportProgress = ExportStage & { id: string };
 
 /** An export the open project made since it was opened, so the author can find and compare what they handed off. */
 export interface RecentExport {
@@ -738,6 +803,10 @@ export interface RecentExport {
   notes?: ExportNote[];
   /** A website that sends forms through Netlify Forms, which its preview cannot deliver (#1875). */
   netlifyForms?: boolean;
+  /** Website content edited while it was built is missing from it (#1892, ExportResult.laterEdits). */
+  laterEdits?: true;
+  /** What the browser check left to do on this website, as ExportResult's, updated as its pages are checked again. */
+  browserCheck?: ExportBrowserCheck;
 }
 
 // ---------------------------------------------------------------------------
@@ -905,6 +974,11 @@ export interface ChatMessage {
     canUndo: boolean;
     /** Versions of the site the request saved when the author asked (#1406), by name: kept however it ended, and no change to Undo. */
     versionsSaved?: string[];
+    /**
+     * The client review edition the request captured once its changes were kept (#1984): offered on the card as "Save
+     * HTML review sheet…", which saves that edition by its ID. Kept however the turn's changes end, as the edition is.
+     */
+    reviewEdition?: ChatReviewEdition;
     error?: string;
     /** The run's tokens in all, and each answered model turn's in order: null where the provider did not report them. */
     usage?: TokenUsage & { turns?: Array<TokenUsage | null> };
@@ -953,6 +1027,14 @@ export interface ChatMessage {
    * the admission it came under (a guest's later requests hear that admission's turns alone).
    */
   guest?: { name: string; id: string };
+}
+
+/** A client review edition an AI request captured (#1984): its ID, when it was made, and how many of its pictures were taken. */
+export interface ChatReviewEdition {
+  editionId: string;
+  createdAt: string;
+  captured: number;
+  total: number;
 }
 
 /** A version of a code component's source that an AI run wrote, kept after the project let it go. */
@@ -1036,7 +1118,7 @@ export interface Conversation {
  */
 export interface ConversationState {
   conversation: Conversation;
-  run: { runId: string; status: RunStatus; mode: ChatMode; conversationId: string; saveable?: boolean } | null;
+  run: { runId: string; status: RunStatus; mode: ChatMode; conversationId: string; saveable?: boolean; capturing?: boolean } | null;
 }
 
 export interface ConversationSummary {
@@ -1048,6 +1130,10 @@ export interface ConversationSummary {
   updatedAt: string;
   /** Every request the author wrote in it, oldest first: shown to tell it apart, and searched. */
   prompts: string[];
+  /** The assistant's replies and result summaries in it, oldest first: searched, never shown in the list. */
+  replies: string[];
+  /** The label of every change the assistant recorded in it: searched, never shown in the list. */
+  changes: string[];
 }
 
 export interface AiEvent {
@@ -1062,6 +1148,8 @@ export interface AiEvent {
    * (project.saveWhileAsking, #1281). Absent for the app's own question about where forms send.
    */
   saveable?: boolean;
+  /** With a status: the request is capturing the client review edition it asked for, its changes kept (#1984), so Stop undoes nothing. */
+  capturing?: boolean;
   /**
    * With `text`: the turn's text, whole; or, with `at`, the piece it gained, which follows its first `at` characters
    * (the text sent before). A turn streams as pieces, so what is sent grows with the reply, not with its square.
@@ -1076,15 +1164,30 @@ export interface AiEvent {
   opening?: EditorOpening;
 }
 
-/** The editor's views the assistant can open when the author asks it to (open_in_editor, #1406). */
-export const EDITOR_VIEWS = ['site_styles', 'seo', 'content', 'pages', 'layers', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'share'] as const;
+/**
+ * The editor's views the assistant can open when the author asks it to, each needing nothing named (open_in_editor,
+ * #1406, #1937): the sidebar's panels, Site styles and its Redirects, and the dialogs. The code workspace only with
+ * Developer mode on.
+ */
+export const EDITOR_VIEWS = ['site_styles', 'seo', 'content', 'pages', 'layers', 'insert', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'client_review', 'share', 'redirects', 'code_workspace'] as const;
 export type EditorView = (typeof EDITOR_VIEWS)[number];
 
 /**
- * What the assistant opens in the editor for the author (#1406): an entry in Content's writer, a placed section on a
- * page (selected and brought into view), or one of the editor's views. Opening one changes nothing in the site.
+ * What the assistant opens in the editor for the author (#1406, #1937): an entry in Content's writer, a placed section
+ * on a page (selected and brought into view), a page's outline (Layers, Headings; the page on screen when none is
+ * named), Find and replace (with what to look for, when the author said), one of the project's components in Component
+ * Studio, a collection's entry or index layout on the canvas, a page's own settings or its Search & sharing in the
+ * Inspector, or one of the editor's views. Opening one changes nothing in the site.
  */
-export type EditorOpening = { kind: 'entry'; collectionId: string; entryId: string } | { kind: 'section'; pageId: string; ref: ElementRef } | { kind: 'view'; view: EditorView };
+export type EditorOpening =
+  | { kind: 'entry'; collectionId: string; entryId: string }
+  | { kind: 'section'; pageId: string; ref: ElementRef }
+  | { kind: 'outline'; pageId?: string }
+  | { kind: 'find'; query?: string }
+  | { kind: 'component'; definitionId: string }
+  | { kind: 'layout'; collectionId: string; archive: boolean }
+  | { kind: 'pageSettings'; pageId: string; section: 'settings' | 'seo' }
+  | { kind: 'view'; view: EditorView };
 
 /** One file in an import review: what it is, and what importing it would add to Assets. */
 export interface ImportReviewRow {
@@ -1518,6 +1621,15 @@ export type SourceSampleResult =
   | { ok: true; raw: unknown[]; records: unknown[]; total: number; created: number; updated: number; unchanged: number; unpublished: number; removed: number; kept: number; droppedLinks?: SourceDroppedLinks }
   | { ok: false; message: string; code?: string };
 
+/**
+ * How a source's syncs in the editor last went (#1859): when one last brought its records in, and the failure of any
+ * sync since, which a later one that succeeds clears. Times are ISO 8601; `code` is one of SOURCE_SYNC_FAILURES.
+ */
+export interface SourceSyncStatus {
+  lastSuccessAt?: string;
+  lastFailure?: { at: string; code: string };
+}
+
 /** What a sync of a source changed, or why it changed nothing. */
 export type SourceSyncResult =
   | { ok: true; revision: number; created: number; updated: number; unchanged: number; unpublished: number; removed: number; kept: number; images: number; droppedLinks?: SourceDroppedLinks }
@@ -1571,6 +1683,13 @@ export interface BuilderApi {
      * chosen, null when the chooser was closed, or why the application chosen cannot be used.
      */
     chooseExternalEditor(): Promise<{ ok: true; settings: AppSettings } | { ok: false; message: string } | null>;
+    /**
+     * Give back what this window's renderer no longer uses (Electron's webFrame.clearCache: garbage, emptied allocator
+     * pages, the page's memory cache), done in the renderer itself; nothing while a project is being opened, made or
+     * joined through the bridge. Only for a page that has just let go of a lot it will not need again: refilling the
+     * caches costs more than they hold (lib/release-memory.ts, #1941).
+     */
+    releaseMemory(): void;
   };
   /** The focused text field's own history (the browser's Undo and Redo), never the project's. */
   edit: {
@@ -1793,9 +1912,17 @@ export interface BuilderApi {
     exportSource(format?: ExportFormat): Promise<ExportResult>;
     /**
      * Build the website. `published` is the IDs of the pages the author was shown as published: an export whose
-     * snapshot would publish other pages stops instead, so a page shown as a draft is never published unseen.
+     * snapshot would publish other pages stops instead, so a page shown as a draft is never published unseen. With `id`,
+     * its stages are sent as `export:progress` events carrying it, and stopExport(id) calls it off (#1891).
      */
-    exportStatic(format?: ExportFormat, published?: string[]): Promise<ExportResult>;
+    exportStatic(format?: ExportFormat, published?: string[], id?: string): Promise<ExportResult>;
+    /**
+     * Call off the website export asked for with `id` (#1891), unless its files are already being put in place: it then
+     * ends `cancelled`, having delivered and recorded nothing. Any other export, or one already saving, goes on.
+     */
+    stopExport(id: string): Promise<void>;
+    /** Open a delivered website folder's unchecked pages in a browser again, from its preview (RecentExport.browserCheck). */
+    recheckExportPages(id: string): Promise<RecheckExportResult>;
     /** The project's review editions (#1133), newest first. */
     reviewEditions(): Promise<ReviewEditionManifest[]>;
     /**
@@ -2020,6 +2147,8 @@ export interface BuilderApi {
   on(channel: 'create:progress', cb: (p: ProgressEvent) => void): () => void;
   /** Where the review edition being captured has got to (#1413): the build, then each picture, then keeping it. */
   on(channel: 'review:progress', cb: (p: ReviewCaptureProgress) => void): () => void;
+  /** A website export moved on to another stage (BuilderApi.project.exportStatic, #1891). */
+  on(channel: 'export:progress', cb: (p: ExportProgress) => void): () => void;
   /** A project ZIP file is being unpacked, sent as it starts and as its files are written (null: it finished, failed or was called off). */
   on(channel: 'projects:unpacking', cb: (u: Unpacking | null) => void): () => void;
   /** A project of this computer's is opening from the folder named, however it was asked for (#1766). */

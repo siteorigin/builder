@@ -6,7 +6,9 @@
  *
  * Those snippets are theme code, copied into exported websites with the form: like the themes, they are MIT-0.
  */
-import type { ComponentDefinition } from '@shared/types';
+import type { ComponentDefinition, SiteDoc } from '@shared/types';
+import { runsOnNode } from '@shared/deploy-target';
+import type { EndpointFile } from '@shared/endpoints';
 import { isBinding } from '@shared/types';
 
 /**
@@ -56,23 +58,78 @@ export const UNCHOOSABLE_SOURCE = `	const unchoosable = $derived((fields ?? []).
 
 /**
  * How the form reads its service settings, and when they connect it. Every version of the theme's form so far has
- * both exactly, so the inspector can tell a form that uses the settings this way from code that may not.
+ * these exactly, so the inspector can tell a form that uses the settings this way from code that may not. The form
+ * reads its endpoint one of two ways: as a full HTTPS address only, or, from #1879, as that or one of the site's own
+ * API endpoints (`ENDPOINT_ACTION_SOURCE`).
  */
-export const SERVICE_SOURCE = `	const key = $derived(String(accessKey ?? '').trim());
-	const netlifyName = $derived(String(formName ?? '').trim());
+const SETTINGS_SOURCE = `	const key = $derived(String(accessKey ?? '').trim());
+	const netlifyName = $derived(String(formName ?? '').trim());`;
+export const SERVICE_SOURCE = `${SETTINGS_SOURCE}
 	const action = $derived(provider === 'web3forms' ? 'https://api.web3forms.com/submit' : provider === 'endpoint' && isEndpoint(endpoint) ? endpoint.trim() : undefined);`;
+export const PROJECT_SERVICE_SOURCE = `${SETTINGS_SOURCE}
+	const action = $derived(provider === 'web3forms' ? 'https://api.web3forms.com/submit' : provider === 'endpoint' ? endpointAction(endpoint) : undefined);`;
+/** The form's `endpointAction`: what it takes for an endpoint. `projectEndpointPath` below is the same rule for the editor. */
+export const ENDPOINT_ACTION_SOURCE = `	function endpointAction(value) {
+		const address = String(value ?? '').trim();
+		if (/^\\/api(?:\\/[A-Za-z0-9._~-]+)+\\/?$/.test(address) && !address.split('/').some((part) => part === '.' || part === '..')) return resolve(address);
+		try {
+			const url = new URL(address);
+			return url.protocol === 'https:' && !!url.hostname ? address : undefined;
+		} catch {
+			return undefined;
+		}
+	}`;
 export const CONNECTED_SOURCE = `provider === 'netlify' ? !!netlifyName : provider === 'web3forms' ? !!key : !!action`;
 
-/** Whether a contact form instance is connected to a form service. Mirrors the component's own `connected`. */
-export function formConnected(props: Record<string, unknown>): boolean {
+/**
+ * Whether a definition's form sends to one of the site's own API endpoints when its endpoint is a path such as
+ * `/api/contact` (#1879). Forms before it, and copies of them, take only a full HTTPS address.
+ */
+export function sendsToProjectEndpoints(def: Pick<ComponentDefinition, 'source'> | undefined): boolean {
+  return !!def?.source?.includes(PROJECT_SERVICE_SOURCE) && def.source.includes(ENDPOINT_ACTION_SOURCE);
+}
+
+/**
+ * An endpoint that names one of the site's own API endpoints, as the form's `endpointAction` reads one: a path under
+ * /api/ of plain segments (letters, digits and `._~-`), never `.` or `..`, with no query or fragment. Trimmed, or
+ * undefined for anything else, a full address included.
+ */
+export function projectEndpointPath(value: unknown): string | undefined {
+  const address = text(value ?? '').trim();
+  return /^\/api(?:\/[A-Za-z0-9._~-]+)+\/?$/.test(address) && !address.split('/').some((part) => part === '.' || part === '..') ? address : undefined;
+}
+
+/**
+ * The site's own API endpoints a form can be sent to, as the inspector offers them: each route a form's endpoint can
+ * name (projectEndpointPath, so not one with a parameter), whose file appears to answer a POST, once each, in order.
+ */
+export function formEndpointRoutes(endpoints: readonly Pick<EndpointFile, 'route' | 'methods'>[]): string[] {
+  const routes = endpoints.filter((e) => e.methods.includes('POST') || e.methods.includes('fallback')).flatMap((e) => projectEndpointPath(e.route) ?? []);
+  return [...new Set(routes)].sort();
+}
+
+/** What decides whether a form connects beyond its own settings: whether its code and the site's deployment take a project endpoint. */
+interface EndpointReach {
+  /** The form's code sends to a project endpoint path (sendsToProjectEndpoints). */
+  project: boolean;
+  /** The site is built as a Node.js server, which runs its endpoints. */
+  node: boolean;
+}
+
+/**
+ * Whether a contact form instance is connected to a form service. Mirrors the component's own `connected`; a project
+ * endpoint path connects it only when its code takes one and the site runs on a Node.js server, which answers it.
+ */
+export function formConnected(props: Record<string, unknown>, reach: EndpointReach = { project: false, node: false }): boolean {
   const provider = String(props.provider ?? 'endpoint');
   if (provider === 'netlify') return !!String(props.formName ?? '').trim();
   if (provider === 'web3forms') return !!String(props.accessKey ?? '').trim();
   if (provider !== 'endpoint') return false;
+  if (reach.project && reach.node && projectEndpointPath(props.endpoint)) return true;
   return isHttpsEndpoint(props.endpoint);
 }
 
-/** The component's `isEndpoint`: a full HTTPS address. */
+/** A full HTTPS address, as the component's endpoint check takes one. */
 function isHttpsEndpoint(value: unknown): boolean {
   try {
     const url = new URL(String(value ?? '').trim());
@@ -105,6 +162,29 @@ export const FORM_SERVICES: Record<string, { prop: string; setup: string; missin
   }
 };
 
+/**
+ * The endpoint service's words for a form whose code also sends to one of the site's own API endpoints, on a site
+ * built as a Node.js server, which runs them (#1879).
+ */
+export const PROJECT_ENDPOINT_WORDS = {
+  setup: 'Paste the HTTPS endpoint a form service such as Formspree, Basin or Getform gives you, or enter one of the site’s own API endpoints, such as /api/contact. Its POST handler reads the answers with request.formData().',
+  missing: 'Add the HTTPS endpoint your form service gives you, or one of the site’s own API endpoints, such as /api/contact.',
+  invalid: 'Use the full HTTPS endpoint your form service gives you, starting with https://, or one of the site’s own API endpoints, starting with /api/.'
+};
+/** Why a form sending to one of the site's own API endpoints cannot send: the site is not built to run them. */
+export const PROJECT_ENDPOINT_STATIC = 'Only a Node.js server runs the site’s own API endpoints, such as /api/contact: choose Node.js server under Deployment in Site settings, or use the HTTPS endpoint your form service gives you.';
+
+/** The site a form is placed in, as far as its sending goes: how the site is deployed. */
+export type FormSite = Pick<SiteDoc, 'deployTarget'>;
+
+const reachOf = (def: ComponentDefinition, site: FormSite): EndpointReach => ({ project: sendsToProjectEndpoints(def), node: runsOnNode(site) });
+
+/** A service's words for this form on this site: the endpoint's mention the site's own API endpoints where they work. */
+function serviceWords(provider: string, reach: EndpointReach): (typeof FORM_SERVICES)[string] {
+  const service = FORM_SERVICES[provider];
+  return provider === 'endpoint' && reach.project && reach.node ? { ...service, ...PROJECT_ENDPOINT_WORDS } : service;
+}
+
 const SERVICE_SETTINGS = Object.values(FORM_SERVICES).map((s) => s.prop);
 /**
  * The settings that send a form's messages to someone's own account: an HTTPS endpoint, or a Web3Forms key (whose
@@ -121,7 +201,7 @@ export function readsFormServices(def: ComponentDefinition | undefined): def is 
   // A copy made unique takes a project component ID; its provenance still names the form it came from.
   if (!isFormContract(def.componentId) && !isFormContract(def.provenance?.componentId)) return false;
   if (SERVICE_SETTINGS.some((p) => def.properties[p]?.type !== 'string')) return false;
-  return !!def.source?.includes(SERVICE_SOURCE) && def.source.includes(CONNECTED_SOURCE);
+  return (!!def.source?.includes(SERVICE_SOURCE) || !!def.source?.includes(PROJECT_SERVICE_SOURCE)) && def.source.includes(CONNECTED_SOURCE);
 }
 
 /**
@@ -142,16 +222,19 @@ function exported(def: ComponentDefinition, props: Record<string, unknown>, key:
 /**
  * Why a contact form cannot send, in the words of its selected service's setting, or of the service itself when it
  * is one the form does not know. Undefined once it can send, or when the service or its setting is bound from
- * outside and only known where the form is placed. `props` are the instance's own values.
+ * outside and only known where the form is placed. `props` are the instance's own values; `site` is the site it is in.
  */
-export function formConnectionProblem(def: ComponentDefinition, props: Record<string, unknown>): string | undefined {
+export function formConnectionProblem(def: ComponentDefinition, props: Record<string, unknown>, site: FormSite): string | undefined {
   const provider = exported(def, props, 'provider');
   if (isBinding(provider)) return undefined;
   if (typeof provider !== 'string' || !Object.hasOwn(FORM_SERVICES, provider)) return 'Choose a form service and add the setting it needs.';
-  const service = FORM_SERVICES[provider];
+  const reach = reachOf(def, site);
+  const service = serviceWords(provider, reach);
   const value = exported(def, props, service.prop);
   if (isBinding(value)) return undefined;
-  if (formConnected({ provider, [service.prop]: value })) return undefined;
+  if (formConnected({ provider, [service.prop]: value }, reach)) return undefined;
+  // One of the site's own API endpoints, which a static website has nothing to run.
+  if (provider === 'endpoint' && reach.project && projectEndpointPath(value)) return PROJECT_ENDPOINT_STATIC;
   return service.invalid && text(value ?? '').trim() ? service.invalid : service.missing;
 }
 
@@ -178,20 +261,24 @@ export interface FormServiceSetup {
   setup: string;
   /** Why the form cannot send yet, while the setting is missing or unusable. */
   problem?: string;
+  /** Whether the setting can name one of the site's own API endpoints: the form's code sends to one, on a Node.js server. */
+  projectEndpoints?: boolean;
 }
 
 /**
  * The selected service's setting for the inspector, or undefined when the settings cannot be sorted by service: a
  * definition that does not read them the way the theme's form does, a service bound from outside (two placements
  * can choose differently) or one the form does not know. Every setting shows then, as before.
- * `props` are the instance's own values.
+ * `props` are the instance's own values; `site` is the site it is in.
  */
-export function formServiceSetup(def: ComponentDefinition | undefined, props: Record<string, unknown>): FormServiceSetup | undefined {
+export function formServiceSetup(def: ComponentDefinition | undefined, props: Record<string, unknown>, site: FormSite): FormServiceSetup | undefined {
   if (!readsFormServices(def)) return undefined;
   const provider = exported(def, props, 'provider');
   if (typeof provider !== 'string' || !Object.hasOwn(FORM_SERVICES, provider)) return undefined;
-  const service = FORM_SERVICES[provider];
-  return { prop: service.prop, hidden: SERVICE_SETTINGS.filter((p) => p !== service.prop), setup: service.setup, problem: formConnectionProblem(def, props) };
+  const reach = reachOf(def, site);
+  const service = serviceWords(provider, reach);
+  const projectEndpoints = provider === 'endpoint' && reach.project && reach.node;
+  return { prop: service.prop, hidden: SERVICE_SETTINGS.filter((p) => p !== service.prop), setup: service.setup, problem: formConnectionProblem(def, props, site), ...(projectEndpoints ? { projectEndpoints } : {}) };
 }
 
 /** Names a field may not be sent under: the component's `RESERVED`. */

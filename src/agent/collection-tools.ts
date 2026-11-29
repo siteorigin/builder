@@ -15,7 +15,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import type { EditOperation } from '@shared/ops';
 import { assignedTermIds, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, orderedEntries, termIdFor } from '@shared/collections';
 import { syncedRefusal } from '@shared/collection-grant';
-import { ENTRY_LINK_PREFIX, entryTarget, isImageBlock, richTextToMarkdown, type RichBlock, type RichText } from '@shared/richtext';
+import { ENTRY_LINK_PREFIX, entryTarget, isImageBlock, isListBlock, richTextToMarkdown, type RichBlock, type RichText } from '@shared/richtext';
 import { sha256Hex } from '@shared/sha256';
 import { libraryAlt } from '@shared/asset-alt';
 import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeRichText } from '@engine/values';
@@ -69,6 +69,8 @@ export const UPSERT_ENTRY_ARGS = z
     draft: z.boolean().optional().describe('false publishes it.'),
     author: z.string().max(80).optional().describe('The byline. "" removes it.'),
     excerpt: z.string().max(320).optional().describe('"" removes it.'),
+    seoTitle: z.string().max(TEXT_LIMITS.seoTitle).optional().describe('Search title, used as written. "" goes back to the title.'),
+    seoDescription: z.string().max(TEXT_LIMITS.pageDescription).optional().describe('Meta description for search results. "" goes back to the excerpt.'),
     categories: z.array(z.string().min(1).max(80)).max(20).optional().describe('Category names; replaces its categories, [] removes them. A name the collection lacks is added.'),
     terms: z
       .array(z.object({ taxonomyId: z.string().min(1).max(60).describe('A grouping other than categories, from read_project collections taxonomies ("tags", say).'), names: z.array(z.string().min(1).max(80)).max(20) }).strict())
@@ -92,7 +94,7 @@ export const UPSERT_ENTRY_ARGS = z
         hash: z.string().min(1).max(16).describe("That block's hash, as read."),
         revision: z.number().int().min(0).describe('The revision of that read (or of a block edit of this entry since, whose result names it).'),
         // Markdown escapes literal marks, so a block the engine holds can take up to twice its length to send back.
-        text: z.string().min(1).max(2 * MAX_BODY_LINE).describe('The whole block again as Markdown, with the change made: one paragraph, heading, quote or list.')
+        text: z.string().min(1).max(2 * MAX_BODY_LINE).describe('The whole block again as Markdown, with the change made: one paragraph, heading, quote, list, block of code or table.')
       })
       .strict()
       .optional()
@@ -105,16 +107,16 @@ export type UpsertEntryArgs = z.infer<typeof UPSERT_ENTRY_ARGS>;
 
 /** How one block is changed alone (#1120): the locator a read returns, checked against the revision it was read at. */
 const BLOCK_EDIT_FORMAT =
-  "To change one paragraph, heading, quote or list alone, send blockEdit: its block and hash from the read's blocks, that read's revision, and the whole block again as Markdown with the change made, once you have read it to its end. Every other block, pictures included, stays as it is, with its block and hash, at the revision the result gives; text after the block moves, so read again for any part not yet read. After STALE_REVISION, read that part again and use what it returns.";
+  "To change one paragraph, heading, quote, list, block of code or table alone, send blockEdit: its block and hash from the read's blocks, that read's revision, and the whole block again as Markdown with the change made, once you have read it to its end. Every other block, pictures included, stays as it is, with its block and hash, at the revision the result gives; text after the block moves, so read again for any part not yet read. After STALE_REVISION, read that part again and use what it returns.";
 const BODY_FORMAT =
-  'Each line of body is a block: a paragraph, "## " or "### " a heading, "- " or "1. " a list item, "> " a quote, with **bold**, *italic* and [label](/route/, https://… or entry:en_…) links. A picture is a line of its own: keep each one already there exactly as read (its alt text and caption cannot be changed here); add a library image as ![alt](asset:<assetId>) or ![alt](asset:<assetId> "caption"), with an assetId from search_assets or an attached image.';
+  'Each line of body is a block: a paragraph, "## " or "### " a heading, "- " or "1. " a list item (indented two spaces a level for a list inside the item above it), "> " a quote, "---" a horizontal rule, with **bold**, *italic*, `code` and [label](/route/, https://… or entry:en_…) links. A block of code is its lines between lines of ``` (more backticks when it holds them), and a table is its rows as "| a | b |" lines with "| --- | --- |" under a row of headings (first, for a table without one), "\\|" a pipe in a cell and "<br>" a line break there. A picture is a line of its own: keep each one already there exactly as read (its alt text and caption cannot be changed here); add a library image as ![alt](asset:<assetId>) or ![alt](asset:<assetId> "caption"), with an assetId from search_assets or an attached image.';
 
 export const LIST_ENTRIES_DESCRIPTION = `List a collection's entries (blog posts, projects), ${ENTRY_LIST_PAGE} at a time in the collection's order, drafts included: each entry's ID, title, date and whether it is a draft. Call again with offset set to next for more.`;
 export const LIST_ENTRIES_BRIEF = `${ENTRY_LIST_PAGE} entries at a time: ID, title, date, draft. More: offset=next.`;
 export const READ_ENTRY_DESCRIPTION =
-  "Read one entry of a collection: its title, date, last-revised date and author when it has them, draft status, excerpt, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it.";
+  "Read one entry of a collection: its title, date, last-revised date and author when it has them, draft status, excerpt, search title and meta description when set, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it.";
 export const READ_ENTRY_BRIEF = 'Its details, and its text as Markdown a part at a time, with blocks (number, start, end, hash): offset=next until next is null, before rewriting it whole. A clipped value: field, the same way. editorOnly: leave it out.';
-export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a blog post, a team member), or change one by its entryId: only the fields given change, the rest stays as it is. categories files it under categories by name, adding any the collection lacks, and terms under the terms of its other groupings, by name too. values sets its custom fields (read_project collections lists them); featuredImage is its picture. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT} A collection synced from an external source (readOnly) cannot be written.`;
+export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a blog post, a team member), or change one by its entryId: only the fields given change, the rest stays as it is. categories files it under categories by name, adding any the collection lacks, and terms under the terms of its other groupings, by name too. values sets its custom fields (read_project collections lists them); featuredImage is its picture; seoTitle and seoDescription are what search results show. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT} A collection synced from an external source (readOnly) cannot be written.`;
 export const UPSERT_ENTRY_BRIEF = `Only the fields given change. categories and terms by name; values for custom fields. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone. Never for a readOnly collection.`;
 /** The same tool in a run limited to one post, which may not create an entry or add a category (scope.ts). */
 const PINNED_CATEGORIES = 'Category names the collection already has; replaces its categories, [] removes them. A new category is more than this request may change: ask to widen the scope first.';
@@ -353,6 +355,9 @@ export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
             ...(entry.author ? { author: entry.author } : {}),
             draft: entry.draft !== false,
             ...(entry.excerpt ? { excerpt: entry.excerpt } : {}),
+            // Its own search settings, where it has them: without one, its title or excerpt is shown.
+            ...(entry.seo?.title ? { seoTitle: entry.seo.title } : {}),
+            ...(entry.seo?.description ? { seoDescription: entry.seo.description } : {}),
             ...(entry.featuredImage ? { featuredImage: entry.featuredImage } : {}),
             categories: termNames(collection, entry, 'categories'),
             ...(otherTerms(collection, entry).length ? { terms: otherTerms(collection, entry) } : {}),
@@ -453,14 +458,17 @@ function blockEditValue(edit: NonNullable<UpsertEntryArgs['blockEdit']>, body: R
   if (typeof made === 'string') return issue(made.replace(/\.$/, ''));
   if (!made.length) return issue('the block is empty. To take a block out, send body with the whole text without it');
   if (made.length > 1) return issue(`this Markdown makes ${made.length} blocks, and blockEdit changes one. Send the one block (its lines are one block when they are items of one list), or body to add blocks`);
+  // A list inside a list item, read alone, is at the top: it stays as deep as the block it replaces.
+  const was = body[edit.block];
+  if (was && isListBlock(was) && was.depth && isListBlock(made[0]) && !made[0].depth) made[0] = { ...made[0], depth: was.depth };
   const next = body.slice();
   next[edit.block] = made[0];
   const stored = store(next);
   if (typeof stored === 'string') return issue(stored.replace(/\.$/, ''));
   // Every other block as any write stores it: one kept in a form the engine writes more simply (two spans with the same
   // marks, left by a link pointed elsewhere) is no change of the author's, and does not stand in the way.
-  const was = store(body);
-  const expected = typeof was === 'string' || was.length !== body.length ? null : was.map((b, i) => (i === edit.block ? made[0] : b));
+  const before = store(body);
+  const expected = typeof before === 'string' || before.length !== body.length ? null : before.map((b, i) => (i === edit.block ? made[0] : b));
   if (!expected || sortedJson(stored) !== sortedJson(expected)) return issue('stored there, this block would join or change the block next to it (a list beside a list becomes one). Send another kind of block, or body with the whole text');
   return stored;
 }
@@ -611,7 +619,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   const { collection } = found;
   // A synced collection's entries are its source's: nothing is planned for them, and the author detaches it to edit them.
   if (isSyncedCollection(collection.settings)) return toolError('SCOPE_MISMATCH', `${syncedRefusal(collection.settings.name)} Nothing was applied.`, { details: { collectionId: collection.settings.id, sourceId: collection.settings.sourceId } });
-  const { collectionId: _c, entryId: id, categories, terms: groupings, values, body, blockEdit, title, ...rest } = args;
+  const { collectionId: _c, entryId: id, categories, terms: groupings, values, body, blockEdit, title, seoDescription, ...rest } = args;
   const issues: FieldIssue[] = [];
   let entry: EntryDoc | undefined;
   if (id !== undefined) {
@@ -635,6 +643,8 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   }
   const fields: Record<string, unknown> = given(rest);
   if (title !== undefined) fields.title = title.trim();
+  // The operation calls an entry's meta description its description.
+  if (seoDescription !== undefined) fields.description = seoDescription;
   if (fields.publishedAt !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(fields.publishedAt))) issues.push({ field: 'publishedAt', message: `"${String(fields.publishedAt)}" is not a date written YYYY-MM-DD` });
   if (fields.updatedAt !== undefined) {
     // "" removes the revision date: the operation's null.

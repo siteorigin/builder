@@ -6,7 +6,7 @@
 import type { EditorDestination } from '@shared/api';
 import type { ElementRef, GraphNode, InstanceNode, LinkValue, ListItem, NodeTree, OwnerRef, ProjectState, RichListType, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
-import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isListBlock, toRichText } from '@shared/richtext';
+import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isListBlock, isTextBlock, spanRuns, toRichText } from '@shared/richtext';
 import { collectionIndexRoutes } from '@shared/archives';
 import { renderedContent, type ContentSource, type RenderedContent } from '@generator/checks';
 import { applyOperations } from '@engine/apply';
@@ -409,8 +409,10 @@ function looseText(v: unknown): RichText {
       return { text: typeof x.text === 'string' ? x.text : '', ...(isLink(x.link) ? { link: x.link } : {}) };
     });
   return v.flatMap((b): RichText => {
-    const x = (b && typeof b === 'object' ? b : {}) as { items?: unknown; spans?: unknown };
-    return Array.isArray(x.items) ? [{ type: 'ul', items: x.items.map((it) => spans(it)) }] : [{ type: 'p', spans: spans(x.spans) }];
+    const x = (b && typeof b === 'object' ? b : {}) as { items?: unknown; spans?: unknown; rows?: unknown };
+    // A table's cells read as a list's items do, one run each.
+    const runs = Array.isArray(x.items) ? x.items : Array.isArray(x.rows) ? x.rows.flatMap((r) => (Array.isArray(r) ? r : [])) : null;
+    return runs ? [{ type: 'ul', items: runs.map((it) => spans(it)) }] : [{ type: 'p', spans: spans(x.spans) }];
   });
 }
 
@@ -544,7 +546,7 @@ function partsOf(state: ProjectState, f: ContentField): Part[] {
   const parts: Part[] = [];
   richOf(f).forEach((b, block) => {
     // A picture between paragraphs (an article's) holds no words of its own to find.
-    const runs: Array<{ spans: RichSpan[]; item: number | undefined }> = isListBlock(b) ? b.items.map((spans, item) => ({ spans, item })) : isImageBlock(b) ? [] : [{ spans: b.spans, item: undefined }];
+    const runs: Array<{ spans: RichSpan[]; item: number | undefined }> = isTextBlock(b) ? [{ spans: b.spans, item: undefined }] : spanRuns(b).map((spans, item) => ({ spans, item }));
     for (const { spans, item } of runs) {
       const path = item === undefined ? `b${block}` : `b${block}.${item}`;
       parts.push({ path, kind: 'text', text: spans.map((s) => s.text).join(''), block, item, spans });
@@ -890,7 +892,7 @@ function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[]
   const blocks = structuredClone(richOf(f));
   const spansAt = (p: Part): RichSpan[] => {
     const b = blocks[p.block!];
-    return isListBlock(b) ? b.items[p.item!] : isImageBlock(b) ? [] : b.spans;
+    return isTextBlock(b) ? b.spans : (spanRuns(b)[p.item!] ?? []);
   };
   const changes: ContentChange[] = [];
   // Destinations first, each over the spans its run covered before any change: they keep every span's words, so

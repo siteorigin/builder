@@ -89,7 +89,7 @@ import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
 import { ICONS } from '@shared/icons';
 import { ACTION_SVELTE, DRAFT_NOTE_CSS, DRAFTS_JS, HISTORY_SCROLL_JS, IMAGE_SVELTE, SEARCH_HISTORY_JS, NOT_FOUND_JS, RICHTEXT_SVELTE, UTIL_JS, iconSvelte, iconsJs, linkSvelte } from './runtime-files';
 import { routeDir, routeUrl, validateRoute, validateSegment } from '@shared/routes';
-import { resolveRedirects, type LiveRedirect } from '@shared/redirects';
+import { isExternalRedirect, resolveRedirects, type LiveRedirect } from '@shared/redirects';
 import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from './host-redirects';
 import { sha256Hex } from '@shared/sha256';
 import { NOT_FOUND_ENGLISH, NOT_FOUND_ROUTE, notFoundCopy, notFoundEnglish } from '@shared/not-found';
@@ -101,7 +101,7 @@ import { resolveVisitorText, siteVisitorText, visitorTextLanguage } from '@share
 import { stableHash } from '@shared/ids';
 import { fontFaceCss, projectFontFamilies } from '@shared/fonts';
 import { colorSchemeMode, darkValue, withDarkPalette, type PaletteScheme } from '@shared/color-scheme';
-import { asParagraphList, linkQuery, isImageBlock, isListBlock, isTelephone, richTextToParagraphs, richTextToPlain, toRichText, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
+import { asParagraphList, linkQuery, isImageBlock, isListBlock, isTelephone, mapRuns, richTextToParagraphs, richTextToPlain, toRichText, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
 import { linkRels, relAttribute, withAuthoredRel } from '@shared/link-rel';
 import { axesOf, codeAxisProps, selectedVariants, selectedVariantStyles } from '@shared/variants';
 import { copyMime, MODERN_FORMATS } from '@shared/picture-formats';
@@ -137,7 +137,7 @@ import { generateWebManifest, siteColors, HEAD_ASSET, HEAD_ASSET_SCRIPT, siteIco
 import { WEB_MANIFEST } from '@shared/site-icons';
 import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, isEmptyLayout } from '@engine/tree';
 // checks imports this module too: only its functions are used here, at generation time, never while loading.
-import { codeImageProp, eagerCodeImage, evaluate, firstSectionImages, notFoundSectionRoutes } from './checks';
+import { codeImageProp, eagerCodeImage, evaluate, firstSectionImages, notFoundSectionRoutes, shippedCode } from './checks';
 import { webMcpOn } from '@shared/webmcp';
 import { headCodeWithoutComments, siteGlobalCss, siteHeadCode } from '@shared/site-code';
 import { integrationHead } from '@shared/integrations';
@@ -497,13 +497,13 @@ export function resolveRichText(value: unknown, ctx: ResolveContext, plainAs?: R
       return resolved ? { ...s, link: resolved } : s;
     });
   return toRichText(value, plainAs).map((b) => {
-    if (isListBlock(b)) return { type: b.type, items: b.items.map(spans) };
     if (isImageBlock(b)) {
       const asset = Object.hasOwn(ctx.state.assets.assets, b.assetId) ? ctx.state.assets.assets[b.assetId] : undefined;
       const image = resolveImage({ assetId: asset?.kind === 'image' ? b.assetId : null, alt: b.alt, ...(b.decorative ? { decorative: true } : {}) }, ctx);
       return { type: b.type, image, ...(b.caption ? { caption: b.caption } : {}) };
     }
-    return { type: b.type, spans: spans(b.spans) };
+    // Each run's links resolved to where they go now, the block's shape (a table's cells, a list's depth) kept.
+    return mapRuns(b, spans as unknown as (run: RichSpan[]) => RichSpan[]);
   });
 }
 
@@ -1768,7 +1768,7 @@ interface EmitCtx {
   indent: number;
   /** Property name -> local variable (definitions only). */
   locals: Map<string, string>;
-  /** Page-level: the root currently emitted is the first section of the page. */
+  /** Page-level: the root currently emitted is the section whose images load eagerly, usually the first (see eagerSection). */
   firstSection?: boolean;
   /** Set when the markup refers to the per-instance `uid` from `$props.id()`. */
   usesUid?: boolean;
@@ -4520,8 +4520,29 @@ export const SEARCH_NOINDEX_META = '<meta name="searchsocket:noindex" content="t
 /** The page's name for SvelteKit's `asset`, which the hero's preload link makes its addresses with. */
 const HERO_ASSET_IMPORT = `\timport { asset as so_asset } from '$app/paths';`;
 
+/** The picture the head asks for (see heroImage): the image as the body resolves it, and the `sizes` its markup carries. */
+type HeroPicture = { image: Record<string, unknown>; sizes: string };
+
 /**
- * The picture a page's first section loads first, as the body renders it: the image (resolved as the body resolves
+ * The section whose images load eagerly, and the picture the head asks for from it (see heroImage). It is the first
+ * section, unless that is the theme's Page introduction, which shows no picture and is short enough that the section
+ * after it starts on the first screen: then it is that second section, when the head can ask for its picture. A second
+ * section that shows none, or one only its own markup decides, leaves the first in its place, so nothing further down
+ * loads eagerly for nothing.
+ */
+function eagerSection(ctx: EmitCtx, roots: readonly string[]): { id: string | undefined; hero: HeroPicture | null } {
+  const [first, second] = roots;
+  const opening = first ? ctx.tree.nodes[first] : undefined;
+  const def = opening?.kind === 'instance' ? ctx.state.components[opening.definitionId] : undefined;
+  if (second && def && shippedCode(ctx.state, def) === 'intro.page') {
+    const hero = heroImage(ctx, second);
+    if (hero) return { id: second, hero };
+  }
+  return { id: first, hero: first ? heroImage(ctx, first) : null };
+}
+
+/**
+ * The picture a page's section `root` loads first, as the body renders it: the image (resolved as the body resolves
  * it) and the `sizes` its <img> and <source>s carry. It is the first image there that shows a library picture and that
  * the body loads eagerly (see firstSectionImages): a placeholder loads nothing, so the next image is looked at. An
  * image that opens full size shows its thumbnail (see `thumbnail` in the runtime's util), as the emitter decides it for
@@ -4529,9 +4550,9 @@ const HERO_ASSET_IMPORT = `\timport { asset as so_asset } from '$app/paths';`;
  * walk ends with none rather than asking for a picture the page may not show. A code placement's picture counts in its
  * turn when its markup loads it eagerly in a way the head can read, with the `sizes` it writes (see eagerCodeImage).
  */
-function heroImage(ctx: EmitCtx): { image: Record<string, unknown>; sizes: string } | null {
+function heroImage(ctx: EmitCtx, root: string): HeroPicture | null {
   const { state, tree } = ctx;
-  let hero: { image: Record<string, unknown>; sizes: string } | null = null;
+  let hero: HeroPicture | null = null;
   const sizingParents: EmitCtx['sizingParents'] = new Map();
   firstSectionImages(state, tree, ctx.rctx.entry, (n, scope, def) => {
     let value = evaluate(n.image, scope) as ImageValue | null | undefined;
@@ -4566,7 +4587,7 @@ function heroImage(ctx: EmitCtx): { image: Record<string, unknown>; sizes: strin
     if (!shown || !image?.src) return ((chosen || !prop) && /\beager\b/.test(source)) || /<(?:img|picture)\b/i.test(source.replace(/<!--[\s\S]*?-->/g, ''));
     hero = { image: shown.thumbnail ? thumbnailOf(image) : image, sizes: shown.sizes };
     return true;
-  });
+  }, root);
   return hero;
 }
 
@@ -4590,14 +4611,13 @@ function thumbnailOf(image: Record<string, unknown>): Record<string, unknown> {
 }
 
 /**
- * The head's request for the page's hero picture (see heroImage), so it loads before the body is read: the set the
+ * The head's request for the page's hero picture (see eagerSection), so it loads before the body is read: the set the
  * browser takes from the body's <picture> (its first source, typed so a browser that cannot show the format skips the
  * request and takes the next one from the body), with the same widths and sizes, or its <img>'s own srcset, or its
  * file. Its addresses are made by `so_asset` (HERO_ASSET_IMPORT), as the image's own are, so they match under any
  * base path. Null when the page has no hero to ask for.
  */
-function heroPreload(ctx: EmitCtx): string | null {
-  const hero = heroImage(ctx);
+function heroPreload(hero: HeroPicture | null): string | null {
   if (!hero) return null;
   const { image, sizes } = hero;
   const url = (path: string) => (path.startsWith('/') && !path.startsWith('//') ? `so_asset(${js(path.slice(1))})` : js(path));
@@ -4645,10 +4665,11 @@ export function generatePage(state: ProjectState, page: PageDoc, opts: GenerateO
     locals: new Map()
   };
   if (!opts.instrument && webMcpOn(state.site)) ctx.toolNames = pageToolNames(state, page, shellTools(state).names);
-  // The first section is usually what fills the first screen; its images load eagerly.
+  // The first section is usually what fills the first screen; its images load eagerly (see eagerSection).
+  const eager = eagerSection(ctx, page.rootIds);
   const markup = page.rootIds
-    .map((id, i) => {
-      ctx.firstSection = i === 0;
+    .map((id) => {
+      ctx.firstSection = id === eager.id;
       return emitNode(ctx, id);
     })
     .filter(Boolean)
@@ -4663,8 +4684,8 @@ export function generatePage(state: ProjectState, page: PageDoc, opts: GenerateO
   const alternates = pageAlternates(state, page);
   // Open Graph names every published language, whether or not search engines may list that version.
   const head = seoHead(state, meta, { article: !!article, alternates: translationVersions(state, page).map((a) => a.language) });
-  // The first section's main picture, asked for straight after the title so it starts loading first.
-  const hero = heroPreload(ctx);
+  // The eager section's main picture, asked for straight after the title so it starts loading first.
+  const hero = heroPreload(eager.hero);
   if (hero) head.splice(1, 0, hero);
   // The page's Markdown copy beside it, for AI agents, while the site writes one (see generator/llms.ts).
   if (hasMarkdownMirror(state, { kind: 'page', pageId: page.id })) head.push(MARKDOWN_ALTERNATE);
@@ -5207,10 +5228,11 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
     articleBody: articleBodyIds(collection)
   };
   if (!opts.instrument && webMcpOn(state.site)) ctx.toolNames = pageToolNames(state, tree, shellTools(state).names);
-  // The first section is usually what fills the first screen; its images load eagerly.
+  // The first section is usually what fills the first screen; its images load eagerly (see eagerSection).
+  const eager = eagerSection(ctx, tree.rootIds);
   const markup = tree.rootIds
-    .map((id, i) => {
-      ctx.firstSection = i === 0;
+    .map((id) => {
+      ctx.firstSection = id === eager.id;
       return emitNode(ctx, id);
     })
     .filter(Boolean)
@@ -5219,7 +5241,7 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
   // What the entry says about itself to search engines and link previews: its own search settings, else its title,
   // excerpt and featured image, as the SEO audit reads them.
   const head = seoHead(state, entryMetadata(state, collectionId, entryId, route)!, { article: true, alternates: [] });
-  const hero = heroPreload(ctx);
+  const hero = heroPreload(eager.hero);
   if (hero) head.splice(1, 0, hero);
   // The same connected graph as a page's: who publishes the site, the website, this entry and its trail from Home.
   const graph = graphScript(state, { kind: 'entry', collectionId, entryId });
@@ -5326,6 +5348,49 @@ const ARTICLE_STYLE = `<style>
 		line-height: var(--so-text-small-line-height, 1.5);
 		max-inline-size: 56ch;
 		color: var(--so-color-muted, inherit);
+	}
+	:global(.so-article-body :is(code, pre)) {
+		font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+		font-size: 0.9em;
+	}
+	:global(.so-article-body :not(pre) > code) {
+		padding: 0.1em 0.3em;
+		border-radius: var(--so-radius-sm, 0.25rem);
+		background: color-mix(in srgb, currentColor 8%, transparent);
+	}
+	:global(.so-article-body .so-rich__code) {
+		margin-block: var(--so-space-md, 1rem);
+		padding: var(--so-space-sm, 0.75rem) var(--so-space-md, 1rem);
+		overflow-x: auto;
+		white-space: pre;
+		tab-size: 4;
+		line-height: 1.5;
+		border-radius: var(--so-radius-md, 0.375rem);
+		background: color-mix(in srgb, currentColor 6%, transparent);
+	}
+	:global(.so-article-body .so-rich__table) {
+		margin-block: var(--so-space-md, 1rem);
+		max-inline-size: 100%;
+		overflow-x: auto;
+	}
+	:global(.so-article-body .so-rich__table table) {
+		border-collapse: collapse;
+		min-inline-size: min(100%, 32rem);
+	}
+	:global(.so-article-body .so-rich__table :is(th, td)) {
+		padding: 0.5em 0.75em;
+		text-align: start;
+		vertical-align: top;
+		border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+	}
+	:global(.so-article-body .so-rich__table th) {
+		font-weight: 600;
+		border-bottom-width: 2px;
+	}
+	:global(.so-article-body hr) {
+		margin-block: var(--so-space-xl, 2rem);
+		border: 0;
+		border-top: 1px solid color-mix(in srgb, currentColor 20%, transparent);
 	}
 </style>
 `;
@@ -5444,6 +5509,41 @@ export function generateRedirect(state: ProjectState, from: string, page: Pick<P
 	<meta http-equiv="refresh" content={'0; url=' + to} />
 	<meta name="robots" content="noindex" />
 	${SEARCH_NOINDEX_META}${canonical}
+</svelte:head>
+
+<p><a bind:this={link} href={to}>{${js(siteVisitorText(state.site).redirect)}}</a>{@html go}</p>
+`
+  );
+}
+
+/**
+ * The page at an old address that sends visitors to another site (an `https://` address): the same fallback as
+ * generateRedirect, without the query and section, which are this site's and not for another's. Read with scripts off, a
+ * meta refresh goes there.
+ */
+export function generateExternalRedirect(state: ProjectState, from: string, url: string): string {
+  return (
+    HEADER_NOTE('siteorigin/site.json') +
+    `<script>
+	// ${from} is an old address, kept working for old links and bookmarks: it sends visitors to another site.
+	import { onMount } from 'svelte';
+
+	const to = ${js(url)};
+	/** @type {HTMLAnchorElement} */
+	let link;
+	// Runs while the HTML is read, just after the link: the link is set, then the visitor goes.
+	const go = '<' + 'script>var u = ' + JSON.stringify(to).replace(/</g, '\\\\u003c') + '; document.currentScript.previousElementSibling.href = u; location.replace(u);</' + 'script>';
+	// Reached by a link inside the running site instead, the script above never runs: go from here.
+	onMount(() => {
+		link.href = to;
+		location.replace(to);
+	});
+</script>
+
+<svelte:head>
+	<meta http-equiv="refresh" content={'0; url=' + to} />
+	<meta name="robots" content="noindex" />
+	${SEARCH_NOINDEX_META}
 </svelte:head>
 
 <p><a bind:this={link} href={to}>{${js(siteVisitorText(state.site).redirect)}}</a>{@html go}</p>
@@ -5973,16 +6073,16 @@ export function generateProject(state: ProjectState, opts: GenerateOptions = {},
 }
 
 /**
- * The state the website is made from: the project brief (#518) is the author's own, and nothing that makes the
- * website is ever handed it. One object for each state (states never change), so every run over a state, and
+ * The state the website is made from: the project brief (#518) and to-do list (#1927) are the author's own, and
+ * nothing that makes the website is ever handed them. One object for each state (states never change), so every run over a state, and
  * whatever asks a cache what a run worked out for it, sees the same one.
  */
 const withoutBriefs = new WeakMap<ProjectState, ProjectState>();
 function websiteState(state: ProjectState): ProjectState {
-  if (!state.brief) return state;
+  if (!state.brief && !state.tasks) return state;
   let site = withoutBriefs.get(state);
   if (!site) {
-    const { brief: _brief, ...rest } = state;
+    const { brief: _brief, tasks: _tasks, ...rest } = state;
     withoutBriefs.set(state, (site = rest));
   }
   return site;
@@ -6018,7 +6118,7 @@ function generateFiles(state: ProjectState, opts: GenerateOptions, cache?: Gener
       files.set(redirectFile(from), file(`redirect:${cid}:${eid}:${from}`, (s) => generateRedirect(s, from, { route: entryRoute(s.collections[cid], s.collections[cid].entries[eid])! })));
     }
     // A page of a collection's archive, at an address that never moves: the address is in the key.
-    else files.set(redirectFile(from), file(`redirect:to:${from}:${to}`, (s) => generateRedirect(s, from, { route: to })));
+    else files.set(redirectFile(from), file(`redirect:to:${from}:${to}`, (s) => (isExternalRedirect(to) ? generateExternalRedirect(s, from, to) : generateRedirect(s, from, { route: to }))));
   }
   // Each collection's index and category archives. A page of one reads its series (which entries it lists, and the
   // pages before and after it) and those entries, so a post published, backdated or turned back into a draft makes

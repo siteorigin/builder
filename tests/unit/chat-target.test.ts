@@ -101,6 +101,21 @@ describe('the composer while a component is edited everywhere (#191)', () => {
     expect(whole).not.toHaveProperty('scope');
   });
 
+  it('treats the design\'s own root node, which Component Studio selects on entry, as the whole component (#1980)', () => {
+    const { state, home, hero, owner } = project();
+    const root: ElementRef = { owner, instancePath: [], nodeId: state.components[hero].tree!.rootIds[0] };
+    const studio = { definitionId: hero, returnPageId: home, studio: NEW_STUDIO };
+    const scope = composerScope(state, { pageId: home, selection: root, definitionMode: studio });
+    expect(scope).toMatchObject({ component: { id: hero, name: 'Split hero' }, selection: null, selectionLabel: null });
+    // The composer's default keeps to a selection: with the root it reaches all of the component.
+    expect(chatContextFor(state, scope, { enabled, viewport: 1280 })).toMatchObject({ selection: null, component: { id: hero } });
+    // An inner node still narrows it.
+    const heading: ElementRef = { owner, instancePath: [], nodeId: 'heading' };
+    expect(composerScope(state, { pageId: home, selection: heading, definitionMode: studio })).toMatchObject({ selection: heading, selectionLabel: 'Heading' });
+    // Edited everywhere on a page, the root picked on the canvas is still the author's own choice.
+    expect(composerScope(state, { pageId: home, selection: root, definitionMode: { definitionId: hero, returnPageId: home } }).selection).toEqual(root);
+  });
+
   it('keeps a part of a component placed in the design, and drops a pick from outside it', () => {
     const { state, home, about, hero, owner, nestedId, nestedDesign } = project();
     const nestedDef = state.components[(state.components[hero].tree!.nodes[nestedId] as InstanceNode).definitionId];

@@ -216,6 +216,30 @@ describe('production build worker', () => {
     expect(r.logs).toContain('progress 799');
   });
 
+  it('stops the worker when called off, settles once it has gone, and ignores a result it sends after (#1891)', async () => {
+    vi.useFakeTimers();
+    const abort = new AbortController();
+    const p = buildProject('/project', abort.signal);
+    abort.abort();
+    expect(workers[0].killed).toBe(true);
+    workers[0].emit('message', { type: 'built', ok: true, logs: [] });
+    const r = await p;
+    expect(r).toMatchObject({ ok: false, cancelled: true, exited: true });
+    expect(vi.getTimerCount()).toBe(0);
+    // One called off before it starts forks no worker at all.
+    const q = buildProject('/project', abort.signal);
+    expect(await q).toMatchObject({ ok: false, cancelled: true });
+    expect(workers).toHaveLength(1);
+  });
+
+  it('lets a build that finished keep its result when its signal is called off after', async () => {
+    const abort = new AbortController();
+    const p = buildProject('/project', abort.signal);
+    workers[0].emit('message', { type: 'built', ok: true, logs: [] });
+    abort.abort();
+    expect(await p).toEqual({ ok: true, error: undefined, logs: [], exited: true });
+  });
+
   it('ignores what a worker says after the build has settled, and leaves no timer running', async () => {
     vi.useFakeTimers();
     const p = buildProject('/project');

@@ -75,14 +75,15 @@ interface ReadInfo {
 }
 
 /** What read_project adds to the summary on request; pages and the shared header and footer come with every read. */
-export const PROJECT_SECTIONS = ['tokens', 'catalogue', 'components', 'siteCode'] as const;
+export const PROJECT_SECTIONS = ['tokens', 'catalogue', 'components', 'siteCode', 'visitorText'] as const;
 const PROJECT_EXTRAS: readonly string[] = PROJECT_SECTIONS;
 
 function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, index: number, args: Record<string, any>): ReadInfo | null {
   const body = parse(item.content);
   if (item.isError || body?.[SUPERSEDED] !== undefined) return null;
   // A result cut short still has its revision, beside what it left out.
-  const partial = body?.truncated === true;
+  // A visitor-wording read that names what it left out is cut short too, as a result cut by the size limit is.
+  const partial = body?.truncated === true || (Array.isArray(body?.visitorText?.notShown) && body.visitorText.notShown.length > 0) || (Array.isArray(body?.visitorText?.languages) && body.visitorText.languages.some((l: Record<string, unknown>) => Array.isArray(l?.moreKeys) && l.moreKeys.length > 0));
   const revision = body?.revision;
   const base = { index, name: item.name, ...(partial ? { partial } : {}), ...(typeof revision === 'number' && Number.isFinite(revision) ? { revision } : {}) };
   if (item.name === 'read_page') {
@@ -106,6 +107,8 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
   if (item.name === 'read_project') {
     // A read of the site's own code holds that alone (tools.ts): it stands in only for another such read, never a summary.
     if (Array.isArray(args.sections) && args.sections.includes('siteCode')) return { ...base, target: 'project:siteCode', extras: [] };
+    // The site's visitor wording is read alone too, by language: a read of one language never stands in for another's.
+    if (Array.isArray(args.sections) && args.sections.includes('visitorText')) return { ...base, target: `project:visitorText:${typeof args.language === 'string' ? args.language.toLowerCase() : ''}:${Array.isArray(args.keys) ? [...new Set(args.keys)].sort().join(',') : ''}`, extras: [] };
     const extras = PROJECT_EXTRAS.filter((s) => Array.isArray(args.sections) && args.sections.includes(s));
     return { ...base, target: 'project', extras };
   }
@@ -133,7 +136,8 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const viewport = body?.viewport ?? args.viewport;
     // A check of chosen elements stays its own read: only a whole-page check, or one of the same elements, replaces it.
     const scope = layoutScope(args.refs);
-    return pageId && viewport ? { ...base, target: `layout:${pageId}:${viewport}`, pageId: String(pageId), ...(scope !== undefined ? { scope } : {}) } : null;
+    // A check in one palette never stands in for one in the other (#2001).
+    return pageId && viewport ? { ...base, target: `layout:${pageId}:${viewport}${darkSuffix(body, args)}`, pageId: String(pageId), ...(scope !== undefined ? { scope } : {}) } : null;
   }
   if (item.name === 'inspect_component') {
     // A component measured with its default content or a placement's, and which window of its cases: a theme
@@ -141,7 +145,7 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
     const id = body?.definitionId ?? args.definitionId ?? args.componentId;
     if (!id) return null;
     // A check that left some of its cases unmeasured never stands in for one that measured them.
-    return { ...base, ...(body?.incomplete === true ? { partial: true } : {}), target: `component-check:${componentSample(body, args)}:${id}:${Number(body?.offset ?? args.offset ?? 0)}` };
+    return { ...base, ...(body?.incomplete === true ? { partial: true } : {}), target: `component-check:${componentSample(body, args)}:${id}:${Number(body?.offset ?? args.offset ?? 0)}${darkSuffix(body, args)}` };
   }
   if (item.name === 'read_collection_entry' || item.name === 'list_collection_entries') {
     // Each part of a long post, and each page of a list, is its own read: a later part never stands in for an earlier one.
@@ -168,6 +172,9 @@ function describeRead(item: Extract<CanonicalItem, { kind: 'tool_result' }>, ind
   }
   return null;
 }
+
+/** A check measured in a dark palette, as the result names it or, for one that could not run, as it was asked (#2001). */
+const darkSuffix = (body: Record<string, any> | null, args: Record<string, any>) => ((body?.scheme ?? args.scheme) === 'dark' ? ':dark' : '');
 
 /** Whose content an inspect_component result was measured with: the defaults, or one placement's. */
 function componentSample(body: Record<string, any> | null, args: Record<string, any>): string {
@@ -218,12 +225,12 @@ export function tombstoneFor(read: Pick<ReadInfo, 'name'>, content: string, args
   }
   if (read.name === 'inspect_layout') {
     const n = Array.isArray(args.refs) ? args.refs.length : 0;
-    return `inspect_layout ${body?.pageId ?? args.pageId} ${body?.viewport ?? args.viewport}${n ? `, ${n} element${n === 1 ? '' : 's'} only` : ''}. Measure it again if you need it.`;
+    return `inspect_layout ${body?.pageId ?? args.pageId} ${body?.viewport ?? args.viewport}${darkSuffix(body, args) ? ' in dark mode' : ''}${n ? `, ${n} element${n === 1 ? '' : 's'} only` : ''}. Measure it again if you need it.`;
   }
   if (read.name === 'inspect_component') {
     const sample = componentSample(body, args);
     const offset = Number(body?.offset ?? args.offset ?? 0);
-    return `inspect_component ${body?.definitionId ?? args.definitionId ?? args.componentId}${sample === 'defaults' ? '' : ` placed at ${sample}`}${offset ? ` from offset ${offset}` : ''}${rev}. Inspect it again if you need it.`;
+    return `inspect_component ${body?.definitionId ?? args.definitionId ?? args.componentId}${sample === 'defaults' ? '' : ` placed at ${sample}`}${offset ? ` from offset ${offset}` : ''}${darkSuffix(body, args) ? ' in dark mode' : ''}${rev}. Inspect it again if you need it.`;
   }
   if (read.name === 'read_collection_entry') {
     const at = Number(body?.offset ?? args.offset ?? 0);
