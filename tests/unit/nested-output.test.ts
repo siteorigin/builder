@@ -1218,10 +1218,10 @@ describe('structured data on a page with contact details and an FAQ', () => {
       const faq = firstOf(s, contact, 'faq.list');
       expect(s.components[faq.definitionId].properties.structuredData, label).toMatchObject({ type: 'boolean', default: true });
       const items = faq.props.items as Array<{ question: string; answer: string }>;
-      // Unset, it takes the property's default: on.
-      expect(faq.props.structuredData, label).toBeUndefined();
+      // A new placement stores the default, on; one without the value takes the property's default.
+      expect(faq.props.structuredData, label).toBe(true);
       expect(ofType((await renderPage(s, contact)).head, 'FAQPage'), label).toHaveLength(1);
-      faq.props.structuredData = true;
+      delete faq.props.structuredData;
       expect(ofType((await renderPage(s, contact)).head, 'FAQPage'), label).toHaveLength(1);
       faq.props.structuredData = false;
       const { head, body } = await renderPage(s, contact);
