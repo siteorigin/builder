@@ -822,13 +822,13 @@ describe('the host’s AI (#769)', () => {
 
   it('lets a guest open the Command Menu and Project health, and still none of the host’s own dialogs (#1853)', () => {
     for (const kind of ['cmdk', 'health', 'settings', 'find']) expect(session.REMOTE_MODALS.has(kind), kind).toBe(true);
-    for (const kind of ['export', 'history', 'code-workspace', 'new-component', 'import-review', 'source']) expect(session.REMOTE_MODALS.has(kind), kind).toBe(false);
+    for (const kind of ['export', 'history', 'code-workspace', 'new-component', 'import-review', 'source', 'page-source', 'edit-definition', 'rename-component']) expect(session.REMOTE_MODALS.has(kind), kind).toBe(false);
   });
 
   it('offers each guest only the Command Menu’s commands its role reaches (#1853)', () => {
     const offered = (role: string, writable: boolean, ids: string[]) => ids.filter((id) => session.guestCommand(id, role, writable));
-    const ALL = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close', 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:posts', 'panel:assets', 'panel:seo', 'undo', 'redo', 'copy', 'paste', 'export', 'history', 'save-version', 'brief', 'newcomponent', 'studio:c1', 'newproject', 'openproject', 'getstarted', 'code-workspace'];
-    const EVERY_GUEST = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close'];
+    const ALL = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close', 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:posts', 'panel:assets', 'panel:seo', 'undo', 'redo', 'copy', 'paste', 'export', 'history', 'save-version', 'brief', 'newcomponent', 'studio:c1', 'newproject', 'openproject', 'getstarted', 'code-workspace', 'client-review', 'share'];
+    const EVERY_GUEST = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close'];
     expect(offered('collaborator', true, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert']);
     // Paused, a collaborator adds and inserts nothing, but keeps its views.
     expect(offered('collaborator', false, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'panel:pages', 'panel:layers', 'panel:insert']);
@@ -854,7 +854,7 @@ describe('the host’s AI (#769)', () => {
     // to a copy editor on the page instead.
     expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'element', owner: footer, nodeId: 'n1' }, r))).toEqual([true, true, true]);
     expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'prop', owner: page, nodeId: 'n1', prop: 'text' }, r))).toEqual([true, true, false]);
-    expect(reaches({ kind: 'form', owner: page, nodeId: 'n1', setting: 'connection' }, 'viewer')).toBe(true);
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'form', owner: page, nodeId: 'n1', setting: 'connection' }, r))).toEqual([true, true, false]);
     // A footer no page shows only a collection's layout could show: never offered.
     const noFooter = structuredClone(state);
     for (const p of Object.values(noFooter.pages) as Array<{ showFooter?: boolean }>) p.showFooter = false;
@@ -869,6 +869,14 @@ describe('the host’s AI (#769)', () => {
     expect(session.shellRole({ remote: admitted({ role: 'viewer' }), snapshot: { workspaceKey: 'remote:join-1' } })).toBe('viewer');
     expect(session.shellRole({ remote: admitted({ role: 'viewer' }), snapshot: { workspaceKey: 'w1' } })).toBeNull();
     expect(session.shellRole({ remote: { phase: 'idle', ended: null }, snapshot: { workspaceKey: 'remote:join-1' } })).toBeNull();
+    // Another join's project, still shown as the next join is admitted, is not this join's.
+    expect(session.shellRole({ remote: admitted({ role: 'viewer' }), snapshot: { workspaceKey: 'remote:join-2' } })).toBeNull();
+  });
+
+  it('lets a guest insert only on a page, never on a collection’s layout (#1853)', () => {
+    expect(session.guestInsertsOn({ kind: 'page', id: home })).toBe(true);
+    for (const kind of ['template', 'archive', 'component']) expect(session.guestInsertsOn({ kind, id: 'x' }), kind).toBe(false);
+    expect(session.guestInsertsOn(null)).toBe(false);
   });
 
   it('follows this join’s own AI requests, never another join’s, and lets them go when the join ends', async () => {

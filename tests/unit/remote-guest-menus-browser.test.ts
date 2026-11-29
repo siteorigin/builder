@@ -118,7 +118,7 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
     return page.locator('[role="option"] .cmdk-label').allTextContents();
   };
-  const COMMANDS = ['Leave live session…', 'Close project', 'Open AI chat', 'Site styles', 'Redirects', 'Add page…', 'Export or publish your website…', 'History…', 'Saved versions…', 'Project brief', 'Undo', 'Redo', 'Create component…', 'Project health…', 'Settings…', 'Find and replace…', 'Show the page outline'];
+  const COMMANDS = ['Leave live session…', 'Close project', 'New project…', 'Open project…', 'Preview at phone width', 'Open AI chat', 'Site styles', 'Redirects', 'Add page…', 'Export or publish your website…', 'History…', 'Saved versions…', 'Project brief', 'Undo', 'Redo', 'Create component…', 'Project health…', 'Settings…', 'Find and replace…', 'Show the page outline'];
   const PANELS = ['Show the Pages panel', 'Show the Content panel', 'Show the Layers panel', 'Show the Insert panel', 'Show the Assets panel', 'Show the SEO panel'];
   /** Which of `labels` the menu lists, each searched for on its own. */
   const listed = async (labels: string[]) => {
@@ -128,9 +128,9 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
   };
 
   it.each([
-    ['collaborator', ['Leave live session…', 'Open AI chat', 'Site styles', 'Redirects', 'Add page…', 'Project health…', 'Settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Layers panel', 'Show the Insert panel']],
-    ['viewer', ['Leave live session…', 'Site styles', 'Redirects', 'Project health…', 'Settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Layers panel', 'Show the Insert panel']],
-    ['copy-editor', ['Leave live session…', 'Project health…', 'Settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Layers panel']]
+    ['collaborator', ['Leave live session…', 'Preview at phone width', 'Open AI chat', 'Site styles', 'Redirects', 'Add page…', 'Project health…', 'Settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Layers panel', 'Show the Insert panel']],
+    ['viewer', ['Leave live session…', 'Preview at phone width', 'Site styles', 'Redirects', 'Project health…', 'Settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Layers panel', 'Show the Insert panel']],
+    ['copy-editor', ['Leave live session…', 'Preview at phone width', 'Project health…', 'Settings…', 'Find and replace…', 'Show the page outline'], ['Show the Pages panel', 'Show the Layers panel']]
   ] as const)('opens for a %s with only the commands and panels its role reaches', async (role, commands, panels) => {
     await load(role);
     expect(await listed(COMMANDS)).toEqual(commands);
@@ -154,7 +154,7 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     await samples.locator('.sample-area-toggle', { hasText: 'Site settings' }).click();
     return {
       warnings: await page.locator('[data-group="warnings"] .health-row').count(),
-      buttons: new Set(await page.locator('.health-body button').allTextContents()),
+      buttons: new Set((await page.locator('.health-body button').allTextContents()).map((t) => t.trim())),
       keeps: await samples.locator('.sample-keep').count(),
       siteRow: await samples.locator('.health-row', { hasText: 'Site description' }).getByRole('button').allTextContents()
     };
@@ -174,6 +174,10 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     expect(seen.keeps).toBe(0);
     // A site setting opens in Site styles, which a copy editor does not have.
     expect(seen.siteRow).toEqual(role === 'copy-editor' ? [] : ['Go to Default description']);
+    // A sample contact detail is replaced by a collaborator; a guest that cannot edit finds it on the pages.
+    const replaces = role === 'collaborator';
+    expect(seen.buttons.has('Find on pages…')).toBe(!replaces);
+    expect(seen.buttons.has('Replace everywhere…') || seen.buttons.has('Replace on pages…')).toBe(replaces);
   });
 
   it('opens Project health on this computer with its own actions', async () => {
@@ -182,5 +186,17 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     for (const own of ['Open in Assets', 'Reinstall', 'Keep it', 'Show headings']) expect(seen.buttons.has(own), own).toBe(true);
     expect(seen.keeps).toBeGreaterThan(0);
     expect(seen.siteRow).toEqual(['Go to Default description', 'Keep as is']);
+    expect(seen.buttons.has('Replace everywhere…') || seen.buttons.has('Replace on pages…')).toBe(true);
+    expect(seen.buttons.has('Find on pages…')).toBe(false);
+  });
+
+  it('finds words on the pages for a collaborator, and leaves a copy editor to Find and replace for them', async () => {
+    const heading = 'Calm, considered spaces';
+    await load('collaborator');
+    expect((await menuRows(heading)).some((row) => row.includes(heading))).toBe(true);
+    await load('copy-editor');
+    const rows = await menuRows(heading);
+    expect(rows.some((row) => row.includes(heading) && !row.includes('“'))).toBe(false);
+    expect(rows.some((row) => row.startsWith('Search all site content for') || row.startsWith('Open'))).toBe(true);
   });
 });

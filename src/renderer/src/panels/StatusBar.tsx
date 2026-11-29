@@ -482,7 +482,8 @@ function SampleActions({ kind, state, readOnly, onKept }: { kind: SampleContactK
     <>
       {g.matches.length > 0 && (
         <button className="btn btn-sm" onClick={() => setState({ modal: { kind: 'find', query: g.value, sample: g.kind } })}>
-          {g.identity ? 'Replace on pages…' : 'Replace everywhere…'}
+          {/* A guest that cannot edit now finds it on the pages: Find and replace replaces nothing for it. */}
+          {role && readOnly ? 'Find on pages…' : g.identity ? 'Replace on pages…' : 'Replace everywhere…'}
         </button>
       )}
       {g.identity && identity && (
@@ -1011,6 +1012,8 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
   // A guest (#1853) replaces what its role reaches; keeping any as it is stays the host's to decide.
   const role = useStore(shellRole);
   const keeps = !readOnly && !role;
+  // A copy editor (#1318) replaces words and pictures while the host has not paused it.
+  const copyEditing = useStore((s) => !!s.snapshot?.readOnly?.copyOnly && !s.snapshot.readOnly.copyOnly.paused);
   const areas = useMemo(() => sampleInventory(state, samples), [state, samples]);
   const total = areas.reduce((n, a) => n + a.count, 0);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey ?? '');
@@ -1134,7 +1137,13 @@ function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samp
         <SquarePen aria-hidden="true" />
         <span>
           Words and photos the website still shows from the starter or a section’s design.{' '}
-          {readOnly ? (role ? 'The host replaces or keeps them.' : 'You can replace or keep them once the project is editable.') : role ? 'Replace them with your own. Keeping one as it is is the host’s choice.' : 'Replace them with your own, or keep the ones you mean to publish.'}
+          {!role
+            ? readOnly
+              ? 'You can replace or keep them once the project is editable.'
+              : 'Replace them with your own, or keep the ones you mean to publish.'
+            : role === 'viewer'
+              ? 'The host replaces or keeps them.'
+              : `${!readOnly || copyEditing ? 'Replace them with your own.' : 'You can replace them once the host lets you edit again.'} Keeping one as it is is the host’s choice.`}
         </span>
       </p>
       <ul className="health-list" ref={listRef}>

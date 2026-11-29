@@ -136,6 +136,11 @@ export function guestCommand(id: string, role: GuestRole, writable: boolean): bo
   return GUEST_COMMANDS.has(id);
 }
 /**
+ * Whether a guest's insert can land where things go now (#1853): only on a page. A collection's layout, shown in
+ * Preview for an entry a visitor went to, is the host's, which refuses anything put there.
+ */
+export const guestInsertsOn = (owner: { kind: string } | null): boolean => owner?.kind === 'page';
+/**
  * Whether a guest reaches the shared header or footer, or a page's element, on one of the host's pages: the editor
  * never opens a collection's layout or a component for a guest to edit (Editor), so a part only a post's page shows
  * is out of reach.

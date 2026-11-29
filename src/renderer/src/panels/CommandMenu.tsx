@@ -20,7 +20,7 @@ import { insertChoices, insertLanding } from '../lib/command-inserts';
 import { useAskAiKeys } from '../lib/ask-ai-key';
 import { LEFT_TABS } from './LeftTabs';
 import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
-import { confirmLeaveLive, guestCommand, guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
+import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
 import type { ContentField } from '../lib/find-content';
 
 interface Cmd {
@@ -283,8 +283,9 @@ export function CommandMenu() {
     };
     const lower = t.toLowerCase();
     // A guest is shown only what it can be taken to: never a post (Content is the host's) or a part only a collection's
-    // layout shows, and a setting only where its role has that view.
-    const reachesField = (f: ContentField) => !role || (!f.entry && (f.destination ? guestReaches(f.destination, role, snap.state) : guestReachesOwner(snap.state, f.owner)));
+    // layout shows, and a setting only where its role has that view. A copy editor's Inspector is its own, which these
+    // open at a field of the other's: it finds words in Find and replace.
+    const reachesField = (f: ContentField) => !role || (role !== 'copy-editor' && !f.entry && (f.destination ? guestReaches(f.destination, role, snap.state) : guestReachesOwner(snap.state, f.owner)));
     const whereOf = (x: (typeof sections)[number]) => (x.ref.owner.kind === 'page' ? (snap.state.pages[x.ref.owner.id]?.title ?? '') : x.ref.owner.id === 'header' ? 'Header' : 'Footer');
     // A section named for the search comes before one that only sits on a page of that name.
     const matching = sections
@@ -327,7 +328,10 @@ export function CommandMenu() {
     const showMore: Cmd[] = more > 0 ? [{ id: 'sec:more', label: `Show ${next} more ${next === 1 ? 'section' : 'sections'}`, onSite: true, stay: true, rank: 3, group: 'On the site', icon: <ChevronDown />, run: () => setSectionLimit((n) => n + 24) }] : [];
     // One preview per field: five hits in one paragraph would otherwise take every row and all open the same place.
     const seen = new Set<string>();
-    const all = t.length < 2 ? [] : findContent(snap.state, t, { limit: 400 }, fields).filter((m) => reachesField(m.field));
+    // Only the fields a guest reaches are searched, so those it does not never take the places of those it does.
+    const all = t.length < 2 ? [] : findContent(snap.state, t, { limit: 400 }, role ? fields.filter(reachesField) : fields);
+    // What a guest is not shown here is still found in Find and replace, which the last row opens.
+    const elsewhere = !!role && t.length >= 2 && all.length === 0 && findContent(snap.state, t, { limit: 1 }, fields).length > 0;
     const hits = all.filter((m) => (seen.has(m.field.key) ? false : (seen.add(m.field.key), true)));
     const words = hits.slice(0, 5).map((m) => {
       // Keeps the match near the start of the row, so a long run of words before it cannot push it out of view.
@@ -348,8 +352,8 @@ export function CommandMenu() {
     });
     // A search that looked through the content and found nothing has nothing more to show in Find and replace. The row
     // says whether Find and replace has more than these previews, or the same matches with room to change them.
-    const fewer = all.length > words.length || t.length < 2;
-    const searchAll: Cmd[] = words.length || t.length < 2 ? [{ id: 'find:all', label: fewer ? `Search all site content for “${t}”` : `Open “${t}” in Find and replace`, onSite: true, rank: 4, group: 'Edit', icon: <Search />, run: () => setState({ modal: { kind: 'find', query: t } }) }] : [];
+    const fewer = all.length > words.length || t.length < 2 || elsewhere;
+    const searchAll: Cmd[] = words.length || t.length < 2 || elsewhere ? [{ id: 'find:all', label: fewer ? `Search all site content for “${t}”` : `Open “${t}” in Find and replace`, onSite: true, rank: 4, group: 'Edit', icon: <Search />, run: () => setState({ modal: { kind: 'find', query: t } }) }] : [];
     return [...placed, ...showMore, ...words, ...searchAll];
   }, [snap, q, sections, fields, clashing, sectionLimit, role]);
   const typed = q.trim().toLowerCase();
@@ -370,7 +374,7 @@ export function CommandMenu() {
     if (c.id === 'redo') return history?.canRedo ? undefined : 'Nothing to redo';
     if (workspace === 'seo' && (c.id === 'copy' || c.id === 'paste' || c.inserts || c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')) return 'Not in the SEO view';
     if (workspace && (c.id === 'copy' || c.id === 'paste' || c.inserts)) return workspace === 'write' ? 'Not while writing a post' : 'Not while previewing a post';
-    if (c.inserts) return readOnly ? 'Read-only' : c.refused;
+    if (c.inserts) return readOnly ? 'Read-only' : role && !guestInsertsOn(currentOwner()) ? 'Only on a page in a live session' : c.refused;
     if (c.id === `panel:${leftTab}`) return 'Already open';
     if (c.id === 'copy') return !editing ? 'Edit mode only' : copyable ? undefined : 'Nothing to copy';
     if (c.id === 'paste') return !editing ? 'Edit mode only' : !pasteable ? 'Nothing copied' : readOnly ? 'Read-only' : undefined;
