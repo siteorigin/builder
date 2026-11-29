@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PerfRecord } from '../../src/shared/perf';
 import type { ProjectState } from '../../src/shared/types';
 import { Collector, Trace } from '../../scripts/perf/results';
-import { ai, AI_EDIT_CASES, aiEdit, aiMeasurements, aiMemory, AI_MEMORY_RUNS, aiMemoryReply, BATCH_REPLY, batch, BATCH_OPERATIONS, batchOperations, canvas, chainFor, chat, CHAT_CASES, CHAT_REPLY_CHECKPOINTS, CHAT_TYPED, chatReply, chatReplyFirst, chatReplyLast, chatSeed, colour, COLOUR_STEPS, colourPath, copiesProblem, coveredMs, create, createAgain, deepest, drag, edit, editBranded, editFullHistory, edits, namedFaces, EDITS, expect as check, expectedCopies, exportAgain, EXPORT_MEMORY_READINGS, exportMemory, exportSite, findHeading, type FixtureFacts, importHeic, importOriginals, importPhotos, installedPackages, installsHere, launch, memory, MEMORY_EDITS, welcome, emptyAppMain, emptyAppSwitches, EMPTY_PAGE, noWindow, memoryPanels, PANEL_DOCK_VIEWS, PANEL_EDITS, PANEL_SIDE_TURNS, PANEL_SIDE_VIEWS, open, reopen, REOPEN_CYCLES, FIRST_SHOW, firstShow, PANELS, panels, panelsInUse, runChain, SITE_WORK, type Scenario, type ScenarioContext, SHOWN_PANELS, storedPhotoSize, switchProject, THUMB_WINDOWS, thumbs, toolCallsReply, layers, LAYERS_KINDS, LAYERS_SAMPLES, LAYERS_SIZES, layersAncestors, layersPage, type LayersKind, history, HISTORY_WINDOWS, photoReads, PHOTO_READ_WINDOWS } from '../../scripts/perf/scenarios';
+import { ai, AI_EDIT_CASES, aiEdit, aiMeasurements, aiMemory, AI_MEMORY_RUNS, aiMemoryReply, BATCH_REPLY, batch, BATCH_OPERATIONS, batchOperations, canvas, chainFor, chat, CHAT_CASES, CHAT_REPLY_CHECKPOINTS, CHAT_TYPED, chatReply, chatReplyFirst, chatReplyLast, chatSeed, colour, COLOUR_STEPS, colourPath, copiesProblem, coveredMs, create, createAgain, deepest, drag, edit, editBranded, editFullHistory, edits, namedFaces, EDITS, expect as check, expectedCopies, exportAgain, EXPORT_MEMORY_READINGS, exportMemory, exportSite, findHeading, type FixtureFacts, importHeic, importOriginals, importPhotos, installedPackages, installsHere, launch, memory, MEMORY_EDITS, welcome, emptyAppMain, emptyAppSwitches, EMPTY_PAGE, noWindow, memoryPanels, PANEL_DOCK_VIEWS, PANEL_EDITS, PANEL_SIDE_TURNS, PANEL_SIDE_VIEWS, open, reopen, REOPEN_CYCLES, quickReopen, QUICK_REOPENS, FIRST_SHOW, firstShow, PANELS, panels, panelsInUse, runChain, SITE_WORK, type Scenario, type ScenarioContext, SHOWN_PANELS, storedPhotoSize, switchProject, THUMB_WINDOWS, thumbs, toolCallsReply, layers, LAYERS_KINDS, LAYERS_SAMPLES, LAYERS_SIZES, layersAncestors, layersPage, type LayersKind, history, HISTORY_WINDOWS, photoReads, PHOTO_READ_WINDOWS } from '../../scripts/perf/scenarios';
 import type { MemoryProbe, MemoryReading } from '../../scripts/perf/memory';
 import { LIBRARY_COUNT, PHOTO_COUNT, photoSpec } from '../../scripts/perf/photos';
 import { FIXTURES } from '../../scripts/perf/fixtures';
@@ -2076,6 +2076,41 @@ describe('memory', () => {
     expect(() => chainFor(['memoryPanels', 'panels'])).toThrow('are run on their own');
     // Each opens the fixture as the warm-up left it: two in one launch would find it changed by the first.
     expect(() => chainFor(['memory', 'memoryPanels'])).toThrow('Memory scenarios (memory, memoryPanels) are run one at a time');
+  });
+
+  it('quickReopen: report each reading, what the reopens left, the preview renderer itself, and whether reopens reused it', () => {
+    expect([QUICK_REOPENS, quickReopen.memory, quickReopen.after]).toEqual([10, true, 'launch']);
+    expect(chainFor(['quickReopen']).map((s) => s.name)).toEqual(['launch', 'quickReopen']);
+    expect(() => chainFor(['quickReopen', 'open'])).toThrow('Memory scenarios (quickReopen) are run on their own');
+    const all = [reading('canvas', 70, 'rest', { editor: 80, preview: 100 }), reading('reopened5', 75, 'rest', { editor: 85, preview: 165 }), reading(`reopened${QUICK_REOPENS}`, 80, 'rest', { editor: 86, preview: 230 }), reading('closed', 72, 'rest', { editor: 80 })];
+    const at = { scenario: 'quickReopen' };
+    const counters = (label: string, documents: number, heap: number) => m('quickReopen.preview', 0, { attrs: { ...at, label, documents, nodes: 1100, listeners: 100, heap: heap * MiB } });
+    // Eleven opens: each clicked 40 ms after Welcome came back from the close before, ready 900 ms (1000 for the 6th) later.
+    const records: PerfRecord[] = [counters('canvas', 2, 9), counters('reopened5', 2, 9), counters(`reopened${QUICK_REOPENS}`, 3, 10)];
+    const pids = [11, 11, 11, 11, 11, 12, 12, 12, 12, 12, 12];
+    for (let open = 0; open <= QUICK_REOPENS; open++) {
+      const t = 10_000 * (open + 1);
+      if (open > 0) records.push(r('quickReopen.closed', t - 40, { attrs: { ...at, open: open - 1 } }));
+      records.push(r('open.requested', t), r('canvas.ready', t + (open === 5 ? 1000 : 900), { attrs: { revision: 0, path: '/', mode: 'edit', studio: false } }), m('quickReopen.opened', t + 1100, { attrs: { ...at, open, previewPid: pids[open] } }));
+    }
+    const got = quickReopen.measure(new Trace(records), facts, all);
+    expect(got.missing).toEqual([]);
+    const v = (k: string) => got.metrics[k].value / (got.metrics[k].unit === 'memory' ? MiB : 1);
+    expect([v('memory.canvas.mem.preview'), v(`memory.reopened${QUICK_REOPENS}.mem.preview`), v('memory.closed.total')]).toEqual([100, 230, 152]);
+    expect([v('memory.quickReopens.growth.mem.preview'), v('memory.firstReopens.growth.mem.preview'), v('memory.laterReopens.growth.mem.preview'), v('memory.quickReopens.growth.total')]).toEqual([130, 65, 65, 146]);
+    expect([v('quickReopen.canvas.preview.documents'), v(`quickReopen.reopened${QUICK_REOPENS}.preview.documents`), v(`quickReopen.reopened${QUICK_REOPENS}.preview.heap`), v('quickReopen.reopened5.preview.listeners')]).toEqual([2, 3, 10, 100]);
+    // Nine of the ten reopens landed in the renderer the open before had; two renderers in all.
+    expect([v('quickReopen.renderersReused'), v('quickReopen.renderers'), v('quickReopen.gapMs'), v('quickReopen.reopenCanvasReady')]).toEqual([9, 2, 40, 900]);
+    // A reopen the canvas never reported ready, an open with no preview renderer, or a reading not taken, is missing, never a zero.
+    const unready = quickReopen.measure(new Trace(records.filter((x) => !(x.name === 'canvas.ready' && x.t === 60_000 + 1000))), facts, all);
+    expect(unready.missing).toEqual(['canvas.ready (reopen 5)']);
+    expect(unready.metrics['quickReopen.reopenCanvasReady']).toBeUndefined();
+    const noPid = quickReopen.measure(new Trace(records.map((x) => (x.name === 'quickReopen.opened' && x.attrs?.open === 3 ? { ...x, attrs: { ...x.attrs, previewPid: -1 } } : x))), facts, all);
+    expect(noPid.missing).toEqual(['quickReopen.opened (with its preview renderer)']);
+    const lacking = quickReopen.measure(new Trace(records.filter((x) => x.name !== 'quickReopen.preview' || x.attrs?.label !== 'reopened5')), facts, all.filter((x) => x.label !== 'closed'));
+    expect(lacking.missing).toEqual(['memory reading closed', 'quickReopen.preview reopened5']);
+    const fewer = quickReopen.measure(new Trace(records.filter((x) => !(x.name === 'quickReopen.opened' && x.attrs?.open === 10))), facts, all);
+    expect(fewer.missing).toEqual([`quickReopen.opened (all ${QUICK_REOPENS + 1} opens)`]);
   });
 
   it('reopen: report Welcome, the canvas and Welcome after the first and last close, and what each stretch left', () => {

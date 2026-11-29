@@ -612,6 +612,27 @@ Welcome shown. Metrics: each reading's, as `memory`'s; and growth: `memory.close
 the closed project left behind), `memory.cycles.growth.*` (`closed5` − `closed1`: what four more opens and closes added
 to it) and `memory.reopen.growth.*` (`closed5` − `welcome`).
 
+**`quickReopen`** (after `launch`, a memory scenario like `memory`, on its own): the fixture opened from its card on
+Welcome, then closed (Close Project) and opened again from its card at once, 10 times in one launch (#1808). The reopen
+is clicked as soon as Welcome is back, within the half second or so Chromium keeps a frame's renderer once the frame
+goes, so a renderer kept for the preview's site can take the new page. Each open is checked as `open` checks it and
+waited for to the canvas reporting that open's home page ready to edit, then looked around as a person does: the first
+two pages after home chosen in Pages until the canvas shows each, home again, Preview and back to Edit with the hero's
+heading shown. Readings at rest: the canvas of the first open (`canvas`), of the 5th reopen (`reopened5`) and of the last
+(`reopened10`), each once it has been looked around, and Welcome 20 s after the last close (`closed`), as `memory`'s
+`closed` is read. Checks: every open opened the fixture whole and writable with the hero's heading in the preview, every
+page chosen was shown, every close left no project open and Welcome shown, and every reopen came within 2 s of Welcome
+being back. Metrics: each reading's, as `memory`'s; growth `memory.quickReopens.growth.*` (`reopened10` − `canvas`: what
+the reopens left the processes holding), `memory.firstReopens.growth.*` (`reopened5` − `canvas`) and
+`memory.laterReopens.growth.*` (`reopened10` − `reopened5`); at each reading on the canvas, what the preview frame's
+renderer itself holds, through a CDP session on the frame straight after the reading's collection:
+`quickReopen.<reading>.preview.documents`, `.nodes` and `.listeners` (`Memory.getDOMCounters`, the whole process) and
+`.heap` (the frame's JavaScript heap in use); over the reopens, `quickReopen.renderersReused` (reopens whose preview frame
+is in the renderer the open before had, by the frame's process as the main process gives it) and
+`quickReopen.renderers` (distinct preview renderers over the 11 opens), `quickReopen.gapMs` (median, Welcome back to the
+card's click) and `quickReopen.reopenCanvasReady` (median, the click to the home page ready to edit: timed in a memory
+scenario, so compare it only with another `quickReopen`'s).
+
 **`aiMemory`** (after `launch`, and only on its own, as `memory`): the fixture opened from its card as `open` opens it,
 untimed and not read; the scripted model server connected as a local provider in native tool mode (no live provider)
 and the window reloaded to take it; then in the AI panel, in Edit mode limited to the home page (This page), the request

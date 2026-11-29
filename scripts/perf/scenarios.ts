@@ -2723,6 +2723,177 @@ export const reopen: Scenario = {
 };
 
 // ---------------------------------------------------------------------------
+// quickReopen
+// ---------------------------------------------------------------------------
+
+/** How many times `quickReopen` closes the fixture and opens it again at once from Welcome (#1808). */
+export const QUICK_REOPENS = 10;
+/** The readings `quickReopen` takes, in order, all at rest: the canvas of the first open, of the 5th and the last
+ *  reopen (each once the canvas has been looked around), and Welcome after the last close. */
+export const QUICK_REOPEN_READINGS = ['canvas', 'reopened5', `reopened${QUICK_REOPENS}`, 'closed'] as const;
+/** The readings on the canvas, each of which also reads the preview's renderer itself. */
+const QUICK_REOPEN_CANVASES = QUICK_REOPEN_READINGS.slice(0, 3);
+/** What its growths compare. */
+export const QUICK_REOPEN_GROWTHS = [
+  ['quickReopens', 'canvas', `reopened${QUICK_REOPENS}`],
+  ['firstReopens', 'canvas', 'reopened5'],
+  ['laterReopens', 'reopened5', `reopened${QUICK_REOPENS}`]
+] as const;
+/** The longest a reopen may come after Welcome is back for the scenario to call it quick: well inside the seconds
+ *  Chromium keeps a frame's renderer after the frame goes. */
+export const QUICK_REOPEN_GAP_MS = 2000;
+/** The pages other than home each open shows on the canvas before the project is closed. */
+const QUICK_REOPEN_PAGES = 2;
+
+/** The name the canvas gives its preview frame (the opening's session), or null with none. */
+const canvasFrameName = (win: Page) => win.evaluate(() => (globalThis as unknown as { document: { querySelector(s: string): { getAttribute(n: string): string | null } | null } }).document.querySelector('.frame-box iframe')?.getAttribute('name') ?? null);
+
+/** The preview frame's renderer as the main process sees it: its pid, or null with no preview frame. */
+async function previewPid(ctx: ScenarioContext): Promise<number | null> {
+  const name = await canvasFrameName(ctx.win);
+  if (!name) return null;
+  return ctx.app.evaluate(({ BrowserWindow }, frameName) => {
+    for (const w of BrowserWindow.getAllWindows()) {
+      if (w.isDestroyed() || w.webContents.isDestroyed()) continue;
+      const frame = w.webContents.mainFrame.framesInSubtree.find((f) => f.name === frameName);
+      if (frame) return frame.osProcessId;
+    }
+    return null;
+  }, name);
+}
+
+/** What the preview frame's renderer holds, read through a CDP session on the frame (straight after a reading at rest,
+ *  whose collection it follows): its documents, nodes and listeners (`Memory.getDOMCounters`, the whole process) and
+ *  the frame's JavaScript heap in use. */
+async function previewCounters(win: Page): Promise<{ documents: number; nodes: number; listeners: number; heap: number }> {
+  const name = await canvasFrameName(win);
+  const frame = name ? win.frames().find((f) => f.name() === name && f.parentFrame() === win.mainFrame()) : undefined;
+  expect(frame, 'the canvas has no preview frame to read');
+  const session = await win.context().newCDPSession(frame);
+  try {
+    const dom = (await session.send('Memory.getDOMCounters')) as { documents: number; nodes: number; jsEventListeners: number };
+    const heap = (await session.send('Runtime.getHeapUsage')) as { usedSize: number };
+    return { documents: dom.documents, nodes: dom.nodes, listeners: dom.jsEventListeners, heap: heap.usedSize };
+  } finally {
+    await session.detach().catch(() => undefined);
+  }
+}
+
+export const quickReopen: Scenario = {
+  name: 'quickReopen',
+  after: 'launch',
+  memory: true,
+  deadlineMs: 15 * 60_000,
+  description: `The memory of every process of the app, the preview's renderer above all, as the fixture is closed and opened again at once from Welcome ${QUICK_REOPENS} times, each open looked around on the canvas (${QUICK_REOPEN_PAGES} pages and back home, Preview and back to Edit): read on the canvas of the first open, the 5th reopen and the last, and on Welcome after the last close (#1808).`,
+  async run(ctx) {
+    const { win, fixture } = ctx;
+    const probe = ctx.memory;
+    if (!probe) throw new Error('the quickReopen scenario was run without a memory probe');
+    const wait = ctx.restoredAt + FILES_SETTLE_MS - Date.now();
+    if (wait > 0) await sleep(wait);
+    const frame = preview(win);
+    const shownPath = () => frame.locator('html').evaluate(() => (globalThis as unknown as { location: { pathname: string } }).location.pathname);
+    const showPage = async (id: string, route: string, what: string) => {
+      await win.locator(`[data-page="${id}"]`).first().click();
+      // The canvas goes to another page inside its frame, as a visitor's link does.
+      for (const until = Date.now() + 30_000; (await shownPath().catch(() => '')) !== route; await sleep(50)) expect(Date.now() < until, `the canvas never showed ${what} (${route})`);
+      await shows(frame.locator('html[data-so-editing]'), `the canvas showed ${what} (${route}) without its page being editable`, 30_000, 'attached');
+    };
+    /** As a person looks around an open project: other pages, home again, Preview and back to Edit. */
+    const lookAround = async (open: number) => {
+      const snap = await snapshotOf(win);
+      expect(snap, `no project is open in open ${open}`);
+      const pagesRail = win.locator('.rail button[data-rail="pages"]');
+      if ((await pagesRail.getAttribute('aria-pressed')) !== 'true') await pagesRail.click();
+      const others = snap.state.site.pageOrder.filter((id) => id !== fixture.homePageId && snap.state.pages[id]).slice(0, QUICK_REOPEN_PAGES);
+      expect(others.length === QUICK_REOPEN_PAGES, `the ${fixture.spec.name} fixture has ${others.length} pages besides home, not ${QUICK_REOPEN_PAGES}`);
+      for (const id of others) await showPage(id, snap.state.pages[id].route, snap.state.pages[id].title);
+      await showPage(fixture.homePageId, fixture.homeRoute, 'the home page');
+      await win.getByRole('radio', { name: 'Preview', exact: true }).first().click();
+      await shows(frame.locator('html:not([data-so-editing])'), `the canvas never left editing for Preview in open ${open}`, 30_000, 'attached');
+      await win.getByRole('radio', { name: 'Edit', exact: true }).first().click();
+      await shows(frame.locator('html[data-so-editing]'), `the canvas never came back to editing from Preview in open ${open}`, 30_000, 'attached');
+      await shows(frame.getByRole('heading', { name: fixture.heading, exact: true, level: 1 }), `the home hero's heading is not in the preview after looking around in open ${open}`, 30_000);
+    };
+    const readCanvas = async (label: string) => {
+      await probe.rest(label);
+      const c = await previewCounters(win);
+      await ctx.mark('quickReopen.preview', { scenario: 'quickReopen', label, ...c });
+    };
+    let shownAt = 0;
+    for (let open = 0; open <= QUICK_REOPENS; open++) {
+      // Opened as `open` opens it, to the canvas reporting this open's home page ready to edit: the (open + 1)th open
+      // of the launch, never an earlier one's.
+      const gap = open === 0 ? 0 : Date.now() - shownAt;
+      await openFromWelcome(ctx);
+      if (open > 0) expect(gap <= QUICK_REOPEN_GAP_MS, `reopen ${open} came ${gap} ms after Welcome was back, not at once`);
+      const ready = (t: Trace) => {
+        const asked = t.all('open.requested', inProc('renderer'));
+        return asked.length === open + 1 ? t.first('canvas.ready', homeReady(fixture), asked[open].t) : undefined;
+      };
+      expect(ready(await ctx.waitTrace((t) => !!ready(t), 30_000)), `the canvas never reported the home page ready to edit in open ${open + 1}`);
+      await checkOpened(ctx);
+      await ctx.mark('quickReopen.opened', { scenario: 'quickReopen', open, previewPid: (await previewPid(ctx)) ?? -1 });
+      await lookAround(open + 1);
+      if (open === 0) await readCanvas('canvas');
+      else if (open === 5 || open === QUICK_REOPENS) await readCanvas(`reopened${open}`);
+      const closed = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.projects.close());
+      expect(closed.ok, `the project did not close after open ${open + 1}`);
+      await win.locator('.welcome').waitFor({ timeout: 60_000 });
+      expect((await snapshotOf(win)) === null, `a project is still open after close ${open + 1}`);
+      shownAt = Date.now();
+      await ctx.mark('quickReopen.closed', { scenario: 'quickReopen', open });
+    }
+    // The same age as `memory`'s closed reading, so the preview's renderer has gone.
+    await sleep(CLOSED_AFTER_MS);
+    await probe.rest('closed');
+  },
+  measure(trace, fixture, readings = []) {
+    const m = new Collector();
+    const reading = (label: string) => readings.find((r) => r.label === label && r.kind === 'rest');
+    for (const label of QUICK_REOPEN_READINGS) readingMetrics(m, label, reading(label));
+    for (const [name, from, to] of QUICK_REOPEN_GROWTHS) growthMetrics(m, name, reading(from), reading(to));
+    // What the preview's renderer holds at each reading on the canvas, as it says itself.
+    const counters = (label: string) => m.need(`quickReopen.preview ${label}`, trace.first('quickReopen.preview', (r) => forScenario('quickReopen', 'main')(r) && r.attrs?.label === label));
+    for (const label of QUICK_REOPEN_CANVASES) {
+      const c = counters(label);
+      if (!c) continue;
+      for (const k of ['documents', 'nodes', 'listeners'] as const) m.count(`quickReopen.${label}.preview.${k}`, Number(c.attrs?.[k]));
+      m.count(`quickReopen.${label}.preview.heap`, Number(c.attrs?.heap), 'memory');
+    }
+    // Each reopen: whether its preview frame landed in the renderer the open before had, how soon after Welcome it came,
+    // and how long it took from the click to the home page ready to edit.
+    const opens = trace.all('quickReopen.opened', forScenario('quickReopen', 'main'));
+    if (opens.length !== QUICK_REOPENS + 1) {
+      m.need(`quickReopen.opened (all ${QUICK_REOPENS + 1} opens)`, undefined);
+      return m;
+    }
+    const pids = opens.map((r) => Number(r.attrs?.previewPid));
+    if (pids.some((p) => !(p > 0))) m.need('quickReopen.opened (with its preview renderer)', undefined);
+    m.count('quickReopen.renderersReused', pids.slice(1).filter((p, i) => p === pids[i]).length);
+    m.count('quickReopen.renderers', new Set(pids).size);
+    const asked = trace.all('open.requested', inProc('renderer'));
+    const closes = trace.all('quickReopen.closed', forScenario('quickReopen', 'renderer'));
+    const gaps: number[] = [];
+    const times: number[] = [];
+    for (let i = 1; i <= QUICK_REOPENS; i++) {
+      // From Welcome back after the close before (the editor's mark) to the card's click, and from the click to the
+      // home page ready to edit.
+      const closed = closes.find((r) => r.attrs?.open === i - 1);
+      if (closed && asked[i]) gaps.push(asked[i].t - closed.t);
+      else m.need(`quickReopen.closed and open.requested (reopen ${i})`, undefined);
+      // This open's, never the next one's.
+      const ready = asked[i] && trace.first('canvas.ready', homeReady(fixture), asked[i].t, asked[i + 1]?.t);
+      if (ready) times.push(ready.t - asked[i].t);
+      else m.need(`canvas.ready (reopen ${i})`, undefined);
+    }
+    if (gaps.length === QUICK_REOPENS) m.ms('quickReopen.gapMs', median(gaps));
+    if (times.length === QUICK_REOPENS) m.ms('quickReopen.reopenCanvasReady', median(times));
+    return m;
+  }
+};
+
+// ---------------------------------------------------------------------------
 // exportMemory
 // ---------------------------------------------------------------------------
 
@@ -7851,7 +8022,7 @@ export const sourceSync: Scenario = {
 /** The scenarios that show every panel, Insert among them, before `thumbs` could run in the same launch. */
 const PANEL_TOURS = ['firstShow', 'panels', 'panelsInUse'] as const;
 
-export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, cmdk, assets, importPhotos, importOriginals, importHeic, history, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads];
+export const SCENARIOS: Scenario[] = [launch, open, firstShow, edit, editFullHistory, edits, batch, panels, panelsInUse, layers, chat, aiEdit, ai, canvas, outlineScroll, drag, colour, thumbs, exportSite, exportAgain, cmdk, assets, importPhotos, importOriginals, importHeic, history, editBranded, switchProject, create, createAgain, memory, welcome, previewImages, memoryPanels, noWindow, reopen, quickReopen, memoryBrowse, aiMemory, sourceSync, exportMemory, postsImport, photoReads];
 
 /**
  * The scenarios to run in one launch for those asked for: each with every one it follows, in the order of SCENARIOS
