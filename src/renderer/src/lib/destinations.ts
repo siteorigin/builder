@@ -42,6 +42,15 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
     const pair = getTheme(state.site.themeId).contrastPairs?.find((p) => p.id === contrast.pairId);
     return { kind: 'colors', scheme: contrast.scheme, ...(pair ? { token: pair.fg } : {}) };
   }
+  // Text a placement's design makes hard to read with a colour the placement chose: that property, in the Inspector.
+  if ((d.code === 'TEXT_CONTRAST_LOW' || d.code === 'TEXT_CONTRAST_UNVERIFIED') && d.prop && d.nodeId && d.owner && (d.owner.kind === 'page' || d.owner.kind === 'shell')) {
+    const owner = d.owner as OwnerRef;
+    const tree = treeFor(state, owner);
+    const node = tree && Object.hasOwn(tree.nodes, d.nodeId) ? tree.nodes[d.nodeId] : undefined;
+    const def = node?.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    const schema = def && Object.hasOwn(def.properties, d.prop) ? def.properties[d.prop] : undefined;
+    return schema?.type === 'token' ? { kind: 'prop', owner, nodeId: d.nodeId, prop: d.prop } : null;
+  }
   // An old address that sends visitors nowhere, or not straight there, is fixed in its row of Redirects.
   if (!d.owner && d.site?.startsWith('redirect:')) return { kind: 'site', field: 'redirects' };
   // A placement missing a value its component requires: its field, in the Inspector.

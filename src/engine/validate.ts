@@ -71,6 +71,12 @@ export interface Diagnostic {
    * health can list it in short under its page and section. No part of telling it apart either.
    */
   sample?: SampleNaming;
+  /**
+   * For text a placement's design makes hard to read (engine/element-contrast.ts): the placement's site style property
+   * its colour comes from, so Project health opens that control. Where to fix it, not what the problem is: no part of
+   * telling it apart.
+   */
+  prop?: string;
 }
 
 /** A sample finding's short name (Diagnostic.sample). */

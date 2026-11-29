@@ -1,13 +1,17 @@
-import type { GraphNode, NodeTree, OwnerRef, ProjectState, StyleProps, StyleValue, TokenDef } from '@shared/types';
-import { isBinding, parseStyleScopeKey } from '@shared/types';
-import { cascadeStyles, followedText, isGradient, linkOf, parseCustomCss, textMetrics, tokenVar } from '@shared/styles';
+import type { ComponentDefinition, GraphNode, InstanceNode, NodeTree, OwnerRef, ProjectState, ResponsiveStyles, StyleProps, StyleValue, TokenDef } from '@shared/types';
+import { TEXT_TAGS, isBinding, parseStyleScopeKey, repeatProp, slotChildren, slotFallback } from '@shared/types';
+import { cascadeStyles, followedText, isGradient, isStylePropRef, linkOf, parseCustomCss, styleBindingProblem, textMetrics, tokenVar, type StyleLayer } from '@shared/styles';
+import { designLayers, selectedVariants } from '@shared/variants';
+import { liveItemStyles } from '@shared/item-styles';
+import { evaluate, rendersIn, type Scope } from '@generator/checks';
 import { parseColor, type Rgba } from '@shared/color';
 import { compositeOver, contrastBetween, formatRatio, relativeLuminance, TEXT_CONTRAST } from '@shared/contrast';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { getTheme } from '@catalogue/index';
 import { showsPart } from '@shared/page-shell';
-import { detachedClasses, effectiveTokens, pageNodeClass } from '@generator/index';
+import { detachedClasses, effectiveTokens, keepWeakerHides, nodeClass, overrideClass, pageNodeClass, variantClass } from '@generator/index';
+import { placementStart } from './detach';
 import { paintsPicture } from '@generator/background';
 import { displayName } from './tree';
 import { rulesOf, themePaintRules, type ThemeLayoutRules } from './theme-layout-rules';
@@ -27,8 +31,13 @@ import type { Keeper } from './validation-cache';
  *   over black to it over white, and is said to need checking when any may be hard to read. A picture with no overlay, or a gradient one, can't be measured,
  *   so its text is said to need checking rather than passed.
  * - Only what is known for certain is measured, since a wrong warning is worse than a missed one. The page starts
- *   with the theme's text colour on its page background; inside a placed component, whose own markup and stylesheet
- *   may paint anything, nothing is known until an element of the page sets a colour or a background again. A theme
+ *   with the theme's text colour on its page background; inside a placed code component, whose own markup and
+ *   stylesheet may paint anything, nothing is known until an element of the page sets a colour or a background again.
+ *   A placed managed component's design is read as its placement renders it (#1893): its elements' styles, the chosen
+ *   options and the placement's own changes, cascaded as the stylesheet does, with each site style property at the
+ *   token the placement chose, its values deciding its conditions and its lists' items. What is placed in its slots
+ *   sits where the design shows them. A component placed inside the design, and a part its UI state decides, are not
+ *   read. A finding there names the placement, and the property its colour comes from when there is one. A theme
  *   rule that may paint an element, custom CSS that may, a width range of its container, a fade (opacity), an inset
  *   shadow or a colour this cannot read leaves its text unmeasured; an element positioned or moved away from where it
  *   sits leaves what is behind it unknown. Text that may not render (a condition, a collection's items, a bound text)
@@ -77,6 +86,10 @@ interface Paint {
   px: number | null | undefined;
   /** The weight set on the way; undefined for the theme's own, null for one this can't read. */
   weight: number | null | undefined;
+  /** The placement's site style property the text colour comes from, inside a managed design. */
+  fgProp?: string;
+  /** The placement's site style property the background comes from, inside a managed design. */
+  bgProp?: string;
 }
 
 type Key = `${Size}|${PaletteScheme}`;
@@ -171,9 +184,36 @@ function lowest(fg: Rgba, ground: Ground): { ratio: number; at: Worst } {
 }
 
 const HEADING = /^h[1-6]$/;
+const TEXT_TAG_SET = new Set<string>(TEXT_TAGS);
+
+/** One element of a managed design as its placement renders it (see `inside`). */
+interface DesignView {
+  /** The classes its markup carries, which a theme's rules may name. */
+  classes: string[];
+  /** The tag it renders with; anything else (undefined) when that is not known. */
+  tag: unknown;
+  /** Its rules, weakest first: the design's own and its options', then the placement's changes. */
+  layers: StyleLayer[];
+  /** The token a site style property of the design paints in this placement. */
+  follow: (prop: string) => string | undefined;
+}
+
+/**
+ * A text as it renders: a page's text node as it is, or a design's with its words and tag at the values its placement
+ * gives them.
+ */
+interface TextView {
+  text: unknown;
+  rich: boolean;
+  /** Its tag, or anything else (a binding left unresolved) when that is not known. */
+  tag: unknown;
+  name?: string;
+}
+
+const pageText = (n: GraphNode & { kind: 'text' }): TextView => ({ text: n.text, rich: !!n.rich, tag: n.tag, name: n.name });
 
 /** Whether rich text holds a heading, which its own style sizes. */
-function richHeading(n: GraphNode & { kind: 'text' }): boolean {
+function richHeading(n: TextView): boolean {
   if (!n.rich) return false;
   try {
     return toRichText(n.text).some((b) => /^h[1-6]$/.test(String((b as { type?: unknown }).type)));
@@ -183,7 +223,7 @@ function richHeading(n: GraphNode & { kind: 'text' }): boolean {
 }
 
 /** Whether text may be large enough to need only 3:1. */
-function mayBeLarge(n: GraphNode & { kind: 'text' }, p: Paint): boolean {
+function mayBeLarge(n: TextView, p: Paint): boolean {
   if (richHeading(n)) return true;
   const heading = typeof n.tag !== 'string' || HEADING.test(n.tag);
   if (p.px === undefined) return heading;
@@ -191,8 +231,8 @@ function mayBeLarge(n: GraphNode & { kind: 'text' }, p: Paint): boolean {
   return p.px >= 24 || (p.px >= 18.66 && (p.weight === undefined ? heading : p.weight === null || p.weight >= 700));
 }
 
-/** Whether a text node shows any text. */
-function showsText(n: GraphNode & { kind: 'text' }): boolean {
+/** Whether a text shows any text. */
+function showsText(n: TextView): boolean {
   // Bound text may be empty.
   if (isBinding(n.text)) return false;
   if (n.rich) {
@@ -205,8 +245,8 @@ function showsText(n: GraphNode & { kind: 'text' }): boolean {
   return typeof n.text === 'string' && n.text.trim() !== '';
 }
 
-/** A few words of what a text says, to name it by. */
-function quote(state: ProjectState, n: GraphNode & { kind: 'text' }): string {
+/** A few words of what a text says, to name it by; `kind` names it when it says nothing that can be quoted. */
+function quote(n: TextView, kind: () => string): string {
   if (n.name) return `“${n.name}”`;
   let text = '';
   try {
@@ -215,7 +255,7 @@ function quote(state: ProjectState, n: GraphNode & { kind: 'text' }): string {
     /* named by its kind */
   }
   const words = text.replace(/\s+/g, ' ').trim();
-  if (!words) return `the ${displayName(state, n).toLowerCase()}`;
+  if (!words) return `the ${kind().toLowerCase()}`;
   return `the text “${words.length > 40 ? `${words.slice(0, 40).trimEnd()}…` : words}”`;
 }
 
@@ -266,9 +306,18 @@ export function bodyPaints(css: string): boolean {
 
 interface Finding {
   code: 'TEXT_CONTRAST_LOW' | 'TEXT_CONTRAST_UNVERIFIED';
+  /** The node it is reported on: the text, or the page's placement whose design shows it. */
   nodeId: string;
   /** What kind of finding it is, for telling them apart. */
   kind: string;
+  /** Where it is, for telling it apart (Diagnostic.site): the text's node, or the placement's, its design's node and the list items it is in. */
+  site: string;
+  /** The text as it renders, to name it by. */
+  view: TextView;
+  /** What the text is called when it says nothing that can be quoted. */
+  kindName: () => string;
+  /** The placement whose design shows the text, and the property each place's colours came from. */
+  placement?: { label: string; def: ComponentDefinition; props: Array<{ fg?: string; bg?: string }> };
   keys: Key[];
   /** The lowest contrast found, where over a picture it was, and the highest minimum any of its places needs. */
   worst?: { ratio: number; min: number; at: Worst };
@@ -324,10 +373,11 @@ function treeContrast(
 ): Diagnostic[] {
   if (!tree || typeof tree !== 'object' || !tree.nodes || !Array.isArray(tree.rootIds)) return [];
   const found = new Map<string, Finding>();
-  const record = (f: Omit<Finding, 'keys' | 'worst' | 'best'>, key: Key, worst?: Finding['worst']) => {
-    const id = `${f.code}|${f.nodeId}|${f.kind}`;
-    const kept = found.get(id) ?? found.set(id, { ...f, keys: [] }).get(id)!;
+  const record = (f: Omit<Finding, 'keys' | 'worst' | 'best'>, key: Key, worst?: Finding['worst'], p?: Paint) => {
+    const id = `${f.code}|${f.site}`;
+    const kept = found.get(id) ?? found.set(id, { ...f, ...(f.placement ? { placement: { ...f.placement, props: [] } } : {}), keys: [] }).get(id)!;
     kept.keys.push(key);
+    kept.placement?.props.push({ fg: p?.fgProp, bg: p?.bgProp });
     if (worst && (!kept.worst || worst.ratio < kept.worst.ratio)) kept.worst = { ...worst, min: Math.max(worst.min, kept.worst?.min ?? 0) };
     else if (worst && kept.worst) kept.worst.min = Math.max(kept.worst.min, worst.min);
     if (worst && (kept.best === undefined || worst.ratio > kept.best)) kept.best = worst.ratio;
@@ -347,37 +397,54 @@ function treeContrast(
    * Inside a placed component: nothing is known of what paints it but where it is hidden. Text placed in it keeps the
    * size it would have, since a component's stylesheet sizes its own text, not what is placed in its slots.
    */
-  const unknown = (p: Paint): Paint => ({ ...p, fg: null, ground: null, picture: null, chosen: false });
+  const unknown = (p: Paint): Paint => ({ ...p, fg: null, ground: null, picture: null, chosen: false, fgProp: undefined, bgProp: undefined });
 
-  /** The paints inside an element, from the ones around it; null when nothing inside can be read. */
-  const inside = (n: GraphNode & { kind: 'element' | 'text' }, around: Paints): Paints | null => {
-    const tag = n.tag;
+  /**
+   * The paints inside an element, from the ones around it; null when nothing inside can be read. A page's element is
+   * read from its own styles; a design's from `design`: the classes and tag it renders with, its layers of rules, and
+   * what each site style property it follows paints in its placement.
+   */
+  const inside = (n: GraphNode & { kind: 'element' | 'text' }, around: Paints, design?: DesignView): Paints | null => {
+    const tag = design ? design.tag : n.tag;
     // A card renders as the runtime's link while its destination resolves; one with an action, inside one.
     const acts = n.kind === 'element' && n.action !== undefined && n.action !== null;
     const linked = acts || (n.kind === 'element' && n.link !== undefined && n.link !== null);
     const renders = typeof tag === 'string' ? [tag, ...(linked ? ['a'] : [])] : undefined;
     const runtime = acts ? ['so-card-link', 'so-action', 'so-action--image'] : linked ? ['so-card-link'] : [];
-    if (theme.reaches([pageNodeClass(n.id), ...detachedClasses(n), ...runtime], renders)) return null;
-    const styles = n.styles && typeof n.styles === 'object' ? n.styles : {};
+    if (theme.reaches([...(design ? design.classes : [pageNodeClass(n.id), ...detachedClasses(n)]), ...runtime], renders)) return null;
+    const layers: StyleLayer[] = design ? design.layers : [{ styles: n.styles, strength: 1 }];
     /** The sizes custom CSS may paint at: nothing inside can be read there. */
     const custom = new Set<Size>();
-    for (const [scope, props] of Object.entries(styles)) {
-      const parsed = parseStyleScopeKey(scope);
-      if (!parsed || parsed.state || !props || typeof props !== 'object') continue;
-      const resting = (RESTING as readonly string[]).includes(parsed.scope);
-      // A container's width this can't know decides it.
-      if (!resting && Object.keys(props).some((p) => READ_PROPS.has(p))) return null;
-      const css = (props as StyleProps).customCss;
-      if (typeof css === 'string' && parseCustomCss(css).decls.some((d) => PAINT_CSS.test(d.slice(0, d.indexOf(':')).trim().toLowerCase())))
-        for (const size of parsed.scope === 'base' || !resting ? SIZES : [parsed.scope as Size]) custom.add(size);
+    for (const layer of layers) {
+      const styles = layer.styles && typeof layer.styles === 'object' ? layer.styles : {};
+      for (const [scope, props] of Object.entries(styles)) {
+        const parsed = parseStyleScopeKey(scope);
+        if (!parsed || parsed.state || !props || typeof props !== 'object') continue;
+        const resting = (RESTING as readonly string[]).includes(parsed.scope);
+        // A container's width this can't know decides it.
+        if (!resting && Object.keys(props).some((p) => READ_PROPS.has(p))) return null;
+        const css = (props as StyleProps).customCss;
+        if (typeof css === 'string' && parseCustomCss(css).decls.some((d) => PAINT_CSS.test(d.slice(0, d.indexOf(':')).trim().toLowerCase())))
+          for (const size of parsed.scope === 'base' || !resting ? SIZES : [parsed.scope as Size]) custom.add(size);
+      }
     }
-    const won = cascadeStyles([{ styles: n.styles, strength: 1 }]);
+    const won = cascadeStyles(layers);
     const out: Paints = new Map();
     for (const { scheme, tokens, read } of palettes)
       for (const size of SIZES) {
         const key: Key = `${size}|${scheme}`;
         const p = around.get(key)!;
-        const at = won[size] ?? {};
+        // A rule following a site style property paints the token its placement chose for it.
+        const followed: Record<string, string> = {};
+        const at: StyleProps = { ...(won[size] ?? {}) };
+        for (const [prop, v] of Object.entries(at)) {
+          if (!isStylePropRef(v)) continue;
+          const token = design?.follow(v.$prop);
+          if (token) {
+            at[prop] = { token };
+            followed[prop] = v.$prop;
+          } else delete at[prop];
+        }
         if (p.off || at.hidden === true) {
           out.set(key, { ...p, off: true });
           continue;
@@ -394,6 +461,7 @@ function treeContrast(
         if (position === 'absolute' || position === 'fixed' || offset || ['translateX', 'translateY', 'rotate', 'scale'].some((t) => at[t] !== undefined)) [next.ground, next.picture] = [null, null];
         if (at.background !== undefined) {
           next.chosen = true;
+          next.bgProp = followed.background;
           const bg = typeof at.background === 'string' && isGradient(at.background) ? null : read(at.background);
           // A colour over a bare picture covers it, or lets it show through: either way it is measured as it is. Over a
           // gradient overlay, only one that covers it can be.
@@ -402,6 +470,7 @@ function treeContrast(
         }
         const image = at.backgroundImage;
         // One the site can't paint writes nothing, so a picture set elsewhere for this size may still show.
+        if (image !== undefined) next.bgProp = undefined;
         if (image !== undefined && !paintsPicture(image, state.assets.assets)) [next.ground, next.picture] = [null, null];
         else if (image !== undefined) {
           next.chosen = true;
@@ -423,6 +492,7 @@ function treeContrast(
         if (at.color !== undefined) {
           next.chosen = true;
           next.fg = read(at.color);
+          next.fgProp = followed.color;
         }
         if (at.textStyle !== undefined && (at.fontSize !== undefined || at.fontWeight !== undefined)) {
           // Which of them wins depends on where each is set: the size and weight are not known.
@@ -446,21 +516,131 @@ function treeContrast(
     return out;
   };
 
-  const check = (n: GraphNode & { kind: 'text' }, paints: Paints) => {
-    if (!showsText(n)) return;
+  /**
+   * Measure a text where it renders. `at` is where it is reported: the text itself, or the page's placement whose design
+   * shows it, with that design's node and the list items it is shown for.
+   */
+  const check = (n: GraphNode & { kind: 'text' }, view: TextView, paints: Paints, at?: { inst: InstanceNode; def: ComponentDefinition; label: string; items: string[] }) => {
+    if (!showsText(view)) return;
+    const kindName = () => displayName(state, n);
+    const placed = at ? { label: at.label, def: at.def, props: [] } : undefined;
+    const base = { nodeId: at ? at.inst.id : n.id, view, kindName, ...(placed ? { placement: placed } : {}) };
+    const site = (kind: string) => JSON.stringify(at ? [at.inst.id, n.id, ...(at.items.length ? [at.items] : []), kind] : [n.id, kind]);
     for (const [key, p] of paints) {
       if (p.off || !p.chosen) continue;
       if (p.picture) {
-        record({ code: 'TEXT_CONTRAST_UNVERIFIED', nodeId: n.id, kind: p.picture }, key);
+        record({ ...base, code: 'TEXT_CONTRAST_UNVERIFIED', kind: p.picture, site: site(p.picture) }, key, undefined, p);
         continue;
       }
       if (!p.fg || !p.ground) continue;
-      const min = mayBeLarge(n, p) ? LARGE_TEXT_CONTRAST : TEXT_CONTRAST;
-      const { ratio, at } = lowest(p.fg, p.ground);
+      const min = mayBeLarge(view, p) ? LARGE_TEXT_CONTRAST : TEXT_CONTRAST;
+      const { ratio, at: where } = lowest(p.fg, p.ground);
       if (ratio >= min) continue;
-      if (p.ground.exact) record({ code: 'TEXT_CONTRAST_LOW', nodeId: n.id, kind: 'low' }, key, { ratio, min, at });
-      else record({ code: 'TEXT_CONTRAST_UNVERIFIED', nodeId: n.id, kind: 'overlay' }, key, { ratio, min, at });
+      if (p.ground.exact) record({ ...base, code: 'TEXT_CONTRAST_LOW', kind: 'low', site: site('low') }, key, { ratio, min, at: where }, p);
+      else record({ ...base, code: 'TEXT_CONTRAST_UNVERIFIED', kind: 'overlay', site: site('overlay') }, key, { ratio, min, at: where }, p);
     }
+  };
+
+  /**
+   * A page's placement of a managed component, its design read as the placement renders it (see the comment at the
+   * top). Nothing when it is a code component's, or its design can't be read.
+   */
+  const placement = (inst: InstanceNode, around: Paints) => {
+    const def = Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
+    const design = def?.kind === 'managed' ? def.tree : undefined;
+    if (!def || !design || !design.nodes || !Array.isArray(design.rootIds) || design.rootIds.length !== 1) return;
+    const rootId = design.rootIds[0];
+    const label = inst.name ?? def.name;
+    const start = placementStart(state, def, inst, owner.kind === 'page' ? owner.id : undefined);
+    const chosen = selectedVariants(def, inst.variants);
+    const axes = Object.entries(def.variantAxes ?? {});
+    const partNode = (pid: string) => (Object.hasOwn(def.parts ?? {}, pid) ? def.parts[pid]?.nodeId : pid === 'root' ? rootId : undefined);
+    const overrides = Object.keys(inst.overrides ?? {});
+    const itemParts = Object.keys(inst.itemOverrides ?? {});
+    /** The token a site style property paints in this placement: the one it chose, or the property's default. */
+    const follow = (prop: string): string | undefined => {
+      const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
+      if (schema?.type !== 'token') return undefined;
+      return linkOf(Object.hasOwn(start.scope.props, prop) ? start.scope.props[prop] : undefined) ?? linkOf(schema.default) ?? undefined;
+    };
+    /** A design's rules, less those following a property they can't (the generator writes nothing for them). */
+    const followable = (node: GraphNode, rs: ResponsiveStyles | undefined): ResponsiveStyles | undefined => {
+      if (!rs || typeof rs !== 'object') return rs;
+      const out: Record<string, unknown> = {};
+      for (const [key, rules] of Object.entries(rs)) {
+        if (!rules || typeof rules !== 'object') continue;
+        out[key] = Object.fromEntries(Object.entries(rules as StyleProps).filter(([prop, v]) => !isStylePropRef(v) || !styleBindingProblem(def, node, prop, v)));
+      }
+      return out as ResponsiveStyles;
+    };
+    /** One of the design's elements as this placement renders it: its classes, its tag, and its rules, weakest first. */
+    const view = (n: GraphNode & { kind: 'element' | 'text' }, scope: Scope, items: Record<string, string>): DesignView => {
+      const layers: StyleLayer[] = designLayers(def, n.id, inst.variants).map((l) => ({ ...l, styles: followable(n, l.styles) }));
+      const designed = layers.map((l) => l.styles);
+      const classes = [nodeClass(def, n.id), ...axes.map(([axis, a]) => variantClass(def, axis, typeof chosen[axis] === 'string' ? (chosen[axis] as string) : a.default))];
+      if (n.id === rootId) classes.push(pageNodeClass(inst.id));
+      for (const pid of overrides)
+        if (partNode(pid) === n.id) {
+          classes.push(overrideClass(inst.id, pid));
+          layers.push({ styles: followable(n, inst.overrides![pid]), strength: 3, wideColumns: true, unhides: designed });
+        }
+      for (const pid of itemParts) {
+        if (partNode(pid) !== n.id) continue;
+        const entry = liveItemStyles(def, inst, pid);
+        const item = entry ? items[entry.list] : undefined;
+        const mine = entry && item !== undefined && Object.hasOwn(entry.items, item) ? entry.items[item] : undefined;
+        if (!mine || typeof mine !== 'object') continue;
+        classes.push(overrideClass(inst.id, pid));
+        layers.push({ styles: followable(n, keepWeakerHides(def, inst, pid, mine)), strength: 4, wideColumns: true, unhides: [...designed, inst.overrides?.[pid]] });
+      }
+      // A tag a property chooses, as it chooses it here: one that is not a text's tag is not known.
+      const tag = isBinding(n.tag) ? evaluate(n.tag, scope) : n.tag;
+      return { classes, tag: n.kind === 'text' && !TEXT_TAG_SET.has(tag as string) ? undefined : tag, layers, follow };
+    };
+    /** Whether a condition reads the design's UI state, which a visitor changes. */
+    const stateful = (c: unknown) => c !== undefined && JSON.stringify(c).includes('"$state"');
+    const walk = (id: string, paints: Paints, scope: Scope, items: Record<string, string>, path: string[], ancestors: Set<string>) => {
+      const n = Object.hasOwn(design.nodes, id) ? design.nodes[id] : undefined;
+      if (!n || ancestors.has(id)) return;
+      if (stateful((n as { when?: unknown }).when) || stateful((n as { unless?: unknown }).unless) || !rendersIn(state, design, scope, n)) return;
+      const inner = new Set(ancestors).add(id);
+      switch (n.kind) {
+        case 'element':
+        case 'text': {
+          const v = view(n, scope, items);
+          const paints2 = inside(n, paints, v);
+          if (!paints2) return;
+          if (n.kind === 'element') return n.children.forEach((c) => walk(c, paints2, scope, items, path, inner));
+          const words = evaluate(n.text, scope);
+          return check(n, { text: words, rich: !!n.rich, tag: v.tag, name: n.name }, paints2, { inst, def, label, items: path });
+        }
+        case 'repeat': {
+          // A list of the placement's own items; one filled from a collection or computed (posts) comes and goes.
+          const list = repeatProp(n);
+          const schema = list !== undefined && Object.hasOwn(def.properties, list) ? def.properties[list] : undefined;
+          if (schema?.type !== 'list' || schema.feed || Object.hasOwn(inst.listSources ?? {}, list!)) return;
+          const rows = evaluate(n.list, scope);
+          for (const item of Array.isArray(rows) ? rows : []) {
+            if (!item || typeof item !== 'object' || typeof (item as { id?: unknown }).id !== 'string') continue;
+            const itemId = (item as { id: string }).id;
+            const at: Scope = { ...scope, item: item as Record<string, unknown>, fields: schema.fields, list };
+            n.children.forEach((c) => walk(c, paints, at, { ...items, [list!]: itemId }, [...path, itemId], inner));
+          }
+          return;
+        }
+        case 'slot': {
+          // What the page placed in the slot sits where the design shows it; left empty, the design's own content does.
+          const content = slotChildren(inst, n.slot);
+          if (content.length) content.forEach((c) => visit(c, paints));
+          else slotFallback(n).forEach((c) => walk(c, paints, scope, items, path, inner));
+          return;
+        }
+        default:
+          // A component placed in the design, a link or a picture: not read.
+          return;
+      }
+    };
+    walk(rootId, around, start.scope, {}, [], new Set());
   };
 
   const seen = new Set<string>();
@@ -473,13 +653,16 @@ function treeContrast(
     if (n.kind === 'element' || n.kind === 'text') {
       const paints = inside(n, around);
       if (!paints) return;
-      if (n.kind === 'text') return check(n, paints);
+      if (n.kind === 'text') return check(n, pageText(n), paints);
       return n.children.forEach((c) => visit(c, paints));
     }
     if (n.kind !== 'instance') return;
-    // A placed component's markup and stylesheet are its own: what is placed in its slots starts from nothing known,
-    // though it stays hidden wherever the placement is. A part of it hidden at some size may hold the slot: nothing
-    // placed in it is read then.
+    // A managed design is read as the placement renders it. What the page placed in a slot the design does not show
+    // where it can be read (one handed on to a component inside it) is read as below, as it is in a code component.
+    placement(n, around);
+    // A placed code component's markup and stylesheet are its own: what is placed in its slots starts from nothing
+    // known, though it stays hidden wherever the placement is. A part of it hidden at some size may hold the slot:
+    // nothing placed in it is read then.
     const hides = (rs: unknown) => !!rs && typeof rs === 'object' && Object.values(rs).some((props) => !!props && typeof props === 'object' && 'hidden' in props);
     if (Object.entries(n.overrides ?? {}).some(([part, rs]) => part !== 'root' && hides(rs))) return;
     if (Object.values(n.itemOverrides ?? {}).some((io) => Object.values(io?.items ?? {}).some(hides))) return;
@@ -491,23 +674,42 @@ function treeContrast(
 
   const out: Diagnostic[] = [];
   for (const f of found.values()) {
-    const n = tree.nodes[f.nodeId] as GraphNode & { kind: 'text' };
-    const name = quote(state, n);
+    const quoted = quote(f.view, f.kindName);
+    const name = f.placement ? `${quoted} in “${f.placement.label}”` : quoted;
     const where = whereText(f.keys, schemes);
     const subject = where ? name : `${name[0].toUpperCase()}${name.slice(1)}`;
+    // The placement's property every place it holds took the text colour from, else the background.
+    const control = f.placement ? controlOf(f.placement) : undefined;
     const w = f.worst;
     const keyRatios = w ? formatRatio(w.ratio) : '';
     // One measure everywhere it holds, or the lowest of several.
     const asLittle = w && f.best !== undefined && formatRatio(f.best) !== keyRatios ? 'as little as ' : '';
     let message: string;
+    const choose = control
+      ? `Choose another ${control.label} for this placement, one that stands further apart from ${control.which === 'fg' ? 'the background' : 'the text color'}.`
+      : 'Choose a text color or a background that stands further apart.';
     if (f.kind === 'low')
-      message = `${label}: ${where}${subject} is hard to read: its color has ${asLittle}${keyRatios}:1 contrast with the background behind it, and text ${w!.min === TEXT_CONTRAST ? 'this size' : 'even this large'} needs at least ${w!.min}:1. Choose a text color or a background that stands further apart.`;
+      message = `${label}: ${where}${subject} is hard to read: its color has ${asLittle}${keyRatios}:1 contrast with the background behind it, and text ${w!.min === TEXT_CONTRAST ? 'this size' : 'even this large'} needs at least ${w!.min}:1. ${choose}`;
     else if (f.kind === 'overlay')
       message = `${label}: ${where}${subject} sits on a background picture that shows through the color over it, so where the picture is ${w!.at === 'close' ? 'close to the text’s color' : w!.at} it has as little as ${keyRatios}:1 contrast, and text ${w!.min === TEXT_CONTRAST ? 'this size' : 'even this large'} needs at least ${w!.min}:1. Make the overlay stronger, or check that the text reads well across the picture.`;
     else if (f.kind === 'gradient')
       message = `${label}: ${where}${subject} sits on a background picture with a gradient overlay, so its contrast can’t be measured. Check that the text reads well across the picture, or choose a solid overlay.`;
     else message = `${label}: ${where}${subject} sits on a background picture with no overlay, so its contrast can’t be measured, and text is hard to read wherever the picture is close to its color. Add an overlay to the picture (Darken, say), or check that the text reads well across it.`;
-    out.push({ severity: 'warning', code: f.code, message, owner, nodeId: f.nodeId, site: JSON.stringify([f.nodeId, f.kind]) });
+    out.push({ severity: 'warning', code: f.code, message, owner, nodeId: f.nodeId, site: f.site, ...(control ? { prop: control.prop } : {}) });
   }
   return out;
+}
+
+/**
+ * The placement's site style property a finding's colours came from, wherever it holds: the text colour's, else the
+ * background's. None when they came from the design's own colours, or from different properties in different places.
+ */
+function controlOf(placed: NonNullable<Finding['placement']>): { prop: string; label: string; which: 'fg' | 'bg' } | undefined {
+  for (const which of ['fg', 'bg'] as const) {
+    const prop = placed.props[0]?.[which];
+    if (prop === undefined || !placed.props.every((p) => p[which] === prop)) continue;
+    const schema = Object.hasOwn(placed.def.properties, prop) ? placed.def.properties[prop] : undefined;
+    if (schema) return { prop, label: schema.label, which };
+  }
+  return undefined;
 }

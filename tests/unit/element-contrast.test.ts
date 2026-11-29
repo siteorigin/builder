@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, ElementNode, GraphNode, InstanceNode, ProjectState, ResponsiveStyles, TextNode } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { STARTERS, createStarterState } from '@catalogue/starters';
-import { listThemes } from '@catalogue/index';
+import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
 import { adviceValidation, blocksSaving, validateState, type Diagnostic } from '@engine/validate';
@@ -395,6 +395,127 @@ describe('text in a placed managed component’s own design (#1893)', () => {
     expect(found[0].message).toContain('4.5:1');
     expect(found[0].message).toContain('Heading color');
     expect(destinationForDiagnostic(s, found[0])).toEqual({ kind: 'prop', owner: owner(s), nodeId: 'n_weak', prop: 'headingColor' });
+  });
+
+  it('names the heading and the placement, and asks for another of its property', () => {
+    const [d] = contrast(issue());
+    expect(d.message).toBe(
+      `${home(issue()).title}: The text “Opening hours” in “Notice card” is hard to read: its color has 2.86:1 contrast with the background behind it, and text this size needs at least 4.5:1. Choose another Heading color for this placement, one that stands further apart from the background.`
+    );
+    expect(d.prop).toBe('headingColor');
+    expect(d.site).toBe(JSON.stringify(['n_weak', 'd_title', 'low']));
+  });
+
+  it('follows the property’s default, and a placement’s own colour beats it with no property to point to', () => {
+    let s = issue();
+    // The default, the theme's text, is readable on the pale card.
+    delete (home(s).nodes.n_weak as InstanceNode).props.headingColor;
+    expect(contrast(s)).toEqual([]);
+    // The placement's own text colour on the heading wins over the design's: the finding names no property.
+    s = issue();
+    const def = s.components.p_card;
+    def.parts = { title: { nodeId: 'd_title', label: 'Title' } } as never;
+    (home(s).nodes.n_strong as InstanceNode).overrides = { title: { base: { color: '#d28226' } } };
+    const found = contrast(s);
+    expect(found.map((d) => d.nodeId)).toEqual(['n_weak', 'n_strong']);
+    expect(found[1].prop).toBeUndefined();
+    expect(found[1].message).toMatch(/Choose a text color or a background that stands further apart\.$/);
+    expect(destinationForDiagnostic(s, found[1])).toBeNull();
+  });
+
+  it('points to the background’s property when that is what the placement chose', () => {
+    const s = fresh();
+    s.tokens.overrides['color.surface'] = '#2a2a2a';
+    const def = managedCard(s);
+    def.properties.cardColor = { type: 'token', label: 'Card color', tokenGroup: 'color', default: { token: 'color.background' } } as never;
+    def.tree!.nodes.d_root.styles = { base: { background: { $prop: 'cardColor' } } } as never;
+    def.tree!.nodes.d_title.styles = { base: { color: '#333333', fontSize: '16px' } };
+    const inst = { ...makeInstance(def, { cardColor: { token: 'color.surface' } }), id: 'n_dark' };
+    home(s).nodes.n_dark = inst;
+    home(s).rootIds.push('n_dark');
+    const [d] = contrast(s);
+    expect(d.prop).toBe('cardColor');
+    expect(d.message).toMatch(/Choose another Card color for this placement, one that stands further apart from the text color\.$/);
+    expect(destinationForDiagnostic(s, d)).toEqual({ kind: 'prop', owner: owner(s), nodeId: 'n_dark', prop: 'cardColor' });
+  });
+
+  it('reads each of a list’s items, with an item’s own styles, and leaves out what a condition hides', () => {
+    const s = fresh();
+    s.tokens.overrides['color.accent'] = '#d28226';
+    const def = managedCard(s);
+    def.properties.notes = { type: 'list', label: 'Notes', itemLabel: 'Note', fields: { words: { type: 'string', label: 'Words', default: '' } }, default: [] } as never;
+    def.properties.showNotes = { type: 'boolean', label: 'Show notes', default: true } as never;
+    def.parts = { note: { nodeId: 'd_note', label: 'Note' } } as never;
+    Object.assign(def.tree!.nodes, {
+      d_list: { id: 'd_list', kind: 'repeat', list: { $prop: 'notes' }, children: ['d_note'], when: { $prop: 'showNotes' } },
+      d_note: text('d_note', '', { base: { color: { token: 'color.accent' }, fontSize: '16px' } }, { text: { $item: 'words' } as never })
+    });
+    (def.tree!.nodes.d_root as ElementNode).children.push('d_list');
+    const inst = { ...makeInstance(def, {}), id: 'n_notes' };
+    inst.props.notes = [
+      { id: 'i1', words: 'Closed Mondays' },
+      { id: 'i2', words: 'Open late Fridays' },
+      { id: 'i3', words: '' }
+    ];
+    inst.itemOverrides = { note: { list: 'notes', items: { i2: { base: { color: '#333333' } } } } } as never;
+    home(s).nodes.n_notes = inst;
+    home(s).rootIds.push('n_notes');
+    const found = contrast(s);
+    // The first item is faint; the second has a readable colour of its own; the third says nothing.
+    expect(found.map((d) => d.site)).toEqual([JSON.stringify(['n_notes', 'd_note', ['i1'], 'low'])]);
+    expect(found[0].message).toContain('The text “Closed Mondays” in “Notice card”');
+    // Its own colour is the design's, not a property's: nothing to point to but the placement.
+    expect(found[0].prop).toBeUndefined();
+    (home(s).nodes.n_notes as InstanceNode).props.showNotes = false;
+    expect(contrast(s)).toEqual([]);
+  });
+
+  it('reads what the page put in its slot on the design’s background, and leaves code components and UI state alone', () => {
+    let s = fresh();
+    const def = managedCard(s);
+    def.slots = { content: { label: 'Content' } } as never;
+    def.tree!.nodes.d_slot = { id: 'd_slot', kind: 'slot', slot: 'content' } as never;
+    (def.tree!.nodes.d_root as ElementNode).children.push('d_slot');
+    const inst = { ...makeInstance(def, {}), id: 'n_holder' } as InstanceNode;
+    s = page([text('n_t', undefined, { base: { color: '#c0c8d8' } })], s, inst);
+    expect(contrast(s).map((d) => [d.nodeId, d.site])).toEqual([['n_t', JSON.stringify(['n_t', 'low'])]]);
+    // Behind a state its buttons change, the heading may not be what shows: not read.
+    s = issue();
+    s.components.p_card.tree!.nodes.d_title.when = { $state: 'open' } as never;
+    expect(contrast(s)).toEqual([]);
+  });
+
+  it('stays quiet where a theme rule may paint the design’s heading', () => {
+    const packs = listThemes();
+    const s = issue();
+    const theme = getTheme(s.site.themeId);
+    registerPacks(packs.map((p) => (p.id === theme.id ? { ...p, baseCss: `${p.baseCss}\n.so-p-card__d_title { color: #111 !important; }` } : p)));
+    try {
+      expect(contrast(s)).toEqual([]);
+    } finally {
+      registerPacks(packs);
+    }
+    expect(contrast(issue())).toHaveLength(1);
+  });
+
+  it('is worked out again when the design changes, as validation without the cache would', () => {
+    let s = issue();
+    const cache = new ValidationCache();
+    const low = (st: ProjectState) => adviceValidation(st, cache)[1].filter((d) => d.code === LOW);
+    expect(low(s)).toHaveLength(1);
+    s = { ...s, components: { ...s.components, p_card: structuredClone(s.components.p_card) } };
+    s.components.p_card.tree!.nodes.d_root.styles = { base: { background: '#1d1d1d' } };
+    // On a dark card the orange reads well and the plum does not.
+    expect(low(s)).toEqual(adviceValidation(structuredClone(s))[1].filter((d) => d.code === LOW));
+    expect(low(s).map((d) => d.nodeId)).toEqual(['n_strong']);
+  });
+
+  it('survives a damaged design', () => {
+    const s = issue();
+    const nodes = s.components.p_card.tree!.nodes;
+    (nodes.d_root as ElementNode).children.push('d_root', 'd_missing');
+    nodes.d_title = { ...nodes.d_title, styles: { base: { color: { $prop: 'nothing' } } } } as never;
+    expect(() => contrast(s)).not.toThrow();
   });
 
   it('gives the same measure as the placement detached', () => {
