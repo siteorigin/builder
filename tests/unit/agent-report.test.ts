@@ -548,7 +548,10 @@ describe('changes to a collection, its layouts and its entries (#1963)', () => {
     ]);
     const rows = changes.filter((c) => c.label.includes('layout'));
     expect(rows).toHaveLength(2);
-    for (const c of rows) expect(c.owner).toBeUndefined();
+    for (const c of rows) {
+      expect(c.owner).toBeUndefined();
+      expect(c.collectionId).toBeUndefined();
+    }
   });
 
   it('reports no disconnect when the field read nothing', () => {

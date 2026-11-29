@@ -1766,6 +1766,11 @@ function chatOpeningName(o: EditorOpening): string {
   return o.view === 'export' ? 'Export' : o.view === 'share' ? 'Share' : 'what Chat opened';
 }
 
+/** Choices made in Content (a collection, an entry, reselecting the one open): a change Chat is still opening gives way to one made since. */
+let contentChoices = 0;
+export const noteContentChoice = () => void ++contentChoices;
+export const contentChoiceCount = () => contentChoices;
+
 /**
  * A collection's entries, listed in Content, as an AI result card's change to the collection opens them (#1963). The
  * list shows the open entry's collection while one is open (lib/posts listedCollection), so that entry is saved and let

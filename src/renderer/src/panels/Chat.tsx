@@ -17,7 +17,7 @@ import { chatSuggestions } from '../lib/chatSuggestions';
 import { AI_IMAGE_PRIVACY } from '../lib/ai-privacy';
 import { auditOnce } from '../lib/seo-health';
 import { headroomWarning, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
-import { openCollectionList, openComponentStudio, openFromChat, openLayout, openPost, selectPage, showArchiveLayout } from '../lib/actions';
+import { contentChoiceCount, openCollectionList, openComponentStudio, openFromChat, openLayout, openPost, selectPage, showArchiveLayout } from '../lib/actions';
 import { openEditorDestination } from '../lib/open-destination';
 import { listedCollection, postShown, postWorkspace } from '../lib/posts';
 import { entryNounLower, isReadOnlyCollection, nothingOpenStep } from '../lib/content';
@@ -2517,9 +2517,10 @@ function openChange(c: ChatChange) {
   const seq = ++changeOpening;
   // A newer click, another project, or a choice made in Content while the open entry saved: that stands instead.
   const { post, contentCollection } = getState();
+  const choices = contentChoiceCount();
   const still = () => {
     const now = getState();
-    return seq === changeOpening && now.snapshot?.workspaceKey === snap.workspaceKey && now.post === post && now.contentCollection === contentCollection;
+    return seq === changeOpening && choices === contentChoiceCount() && now.snapshot?.workspaceKey === snap.workspaceKey && now.post === post && now.contentCollection === contentCollection;
   };
   if ('entry' in target) return openFromChat({ kind: 'entry', ...target.entry }, still);
   if ('collectionId' in target) return void openCollectionList(target.collectionId, still);

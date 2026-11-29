@@ -16,7 +16,7 @@ import { SourceDialog } from './SourceDialog';
 import { detachOps, sourceOfCollection, syncSummary } from '../lib/sources';
 import { sourceFingerprint } from '@shared/sources';
 import { STARTER_COLLECTIONS, contentRows, customCollectionOps, entryNoun, entryNounLower, isReadOnlyCollection, starterCollectionOps, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
-import { openLayout } from '../lib/actions';
+import { noteContentChoice, openLayout } from '../lib/actions';
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, hasDetailPages } from '@shared/collections';
 import type { CollectionKind, ProjectState } from '@shared/types';
@@ -461,6 +461,11 @@ export function PostsPanel() {
   const addTarget = useRef<{ collectionId: string; workspaceKey: string | undefined } | null>(null);
   /** Counts each choice of what the panel shows, so one still saving the open entry never undoes a later one. */
   const navigation = useRef(0);
+  /** A choice made here, counted here and for a change Chat is still opening (#1963), which gives way to it. */
+  const nextChoice = () => {
+    noteContentChoice();
+    return ++navigation.current;
+  };
   const creating = useRef(false);
   const findInput = useRef<HTMLInputElement>(null);
   const addInput = useRef<HTMLInputElement>(null);
@@ -629,7 +634,7 @@ export function PostsPanel() {
   /** Show another collection's entries, once the entry being written is saved; the writer lets go of it. */
   const choose = async (id: string) => {
     // Choosing the one shown is a choice too: a switch still saving the open entry gives way to it.
-    const seq = ++navigation.current;
+    const seq = nextChoice();
     if (id === collection?.settings.id) return;
     const workspaceKey = getState().snapshot?.workspaceKey;
     if (post && post.collectionId !== id) {
@@ -653,7 +658,7 @@ export function PostsPanel() {
   /** Open a post, once the one being written is saved; never over text that could not be (the writer says why). */
   const open = async (entryId: string) => {
     if (!collection) return;
-    const seq = ++navigation.current;
+    const seq = nextChoice();
     if (post?.entryId === entryId && post.collectionId === collection.settings.id) return setState({ postView: 'write' });
     const workspaceKey = getState().snapshot?.workspaceKey;
     if (!(await openSaved())) return;
@@ -685,7 +690,7 @@ export function PostsPanel() {
   };
   const createIn = async (to: { collectionId: string; workspaceKey: string | undefined }, t: string, opening: object) => {
     // Creating opens the new entry: a choice made while it saves (another collection, another entry) wins over that.
-    const seq = ++navigation.current;
+    const seq = nextChoice();
     // Still the one the writer waits for, in the project it was typed in: another project opened meanwhile owns all that.
     const mine = () => getState().postOpening === opening && getState().snapshot?.workspaceKey === to.workspaceKey;
     // Nothing made: the form keeps its title, and what was typed for the entry is said to be gone, never quietly.
@@ -743,7 +748,7 @@ export function PostsPanel() {
     // One entry opens at a time: what is typed for a new one meanwhile is never taken from it.
     if (getState().postOpening) return void toast(OPENING_NOW, 'info');
     // Opening the copy is a choice made now: another made while it saves (an entry, a collection) wins over it.
-    const seq = ++navigation.current;
+    const seq = nextChoice();
     const ref = { collectionId: collection.settings.id, entryId };
     const workspaceKey = getState().snapshot?.workspaceKey;
     // Until the copy opens, the writer keeps the entry before it, which takes nothing typed (#1394).
@@ -886,7 +891,7 @@ export function PostsPanel() {
    */
   const pick = (id: string, how: 'range' | 'toggle') => {
     if (readOnly) return;
-    ++navigation.current;
+    nextChoice();
     // From the pick and the list as they are when it lands (a menu opened earlier asks after both have moved on).
     const shown = pickedNow.current.shown;
     const open = getState().post;
@@ -901,7 +906,7 @@ export function PostsPanel() {
   /** Every post the list shows now, as found and filtered. */
   const pickAll = () => {
     if (readOnly || !rows.length) return;
-    ++navigation.current;
+    nextChoice();
     anchor.current = rows[0].id;
     setPicked(new Set(rows.map((r) => r.id)));
   };
