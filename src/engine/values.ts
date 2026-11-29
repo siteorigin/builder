@@ -176,8 +176,9 @@ export function normalizeImage(v: unknown, state: ProjectState, label: string, s
 
 /**
  * A video property's value (#1899): a library video, as `{ assetId }` (or `{ assetId: null }`, no video), or an
- * address as `{ url }` or as plain text, kept as written, on one line, whether or not it is a video the page can play
- * (the inspector and the page checks say when it is not). Never both: the value says which plays.
+ * address as `{ url }`, kept as written, on one line, whether or not it is a video the page can play (the inspector and
+ * the page checks say when it is not). Never both: the value says which plays. Plain text is a library asset's ID when
+ * the library has one by that ID, as a picture's value may be given, and otherwise an address.
  */
 export function normalizeVideo(v: unknown, state: ProjectState, label: string): VideoValue {
   const address = (s: string): VideoValue => {
@@ -186,7 +187,7 @@ export function normalizeVideo(v: unknown, state: ProjectState, label: string): 
     return { url };
   };
   if (v === null || v === undefined) return { url: '' };
-  if (typeof v === 'string') return address(v);
+  if (typeof v === 'string') return own(state.assets.assets, v.trim()) ? normalizeVideo({ assetId: v.trim() }, state, label) : address(v);
   if (typeof v !== 'object' || Array.isArray(v)) fail(`${label}: expected a video, as { "assetId": "<id of a library video>" } or { "url": "<address>" }.`);
   const o = v as Record<string, unknown>;
   if (Object.keys(o).some((k) => k !== 'assetId' && k !== 'url')) fail(`${label}: a video takes only assetId or url.`);

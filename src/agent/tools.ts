@@ -361,7 +361,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   search_components:
     "Search the theme catalog, project components and the author's personal library (components they saved to reuse in every project) by keywords. Returns componentIds or definitionIds you can insert with node.insert; a saved component (savedComponent: true) has a savedId and digest instead, and goes in with insert_saved_component, which brings it into this project.",
   read_component: `${CONTRACT_READ} structure adds how its design is built.`,
-  search_assets: 'List images, downloadable documents, videos and font files by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
+  search_assets: 'List images, downloadable documents and font files by name, file name and description, with kind, assetId (names can repeat) and uses across the project (unusedOnly: only 0). Link to a document with { type: "document", target: assetId }. You cannot see image contents.',
   search_site_content: SEARCH_CONTENT_DESCRIPTION,
   replace_site_text: REPLACE_TEXT_DESCRIPTION,
   apply_operations:
@@ -2279,7 +2279,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const beyond = matched.length - list.length;
       const { assets, omitted } = fitAssets(list);
       const documents = list.some((x) => x.kind === 'document') ? ' A document is a file visitors download: link a button, a menu item or another link field to it with { type: "document", target: assetId } (written as text: "document:<assetId>"). Text links cannot go to a document.' : '';
-      const videos = list.some((x) => x.kind === 'video') ? ' A video is an MP4 or WebM file the site plays: set a video property to { "assetId": assetId }, such as the url of a Video section or a Compact video. It is never an image or an attachment.' : '';
+      const videos = list.some((x) => x.kind === 'video') ? ' A video is an MP4 or WebM file the site plays: set a video property (the url of a Video section or a Compact video) to its assetId. It is never an image or an attachment.' : '';
       const fonts = list.some((x) => x.kind === 'font') ? ' A font is a file of a family (weight and style): use it by its family name in a font token or style (update_site_brand, or token.set on font.body / font.display), never by assetId.' : '';
       const left = omitted ? ` ${omitted} more matched but did not fit: search with narrower words, or a lower limit.` : '';
       const past = beyond ? ` ${beyond} more matched beyond the limit: raise it (up to 50) or search with narrower words.` : '';

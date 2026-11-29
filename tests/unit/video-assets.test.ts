@@ -197,6 +197,12 @@ describe('a library video in the project', () => {
     // The shape a schema that sends every key gives: the empty key says nothing.
     const sent = placed(s, { assetId: 'a_tour', url: null });
     expect(propsOf(sent.state, owner, sent.nodeId).url).toEqual({ assetId: 'a_tour' });
+    // Written as text, as the assistant writes a video: a library asset's ID, else an address.
+    const byId = placed(s, ' a_loop ');
+    expect(propsOf(byId.state, owner, byId.nodeId).url).toEqual({ assetId: 'a_loop' });
+    expect(() => placed(s, 'a_pic')).toThrow(/"Studio photo" is not a video/);
+    const text = placed(s, 'https://youtu.be/dQw4w9WgXcQ');
+    expect(propsOf(text.state, owner, text.nodeId).url).toEqual({ url: 'https://youtu.be/dQw4w9WgXcQ' });
     const typed = placed(s, { assetId: null, url: ' https://media.example.com/tour.mp4 ' });
     expect(propsOf(typed.state, owner, typed.nodeId).url).toEqual({ url: 'https://media.example.com/tour.mp4' });
     expect(() => placed(s, { assetId: 'a_tour', url: 'https://media.example.com/tour.mp4' })).toThrow(/either a library video \(assetId\) or an address \(url\), not both/);
@@ -349,7 +355,7 @@ describe('the assistant and library videos', () => {
     const r = await executeTool('search_assets', JSON.stringify({ query: 'webm' }), host, 'c1');
     const content = r.content as { assets: Array<Record<string, unknown>>; note: string };
     expect(content.assets).toEqual([expect.objectContaining({ kind: 'video', assetId: 'a_loop', name: 'Kiln loop', format: 'WebM video', uses: 0 })]);
-    expect(content.note).toMatch(/A video is an MP4 or WebM file the site plays: set a video property to \{ "assetId": assetId \}/);
+    expect(content.note).toMatch(/A video is an MP4 or WebM file the site plays: set a video property \(the url of a Video section or a Compact video\) to its assetId\./);
     const tour = ((await executeTool('search_assets', JSON.stringify({ query: 'studio tour' }), host, 'c2')).content as { assets: Array<Record<string, unknown>> }).assets;
     expect(tour).toEqual([expect.objectContaining({ kind: 'video', assetId: 'a_tour', format: 'MP4 video', uses: 1 })]);
   });
