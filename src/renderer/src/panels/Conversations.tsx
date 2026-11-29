@@ -345,7 +345,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
           className="input"
           type="search"
           aria-label="Find a conversation"
-          placeholder="Find by name or by anything you asked"
+          placeholder="Find by name, request, reply or change"
           data-autofocus
           value={query}
           onChange={(e) => setQuery(e.target.value)}

@@ -119,7 +119,7 @@ function fold(text: string): { folded: string; from: number[]; to: number[] } {
   // How many folded units the last character that kept any made: a mark after it belongs to all of them.
   let last = 0;
   for (const ch of text) {
-    const f = ch.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ');
+    const f = ch.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/ς/g, 'σ').replace(/ß/g, 'ss');
     for (let k = 0; k < f.length; k++) (from.push(i), to.push(i + ch.length));
     // A mark that folds away (a decomposed accent) belongs to the letter before it, so a match takes it along.
     if (!f) for (let k = to.length - last; k < to.length; k++) to[k] = i + ch.length;
@@ -167,5 +167,16 @@ export function matchConversation(c: Pick<ConversationSummary, 'title' | 'prompt
     }
     return null;
   };
-  return find(phrase) ?? find(words[0]);
+  // No text holds the whole phrase: the title alone would not explain the row, so show a word found beyond it first.
+  const beyond = (needle: string) => {
+    for (const t of texts.slice(1)) {
+      const at = t.f.folded.replace(/\s/g, ' ').indexOf(needle);
+      if (at >= 0) return { in: t.in, text: t.text, start: t.f.from[at], end: t.f.to[at + needle.length - 1] };
+    }
+    return null;
+  };
+  const whole = find(phrase);
+  if (whole) return whole;
+  const inTitle = words.every((w) => texts[0].f.folded.includes(w));
+  return (inTitle ? null : words.map(beyond).find(Boolean)) ?? find(words[0]);
 }

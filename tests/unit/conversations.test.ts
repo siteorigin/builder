@@ -93,6 +93,10 @@ describe('finding a conversation', () => {
     expect(matchConversation(c, 'dns')!.in).toBe('title');
     // Words may be split across a request and a reply.
     expect(matchConversation(c, 'domain cname')).not.toBeNull();
+    // A query split across the title and a reply shows the reply, which the title alone would not explain.
+    const split = matchConversation({ title: 'Homepage', prompts: [], replies: ['Add a CNAME record'], changes: [] }, 'homepage cname')!;
+    expect(split.in).toBe('reply');
+    expect(matchConversation({ title: 'x', prompts: [], replies: ['Die Maßnahmen'], changes: [] }, 'MASSNAHMEN')!.in).toBe('reply');
     expect(matchConversation(c, 'nothing here')).toBeNull();
     // Accents fold in a reply too.
     expect(matchConversation({ title: 'x', prompts: [], replies: ['Un café chaud'], changes: [] }, 'cafe')!.in).toBe('reply');
