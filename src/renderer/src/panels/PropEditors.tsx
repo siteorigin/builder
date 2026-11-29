@@ -3349,7 +3349,7 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
       // Opened and focused only from where Add left it: Add (or the page picker beside it), or nowhere (the page). An
       // author who has gone on to a field meanwhile, even in another row of this list, keeps it open and keeps their place.
       const active = document.activeElement;
-      const fromAdd = (el: Element | null) => !el || el === document.body || (!!root?.contains(el) && !!el.closest('.insp-add, .list-editor-add-page'));
+      const fromAdd = (el: Element | null) => !el || el === document.body || (!!root?.contains(el) && !!el.closest('.insp-add, .list-editor-add-page, .list-editor-add-under'));
       if (!fromAdd(active)) return;
       setOpen(added.id);
       requestAnimationFrame(() => fromAdd(document.activeElement) && focusRow(added.id));
@@ -3727,7 +3727,10 @@ function ListEditor({ name, schema, items, onList, read, itemAlive, state, openI
               )}
               {/* A full top level still takes a link under each link there: at the end of its submenu. */}
               {addUnder && underId[i] === null && (
-                <button className="icon-btn sm list-editor-add-under" aria-label={`Add a ${schema.itemLabel.toLowerCase()} under ${nameOf(it, i)}`} title={`Add a ${schema.itemLabel.toLowerCase()} under ${nameOf(it, i)}`} onClick={() => {
+                <button className="icon-btn sm list-editor-add-under" aria-label={`Add a ${schema.itemLabel.toLowerCase()} under ${nameOf(it, i)}`} title={`Add a ${schema.itemLabel.toLowerCase()} under ${nameOf(it, i)}`} aria-disabled={addPending || undefined} onClick={() => {
+                    // Its place is counted on the rows shown now: a second press waits until the first one's row shows.
+                    if (addPending) return;
+                    setAsked(ids);
                     let end = i + 1;
                     while (end < items.length && underId[end] !== null) end++;
                     after.current = { kind: 'added', before: items.map((x) => x.id) };
