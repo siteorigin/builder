@@ -269,7 +269,7 @@ const BUTTON_OUTLINES: Readonly<Record<string, Build>> = {
       return b.link(`md-${plan}-action`, { $prop: plan, field: 'actionLink' }, label, 'secondary', { when: label });
     };
     return b.el('root', 'section', {}, [
-      b.el('md-actions', 'tr', {}, [b.el('md-planOne', 'td', {}, [action('planOne')]), b.el('md-planTwo', 'td', {}, [action('planTwo')]), b.el('md-planThree', 'td', { when: { $prop: 'planThree', field: 'name' } }, [action('planThree')])])
+      b.el('md-actions', 'div', {}, [b.el('md-planOne', 'div', {}, [action('planOne')]), b.el('md-planTwo', 'div', {}, [action('planTwo')]), b.el('md-planThree', 'div', { when: { $prop: 'planThree', field: 'name' } }, [action('planThree')])])
     ]);
   }
 };
