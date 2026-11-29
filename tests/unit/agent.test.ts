@@ -2249,7 +2249,8 @@ describe('library images in the chat (#12)', () => {
     // The third photo was never offered: the author found it in Assets, or added it just now.
     expect(env.orch.answer(runIdOf(env), q.id!, { assetId: third.id })).toBe(true);
     await pending;
-    expect(toolResult(env.adapter.requests[1], 'q1')).toEqual({ ok: true, revision: 1, answer: `I chose the image "hero" (assetId: ${third.id}).` });
+    // Told it is the author's own, with what it needs to use it: it may have been added after the request read the library.
+    expect(toolResult(env.adapter.requests[1], 'q1')).toEqual({ ok: true, revision: 1, answer: `I chose the image "hero" (assetId: ${third.id}). It is my own, not one you offered. It is 1536×1024 pixels.` });
     const asked = env.orch.conversation!.messages.find((m) => m.role === 'assistant')!.questions![0];
     expect(asked).toMatchObject({ answered: 'hero', answeredAssetId: third.id, answeredImage: { assetId: third.id, name: 'hero' } });
 

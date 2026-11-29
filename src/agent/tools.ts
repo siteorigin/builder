@@ -1122,6 +1122,16 @@ export const imageRef = (a: AssetRecord): ChatImageRef => {
 /** What the AI hears when the user picks an offered image, live and when the conversation is replayed. */
 export const imageAnswer = (img: ChatImageRef) => `I chose the image "${img.name}" (assetId: ${img.assetId}).`;
 
+/**
+ * What the AI hears, live, when the user answers with an image of their own (#1968): what an offered one says, and what
+ * it needs to use it, since it may have been added just now, after the request read the library.
+ */
+export const ownImageAnswer = (a: AssetRecord) => {
+  const size = a.width && a.height ? ` It is ${a.width}×${a.height} pixels.` : '';
+  const alt = typeof a.altSuggestion === 'string' && a.altSuggestion.trim() ? ` Suggested alt text: "${a.altSuggestion.trim()}".` : '';
+  return `${imageAnswer(imageRef(a))} It is my own, not one you offered.${size}${alt}`;
+};
+
 /** A library image or document as it is listed for the AI among choices or attachments. */
 export const imageLabel = (img: ChatImageRef) => (img.kind === 'document' ? `document "${img.name}" (${img.format || 'Document'}, assetId: ${img.assetId})` : `image "${img.name}" (assetId: ${img.assetId})`);
 

@@ -338,7 +338,7 @@ describe('an image added as the answer while the AI waits (#1968)', () => {
     expect(env.lastStatus()).toMatchObject({ status: 'awaiting-input' });
     expect(env.orch.answer(runId, q.id!, { assetId: id })).toBe(true);
     await env.asked(2);
-    expect(told).toMatchObject({ ok: true, answer: `I chose the image "mateo" (assetId: ${id}).` });
+    expect(told).toMatchObject({ ok: true, answer: `I chose the image "mateo" (assetId: ${id}). It is my own, not one you offered. It is 64×48 pixels.` });
     expect(told).not.toHaveProperty('authorEdits');
     // Stopped: the AI's rename is rolled back, the author's photo stays.
     expect(await env.orch.stopRun(runId)).toMatchObject({ stopped: true, status: 'cancelled' });

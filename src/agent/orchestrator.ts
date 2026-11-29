@@ -9,7 +9,7 @@ import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
 import { seoArchive, seoViewGlance } from './seo-view-context';
 import type { SourceWriteGrant } from '@shared/sources';
 import type { SourceToolHost } from './source-tools';
-import type { GraphNode, ProjectState } from '@shared/types';
+import type { AssetRecord, GraphNode, ProjectState } from '@shared/types';
 import type { PerformanceStatus } from '@shared/performance';
 import { isSyncedCollection, POSTS_COLLECTION_ID } from '@shared/collections';
 import { autoTitle, byRecentActivity, cleanTitle, NEW_CONVERSATION, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
@@ -27,7 +27,7 @@ import type { BriefWriteGrant } from '@shared/brief';
 import { activityLabel } from './activity-label';
 import { asksForThisPage, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, slots } from './preview-check';
@@ -1671,7 +1671,7 @@ export class Orchestrator {
     // from Assets or added just now, #1968), which the turn keeps by name since the question never listed it. A refused
     // one leaves the question waiting. Typed text is the user's own answer, even if it reads like an asset ID.
     let chosen: ChatImageRef | undefined;
-    let own = false;
+    let own: AssetRecord | null = null;
     if (typeof answer !== 'string') {
       // A question about scope or where forms send is answered in words or by its own choices, never with a picture.
       if (q?.widen || q?.formRouting) return false;
@@ -1680,8 +1680,10 @@ export class Orchestrator {
       const record = session ? libraryImage(session.state, id) : null;
       if (!record) return false;
       chosen = q?.images?.find((i) => i.assetId === record.id);
-      own = !chosen;
-      chosen ??= imageRef(record);
+      if (!chosen) {
+        own = record;
+        chosen = imageRef(record);
+      }
     }
     const text = chosen ? chosen.name : typeof answer === 'string' ? answer.trim() : '';
     if (!text) return false;
@@ -1698,7 +1700,7 @@ export class Orchestrator {
     // Meanwhile no other save is admitted, and the editor hears so at once.
     const reply = () => {
       run.authorEdits = pending.edits;
-      pending.resolve(chosen ? imageAnswer(chosen) : text);
+      pending.resolve(own ? ownImageAnswer(own) : chosen ? imageAnswer(chosen) : text);
     };
     if (pending.saving.size) {
       this.setStatus(run.status);
