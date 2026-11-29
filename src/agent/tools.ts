@@ -613,6 +613,9 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
               : t === 'instance.swapComponent'
               ? // Content a new design has no place for is let go only by the author, from the preview in the Inspector.
                 OPERATION_SCHEMAS[t].omit({ allowDrops: true })
+              : t === 'site.update'
+              ? // A recovery link's label alone is the editor's field-by-field save; the model sends the list whole.
+                OPERATION_SCHEMAS[t].omit({ notFoundLinkText: true })
               : t === 'page.update' && only
                 ? // A run limited to a page changes its own settings: a new route or translation reaches other pages.
                   OPERATION_SCHEMAS[t].omit({ route: true, linkTranslationTo: true })

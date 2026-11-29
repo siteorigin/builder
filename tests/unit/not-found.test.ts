@@ -16,6 +16,7 @@ import { validateOperation } from '@shared/ops';
 import { ERROR_PAGE_FILE, NOT_FOUND_COMPONENT, NOT_FOUND_DIR, NOT_FOUND_PAGE_JS, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, VISITOR_TEXT_FILE, generateLayout, generateNotFound, generateProject, generateServerHook, generateSiteHandle, generateVisitorTextJs } from '@generator/index';
 import { notFoundSectionRoutes, pageIds } from '@generator/checks';
 import { visibleReach } from '@agent/preview-check';
+import { toolDefinitions } from '@agent/tools';
 import { GenerationCache } from '@generator/cache';
 import { NOT_FOUND_JS } from '@generator/runtime-files';
 import { NOT_FOUND_DEFAULTS, NOT_FOUND_ROUTE, notFoundCopy, notFoundPath } from '@shared/not-found';
@@ -553,6 +554,10 @@ describe('#1934: ways on from the not-found page', () => {
     expect(refusal(set, { type: 'site.update', notFoundLinkText: { link: { type: 'page', target: 'pg_old' }, label: 'Old' } })).toMatch(/no longer has that link/);
     expect(validateOperation({ type: 'site.update', notFoundLinkText: { link: { type: 'page', target: 'pg_courses' }, label: 'x'.repeat(61) } }).ok).toBe(false);
     expect(visibleReach([op as never], set).unreachable.has('not-found')).toBe(true);
+    // The label alone is the editor's save: the assistant is offered the whole list, not this field.
+    const offered = JSON.stringify(toolDefinitions().find((t) => t.name === 'apply_operations')!.parameters);
+    expect(offered).toContain('"notFoundLinks"');
+    expect(offered).not.toContain('"notFoundLinkText"');
   });
 
   it("drops a removed page's or collection's link from the list, and only that one", () => {
