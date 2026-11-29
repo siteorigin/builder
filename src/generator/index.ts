@@ -508,14 +508,18 @@ export function resolveRichText(value: unknown, ctx: ResolveContext, plainAs?: R
 }
 
 /**
- * A table as a component shows it: each column's ID, name and alignment (`start`, `center` or `end`), and each row's
+ * A table as a component shows it: each column's ID, name and alignment (`center` or `end`; none at the start), and each row's
  * cells by column ID, as spans whose links are their current destinations (`{ href, newTab?, rel?, download? }`). A
  * link that goes nowhere now (a page made a draft, say) leaves its words. A damaged saved value shows what it can.
  */
 export function resolveTable(value: unknown, ctx: ResolveContext) {
   const t = value && typeof value === 'object' && !Array.isArray(value) ? (value as { columns?: unknown; rows?: unknown }) : {};
   const entry = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
-  const columns = (Array.isArray(t.columns) ? t.columns : []).filter(entry).map((c) => ({ id: c.id, label: typeof c.label === 'string' ? c.label : '', align: columnAlign(c) }));
+  // A column at the start says nothing: a table without links reaches code as it is stored.
+  const columns = (Array.isArray(t.columns) ? t.columns : []).filter(entry).map((c) => {
+    const align = columnAlign(c);
+    return { id: c.id, label: typeof c.label === 'string' ? c.label : '', ...(align === 'start' ? {} : { align }) };
+  });
   const rows = (Array.isArray(t.rows) ? t.rows : []).filter(entry).map((r) => ({
     id: r.id,
     cells: Object.fromEntries(

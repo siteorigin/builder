@@ -1440,8 +1440,9 @@ describe('selection tools', () => {
     expect(added).toMatch(/^row_/);
     expect(t.columns.map((c) => c.id)).toEqual(['col_time', 'col_day', 'col_workshop']);
     expect(t.rows.map((r) => r.id)).toEqual(['row_1', 'row_2', 'row_3', added]);
-    expect(t.rows[1].cells).toEqual({ col_day: 'Wednesday', col_workshop: 'Hand building', col_time: '19:00' });
-    expect(t.rows[3].cells).toEqual({ col_day: 'Friday', col_workshop: 'Raku', col_time: '17:00' });
+    // Each cell is stored as its words' spans.
+    expect(t.rows[1].cells).toEqual({ col_day: [{ text: 'Wednesday' }], col_workshop: [{ text: 'Hand building' }], col_time: [{ text: '19:00' }] });
+    expect(t.rows[3].cells).toEqual({ col_day: [{ text: 'Friday' }], col_workshop: [{ text: 'Raku' }], col_time: [{ text: '17:00' }] });
     // A step naming a row the table does not have is refused with the reason, and changes nothing.
     expect(JSON.stringify(lastResult(adapter.requests[4]))).toContain('no row has the ID \\"row_gone\\"');
   });
