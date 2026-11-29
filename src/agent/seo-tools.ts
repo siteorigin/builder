@@ -207,8 +207,8 @@ export const ARCHIVE_SEO_ARGS = z
 export type ArchiveSeoArgs = z.infer<typeof ARCHIVE_SEO_ARGS>;
 
 export const ARCHIVE_SEO_DESCRIPTION =
-  'Set what a collection\'s index, or one category\'s or tag\'s archive, says in search results and link previews: its description (an index\'s or a category\'s own; "" restores the wording the website writes) and the name its search title shows (the collection\'s or the term\'s; its address stays). A tag has no description of its own: the website always writes it. Leave taxonomy and termId out for the index. Send only what changes.';
-export const ARCHIVE_SEO_BRIEF = 'Index: no termId. "" restores the written description; tags have none of their own.';
+  'Set what a collection\'s index, or one category\'s or tag\'s archive, says in search results and link previews: its description (an index\'s or a category\'s own; "" restores the wording the website writes) and the name its search title shows (the collection\'s or the term\'s; its address stays). A tag\'s description cannot be changed. Leave taxonomy and termId out for the index. Send only what changes.';
+export const ARCHIVE_SEO_BRIEF = 'Index: no termId. "" restores the written description; a tag\'s cannot change.';
 
 export function archiveSeoToolSchema(): JsonSchema {
   const schema = z.toJSONSchema(ARCHIVE_SEO_ARGS, { unrepresentable: 'any', io: 'input' }) as JsonSchema;
@@ -241,7 +241,7 @@ export async function runArchiveSeo(args: ArchiveSeoArgs, host: ToolHost, callId
     } else term = { taxonomy: found[0], id: termId, label: has(found[0])!.label };
   } else if (args.taxonomy !== undefined) issues.push({ field: 'termId', message: 'name the category or tag whose archive to change, or leave taxonomy out for the index' });
   if (term?.taxonomy === 'tags' && args.description !== undefined)
-    issues.push({ field: 'description', message: `a tag has no description of its own: search results and link previews show the wording the website writes for “${term.label}”. Its name can change` });
+    issues.push({ field: 'description', message: `a tag's description cannot be changed: search results and link previews show the one it came with, else the wording the website writes for “${term.label}”. Its name can change` });
   if (args.name !== undefined && !args.name.trim()) issues.push({ field: 'name', message: 'a name has words: leave name out to keep the one it has' });
   if (args.description === undefined && args.name === undefined) issues.push({ field: 'arguments', message: NOTHING });
   if (issues.length) return fieldError(issues, 'Nothing was applied.');

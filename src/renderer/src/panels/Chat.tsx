@@ -22,6 +22,7 @@ import { listedCollection, postShown, postWorkspace } from '../lib/posts';
 import { entryNounLower, isReadOnlyCollection, nothingOpenStep } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
 import { seoDocument } from '../lib/seo-view';
+import { compactSidePanels } from '../lib/layout';
 import { saveOpenPost } from '../lib/post-draft';
 import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, retryableId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
 import { summaryNow, turnState } from '@shared/turns';
@@ -2645,8 +2646,12 @@ function ResultCard({
       // to that layout, in Edit, so the request put back is about it again (#679).
       const covering = activeWorkspace(getState());
       const previewing = postWorkspace(getState()) === 'preview';
-      // One from the SEO view's Overview or an archive goes back to the view, on what it showed (#1962).
-      const backToSeo = view?.seo ? { leftTab: 'seo' as const, seoSubject: view.seo.subject, ...(previewing ? { mode: 'edit' as const } : {}) } : null;
+      // One from the SEO view's Overview or an archive goes back to the view, on what it showed (#1962): an archive the
+      // view no longer lists (its entries unpublished since) is said to have gone, and the view opens on its Overview. A
+      // window too narrow for the view beside Chat keeps Chat, where the request goes back, and stays where it is.
+      const seoSubjectBack = view?.seo?.subject && st && seoDocument(st, view.seo.subject) ? view.seo.subject : null;
+      const seoGone = !!view?.seo?.subject && !seoSubjectBack ? `The ${seoViewName(ctx?.seo)} archive` : null;
+      const backToSeo = view?.seo ? (compactSidePanels(window.innerWidth) ? {} : { leftTab: 'seo' as const, seoSubject: seoSubjectBack, ...(previewing ? { mode: 'edit' as const } : {}) }) : null;
       const leavePosts = backToSeo
         ? backToSeo
         : ctx?.post === undefined && covering
@@ -2670,7 +2675,8 @@ function ResultCard({
       });
       // Kept with the draft it comes back with, so reopening the project cannot send it the other way.
       saveLocal({ chatMode: ctx?.mode === 'ask' ? 'ask' : 'edit' });
-      if (view?.missing) toast(`${view.missing} is no longer in the site. Choose what to change, then send again.`, 'info');
+      const missing = view?.missing ?? seoGone;
+      if (missing) toast(`${missing} is no longer in the site. Choose what to change, then send again.`, 'info');
     }
     requestAnimationFrame(() => {
       const ta = document.querySelector<HTMLTextAreaElement>('.composer textarea');

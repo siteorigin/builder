@@ -99,7 +99,7 @@ describe('update_archive_seo', () => {
     const before = structuredClone(session.state);
     const refused = await tool(h, { collectionId: 'journal', taxonomy: 'tags', termId: 'clay', description: 'All about clay.' });
     expect(refused.ok).toBe(false);
-    expect(JSON.stringify(refused.content)).toMatch(/tag has no description of its own/);
+    expect(JSON.stringify(refused.content)).toMatch(/tag's description cannot be changed/);
     expect(session.state).toEqual(before);
     expect(await tool(h, { collectionId: 'journal', termId: 'clay', name: 'Stoneware clay' })).toMatchObject({ ok: true });
     expect(session.state.collections.journal.settings.taxonomies.tags.terms.clay.label).toBe('Stoneware clay');
