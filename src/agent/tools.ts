@@ -1573,16 +1573,18 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // Fonts are assets too, but never linked or shown as content: they are left out before the limit. Words match a
       // document by its format too ("pdf", "spreadsheet"), and anything by the name of the file it was added from.
       const usage = assetUsages(state);
-      const list = Object.values(state.assets.assets)
+      const matched = Object.values(state.assets.assets)
         .filter((x) => !!x && libraryAttachment(state, x.id) === x)
         .map((x): AssetSummary => ({ ...assetSummary(x), uses: usage[x.id] ?? 0 }))
         .filter((x) => !a.unusedOnly || x.uses === 0)
-        .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' ? x.format : x.altSuggestion].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q))
-        .slice(0, a.limit ?? 20);
+        .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' ? x.format : x.altSuggestion].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q));
+      const list = matched.slice(0, a.limit ?? 20);
+      const beyond = matched.length - list.length;
       const { assets, omitted } = fitAssets(list);
       const documents = list.some((x) => x.kind === 'document') ? ' A document is a file visitors download: link a button, a menu item or another link field to it with { type: "document", target: assetId } (written as text: "document:<assetId>"). Text links cannot go to a document.' : '';
       const left = omitted ? ` ${omitted} more matched but did not fit: search with narrower words, or a lower limit.` : '';
-      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}` } };
+      const past = beyond ? ` ${beyond} more matched beyond the limit: raise it (up to 50) or search with narrower words.` : '';
+      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}${past}` } };
     }
     case 'apply_operations': {
       const a = args as z.infer<(typeof TOOL_ARGS)['apply_operations']>;

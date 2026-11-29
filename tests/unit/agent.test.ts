@@ -2446,6 +2446,8 @@ describe('library images in the chat (#12)', () => {
     const unused = toolResult(env.adapter.requests[2], 's2').assets as Array<{ assetId: string; uses: number }>;
     expect(unused).toHaveLength(1);
     expect(unused.every((a) => a.uses === 0)).toBe(true);
+    // The unused ones past the limit are counted, not silently dropped.
+    expect(toolResult(env.adapter.requests[2], 's2').note).toMatch(/\d+ more matched beyond the limit/);
   });
 
   it('lists as many whole assets as fit one result, and says how many more matched (#1924)', async () => {
