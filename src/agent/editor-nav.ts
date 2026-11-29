@@ -54,6 +54,8 @@ const EXPORT_OR_SHARE = /\b(?:export|publish|download)\s+(?:my|the|this|our)\s+(
  * opens for the author to choose the file. Importing a component, a font or pictures is something else.
  */
 const IMPORT_POSTS = /\bimport(?:ing)?\b[^.?!\n]{0,60}?\b(?:posts?|blog|articles?|wordpress|markdown|wxr)\b/iu;
+/** Whether a request asks to import posts (IMPORT_POSTS): open_in_editor is offered with the import's view (#1964). */
+export const asksToImportPosts = (text: string): boolean => IMPORT_POSTS.test(text);
 /** A question about how to do something asks for directions, not to be taken there. */
 const HOW_TO = /^\s*(?:how|where)\s+(?:do|can|would|should|could)\s+(?:i|we|you)\b/iu;
 /** Words for a placed section, and for being brought to one ("scroll to the testimonials", "select the hero section"). */

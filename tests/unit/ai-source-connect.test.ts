@@ -28,7 +28,7 @@ const { syncSource } = await import('../../src/main/sources/sync');
 const { createAgentSources } = await import('../../src/main/sources/agent');
 const { Orchestrator } = await import('@agent/orchestrator');
 const { executeTool, toolsForRun, asksToRemoveSource } = await import('@agent/tools');
-const { asksToOpenInEditor } = await import('@agent/editor-nav');
+const { asksToImportPosts, asksToOpenInEditor } = await import('@agent/editor-nav');
 const { findForbiddenShapes, toStrictSchema } = await import('@agent/strict-schema');
 const { sourceFingerprint } = await import('@shared/sources');
 import type { SyncHandle } from '../../src/main/sources/client';
@@ -553,5 +553,24 @@ describe('what a model is offered', () => {
     expect(asksToOpenInEditor('Open the source settings for Team')).toBe(true);
     expect(asksToOpenInEditor('How do I import posts from WordPress?')).toBe(false);
     expect(asksToOpenInEditor('Import this component package')).toBe(false);
+  });
+
+  it('offers open_in_editor its source and import views only when the request asks about a source or importing posts', async () => {
+    const p = await project();
+    const base = { selection: null, capabilities: { toolCalling: 'native' as const, contextWindowTokens: 100000 }, codeEnabled: false, definitionOps: true, state: p.s.state, openRequest: true };
+    const open = (o: { sourceRequest?: boolean; importRequest?: boolean }) => toolsForRun({ ...base, ...o }).tools.find((t) => t.name === 'open_in_editor')!;
+    const props = (o: { sourceRequest?: boolean; importRequest?: boolean }) => open(o).parameters.properties as { view: { enum: string[] }; importKind?: unknown };
+    // Any other request keeps its window for the rest: neither view, nor a word of them.
+    expect(props({}).view.enum).not.toEqual(expect.arrayContaining(['source_settings']));
+    expect(props({}).view.enum).not.toContain('import_posts');
+    expect(props({}).importKind).toBeUndefined();
+    expect(`${open({}).description} ${open({}).brief}`).not.toMatch(/import_posts|source_settings|Connect external source/);
+    for (const asked of [{ sourceRequest: true }, { importRequest: true }]) {
+      expect(props(asked).view.enum).toEqual(expect.arrayContaining(['source_settings', 'import_posts']));
+      expect(props(asked).importKind).toBeDefined();
+      expect(open(asked).description).toMatch(/import_posts only opens/);
+    }
+    expect(asksToImportPosts('Import a folder of Markdown posts')).toBe(true);
+    expect(asksToImportPosts('Draft a blog post, then add a "Latest news" section to the home page')).toBe(false);
   });
 });
