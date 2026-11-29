@@ -14,7 +14,9 @@ import { catalogueComponent, getTheme, searchCatalogue } from '@catalogue/index'
 import { applyOperations } from '@engine/apply';
 import { EngineError } from '@engine/tree';
 import { normalizePropSchema } from '@engine/schema';
-import { TABLE_LIMITS, editTable, normalizeTable } from '@engine/table';
+import { TABLE_LIMITS, editTable, normalizeTable as normalizeWith, type TableEdit } from '@engine/table';
+import { tableCell } from '@engine/values';
+import { cellWords } from '@shared/table-cells';
 import { validateState } from '@engine/validate';
 import { isSampleFinding, samplePlace } from '@engine/sample-content';
 import { generateProject, defFile } from '@generator/index';
@@ -28,6 +30,17 @@ import { addColumnNote, addRowNote, focusAfterRemove, readTable, removeColumnNot
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { ProjectSession } from '../../src/main/project/session';
 
+/** A cell as stored: its words as one plain span, nothing at all when it has none. */
+const cell = (text: string) => (text ? [{ text }] : []);
+/** A row's cells as stored, from their words (a cell already stored is kept). */
+const spanned = (cells: Record<string, unknown>) => Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, typeof v === 'string' ? cell(v) : v]));
+/** Each cell's words, keyed as stored. */
+const words = (cells: Record<string, unknown>) => Object.fromEntries(Object.entries(cells).map(([k, v]) => [k, cellWords(v)]));
+const PROJECT = createStarterState('business', 'Cells', false);
+/** A table normalized as the engine does, its cells' links checked against a starter project. */
+const normalizeTable = (v: unknown, label: string) => normalizeWith(v, label, tableCell(PROJECT));
+const editStep = (v: unknown, step: TableEdit, label: string) => editTable(v, step, label, tableCell(PROJECT));
+
 const TIMETABLE = {
   columns: [
     { id: 'col_day', label: 'Day' },
@@ -35,9 +48,9 @@ const TIMETABLE = {
     { id: 'col_time', label: 'Start time' }
   ],
   rows: [
-    { id: 'row_1', cells: { col_day: 'Monday', col_workshop: 'Wheel throwing', col_time: '10:00' } },
-    { id: 'row_2', cells: { col_day: 'Wednesday', col_workshop: 'Hand building', col_time: '18:30' } },
-    { id: 'row_3', cells: { col_day: 'Saturday', col_workshop: 'Glazing', col_time: '09:30' } }
+    { id: 'row_1', cells: spanned({ col_day: 'Monday', col_workshop: 'Wheel throwing', col_time: '10:00' }) },
+    { id: 'row_2', cells: spanned({ col_day: 'Wednesday', col_workshop: 'Hand building', col_time: '18:30' }) },
+    { id: 'row_3', cells: spanned({ col_day: 'Saturday', col_workshop: 'Glazing', col_time: '09:30' }) }
   ]
 } satisfies TableValue;
 
@@ -78,10 +91,11 @@ describe('table values', () => {
     expect(new Set(t.columns.map((c) => c.id)).size).toBe(2);
     expect(new Set(t.rows.map((r) => r.id)).size).toBe(2);
     const [day, workshop] = t.columns.map((c) => c.id);
-    expect(t.rows.map((r) => r.cells)).toEqual([
+    expect(t.rows.map((r) => words(r.cells))).toEqual([
       { [day]: 'Monday', [workshop]: 'Clay' },
       { [day]: 'Friday', [workshop]: '' }
     ]);
+    expect(t.rows[1].cells[workshop]).toEqual([]);
   });
 
   it('keeps the IDs it is given, and is unchanged when normalized again', () => {
@@ -91,16 +105,16 @@ describe('table values', () => {
 
   it('turns numbers into text and line breaks into spaces', () => {
     const t = normalizeTable({ columns: ['Size'], rows: [[12], ['two\nlines']] }, 'Table');
-    expect(t.rows.map((r) => Object.values(r.cells)[0])).toEqual(['12', 'two lines']);
+    expect(t.rows.map((r) => Object.values(r.cells)[0])).toEqual([cell('12'), cell('two lines')]);
   });
 
   it.each([
     ['no columns', { columns: [], rows: [] }, 'at least one column'],
     ['a column with no name', { columns: ['Day', '  '], rows: [] }, 'every column needs a name'],
     ['a row with more cells than columns', { columns: ['Day'], rows: [['Monday', 'extra']] }, 'has 2 cells, but the table has 1 column'],
-    ['a cell under a column the table does not have', { columns: [{ id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: { col_b: 'lost' } }] }, 'no column has the ID "col_b"'],
+    ['a cell under a column the table does not have', { columns: [{ id: 'col_a', label: 'A' }], rows: [{ id: 'row_1', cells: spanned({ col_b: 'lost' }) }] }, 'no column has the ID "col_b"'],
     ['a column ID used twice', { columns: [{ id: 'col_a', label: 'A' }, { id: 'col_a', label: 'B' }], rows: [] }, 'used twice'],
-    ['a row ID used twice', { columns: ['A'], rows: [{ id: 'row_1', cells: {} }, { id: 'row_1', cells: {} }] }, 'used twice'],
+    ['a row ID used twice', { columns: ['A'], rows: [{ id: 'row_1', cells: spanned({}) }, { id: 'row_1', cells: spanned({}) }] }, 'used twice'],
     ['an ID in the wrong form', { columns: [{ id: 'assetId', label: 'A' }], rows: [] }, 'is not a valid ID'],
     ['too many columns', { columns: Array.from({ length: TABLE_LIMITS.columns + 1 }, (_, i) => `C${i}`), rows: [] }, `at most ${TABLE_LIMITS.columns} columns`],
     ['far too many columns', { columns: Array.from({ length: TABLE_LIMITS.columns + 5 }, (_, i) => `C${i}`), rows: [] }, `at most ${TABLE_LIMITS.columns} columns`],
@@ -125,7 +139,7 @@ describe('table edits by ID', () => {
     const rowId = added.results[0].rowId as string;
     expect(rowId).toMatch(/^row_/);
     let s = added.state;
-    expect(tableOf(s, owner, nodeId).rows.at(-1)).toEqual({ id: rowId, cells: { col_day: 'Friday', col_workshop: 'Raku', col_time: '17:00' } });
+    expect(tableOf(s, owner, nodeId).rows.at(-1)).toEqual({ id: rowId, cells: spanned({ col_day: 'Friday', col_workshop: 'Raku', col_time: '17:00' }) });
     s = applyOperations(s, [edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_time', value: 'Starts' })]).state;
     s = applyOperations(s, [edit(nodeId, owner, { action: 'moveColumn', columnId: 'col_time', index: 0 })]).state;
     s = applyOperations(s, [edit(nodeId, owner, { action: 'moveRow', rowId, index: 0 })]).state;
@@ -136,17 +150,17 @@ describe('table edits by ID', () => {
       { id: 'col_day', label: 'Day' }
     ]);
     expect(t.rows).toEqual([
-      { id: rowId, cells: { col_day: 'Friday', col_time: '17:00' } },
-      { id: 'row_1', cells: { col_day: 'Monday', col_time: '10:00' } },
-      { id: 'row_2', cells: { col_day: 'Wednesday', col_time: '18:30' } },
-      { id: 'row_3', cells: { col_day: 'Saturday', col_time: '09:30' } }
+      { id: rowId, cells: spanned({ col_day: 'Friday', col_time: '17:00' }) },
+      { id: 'row_1', cells: spanned({ col_day: 'Monday', col_time: '10:00' }) },
+      { id: 'row_2', cells: spanned({ col_day: 'Wednesday', col_time: '18:30' }) },
+      { id: 'row_3', cells: spanned({ col_day: 'Saturday', col_time: '09:30' }) }
     ]);
     const withColumn = applyOperations(s, [edit(nodeId, owner, { action: 'insertColumn', index: 1 })]);
     const columnId = withColumn.results[0].columnId as string;
     expect(columnId).toMatch(/^col_/);
     const grown = tableOf(withColumn.state, owner, nodeId);
     expect(grown.columns.map((c) => c.label)).toEqual(['Starts', 'Column 3', 'Day']);
-    expect(grown.rows.every((r) => r.cells[columnId] === '' && r.cells.col_day && r.cells.col_time)).toBe(true);
+    expect(grown.rows.every((r) => r.cells[columnId].length === 0 && r.cells.col_day.length && r.cells.col_time.length)).toBe(true);
     const removed = applyOperations(withColumn.state, [edit(nodeId, owner, { action: 'removeRow', rowId: 'row_2' })]).state;
     expect(tableOf(removed, owner, nodeId).rows.map((r) => r.id)).toEqual([rowId, 'row_1', 'row_3']);
     // The starter's sections still waiting for their pictures aside, and the Business starter's own sample text (#1640),
@@ -164,7 +178,7 @@ describe('table edits by ID', () => {
     const after = applyOperations(s, [edit(nodeId, owner, { action: 'moveColumn', columnId: 'col_time', index: 0 })]).state;
     const t = tableOf(after, owner, nodeId);
     expect(t.columns[0].id).toBe('col_time');
-    expect(t.rows[1].cells).toEqual({ col_day: 'Wednesday', col_workshop: 'Hand building', col_time: '19:00' });
+    expect(words(t.rows[1].cells)).toEqual({ col_day: 'Wednesday', col_workshop: 'Hand building', col_time: '19:00' });
     expect(t.rows[0].cells).toEqual(TIMETABLE.rows[0].cells);
   });
 
@@ -193,7 +207,7 @@ describe('table edits by ID', () => {
     const { s: s0, owner, nodeId } = withTable();
     delete (s0.pages[owner.id].nodes[nodeId] as InstanceNode).props.table;
     const s = applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_3', columnId: 'col_workshop', value: 'Raku' })]).state;
-    expect(tableOf(s, owner, nodeId).rows.map((r) => r.cells.col_workshop)).toEqual(['Wheel throwing', 'Hand building', 'Raku']);
+    expect(tableOf(s, owner, nodeId).rows.map((r) => cellWords(r.cells.col_workshop))).toEqual(['Wheel throwing', 'Hand building', 'Raku']);
     // The definition's own table, which other placements show, is unchanged.
     const def = s.components[(s.pages[owner.id].nodes[nodeId] as InstanceNode).definitionId];
     expect(def.properties.table.default).toEqual(TIMETABLE);
@@ -204,28 +218,28 @@ describe('table edits by ID', () => {
     expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_2', columnId: 'col_time' })]))).toContain('setCell needs a value');
     expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_time' })]))).toContain('renameColumn needs a value');
     const cleared = applyOperations(s, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_2', columnId: 'col_time', value: '' })]).state;
-    expect(tableOf(cleared, owner, nodeId).rows[1].cells.col_time).toBe('');
+    expect(tableOf(cleared, owner, nodeId).rows[1].cells.col_time).toEqual([]);
   });
 
   it('reports a damaged saved table, and editing it keeps what can be read', () => {
     const { s: s0, owner, nodeId } = withTable();
     const node = s0.pages[owner.id].nodes[nodeId] as InstanceNode;
-    node.props.table = { ...TIMETABLE, columns: [...TIMETABLE.columns, null], rows: [TIMETABLE.rows[0], null, { ...TIMETABLE.rows[1], cells: { ...TIMETABLE.rows[1].cells, col_gone: 'x' } }] };
+    node.props.table = { ...TIMETABLE, columns: [...TIMETABLE.columns, null], rows: [TIMETABLE.rows[0], null, { ...TIMETABLE.rows[1], cells: spanned({ ...TIMETABLE.rows[1].cells, col_gone: 'x' }) }] };
     expect(validateState(s0).filter((d) => d.code === 'TABLE_DAMAGED').map((d) => d.nodeId)).toEqual([nodeId]);
     const s = applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_2', columnId: 'col_time', value: '19:00' })]).state;
-    expect(tableOf(s, owner, nodeId)).toEqual({ columns: TIMETABLE.columns, rows: [TIMETABLE.rows[0], { ...TIMETABLE.rows[1], cells: { ...TIMETABLE.rows[1].cells, col_time: '19:00' } }] });
+    expect(tableOf(s, owner, nodeId)).toEqual({ columns: TIMETABLE.columns, rows: [TIMETABLE.rows[0], { ...TIMETABLE.rows[1], cells: spanned({ ...TIMETABLE.rows[1].cells, col_time: '19:00' }) }] });
     expect(validateState(s).filter((d) => d.code === 'TABLE_DAMAGED')).toEqual([]);
     // Cells saved in column order follow their own column past a damaged one, and a bare row of texts is kept.
     node.props.table = { columns: [TIMETABLE.columns[0], null, TIMETABLE.columns[2]], rows: [{ id: 'row_1', cells: ['Monday', 'orphan', '10:00'] }, ['Friday', 'lost', '17:00']] };
     const realigned = tableOf(applyOperations(s0, [edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_time', value: 'Starts' })]).state, owner, nodeId);
-    expect(realigned.rows.map((r) => r.cells)).toEqual([
+    expect(realigned.rows.map((r) => words(r.cells))).toEqual([
       { col_day: 'Monday', col_time: '10:00' },
       { col_day: 'Friday', col_time: '17:00' }
     ]);
     // A saved cell that is not text reads as empty, in a bare row or under a column ID, so the rest stays editable.
-    node.props.table = { columns: TIMETABLE.columns, rows: [['Monday', {}, '10:00'], { id: 'row_2', cells: { col_day: 'Friday', col_workshop: [], col_time: '17:00' } }] };
+    node.props.table = { columns: TIMETABLE.columns, rows: [['Monday', {}, '10:00'], { id: 'row_2', cells: spanned({ col_day: 'Friday', col_workshop: [], col_time: '17:00' }) }] };
     const blanked = tableOf(applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_2', columnId: 'col_workshop', value: 'Raku' })]).state, owner, nodeId);
-    expect(blanked.rows.map((r) => Object.values(r.cells))).toEqual([
+    expect(blanked.rows.map((r) => Object.values(r.cells).map(cellWords))).toEqual([
       ['Monday', '', '10:00'],
       ['Friday', 'Raku', '17:00']
     ]);
@@ -233,7 +247,7 @@ describe('table edits by ID', () => {
     node.props.table = { columns: TIMETABLE.columns, rows: [{ id: 'row_1', cells: ['Monday', 'Clay', '10:00'] }] };
     expect(validateState(s0).filter((d) => d.code === 'TABLE_DAMAGED')).toHaveLength(1);
     const renamed = applyOperations(s0, [edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_time', value: 'Starts' })]).state;
-    expect(tableOf(renamed, owner, nodeId).rows).toEqual([{ id: 'row_1', cells: { col_day: 'Monday', col_workshop: 'Clay', col_time: '10:00' } }]);
+    expect(tableOf(renamed, owner, nodeId).rows).toEqual([{ id: 'row_1', cells: spanned({ col_day: 'Monday', col_workshop: 'Clay', col_time: '10:00' }) }]);
   });
 
   it('opens a project whose saved table holds a value that cannot even be named', () => {
@@ -250,10 +264,10 @@ describe('table edits by ID', () => {
   });
 
   it('applies the same pure step the engine uses', () => {
-    const r = editTable(TIMETABLE, { action: 'moveRow', rowId: 'row_3', index: 0 }, 'Table');
+    const r = editStep(TIMETABLE, { action: 'moveRow', rowId: 'row_3', index: 0 }, 'Table');
     expect(r.value.rows.map((x) => x.id)).toEqual(['row_3', 'row_1', 'row_2']);
-    expect(editTable(TIMETABLE, { action: 'moveRow', rowId: 'row_1', index: 1 }, 'Table').value.rows.map((x) => x.id)).toEqual(['row_2', 'row_1', 'row_3']);
-    expect(editTable(TIMETABLE, { action: 'moveColumn', columnId: 'col_day', index: 9 }, 'Table').value.columns.map((x) => x.id)).toEqual(['col_workshop', 'col_time', 'col_day']);
+    expect(editStep(TIMETABLE, { action: 'moveRow', rowId: 'row_1', index: 1 }, 'Table').value.rows.map((x) => x.id)).toEqual(['row_2', 'row_1', 'row_3']);
+    expect(editStep(TIMETABLE, { action: 'moveColumn', columnId: 'col_day', index: 9 }, 'Table').value.columns.map((x) => x.id)).toEqual(['col_workshop', 'col_time', 'col_day']);
     expect(TIMETABLE.rows.map((x) => x.id)).toEqual(['row_1', 'row_2', 'row_3']);
   });
 
@@ -394,7 +408,7 @@ describe('the AI’s view of a table', () => {
       for (const k of ['first', 'second']) expect(props[k].rows.map((r) => r.id)).toEqual(big.rows.map((r) => r.id));
     }
     // Two tables that each fit share the room: the second is shortened rather than overflowing the result.
-    const mid = { columns: [{ id: 'col_a', label: 'Notes' }], rows: Array.from({ length: 60 }, (_, i) => ({ id: `row_${i}`, cells: { col_a: 'z'.repeat(200) } })) };
+    const mid = { columns: [{ id: 'col_a', label: 'Notes' }], rows: Array.from({ length: 60 }, (_, i) => ({ id: `row_${i}`, cells: spanned({ col_a: 'z'.repeat(200) }) })) };
     const both = agentProps(def, { first: mid, second: mid }, s.pages, true) as Record<string, unknown>;
     expect(both.first).toEqual(mid);
     expect(both.second).toHaveProperty('cellsClipped', true);
@@ -416,7 +430,7 @@ describe('typed table edits held while the AI works', () => {
     const { s, owner, nodeId } = withTable();
     const cell = edit(nodeId, owner, { action: 'setCell', rowId: 'row_2', columnId: 'col_time', value: '19:00' });
     const name = edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_day', value: 'When' });
-    expect(readField(s, cell)).toMatchObject({ found: true, value: { value: '18:30' } });
+    expect(readField(s, cell)).toMatchObject({ found: true, value: { value: [{ text: '18:30' }] } });
     expect(readField(s, name)).toMatchObject({ found: true, value: { value: 'Day' } });
     expect(shownField(cell, (readField(s, cell) as { value: unknown }).value)).toBe('18:30');
     expect(typedText(cell)).toBe('19:00');
@@ -443,7 +457,7 @@ describe('typed table edits held while the AI works', () => {
     const { s, owner, nodeId } = withTable();
     const cell = edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_time', value: '11:00' });
     const base = [(readField(s, cell) as { value: unknown }).value];
-    const replaced = { ...TIMETABLE, rows: [{ id: 'row_1', cells: { col_day: 'Sunday', col_workshop: 'Raku', col_time: '10:00' } }, ...TIMETABLE.rows.slice(1)] };
+    const replaced = { ...TIMETABLE, rows: [{ id: 'row_1', cells: spanned({ col_day: 'Sunday', col_workshop: 'Raku', col_time: '10:00' }) }, ...TIMETABLE.rows.slice(1)] };
     const after = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'table', value: replaced }]).state;
     expect(checkHeld(after, [cell], base).kind).toBe('changed');
   });
@@ -455,7 +469,7 @@ describe('typed table edits held while the AI works', () => {
     const base = [(readField(s, time) as { value: unknown }).value];
     const renamed = applyOperations(s, [day]).state;
     const edited = applyOperations(renamed, [time]).state;
-    expect(tableRowNameEdit([time], base, [(readField(renamed, time) as { value: unknown }).value])).toEqual(day);
+    expect(tableRowNameEdit([time], base, [(readField(renamed, time) as { value: unknown }).value])).toEqual({ ...day, value: [{ text: 'Tuesday' }] });
     expect(tableRowNameEdit([time], base, [(readField(edited, time) as { value: unknown }).value])).toBeNull();
   });
 
@@ -470,8 +484,8 @@ describe('typed table edits held while the AI works', () => {
 describe('the table editor’s wording and focus', () => {
   it('names rows by their first cells, and counts the table', () => {
     expect(rowTitle(TIMETABLE, TIMETABLE.rows[0], 0)).toBe('Monday · Wheel throwing');
-    expect(rowTitle(TIMETABLE, { id: 'row_x', cells: { col_day: '', col_workshop: 'Raku', col_time: '17:00' } }, 0)).toBe('Raku · 17:00');
-    expect(rowTitle(TIMETABLE, { id: 'row_x', cells: {} }, 3)).toBe('Row 4');
+    expect(rowTitle(TIMETABLE, { id: 'row_x', cells: spanned({ col_day: '', col_workshop: 'Raku', col_time: '17:00' }) }, 0)).toBe('Raku · 17:00');
+    expect(rowTitle(TIMETABLE, { id: 'row_x', cells: spanned({}) }, 3)).toBe('Row 4');
     expect(tableCount(TIMETABLE)).toBe('3 columns · 3 rows');
     expect(tableCount({ columns: [TIMETABLE.columns[0]], rows: [TIMETABLE.rows[0]] })).toBe('1 column · 1 row');
   });
@@ -525,11 +539,11 @@ describe('a table in a saved project (issue #179)', () => {
     await cell('col_day', 'Fri');
     await cell('col_day', 'Friday');
     await cell('col_workshop', 'Raku');
-    expect(tableOf(s.state, owner, nodeId).rows.at(-1)!.cells).toEqual({ col_day: 'Friday', col_workshop: 'Raku', col_time: '' });
+    expect(words(tableOf(s.state, owner, nodeId).rows.at(-1)!.cells)).toEqual({ col_day: 'Friday', col_workshop: 'Raku', col_time: '' });
     await s.undo();
-    expect(tableOf(s.state, owner, nodeId).rows.at(-1)!.cells).toEqual({ col_day: 'Friday', col_workshop: '', col_time: '' });
+    expect(words(tableOf(s.state, owner, nodeId).rows.at(-1)!.cells)).toEqual({ col_day: 'Friday', col_workshop: '', col_time: '' });
     await s.undo();
-    expect(tableOf(s.state, owner, nodeId).rows.at(-1)!.cells.col_day).toBe('');
+    expect(tableOf(s.state, owner, nodeId).rows.at(-1)!.cells.col_day).toEqual([]);
     await s.undo();
     expect(tableOf(s.state, owner, nodeId)).toEqual(TIMETABLE);
     await s.redo();
@@ -542,5 +556,88 @@ describe('a table in a saved project (issue #179)', () => {
     await again.undo();
     expect(tableOf(again.state, owner, nodeId)).toEqual(TIMETABLE);
     await again.close();
+  });
+});
+
+describe('column alignment and rich cells (issue #1901)', () => {
+  it('aligns a column from the short form or a step, storing only center and end, and keeps it through every other step', () => {
+    const t = normalizeTable({ columns: ['Dish', { label: 'Price', align: 'end' }, { label: 'Spice', align: 'start' }], rows: [['Soup', '8.50', 'Mild']] }, 'Menu');
+    expect(t.columns.map((c) => c.align)).toEqual([undefined, 'end', undefined]);
+    expect(t.columns[2]).not.toHaveProperty('align');
+    expect(refused(() => normalizeTable({ columns: [{ label: 'Price', align: 'right' }], rows: [] }, 'Menu'))).toContain('"right" is not an alignment');
+    const { s: s0, owner, nodeId } = withTable();
+    let s = applyOperations(s0, [edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_time', value: 'end' }), edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_day', value: 'center' })]).state;
+    s = applyOperations(s, [
+      edit(nodeId, owner, { action: 'moveColumn', columnId: 'col_time', index: 0 }),
+      edit(nodeId, owner, { action: 'renameColumn', columnId: 'col_time', value: 'Starts' }),
+      edit(nodeId, owner, { action: 'insertRow', cells: ['Friday', 'Raku', '17:00'] }),
+      edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_time', value: '10:30' })
+    ]).state;
+    expect(tableOf(s, owner, nodeId).columns).toEqual([
+      { id: 'col_time', label: 'Starts', align: 'end' },
+      { id: 'col_day', label: 'Day', align: 'center' },
+      { id: 'col_workshop', label: 'Workshop' }
+    ]);
+    // Back to the start, the alignment is gone from the stored column.
+    s = applyOperations(s, [edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_day', value: 'start' })]).state;
+    expect(tableOf(s, owner, nodeId).columns[1]).toEqual({ id: 'col_day', label: 'Day' });
+    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_day', value: 'middle' })]))).toContain('is not an alignment');
+    expect(refused(() => applyOperations(s, [edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_day' })]))).toContain('alignColumn needs a value');
+    expect(validateState(s).filter((d) => d.code === 'TABLE_DAMAGED')).toEqual([]);
+  });
+
+  it('reads a cell’s text form into spans, a page link by its ID, and a line marker as words', () => {
+    const { s: s0, owner, nodeId } = withTable();
+    const about = owner.id;
+    const set = (value: string) => tableOf(applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value })]).state, owner, nodeId).rows[0].cells.col_workshop;
+    expect(set('[**Book**](/about/) today, *or* call')).toEqual([{ text: 'Book', strong: true, link: { type: 'page', target: about } }, { text: ' today, ' }, { text: 'or', em: true }, { text: ' call' }]);
+    expect(set('- 10% off')).toEqual([{ text: '- 10% off' }]);
+    expect(set('1. Arrive early')).toEqual([{ text: '1. Arrive early' }]);
+    expect(set('[Menu (PDF)](https://example.com/menu.pdf "new tab")')).toEqual([{ text: 'Menu (PDF)', link: { type: 'url', target: 'https://example.com/menu.pdf', newTab: true } }]);
+    expect(set('5 * 3 = 15')).toEqual([{ text: '5 * 3 = 15' }]);
+    // The limit is on the words a visitor reads, not on where a link goes.
+    expect(set(`[${'x'.repeat(TABLE_LIMITS.cell - 5)}](https://example.com/${'p'.repeat(400)})`)[0].text).toHaveLength(TABLE_LIMITS.cell - 5);
+    expect(refused(() => set('x'.repeat(TABLE_LIMITS.cell + 1)))).toContain(`longer than ${TABLE_LIMITS.cell}`);
+    expect(refused(() => set('[Visit](/no-such-page/)'))).toContain('no page has the route');
+    expect(refused(() => set('[Guide](document:a_guide)'))).toContain('cannot go to a document');
+    // Spans are taken as they are, their links checked.
+    const spans = [{ text: 'Book', strong: true, link: { type: 'page', target: about } }];
+    expect(tableOf(applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_day', value: spans })]).state, owner, nodeId).rows[0].cells.col_day).toEqual(spans);
+    expect(refused(() => applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_day', value: [{ text: 'x', link: { type: 'page', target: 'pg_gone' } }] })]))).toBeTruthy();
+  });
+
+  it('follows a linked page to its new address, and leaves the words when it can no longer go there', () => {
+    const { s: s0, owner, nodeId } = withTable();
+    let s = applyOperations(s0, [edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: '[Book](/about/)' })]).state;
+    s = applyOperations(s, [{ type: 'page.update', pageId: owner.id, route: '/our-story/' } as EditOperation]).state;
+    expect(generateProject(s).get('src/routes/our-story/+page.svelte')).toMatch(/"link":\{"href":"\/our-story\/"\}/);
+    // Saved in the stored form, it opens with no damage reported.
+    expect(validateState(s).filter((d) => d.code === 'TABLE_DAMAGED' || d.code === 'LINK_BROKEN')).toEqual([]);
+  });
+
+  it('keeps every other cell when a saved cell’s link no longer checks out, keeping that cell’s words', () => {
+    const { s: s0, owner, nodeId } = withTable();
+    const node = s0.pages[owner.id].nodes[nodeId] as InstanceNode;
+    node.props.table = { ...TIMETABLE, rows: [{ ...TIMETABLE.rows[0], cells: { ...TIMETABLE.rows[0].cells, col_workshop: [{ text: 'Raku', link: { type: 'url', target: 'javascript:alert(1)' } }] } }, ...TIMETABLE.rows.slice(1)] };
+    expect(validateState(s0).filter((d) => d.code === 'TABLE_DAMAGED')).toHaveLength(1);
+    const s = applyOperations(s0, [edit(nodeId, owner, { action: 'moveRow', rowId: 'row_3', index: 0 })]).state;
+    const t = tableOf(s, owner, nodeId);
+    expect(t.rows.map((r) => r.id)).toEqual(['row_3', 'row_1', 'row_2']);
+    expect(t.rows[1].cells.col_workshop).toEqual([{ text: 'Raku' }]);
+    expect(t.rows[2].cells).toEqual(TIMETABLE.rows[1].cells);
+  });
+
+  it('shows the AI each cell in the text form it writes back, and each column’s alignment', () => {
+    const { s: s0, owner, nodeId } = withTable();
+    const s = applyOperations(s0, [
+      edit(nodeId, owner, { action: 'setCell', rowId: 'row_1', columnId: 'col_workshop', value: '[**Wheel** throwing](/about/)' }),
+      edit(nodeId, owner, { action: 'alignColumn', columnId: 'col_time', value: 'end' })
+    ]).state;
+    const shown = compactNode(s, s.pages[owner.id], nodeId).props as { table: { columns: Array<{ id: string; align?: string }>; rows: Array<{ cells: string[] }> } };
+    expect(shown.table.rows[0].cells[1]).toBe('[**Wheel**](/about/) [throwing](/about/)');
+    expect(shown.table.columns.map((c) => c.align)).toEqual([undefined, undefined, 'end']);
+    // Written back whole, it is the same table.
+    expect(normalizeTable(shown.table, 'Table')).toEqual(normalizeTable(tableOf(s, owner, nodeId), 'Table'));
+    expect(catalogueIndex('foundation').find((e) => e.componentId === 'data.table')!.props.table).toContain('[label](/route/)');
   });
 });

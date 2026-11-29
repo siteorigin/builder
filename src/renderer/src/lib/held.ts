@@ -2,6 +2,7 @@ import type { EditOperation } from '@shared/ops';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import type { GraphNode, NodeTree, OwnerRef, PageDoc, ProjectState, RichSpan, TableValue } from '@shared/types';
 import { conditionRef, isBinding, isComparison, styleScopeKey } from '@shared/types';
+import { cellWords } from '@shared/table-cells';
 import { keptPublishedAddresses } from '@shared/collections';
 import { getTheme } from '@catalogue/index';
 import { displayName, enclosingRepeatProp } from '@engine/tree';
@@ -615,6 +616,8 @@ export function shownField(op: EditOperation, read: unknown): string | null {
   else if (op.type === 'instance.setProp' && followsPage(o.value) && typeof o.shows === 'string' && o.shows.trim()) v = o.shows;
   // A condition is shown whole: what it reads and how, so a rule replaced by another is never shown as nothing.
   else if (op.type === 'node.setBinding') v = conditionText(o.value);
+  // A table cell is its words, as the grid shows them.
+  else if (op.type === 'instance.editTable' && op.action === 'setCell') v = cellWords(o.value);
   else if (op.type !== 'node.rename') v = o.value;
   return blank(v) ? '' : shownValue(v);
 }
