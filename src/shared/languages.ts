@@ -101,6 +101,14 @@ export function translationPeers(state: Pick<ProjectState, 'site' | 'pages'>, pa
   return group ? translationMembers(state, group).filter((p) => p.id !== page.id) : [];
 }
 
+/** Whether a page is the Home page, or the Home page in another language: a version in the Home page's translation group. */
+export function isHomeVersion(state: Pick<ProjectState, 'site' | 'pages'>, pageId: string): boolean {
+  if (pageId === state.site.homePageId) return true;
+  const home = Object.hasOwn(state.pages, state.site.homePageId) ? state.pages[state.site.homePageId] : undefined;
+  const group = home && translationGroup(home);
+  return !!group && Object.hasOwn(state.pages, pageId) && translationGroup(state.pages[pageId]) === group;
+}
+
 /**
  * The pages whose title and language read the same as another's in `pages`: a picker row can't tell them apart by
  * those words, so each shows its address.

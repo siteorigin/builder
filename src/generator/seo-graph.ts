@@ -18,7 +18,7 @@ import type { ArchiveSeo, EffectiveSeo, SeoSubject } from '@shared/seo';
 import { seoText } from '@shared/seo';
 import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
-import { isLanguageCode, sameLanguage, siteLanguage } from '@shared/languages';
+import { isHomeVersion, isLanguageCode, languageKey, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
 import { sitePublisher } from '@shared/site-identity';
 import { archiveWords, sameTerm, type ArchivePage } from '@shared/archives';
 import { siteArchives } from './archive';
@@ -122,7 +122,10 @@ export function graphIds(root: string, url: string, kind: EntityKind = 'Organiza
 /** The collection indexes of each resolver's project, worked out once for every entry's trail it resolves. */
 const archivesOf = new WeakMap<SeoResolver, ReturnType<typeof siteArchives>>();
 
-/** The trail from the Home page to a document: Home, the published pages its address is inside, its collection's index. */
+/**
+ * The trail from the Home page to a document: Home (in the document's language, when the Home page has a version in
+ * it), the published pages its address is inside, its collection's index.
+ */
 function trail(state: ProjectState, resolver: SeoResolver, meta: GraphDocument, root: string): Array<{ name: string; url: string }> {
   const site = state.site;
   const pageName = (id: string) => {
@@ -130,13 +133,21 @@ function trail(state: ProjectState, resolver: SeoResolver, meta: GraphDocument, 
     return seoText(page?.title) || seoText(page?.navLabel) || page?.route || '';
   };
   const home = Object.hasOwn(state.pages, site.homePageId) ? state.pages[site.homePageId] : undefined;
-  const out = [{ name: (home && pageName(home.id)) || seoText(site.name) || root, url: root }];
   const here = meta.subject.kind === 'page' ? meta.subject.pageId : null;
-  if (here === site.homePageId) return out;
+  const atHome = here !== null && isHomeVersion(state, here);
   const route = meta.route.toLowerCase();
+  // The Home page in another language heads its language's trail: a page's own language picks it, and an entry or
+  // archive page (which is in the site's language) takes the one whose address its own is inside.
+  const versions = resolver.published().filter((d) => d.subject.kind === 'page' && d.subject.pageId !== site.homePageId && isHomeVersion(state, d.subject.pageId) && !!d.url);
+  const pageOf = (d: GraphDocument) => (d.subject.kind === 'page' ? d.subject.pageId : '');
+  const ofPage = () => (languageKey(meta.language) === languageKey(pageLanguage(site, home ?? {})) ? undefined : versions.find((d) => languageKey(d.language) === languageKey(meta.language)));
+  const inside = () => versions.filter((d) => route.startsWith(d.route.toLowerCase())).sort((a, b) => b.route.length - a.route.length)[0];
+  const local: GraphDocument | undefined = atHome ? (here === site.homePageId ? undefined : meta) : meta.subject.kind === 'page' ? ofPage() : inside();
+  const out = [local ? { name: pageName(pageOf(local)) || local.title, url: local.url! } : { name: (home && pageName(home.id)) || seoText(site.name) || root, url: root }];
+  if (atHome) return out;
   const steps: Array<{ route: string; name: string }> = [];
   for (const doc of resolver.published()) {
-    if (doc.subject.kind !== 'page' || doc.subject.pageId === here || doc.subject.pageId === site.homePageId) continue;
+    if (doc.subject.kind !== 'page' || doc.subject.pageId === here || isHomeVersion(state, doc.subject.pageId)) continue;
     const r = doc.route.toLowerCase();
     if (route.startsWith(r) && r !== route) steps.push({ route: doc.route, name: pageName(doc.subject.pageId) });
   }
@@ -162,6 +173,9 @@ function trail(state: ProjectState, resolver: SeoResolver, meta: GraphDocument, 
     }
   }
   steps.sort((a, b) => a.route.length - b.route.length);
+  // Pages above a Home page in another language are above its whole trail.
+  const top = local?.route.toLowerCase();
+  if (top && route.startsWith(top)) steps.splice(0, steps.length, ...steps.filter((s) => s.route.length > top.length));
   const base = root.replace(/\/$/, '');
   for (const s of steps) out.push({ name: s.name, url: base + routeUrl(s.route) });
   const name =
