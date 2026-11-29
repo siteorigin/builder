@@ -297,7 +297,7 @@ function libraryFonts(libraryDir) {
   if (!libraryDir || !existsSync(join(libraryDir, 'library.json'))) return [];
   const library = readJson(join(libraryDir, 'library.json'));
   return Object.entries(library)
-    .map(([id, f]) => ({ name: f.family, family: f.package, licence: f.license, notice: readFileSync(join(libraryDir, id, 'LICENSE'), 'utf8').replace(/\r\n?/g, '\n').trim(), library: true }))
+    .map(([id, f]) => ({ name: f.family, family: f.package, licence: f.license, notice: readFileSync(join(libraryDir, id, 'LICENSE'), 'utf8').replace(/\r\n?/g, '\n').trim(), packs: [], library: true }))
     .sort((a, b) => compare(a.name, b.name));
 }
 

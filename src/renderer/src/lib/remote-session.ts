@@ -1,6 +1,7 @@
 import type { BuilderApi, EditorDestination, ProjectSnapshot, RemoteState, RunStatus } from '@shared/api';
 import type { GuestRole } from '@shared/live/limits';
 import type { ApplyResult, EditBatch } from '@shared/ops';
+import type { LibraryFontRef } from '@catalogue/font-library';
 import type { Presence } from '@shared/live/messages';
 import type { LiveProjectSnapshot } from '@shared/live/snapshot';
 import type { LiveNoteResult, NoteDraft } from '@shared/live/notes';
@@ -532,7 +533,7 @@ export function remoteApi(joinId: string): RemoteApi {
       // The font library (#1916): a family is added to the project by the host; previews and Fontsource's list are this
       // computer's own, since they read no project.
       addLibraryFont: async () => ({ ok: false, message: 'In a live session, the host adds fonts to the project.' }),
-      fontLibraryPreview: (ref) => local().project.fontLibraryPreview(ref),
+      fontLibraryPreview: (ref: LibraryFontRef) => local().project.fontLibraryPreview(ref),
       fontsourceFamilies: () => local().project.fontsourceFamilies(),
       photoMetadata: async () => null,
       webCopyPlan: async () => null,
