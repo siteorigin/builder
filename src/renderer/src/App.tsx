@@ -16,6 +16,7 @@ import { RenderFailure, renderFailed } from './components/RenderFailure';
 import { keepViewValid } from './lib/model';
 import { keepSeoSubject } from './lib/seo-view';
 import { placeOn, readPlaces } from './lib/page-place';
+import { readAltReviews } from './lib/alt-review-saved';
 import { prefetchKeptPage } from './lib/kept-page';
 import { startEditorFonts } from './lib/editor-fonts';
 import { isAskAiKey } from './lib/ask-ai-key';
@@ -376,6 +377,8 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     chatSiteGrants: cleanGrants(local.chatSiteGrants),
     keptSamples: Array.isArray(local.keptSamples) ? local.keptSamples.filter((v): v is string => typeof v === 'string') : [],
     keptSampleContent: Array.isArray(local.keptSampleContent) ? local.keptSampleContent.filter((v): v is string => typeof v === 'string') : [],
+    // Alt text checks left unfinished when the project closed are offered again (#1864).
+    altReviews: readAltReviews(snap, local.altReviews),
     // An Undo belongs to the project its keep was made in.
     sampleKeep: null,
     sampleReview: null,

@@ -4,7 +4,7 @@ import { ArrowLeft, Check, ChevronRight, Component, FileDown, FilePlus, FileSear
 import { allTrees, displayName } from '@engine/tree';
 import { isDocumentLink } from '@engine/apply';
 import type { AltReview, AssetRecord, OwnerRef, ProjectState } from '@shared/types';
-import { api, applyOps, attachToChat, commitOps, getState, inspectorFocusRequest, setState, toast, undoAction, undoAvailable, useStore, type Toast, type UndoTarget } from '../store';
+import { api, applyOps, attachToChat, commitOps, dropAltReview, getState, inspectorFocusRequest, keepAltReview, setState, toast, undoAction, useStore, type Toast } from '../store';
 import { Disclosure, DisclosureMark, Field, DraftInput, Segmented, Spinner, Tabs, openSection } from '../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { isValidFontAsset } from '@shared/fonts';
@@ -22,7 +22,7 @@ import { FreeSpaceDialog, StorageSummary, useProjectStorage } from './AssetStora
 import { assetArrived, reviewImport } from '../lib/import-review';
 import { perfMark } from '../lib/perf';
 import { documentFacts, documentFileName, documentLabels, documentName, libraryDocuments } from '../lib/documents';
-import { altChecks } from '../lib/alt-review';
+import { altNotes } from '../lib/alt-review';
 import { imageUseRows, type ImageUseRow, type PlaceLabel, type UseField } from '../lib/asset-uses';
 import { defaultEditorNode } from '../lib/design-content';
 import { copiesWrong, type MissingAssetFiles, type WebCopyPlan } from '@shared/api';
@@ -690,8 +690,8 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   const [allPlaces, setAllPlaces] = useState(false);
   // Replacing in some places: the uses ticked (by key) and the image picked for them. Null: every place, as picked.
   const [choosing, setChoosing] = useState<{ chosen: string[]; pick: string | null } | null>(null);
-  // The uses whose alt text the last Replace everywhere left to check, shown with the replaced image while that change stands.
-  const [altReview, setAltReview] = useState<{ assetId: string; withId: string; undo: UndoTarget; review: AltReview[] } | null>(null);
+  // The replacements whose alt text checks are unfinished, shown with both images while each change stands (#1864).
+  const altReviews = useStore((s) => s.altReviews);
   const searchRef = useRef<HTMLInputElement>(null);
   const [fixing, setFixing] = useState(false);
   const storage = useProjectStorage();
@@ -699,7 +699,6 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   // Free up space belongs to the project it was opened for.
   const opening = snap?.workspaceKey;
   useEffect(() => setFreeing(false), [opening]);
-  useEffect(() => setAltReview(null), [opening]);
   const assetsDoc = snap?.state.assets.assets;
   // Images whose files are not in the project folder: their uses stay, and the details offer to bring the files back.
   const missingAssets = snap?.missingAssets;
@@ -740,8 +739,6 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     setNameError(null);
     setAllPlaces(false);
     setChoosing(null);
-    // An alt text check outlives a trip back to the grid: it ends with Done, or once another image is opened.
-    setAltReview((r) => (r?.assetId === selected || !selected ? r : null));
   }, [selected]);
   // A pending "Import a replacement" never applies after the panel has gone.
   useEffect(() => () => void replaceSession.current++, []);
@@ -794,11 +791,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       cancelAnimationFrame(frame);
     };
   }, []);
-  // The review is of the image's own new file (Locate file), rather than of another image replacing it.
-  const relinked = altReview?.withId === altReview?.assetId;
-  // Undone, the replacement has nothing to check; redone, the same uses are listed again.
-  // A new file's review waits for the snapshot that has it: before, the uses still match, but show nothing new yet.
-  const altToCheck = useMemo(() => (snap && sel && altReview?.assetId === sel.id && undoAvailable(altReview.undo, snap) && (!relinked || snap.revision >= altReview.undo.revision) ? altChecks(snap.state, altReview.withId, altReview.review) : []), [snap, sel, altReview, relinked]);
+  // Undone, a replacement has nothing to check; redone, the same uses are listed again. Each waits for the snapshot
+  // that has its change: before, a new file's uses still match, but show nothing new yet.
+  const altToCheck = useMemo(() => (snap && sel ? altNotes(snap, sel.id, altReviews) : []), [snap, sel, altReviews]);
   if (!snap) return null;
   const usage = snap.assetUsage;
   const devUrl = runtime.state === 'ready' ? runtime.url : null;
@@ -1027,10 +1022,11 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
         setReplacing(false);
         setChoosing(null);
       }
-      // Uses with a description of their own, or none now, are listed with this image for the author to check.
+      // Uses with a description of their own, or none now, are listed with both images for the author to check, also
+      // after the project reopens.
       const review = (r.results?.[0]?.altReview ?? []) as AltReview[];
+      if (review.length && r.entryId) keepAltReview({ entryId: r.entryId, assetId: sel.id, withId, review }, { workspaceKey: r.workspaceKey, revision: r.revision });
       const check = review.length > 0 && !!r.entryId && selectedNow.current === sel.id;
-      setAltReview(check ? { assetId: sel.id, withId, undo: { entryId: r.entryId!, workspaceKey: r.workspaceKey, revision: r.revision }, review } : null);
       const more = check ? ` Check the alt text in ${review.length === 1 ? 'one place' : `${review.length} places`} below.` : '';
       const where = only ? (n === 1 ? 'the place you chose' : `the ${n} places you chose`) : n === 1 ? 'its place' : `all ${n} places`;
       toast(`${target ? nameOf(target) : 'The new image'} now shows in ${where} instead of ${nameOf(sel)}.${more}`, 'info', undoAction(r));
@@ -1061,9 +1057,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
       if (!r.ok || !r.entryId || r.revision === undefined || !workspaceKey || getState().snapshot?.workspaceKey !== workspaceKey) return r;
       const undo = { entryId: r.entryId, workspaceKey, revision: r.revision };
       const review = r.altReview ?? [];
-      const check = review.length > 0 && selectedNow.current === a.id;
       // With nothing to check, a review still open from replacing this image stays.
-      if (check) setAltReview({ assetId: a.id, withId: a.id, undo, review });
+      if (review.length) keepAltReview({ entryId: r.entryId, assetId: a.id, withId: a.id, review }, undo);
+      const check = review.length > 0 && selectedNow.current === a.id;
       const more = check ? ` Check the alt text in ${review.length === 1 ? 'one place' : `${review.length} places`} below.` : '';
       return { ...r, message: `${r.message ?? ''}${more}`, action: undoAction(undo) };
     });
@@ -1722,61 +1718,79 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
             </div>
           </div>
         )}
-        {altToCheck.length > 0 && (
-          <div className="asset-note asset-alt-review" role="note" aria-labelledby="asset-alt-review-title" data-testid="asset-alt-review">
-            <TriangleAlert aria-hidden="true" />
-            <div>
-              <span>
-                <b id="asset-alt-review-title">Check the alt text in {altToCheck.length === 1 ? 'one place' : `${altToCheck.length} places`}.</b> {altToCheck.length === 1 ? 'It now shows' : 'They now show'}{' '}
-                {/* Located with a different picture, the image itself has a new file. */}
-                {relinked ? 'the new file' : <b>{nameOf(snap.state.assets.assets[altReview!.withId] ?? sel)}</b>}, but {altToCheck.length === 1 ? 'its' : 'their'} alt text was written for {relinked ? 'the old picture' : 'this image'}, or is empty.
-              </span>
-              <ul>
-                {altToCheck.map((c, i) => {
-                  const Icon = PLACE_ICON[c.icon];
-                  // Why the place is listed, read with the row it belongs to.
-                  const why = `asset-alt-why-${i}`;
-                  const go = goToPlace(snap.state, c);
-                  const inner = (
+        {altToCheck.map(({ review, checks }, n) => {
+          // Located with a different picture, the image itself has a new file; otherwise another image took its places,
+          // and its check shows with both.
+          const relinked = review.withId === review.assetId;
+          const replacement = !relinked && sel.id === review.withId;
+          const other = snap.state.assets.assets[replacement ? review.assetId : review.withId];
+          const one = checks.length === 1;
+          const title = `asset-alt-review-title-${n}`;
+          return (
+            <div key={review.entryId} className="asset-note asset-alt-review" role="note" aria-labelledby={title} data-testid="asset-alt-review">
+              <TriangleAlert aria-hidden="true" />
+              <div>
+                <span>
+                  <b id={title}>Check the alt text in {one ? 'one place' : `${checks.length} places`}.</b>{' '}
+                  {relinked ? (
+                    <>{one ? 'It now shows' : 'They now show'} the new file, but {one ? 'its' : 'their'} alt text was written for the old picture, or is empty.</>
+                  ) : replacement ? (
                     <>
-                      <Icon aria-hidden="true" />
-                      <span className="where">{c.where}</span>
-                      <span className="what">{c.what}</span>
-                      {go && <ChevronRight className="go" aria-hidden="true" />}
+                      {one ? 'It now shows' : 'They now show'} this image, but {one ? 'its' : 'their'} alt text was written for {other ? <b>{nameOf(other)}</b> : 'the image this one replaced'}, or is empty.
                     </>
-                  );
-                  return (
-                    <li key={c.key}>
-                      {go ? (
-                        <button className="asset-use" onClick={go} title={showLabel(snap.state, c)} aria-describedby={why}>
-                          {inner}
-                        </button>
-                      ) : (
-                        <span className="asset-use static">
-                          {inner}
-                          {/* A theme component's starting image can't be opened, so neither can its alt text. */}
-                          {c.definitionId && <span className="asset-use-hint">Part of the theme: its alt text can’t be changed here</span>}
-                        </span>
-                      )}
-                      <span className="asset-alt-text" id={why}>{c.reason === 'custom' ? `${relinked ? 'Carried over' : 'Kept its own'}: “${c.alt}”` : 'No alt text'}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-              <div className="asset-note-actions">
-                <button
-                  className="btn btn-sm"
-                  onClick={() => {
-                    setAltReview(null);
-                    requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-detail .asset-back')?.focus());
-                  }}
-                >
-                  Done
-                </button>
+                  ) : (
+                    <>
+                      {one ? 'It now shows' : 'They now show'} <b>{nameOf(other ?? sel)}</b>, but {one ? 'its' : 'their'} alt text was written for this image, or is empty.
+                    </>
+                  )}
+                </span>
+                <ul>
+                  {checks.map((c, i) => {
+                    const Icon = PLACE_ICON[c.icon];
+                    // Why the place is listed, read with the row it belongs to.
+                    const why = `asset-alt-why-${n}-${i}`;
+                    const go = goToPlace(snap.state, c);
+                    const inner = (
+                      <>
+                        <Icon aria-hidden="true" />
+                        <span className="where">{c.where}</span>
+                        <span className="what">{c.what}</span>
+                        {go && <ChevronRight className="go" aria-hidden="true" />}
+                      </>
+                    );
+                    return (
+                      <li key={c.key}>
+                        {go ? (
+                          <button className="asset-use" onClick={go} title={showLabel(snap.state, c)} aria-describedby={why}>
+                            {inner}
+                          </button>
+                        ) : (
+                          <span className="asset-use static">
+                            {inner}
+                            {/* A theme component's starting image can't be opened, so neither can its alt text. */}
+                            {c.definitionId && <span className="asset-use-hint">Part of the theme: its alt text can’t be changed here</span>}
+                          </span>
+                        )}
+                        <span className="asset-alt-text" id={why}>{c.reason === 'custom' ? `${relinked ? 'Carried over' : 'Kept its own'}: “${c.alt}”` : 'No alt text'}</span>
+                      </li>
+                    );
+                  })}
+                </ul>
+                <div className="asset-note-actions">
+                  <button
+                    className="btn btn-sm"
+                    onClick={() => {
+                      dropAltReview(review.entryId);
+                      requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-detail .asset-back')?.focus());
+                    }}
+                  >
+                    Done
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })}
         {/* Advice about the original's size means nothing while the original is gone. */}
         {sel.bytes > LARGE && !gone?.original && (
           <div className="asset-note" role="note" data-testid="asset-large-note">

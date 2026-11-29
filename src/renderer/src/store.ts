@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
-import type { AiEvent, AppSettings, EditorOpening, BuilderApi, ChatContext, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState } from '@shared/api';
+import type { AiEvent, AppSettings, EditorOpening, BuilderApi, ChatContext, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
@@ -19,6 +19,7 @@ import { draftCount, HELD_DRAFT, refusedDraftCount, sendTyped, setDraft, trackAp
 import { sendHeldPicks } from './lib/pick-gate';
 import { checkHeld, fieldKey, placeOf, readFields, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
 import type { RevealedItem } from './lib/reveal';
+import type { AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
 import type { LayerSet } from './lib/layer-set';
 import { slotTargetHolds, type SlotTarget } from './lib/slot-target';
@@ -468,6 +469,8 @@ export interface State {
   keptSamples: string[];
   /** Sample content Project health named that the author chose to keep as it is (LocalWorkspaceState.keptSampleContent). */
   keptSampleContent: string[];
+  /** The image replacements whose alt text checks are unfinished, oldest first (LocalWorkspaceState.altReviews, lib/alt-review). */
+  altReviews: AltReviewRecord[];
   /**
    * The last time sample content was kept in Project health, for its Undo: the keys that keep added (none it already
    * had), what it says it did, and the opening it was in. Kept until undone, replaced by the next keep, or the project
@@ -636,6 +639,7 @@ const live = create<State>((set) => ({
   chatFocus: null,
   keptSamples: [],
   keptSampleContent: [],
+  altReviews: [],
   sampleKeep: null,
   sampleReview: null,
   firstSteps: null,
@@ -895,6 +899,28 @@ export function keepSamples(values: string[], keep: boolean) {
   const next = keep ? [...new Set([...was, ...values])] : was.filter((v) => !values.includes(v));
   setState({ keptSamples: next });
   saveLocal({ keptSamples: next });
+}
+
+/**
+ * Keep the alt text check an image replacement left (lib/alt-review), for the opening it was made in: saved with the
+ * project's workspace, it is offered again when the project reopens, until Done or every use is dealt with (#1864).
+ */
+export function keepAltReview(review: SavedAltReview, made: { workspaceKey: string; revision: number }) {
+  const s = getState();
+  if (s.snapshot?.workspaceKey !== made.workspaceKey) return;
+  saveAltReviews([...s.altReviews.filter((r) => r.entryId !== review.entryId), { ...review, arrivesAt: made.revision }]);
+}
+
+/** Done with a replacement's alt text check: it is not offered again. */
+export function dropAltReview(entryId: string) {
+  const s = getState();
+  if (s.altReviews.some((r) => r.entryId === entryId)) saveAltReviews(s.altReviews.filter((r) => r.entryId !== entryId));
+}
+
+function saveAltReviews(next: AltReviewRecord[]) {
+  setState({ altReviews: next });
+  // Which snapshot a check waits for is this opening's own, never saved.
+  saveLocal({ altReviews: next.map((r): SavedAltReview => ({ entryId: r.entryId, assetId: r.assetId, withId: r.withId, review: r.review })) });
 }
 
 /**

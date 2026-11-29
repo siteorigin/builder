@@ -147,7 +147,7 @@ describe.skipIf(!browserInstalled)('Locate file with a different picture, in the
     await receive(relinked.state, { revision: 2, assetUsage: { a_tide: 3 }, missingAssets: [], history: history(true) });
     const note = page.getByTestId('asset-alt-review');
     await note.waitFor();
-    expect(await note.locator('#asset-alt-review-title').textContent()).toBe('Check the alt text in 2 places.');
+    expect(await note.locator('[id^="asset-alt-review-title"]').textContent()).toBe('Check the alt text in 2 places.');
     expect(await note.locator(':scope > div > span').first().textContent()).toMatch(/They now show the new file, but their alt text was written for the old picture, or is empty\.$/);
     expect(await note.locator('.asset-alt-text').allTextContents()).toEqual([`Carried over: “${TIDE}”`, 'Carried over: “The shelf at low water”']);
     expect(await toasts()).toContainEqual({ text: 'mussels.png now shows wherever Tide pools is used. Check the alt text in 2 places below.', action: 'Undo' });
