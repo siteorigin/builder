@@ -53,6 +53,37 @@ describe('seoOverview', () => {
     expect(seoOverviewProblems(rows)).toEqual([]);
   });
 
+  it('lists each published index and archive, with what the audit finds about a collection’s index as its warning (#1802)', () => {
+    const { state } = auditSite();
+    // The well set-up site's index at /blog/ is linked from the header, with words of fair length and the site's image.
+    const blog = row(seoOverview(state), BLOG);
+    expect(blog).toMatchObject({ name: 'Posts', address: '/blog/', collection: 'Posts', listed: true, noindex: false, image: 'site', level: 'ok', problems: [] });
+    expect(blog.title).toMatchObject({ text: 'Posts · Riverside Studio', fallback: true, from: 'name', duplicates: 0 });
+    expect(blog.description).toMatchObject({ fallback: true, from: 'site' });
+    // An empty collection's index is published, and the audit warns of it: the overview counts it among those to fix.
+    const empty = run(state, { type: 'collection.create', collectionId: 'events', name: 'Events', route: '/events/' });
+    const audit = runSeoAudit(empty).filter((f) => f.owner?.kind === 'collection' && f.owner.id === 'events');
+    expect(audit.map((f) => f.code)).toEqual(['SEO_ARCHIVE_EMPTY']);
+    const rows = seoOverview(empty);
+    expect(row(rows, 'archive:events')).toMatchObject({ name: 'Events', address: '/events/', level: 'warning', problems: ['archive-empty'] });
+    expect(rows.filter((r) => r.level === 'warning').map((r) => r.key)).toEqual(['archive:events']);
+    // Given an entry nothing links to, it is unlinked instead; linked from a page, it is fine.
+    const unlinked = run(empty, { type: 'entry.create', collectionId: 'events', entryId: 'en_fair', title: 'Summer fair', publishedAt: '2026-06-01', draft: false });
+    expect(row(seoOverview(unlinked), 'archive:events').problems).toEqual(['archive-unlinked']);
+    const described = run(unlinked, { type: 'collection.update', collectionId: 'events', description: 'Markets, open days and firing nights at the studio, with dates and how to book.' });
+    expect(row(seoOverview(described), 'archive:events').description).toMatchObject({ fallback: false, text: 'Markets, open days and firing nights at the studio, with dates and how to book.' });
+    // A category's archive is listed too, its words judged as a note at most: the audit judges no archive's words.
+    const categorised = run(
+      state,
+      { type: 'collection.update', collectionId: 'posts', taxonomies: { categories: { label: 'Categories', terms: { classes: { label: 'Classes' } } } } },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', terms: { categories: ['classes'] } }
+    );
+    const classes = row(seoOverview(categorised), 'archive:posts:categories:classes');
+    expect(classes).toMatchObject({ name: 'Classes', address: '/blog/category/classes/', listed: true, image: 'site' });
+    expect(classes.description).toMatchObject({ fallback: true, from: 'written', duplicates: 0 });
+    expect(classes.problems.every((p) => p.endsWith('-length'))).toBe(true);
+  });
+
   it('measures titles and descriptions on the ranges the audit and the length meters use', () => {
     expect(SEO_TITLE_RANGE).toEqual({ min: 15, max: 60 });
     expect([0, 14, 15, 60, 61].map((n) => seoTextStatus(x(n), 'title').status)).toEqual(['missing', 'short', 'good', 'good', 'long']);
