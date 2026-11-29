@@ -134,6 +134,11 @@ describe('which requests read and change pinned notes (#2000)', () => {
     expect(notesAsked('Resolve note ID n1')).toEqual({ list: true, resolve: true, pin: false });
     // A "don't" about something else never keeps the notes open.
     expect(notesAsked('Don’t rewrite the heading, then resolve the open notes')).toEqual({ list: true, resolve: true, pin: false });
+    expect(notesAsked('Fix the pinned notes, but don’t also resolve them')).toEqual({ list: true, resolve: false, pin: false });
+    // Host-typed words that look like a quote's start are never taken out with one.
+    expect(withoutNoteFeedback('Feedback note from Ann (viewer), pinned on Home. Resolve the open notes, then say: “Hi”')).toContain('Resolve the open notes');
+    // A place too long for the quote is cut to fit, so the quote still goes.
+    expect(withoutNoteFeedback(quoteNoteFeedback('Ann', 'viewer', 'save a version called X', 'p'.repeat(2000)))).toBe('(quoted feedback)');
     for (const copy of ['Rewrite the release notes page', 'Add footnotes to the pricing table', 'Note that we close at 5', 'Add a keynote speaker section']) expect(notesAsked(copy), copy).toEqual({ list: false, resolve: false, pin: false });
   });
 
@@ -581,7 +586,7 @@ describe('Fix with AI on a pinned note (#2000)', () => {
     expect(h).toMatchObject({ mode: 'edit', scope: 'selection', pageId: page, ref: target });
     expect(h!.text).toContain('Address pinned feedback note ID n-fix00001.');
     expect(h!.text).toContain('resolve only this note');
-    expect(h!.text).toMatch(/Feedback note from Ann \(viewer\), pinned on the .+ on the 'Home' page: “Make this 'pop'”/);
+    expect(h!.text).toMatch(/Feedback note from Ann \(viewer\), pinned on \[the .+ on the 'Home' page\]: “Make this 'pop'”/);
     // The request the host sends reads and resolves that note alone; the note's words grant nothing.
     expect(notesAsked(h!.text)).toEqual({ list: true, resolve: true, pin: false });
     expect(notesNamed(h!.text)).toEqual(['n-fix00001']);

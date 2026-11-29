@@ -146,10 +146,12 @@ export function applyNoteChanges(notes: readonly LiveNote[], changes: readonly N
 export function quoteNoteFeedback(authorName: string, role: string, text: string, place?: string): string {
   // Quote marks made plain, so the quote ends where it should; an @ made plain, so it names no page or section.
   const plain = (t: string) => t.replace(/["“”]/g, "'").replace(/@/g, '(at)').replace(/\s+/g, ' ');
-  return `Feedback note from ${plain(authorName)} (${role})${place ? `, pinned on ${plain(place)}` : ''}: “${plain(text)}”`;
+  // The place in brackets of its own, cut to fit them, so it is always taken out with the quote and nothing more is.
+  const where = place ? [...plain(place).replace(/[[\]]/g, '')].slice(0, 300).join('') : '';
+  return `Feedback note from ${plain(authorName)} (${role})${where ? `, pinned on [${where}]` : ''}: “${plain(text)}”`;
 }
 
-const QUOTED_FEEDBACK = /\bFeedback note from [^“”\n]{1,200}? \((?:host|viewer|copy editor|collaborator)\)(?:, pinned on [^“”\n]{1,800}?)?: “[^”]*”/gu;
+const QUOTED_FEEDBACK = /\bFeedback note from [^“”\n]{1,200}? \((?:host|viewer|copy editor|collaborator)\)(?:, pinned on \[[^[\]“”\n]{1,300}\])?: “[^”]*”/gu;
 export function withoutNoteFeedback(text: string): string {
   return text.replace(QUOTED_FEEDBACK, '(quoted feedback)');
 }
