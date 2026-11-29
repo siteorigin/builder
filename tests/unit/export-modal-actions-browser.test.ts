@@ -96,6 +96,12 @@ const EXPORT_BRIDGE = `
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
 
+/** The bridge answering the website export as a build stopped by a Head code address outside the site's mount (#1867). */
+const MOUNT_BRIDGE = EXPORT_BRIDGE.replace(
+  "{ ok: false, message: 'The production build failed.', warnings: ['Error: boom'], details: 'Error: boom' }",
+  "{ ok: false, message: 'Head code links to /assets/a.svg, which is outside the website’s address /walk/, so the website cannot be built.', warnings: [], details: 'prerender_path_outside_base', fixes: [{ kind: 'site', field: 'headCode' }, { kind: 'site', field: 'baseUrl' }] }"
+);
+
 /** The search audit with nothing to say, for the dialog alone. */
 const QUIET_SEO = 'export const auditForHealth = () => ({ ok: true, findings: [] });';
 
@@ -411,6 +417,22 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // Read with the preview button it describes.
     const described = await page.getByRole('button', { name: 'Preview in browser' }).first().getAttribute('aria-describedby');
     expect(await page.locator(`#${described!.split(' ')[1]}`).textContent()).toContain('Netlify forms');
+  });
+
+  it('leads a build stopped by Head code to Head code and Public URL, ahead of any page (#1867)', async () => {
+    await open(1480, 920, { quiet: true, bridge: MOUNT_BRIDGE });
+    await page.evaluate(`window.__setRuntime({ state: 'starting' })`);
+    await page.locator('.export-card:not(.secondary)').click();
+    const result = page.locator('.export-result');
+    await expect.poll(() => result.count()).toBe(1);
+    expect(await result.innerText()).toContain('/assets/a.svg');
+    const fixes = page.locator('.build-details .export-fix');
+    expect(await fixes.allInnerTexts()).toEqual(['Go to Head code', 'Go to Public URL']);
+    expect(await fixes.first().getAttribute('class')).toContain('btn-primary');
+    expect(await page.getByTestId('export-build-details-text').isVisible()).toBe(false);
+    expect(await result.innerText()).not.toMatch(/named above/);
+    await fixes.first().click();
+    await expect.poll(() => page.evaluate('window.__modal')).toBeNull();
   });
 
   it('opens on the format, not on a recent export below, when there is nothing to see to', async () => {

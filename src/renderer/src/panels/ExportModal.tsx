@@ -549,16 +549,9 @@ export function ExportModal() {
     if (!shown || shown.ok || !state) return null;
     return failedExportPage(shown, state.pages);
   }, [shown, state]);
-  const fix = failedPage ? (
-    <button className="btn btn-sm btn-primary export-fix" disabled={!!reviewBusy} onClick={() => openFailedPage(failedPage.id)}>
-      Open the {failedPage.title} page
-    </button>
-  ) : shown && !shown.ok && shown.assetId ? (
-    <button className="btn btn-sm btn-primary export-fix" disabled={!!reviewBusy} onClick={() => openAsset(shown.assetId!)}>
-      Open in Assets
-    </button>
-  ) : shown && !shown.ok && shown.fixes?.length ? (
-    // The settings a failed build names as the cause (#1867), the most direct one as the primary action.
+  // The settings a failed build names as the cause (#1867) lead, the most direct one as the primary action: a page it
+  // was building is only where the build stopped, not what to change.
+  const fix = shown && !shown.ok && shown.fixes?.length ? (
     <>
       {shown.fixes.map((d, i) => (
         <button key={i} className={`btn btn-sm export-fix${i ? '' : ' btn-primary'}`} disabled={!!reviewBusy} onClick={() => openEditorDestination(d)}>
@@ -566,6 +559,14 @@ export function ExportModal() {
         </button>
       ))}
     </>
+  ) : failedPage ? (
+    <button className="btn btn-sm btn-primary export-fix" disabled={!!reviewBusy} onClick={() => openFailedPage(failedPage.id)}>
+      Open the {failedPage.title} page
+    </button>
+  ) : shown && !shown.ok && shown.assetId ? (
+    <button className="btn btn-sm btn-primary export-fix" disabled={!!reviewBusy} onClick={() => openAsset(shown.assetId!)}>
+      Open in Assets
+    </button>
   ) : null;
   const [notesOpen, setNotesOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);

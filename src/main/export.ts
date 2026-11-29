@@ -100,6 +100,7 @@ import { isPageModule, ownRouteFiles } from './project/page-module';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
 import { BUILD_FAILED_UNPLACED, type EditorDestination, type ExportNote, type MissingAssetFiles } from '@shared/api';
 import { headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
+import { decodeEntities } from './posts-import/html';
 import { siteMount } from '@shared/crawler-policy';
 import { SHELL_PARTS, showsPart } from '@shared/page-shell';
 import { NOT_FOUND_FILE, notFoundPath } from '@shared/not-found';
@@ -2097,9 +2098,12 @@ function dynamicRoutesFailure(state: ProjectState, read: ExplainedBuild): { mess
  * SvelteKit's refusal of an address its prerender followed outside the site's sub-path (prerender_path_outside_base):
  * the address, as SvelteKit decoded it, and the page that linked to it, when it says.
  */
-const OUTSIDE_BASE = /`([^`\s]+)`(?: \(\w+ from `([^`\s]*)`\))? does not begin with `base`/;
-/** An attribute's value in head markup, quoted either way or not at all. */
-const ATTRIBUTE_VALUE = /=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/g;
+const OUTSIDE_BASE = /`([^`\n]+)`(?: \(\w+ from `([^`\n]*)`\))? does not begin with `base`/;
+/** A start tag in head markup, and each of its attributes, as SvelteKit's prerender crawler reads them. */
+const HEAD_TAG = /<([a-zA-Z][^\t\n\f\r />]*)((?:[\t\n\f\r /]+[^\t\n\f\r /=>"']+(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"[^"]*"|'[^']*'|[^\t\n\f\r >]*))?)*)[\t\n\f\r /]*>/g;
+const HEAD_ATTRIBUTE = /([^\t\n\f\r /=>"']+)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)"|'([^']*)'|([^\t\n\f\r >]*)))?/g;
+/** The <meta> names and properties whose content SvelteKit's crawler follows. */
+const CRAWLED_META = new Set(['og:url', 'og:image', 'og:image:url', 'og:image:secure_url', 'og:video', 'og:video:url', 'og:video:secure_url', 'og:audio', 'og:audio:url', 'og:audio:secure_url', 'twitter:image']);
 const decodeAddress = (s: string) => {
   try {
     return decodeURI(s);
@@ -2108,19 +2112,54 @@ const decodeAddress = (s: string) => {
   }
 };
 
+/** A srcset's addresses, split into candidates as SvelteKit's crawler splits them: at a comma after a candidate's descriptor, or one followed by white space. */
+function srcsetAddresses(srcset: string): string[] {
+  const space = /[\t\n\f\r ]/;
+  const candidates: string[] = [];
+  let value = srcset.trim();
+  let insideUrl = true;
+  for (let i = 0; i < value.length; i++) {
+    if (value[i] === ',' && (!insideUrl || space.test(value[i + 1] ?? ''))) {
+      candidates.push(value.slice(0, i));
+      value = value.slice(i + 1).trim();
+      i = 0;
+      insideUrl = true;
+    } else if (space.test(value[i])) insideUrl = false;
+  }
+  candidates.push(value);
+  return candidates.map((c) => c.split(space)[0]).filter(Boolean);
+}
+
+/** The addresses SvelteKit's prerender crawler follows from one start tag: its href (not a <base>'s, nor an external link's), src, srcset and a social image's <meta> content. */
+function crawledAddresses(tag: string, attrs: Map<string, string>): string[] {
+  const out: string[] = [];
+  const href = attrs.get('href');
+  if (href && tag !== 'base' && !/\bexternal\b/i.test(attrs.get('rel') ?? '')) out.push(href);
+  const src = attrs.get('src');
+  if (src) out.push(src);
+  const srcset = attrs.get('srcset');
+  if (srcset) out.push(...srcsetAddresses(srcset));
+  const content = attrs.get('content');
+  const name = attrs.get('name') ?? attrs.get('property');
+  if (tag === 'meta' && content && name && CRAWLED_META.has(name)) out.push(content);
+  return out;
+}
+
 /**
  * The address in the site's Head code that is `path` as SvelteKit's prerender reads it (from the site's root, its
- * query and fragment aside, decoded), as the author typed it; undefined when Head code has none. A srcset's candidates
- * are each an address.
+ * query and fragment aside, decoded), as the author typed it; undefined when Head code links to no such address that
+ * the crawler follows.
  */
 export function headCodeAddress(site: ProjectState['site'], path: string): string | undefined {
   const code = headCodeWithoutComments(siteHeadCode(site));
-  for (const m of code.matchAll(ATTRIBUTE_VALUE)) {
-    const value = (m[1] ?? m[2] ?? m[3]).replace(/&amp;/gi, '&');
-    for (const candidate of value.split(',').map((c) => c.trim().split(/[\t\n\f\r ]+/)[0])) {
-      if (!candidate.startsWith('/') || candidate.startsWith('//')) continue;
-      const pathname = candidate.split(/[?#]/)[0];
-      if (pathname === path || decodeAddress(pathname) === path) return candidate;
+  for (const tag of code.matchAll(HEAD_TAG)) {
+    const attrs = new Map<string, string>();
+    // As the crawler reads them: names in lower case, values with their character references decoded, the last of a name kept.
+    for (const a of tag[2].matchAll(HEAD_ATTRIBUTE)) attrs.set(a[1].toLowerCase(), decodeEntities(a[2] ?? a[3] ?? a[4] ?? ''));
+    for (const address of crawledAddresses(tag[1].toLowerCase(), attrs)) {
+      if (!address.startsWith('/') || address.startsWith('//')) continue;
+      const pathname = address.split(/[?#]/)[0];
+      if (pathname === path || decodeAddress(pathname) === path) return address;
     }
   }
   return undefined;
