@@ -960,7 +960,7 @@ function checkEntryAuthority(state: ProjectState, ops: EditOperation[], authorit
     if (op.type === 'collection.createTerm') return `Adding the ${op.taxonomyId === 'categories' ? 'category' : op.taxonomyId === 'tags' ? 'tag' : 'term'} “${op.label}” changes the ${op.taxonomyId === 'categories' ? 'categories' : 'terms'} every entry of the collection can be filed under: more than ${label}.`;
     if (op.type === 'entry.create') return `Creating a new post changes more than ${label}.`;
     if (op.type !== 'entry.update' || op.collectionId !== authority.collectionId || op.entryId !== authority.entryId) return `${op.type} changes something outside ${label}.`;
-    // A new address keeps the old one working site-wide; the post tool never sends one, but the check stays honest.
+    // A new address keeps the old one working site-wide: the post tool sends one only once the request is widened.
     if (op.slug !== undefined) return `A new address for ${label} changes the site's addresses: more than the post.`;
   }
   return null;

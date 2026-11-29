@@ -12,6 +12,7 @@ import type { Collection, CollectionFieldSchema, CollectionFieldValue, EntryDoc,
 import { COLLECTION_FIELD_TYPES, MAX_GALLERY_PHOTOS } from '@shared/types';
 import { GALLERY_CAPTION_MAX, galleryRows } from '@shared/gallery-field';
 import { TEXT_LIMITS } from '@shared/text-limits';
+import { CANONICAL_URL_MAX } from '@shared/seo';
 import type { EditOperation } from '@shared/ops';
 import { assignedTermIds, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, orderedEntries, termIdFor } from '@shared/collections';
 import { syncedRefusal } from '@shared/collection-grant';
@@ -76,6 +77,14 @@ export const UPSERT_ENTRY_ARGS = z
       .optional()
       .describe('Terms of its other groupings, by name: each grouping given replaces its terms, names: [] removes them; others stay. A name the grouping lacks is added.'),
     featuredImage: z.string().min(1).max(80).nullable().optional().describe('A library image\'s assetId (an image attached to the request, or from search_assets); null removes it.'),
+    featuredImageAlt: z.string().max(TEXT_LIMITS.imageAlt).optional().describe('What the featured image shows, for people who cannot see it, on one line. "" goes back to the library\'s suggested alt text for the picture.'),
+    slug: z.string().min(1).max(400).optional().describe('The last part of its address: lowercase letters, numbers and hyphens ("spring-sale"). A published entry\'s old address keeps working.'),
+    seoTitle: z.string().max(TEXT_LIMITS.seoTitle).optional().describe('The browser and link-preview title, used as written. "" goes back to its title and the site name.'),
+    description: z.string().max(TEXT_LIMITS.pageDescription).optional().describe('What search results and link previews show. "" goes back to the excerpt, else the site description.'),
+    socialImage: z.string().min(1).max(80).nullable().optional().describe('A library image\'s assetId to share it with; null goes back to the featured image, else the site\'s sharing image.'),
+    canonical: z.string().max(CANONICAL_URL_MAX).optional().describe('The full address (https://…) search engines are told is the original, when it is published elsewhere first. "" uses its own address.'),
+    noindex: z.boolean().optional().describe('true asks search engines not to list it and leaves it out of the sitemap; it stays published.'),
+    searchHidden: z.boolean().optional().describe("true leaves it out of the site's own search results. Independent of noindex."),
     values: z
       .array(z.object({ field: z.string().min(1).max(60).describe('A custom field\'s name, from read_project collections fields.'), value: FIELD_VALUE }).strict())
       .max(MAX_VALUES)
@@ -118,6 +127,7 @@ export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a
 export const UPSERT_ENTRY_BRIEF = `Only the fields given change. categories and terms by name; values for custom fields. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone. Never for a readOnly collection.`;
 /** The same tool in a run limited to one post, which may not create an entry or add a category (scope.ts). */
 const PINNED_CATEGORIES = 'Category names the collection already has; replaces its categories, [] removes them. A new category is more than this request may change: ask to widen the scope first.';
+const PINNED_SLUG = 'A new address changes the site\'s addresses, more than this request may change: ask to widen the scope first.';
 const PINNED_TERMS = 'Terms its other groupings already have, by name: each grouping given replaces its terms. A new term is more than this request may change: ask to widen the scope first.';
 export const UPSERT_PINNED_ENTRY_DESCRIPTION = `Change this post: only the fields given change, the rest stays as it is. categories files it under categories its collection already has, by name. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT}`;
 export const UPSERT_PINNED_ENTRY_BRIEF = `Only the fields given change; categories only by names the collection has. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone.`;
@@ -306,6 +316,19 @@ export function bodyPart(body: RichText, pages: ProjectState['pages'], collectio
   }
 }
 
+/** An entry's own search settings as upsert_collection_entry writes them: only those it has. */
+function entrySeo(entry: EntryDoc): Record<string, unknown> {
+  const seo = entry.seo && typeof entry.seo === 'object' ? entry.seo : {};
+  return given({
+    seoTitle: seo.title || undefined,
+    description: seo.description || undefined,
+    socialImage: seo.socialImage || undefined,
+    canonical: seo.canonical || undefined,
+    noindex: seo.noindex === true ? true : undefined,
+    searchHidden: seo.searchHidden === true ? true : undefined
+  });
+}
+
 export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
   const outside = outsidePost(host, args.collectionId, args.entryId);
   if (outside) return fieldError([outside], 'Nothing was read.');
@@ -354,6 +377,9 @@ export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
             draft: entry.draft !== false,
             ...(entry.excerpt ? { excerpt: entry.excerpt } : {}),
             ...(entry.featuredImage ? { featuredImage: entry.featuredImage } : {}),
+            ...(entry.featuredImage && entry.featuredImageAlt ? { featuredImageAlt: entry.featuredImageAlt } : {}),
+            slug: entry.slug,
+            ...entrySeo(entry),
             categories: termNames(collection, entry, 'categories'),
             ...(otherTerms(collection, entry).length ? { terms: otherTerms(collection, entry) } : {}),
             // Every custom field it can fill in, those it leaves to their default included, so a run limited to it can name
@@ -644,6 +670,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   // An emptied author or excerpt is the operation's null: the entry keeps none.
   if (fields.excerpt !== undefined && !String(fields.excerpt).trim()) fields.excerpt = null;
   if (fields.author !== undefined) fields.author = String(fields.author).trim() || null;
+  if (fields.slug !== undefined) fields.slug = String(fields.slug).trim();
   const terms = termsValue(collection, categories, groupings, issues);
   if (terms) fields.terms = terms.terms;
   if (values?.length) fields.values = valuesOf(collection, values, issues, entry, state.assets.assets);
@@ -721,6 +748,7 @@ export function collectionToolSchemas(state: ProjectState, pin?: { collectionId:
     upsert.required = [...new Set([...(upsert.required ?? []), 'entryId'])];
     upsert.properties.categories = { ...(upsert.properties.categories as object), description: PINNED_CATEGORIES };
     upsert.properties.terms = { ...(upsert.properties.terms as object), description: PINNED_TERMS };
+    upsert.properties.slug = { ...(upsert.properties.slug as object), description: PINNED_SLUG };
   }
   return { list, read, upsert };
 }

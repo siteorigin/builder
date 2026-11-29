@@ -37,8 +37,12 @@ export type CollectionWriteGrant =
   | { kind: 'indexLayout'; collectionId: string }
   | { kind: 'archive'; collectionId: string; term?: { taxonomy: 'categories' | 'tags'; id: string } };
 
-/** Fields the entry tool never sends: a new address and an old one kept working reach the site's addresses. */
-const NEVER_SENT = ['slug', 'redirectFrom', 'entryId'] as const;
+/**
+ * Fields the entry tool never sends: an old address kept working for a new entry reaches the site's addresses, and a new
+ * entry's ID is the project's to choose. A new slug is the tool's (#1953): the engine keeps a published entry's old
+ * address working and refuses one another address holds.
+ */
+const NEVER_SENT = ['redirectFrom', 'entryId'] as const;
 
 /** Settings the collection tool never sends: a sync is detached, and a layout is edited, only by the author or in the layout itself. */
 const NEVER_SET = ['sourceId', 'archiveTemplate'] as const;
@@ -59,7 +63,7 @@ function entryRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWr
   const c = collectionIn(collections, grant.collectionId);
   if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
   // An update names its entry, which the check above holds to the grant; nothing else of these is the tool's.
-  if (NEVER_SENT.some((k) => k in write && (k !== 'entryId' || write.type === 'entry.create') && (write as Record<string, unknown>)[k] !== undefined)) return 'The entry tool never changes an entry’s address.';
+  if (NEVER_SENT.some((k) => k in write && (k !== 'entryId' || write.type === 'entry.create') && (write as Record<string, unknown>)[k] !== undefined)) return 'The entry tool never keeps an old address working, nor chooses a new entry’s ID.';
   for (const op of terms) {
     if (op.type !== 'collection.createTerm' || op.collectionId !== grant.collectionId) return 'The entry tool may add only terms of the entry’s own collection.';
     // A term the entry is not filed under would be one the tool was never asked for.
