@@ -1663,6 +1663,8 @@ function openRemoteSeoChat(h: SeoHandoff): boolean {
   const scope = h.mode === 'edit' && h.scope === 'site' ? 'site' : 'page';
   const pinned: RemoteAiPin = { scope, pageId, selection: null, label: null, pageTitle: pageId ? st.pages[pageId].title : null, where: null, shell: false };
   setState({ modal: null, rightTab: 'chat', dockOpen: true, remoteAiDraft: { joinId: remote.joinId, text: h.text, mode: h.mode, pinned } });
+  // An empty request is the author's to write: the message box takes focus, as it does for the host.
+  if (!h.text) setTimeout(() => document.querySelector<HTMLTextAreaElement>('.composer textarea')?.focus(), 50);
   return true;
 }
 

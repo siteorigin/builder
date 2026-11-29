@@ -671,6 +671,15 @@ export function PostsPanel() {
     setState({ post: { collectionId: collection.settings.id, entryId }, postView: 'write', postReveal: null });
   };
 
+  /** Edit with AI…: the entry opens as Open does (the one being written is saved first, or kept), then the chat takes it. */
+  const editWithAi = async (entryId: string) => {
+    if (!collection) return;
+    const collectionId = collection.settings.id;
+    await open(entryId);
+    const now = getState().post;
+    if (now?.collectionId === collectionId && now.entryId === entryId) void openSeoChat({ mode: 'edit', scope: 'entry', collectionId, entryId, text: '' });
+  };
+
   const create = async () => {
     const t = title.trim();
     const to = addTarget.current;
@@ -1192,7 +1201,7 @@ export function PostsPanel() {
         ? []
         : [
             // The entry opens in the writer and the chat becomes an edit of it alone, the message box ready.
-            { label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void openSeoChat({ mode: 'edit', scope: 'entry', collectionId: collection!.settings.id, entryId: r.id, text: '' }) },
+            { label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void editWithAi(r.id) },
             { label: 'Duplicate as draft', icon: <Copy />, onSelect: () => void duplicate(r.id) },
             { separator: true },
             { label: `Delete ${noun}…`, icon: <Trash2 />, danger: true, onSelect: () => void remove(r.id) }
