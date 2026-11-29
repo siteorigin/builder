@@ -109,21 +109,6 @@ export function endpointOrigins(text: string): string[] {
   return [...found].sort();
 }
 
-/**
- * `text` with every value in `values` (a local environment variable's, by its name) replaced by `[value of NAME]`,
- * wherever it appears as written, inside a JSON string, or URL-encoded. Values shorter than 4 characters are left, as
- * they would match ordinary text. Longer values go first, so one that holds another is replaced whole.
- */
-export function redactValues(text: string, values: ReadonlyArray<readonly [name: string, value: string]>): string {
-  const forms = values
-    .filter(([, v]) => v.length >= 4)
-    .flatMap(([name, v]) => [...new Set([v, JSON.stringify(v).slice(1, -1), encodeURIComponent(v)])].map((form) => [name, form] as const))
-    .sort((a, b) => b[1].length - a[1].length);
-  let out = text;
-  for (const [name, form] of forms) out = out.split(form).join(`[value of ${name}]`);
-  return out;
-}
-
 /** An endpoint file's route: its folders below src/routes, groups left out. */
 export function endpointRoute(file: string): string {
   const parts = file.split('/').slice(2, -1);
