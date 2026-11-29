@@ -5,6 +5,8 @@
  */
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { displayName } from '@engine/tree';
+import { archiveRouteOwner, collectionRoutes } from '@shared/collections';
+import { normalizeRoute } from '@shared/routes';
 import { pageIdFor } from './context';
 import { findEntryToOpen, findSectionToOpen } from './editor-nav';
 import { findPageToOpen, TOOL_ARGS, type ToolName } from './tools';
@@ -88,11 +90,25 @@ function previewLabel(args: Args): string {
   return parts.length ? `Switching the preview to ${parts.join(', ')}` : 'Changing the preview';
 }
 
+/** A post's or a collection index's address, as what it shows: the post's title, or the collection's index. */
+function collectionAddress(state: ProjectState, ref: string): string | undefined {
+  if (!ref.includes('/')) return undefined;
+  const route = normalizeRoute(ref);
+  const held = collectionRoutes(state).find((o) => o.route === route) ?? archiveRouteOwner(state, route);
+  if (held?.kind === 'entry') {
+    const title = entryTitle(state, held.collectionId, held.entryId);
+    return title ? `"${title}"` : undefined;
+  }
+  const name = held && 'collectionId' in held ? collectionName(state, held.collectionId) : undefined;
+  return name ? `the ${name} index` : undefined;
+}
+
 /** The section open_in_editor names, by its name in Layers, found as the tool finds it (runOpenInEditor). */
 function sectionName({ state, shownPageId, onlyShownPage = false }: LabelContext, args: Args): string | undefined {
   const target = text(args.target, 600);
   if (!target) return undefined;
-  const page = typeof args.page === 'string' && args.page.trim() ? findPageToOpen(state, args.page) : null;
+  // Any page given is looked for, blank or not, as the tool looks for it.
+  const page = typeof args.page === 'string' && args.page ? findPageToOpen(state, args.page) : null;
   // A page the tool cannot find refuses the call, whichever page it would have looked on.
   if (page && !page.ok) return undefined;
   const shown = shownPageId && Object.hasOwn(state.pages, shownPageId) ? shownPageId : state.site.homePageId;
@@ -134,11 +150,10 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   inspect_component: (a, { state }) => `Checking ${componentName(state, a.definitionId) ?? 'a component'} in its variants and with long and empty content`,
   validate_project: () => 'Validating the project',
   audit_performance: (a, { state }) => {
-    const route = text(a.route, 600);
+    // Looked up whole, as the audit reads it: a clipped address could name another page.
+    const route = typeof a.route === 'string' ? a.route.trim() : '';
     if (!route) return 'Reading site performance';
-    // A page's ID or route reads as its title, and a post's address as its title.
-    const entry = route.includes('/') ? findEntryToOpen(state, route) : null;
-    return `Reading the performance of ${pageTitle(state, route) ?? quoted(entry?.ok ? entryTitle(state, entry.value.collectionId, entry.value.entryId) : undefined, 'a page')}`;
+    return `Reading the performance of ${pageTitle(state, route) ?? collectionAddress(state, route) ?? 'a page'}`;
   },
   audit_seo: (a, { state }) => (typeof a.pageId === 'string' && a.pageId ? `Checking SEO for ${pageTitle(state, a.pageId) ?? 'a page'}` : 'Checking site SEO'),
   request_clarification: () => 'Waiting for your answer',

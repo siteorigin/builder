@@ -7,6 +7,7 @@ import type { ComponentDefinition, ProjectState, SourceDoc } from '@shared/types
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { displayName } from '@engine/tree';
+import { pagesPrefix } from '@shared/collections';
 import { activityLabel, UNKNOWN_TOOL_LABEL, type LabelContext } from '@agent/activity-label';
 import { TOOL_ARGS, type ToolName } from '@agent/tools';
 
@@ -100,6 +101,13 @@ describe('activity labels', () => {
     }
     expect(label('open_page', { page: 'pg_missing' }, { state })).toBe('Opening a page');
     for (const route of [about.id, '/about/']) expect(label('audit_performance', { route }, { state }), route).toBe('Reading the performance of About');
+    // A post's address by its title, the collection's index by its name, read whole and never a title taken for an address.
+    const post = state.collections.posts.entries.en_spring;
+    const prefix = pagesPrefix(state.collections.posts)!;
+    expect(label('audit_performance', { route: `${prefix}${post.slug}/` }, { state })).toBe('Reading the performance of "Spring open studio"');
+    expect(label('audit_performance', { route: prefix }, { state })).toBe('Reading the performance of the Posts index');
+    expect(label('audit_performance', { route: '/Spring open studio/' }, { state })).toBe('Reading the performance of a page');
+    expect(label('audit_performance', { route: `/about/${'x'.repeat(600)}/` }, { state })).toBe('Reading the performance of a page');
     for (const route of ['pg_missing', '/pg_missing/']) expect(label('audit_performance', { route }, { state }), route).toBe('Reading the performance of a page');
     expect(label('upsert_page_with_sections', { slug: 'pg_missing' }, { state })).toBe('Building a page');
     expect(label('upsert_page_with_sections', { title: 'Pricing', slug: 'pricing' }, { state })).toBe('Building the Pricing page');
@@ -120,7 +128,7 @@ describe('activity labels', () => {
     expect(label('open_in_editor', { view: 'section', target: about.rootIds[0] }, { state, shownPageId: about.id })).toBe(`Showing "${displayName(state, about.nodes[about.rootIds[0]])}"`);
     // A page named in the call is where the section is looked for; a page the tool cannot find opens nothing.
     expect(label('open_in_editor', { view: 'section', target: hero, page: 'Home' }, { state, shownPageId: about.id })).toBe(`Showing "${displayName(state, home.nodes[hero])}"`);
-    expect(label('open_in_editor', { view: 'section', target: hero, page: 'pg_missing' }, ctx)).toBe('Showing a section');
+    for (const page of ['pg_missing', ' ']) expect(label('open_in_editor', { view: 'section', target: hero, page }, ctx), page).toBe('Showing a section');
     expect(label('read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' }, ctx)).toBe('Reading "Spring open studio"');
     expect(label('upsert_collection_entry', { collectionId: 'posts', title: 'Summer fair' }, ctx)).toBe('Adding "Summer fair" to Posts');
     expect(label('list_collection_entries', { collectionId: 'posts' }, ctx)).toBe('Listing the Posts entries');
