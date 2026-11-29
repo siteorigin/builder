@@ -1111,6 +1111,31 @@ export class Controller {
   /** An AI request that held the project ended: what the file watches were told meanwhile is looked at. */
   aiEnded() {
     this.lookAfterAi();
+    void this.settleRunStatuses();
+  }
+
+  /**
+   * What an AI run's own syncs and source changes did to its sources' sync status (#1964), in the order they did it,
+   * kept until the run ends: all of it when its History step was kept, as Sync now and Save keep theirs. Otherwise the
+   * run was rolled back, or changed nothing: what changed the project (`landed`) is let go, so a sync whose entries a
+   * Stop took back never says it brought them in, and so is any sync that found the project up to date after one did;
+   * a failure, and an up-to-date sync before anything landed, still say how the source is.
+   */
+  private stagedRunStatus: Array<{ runId: string; session: ProjectSession; landed: boolean; failed: boolean; keep: () => Promise<void> }> = [];
+
+  /** Keep what the run that just ended staged (stagedRunStatus), in the order it was staged, decided once for each run. */
+  private async settleRunStatuses() {
+    const staged = this.stagedRunStatus.splice(0);
+    const kept = new Map<string, boolean>();
+    for (const item of staged) if (!kept.has(item.runId)) kept.set(item.runId, item.session.historyInfo().entries.some((e) => e.runId === item.runId && e.applied));
+    const changed = new Set<string>();
+    const keep: Array<() => Promise<void>> = [];
+    for (const item of staged) {
+      if (kept.get(item.runId)) keep.push(item.keep);
+      else if (item.landed) changed.add(item.runId);
+      else if (item.failed || !changed.has(item.runId)) keep.push(item.keep);
+    }
+    for (const k of keep) await k().catch(() => undefined);
   }
 
   /**
@@ -5167,15 +5192,18 @@ export class Controller {
    * worker, signed in with the secrets the source names, and land as one change against the revision the sync began
    * from, or nothing does.
    */
-  async syncSource(sourceId: string, opening: string): Promise<SourceSyncResult> {
+  async syncSource(sourceId: string, opening: string, run?: LandingRun): Promise<SourceSyncResult> {
     const s = this.session;
     const closed = { ok: false as const, message: 'The project was closed before the source was synced.' };
     if (!s || opening !== this.workspaceKey || this.closing) return closed;
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
-    if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before syncing a source.' };
+    // The editor's Sync now waits for the assistant; an AI run's sync (#1964) is that run's, while it still holds the project.
+    if (run ? run.signal.aborted || this.aiRunId() !== run.id : this.aiBusy()) return { ok: false, message: run ? 'Canceled' : 'The AI is making changes. Stop it before syncing a source.' };
     const abort = new AbortController();
     this.sourceSyncs.add(abort);
-    const current = () => !abort.signal.aborted && this.session === s && opening === this.workspaceKey && !this.closing;
+    const stop = () => abort.abort();
+    if (run) run.signal.addEventListener('abort', stop, { once: true });
+    const current = () => !abort.signal.aborted && this.session === s && opening === this.workspaceKey && !this.closing && (!run || this.aiRunId() === run.id);
     const timing = perf.span('source.sync');
     let result: SourceSyncResult = closed;
     try {
@@ -5183,6 +5211,7 @@ export class Controller {
         if (!current()) return closed;
         // The source as this sync reads it: its status is kept only while that is still the source.
         const binding = Object.hasOwn(s.state.sources ?? {}, sourceId) ? s.state.sources![sourceId] : undefined;
+        const at = s.revision;
         const r = await syncSource(
           {
             session: s,
@@ -5191,15 +5220,28 @@ export class Controller {
             current,
             signal: abort.signal,
             importImage: (img, known, createdAt) => importPackageImage(s.dir, img, known, this.writeFence(s), createdAt),
-            spoolRoot: sourceSpoolRoot()
+            spoolRoot: sourceSpoolRoot(),
+            ...(run ? { runId: run.id } : {})
           },
           sourceId
         );
-        // Kept before the next import's turn, so two syncs one after another are kept in the order they ended.
-        await this.keepSyncStatus(s, sourceId, binding, r, current);
+        // A run's sync is kept with the run, in order with its other changes to its sources (settleRunStatuses); the
+        // editor's is kept now, before the next import's turn, so two syncs one after another are kept in the order they ended.
+        if (run) {
+          // The source as it is when the run ends, if its settings are still those this sync read (a save of the same
+          // settings since makes a new copy of them).
+          const read = binding ? sourceFingerprint(binding) : null;
+          const still = () => {
+            const now = s.state.sources?.[sourceId];
+            return now && read !== null && sourceFingerprint(now) === read ? now : binding;
+          };
+          this.stagedRunStatus.push({ runId: run.id, session: s, landed: r.ok && r.revision !== at, failed: !r.ok, keep: () => this.keepSyncStatus(s, sourceId, still(), r, () => this.session === s && !this.closing) });
+        }
+        else await this.keepSyncStatus(s, sourceId, binding, r, current);
         return r;
       }));
     } finally {
+      run?.signal.removeEventListener('abort', stop);
       this.sourceSyncs.delete(abort);
       timing({ ok: result.ok, images: result.ok ? result.images : 0 });
     }
@@ -5290,12 +5332,23 @@ export class Controller {
     track: (abort) => {
       this.sourceSyncs.add(abort);
       return () => this.sourceSyncs.delete(abort);
-    }
+    },
+    // As Save does, with the run (settleRunStatuses): settings it changed say nothing of how earlier ones synced.
+    landed: (project, sourceId, was, runId) => {
+      const s = this.session;
+      if (s !== project) return;
+      // The same settings saved again change nothing a rollback could take back.
+      const same = !!was && sourceFingerprint(was) === sourceFingerprint(s.state.sources?.[sourceId] ?? null);
+      if (runId) this.stagedRunStatus.push({ runId, session: s, landed: !same, failed: false, keep: () => this.syncStatusAfterSave(s, sourceId, was) });
+      else void this.syncStatusAfterSave(s, sourceId, was);
+    },
+    // Only in the opening the run's project is open as: a project switched meanwhile is synced by no one's run.
+    sync: (project, sourceId, runId, signal) => (this.session === project && this.workspaceKey ? this.syncSource(sourceId, this.workspaceKey, { id: runId, signal }) : Promise.resolve({ ok: false, message: 'The project was closed before the source was synced.' }))
   });
 
-  /** The source tools' host for one run (#680), ended with `signal`. */
-  agentSources(signal: AbortSignal): SourceToolHost {
-    return this.agentSourceHost(signal);
+  /** The source tools' host for one run (#680), ended with `signal`; a sync it makes lands as a change of run `runId` (#1964). */
+  agentSources(signal: AbortSignal, runId?: string): SourceToolHost {
+    return this.agentSourceHost(signal, runId);
   }
 
   /** The names of the secrets the open project's sources can sign in with, never their values. */

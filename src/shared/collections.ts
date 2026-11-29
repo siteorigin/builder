@@ -354,3 +354,22 @@ export function entryNoun(collection: { settings: { id?: unknown; singularName?:
   if (own) return own;
   return !s || s.id === POSTS_COLLECTION_ID || collectionKind(s) === 'editorial' ? 'Post' : 'Entry';
 }
+
+/**
+ * Why posts can't be imported into collection `collectionId` of `state` (null: Posts, which the import makes when the
+ * project has none), or null. A collection named must still be there. Posts are articles with text and pages of their
+ * own: a collection of records takes its entries from a spreadsheet instead, and one synced from a source has its
+ * entries written by the source alone.
+ */
+export function postImportTargetProblem(state: ProjectState, collectionId: string | null): string | null {
+  const id = collectionId ?? POSTS_COLLECTION_ID;
+  const c = Object.hasOwn(state.collections, id) ? state.collections[id] : undefined;
+  if (!c) return collectionId === null ? null : 'That collection is no longer in the project. Choose Import posts from the collection to import into.';
+  const name = c.settings.name;
+  if (collectionKind(c.settings) !== 'editorial') return `The ${name} collection holds records rather than articles, so posts can’t be imported into it. Import them into a collection of articles.`;
+  if (isSyncedCollection(c.settings)) return `The ${name} collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.`;
+  if (!collectionHasBody(c.settings)) return `Entries of the ${name} collection have no text of their own, so the posts’ text would have nowhere to go. Turn on entry text in its settings, then import again.`;
+  // Imported posts keep their old permalinks working, which needs pages of their own to send visitors to.
+  if (!hasDetailPages(c.settings)) return `The ${name} collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.`;
+  return null;
+}

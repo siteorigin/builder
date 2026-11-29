@@ -8,7 +8,7 @@ import { displayName } from '@engine/tree';
 import { archiveRouteOwner, collectionRoutes } from '@shared/collections';
 import { normalizeRoute } from '@shared/routes';
 import { pageIdFor } from './context';
-import { findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen } from './editor-nav';
+import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen } from './editor-nav';
 import { findPageToOpen, TOOL_ARGS, type ToolName } from './tools';
 import type { ToolCall } from './types';
 
@@ -194,6 +194,13 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
       const title = openedPageTitle(state, a.page);
       return a.view === 'page_seo' ? `Opening Search & sharing for ${title ?? 'a page'}` : `Opening the settings of ${title ?? 'a page'}`;
     }
+    // #1964: a collection's source settings, named as the tool finds it, and the import of posts by its kind.
+    if (a.view === 'source_settings') {
+      const found = typeof a.collection === 'string' && a.collection.trim() ? findCollectionToOpen(state, a.collection) : null;
+      const name = found?.ok ? collectionName(state, found.value.collectionId) : undefined;
+      return `Opening the source settings of ${name ?? 'a collection'}`;
+    }
+    if (a.view === 'import_posts') return a.importKind === 'markdown' ? 'Opening the import of Markdown posts' : a.importKind === 'wordpress' ? 'Opening the import of a WordPress export' : 'Opening the import of posts';
     return `Opening ${typeof a.view === 'string' ? (own(EDITOR_VIEW_NAMES, a.view) ?? 'the editor view') : 'the editor view'}`;
   },
   save_version: (a) => `${a.when === 'after_changes' ? 'Queuing' : 'Saving'} the version ${text(a.name) ? `"${text(a.name)}"` : ''}`.trim(),
@@ -252,6 +259,10 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   inspect_source_sample: (a, { state }) => `Reading sample records from ${sourceName(state, a.sourceId) ?? 'a source'}`,
   write_source_converter: (a, { state }) => `Setting how ${sourceName(state, a.sourceId) ?? 'a source'} fills its collection`,
+  // Never where it reads: an address, or settings a model wrote, are no part of an activity line (#1964).
+  connect_external_source: (a, { state }) => `Connecting ${collectionName(state, a.collectionId) ?? 'a collection'} to its source`,
+  sync_external_source: (a, { state }) => `Syncing ${own(state.sources ?? {}, a.sourceId) ? `the source ${text(a.sourceId, 60)}` : 'a source'}`,
+  remove_external_source: (a, { state }) => `Removing ${own(state.sources ?? {}, a.sourceId) ? `the source ${text(a.sourceId, 60)}` : 'a source'}`,
   update_project_brief: (a) =>
     a.action === 'set_description' ? 'Updating the project description' : a.action === 'read_notes' ? 'Reading the project brief notes' : a.action === 'replace_note' ? 'Changing a note in the project brief' : a.action === 'remove_note' ? 'Removing a note from the project brief' : 'Adding a note to the project brief',
   update_project_tasks: (a) => {

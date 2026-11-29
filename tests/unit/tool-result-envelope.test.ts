@@ -253,6 +253,16 @@ const CASES = {
     fail: () => ({ sourceId: 'team-api', mapping: { title: 'headline' }, converter: 'export function convert(items) { return items; }' }),
     code: 'INVALID_ARGUMENT'
   },
+  connect_external_source: {
+    where: 'site',
+    request: 'Connect the Posts collection to my JSON feed',
+    ok: () => ({ collectionId: 'posts', adapter: 'rest', settings: { url: 'https://feed.example.test/posts.json' } }),
+    fail: () => ({ collectionId: 'nothing', adapter: 'rest', settings: { url: 'https://feed.example.test/posts.json' } }),
+    code: 'INVALID_ARGUMENT'
+  },
+  sync_external_source: { where: 'site', request: 'Sync the Team API source now', ok: () => ({ sourceId: 'team-api' }), fail: () => ({ sourceId: 'nothing' }), code: 'INVALID_ARGUMENT' },
+  // Removed, the project has no source left to offer it for: the failure goes in the same step.
+  remove_external_source: { where: 'site', request: 'Remove the Team API source', ok: () => ({ sourceId: 'team-api' }), fail: () => ({ sourceId: 'nothing' }), code: 'INVALID_ARGUMENT', sameStep: {} },
   update_project_brief: { where: 'site', request: 'Add to my project brief notes that we specialise in historic limestone estates.', ok: () => ({ action: 'add_note', text: 'We specialise in historic limestone estates.' }), fail: () => ({ action: 'add_note', text: ' ' }), code: 'INVALID_ARGUMENT' },
   update_project_tasks: { where: 'site', request: 'Add a task to the project to-do list to replace the placeholder quotes.', ok: () => ({ changes: [{ action: 'add', title: 'Replace the placeholder quotes' }] }), fail: () => ({ changes: [{ action: 'add', title: '   ' }] }), code: 'INVALID_ARGUMENT' },
   read_layout: { where: 'layout', ok: () => ({}), fail: () => ({ nodeId: 'n_missing' }), code: 'INVALID_ARGUMENT' },
@@ -310,15 +320,34 @@ async function sessionFor() {
   return { session: await ProjectSession.create(dir, state), ids: { note, design } };
 }
 
-/** The main process's side of the source tools, as a source that has one record answers them. */
-const sourcesOf = (session: ProjectSession): SourceToolHost => ({
+/**
+ * The main process's side of the source tools, as a source that has one record answers them: a connection asks the
+ * author and is tested as sent (#1964), and a sync lands that record as the main process's sync does, under run `runId`.
+ */
+const sourcesOf = (session: ProjectSession, runId?: string): SourceToolHost => ({
   inspect: async () => ({ ok: true, raw: [{ uuid: 'u1', headline: 'Ana Ruiz', job: 'Potter' }], total: 1 }),
   verify: async (sourceId, change) => {
     const saved = session.state.sources![sourceId];
     const operation = { type: 'source.upsert', sourceId, name: saved.name, adapter: saved.adapter, collectionId: saved.collectionId, config: saved.config, ...change } as EditOperation;
     return { ok: true, operation, grant: { sourceId, base: sourceFingerprint(saved), change: sourceConversionKey(change) }, ticket: 't1', records: [], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 };
   },
-  approve: async () => true
+  approve: async () => true,
+  connect: async (change, confirm) => {
+    const draft = { sourceId: change.collectionId, name: change.name ?? 'Feed', adapter: change.adapter ?? 'rest', collectionId: change.collectionId, config: change.config ?? {} };
+    if (!(await confirm({ collection: change.collectionId, kind: 'REST / JSON API', created: true, after: { host: 'feed.example.test', where: String(draft.config.url) }, secrets: [], missing: [], changes: [] }))) return { ok: false, code: 'declined', message: 'Declined.', recoverable: false };
+    const operation = { ...draft, type: 'source.upsert' } as EditOperation;
+    return { ok: true, operation, grant: { sourceId: draft.sourceId, base: sourceFingerprint(null), candidate: sourceFingerprint(draft as never) }, ticket: 'c1', sourceId: draft.sourceId, isNew: true, asked: true, records: [], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 };
+  },
+  approveConnect: async () => true,
+  sync: async (sourceId) => {
+    const saved = session.state.sources![sourceId];
+    const provenance = { en_synced1: { sourceId, externalId: 'u1', syncedAt: '2026-11-01T00:00:00.000Z', contentHash: 'h1' } };
+    const r = await session.apply(
+      { operations: [{ type: 'entry.create', collectionId: saved.collectionId, entryId: 'en_synced1', title: 'Ana Ruiz' }] as EditOperation[] },
+      { label: `Sync ${saved.name}`, source: 'system', history: false, sourceSync: { sourceId, collectionId: saved.collectionId, provenance }, stillWanted: () => true, ...(runId && session.activeRun?.id === runId ? { runId } : {}) }
+    );
+    return r.ok ? { ok: true, revision: r.revision, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0, images: 0 } : { ok: false, message: r.error?.message ?? 'Not synced.' };
+  }
 });
 
 const SAVED_DIGEST = 'a'.repeat(24);
@@ -352,7 +381,11 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     attachedFile: (id) => (id === NOTES_FILE.id ? NOTES_FILE : null),
     makeDownload: (f) => ({ ok: true, file: { id: 'gf_envelope', name: f.name, format: f.format, bytes: f.bytes } }),
     diagnostics: () => session.diagnostics(),
-    apply: (operations, expectedRevision, label, key, grants) => session.apply({ operations, expectedRevision }, { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}) }),
+    apply: (operations, expectedRevision, label, key, grants) =>
+      session.apply(
+        { operations, expectedRevision },
+        { label, source: 'ai', idempotencyKey: key, ...(grants?.collectionWrite ? { collectionWrite: grants.collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.sourceConnect ? { sourceConnect: grants.sourceConnect } : {}), ...(grants?.sourceRemove ? { sourceRemove: grants.sourceRemove } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}) }
+      ),
     briefWrite: () => ({ actions: BRIEF_ACTIONS }),
     taskWrite: () => ({ actions: TASK_ACTIONS }),
     sources: sourcesOf(session),
@@ -360,6 +393,7 @@ function hostFor(session: ProjectSession, where: Where, design: string): ToolHos
     inspectLayout: async () => ({ issues: [], images: { total: 0, loaded: 0, failed: 0, unverified: 0 } }),
     inspectComponent: async (steps) => steps.map(measured),
     ask: async (_q, choices) => choices[0] ?? 'Yes',
+    confirm: async (_q, choices) => choices[0] ?? 'Yes',
     controlPreview: previewAnswer,
     // As a run that has changed nothing steps History (the orchestrator's host holds the run it began).
     stepHistory: async (direction, steps) => {
@@ -536,7 +570,7 @@ function runner(session: ProjectSession, turns: Array<(req: CanonicalModelReques
     inspectComponent: async (steps) => steps.map(measured),
     codeEnabled: async () => true,
     onBusyChange: () => undefined,
-    sources: () => sourcesOf(session),
+    sources: (_signal, runId) => sourcesOf(session, runId),
     controlPreview: previewAnswer,
     reviewEditions: async () => [],
     captureReviewEdition: async () => ({ ok: false, message: 'Review pages cannot be captured here.' }),

@@ -20,7 +20,7 @@ import { sourceHash, walkOperations } from '@engine/apply';
 import { normalizeProp } from '@engine/values';
 import { codeTextField, parseCodeTextPath } from '@shared/code-text';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
-import type { SourceWriteGrant } from '@shared/sources';
+import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import type { BriefWriteGrant } from '@shared/brief';
 import type { TaskWriteGrant } from '@shared/tasks';
 
@@ -700,6 +700,10 @@ export interface AuthorityGrants {
   /** The one source mapping or converter the source tool's call tested (see agent/source-tools.ts): the project
    *  refuses every other source change from a run. */
   sourceWrite?: SourceWriteGrant;
+  /** The one source's settings connect_external_source tested (#1964), once the author allowed where they are read. */
+  sourceConnect?: SourceConnectGrant;
+  /** The one source remove_external_source removes (#1964), as it read it. */
+  sourceRemove?: SourceRemoveGrant;
   /** The one brief field update_project_brief composed (see agent/brief-tools.ts): the project refuses every other
    *  brief change from a run. */
   briefWrite?: BriefWriteGrant;

@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import type { AssetRecord, ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { EDITOR_VIEWS, type ChatGeneratedFile, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type LocatedDestination, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
-import { findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
+import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
 import type { EditOperation, ToolError } from '@shared/ops';
 import { EditOperationSchema, LAYOUT_BINDING, legacyShellError, MODEL_BINDING, OPERATION_SCHEMAS, propertiesHash, type OperationType } from '@shared/ops';
 import { BLUR_LIMITS, MAX_GRID_TRACKS, STYLE_PROPS, TRANSLATE_LIMITS, type StylePropDef } from '@shared/styles';
@@ -27,7 +27,7 @@ import { BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, BRAND_FOCUSED_DESCRIPTION, 
 import { DELETE_PAGE_ARGS, DELETE_PAGE_BRIEF, DELETE_PAGE_DESCRIPTION, MANAGE_PAGES_ARGS, MANAGE_PAGES_BRIEF, MANAGE_PAGES_DESCRIPTION, MANAGE_REDIRECTS_ARGS, MANAGE_REDIRECTS_BRIEF, MANAGE_REDIRECTS_DESCRIPTION, runDeletePage, runManagePages, runManageRedirects } from './page-tools';
 import { ARCHIVE_SEO_ARGS, ARCHIVE_SEO_BRIEF, ARCHIVE_SEO_DESCRIPTION, archiveSeoToolSchema, PAGE_SEO_ARGS, PAGE_SEO_BRIEF, PAGE_SEO_DESCRIPTION, pageSeoToolSchema, runArchiveSeo, runPageSeo, runSiteSeo, SITE_SEO_ARGS, SITE_SEO_BRIEF, SITE_SEO_DESCRIPTION, SITE_SEO_FOCUSED_DESCRIPTION, siteSeoToolSchema } from './seo-tools';
 import { CONNECT_LIST_ARGS, CONNECT_LIST_BRIEF, CONNECT_LIST_DESCRIPTION, connectListSchema, runConnectList } from './collection-lists';
-import { hasSources, INSPECT_SOURCE_ARGS, INSPECT_SOURCE_BRIEF, INSPECT_SOURCE_DESCRIPTION, runInspectSource, runWriteSource, WRITE_SOURCE_ARGS, WRITE_SOURCE_BRIEF, WRITE_SOURCE_DESCRIPTION, type SourceToolHost } from './source-tools';
+import { CONNECT_SOURCE_ARGS, CONNECT_SOURCE_BRIEF, CONNECT_SOURCE_DESCRIPTION, hasSources, INSPECT_SOURCE_ARGS, INSPECT_SOURCE_BRIEF, INSPECT_SOURCE_DESCRIPTION, REMOVE_SOURCE_ARGS, REMOVE_SOURCE_BRIEF, REMOVE_SOURCE_DESCRIPTION, runConnectSource, runInspectSource, runRemoveSource, runSyncSource, runWriteSource, SYNC_SOURCE_ARGS, SYNC_SOURCE_BRIEF, SYNC_SOURCE_DESCRIPTION, WRITE_SOURCE_ARGS, WRITE_SOURCE_BRIEF, WRITE_SOURCE_DESCRIPTION, type SourceToolHost } from './source-tools';
 import { collectionCompanionSchemas, collectionToolSchemas, OPEN_COLLECTION_ID, REORDER_ENTRIES_ARGS, REORDER_ENTRIES_BRIEF, REORDER_ENTRIES_DESCRIPTION, runReorderEntries, runUpdateTerm, UPDATE_TERM_ARGS, UPDATE_TERM_BRIEF, UPDATE_TERM_DESCRIPTION, DEFINE_COLLECTION_ARGS, DEFINE_COLLECTION_BRIEF, DEFINE_COLLECTION_DESCRIPTION, defineCollectionSchema, runDefineCollection, UPSERT_PINNED_ENTRY_BRIEF, UPSERT_PINNED_ENTRY_DESCRIPTION, LIST_ENTRIES_ARGS, LIST_ENTRIES_BRIEF, LIST_ENTRIES_DESCRIPTION, READ_ENTRY_ARGS, READ_ENTRY_BRIEF, READ_ENTRY_DESCRIPTION, runListEntries, runReadEntry, runUpsertEntry, UPSERT_ENTRY_ARGS, UPSERT_ENTRY_BRIEF, UPSERT_ENTRY_DESCRIPTION } from './collection-tools';
 import { PROJECT_SECTIONS } from './budget';
 import { hasCode } from '@shared/site-code';
@@ -44,7 +44,7 @@ import { runValidateProject, VALIDATE_ARGS, VALIDATE_BRIEF, VALIDATE_DESCRIPTION
 import { runUpdateBrief, UPDATE_BRIEF_ARGS, UPDATE_BRIEF_BRIEF, UPDATE_BRIEF_DESCRIPTION, type BriefWriteAllowance } from './brief-tools';
 import { readTasks, runUpdateTasks, UPDATE_TASKS_ARGS, UPDATE_TASKS_BRIEF, UPDATE_TASKS_DESCRIPTION, type TaskWriteAllowance } from './task-tools';
 import { layoutLabel, OP_REACH, type AuthorityGrants, type RequestedScope } from './scope';
-import { collectionRouteOwner, hasArchivePages, hasDetailPages } from '@shared/collections';
+import { collectionRouteOwner, hasArchivePages, hasDetailPages, postImportTargetProblem } from '@shared/collections';
 import { digestComponentInspection, inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget } from './component-inspection';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
 import type { PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
@@ -81,6 +81,20 @@ const LAYOUT_OWNER = z.object({
   kind: z.enum(['template', 'archive']).describe('"template": the page every entry has. "archive": the collection\'s index at its address, with its later pages and category pages.'),
   id: z.string().describe('The collection\'s ID.')
 });
+
+/**
+ * open_in_editor's text with or without a collection's Connect external source and the import of posts (#1964): a
+ * request that asks about neither is offered the tool without them (openInEditorTool), keeping a small window for the rest.
+ */
+const OPEN_SOURCE_VIEWS: ReadonlySet<string> = new Set(['source_settings', 'import_posts']);
+const openViewText = (sources: boolean) =>
+  `What to open: an entry of a collection in Content, a section on a page, a page's outline, Find and replace, a component in Component Studio, a collection's entry or index layout, a page's settings or its Search & sharing, ${sources ? "a collection's Connect external source, the import of posts, " : ''}or one of the editor views.`;
+const openCollectionText = (sources: boolean) =>
+  `For entry, optional: the collection it is in, by ID or name. For entry_layout and archive_layout: the collection whose layout opens, by ID or name.${sources ? ' For source_settings: the collection whose Connect external source opens. For import_posts, optional: the collection of articles the posts go into (default Posts).' : ''}`;
+const openDescription = (sources: boolean) =>
+  `Open something in the editor for the author, as its own control does, when they ask to go to, open, show or select it: an entry of a collection in Content (view "entry", target its ID, address or title, collection to narrow it), a section on a page, selected and scrolled into view (view "section", target its node ID or name, page when they name another page), a page's outline of headings (view "outline", page when they name one; never layers for it), Find and replace (view "find_replace", query the words to look for when they named any), one of the project's own components in Component Studio (view "component_studio", target its ID or name), a collection's layout on the canvas (view "entry_layout" for the layout its entries' pages show, "archive_layout" for its index layout, collection its ID or name), a page's own settings in the Inspector (view "page_settings", page) or its Search & sharing settings (view "page_seo", page; the SEO view is "seo"), ${sources ? 'a collection\'s Connect external source, where its source and the secrets it signs in with are set (view "source_settings", collection), the import of posts (view "import_posts", importKind "wordpress" for a WordPress export file, "markdown" for a folder of Markdown posts, collection the collection of articles they go into when the author names one), ' : ''}or a view: site_styles, seo (the SEO view), content, pages, layers, insert (the Insert panel), assets, settings, project_health, history, versions, project_brief, export (the Export dialog), client_review (Client review pages, in Export), share (the Share menu), redirects (Redirects, in Site styles) or code_workspace (the code workspace, with Developer mode on). It changes nothing in the site. Export, Client review pages and Share only open: the author chooses the folder, publishes, captures or starts sharing there. Find and replace only opens: it replaces nothing. ${sources ? 'import_posts only opens: the author chooses the file and confirms. ' : ''}When nothing is found, or several things fit, nothing opens: say so, or ask which one. Say it was opened only after this succeeds.`;
+const openBrief = (sources: boolean) =>
+  `Open an entry (view "entry", target, collection), a section (view "section", target, page), a page outline (view "outline", page), Find and replace (view "find_replace", query), a component (view "component_studio", target), a collection layout (view "entry_layout" or "archive_layout", collection), a page's settings (view "page_settings" or "page_seo", page)${sources ? ', a collection\'s source settings (view "source_settings", collection), the posts import (view "import_posts", importKind)' : ''} or an editor view (site_styles, seo, content, pages, layers, insert, assets, settings, project_health, history, versions, project_brief, export, client_review, share, redirects, code_workspace) when the author asks; changes nothing. Not found or several fit: say so or ask.`;
 
 export const TOOL_ARGS = {
   read_project: z.object({
@@ -187,12 +201,13 @@ export const TOOL_ARGS = {
   open_page: z.object({ page: z.string().min(1).max(600).describe('The page to open: its ID, its route (such as /about/) or its title, as the author named it.') }),
   open_in_editor: z.object({
     view: z
-      .enum(['entry', 'section', 'outline', 'find_replace', 'component_studio', 'entry_layout', 'archive_layout', 'page_settings', 'page_seo', ...EDITOR_VIEWS])
-      .describe("What to open: an entry of a collection in Content, a section on a page, a page's outline, Find and replace, a component in Component Studio, a collection's entry or index layout, a page's settings or its Search & sharing, or one of the editor views."),
+      .enum(['entry', 'section', 'outline', 'find_replace', 'component_studio', 'entry_layout', 'archive_layout', 'page_settings', 'page_seo', 'source_settings', 'import_posts', ...EDITOR_VIEWS])
+      .describe(openViewText(true)),
     target: z.string().min(1).max(600).optional().describe("For entry: its ID, address, title or slug. For section: its node ID or its name. For component_studio: the component's ID or name. Nothing else takes it."),
-    collection: z.string().min(1).max(200).optional().describe('For entry, optional: the collection it is in, by ID or name. For entry_layout and archive_layout: the collection whose layout opens, by ID or name.'),
+    collection: z.string().min(1).max(200).optional().describe(openCollectionText(true)),
     page: z.string().min(1).max(600).optional().describe('For section, optional: the page it is on (ID, route or title) when the author names one; otherwise the page they are on. For outline, optional: the page whose headings to show. For page_settings and page_seo: the page whose settings open.'),
-    query: z.string().min(1).max(200).optional().describe('For find_replace, optional: the words to look for, exactly as the author wrote them, when they named any.')
+    query: z.string().min(1).max(200).optional().describe('For find_replace, optional: the words to look for, exactly as the author wrote them, when they named any.'),
+    importKind: z.enum(['wordpress', 'markdown']).optional().describe('For import_posts: wordpress for a WordPress export file (.xml), markdown for a folder of Markdown posts.')
   }),
   save_version: z.object({
     name: z.string().min(1).max(200).describe('The name the author gave the version, as they wrote it.'),
@@ -239,6 +254,9 @@ export const TOOL_ARGS = {
   connect_collection_list: CONNECT_LIST_ARGS,
   inspect_source_sample: INSPECT_SOURCE_ARGS,
   write_source_converter: WRITE_SOURCE_ARGS,
+  connect_external_source: CONNECT_SOURCE_ARGS,
+  sync_external_source: SYNC_SOURCE_ARGS,
+  remove_external_source: REMOVE_SOURCE_ARGS,
   update_project_brief: UPDATE_BRIEF_ARGS,
   update_project_tasks: UPDATE_TASKS_ARGS,
   read_layout: z.object({ owner: LAYOUT_OWNER.optional().describe('The collection layout to read, in a request that may change the whole site.'), nodeId: z.string().optional().describe('Optional subtree to read.') }),
@@ -331,8 +349,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
     'Find where the author changes one thing in the editor: a placed component\'s content field, a site setting or color in Site styles, a page\'s own setting (its title, address, draft, header and footer, Search & sharing, structured data), or a field of a collection entry. Returns its current value and the exact labels the editor shows on the way to it, and gives the author a button that opens it.',
   open_page:
     'Open a page in the editor, as clicking it in Pages does: the canvas shows it and Pages selects it. Use it only when the author asks to go to, open, show or switch to a page, never to work on one; it changes nothing in the site. page is its ID, route or title. When no page is found, nothing opens: tell the author. When more than one page has the title, nothing opens: ask the author which one they meant. Say it was opened only after this succeeds.',
-  open_in_editor:
-    'Open something in the editor for the author, as its own control does, when they ask to go to, open, show or select it: an entry of a collection in Content (view "entry", target its ID, address or title, collection to narrow it), a section on a page, selected and scrolled into view (view "section", target its node ID or name, page when they name another page), a page\'s outline of headings (view "outline", page when they name one; never layers for it), Find and replace (view "find_replace", query the words to look for when they named any), one of the project\'s own components in Component Studio (view "component_studio", target its ID or name), a collection\'s layout on the canvas (view "entry_layout" for the layout its entries\' pages show, "archive_layout" for its index layout, collection its ID or name), a page\'s own settings in the Inspector (view "page_settings", page) or its Search & sharing settings (view "page_seo", page; the SEO view is "seo"), or a view: site_styles, seo (the SEO view), content, pages, layers, insert (the Insert panel), assets, settings, project_health, history, versions, project_brief, export (the Export dialog), client_review (Client review pages, in Export), share (the Share menu), redirects (Redirects, in Site styles) or code_workspace (the code workspace, with Developer mode on). It changes nothing in the site. Export, Client review pages and Share only open: the author chooses the folder, publishes, captures or starts sharing there. Find and replace only opens: it replaces nothing. When nothing is found, or several things fit, nothing opens: say so, or ask which one. Say it was opened only after this succeeds.',
+  open_in_editor: openDescription(true),
   save_component_to_library:
     "Save one of the project's own components to the author's personal library, when they ask, so Insert offers it in every project on this computer. Saving it again replaces the earlier saved copy (replaced: true). notes say what the saved copy leaves out, such as links to this site's pages or its own fonts: tell the author. It changes nothing in the site and adds no Undo step. Say it was saved only after this succeeds.",
   insert_saved_component:
@@ -364,6 +381,9 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   connect_collection_list: CONNECT_LIST_DESCRIPTION,
   inspect_source_sample: INSPECT_SOURCE_DESCRIPTION,
   write_source_converter: WRITE_SOURCE_DESCRIPTION,
+  connect_external_source: CONNECT_SOURCE_DESCRIPTION,
+  sync_external_source: SYNC_SOURCE_DESCRIPTION,
+  remove_external_source: REMOVE_SOURCE_DESCRIPTION,
   update_project_brief: UPDATE_BRIEF_DESCRIPTION,
   update_project_tasks: UPDATE_TASKS_DESCRIPTION,
   read_layout: "Read the collection layout this request may change, as it is now: its sections with their props, styles, bindings and nested content, or one node's subtree. Its owner is the layout's, for every operation.",
@@ -406,7 +426,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
     'Ask the user one question and wait for the answer: when they ask you to interview them, ask them something or let them choose, when you would offer options (never list them in your reply instead), or when a wrong guess would change shared content. Up to four short, concrete choices; they can also type an answer. To choose between images, pass assetIds: they see the pictures. One question per call; then act on the answer.',
   locate_field: 'Where the author changes one thing: a component content field, a site setting or color, a page setting, or an entry field. Its value and the exact labels on the way to it, with a button that opens it.',
   open_page: 'Show a page in the editor (canvas and Pages), only when the author asks to go to one; changes nothing. page: ID, route or title. Not found: say so. Several match: ask which.',
-  open_in_editor: 'Open an entry (view "entry", target, collection), a section (view "section", target, page), a page outline (view "outline", page), Find and replace (view "find_replace", query), a component (view "component_studio", target), a collection layout (view "entry_layout" or "archive_layout", collection), a page\'s settings (view "page_settings" or "page_seo", page) or an editor view (site_styles, seo, content, pages, layers, insert, assets, settings, project_health, history, versions, project_brief, export, client_review, share, redirects, code_workspace) when the author asks; changes nothing. Not found or several fit: say so or ask.',
+  open_in_editor: openBrief(true),
   save_version: 'Save a named version of the site, when the author asks. name: theirs. when: "now" (before any change) or "after_changes" (saved once your changes are kept). Never an Undo step.',
   list_versions: LIST_VERSIONS_BRIEF,
   review_version: REVIEW_VERSION_BRIEF,
@@ -433,6 +453,9 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   connect_collection_list: CONNECT_LIST_BRIEF,
   inspect_source_sample: INSPECT_SOURCE_BRIEF,
   write_source_converter: WRITE_SOURCE_BRIEF,
+  connect_external_source: CONNECT_SOURCE_BRIEF,
+  sync_external_source: SYNC_SOURCE_BRIEF,
+  remove_external_source: REMOVE_SOURCE_BRIEF,
   update_project_brief: UPDATE_BRIEF_BRIEF,
   update_project_tasks: UPDATE_TASKS_BRIEF,
   read_layout: 'The layout this request may change, as it is now, or one node of it.',
@@ -692,6 +715,8 @@ const SELECTION_TOOLS = Object.keys(SELECTION_ARGS) as ToolName[];
 const DEFINITION_TOOLS = Object.keys(DEFINITION_ARGS) as DefinitionToolName[];
 /** Reads and writes of the project's external sources (#680), offered while it has one and the run may change the site. */
 const SOURCE_TOOLS: ToolName[] = ['inspect_source_sample', 'write_source_converter'];
+/** Connecting, syncing and removing a collection's source (#1964): offered only when the author's own request asks about one. */
+const SOURCE_CHANGE_TOOLS: ToolName[] = ['connect_external_source', 'sync_external_source', 'remove_external_source'];
 /** Offered by task mode (see toolsForRun), never as part of the general set. */
 /** The editor's own controls (#1405): offered by toolsForRun when the app can run them, never as part of the general set. */
 const EDITOR_TOOLS: ToolName[] = ['set_preview', 'step_history'];
@@ -714,7 +739,7 @@ export const asksToFindText = (text: string): boolean =>
 
 /** A file the author asked for to save (#1926): offered by toolsForRun when the request asks for one. */
 const DOWNLOAD_TOOLS: ToolName[] = ['create_download'];
-const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_versions', 'review_version', 'restore_version', 'list_review_editions', 'capture_review_edition', 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
+const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT_TOOLS, ...SOURCE_TOOLS, ...SOURCE_CHANGE_TOOLS, ...SELECTION_TOOLS, ...DEFINITION_TOOLS, ...EDITOR_TOOLS, ...ATTACHED_FILE_TOOLS, ...DOWNLOAD_TOOLS, 'locate_field', 'open_page', 'open_in_editor', 'save_version', 'list_versions', 'review_version', 'restore_version', 'list_review_editions', 'capture_review_edition', 'save_component_to_library', 'insert_saved_component', 'update_theme_component', 'read_layout', 'edit_collection_layout', 'update_project_brief', 'update_project_tasks']);
 /**
  * Everything a read-only question may use: reads of the project, the catalogue and images, its SEO audit, its Project
  * health diagnostics and a build of its components in memory (validate_project), measurements of its pages in the
@@ -724,7 +749,7 @@ const TASK_TOOLS = new Set<ToolName>([...MACRO_TOOLS, ...ENTRY_READS, ...CONTENT
 export const ASK_TOOLS: readonly ToolName[] = ['read_project', 'read_page', 'inspect_element', 'read_component', 'search_components', 'search_assets', 'search_site_content', 'audit_seo', 'audit_performance', 'validate_project', 'inspect_layout', 'locate_field', 'request_clarification'];
 /** inspect_layout as a small model's question has it: the whole page at a width, never chosen elements. */
 const ASK_FOCUSED_INSPECT_BRIEF = 'Measure a page in the live preview at a width: overflow, off-screen elements, whether each image loaded (unverified ones were still loading, which is fine), missing alt text, headings and runtime errors. Structure only, no screenshots.';
-export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'restore_version', 'write_source_converter', 'update_project_brief', 'update_project_tasks', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS]);
+export const MUTATING_TOOLS = new Set<ToolName>([...REVISION_BOUND_TOOLS, ...MACRO_TOOLS, 'step_history', 'restore_version', 'write_source_converter', ...SOURCE_CHANGE_TOOLS, 'update_project_brief', 'update_project_tasks', 'update_theme_component', 'update_selected_props', 'edit_selected_list', 'edit_selected_table', 'style_selected_element', ...DEFINITION_TOOLS]);
 
 /** Below this window a model only gets the focused tools: the general operation schema alone would crowd it out. */
 export { FOCUSED_WINDOW_TOKENS };
@@ -806,6 +831,23 @@ function entryReads(state: ProjectState, open = false): ToolDefinition[] {
  * Whether a request typed into the chat asks about an external source (#680): how its records are read or mapped, in
  * so many words, or by naming one of the project's sources.
  */
+/** connect_external_source always; sync_external_source while the project has a source; remove_external_source when asked to remove one. */
+function sourceChangeTools(state: ProjectState, removal?: boolean): ToolDefinition[] {
+  const has = hasSources(state);
+  return SOURCE_CHANGE_TOOLS.filter((n) => n === 'connect_external_source' || (has && (n === 'sync_external_source' || !!removal))).map(plainTool);
+}
+
+/**
+ * Whether a request asks to remove a source (#1964): remove_external_source is offered. A word for removing, in the same
+ * clause as a word for a source or one of the project's sources named ("Delete the API badge" removes no source).
+ */
+export function asksToRemoveSource(text: string, state?: ProjectState): boolean {
+  const names = Object.entries(state?.sources ?? {}).flatMap(([id, s]) => [id, s?.name].filter((n): n is string => typeof n === 'string' && n.trim().length > 1).map((n) => n.normalize('NFKC').toLowerCase().trim()));
+  return text
+    .split(/[,;.!?\n]+|\b(?:and\s+)?then\b/iu)
+    .some((clause) => /\b(?:remove|delete|disconnect|unlink|get\s+rid\s+of|drop)\b/i.test(clause) && (/\b(?:sources?|feeds?|connections?|integrations?)\b/i.test(clause) || names.some((n) => clause.normalize('NFKC').toLowerCase().includes(n))));
+}
+
 export function asksForSource(text: string, state?: ProjectState): boolean {
   if (/\b(?:sources?|converters?|mapping|map|api|cms|feed|json|payload|contentful|sanity|strapi|wordpress|graphql|rest|sync)\b/i.test(text)) return true;
   const words = text.normalize('NFKC').toLowerCase();
@@ -928,8 +970,8 @@ function entryWrite(state: ProjectState, open = false): ToolDefinition[] {
  * narrowing and paging through long lists would cost a window that small more than they give it (a 12,288-token one
  * has no room left for them).
  */
-export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; versionRequest?: boolean; versionReadRequest?: boolean; restoreRequest?: boolean; reviewRequest?: boolean; captureRequest?: boolean; attachedFiles?: boolean; downloadRequest?: boolean }): RunTools {
-  const chosen = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask, versions: !!opts.versionReadRequest || (!!opts.restoreRequest && !opts.ask), restore: !!opts.restoreRequest && !opts.ask, review: !!opts.reviewRequest && !opts.ask, capture: !!opts.reviewRequest && !!opts.captureRequest && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
+export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; importRequest?: boolean; versionRequest?: boolean; versionReadRequest?: boolean; restoreRequest?: boolean; reviewRequest?: boolean; captureRequest?: boolean; attachedFiles?: boolean; downloadRequest?: boolean }): RunTools {
+  const chosen = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, sourceViews: !!opts.sourceRequest || !!opts.importRequest, version: !!opts.versionRequest && !opts.ask, versions: !!opts.versionReadRequest || (!!opts.restoreRequest && !opts.ask), restore: !!opts.restoreRequest && !opts.ask, review: !!opts.reviewRequest && !opts.ask, capture: !!opts.reviewRequest && !!opts.captureRequest && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
   // Text files the user attached are read whatever the task, a question's and a small model's runs included (#1925).
   const read = opts.attachedFiles ? { ...chosen, tools: [...chosen.tools, plainTool('read_attached_file')] } : chosen;
   // So is a file to save, when the request asks for one (#1926): a question's too, as it changes nothing on the site.
@@ -1014,8 +1056,11 @@ function runTools(opts: {
   /** The request typed into the chat asks for a collection (see asksForCollection): a small site run is offered the
    *  collection tools, which it otherwise leaves out to keep its window for pages. */
   collectionRequest?: boolean;
-  /** The request asks about an external source (see asksForSource): a small site run is offered the source tools. */
+  /** The request asks about an external source (see asksForSource): a small site run is offered the source tools, and
+   *  every site run connect_external_source and, while the project has a source, sync_external_source (#1964). */
   sourceRequest?: boolean;
+  /** The request asks to remove a source (see asksToRemoveSource): remove_external_source is offered too. */
+  sourceRemoval?: boolean;
   /** The request asks about the website's speed (see asksForPerformance): a small run is offered audit_performance. */
   performanceRequest?: boolean;
   /** The run is a live-session collaborator's (#769): it reads nothing of the author's own exports. */
@@ -1145,7 +1190,10 @@ function runTools(opts: {
     ...entryWrite(state, defines),
     ...entryReads(state, defines),
     // How a connected source's records become entries: a small model gets these when the request asks about a source.
-    ...(hasSources(state) && (!focused || opts.sourceRequest) ? SOURCE_TOOLS.map(plainTool) : [])
+    ...(hasSources(state) && (!focused || opts.sourceRequest) ? SOURCE_TOOLS.map(plainTool) : []),
+    // Connecting a collection to a source, syncing it and removing one (#1964): only when the author's own request asks
+    // about a source (never what a record says), and never for a live-session collaborator, whose run reaches no source.
+    ...(opts.sourceRequest && !opts.delegated ? sourceChangeTools(state, opts.sourceRemoval) : [])
   ];
   // A small model widened from a selection keeps its style tool for the selected element, which nothing else it has can
   // do (styling every card of a selected one, say).
@@ -1172,7 +1220,7 @@ function runTools(opts: {
  * moves the editor. Create component keeps its own set. Ambiguity is asked about in the same run, which a set without
  * the question tool could not do.
  */
-function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; version: boolean; versions: boolean; restore: boolean; review: boolean; capture: boolean }): RunTools {
+function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; sourceViews: boolean; version: boolean; versions: boolean; restore: boolean; review: boolean; capture: boolean }): RunTools {
   if (run.task) return run;
   const has = (name: ToolName) => run.tools.some((t) => t.name === name);
   const extra = (
@@ -1188,9 +1236,31 @@ function withEditorNav(run: RunTools, asked: { page: boolean; open: boolean; ver
     ] as const
   )
     .filter(([name, wanted]) => wanted && !has(name))
-    .map(([name]) => plainTool(name));
+    .map(([name]) => (name === 'open_in_editor' ? openInEditorTool(asked.sourceViews) : plainTool(name)));
   if (!extra.length) return run;
   return { ...run, tools: [...run.tools, ...extra, ...(has('request_clarification') ? [] : [narrowQuestion()])] };
+}
+
+/**
+ * open_in_editor, with a collection's Connect external source and the import of posts only when the request asks about a
+ * source or importing posts (#1964): any other request is offered it without them.
+ */
+function openInEditorTool(sources: boolean): ToolDefinition {
+  if (sources) return plainTool('open_in_editor');
+  const args = TOOL_ARGS.open_in_editor;
+  const lean = args.omit({ importKind: true }).extend({
+    view: z.enum(args.shape.view.options.filter((v) => !OPEN_SOURCE_VIEWS.has(v)) as [string, ...string[]]).describe(openViewText(false)),
+    collection: args.shape.collection.describe(openCollectionText(false))
+  });
+  const schema = z.toJSONSchema(lean, { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
+  delete schema.$schema;
+  return { name: 'open_in_editor', description: openDescription(false), brief: openBrief(false), parameters: schema };
+}
+
+/** Whether the run's open_in_editor opens a collection's Connect external source and the import of posts (openInEditorTool). */
+export function opensSourceViews(run: RunTools): boolean {
+  const view = (run.tools.find((t) => t.name === 'open_in_editor')?.parameters.properties as { view?: { enum?: unknown[] } } | undefined)?.view;
+  return !!view?.enum?.includes('import_posts');
 }
 
 /** request_clarification without widenScope: asking which page widens nothing. */
@@ -1434,6 +1504,11 @@ export interface ToolHost {
   /** `images`: library images offered as choices, already checked to be in the project. */
   ask(question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[]): Promise<string>;
   /**
+   * Ask the author the app's own question (#1964), worded by a tool and never by the model, and wait for the answer:
+   * the choice they picked, or what they typed. Their held edits are not saved while it waits.
+   */
+  confirm?(question: string, choices: string[]): Promise<string>;
+  /**
    * What the author saved of their own while the question just answered waited (#1281), in their words, each once:
    * taken by the answer that tells the model.
    */
@@ -1512,6 +1587,8 @@ export interface ToolHost {
   onlyShownPage?(): boolean;
   /** Whether Developer mode is on for this run, for the code workspace and a code component open_in_editor opens (#1937). */
   developerMode?(): boolean;
+  /** Whether the run is a live-session collaborator's (#769): it opens none of the project owner's own controls (#1964). */
+  delegated?(): boolean;
 }
 
 const WIDTHS = { phone: 390, tablet: 834, desktop: 1280 };
@@ -1538,7 +1615,7 @@ const VIEW_LABELS: Record<EditorView, string> = {
 };
 
 /** The arguments each open_in_editor view takes beside view; one it does not take is refused, never ignored. */
-const OPEN_ARGS: Record<string, readonly ('target' | 'collection' | 'page' | 'query')[]> = {
+const OPEN_ARGS: Record<string, readonly ('target' | 'collection' | 'page' | 'query' | 'importKind')[]> = {
   entry: ['target', 'collection'],
   section: ['target', 'page'],
   outline: ['page'],
@@ -1547,7 +1624,9 @@ const OPEN_ARGS: Record<string, readonly ('target' | 'collection' | 'page' | 'qu
   entry_layout: ['collection'],
   archive_layout: ['collection'],
   page_settings: ['page'],
-  page_seo: ['page']
+  page_seo: ['page'],
+  source_settings: ['collection'],
+  import_posts: ['importKind', 'collection']
 };
 
 /**
@@ -1556,7 +1635,7 @@ const OPEN_ARGS: Record<string, readonly ('target' | 'collection' | 'page' | 'qu
  */
 function runOpenInEditor(a: z.infer<(typeof TOOL_ARGS)['open_in_editor']>, state: ProjectState, host: ToolHost): ToolOutcome {
   const takes = OPEN_ARGS[a.view] ?? [];
-  const stray = (['target', 'collection', 'page', 'query'] as const).filter((k) => a[k] !== undefined && !takes.includes(k));
+  const stray = (['target', 'collection', 'page', 'query', 'importKind'] as const).filter((k) => a[k] !== undefined && !takes.includes(k));
   if (stray.length) return toolError('INVALID_ARGUMENT', `view "${a.view}" takes no ${stray.join(' or ')}. ${takes.length ? `It takes only ${takes.join(' and ')}.` : 'It takes nothing but view.'}`);
   const opened = (opening: EditorOpening, shown: Record<string, unknown>, note: string): ToolOutcome => ({ ok: true, openEditor: opening, content: { revision: host.revision(), opened: shown, note: `${note} Nothing in the site changed.` } });
   const asked = 'The editor has been asked to show it, as its own control does.';
@@ -1593,6 +1672,27 @@ function runOpenInEditor(a: z.infer<(typeof TOOL_ARGS)['open_in_editor']>, state
     const seo = a.view === 'page_seo';
     const title = state.pages[page.pageId].title;
     return opened({ kind: 'pageSettings', pageId: page.pageId, section: seo ? 'seo' : 'settings' }, { view: a.view, pageId: page.pageId, page: title }, `${asked} The ${title} page is selected, with ${seo ? 'its Search & sharing settings' : 'its settings'} open in the Inspector.`);
+  }
+  // The project owner's own controls (#1964): a live-session collaborator's request opens neither, as it reaches no source.
+  if ((a.view === 'source_settings' || a.view === 'import_posts') && host.delegated?.()) return toolError('INVALID_ARGUMENT', `${a.view === 'source_settings' ? 'External sources' : 'Importing posts'} belong to the project's own computer, not a live session. Nothing was opened.`, { recoverable: false });
+  if (a.view === 'source_settings') {
+    if (!a.collection?.trim()) return toolError('INVALID_ARGUMENT', 'view "source_settings" needs collection: the collection\'s ID or name.');
+    const found = findCollectionToOpen(state, a.collection);
+    if (!found.ok) return toolError('INVALID_ARGUMENT', found.message);
+    const c = state.collections[found.value.collectionId];
+    return opened({ kind: 'sourceSettings', collectionId: c.settings.id }, { view: a.view, collection: c.settings.name, collectionId: c.settings.id }, `${asked} Connect external source is open for ${c.settings.name}: the author enters where its entries come from and the secrets it signs in with there, tests and saves.`);
+  }
+  if (a.view === 'import_posts') {
+    if (!a.importKind) return toolError('INVALID_ARGUMENT', 'view "import_posts" needs importKind: wordpress for a WordPress export file, markdown for a folder of Markdown posts.');
+    const what = a.importKind === 'wordpress' ? 'a WordPress export file (.xml)' : 'a folder of Markdown posts (.md files; HTML files are not read)';
+    // Into the collection named, as Content's Import posts imports into the collection it shows; Posts otherwise.
+    const into = a.collection?.trim() ? findCollectionToOpen(state, a.collection) : null;
+    if (into && !into.ok) return toolError('INVALID_ARGUMENT', into.message);
+    const collectionId = into?.ok ? into.value.collectionId : null;
+    const refused = postImportTargetProblem(state, collectionId);
+    if (refused) return toolError('INVALID_ARGUMENT', `${refused} Nothing was opened: tell the author so.`);
+    const name = collectionId ? state.collections[collectionId].settings.name : 'Posts';
+    return opened({ kind: 'postImport', importKind: a.importKind, ...(collectionId ? { collectionId } : {}) }, { view: a.view, importKind: a.importKind, collection: name }, `${asked} The author chooses ${what}, and sees what it would import into ${name} before anything is: nothing has been imported. Tell them so.`);
   }
   if (a.view === 'entry' || a.view === 'section') {
     if (!a.target?.trim()) return toolError('INVALID_ARGUMENT', `view "${a.view}" needs target: the ${a.view === 'entry' ? "entry's ID, address or title" : "section's node ID or name"}.`);
@@ -2504,6 +2604,12 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       return runInspectSource(args as z.infer<typeof INSPECT_SOURCE_ARGS>, host);
     case 'write_source_converter':
       return runWriteSource(args as z.infer<typeof WRITE_SOURCE_ARGS>, host, callId);
+    case 'connect_external_source':
+      return runConnectSource(args as z.infer<typeof CONNECT_SOURCE_ARGS>, host, callId);
+    case 'sync_external_source':
+      return runSyncSource(args as z.infer<typeof SYNC_SOURCE_ARGS>, host, callId);
+    case 'remove_external_source':
+      return runRemoveSource(args as z.infer<typeof REMOVE_SOURCE_ARGS>, host, callId);
     case 'update_project_brief':
       return runUpdateBrief(args as z.infer<typeof UPDATE_BRIEF_ARGS>, host, callId);
     case 'update_project_tasks':

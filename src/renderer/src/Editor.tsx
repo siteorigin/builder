@@ -41,6 +41,7 @@ import { TurnIntoSlotModal } from './panels/TurnIntoSlot';
 import { ImportReviewModal } from './panels/ImportReview';
 import { PostImportReviewModal } from './panels/PostImportReview';
 import { RecordImportDialog } from './panels/RecordImportDialog';
+import { SourceDialog } from './panels/SourceDialog';
 import { PasteStyleModal } from './panels/StylePaste';
 import { DuplicateProjectModal, NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
 import { askAiAbout, deleteLayers, duplicateLayers, leaveLayout, moveLayers, openComponentStudio, openSiteStyles, planLayers, setMode, ungroupLayers, wrapLayers } from './lib/actions';
@@ -1005,6 +1006,7 @@ export function Editor() {
       {modal?.kind === 'import-review' && <ImportReviewModal key={modal.id} id={modal.id} rows={modal.rows} />}
       {modal?.kind === 'post-import' && <PostImportReviewModal key={modal.preview.id} preview={modal.preview} opening={modal.opening} />}
       {modal?.kind === 'record-import' && <RecordImportDialog key={modal.id} collectionId={modal.collectionId} opening={modal.opening} table={modal.table} />}
+      {modal?.kind === 'source-settings' && <SourceDialog key={`${modal.opening}:${modal.collectionId}`} collectionId={modal.collectionId} opening={modal.opening} draft={modal.draft} onClose={() => setState({ modal: null })} />}
       {modal?.kind === 'paste-style' && <PasteStyleModal target={modal.ref} opening={modal.opening} />}
       {modal?.kind === 'removal-review' && <RemovalReviewModal key={`${modal.opening}:${modal.definitionId}:${modal.slot ?? ''}`} opening={modal.opening} definitionId={modal.definitionId} slot={modal.slot} />}
       {switching?.kind === 'new' && <NewProjectModal onClose={() => setSwitching(null)} />}

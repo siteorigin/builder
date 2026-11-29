@@ -1306,7 +1306,9 @@ export type EditorView = (typeof EDITOR_VIEWS)[number];
  * on a page (selected and brought into view), a page's outline (Layers, Headings; the page on screen when none is
  * named), Find and replace (with what to look for, when the author said), one of the project's components in Component
  * Studio, a collection's entry or index layout on the canvas, a page's own settings or its Search & sharing in the
- * Inspector, or one of the editor's views. Opening one changes nothing in the site.
+ * Inspector, a collection's Connect external source (with the settings connect_external_source drafted, for the
+ * author to enter a secret it names, #1964), the import of posts from a WordPress export or a Markdown folder, or one of
+ * the editor's views. Opening one changes nothing in the site.
  */
 export type EditorOpening =
   | { kind: 'entry'; collectionId: string; entryId: string }
@@ -1316,6 +1318,8 @@ export type EditorOpening =
   | { kind: 'component'; definitionId: string }
   | { kind: 'layout'; collectionId: string; archive: boolean }
   | { kind: 'pageSettings'; pageId: string; section: 'settings' | 'seo' }
+  | { kind: 'sourceSettings'; collectionId: string; draft?: SourceSettingsDraft }
+  | { kind: 'postImport'; importKind: PostImportKind; collectionId?: string }
   | { kind: 'view'; view: EditorView };
 
 /** One file in an import review: what it is, and what importing it would add to Assets. */

@@ -9,7 +9,7 @@ import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
 import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
 import { seoArchive, seoViewGlance } from './seo-view-context';
-import type { SourceWriteGrant } from '@shared/sources';
+import type { SourceConnectGrant, SourceRemoveGrant, SourceWriteGrant } from '@shared/sources';
 import type { SourceToolHost } from './source-tools';
 import type { AssetRecord, ElementRef, GraphNode, ProjectState } from '@shared/types';
 import type { PerformanceStatus } from '@shared/performance';
@@ -31,10 +31,10 @@ import type { BriefWriteGrant } from '@shared/brief';
 import type { TaskWriteGrant } from '@shared/tasks';
 import { activityLabel } from './activity-label';
 import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
-import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
+import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, tasksReadTool, asksForCollection, asksToFindText, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, tasksReadTool, asksForCollection, asksToFindText, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -174,7 +174,7 @@ export interface RunSession {
    */
   apply(
     batch: { operations: EditOperation[]; expectedRevision?: number },
-    opts: { label: string; source: 'ai'; runId: string; history: boolean; idempotencyKey?: string; collectionWrite?: CollectionWriteGrant; sourceWrite?: SourceWriteGrant; briefWrite?: BriefWriteGrant; taskWrite?: TaskWriteGrant; formRouting?: FormRoutingGrant; guard?: (next: ProjectState | null) => ToolError | null }
+    opts: { label: string; source: 'ai'; runId: string; history: boolean; idempotencyKey?: string; collectionWrite?: CollectionWriteGrant; sourceWrite?: SourceWriteGrant; sourceConnect?: SourceConnectGrant; sourceRemove?: SourceRemoveGrant; briefWrite?: BriefWriteGrant; taskWrite?: TaskWriteGrant; formRouting?: FormRoutingGrant; guard?: (next: ProjectState | null) => ToolError | null }
   ): Promise<{ ok: boolean; revision: number; results?: unknown[]; error?: ToolError }>;
   /** The main process's single-use grant for a form routing review the user allowed when the app asked; null when it no longer holds. */
   grantFormRouting(reviewId: string): FormRoutingGrant | null;
@@ -240,8 +240,11 @@ export interface OrchestratorDeps {
   performance?(): PerformanceStatus | null;
   /** Show and measure a component in isolated previews (see inspect_component); without it the tool says it cannot run. */
   inspectComponent?(steps: ComponentPreviewStep[], signal?: AbortSignal, scheme?: PaletteScheme): Promise<ComponentPreviewResult[]>;
-  /** The open project's external sources as the source tools read and test them (#680), ended with `signal`; without it the tools say they cannot run. */
-  sources?(signal: AbortSignal): SourceToolHost;
+  /**
+   * The open project's external sources as the source tools read, test, connect and sync them (#680, #1964), ended
+   * with `signal`; a sync lands as a change of run `runId`. Without it the tools say they cannot run.
+   */
+  sources?(signal: AbortSignal, runId: string): SourceToolHost;
   onBusyChange(busy: boolean): void;
   /** Whether code components may be created or edited (Developer mode). */
   codeEnabled?(): Promise<boolean>;
@@ -927,7 +930,7 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? OPEN_EDITOR_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '');
+  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '');
 }
 
 /** Finding words across the site (#1948): one search, rather than reading every page and entry. */
@@ -935,9 +938,16 @@ const CONTENT_SEARCH_GUIDANCE = '\n\nTo find where words appear across the site,
 /** Replacing words across the site (#1948): one undoable batch, rather than rewriting each page. */
 const CONTENT_REPLACE_GUIDANCE = `${CONTENT_SEARCH_GUIDANCE} When the author asks to change the same words wherever they appear (a name, phone number or email), call replace_site_text once rather than rewriting each page, and report what it left alone.`;
 
-/** Opening an entry, a section or one of the editor's views the author asked for (#1406): it moves the editor, never the site. */
-const OPEN_EDITOR_GUIDANCE =
-  "\n\nWhen the author asks to open, go to, show or select an entry of a collection, a section on a page, a page's outline of headings, Find and replace, one of the project's components in Component Studio, a collection's entry or index layout, a page's settings or its Search & sharing, or one of the editor's views (Site styles, the SEO view, Content, Pages, Layers, Insert, Assets, Settings, Project health, History, Versions, the Project brief, Export, Client review pages, Share, Redirects or the code workspace), call open_in_editor for it, and confirm in one short sentence what is open. The page outline is view outline, never layers; Search & sharing for one page is page_seo, the SEO view is seo. Asked for several, open each in the order they named them; asked for one or another, open the first that exists. The panel that lists a site's collections and their entries is called Content. Export, Client review pages and Share only open their controls: never say the site was exported, published, captured or shared; Find and replace only opens, replacing nothing. If nothing matches, say so; if more than one could, ask which. Never call open_in_editor for a request that only asks to change something.";
+/** Connecting a collection to an external source the author asked for (#1964): the app asks before a new address is read. */
+const CONNECT_SOURCE_GUIDANCE =
+  "\n\nWhen the author asks to connect a collection to a feed, an API, a WordPress site or a CMS (Contentful, Sanity, Strapi), or to change where one is read, call connect_external_source with the address and settings they gave (add the collection with define_collection first when it does not exist yet). Never ask them for a password or token in chat, and never write one into the settings: name the secret it is kept as (token for a CMS, ${secret:NAME} in a header), and if it is not saved on this computer yet the tool opens Connect external source for them to enter it. The app asks the author before an address new to them is read: never ask them yourself, and if they decline, it stays unconnected. Once it is connected, call sync_external_source when they asked for the entries to be brought in, and say how many entries were created, updated, unchanged and unpublished. A WordPress export file (.xml) or a folder of Markdown posts is imported, not connected: open_in_editor import_posts opens that import.";
+
+/**
+ * Opening an entry, a section or one of the editor's views the author asked for (#1406): it moves the editor, never the
+ * site. A collection's source and the import of posts only when open_in_editor offers them (#1964).
+ */
+const openEditorGuidance = (sources: boolean) =>
+  `\n\nWhen the author asks to open, go to, show or select an entry of a collection, a section on a page, a page's outline of headings, Find and replace, one of the project's components in Component Studio, a collection's entry or index layout, a page's settings or its Search & sharing, ${sources ? "a collection's Connect external source (view source_settings), the import of posts from a WordPress export file or a folder of Markdown posts (view import_posts, importKind wordpress or markdown; asked to import posts, open it rather than telling them where to click), " : ''}or one of the editor's views (Site styles, the SEO view, Content, Pages, Layers, Insert, Assets, Settings, Project health, History, Versions, the Project brief, Export, Client review pages, Share, Redirects or the code workspace), call open_in_editor for it, and confirm in one short sentence what is open. The page outline is view outline, never layers; Search & sharing for one page is page_seo, the SEO view is seo. Asked for several, open each in the order they named them; asked for one or another, open the first that exists. The panel that lists a site's collections and their entries is called Content. Export, Client review pages and Share only open their controls: never say the site was exported, published, captured or shared; Find and replace only opens, replacing nothing${sources ? '; import_posts only opens, importing nothing until the author chooses the file or folder and confirms' : ''}. If nothing matches, say so; if more than one could, ask which. Never call open_in_editor for a request that only asks to change something.`;
 
 /** Saving a named version the author asked for (#1406): no change to the site, and nothing to undo. */
 const REVIEW_EDITION_GUIDANCE =
@@ -2446,11 +2456,13 @@ export class Orchestrator {
         ...(svelteAsked ? { svelteRequest: true } : {}),
         ...(collectionAsked || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post)) ? { collectionRequest: true } : {}),
         ...(sourceAsked ? { sourceRequest: true } : {}),
+        ...(sourceAsked && asksToRemoveSource(userMsg.text, session.state) ? { sourceRemoval: true } : {}),
         ...(performanceAsked ? { performanceRequest: true } : {}),
         ...(contentAsked ? { contentRequest: true } : {}),
         ...(delegation ? { delegated: true } : {}),
         ...(pageAsked ? { pageRequest: true } : {}),
         ...(openAsked ? { openRequest: true } : {}),
+        ...(openAsked && asksToImportPosts(userMsg.text) ? { importRequest: true } : {}),
         ...(versionAsked && !!session.saveVersionForRun ? { versionRequest: true } : {}),
         ...(versionReadAsked ? { versionReadRequest: true } : {}),
         ...(restoreAsked && authority.kind === 'site' ? { restoreRequest: true } : {}),
@@ -2801,7 +2813,7 @@ export class Orchestrator {
      * Ask the user a question and wait for the answer. `resume` is what the run goes back to once it is answered: the
      * app's own question, asked while the run checks its work, goes back to checking.
      */
-    const askUser = (question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[], resume: RunStatus = 'running', routing?: FormRoutingPrompt) =>
+    const askUser = (question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[], resume: RunStatus = 'running', routing?: FormRoutingPrompt, own = false) =>
       new Promise<string>((resolve) => {
         // Stopped before the question could be shown: there is nothing to wait for.
         if (signal.aborted) return resolve(STOPPED_ANSWER);
@@ -2813,8 +2825,9 @@ export class Orchestrator {
         const id = newId('q');
         run.pendingQuestion = {
           id,
-          // Once the run let go of the project to restore a saved version (#1947), there is no run for a held edit to be saved into.
-          saveable: !routing && !restored,
+          // Once the run let go of the project to restore a saved version (#1947), there is no run for a held edit to be saved into;
+          // the app's own question (#1964) holds no edits of the author's to save.
+          saveable: !routing && !restored && !own,
           saving: new Set(),
           edits: [],
           resolve: (a) => {
@@ -2954,6 +2967,7 @@ export class Orchestrator {
       shownPageId: () => (typeof ctx?.shownPageId === 'string' && Object.hasOwn(readState().pages, ctx.shownPageId) ? ctx.shownPageId : (ctx?.pageId ?? readState().site.homePageId)),
       // The code workspace and a code component open only with Developer mode on, never for a collaborator (#1937).
       developerMode: () => codeEnabled,
+      delegated: () => !!delegation,
       ...(versionAsked && !delegation && !ask && session.saveVersionForRun
         ? {
             saveVersion: async (name: string, when: 'now' | 'after_changes') => {
@@ -3142,7 +3156,7 @@ export class Orchestrator {
           const send = (formRouting?: FormRoutingGrant) =>
             session.apply(
               { operations, expectedRevision },
-              { label, source: 'ai', runId, history: false, idempotencyKey: `${runId}:${key}`, ...(collectionWrite ? { collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}), ...(formRouting ? { formRouting } : {}), ...(guard ? { guard } : {}) }
+              { label, source: 'ai', runId, history: false, idempotencyKey: `${runId}:${key}`, ...(collectionWrite ? { collectionWrite } : {}), ...(grants?.sourceWrite ? { sourceWrite: grants.sourceWrite } : {}), ...(grants?.sourceConnect ? { sourceConnect: grants.sourceConnect } : {}), ...(grants?.sourceRemove ? { sourceRemove: grants.sourceRemove } : {}), ...(grants?.briefWrite ? { briefWrite: grants.briefWrite } : {}), ...(grants?.taskWrite ? { taskWrite: grants.taskWrite } : {}), ...(formRouting ? { formRouting } : {}), ...(guard ? { guard } : {}) }
             );
           res = await send();
           // Asked once: a batch refused again, with the user's say, changes something they were not shown. Never asked of
@@ -3174,10 +3188,13 @@ export class Orchestrator {
       signal,
       ...(this.deps.inspectComponent ? { inspectComponent: (steps: ComponentPreviewStep[], scheme?: PaletteScheme) => this.deps.inspectComponent!(steps, signal, scheme) } : {}),
       // A collaborator's request never reaches the project's external sources, whose settings name the host's secrets.
-      ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal) } : {}),
+      ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal, runId) } : {}),
       attachedFile: (id) => attachedFiles.get(id) ?? null,
       ...(downloadAsked ? { makeDownload: (file: { name: string; format: DownloadFormat; content: string; bytes: number }) => keepDownload(file) } : {}),
       ask: (question, choices, widenScope, images) => askUser(question, choices, widenScope, images),
+      // The app's own question (#1964), worded by the tool from what the main process found: the author's edits wait
+      // while it is asked, so the project stays as it was when the question was worded.
+      confirm: (question, choices) => askUser(question, choices, false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, undefined, true),
       authorEdits: () => {
         const saves = run.authorEdits.splice(0);
         // What the author saved is in no page the run was refused before: such a page is sent whole again rather than
@@ -4262,5 +4279,5 @@ const steppedText = (s: { direction: 'undo' | 'redo'; steps: number; label?: str
 const restoredNothingMore = (r: { name: string }) => `This request restored the version "${r.name}", its one change, so it can change nothing more. Tell the user what was done; they can ask for more changes in a new message.`;
 
 /** What an opening found before the site changed under a question names, for the model (#1406, #1937). */
-const STALE_OPENING: Partial<Record<EditorOpening['kind'], string>> = { entry: 'That entry was deleted', section: 'That section was deleted', outline: 'That page was deleted', pageSettings: 'That page was deleted', component: 'That component was deleted', layout: "That collection's layout was turned off, or the collection deleted," };
+const STALE_OPENING: Partial<Record<EditorOpening['kind'], string>> = { sourceSettings: 'That collection was deleted', postImport: 'That collection was deleted', entry: 'That entry was deleted', section: 'That section was deleted', outline: 'That page was deleted', pageSettings: 'That page was deleted', component: 'That component was deleted', layout: "That collection's layout was turned off, or the collection deleted," };
 
