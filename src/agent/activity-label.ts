@@ -25,6 +25,8 @@ type Args = Record<string, unknown>;
 
 /** The label of a call to a tool the run does not have, which it refuses: never the name the model made up. */
 export const UNKNOWN_TOOL_LABEL = 'Trying a step that is not available';
+/** The label of a call whose words could not be put together even without its arguments. */
+const FALLBACK_LABEL = 'Working on the request';
 
 /** The editor's views as the activity line names them (open_in_editor, #1406). */
 const EDITOR_VIEW_NAMES: Record<string, string> = { site_styles: 'Site styles', seo: 'the SEO view', content: 'Content', pages: 'Pages', layers: 'Layers', assets: 'Assets', settings: 'Settings', project_health: 'Project health', history: 'History', versions: 'Versions', project_brief: 'the Project brief', export: 'Export', share: 'Share' };
@@ -77,10 +79,10 @@ const propLabel = (ctx: LabelContext, prop: unknown) => text((own(designOf(ctx)?
 /** What a set_preview call is switching to, in the toolbar's words. */
 function previewLabel(args: Args): string {
   const parts: string[] = [];
-  const preset = { desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' }[String(args.viewport)];
+  const preset = own({ desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' }, args.viewport);
   if (preset) parts.push(preset);
   else if (Number.isInteger(args.width)) parts.push(`${args.width as number} px`);
-  const scheme = { light: 'light colors', dark: 'dark colors', system: "this computer's colors" }[String(args.scheme)];
+  const scheme = own({ light: 'light colors', dark: 'dark colors', system: "this computer's colors" }, args.scheme);
   if (scheme) parts.push(scheme);
   if (args.mode === 'edit' || args.mode === 'preview') parts.push(args.mode === 'edit' ? 'Edit' : 'Preview');
   return parts.length ? `Switching the preview to ${parts.join(', ')}` : 'Changing the preview';
@@ -91,6 +93,8 @@ function sectionName({ state, shownPageId, onlyShownPage = false }: LabelContext
   const target = text(args.target, 600);
   if (!target) return undefined;
   const page = typeof args.page === 'string' && args.page.trim() ? findPageToOpen(state, args.page) : null;
+  // A page the tool cannot find refuses the call, whichever page it would have looked on.
+  if (page && !page.ok) return undefined;
   const shown = shownPageId && Object.hasOwn(state.pages, shownPageId) ? shownPageId : state.site.homePageId;
   const found = findSectionToOpen(state, target, shown, page?.ok && !onlyShownPage ? { pageId: page.pageId } : undefined, onlyShownPage);
   if (!found.ok) return undefined;
@@ -126,14 +130,15 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   read_source: (a, { state }) => `Reading the ${componentName(state, a.definitionId) ?? 'component'} source`,
   apply_source_patch: (a, { state }) => `Editing the ${componentName(state, a.definitionId) ?? 'component'} source`,
-  inspect_layout: (a, { state }) => `Checking ${pageTitle(state, a.pageId) ?? 'the page'} at ${{ desktop: 'desktop', tablet: 'tablet', phone: 'phone' }[String(a.viewport)] ?? 'desktop'} width`,
+  inspect_layout: (a, { state }) => `Checking ${pageTitle(state, a.pageId) ?? 'the page'} at ${own({ desktop: 'desktop', tablet: 'tablet', phone: 'phone' }, a.viewport) ?? 'desktop'} width`,
   inspect_component: (a, { state }) => `Checking ${componentName(state, a.definitionId) ?? 'a component'} in its variants and with long and empty content`,
   validate_project: () => 'Validating the project',
   audit_performance: (a, { state }) => {
-    const route = text(a.route);
+    const route = text(a.route, 600);
     if (!route) return 'Reading site performance';
-    // A page's ID or route reads as its title; a post's or archive's route as the address it is.
-    return `Reading the performance of ${pageTitle(state, route) ?? (route.startsWith('/') ? route : 'a page')}`;
+    // A page's ID or route reads as its title, and a post's address as its title.
+    const entry = route.includes('/') ? findEntryToOpen(state, route) : null;
+    return `Reading the performance of ${pageTitle(state, route) ?? quoted(entry?.ok ? entryTitle(state, entry.value.collectionId, entry.value.entryId) : undefined, 'a page')}`;
   },
   audit_seo: (a, { state }) => (typeof a.pageId === 'string' && a.pageId ? `Checking SEO for ${pageTitle(state, a.pageId) ?? 'a page'}` : 'Checking site SEO'),
   request_clarification: () => 'Waiting for your answer',
@@ -146,10 +151,10 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
       return `Opening ${quoted(found?.ok ? entryTitle(state, found.value.collectionId, found.value.entryId) : undefined, 'an entry')} in Content`;
     }
     if (a.view === 'section') return `Showing ${quoted(sectionName(ctx, a), 'a section')}`;
-    return `Opening ${typeof a.view === 'string' ? (EDITOR_VIEW_NAMES[a.view] ?? 'the editor view') : 'the editor view'}`;
+    return `Opening ${typeof a.view === 'string' ? (own(EDITOR_VIEW_NAMES, a.view) ?? 'the editor view') : 'the editor view'}`;
   },
   save_version: (a) => `Saving the version ${text(a.name) ? `"${text(a.name)}"` : ''}`.trim(),
-  upsert_page_with_sections: (a) => `Building the ${text(a.title) || text(a.slug)} page`.replace('  ', ' '),
+  upsert_page_with_sections: (a) => (text(a.title) ? `Building the ${text(a.title)} page` : 'Building a page'),
   update_site_brand: () => 'Updating the site brand',
   update_page_seo: (a, { state }) => `Updating search settings for ${pageTitle(state, a.pageId) ?? 'a page'}`,
   update_site_seo: () => 'Updating site search settings',
@@ -158,12 +163,17 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   read_collection_entry: (a, { state }) => `Reading ${quoted(entryTitle(state, a.collectionId, a.entryId), 'an entry')}`,
   upsert_collection_entry: (a, { state }) => {
     const collection = collectionName(state, a.collectionId);
-    if (typeof a.entryId === 'string' && a.entryId) return `Updating ${quoted(entryTitle(state, a.collectionId, a.entryId) ?? (text(a.title) || undefined), 'an entry')}${collection ? ` in ${collection}` : ''}`;
+    if (typeof a.entryId === 'string' && a.entryId) {
+      // Only an entry the collection has is named: a title sent with an unknown ID is no entry yet.
+      const title = entryTitle(state, a.collectionId, a.entryId);
+      return title ? `Updating "${title}"${collection ? ` in ${collection}` : ''}` : 'Updating an entry';
+    }
     return `Adding ${quoted(text(a.title) || undefined, 'an entry')}${collection ? ` to ${collection}` : ''}`;
   },
   define_collection: (a, { state }) => {
-    const name = text(a.name, 60) || collectionName(state, a.collectionId) || 'new';
-    return `${a.action === 'update' ? 'Changing' : 'Adding'} the ${name} collection`;
+    const name = text(a.name, 60) || collectionName(state, a.collectionId);
+    const verb = a.action === 'update' ? 'Changing' : 'Adding';
+    return name ? `${verb} the ${name} collection` : `${verb} a collection`;
   },
   connect_collection_list: (a, { state }) => {
     if (a.disconnect) return 'Disconnecting a list';
@@ -236,6 +246,11 @@ export function activityLabel(call: Pick<ToolCall, 'name' | 'arguments'>, ctx: L
   try {
     return label(args, ctx);
   } catch {
+    /* fall through */
+  }
+  try {
     return label({}, ctx);
+  } catch {
+    return FALLBACK_LABEL;
   }
 }
