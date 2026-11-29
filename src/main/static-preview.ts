@@ -103,6 +103,11 @@ export class StaticPreviews {
           res.writeHead(206, { 'content-type': type, 'content-length': range.end - range.start + 1, 'content-range': `bytes ${range.start}-${range.end}/${size}`, 'accept-ranges': 'bytes' });
           return await pipeline(createReadStream(real, { start: range.start, end: range.end }), res).catch(() => res.destroy());
         }
+        // A HEAD is answered from the file's size, without reading it.
+        if (req.method === 'HEAD') {
+          res.writeHead(200, { 'content-type': type, 'content-length': size, 'accept-ranges': 'bytes' });
+          return res.end();
+        }
         const data = await fs.readFile(real);
         // Its length said, as a static host says it: what a page check measures of each file is what was sent (#1488).
         res.writeHead(200, { 'content-type': type, 'content-length': data.length, 'accept-ranges': 'bytes' });

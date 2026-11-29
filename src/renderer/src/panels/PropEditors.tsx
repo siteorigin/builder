@@ -312,13 +312,24 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid, 
   // Moving from a library video to an address waits for the address, as a link's new kind waits for its destination:
   // nothing is saved until one is typed, so a required video is never refused for a moment with none.
   const [addressing, setAddressing] = useState(false);
-  useEffect(() => setAddressing(false), [assetId]);
+  useEffect(() => setAddressing(false), [assetId, address]);
   // An optional video with none shows No video; a required one asks for an address until it has a video.
   const typingAddress = addressing || (assetId === undefined && (address !== '' || !!required));
   const [importing, setImporting] = useState(false);
   const turn = useRef(0);
+  // The value this field last saved: its arrival (an address saved as the author clicked Import) is no move of the
+  // field's, so an import started meanwhile still lands. Any other change of the value wins over the import.
+  const saved = useRef<string | null>(null);
+  const commit = (v: { assetId: string } | { url: string }) => {
+    saved.current = JSON.stringify(v);
+    onChange(v);
+  };
   useEffect(() => () => void turn.current++, []);
-  useEffect(() => void turn.current++, [assetId, address]);
+  useEffect(() => {
+    const now = JSON.stringify(assetId !== undefined ? { assetId } : { url: address });
+    if (saved.current === now) saved.current = null;
+    else turn.current++;
+  }, [assetId, address]);
   const importOne = async () => {
     if (importing) return;
     const mine = ++turn.current;
@@ -335,7 +346,7 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid, 
       if (!added || !opening || !(await assetArrived(added, opening))) return;
       const now = getState();
       if (mine !== turn.current || now.snapshot?.workspaceKey !== opening || JSON.stringify(now.selection ?? null) !== selection) return;
-      if (isLibraryVideo(now.snapshot?.state.assets.assets[added])) onChange({ assetId: added });
+      if (isLibraryVideo(now.snapshot?.state.assets.assets[added])) commit({ assetId: added });
     } finally {
       setImporting(false);
     }
@@ -357,10 +368,10 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid, 
           if (v === VIDEO_ADDRESS) setAddressing(true);
           else if (v === VIDEO_NONE) {
             setAddressing(false);
-            onChange({ url: '' });
+            commit({ url: '' });
           } else if (v !== VIDEO_MISSING) {
             setAddressing(false);
-            onChange({ assetId: v });
+            commit({ assetId: v });
           }
         }}
       >
@@ -386,7 +397,8 @@ function VideoEditor({ value, onChange, state, label, id, describedBy, invalid, 
           value={address}
           // Typing an address wins over an import still on its way, as choosing a video does.
           onLive={() => void turn.current++}
-          onCommit={(url) => onChange({ url })}
+          // An address of spaces alone, typed over a library video, leaves the video as it is.
+          onCommit={(url) => (url.trim() || assetId === undefined ? commit({ url }) : undefined)}
           ariaLabel={`${label} address`}
           aria-invalid={invalid || undefined}
           aria-describedby={describedBy}

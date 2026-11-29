@@ -38,7 +38,7 @@ vi.mock('electron', () => ({
   utilityProcess: { fork: () => new FakeRuntime() }
 }));
 
-const { importAsset, mp4Kind, mp4Tracks, webmHasVideo, webmKind, stopMediaWorker } = await import('../../src/main/project/assets');
+const { importAsset, mp4Kind, mp4Tracks, webmKind, webmTracks, stopMediaWorker } = await import('../../src/main/project/assets');
 const { findMissingAssetFiles, missingFileDiagnostics } = await import('../../src/main/project/asset-files');
 const { assetSizeWarnings, missingAssetsStop, missingWebsiteAssets, pruneWebsiteAssets } = await import('../../src/main/export');
 const { StaticPreviews, byteRange } = await import('../../src/main/static-preview');
@@ -102,13 +102,13 @@ const element = (id: number[], ...parts: Buffer[]) => {
 };
 /**
  * A Matroska file: its EBML header naming its DocType ("webm" for a WebM), then a segment whose Tracks hold one track of
- * each type given (1 video, 2 sound), then the start of its clusters.
+ * each type given (1 video, 2 sound), then a cluster of media.
  */
 function ebml(doc = 'webm', body = 'cluster', types: number[] = [1, 2]): Buffer {
   const header = element([0x1a, 0x45, 0xdf, 0xa3], element([0x42, 0x86], Buffer.from([1])), element([0x42, 0x82], Buffer.from(doc, 'latin1')));
   const tracks = element([0x16, 0x54, 0xae, 0x6b], ...types.map((t, i) => element([0xae], element([0xd7], Buffer.from([i + 1])), element([0x83], Buffer.from([t])))));
   // A segment of unknown size, as a recorder writes it.
-  return Buffer.concat([header, Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), tracks, Buffer.from(body)]);
+  return Buffer.concat([header, Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), tracks, element([0x1f, 0x43, 0xb6, 0x75], Buffer.from(body))]);
 }
 
 function sourceFile(name: string, data: Buffer): string {
@@ -155,8 +155,9 @@ describe('telling a video file by its bytes', () => {
     // A 64-bit size that says more than the file holds.
     const large = Buffer.concat([type, word(1), Buffer.from('mdat', 'latin1'), Buffer.from([0, 0, 0, 1, 0, 0, 0, 0])]);
     expect(mp4Tracks(large)).toBe('incomplete');
-    // Only its start, as a download cut right after the movie box: no media to play.
+    // Only its start, as a download cut right after the movie box: no media to play, or none in its media box.
     expect(mp4Tracks(Buffer.concat([type, box('moov', box('trak', box('mdia', handler('vide'))))]))).toBe('incomplete');
+    expect(mp4Tracks(Buffer.concat([type, box('moov', box('trak', box('mdia', handler('vide')))), box('mdat')]))).toBe('incomplete');
     // A track's handler is read where its box says, never from bytes that only look like one (a free box in the movie).
     const fake = Buffer.concat([Buffer.from('hdlr', 'latin1'), word(0), word(0), Buffer.from('vide', 'latin1')]);
     expect(mp4Tracks(Buffer.concat([type, box('moov', box('free', fake), box('trak', box('mdia', handler('soun')))), box('mdat', Buffer.from('x'))]))).toBe('no-video');
@@ -183,21 +184,26 @@ describe('telling a video file by its bytes', () => {
     expect(webmKind(short)).toBeNull();
   });
 
-  it('takes a WebM only with a video track, read element by element', () => {
-    expect(webmHasVideo(ebml())).toBe(true);
-    expect(webmHasVideo(ebml('webm', 'x', [2]))).toBe(false);
-    expect(webmHasVideo(ebml('webm', 'x', []))).toBe(false);
+  it('takes a WebM only with a video track and media, read element by element', () => {
+    expect(webmTracks(ebml())).toBe('video');
+    expect(webmTracks(ebml('webm', 'x', [2]))).toBe('no-video');
+    expect(webmTracks(ebml('webm', 'x', []))).toBe('no-video');
+    const cluster = element([0x1f, 0x43, 0xb6, 0x75], Buffer.from('frames'));
     const header = element([0x1a, 0x45, 0xdf, 0xa3], element([0x42, 0x82], Buffer.from('webm', 'latin1')));
     const segment = (...children: Buffer[]) => Buffer.concat([header, Buffer.from([0x18, 0x53, 0x80, 0x67, 0x01, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff]), ...children]);
     const track = (typeField: Buffer) => element([0x16, 0x54, 0xae, 0x6b], element([0xae], element([0xd7], Buffer.from([1])), typeField));
     // A seek table naming the Tracks element (its ID as a value) before a long run of padding is no Tracks element.
     const seek = element([0x11, 0x4d, 0x9b, 0x74], element([0x4d, 0xbb], element([0x53, 0xab], Buffer.from([0x16, 0x54, 0xae, 0x6b])), element([0x53, 0xac], Buffer.from([0x20]))));
     const padding = Buffer.concat([Buffer.from([0xec, 0x40, 0x7f]), Buffer.alloc(127)]);
-    expect(webmHasVideo(segment(seek, padding, track(Buffer.from([0x83, 0x81, 0x01]))))).toBe(true);
+    expect(webmTracks(segment(seek, padding, track(Buffer.from([0x83, 0x81, 0x01])), cluster))).toBe('video');
     // A track type written in more bytes than it needs is still read as its value.
-    expect(webmHasVideo(segment(track(Buffer.from([0x83, 0x82, 0x00, 0x01]))))).toBe(true);
+    expect(webmTracks(segment(track(Buffer.from([0x83, 0x82, 0x00, 0x01])), cluster))).toBe('video');
     // Sound only, with a video track's bytes in what comes after the Tracks element.
-    expect(webmHasVideo(segment(track(Buffer.from([0x83, 0x81, 0x02])), element([0x1f, 0x43, 0xb6, 0x75], Buffer.from([0x83, 0x81, 0x01]))))).toBe(false);
+    expect(webmTracks(segment(track(Buffer.from([0x83, 0x81, 0x02])), element([0x1f, 0x43, 0xb6, 0x75], Buffer.from([0x83, 0x81, 0x01]))))).toBe('no-video');
+    // Tracks written after the first clusters, found by stepping over them.
+    expect(webmTracks(segment(cluster, cluster, track(Buffer.from([0x83, 0x81, 0x01]))))).toBe('video');
+    // Cut right after its Tracks: no media to play.
+    expect(webmTracks(segment(track(Buffer.from([0x83, 0x81, 0x01]))))).toBe('incomplete');
   });
 });
 
@@ -466,7 +472,7 @@ describe('the export preview, for a video player', () => {
       expect(part.headers.get('content-range')).toBe('bytes 100-199/1000');
       expect(part.headers.get('content-length')).toBe('100');
       expect(Buffer.from(await part.arrayBuffer()).equals(clip.subarray(100, 200))).toBe(true);
-      // A HEAD, and a range asked for only if the file is unchanged, are answered with the whole file.
+      // A HEAD (answered from the file's size), and a range asked for only if the file is unchanged, are the whole file.
       const head = await fetch(`${url}assets/tour-1a2b3c4d.mp4`, { method: 'HEAD', headers: { range: 'bytes=-10' } });
       expect(head.status).toBe(200);
       expect(head.headers.get('content-length')).toBe('1000');

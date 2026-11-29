@@ -199,28 +199,30 @@ export function webmKind(buf: Buffer): 'webm' | 'matroska' | null {
   return null;
 }
 
-/** The boxes from `start` to `end` of an ISO media file, each with its type and the span of what it holds; null when one runs past `end`. */
-function isoBoxes(buf: Buffer, start: number, end: number): Array<{ type: string; from: number; to: number }> | null {
-  const out: Array<{ type: string; from: number; to: number }> = [];
+/**
+ * Each box from `start` to `end` of an ISO media file, read one header at a time and handed to `visit` with its type
+ * and the span of what it holds, until `visit` returns true. False when a box runs past `end`.
+ */
+function eachIsoBox(buf: Buffer, start: number, end: number, visit: (type: string, from: number, to: number) => boolean | void): boolean {
   for (let at = start; at < end; ) {
-    if (at + 8 > end) return null;
+    if (at + 8 > end) return false;
     let size = buf.readUInt32BE(at);
     const type = buf.toString('latin1', at + 4, at + 8);
     let header = 8;
     if (size === 1) {
-      if (at + 16 > end) return null;
+      if (at + 16 > end) return false;
       const large = buf.readBigUInt64BE(at + 8);
-      if (large > BigInt(end - at)) return null;
+      if (large > BigInt(end - at)) return false;
       size = Number(large);
       header = 16;
     } else if (size === 0) size = end - at;
     // A box of a type of its own names it in 16 more bytes.
     if (type === 'uuid') header += 16;
-    if (size < header || at + size > end) return null;
-    out.push({ type, from: at + header, to: at + size });
+    if (size < header || at + size > end) return false;
+    if (visit(type, at + header, at + size)) return true;
     at += size;
   }
-  return out;
+  return true;
 }
 
 /**
@@ -228,36 +230,48 @@ function isoBoxes(buf: Buffer, start: number, end: number): Array<{ type: string
  * other tracks only, or a file cut short (a box runs past its end, or there is no movie box or no media).
  */
 export function mp4Tracks(buf: Buffer): 'video' | 'no-video' | 'incomplete' {
-  const top = isoBoxes(buf, 0, buf.length);
-  if (!top) return 'incomplete';
-  const movie = top.find((b) => b.type === 'moov');
-  if (!movie || !top.some((b) => b.type === 'mdat')) return 'incomplete';
-  const inside = (b: { from: number; to: number }, type: string) => (isoBoxes(buf, b.from, b.to) ?? []).filter((x) => x.type === type);
-  for (const trak of inside(movie, 'trak'))
-    for (const mdia of inside(trak, 'mdia'))
+  let movie: [number, number] | null = null;
+  let media = false;
+  const whole = eachIsoBox(buf, 0, buf.length, (type, from, to) => {
+    if (type === 'moov') movie = [from, to];
+    else if (type === 'mdat' && to > from) media = true;
+  });
+  if (!whole || !movie || !media) return 'incomplete';
+  const [mFrom, mTo] = movie as [number, number];
+  let video = false;
+  eachIsoBox(buf, mFrom, mTo, (type, from, to) => {
+    if (type !== 'trak') return;
+    eachIsoBox(buf, from, to, (t, f, e) => {
+      if (t !== 'mdia') return;
       // Its handler: version and flags, a reserved word, then the handler's type.
-      for (const hdlr of inside(mdia, 'hdlr')) if (hdlr.to - hdlr.from >= 12 && buf.toString('latin1', hdlr.from + 8, hdlr.from + 12) === 'vide') return 'video';
-  return 'no-video';
+      eachIsoBox(buf, f, e, (h, hf, he) => void (h === 'hdlr' && he - hf >= 12 && buf.toString('latin1', hf + 8, hf + 12) === 'vide' && (video = true)));
+    });
+    return video;
+  });
+  return video ? 'video' : 'no-video';
 }
 
-/** The EBML elements from `start` to `end`, each with its ID and the span of what it holds; one of unknown size runs to `end`. */
-function ebmlElements(buf: Buffer, start: number, end: number): Array<{ id: number; from: number; to: number; unknown: boolean }> {
-  const out: Array<{ id: number; from: number; to: number; unknown: boolean }> = [];
+/**
+ * Each EBML element from `start` to `end`, read one header at a time and handed to `visit` with its ID, the span of
+ * what it holds and whether its size is unknown (it then runs to `end`), until `visit` returns true or an element can't
+ * be read. True when `visit` asked to stop.
+ */
+function eachEbml(buf: Buffer, start: number, end: number, visit: (id: number, from: number, to: number, unknown: boolean) => boolean | void): boolean {
   for (let at = start; at < end; ) {
     const id = ebmlNumber(buf, at, true);
-    if (!id || id.length > 4) break;
+    if (!id || id.length > 4) return false;
     const size = ebmlNumber(buf, at + id.length, false);
-    if (!size) break;
+    if (!size) return false;
     const from = at + id.length + size.length;
     // All of a size's bits set is "unknown": it runs on to the end of what holds it.
     const unknown = size.value === 2 ** (7 * size.length) - 1;
     const to = unknown ? end : from + size.value;
-    if (to > end) break;
-    out.push({ id: id.value, from, to, unknown });
-    if (unknown) break;
+    if (to > end) return false;
+    if (visit(id.value, from, to, unknown)) return true;
+    if (unknown) return false;
     at = to;
   }
-  return out;
+  return false;
 }
 
 /** An unsigned integer element's value. */
@@ -267,19 +281,42 @@ const ebmlUint = (buf: Buffer, from: number, to: number) => {
   return v;
 };
 
-/** Whether a WebM's segment holds a track of type video (TrackType 1), its elements read in order up to its first cluster. */
-export function webmHasVideo(buf: Buffer): boolean {
-  const header = ebmlElements(buf, 0, buf.length)[0];
-  if (!header || header.id !== 0x1a45dfa3) return false;
-  const segment = ebmlElements(buf, header.to, buf.length).find((e) => e.id === 0x18538067);
-  if (!segment) return false;
-  for (const child of ebmlElements(buf, segment.from, segment.to)) {
-    if (child.id === 0x1f43b675) break;
-    if (child.id !== 0x1654ae6b) continue;
-    for (const entry of ebmlElements(buf, child.from, child.to))
-      if (entry.id === 0xae) for (const field of ebmlElements(buf, entry.from, entry.to)) if (field.id === 0x83 && field.to - field.from <= 8 && ebmlUint(buf, field.from, field.to) === 1) return true;
-  }
-  return false;
+const SEGMENT = 0x18538067;
+const TRACKS = 0x1654ae6b;
+const CLUSTER = 0x1f43b675;
+
+/**
+ * What a WebM's segment holds: a video track (a TrackEntry whose TrackType is 1) and media to play (a cluster), sound
+ * or other tracks only, or a file cut short before its media. Its elements are read in order, a sized cluster stepped
+ * over whole, so Tracks written after the first clusters are found too.
+ */
+export function webmTracks(buf: Buffer): 'video' | 'no-video' | 'incomplete' {
+  let segment: [number, number] | null = null;
+  eachEbml(buf, 0, buf.length, (id, from, to) => {
+    if (id === SEGMENT) segment = [from, to];
+    return id === SEGMENT;
+  });
+  if (!segment) return 'incomplete';
+  let video: boolean | null = null;
+  let media = false;
+  const [sFrom, sTo] = segment as [number, number];
+  eachEbml(buf, sFrom, sTo, (id, from, to, unknown) => {
+    if (id === CLUSTER) {
+      if (to > from) media = true;
+      // A cluster of unknown size runs to the end: whatever comes after it can't be found by stepping.
+      return unknown || video !== null;
+    }
+    if (id !== TRACKS) return false;
+    video = false;
+    eachEbml(buf, from, to, (entry, ef, et) => {
+      if (entry !== 0xae) return false;
+      return eachEbml(buf, ef, et, (field, ff, ft) => field === 0x83 && ft - ff <= 8 && ebmlUint(buf, ff, ft) === 1) && (video = true);
+    });
+    return media;
+  });
+  if (video === null) return media ? 'no-video' : 'incomplete';
+  if (!video) return 'no-video';
+  return media ? 'video' : 'incomplete';
 }
 
 const CUT_SHORT = 'it is incomplete: the end of the video is missing, so the copy or download was probably cut short. Copy or download it again, then add the new copy.';
@@ -297,7 +334,8 @@ function videoProblem(buf: Buffer, ext: string): string | null {
   const kind = webmKind(buf);
   if (kind === 'matroska') return 'it is a Matroska (MKV) video, which browsers don’t play, although its name says WebM. Export it as a WebM or MP4 video, then add that.';
   if (kind !== 'webm') return 'it is not a WebM video, although its name says it is. Export it as a WebM or MP4 video from the app that made it, then add that.';
-  return webmHasVideo(buf) ? null : SOUND_ONLY;
+  const tracks = webmTracks(buf);
+  return tracks === 'incomplete' ? CUT_SHORT : tracks === 'no-video' ? SOUND_ONLY : null;
 }
 
 /** "{file} is larger than 25 MB…": what to do with a video too large for the library. */
