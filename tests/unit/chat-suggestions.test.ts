@@ -275,6 +275,11 @@ describe('a missing page is offered explicitly, and a page that goes by another 
     expect(create(state)).toMatch(/link it from the header menu$/);
     menu.schema.max = (menu.node.props.links as unknown[]).length;
     expect(create(state)).toBe('Create a new About page with who is behind the site, what it stands for and a call to action');
+    // A full top level has no room for the new page either, whatever room its submenus have (#1931).
+    menu.schema.max = 40;
+    expect(create(state)).toMatch(/link it from the header menu$/);
+    menu.schema.maxTopLevel = (menu.node.props.links as unknown[]).length;
+    expect(create(state)).toBe('Create a new About page with who is behind the site, what it stands for and a call to action');
     state.site.shell.header = { rootIds: [], nodes: {} };
     expect(create(state)).not.toMatch(/header/);
   });

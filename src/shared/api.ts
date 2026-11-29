@@ -682,7 +682,7 @@ export type EditorDestination =
   | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' }
   /** A page's own setting, shown when the page itself is selected: Search & sharing, Structured data, Page, or Header & footer. */
   | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'canonical' | 'socialImage' | 'structuredData' | 'pageTitle' | 'route' | 'draft' | 'showHeader' | 'showFooter' }
-  | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'body'; picture?: number }
+  | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'structuredType' | 'body'; picture?: number }
   | { kind: 'element'; owner: OwnerRef; nodeId: string; entryId?: string }
   /** Colors in Site styles, showing one of the site's palettes, with a colour's row (`token`) focused when there is one. */
   | { kind: 'colors'; scheme: 'light' | 'dark'; token?: string }

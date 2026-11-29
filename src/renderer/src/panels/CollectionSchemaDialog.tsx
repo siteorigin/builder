@@ -9,11 +9,12 @@
  */
 import { useId, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
-import type { CollectionFieldSchema, CollectionKind } from '@shared/types';
+import type { Collection, CollectionFieldSchema, CollectionKind, EntryStructuredType } from '@shared/types';
+import { ENTRY_FACT_LABELS, ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, ENTRY_TYPE_FACTS, PRICED_TYPES, defaultEntryType, typePhrase } from '@shared/entry-structured-data';
 import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
 import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
-import { FIELD_TYPE_LABELS, draftFeedChoice, draftInFeed, draftKindFeeds, entryNoun, entryNounLower, newFieldSchema, retypeField, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CollectionFieldType, type FieldRow, type SchemaDraft } from '../lib/content';
+import { FIELD_TYPE_LABELS, draftEntryType, draftFactFields, draftFeedChoice, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldSchema, retypeField, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CollectionFieldType, type FieldRow, type SchemaDraft } from '../lib/content';
 import { isImeComposing } from '../lib/ime';
 import './CollectionSchemaDialog.css';
 
@@ -229,6 +230,7 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
             </>
           )}
         </section>
+        {draft.detail && <SearchEngineSettings collection={collection} draft={draft} set={set} />}
         <section className="cs-part" aria-labelledby={`${uid}-fields`}>
           <h3 id={`${uid}-fields`}>Fields</h3>
           <p className="cs-note">{draft.fields.length ? 'Each entry fills these in, in this order, and a hint is shown under its field. A saved field keeps its kind: to change it, remove the field and add another.' : 'No custom fields yet. Add one for each thing every entry states, such as a role or a price.'}</p>
@@ -323,6 +325,63 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
         </section>
       </div>
     </Modal>
+  );
+}
+
+/**
+ * What each entry's page tells search engines it is about (#1913): a type for every entry, and for that type and each
+ * one an entry is set to instead, the field each of its facts is read from. A fact read from no field is left unsaid;
+ * a type that needs one (a product's price) is written only once it is there.
+ */
+function SearchEngineSettings({ collection, draft, set }: { collection: Collection; draft: SchemaDraft; set: (patch: Partial<SchemaDraft>) => void }) {
+  const uid = useId();
+  const kindType = defaultEntryType({ id: collection.settings.id, kind: draft.kind });
+  const type = draftEntryType(collection, draft);
+  const mapped = draftMappedTypes(collection, draft);
+  const priced = mapped.some((t) => PRICED_TYPES.has(t));
+  const pick = (t: (typeof mapped)[number], fact: string, key: string) => set({ factFields: { ...draft.factFields, [t]: { ...draft.factFields[t], [fact]: key || undefined } } });
+  return (
+    <section className="cs-part" aria-labelledby={`${uid}-seo`}>
+      <h3 id={`${uid}-seo`}>Search engines</h3>
+      <Field label="Each entry’s page is about" controlId={`${uid}-type`} hint={type === 'WebPage' ? 'Search engines are told only that it is a web page.' : `Search engines are told it is ${typePhrase(type)}, named by its title. An entry can be set to another type in its search settings.`}>
+        <select id={`${uid}-type`} className="select" value={draft.entryType} onChange={(e) => set({ entryType: e.target.value as EntryStructuredType | '' })}>
+          <option value="">{`As its kind says (${ENTRY_STRUCTURED_TYPE_LABELS[kindType]})`}</option>
+          {ENTRY_STRUCTURED_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {ENTRY_STRUCTURED_TYPE_LABELS[t]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      {mapped.map((t) => (
+        <fieldset key={t} className="cs-facts" data-facts={t}>
+          <legend>{mapped.length > 1 || t !== type ? `${ENTRY_STRUCTURED_TYPE_LABELS[t]} fields` : 'Read from fields'}</legend>
+          <div className="cs-row">
+            {ENTRY_TYPE_FACTS[t].map((fact) => {
+              const options = draftFactFields(draft, fact);
+              const id = `${uid}-${t}-${fact}`;
+              return (
+                <Field key={fact} label={ENTRY_FACT_LABELS[fact]} controlId={id}>
+                  <select id={id} className="select" value={draft.factFields[t]?.[fact] ?? ''} onChange={(e) => pick(t, fact, e.target.value)} disabled={!options.length && !draft.factFields[t]?.[fact]}>
+                    <option value="">{options.length ? 'Not stated' : 'No field can state it'}</option>
+                    {options.map((o) => (
+                      <option key={o.key} value={o.key}>
+                        {o.label}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+              );
+            })}
+          </div>
+        </fieldset>
+      ))}
+      {priced && (
+        <Field label="Prices are in" controlId={`${uid}-currency`} hint="A three-letter currency code, such as USD, EUR or ZAR.">
+          <input id={`${uid}-currency`} className="input cs-currency" maxLength={3} spellCheck={false} autoCapitalize="characters" value={draft.currency} onChange={(e) => set({ currency: e.target.value })} />
+        </Field>
+      )}
+    </section>
   );
 }
 

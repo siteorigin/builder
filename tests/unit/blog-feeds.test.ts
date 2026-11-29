@@ -649,6 +649,7 @@ describe('after the review', () => {
         inRss: true,
         entries: 6,
         published: 5,
+        entryType: 'BlogPosting',
         taxonomies: { categories: { label: 'Categories', terms: { news: 'News', craft: 'Craft', events: 'Events' } }, tags: { label: 'Tags', terms: { glaze: 'Glaze' } } }
       }
     ]);

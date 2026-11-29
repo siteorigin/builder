@@ -238,6 +238,12 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
       if (min !== undefined && max !== undefined && min > max) fail(`${label}: min is greater than max.`);
       if (min !== undefined) out.min = min;
       if (max !== undefined) out.max = max;
+      // A menu's limit on the links at its top level, beside the one on all its links (#1931).
+      const maxTopLevel = count(r.maxTopLevel, `${label} maxTopLevel`);
+      if (maxTopLevel !== undefined) {
+        if (max !== undefined && maxTopLevel > max) fail(`${label}: maxTopLevel is greater than max.`);
+        out.maxTopLevel = maxTopLevel;
+      }
       if (r.pageTeaser !== undefined) out.pageTeaser = pageTeaserSchema(r.pageTeaser, fields, min, label, !!out.required);
       if (r.feed !== undefined) {
         out.feed = feedSchema(r.feed, fields, min, label, !!out.required);

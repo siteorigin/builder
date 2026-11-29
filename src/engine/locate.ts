@@ -15,6 +15,7 @@ import { SEARCH_PROVIDERS, searchProvider } from '@shared/site-search';
 import { CRAWLER_PRESET_LABELS, crawlerRules } from '@shared/crawler-policy';
 import { ENTITY_KIND_LABELS, isEntityKind } from '@shared/site-identity';
 import { PAGE_STRUCTURED_TYPE_LABELS, inspectPageStructuredData } from '@shared/page-structured-data';
+import { ENTRY_STRUCTURED_TYPE_LABELS, entryType } from '@shared/entry-structured-data';
 import { effectiveTokens } from '@generator/index';
 
 /** A content field of a placed component, named by IDs. */
@@ -214,7 +215,7 @@ const PAGE_SETTINGS: Record<PageField, [section: string, label: string]> = {
 };
 export const SITE_FIELDS: readonly SiteField[] = ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'webmcp', 'crawlerPolicy', 'redirects', 'search', 'headCode'];
 export const PAGE_FIELDS = Object.keys(PAGE_SETTINGS) as PageField[];
-export const ENTRY_FIELDS: readonly EntryField[] = ['title', 'excerpt', 'seoTitle', 'seoDescription', 'canonical', 'body'];
+export const ENTRY_FIELDS: readonly EntryField[] = ['title', 'excerpt', 'seoTitle', 'seoDescription', 'canonical', 'structuredType', 'body'];
 
 /** The longest text value a located field reports: a post's whole text is not what the author asked to find. */
 const VALUE_CHARS = 400;
@@ -287,6 +288,7 @@ export function locate(state: ProjectState, dest: LocatedDestination, currentPag
       seoTitle: paged ? ['Search & sharing', 'Search title'] : `${name} has no pages of its own, so its entries have no search settings.`,
       seoDescription: paged ? ['Search & sharing', 'Description'] : `${name} has no pages of its own, so its entries have no search settings.`,
       canonical: paged ? ['Search & sharing', 'Canonical URL'] : `${name} has no pages of its own, so its entries have no search settings.`,
+      structuredType: paged ? ['Search & sharing', 'Search engines read it as'] : `${name} has no pages of its own, so its entries have no search settings.`,
       body: collectionHasBody(collection.settings) ? [`${noun} text`] : `Entries of ${name} have no text of their own.`
     };
     const at = has(fields, dest.field);
@@ -299,7 +301,7 @@ export function locate(state: ProjectState, dest: LocatedDestination, currentPag
       return { ok: true, path: [...head, ...at], value: clipped(richTextToPlain(entry.body)) };
     }
     const seo = record(entry.seo);
-    const values: Record<Exclude<EntryField, 'body'>, unknown> = { title: entry.title, excerpt: entry.excerpt ?? '', seoTitle: seo.title ?? '', seoDescription: seo.description ?? '', canonical: seo.canonical ?? '' };
+    const values: Record<Exclude<EntryField, 'body'>, unknown> = { title: entry.title, excerpt: entry.excerpt ?? '', seoTitle: seo.title ?? '', seoDescription: seo.description ?? '', canonical: seo.canonical ?? '', structuredType: ENTRY_STRUCTURED_TYPE_LABELS[entryType(collection.settings, entry)] };
     return { ok: true, path: [...head, ...at], value: values[dest.field] };
   }
   const { kind: _kind, ...target } = dest;

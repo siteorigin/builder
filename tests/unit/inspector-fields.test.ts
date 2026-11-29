@@ -370,6 +370,11 @@ describe('locate', () => {
     expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'excerpt' })).toEqual({ ok: true, path: ['Content', 'Posts', 'First post', 'Post details', 'Excerpt'], value: 'A short one.' });
     expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'seoTitle' })).toMatchObject({ ok: true, path: ['Content', 'Posts', 'First post', 'Search & sharing', 'Search title'] });
     expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'body' })).toMatchObject({ ok: true, path: ['Content', 'Posts', 'First post', 'Post text'] });
+    // What search engines read it as: its own choice, or what its collection says.
+    expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'structuredType' })).toMatchObject({ ok: true, path: ['Content', 'Posts', 'First post', 'Search & sharing', 'Search engines read it as'] });
+    state.collections.posts.entries.en_first.seo = { ...state.collections.posts.entries.en_first.seo, structuredType: 'Product' };
+    expect(locate(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_first', field: 'structuredType' })).toMatchObject({ ok: true, value: 'Product' });
+    expect(locate(state, { kind: 'entry', collectionId: 'team', entryId: 'en_ruiz', field: 'structuredType' }).ok).toBe(false);
     // Records without pages or text of their own have neither search settings nor text.
     expect(locate(state, { kind: 'entry', collectionId: 'team', entryId: 'en_ruiz', field: 'excerpt' })).toMatchObject({ ok: true, path: ['Content', state.collections.team.settings.name, 'Ana Ruiz', 'Publishing', 'Excerpt'] });
     expect(locate(state, { kind: 'entry', collectionId: 'team', entryId: 'en_ruiz', field: 'seoTitle' }).ok).toBe(false);
