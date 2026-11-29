@@ -67,6 +67,7 @@ const PATHS = {
   transports: '../../src/renderer/src/lib/transport',
   liveHost: '../../src/renderer/src/lib/live-host',
   remoteChat: '../../src/renderer/src/panels/RemoteChat',
+  seoPreview: '../../src/renderer/src/panels/SeoPreview',
   notesFeed: '../../src/renderer/src/lib/notes-feed',
   pending: '../../src/renderer/src/lib/pending',
   actions: '../../src/renderer/src/lib/actions'
@@ -856,6 +857,97 @@ describe('the host’s AI (#769)', () => {
     // Made a viewer: no AI view at all.
     session.applyRemoteState(admitted({ role: 'viewer' }));
     expect(render()).toBe('');
+  });
+
+  describe('Search & sharing in the Inspector (#1854)', () => {
+    const about = Object.keys(state.pages).find((id) => id !== home)!;
+    const toAbout = { mode: 'edit', scope: 'page', pageId: about, text: 'Improve the search title and meta description of the About page' };
+    const reset = () => store.setState({ remoteAiDraft: null, leftTab: 'pages', rightTab: 'inspect', modal: null, conversation: null, runStatus: null, toasts: [] });
+    const toasts = () => store.getState().toasts.map((t: { text: string }) => t.text);
+
+    it('offers neither the SEO view nor Optimize with AI to a guest with no AI view, nor AI to a collaborator not allowed it', async () => {
+      const { SeoInlineActions } = await import(/* @vite-ignore */ PATHS.seoPreview);
+      const view = { getState: store.getState, getInitialState: store.getState, subscribe: store.useStore.subscribe };
+      const render = () => renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, createElement(SeoInlineActions, { subject: { kind: 'page', pageId: home }, overlay: state, typed: {} })));
+      for (const role of ['viewer', 'copy-editor'] as const) {
+        await shown({ role });
+        store.setState({ remoteAi: ai('join-1') });
+        expect(session.aiHandoffOffered(store.getState())).toBe(false);
+        expect(render()).not.toContain('Open in SEO view');
+        expect(render()).not.toContain('Optimize with AI');
+      }
+      await shown();
+      store.setState({ remoteAi: null });
+      expect(render()).not.toContain('Open in SEO view');
+      expect(render()).not.toContain('Optimize with AI');
+      store.setState({ remoteAi: ai('join-1', { access: { allowed: false, turnsLeft: null } }) });
+      expect(render()).not.toContain('Optimize with AI');
+      // Another join's allowance is not this one's.
+      store.setState({ remoteAi: ai('join-0') });
+      expect(render()).not.toContain('Optimize with AI');
+      store.setState({ remoteAi: ai('join-1') });
+      expect(render()).toContain('Optimize with AI');
+      expect(render()).not.toContain('Open in SEO view');
+      // Its own request still running on the host, or none left, it waits, saying why.
+      store.setState({ remoteAi: ai('join-1', { access: { allowed: true, turnsLeft: 0 } }) });
+      expect(render()).toMatch(/disabled=""[^>]*title="You have used all the AI requests/);
+    });
+
+    it('never opens the SEO view in the remote shell', async () => {
+      const actions = await import(/* @vite-ignore */ PATHS.actions);
+      await shown();
+      reset();
+      expect(actions.openSeoView({ kind: 'page', pageId: home })).toBe(false);
+      let left = 0;
+      expect(actions.openSeoViewFrom({ kind: 'page', pageId: home }, { leave: () => void left++, refused: () => null })).toBe(false);
+      expect(left).toBe(0);
+      expect(store.getState().leftTab).toBe('pages');
+    });
+
+    it('writes the request into a collaborator’s request to the host’s AI, never this computer’s conversation', async () => {
+      const actions = await import(/* @vite-ignore */ PATHS.actions);
+      await shown();
+      reset();
+      store.setState({ remoteAi: ai('join-1') });
+      expect(await actions.openSeoChat(toAbout)).toBe(true);
+      expect(toasts()).toEqual([]);
+      expect(store.getState()).toMatchObject({ rightTab: 'chat', dockOpen: true, pageId: about, selection: null });
+      expect(store.getState().remoteAiDraft).toEqual({ joinId: 'join-1', text: toAbout.text, mode: 'edit', pinned: { scope: 'page', pageId: about, selection: null, label: null, pageTitle: state.pages[about].title, where: null, shell: false } });
+      // A whole-site edit starts from the page shown; a question is about the page and changes nothing.
+      store.setState({ remoteAiDraft: null, pageId: home });
+      expect(await actions.openSeoChat({ mode: 'edit', scope: 'site', text: 'Fix the site' })).toBe(true);
+      expect(store.getState().remoteAiDraft).toMatchObject({ mode: 'edit', text: 'Fix the site', pinned: { scope: 'site', pageId: home } });
+      expect(store.getState().pageId).toBe(home);
+      store.setState({ remoteAiDraft: null });
+      expect(await actions.openSeoChat({ mode: 'ask', text: 'Suggest a title' })).toBe(true);
+      expect(store.getState().remoteAiDraft).toMatchObject({ mode: 'ask', pinned: { scope: 'page', pageId: home } });
+    });
+
+    it('refuses, saying why, over a request being written or sent, while its own runs, with none left, or without the host allowing AI', async () => {
+      const actions = await import(/* @vite-ignore */ PATHS.actions);
+      await shown();
+      reset();
+      store.setState({ remoteAi: ai('join-1'), remoteAiDraft: { joinId: 'join-1', text: 'My own words', pinned: null, mode: 'edit' } });
+      expect(await actions.openSeoChat(toAbout)).toBe(false);
+      expect(store.getState().remoteAiDraft.text).toBe('My own words');
+      expect(store.getState().pageId).toBe(home);
+      expect(toasts().at(-1)).toMatch(/Send or clear the request/);
+      store.setState({ remoteAiDraft: { joinId: 'join-1', text: '', pinned: null, mode: 'edit', sending: 'Earlier' } });
+      expect(await actions.openSeoChat(toAbout)).toBe(false);
+      store.setState({ remoteAiDraft: null, remoteAi: ai('join-1', { activeRunId: 'run-1', turns: [{ runId: 'run-1', request: 'Bigger', reply: '', status: 'running', activities: [], question: null, result: null }] }) });
+      expect(await actions.openSeoChat(toAbout)).toBe(false);
+      expect(toasts().at(-1)).toMatch(/still running/);
+      store.setState({ remoteAi: ai('join-1', { access: { allowed: true, turnsLeft: 0 } }) });
+      expect(await actions.openSeoChat(toAbout)).toBe(false);
+      store.setState({ remoteAi: ai('join-1', { access: { allowed: false, turnsLeft: null } }) });
+      expect(await actions.openSeoChat(toAbout)).toBe(false);
+      expect(store.getState().remoteAiDraft).toBeNull();
+      expect(toasts()).not.toContain('The AI conversation is still loading. Try again in a moment.');
+      // A page the host has removed meanwhile.
+      store.setState({ remoteAi: ai('join-1') });
+      expect(await actions.openSeoChat({ ...toAbout, pageId: 'p_gone' })).toBe(false);
+      expect(store.getState().rightTab).toBe('inspect');
+    });
   });
 
   it('never routes the host’s conversations or this computer’s AI runs to the host', async () => {
