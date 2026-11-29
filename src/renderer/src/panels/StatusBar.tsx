@@ -1,13 +1,13 @@
 import './StatusBar.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FocusEvent, type ReactNode } from 'react';
-import { Archive, ArrowDown, Bot, Check, ChevronRight, CircleAlert, CircleCheck, Component, Copy, Ellipsis, FileDiff, FileText, FolderOpen, Info, Link2, Lock, Network, Package, Pencil, RefreshCw, Share2, Stethoscope, TriangleAlert, Wrench, X } from 'lucide-react';
+import { Archive, ArrowDown, Bot, Check, ChevronRight, CircleAlert, CircleCheck, Component, Copy, Ellipsis, FileDiff, FileText, FolderOpen, Image as ImageIcon, Info, Link2, Lock, Network, Package, PanelBottom, PanelTop, Pencil, RefreshCw, Settings, Share2, SquarePen, Stethoscope, TriangleAlert, Type, Wrench, X } from 'lucide-react';
 import type { ConflictChoice, Diagnostic, EditorDestination, FileText as FileContent, PackageChange, ProjectPackages, ProjectSnapshot, RuntimeState, SavedCopy } from '@shared/api';
 import type { SeoFinding, SeoPillar } from '@shared/seo';
 import { SEO_PILLARS } from '@shared/seo';
 import { BUDGETED_KINDS, KIND_NAMES, bytesText, type PagePerformance, type PerformanceFinding, type PerformanceStatus } from '@shared/performance';
 import { diagnosticKey } from '@engine/validate';
 import { isSampleFinding, keptSampleKey } from '@engine/sample-content';
-import { api, applyOps, confirmDialog, getState, keepSamples, saveLocal, setState, toast, useStore } from '../store';
+import { api, applyOps, confirmDialog, getState, keepSampleContent, keepSamples, setState, toast, undoSampleKeep, useStore } from '../store';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import { breadcrumb, inDefinition, type Crumb } from '../lib/model';
 import { saveFailureNotice } from '../lib/savestate';
@@ -16,7 +16,7 @@ import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { goToShellPart, groupCount, liveGroup, openAsset, openOutline, pageOutOfSight, selectPage } from '../lib/actions';
 import { destinationForDiagnostic, destinationLabel } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
-import { healthDiagnostics, sampleGroups, sampleKindOf } from '../lib/sample-review';
+import { healthDiagnostics, sampleGroups, sampleInventory, sampleKindOf, type SampleArea, type SampleItem } from '../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { findingHandoff } from '../lib/seoHandoff';
 import { conflictPanes, diffCaption, lineDiff, sameVersions, savedCopyDay, savedCopyLabel, shownVersions, type ConflictVersions } from '../lib/conflict-versions';
@@ -53,9 +53,12 @@ function runtimeInfo(runtime: RuntimeState, pageIssue: string | null, frameReady
  * a change in conflicts alone is quiet here, but every count spoken includes them: this never says "No problems" while
  * a conflict remains. Used by the status bar, and by Project health while it is open (the editor behind a dialog is
  * inert, so the status bar and toolbar can't be heard then): there a conflict appearing is said too, unless it is one the
- * person just settled, which the dialog confirms itself.
+ * person just settled, which the dialog confirms itself. Sample content is counted apart from the problems and warnings:
+ * a change in its count is said as what is left ("104 sample items left to replace or keep"), alone or after the counts
+ * it changed with, and an all-clear says what is left of it. `quietSamples` is asked, with the new count, whether that
+ * change is exactly what one of Project health's own keeps already said, so it is not said twice.
  */
-function useHealthAnnouncement(quietConflicts: () => boolean): string {
+function useHealthAnnouncement(quietConflicts: () => boolean, quietSamples?: (count: number) => boolean): string {
   const health = useStore((s) => {
     const d = healthDiagnostics(s.snapshot?.state, s.snapshot?.diagnostics, s.keptSamples);
     const conflicts = s.snapshot?.conflicts.length ?? 0;
@@ -64,24 +67,30 @@ function useHealthAnnouncement(quietConflicts: () => boolean): string {
     // A project's first page is outlined on the canvas, which says it is opening: to the status bar that is a start,
     // quiet until the page is ready, never "paused" for the moment before the preview begins.
     const phase = s.openingPage ? 'starting' : info.phase;
-    return [d.filter((x) => x.severity === 'error' && x.code !== 'CONFLICT').length + conflicts + (broken ? 1 : 0) + (s.snapshot?.saveFailure ? 1 : 0), d.filter((x) => x.severity === 'warning').length, conflicts, phase].join(',');
+    // Sample content is counted apart from the warnings.
+    return [d.filter((x) => x.severity === 'error' && x.code !== 'CONFLICT').length + conflicts + (broken ? 1 : 0) + (s.snapshot?.saveFailure ? 1 : 0), d.filter((x) => x.severity === 'warning' && !isSampleFinding(x)).length, conflicts, phase, d.filter(isSampleFinding).length].join(',');
   });
   const opened = health.split(',')[3];
   const recovering = useRef(opened === 'broken');
   const starting = useRef(opened === 'starting');
   return useTransitionAnnouncement(health, (prev, next) => {
-    const [pe, pw, pc, pp] = prev.split(',');
-    const [e, w, c, p] = next.split(',');
+    const [pe, pw, pc, pp, ps] = prev.split(',');
+    const [e, w, c, p, samples] = next.split(',');
     const counts = countsText(Number(e), Number(w));
+    const left = Number(samples) ? `${plural(Number(samples), 'sample item')} left to replace or keep` : '';
+    const quiet = samples !== ps && !!quietSamples?.(Number(samples));
+    const sampleNews = samples !== ps && !quiet ? left || 'No sample content left' : '';
+    // A turn of the preview that comes with a change in sample content says both.
+    const andSamples = (said: string) => (sampleNews ? `${said}. ${sampleNews}` : said);
     if (p !== pp) {
       if (p === 'broken') {
         recovering.current = true;
         starting.current = false;
-        return `Preview problem. ${counts} in this project`;
+        return andSamples(`Preview problem. ${counts} in this project`);
       }
       if (p === 'starting') {
         starting.current = true;
-        if (recovering.current) return 'Restarting the preview';
+        if (recovering.current) return andSamples('Restarting the preview');
       }
       // Recovering, the page is reloading: nothing is settled until it has loaded, so only a change in the project's
       // own counts (leaving out the preview's problem) is said meanwhile.
@@ -89,18 +98,18 @@ function useHealthAnnouncement(quietConflicts: () => boolean): string {
       if (p === 'ready' && (recovering.current || starting.current)) {
         const again = recovering.current;
         recovering.current = starting.current = false;
-        return again ? `Preview working again${counts ? `. ${counts} in this project` : ''}` : 'Preview ready';
+        return andSamples(again ? `Preview working again${counts ? `. ${counts} in this project` : ''}` : 'Preview ready');
       }
       if (p === 'unavailable' || p === 'stopped') {
         recovering.current = starting.current = false;
-        return p === 'unavailable' ? 'Preview unavailable' : 'Preview paused';
+        return andSamples(p === 'unavailable' ? 'Preview unavailable' : 'Preview paused');
       }
     }
-    if (e === pe && w === pw && c === pc) return null;
+    if (e === pe && w === pw && c === pc) return sampleNews && !recovering.current ? sampleNews : null;
     if (c !== pc && Number(e) - Number(c) === Number(pe) - Number(pc) && w === pw && quietConflicts()) return null;
     // While a failed preview restarts, an all-clear waits for "Preview working again".
     if (!counts && recovering.current) return null;
-    return counts ? `${counts} in this project` : 'No problems';
+    return counts ? `${counts} in this project${sampleNews ? `. ${sampleNews}` : ''}` : `No problems${left && !quiet ? `. ${left}` : ''}`;
   });
 }
 
@@ -148,7 +157,10 @@ export function StatusBar() {
   // With the page as it last rendered in its place, the preview is starting until the page takes over (#1766).
   const { dot, label, broken, phase } = openingPage ? { ...info, dot: 'busy', label: info.phase === 'opening' && !keptPageShown ? 'Opening page' : 'Starting preview', phase: 'starting' as const } : info;
   const errors = diagnostics.filter((d) => d.severity === 'error' && d.code !== 'CONFLICT').length + snap.conflicts.length + (broken ? 1 : 0) + (snap.saveFailure ? 1 : 0);
-  const warnings = diagnostics.filter((d) => d.severity === 'warning').length;
+  // Sample content the website still shows is the author's to replace, not a fault: counted apart, after the warnings,
+  // in neutral ink, so a real warning keeps its colour and its count.
+  const samples = diagnostics.filter(isSampleFinding).length;
+  const warnings = diagnostics.filter((d) => d.severity === 'warning' && !isSampleFinding(d)).length;
   // While editing a component everywhere, the path starts at the component (plum), never at a page: its
   // overview, then the design's own layers down to the selection.
   const def = definitionMode && !covered ? snap.state.components[definitionMode.definitionId] : undefined;
@@ -287,7 +299,14 @@ export function StatusBar() {
             {plural(warnings, 'warning')}
           </span>
         )}
-        {!errors && !warnings && (
+        {(errors > 0 || warnings > 0) && samples > 0 && <span className="sr-only">, </span>}
+        {samples > 0 && (
+          <span className="tally sample">
+            <SquarePen aria-hidden="true" />
+            {plural(samples, 'sample item')}
+          </span>
+        )}
+        {!errors && !warnings && !samples && (
           <span className="tally ok">
             <CircleCheck aria-hidden="true" />
             No problems
@@ -387,16 +406,6 @@ function diagnosticTarget(state: ProjectState, d: Diagnostic): ElementRef | null
   return { owner: d.owner as ElementRef['owner'], instancePath: [], nodeId: d.nodeId };
 }
 
-/** Keep one piece of sample content as it is (LocalWorkspaceState.keptSampleContent): that value at that place alone. */
-function keepSampleContent(d: Diagnostic) {
-  const key = keptSampleKey(d);
-  const was = getState().keptSampleContent;
-  if (was.includes(key)) return;
-  const next = [...was, key];
-  setState({ keptSampleContent: next });
-  saveLocal({ keptSampleContent: next });
-}
-
 function showPage(pageId: string) {
   selectPage(pageId, null);
   // With the Inspector, which holds the page's own settings.
@@ -489,10 +498,10 @@ function HealthGroup({ title, count, tone, anchor, note, children }: { title: st
 }
 
 /** One item: what happened, its actions (named by that text, since rows repeat them), and anything below across the text's width. */
-function HealthRow({ tone, icon, actions, details, children }: { tone: Tone; icon: ReactNode; actions?: ReactNode; details?: ReactNode; children: ReactNode }) {
+function HealthRow({ tone, icon, actions, details, children, sample }: { tone: Tone; icon: ReactNode; actions?: ReactNode; details?: ReactNode; children: ReactNode; /** A sample item's key (keptSampleKey), to find its row again. */ sample?: string }) {
   const textId = useId();
   return (
-    <li className={`health-row ${tone}`}>
+    <li className={`health-row ${tone}`} data-sample={sample}>
       <span className="health-icon">{icon}</span>
       <div className="health-text" id={textId}>
         {children}
@@ -954,6 +963,192 @@ function PerformanceReadiness({ status }: { status: PerformanceStatus | null }) 
   );
 }
 
+/** Up to this many sample items, every place is listed open; past it, each is folded to its name and count. */
+const SAMPLES_OPEN_UP_TO = 12;
+
+const AREA_ICONS: Record<SampleArea['kind'], ReactNode> = { page: <FileText aria-hidden="true" />, header: <PanelTop aria-hidden="true" />, footer: <PanelBottom aria-hidden="true" />, other: <FileText aria-hidden="true" />, site: <Settings aria-hidden="true" /> };
+
+/** Where a place's items are, in a sentence: "on the Home page", "in the shared footer", "in Site settings". */
+const AREA_PHRASE: Record<SampleArea['kind'], (name: string) => string> = { page: (n) => `on the ${n}`, header: () => 'in the shared header', footer: () => 'in the shared footer', other: (n) => `in ${n}`, site: () => 'in Site settings' };
+
+/** Words quoted in a sentence, cut short at a word. */
+const quote = (words: string) => `“${words.length > 40 ? `${words.slice(0, 40).replace(/\s+\S*$/, '').replace(/[\s,;:.]+$/, '')}…` : words}”`;
+
+/**
+ * The sample content the website still shows (engine/sample-content.ts): words and photos that came with the starter or
+ * a section's design. It is the author's to replace or keep, not a fault, so it is listed apart from what needs fixing,
+ * after it and flat on the panel. By place (a page, the shared header or footer, Site settings), folded to its name and
+ * count once there are many, then by section; each item named in short with what it still shows, the way to its field,
+ * and Keep as is. A place's items, or all of them, are kept at once; the dialog's footer offers Undo for the last keep.
+ */
+function SampleContent({ samples, state, readOnly, focusOnOpen, resume }: { samples: Diagnostic[]; state: ProjectState; readOnly: boolean; focusOnOpen: boolean; /** Set here: lands on where the author left off, if anywhere; false when there is nowhere. */ resume: { current: (() => boolean) | null } }) {
+  const headId = useId();
+  const baseId = useId();
+  const areas = useMemo(() => sampleInventory(state, samples), [state, samples]);
+  const total = areas.reduce((n, a) => n + a.count, 0);
+  const workspaceKey = useStore((s) => s.snapshot?.workspaceKey ?? '');
+  // The places the author opened, kept for this opening of the project (store sampleReview): leaving to rewrite a
+  // field and coming back finds them as they were. The first time, all open when there are few, folded when many.
+  const review = useStore((s) => (s.sampleReview?.workspaceKey === workspaceKey ? s.sampleReview : null));
+  const open = useMemo<ReadonlySet<string>>(() => new Set(review ? review.open : total <= SAMPLES_OPEN_UP_TO || areas.length === 1 ? areas.map((a) => a.key) : []), [review, total, areas]);
+  const remember = (next: { open?: string[]; at?: { area: string; key: string; index: number } | null }) => {
+    const was = getState().sampleReview;
+    const now = was?.workspaceKey === workspaceKey ? was : { workspaceKey, open: [...open], at: null };
+    setState({ sampleReview: { ...now, ...next } });
+  };
+  const listRef = useRef<HTMLUListElement>(null);
+  // Where focus goes once a kept item's row is gone: the item that takes its place, the one before it, or its place.
+  const refocus = useRef<{ area: string; index: number } | null>(null);
+  const keys = samples.map(keptSampleKey).join('\n');
+  useEffect(() => {
+    const at = refocus.current;
+    const active = document.activeElement;
+    if (!at || (active && active !== document.body && active.isConnected)) return;
+    refocus.current = null;
+    const area = listRef.current?.querySelector<HTMLElement>(`[data-area="${CSS.escape(at.area)}"]`);
+    const rows = area ? [...area.querySelectorAll<HTMLElement>('.sample-keep')] : [];
+    (rows[at.index] ?? rows[at.index - 1] ?? area?.querySelector<HTMLElement>('.sample-area-toggle') ?? document.getElementById(headId))?.focus();
+  }, [keys, headId]);
+  // Back where the author left off (from the summary's Sample content): that place open, and the item they went to, or
+  // the one now in its place once it was replaced or kept, or the place itself once it has none left.
+  const landing = useRef<{ area: string; key: string; index: number } | null>(null);
+  resume.current = () => {
+    const at = review?.at;
+    const area = at && areas.find((a) => a.key === at.area);
+    if (!at || !area) return false;
+    landing.current = at;
+    if (!open.has(at.area)) remember({ open: [...open, at.area] });
+    else land();
+    return true;
+  };
+  function land() {
+    const at = landing.current;
+    const place = at && listRef.current?.querySelector<HTMLElement>(`[data-area="${CSS.escape(at.area)}"]`);
+    if (!at || !place) return;
+    landing.current = null;
+    const rows = [...place.querySelectorAll<HTMLElement>('.health-row')];
+    const row = rows.find((r) => r.dataset.sample === at.key) ?? rows[at.index] ?? rows[rows.length - 1];
+    const target = row?.querySelector<HTMLElement>('.health-actions .btn') ?? place.querySelector<HTMLElement>('.sample-area-toggle');
+    target?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    target?.focus({ preventScroll: true });
+  }
+  useEffect(() => land());
+  /** Bulk keeps take focus to Undo, which stays when the rows they kept are gone. */
+  const toUndo = () => requestAnimationFrame(() => document.querySelector<HTMLElement>('.health-receipt button')?.focus());
+  const toggle = (key: string) => remember({ open: open.has(key) ? [...open].filter((k) => k !== key) : [...open, key] });
+  /** What is left once `n` more are kept, said with what was kept. */
+  const left = (n: number) => (total - n > 0 ? ` ${plural(total - n, 'sample item')} left.` : '');
+  const keepAll = () => {
+    keepSampleContent(samples.map(keptSampleKey), `Kept all ${plural(total, 'sample item')} as they are.`);
+    toUndo();
+  };
+  const keepArea = (a: SampleArea) => {
+    keepSampleContent(a.sections.flatMap((sec) => sec.items.map((it) => keptSampleKey(it.d))), a.count === 1 ? `Kept the sample item ${AREA_PHRASE[a.kind](a.name)} as it is.${left(1)}` : `Kept the ${plural(a.count, 'sample item')} ${AREA_PHRASE[a.kind](a.name)} as they are.${left(a.count)}`);
+    toUndo();
+  };
+  const keepOne = (item: SampleItem, area: string, index: number) => {
+    refocus.current = { area, index };
+    keepSampleContent([keptSampleKey(item.d)], `Kept ${item.words ? quote(item.words) : item.what} as it is.${left(1)}`);
+  };
+  const row = (item: SampleItem, area: string, index: number) => {
+    const d = item.d;
+    const dest = destinationForDiagnostic(state, d);
+    const target = dest ? null : diagnosticTarget(state, d);
+    return (
+      <HealthRow
+        // By its own place and value: one kept never hands the next its row (and its focused Keep as is) by order.
+        key={keptSampleKey(d)}
+        sample={keptSampleKey(d)}
+        tone="quiet"
+        icon={item.photo ? <ImageIcon /> : <Type />}
+        actions={
+          <>
+            {/* Leaving to rewrite it remembers it, so the review carries on from here. */}
+            {dest ? (
+              <button className="btn btn-sm" onClick={() => (remember({ at: { area, key: keptSampleKey(d), index } }), openEditorDestination(dest))}>
+                {destinationLabel(dest)}
+              </button>
+            ) : target ? (
+              <button className="btn btn-sm" onClick={() => (remember({ at: { area, key: keptSampleKey(d), index } }), showElement(target))}>
+                Show on page
+              </button>
+            ) : null}
+            {!readOnly && (
+              <button className="btn btn-sm btn-ghost sample-keep" onClick={() => keepOne(item, area, index)}>
+                Keep as is
+              </button>
+            )}
+          </>
+        }
+      >
+        <span className="sample-what">{item.what}</span>
+        {item.words && (
+          // The whole of it is read out and shown on hover; on screen it keeps to the line, its closing quote in view.
+          <span className="sample-words" title={item.words}>
+            {item.photo && 'sample photo '}“<span className="sample-quote">{item.words}</span>”
+          </span>
+        )}
+      </HealthRow>
+    );
+  };
+  return (
+    <section className="health-group quiet health-samples" aria-labelledby={headId} data-group="samples">
+      <div className="health-group-head">
+        <h3 id={headId} tabIndex={-1} data-autofocus={focusOnOpen || undefined}>
+          Sample content <span className="health-count">{total}</span>
+        </h3>
+        {!readOnly && total > 1 && (
+          <button className="btn btn-sm btn-ghost" aria-label={`Keep all ${plural(total, 'sample item')} as they are`} onClick={keepAll}>
+            Keep all
+          </button>
+        )}
+      </div>
+      <p className="health-note">
+        <SquarePen aria-hidden="true" />
+        <span>
+          Words and photos the website still shows from the starter or a section’s design.{' '}
+          {readOnly ? 'You can replace or keep them once the project is editable.' : 'Replace them with your own, or keep the ones you mean to publish.'}
+        </span>
+      </p>
+      <ul className="health-list" ref={listRef}>
+        {areas.map((a, ai) => {
+          const listId = `${baseId}-a${ai}`;
+          const shown = open.has(a.key);
+          let index = 0;
+          return (
+            <li key={a.key} className="health-place sample-area" data-area={a.key}>
+              <div className="sample-area-head">
+                <h4>
+                  <button type="button" className="sample-area-toggle" aria-expanded={shown} aria-controls={listId} onClick={() => toggle(a.key)}>
+                    <DisclosureMark />
+                    {AREA_ICONS[a.kind]}
+                    <span className="sample-area-name">{a.name}</span>
+                    <span className="health-count">{a.count}</span>
+                  </button>
+                </h4>
+                {!readOnly && areas.length > 1 && (
+                  // Named by its own words first, then what it keeps.
+                  <button className="btn btn-sm btn-ghost" aria-label={a.count === 1 ? `Keep it, the sample item ${AREA_PHRASE[a.kind](a.name)}` : `Keep these ${plural(a.count, 'sample item')} ${AREA_PHRASE[a.kind](a.name)}`} onClick={() => keepArea(a)}>
+                    {a.count === 1 ? 'Keep it' : 'Keep these'}
+                  </button>
+                )}
+              </div>
+              <div id={listId} className="sample-area-body" hidden={!shown}>
+                {a.sections.map((sec) => (
+                  <div key={sec.key} className="sample-section">
+                    {sec.name && <h5>{sec.name}</h5>}
+                    <ul>{sec.items.map((item) => row(item, a.key, index++))}</ul>
+                  </div>
+                ))}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export function HealthModal() {
   const snap = useStore((s) => s.snapshot);
   // Converting a design's edited file makes code, which needs Developer mode as all code does.
@@ -963,8 +1158,14 @@ export function HealthModal() {
   const frameReady = useStore((s) => s.frameReady);
   // Opened at Search & AI readiness (from the export dialog's preflight): its heading takes focus, not the summary.
   const atSeo = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'seo');
+  // Or at its sample content (from the export dialog's line about it).
+  const atSamples = useStore((s) => s.modal?.kind === 'health' && s.modal.section === 'samples');
+  // The last keep of sample content, offered back in the footer until undone, in the project it was made in.
+  const sampleKeep = useStore((s) => (s.sampleKeep && s.sampleKeep.workspaceKey === s.snapshot?.workspaceKey ? s.sampleKeep : null));
   // The project's findings with the starter's sample contact details not kept on purpose, as the status bar counts them.
   const diagnostics = useStore((s) => healthDiagnostics(s.snapshot?.state, s.snapshot?.diagnostics, s.keptSamples));
+  // Sample content is listed on its own, after everything that needs fixing (SampleContent).
+  const samples = useMemo(() => diagnostics.filter(isSampleFinding), [diagnostics]);
   // The SEO audit reads the project as it is now, while the dialog is open.
   const projectState = snap?.state;
   const seoAudit = useMemo(() => (projectState ? auditForHealth(projectState) : null), [projectState]);
@@ -981,6 +1182,15 @@ export function HealthModal() {
   const bodyRef = useRef<HTMLDivElement>(null);
   // What the last action did: its row may be gone by the time it finishes.
   const [status, setStatus] = useState('');
+  // Sample content's place-keeping: the summary's way to it lands where the author left off (SampleContent sets it).
+  const samplesResume = useRef<(() => boolean) | null>(null);
+  const sampleAt = useStore((s) => (s.sampleReview && s.sampleReview.workspaceKey === s.snapshot?.workspaceKey ? s.sampleReview.at : null));
+  // A keep here says what it did and what is left (the footer's receipt): the count it was expected to leave is not said
+  // again when it arrives. Anything else (an Undo, whose result depends on what was replaced since, or an edit made
+  // meanwhile) is said as the count it leaves.
+  const sampleKeepNow = useStore((s) => s.sampleKeep);
+  const sampleActed = useRef<{ last: typeof sampleKeepNow; expect: number | null }>({ last: sampleKeepNow, expect: null });
+  if (sampleActed.current.last !== sampleKeepNow) sampleActed.current = { last: sampleKeepNow, expect: sampleKeepNow ? samples.length - sampleKeepNow.keys.length : null };
   const previewNews = useHealthAnnouncement(() => {
     const was = settling.current;
     if (!was) return false;
@@ -989,6 +1199,11 @@ export function HealthModal() {
     const left = was.before.filter((p) => p !== was.path);
     settling.current = null;
     return now.length === left.length && left.every((p) => now.includes(p));
+  }, (count) => {
+    // The first change after a keep settles it: when another change came with it, the count is said as it now is.
+    const hit = sampleActed.current.expect === count;
+    sampleActed.current.expect = null;
+    return hit;
   });
   // Opened from a status-bar item that is gone by the time the dialog closes (a preview that recovered): carry on from
   // the Project health count, which is always there.
@@ -1108,7 +1323,7 @@ export function HealthModal() {
   );
 
   // Conflicts are listed with their actions, so their diagnostic copies are skipped. The counts match the status bar's.
-  const listedDiagnostics = diagnostics.filter((d) => d.code !== 'CONFLICT');
+  const listedDiagnostics = diagnostics.filter((d) => d.code !== 'CONFLICT' && !isSampleFinding(d));
   const errors = listedDiagnostics.filter((d) => d.severity === 'error');
   const warnings = listedDiagnostics.filter((d) => d.severity === 'warning');
   const notes = listedDiagnostics.filter((d) => d.severity === 'info');
@@ -1127,13 +1342,15 @@ export function HealthModal() {
   const seoDue = seoFindings.filter(needsFixing);
   // With nothing else to fix, what the SEO audit asks for is said too: the project checking out is not the website being ready.
   const seoLine = seoDue.length ? ` Search & AI readiness has ${seoCountsText(seoDue)} worth fixing before you publish.` : '';
+  // So is the sample content the website still shows, which is the author's to replace or keep rather than a fault.
+  const sampleLine = samples.length ? ` The website still shows ${plural(samples.length, 'sample item')} to replace or keep.` : '';
   const headline = problems
     ? `${plural(problems, 'problem')}${warnings.length ? ` and ${plural(warnings.length, 'warning')}` : ''}`
     : warnings.length
       ? plural(warnings.length, 'warning')
       : starting
         ? 'No problems so far'
-        : seoDue.length
+        : seoDue.length || samples.length
           ? 'No problems in the project'
           : 'No problems found';
   const guidance = problems
@@ -1149,11 +1366,11 @@ export function HealthModal() {
       : starting
         ? 'The preview is still starting. This list updates once it’s running.'
         : phase === 'unavailable'
-          ? `Nothing in the project needs fixing, but the preview can’t run here: ${runtime.state === 'unavailable' ? runtime.message : ''}${seoLine}`
+          ? `Nothing in the project needs fixing, but the preview can’t run here: ${runtime.state === 'unavailable' ? runtime.message : ''}${seoLine}${sampleLine}`
           : phase === 'stopped'
-            ? `Nothing in the project needs fixing. The preview is paused; it starts again when you edit a page.${seoLine}`
-            : seoLine
-              ? `Every page, component and style in this project checks out.${seoLine}`
+            ? `Nothing in the project needs fixing. The preview is paused; it starts again when you edit a page.${seoLine}${sampleLine}`
+            : seoLine || sampleLine
+              ? `Every page, component and style in this project checks out.${seoLine}${sampleLine}`
               : updates.length || saved.length
           ? `Nothing needs fixing. Everything below is optional${notes.length ? ', or for your information' : ''}.`
           : notes.length
@@ -1166,10 +1383,13 @@ export function HealthModal() {
     { key: 'notes', label: 'Notes', count: notes.length, tone: 'quiet' },
     // What needs fixing is counted while there is any; the notes are counted only when they are all there is.
     { key: 'seo', label: 'Search & AI', count: seoDue.length || seoFindings.length, tone: seoDue.length ? 'warn' : 'quiet' },
+    // Once the author has gone from it to rewrite an item, it carries on from there, and says so.
+    { key: 'samples', label: sampleAt && samples.some((d) => (d.owner ? `${d.owner.kind}:${d.owner.id}` : 'site') === sampleAt.area) ? 'Resume sample content' : 'Sample content', count: samples.length, tone: 'quiet' },
     { key: 'updates', label: 'Updates', count: updates.length, tone: 'quiet' },
     { key: 'saved', label: 'Saved copies', count: saved.length, tone: 'quiet' }
   ].filter((j) => j.count > 0);
   const jumpTo = (key: string) => {
+    if (key === 'samples' && samplesResume.current?.()) return;
     const heading = bodyRef.current?.querySelector<HTMLElement>(`[data-group="${key}"] h3`);
     heading?.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     heading?.focus({ preventScroll: true });
@@ -1198,19 +1418,6 @@ export function HealthModal() {
     const dest = asset || outlinePage ? null : (destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d)) ?? null);
     const target = asset || outlinePage || dest ? null : diagnosticTarget(st, d);
     const lead = rest === undefined ? assetLead(st, d) : null;
-    // Sample content can be kept as it is, here alone: another value, or the same one elsewhere, is named again.
-    const keep =
-      isSampleFinding(d) && !readOnly ? (
-        <button
-          className="btn btn-sm btn-ghost"
-          onClick={() => {
-            keepSampleContent(d);
-            setStatus('Kept as it is. Project health no longer lists it.');
-          }}
-        >
-          Keep as is
-        </button>
-      ) : null;
     const open = sample ? (
       <SampleActions kind={sample} state={st} readOnly={readOnly} onKept={(value) => setStatus(`${value} is kept as you chose.`)} />
     ) : asset ? (
@@ -1236,21 +1443,10 @@ export function HealthModal() {
           ) : undefined;
     return (
       <HealthRow
-        // A sample finding by its own place and value: several on one section, one kept, never hand the next its row
-        // (and its focused Keep as is) by their order.
-        key={sample ? d.site : isSampleFinding(d) ? keptSampleKey(d) : `${d.code}:${d.owner?.id ?? ''}:${d.nodeId ?? ''}:${i}`}
+        key={sample ? d.site : `${d.code}:${d.owner?.id ?? ''}:${d.nodeId ?? ''}:${i}`}
         tone={d.severity === 'error' ? 'danger' : d.severity === 'warning' ? 'warn' : 'quiet'}
         icon={d.severity === 'error' ? <CircleAlert /> : d.severity === 'warning' ? <TriangleAlert /> : <Info />}
-        actions={
-          keep ? (
-            <>
-              {open}
-              {keep}
-            </>
-          ) : (
-            open
-          )
-        }
+        actions={open}
       >
         {rest !== undefined ? (
           rest
@@ -1369,15 +1565,37 @@ export function HealthModal() {
       title="Project health"
       icon={<Stethoscope />}
       onClose={() => close()}
-      wide={problems + warnings.length + notes.length + updates.length + saved.length + seoFindings.length > 0}
+      wide={problems + warnings.length + notes.length + samples.length + updates.length + saved.length + seoFindings.length > 0}
       footer={
-        <button className="btn" onClick={() => close()}>
-          Close
-        </button>
+        <>
+          {/* Untimed: the last keep of sample content can be taken back until the next one, here or after reopening. */}
+          <span className="health-receipt" role="status">
+            {sampleKeep && (
+              <>
+                <span className="health-receipt-text">{sampleKeep.text}</span>
+                <button
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => {
+                    undoSampleKeep();
+                    // What comes back depends on what was replaced since: the count says it once it arrives.
+                    setStatus('Keeping undone.');
+                    // What came back is listed under Sample content once the project says so; until then, the summary.
+                    requestAnimationFrame(() => (bodyRef.current?.querySelector<HTMLElement>('[data-group="samples"] h3') ?? summaryRef.current)?.focus());
+                  }}
+                >
+                  Undo
+                </button>
+              </>
+            )}
+          </span>
+          <button className="btn" onClick={() => close()}>
+            Close
+          </button>
+        </>
       }
     >
       <div className="health-body" ref={bodyRef}>
-        <div ref={summaryRef} className={`health-summary ${tone}`} tabIndex={-1} data-autofocus={!atSeo || undefined}>
+        <div ref={summaryRef} className={`health-summary ${tone}`} tabIndex={-1} data-autofocus={(!atSeo && !atSamples) || undefined}>
           <span className="health-badge" aria-hidden="true">
             {tone === 'danger' ? <CircleAlert /> : tone === 'warn' ? <TriangleAlert /> : tone === 'busy' ? <Spinner decorative /> : <CircleCheck />}
           </span>
@@ -1389,7 +1607,7 @@ export function HealthModal() {
                 {status && ` ${status}`}
               </span>
             </p>
-            {(jumps.length > 1 || jumps[0]?.key === 'seo') && (
+            {(jumps.length > 1 || jumps[0]?.key === 'seo' || jumps[0]?.key === 'samples') && (
               <div className="health-jumps" role="group" aria-label="Go to">
                 {jumps.map((j) => (
                   <button key={j.key} className={`health-jump ${j.tone}`} onClick={() => jumpTo(j.key)}>
@@ -1495,6 +1713,7 @@ export function HealthModal() {
           </HealthGroup>
         )}
         {seoAudit && projectState && <SeoReadiness audit={seoAudit} state={projectState} focusOnOpen={atSeo} />}
+        {samples.length > 0 && <SampleContent samples={samples} state={st} readOnly={readOnly} focusOnOpen={atSamples} resume={samplesResume} />}
         {snap.performance !== undefined && <PerformanceReadiness status={snap.performance} />}
         {updates.length > 0 && (
           <HealthGroup title="Updates" count={updates.length} tone="quiet" anchor="updates">

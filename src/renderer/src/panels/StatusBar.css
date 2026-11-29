@@ -33,6 +33,10 @@
   .status-bar .tally.error, .status-bar .tally.error svg { color: var(--red); font-weight: 600; }
   .status-bar .tally.warn, .status-bar .tally.warn svg { color: var(--amber); font-weight: 600; }
   .status-bar .problems.error .tally.warn { font-weight: 500; }
+  /* Sample content still on the website: counted after the warnings in the bar's own neutral ink, never a hue, so a
+     brand-new starter does not read as a broken one and a real warning keeps the colour to itself. */
+  .status-bar .tally.sample { font-weight: 500; }
+  .status-bar .tally.sample svg { color: var(--text-2); }
   /* The ring is the control's edge: 3:1 or more against the fill and the bar in both themes; hover takes it to full red. */
   .status-bar .problems.error, .status-bar .preview-status.error { background: var(--red-soft); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 75%, transparent); }
   .status-bar .problems.error:hover, .status-bar .preview-status.error:hover { background: var(--red-soft); box-shadow: inset 0 0 0 1px var(--red); }
@@ -121,6 +125,9 @@
   .health-callout > svg { margin-top: 2px; }
   .health-callout .btn { flex: none; align-self: center; }
   .health-group h3 { display: flex; align-items: center; gap: 7px; margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--text); scroll-margin-top: 8px; }
+  /* A group whose heading carries an action for the whole group (Keep all), at the heading's end. */
+  .health-group-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 0 0 8px; }
+  .health-group-head > h3 { margin: 0; }
   .health-group h3:focus { outline: none; }
   .health-group h3:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: var(--r-xs); }
   .health-count { display: inline-flex; align-items: center; justify-content: center; min-width: 20px; height: 18px; padding: 0 6px; border-radius: var(--r-sm); background: var(--active); color: var(--text-2); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -231,4 +238,40 @@
   .health-body .btn[aria-disabled='true'] { cursor: not-allowed; }
   @media (prefers-reduced-motion: reduce) { .health-jump { transition: none; } }
   @media (forced-colors: active) { .health-badge, .health-count { box-shadow: none; border: 1px solid CanvasText; } }
+
+  /* ---------- Sample content: the author's to replace or keep, after everything that needs fixing ----------
+     A quiet group (flat on the panel, neutral ink, no hue): each place a whole-row fold with its count and its own Keep,
+     its items under the section that shows them, one line each: what holds it, then the words it still shows. */
+  .health-samples > .health-note { margin-top: -4px; }
+  /* Clipped without becoming a scroller, so an open place's row stays in view while its items scroll under it. */
+  .health-samples > .health-list { overflow: clip; }
+  .sample-area-head { position: sticky; top: -4px; z-index: 1; display: flex; align-items: center; gap: 8px; padding: 4px 14px 4px 6px; background: var(--panel); }
+  /* The group's Keep all, each place's Keep and each item's Keep as is end on one line, the rows' own edge. */
+  .health-samples > .health-group-head > .btn { margin-right: 14px; }
+  .sample-area:has(> .sample-area-body:not([hidden])) > .sample-area-head { border-bottom: 1px solid var(--border); }
+  .sample-area-head > h4 { flex: 1; min-width: 0; margin: 0; font: inherit; }
+  .sample-area-toggle { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 30px; padding: 4px 6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font-size: 13px; font-weight: 600; text-align: left; }
+  .sample-area-toggle:hover { background: var(--hover); }
+  .sample-area-toggle:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+  .sample-area-toggle > svg:not(.disclosure-mark) { width: 14px; height: 14px; flex: none; color: var(--text-3); }
+  .sample-area-name { min-width: 0; overflow-wrap: anywhere; }
+  .sample-area-head > .btn { flex: none; }
+  .sample-section + .sample-section { border-top: 1px solid var(--border); }
+  .sample-section > h5 { margin: 0; padding: 8px 14px 0 42px; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--text-2); overflow-wrap: anywhere; }
+  .sample-section > ul { list-style: none; margin: 0; padding: 0; }
+  .health-samples .health-row { align-items: center; padding: 7px 14px; }
+  .health-samples .health-row .health-icon { height: auto; }
+  .health-samples .health-icon svg { width: 14px; height: 14px; }
+  .health-samples .health-actions { margin-top: 0; }
+  /* What holds it, then the words it still shows on what is left of the line (all of them in its tooltip). */
+  .health-samples .health-text { display: flex; align-items: baseline; gap: 10px; max-width: none; }
+  .sample-what { flex: none; max-width: 50%; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+  .sample-words { flex: 1; display: flex; min-width: 0; white-space: nowrap; color: var(--text-2); }
+  .sample-quote { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  /* With focus in its row (tabbing through Go to field and Keep as is), the item shows all of its words. */
+  .health-samples .health-row:focus-within .sample-words { display: block; white-space: normal; }
+  .health-samples .health-row:focus-within .sample-quote { overflow: visible; }
+  /* The last keep of sample content and its Undo, at the start of the dialog's footer, until undone or replaced. */
+  .health-receipt { display: flex; align-items: center; gap: 8px; min-width: 0; margin-right: auto; font-size: 12px; color: var(--text-2); }
+  .health-receipt-text { min-width: 0; overflow-wrap: anywhere; }
 }

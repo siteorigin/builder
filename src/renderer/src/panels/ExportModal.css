@@ -168,6 +168,14 @@
   .scope-note.shared.export-result { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 22%, transparent); }
   .scope-note.shared.export-result .export-note-body { gap: 2px; }
   .scope-note.shared.export-result .export-note-body > span:not(.export-path) { color: var(--text-2); }
+  /* The result's lines, bulleted as an export's own notes are; the starter's sample contact details keep their warning
+     glyph in the bullet's place and full ink, as the dialog's Visitors can't reach you yet does before the export. */
+  .export-result .export-note-line { position: relative; padding-left: 14px; text-indent: 0; text-wrap: wrap; }
+  .export-result .export-note-line::before { content: ''; position: absolute; left: 3px; top: 0.62em; width: 4px; height: 4px; border-radius: 50%; background: var(--text-3); }
+  .export-result .export-note-line.warn::before { content: none; }
+  .export-result .export-note-line.warn > svg { position: absolute; left: -1px; top: 0.22em; width: 12px; height: 12px; color: var(--amber); }
+  .scope-note.shared.export-result .export-note-body > span.export-note-line.warn { color: var(--text); }
+  .export-result .export-note-line .export-health-go { display: inline-flex; min-height: 0; vertical-align: baseline; }
   .export-failure { border-radius: var(--r-sm); background: var(--red-soft); }
   .export-failure > .scope-note.export-result { background: none; }
   .export-failure > .build-details { padding-top: 2px; }

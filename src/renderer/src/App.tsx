@@ -376,6 +376,9 @@ export function openSnapshot(snap: NonNullable<ReturnType<typeof getState>['snap
     chatSiteGrants: cleanGrants(local.chatSiteGrants),
     keptSamples: Array.isArray(local.keptSamples) ? local.keptSamples.filter((v): v is string => typeof v === 'string') : [],
     keptSampleContent: Array.isArray(local.keptSampleContent) ? local.keptSampleContent.filter((v): v is string => typeof v === 'string') : [],
+    // An Undo belongs to the project its keep was made in.
+    sampleKeep: null,
+    sampleReview: null,
     firstSteps: readFirstSteps(local.firstSteps),
     conversation: null,
     pagePlaces,

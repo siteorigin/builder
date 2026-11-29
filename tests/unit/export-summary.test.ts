@@ -11,7 +11,7 @@ import { siteEntries, type SiteEntry } from '@shared/collections';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { publicationPlan } from '@generator/checks';
-import { dialogFixes, draftEntriesSentence, entryCounts, exportedCounts, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine } from '../../src/renderer/src/lib/export-summary';
+import { dialogFixes, dialogFixLines, draftEntriesSentence, entryCounts, exportedCounts, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText } from '../../src/renderer/src/lib/export-summary';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const entry = (collectionId: string, id: string, draft: boolean): EditOperation => ({ type: 'entry.create', collectionId, entryId: id, title: `Entry ${id}`, publishedAt: '2026-01-12', draft });
@@ -195,7 +195,8 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
 
   it('counts the search and sharing findings to fix apart from the suggestions and the project’s other notes', () => {
     const notes = healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning'), finding('SEO_PUBLISHER', 'error'), finding('SEO_TIP', 'info')], diagnostics: [diag('HEADINGS', 'warning'), diag('IMAGE_ALT', 'info')], shown: [] });
-    expect(notes).toEqual({ seo: 2, other: 3, otherDue: 1, atSeo: true });
+    // A warning of the project's own is in the summary above Search & AI readiness: Project health opens there.
+    expect(notes).toEqual({ seo: 2, other: 3, otherDue: 1, samples: 0, atSeo: false });
     expect(healthNotesText(notes)).toBe('2 search and sharing suggestions and 3 more notes.');
   });
 
@@ -203,21 +204,38 @@ describe('the rest of Project health, as one counted line (#1288)', () => {
     const shared = finding('ENTRY_IMAGE_ALT', 'warning', { owner: { kind: 'entry', id: 'en_1' } });
     // The same form, named as the published site names its page: still the one the dialog shows.
     const notes = healthNotes({ seo: [shared], diagnostics: [{ ...shared }, form('pg_a', 'Lookbook: the contact form is not connected.'), diag('CONFLICT', 'error')], shown: [form('pg_a', 'Lookbook (published): the contact form is not connected.')] });
-    expect(notes).toEqual({ seo: 1, other: 0, otherDue: 0, atSeo: true });
+    expect(notes).toEqual({ seo: 1, other: 0, otherDue: 0, samples: 0, atSeo: true });
     // A form the dialog doesn't name (on a draft page, say), or another warning about a named form, still counts.
-    expect(healthNotes({ seo: [], diagnostics: [form('pg_draft'), diag('FORM_FIELD_KEYS', 'warning', { owner: { kind: 'page', id: 'pg_a' }, nodeId: 'n1' })], shown: [form('pg_a')] })).toEqual({ seo: 0, other: 2, otherDue: 2, atSeo: false });
+    expect(healthNotes({ seo: [], diagnostics: [form('pg_draft'), diag('FORM_FIELD_KEYS', 'warning', { owner: { kind: 'page', id: 'pg_a' }, nodeId: 'n1' })], shown: [form('pg_a')] })).toEqual({ seo: 0, other: 2, otherDue: 2, samples: 0, atSeo: false });
     // Two forms on one page, one of them named: the other still counts.
     expect(healthNotes({ seo: [], diagnostics: [form('pg_a'), { ...form('pg_a'), nodeId: 'n2' }], shown: [form('pg_a')] }).other).toBe(1);
     // A project error that is not a conflict counts, and so does each finding that shares a code.
-    expect(healthNotes({ seo: [finding('SEO_DESC', 'warning', { owner: { kind: 'page', id: 'a' } }), finding('SEO_DESC', 'warning', { owner: { kind: 'page', id: 'b' } }), finding('SEO_TIP', 'info'), finding('SEO_TIP', 'info', { site: 'favicon' })], diagnostics: [diag('ASSET_MISSING', 'error')], shown: [] })).toEqual({ seo: 2, other: 3, otherDue: 1, atSeo: false });
+    expect(healthNotes({ seo: [finding('SEO_DESC', 'warning', { owner: { kind: 'page', id: 'a' } }), finding('SEO_DESC', 'warning', { owner: { kind: 'page', id: 'b' } }), finding('SEO_TIP', 'info'), finding('SEO_TIP', 'info', { site: 'favicon' })], diagnostics: [diag('ASSET_MISSING', 'error')], shown: [] })).toEqual({ seo: 2, other: 3, otherDue: 1, samples: 0, atSeo: false });
   });
 
   it('opens Project health at Search & AI readiness when the line leads with it, or it is all there is', () => {
-    expect(healthNotes({ seo: [finding('SEO_TIP', 'info')], diagnostics: [], shown: [] })).toEqual({ seo: 0, other: 1, otherDue: 0, atSeo: true });
-    expect(healthNotes({ seo: [finding('SEO_TIP', 'info')], diagnostics: [diag('HEADINGS', 'warning')], shown: [] })).toEqual({ seo: 0, other: 2, otherDue: 1, atSeo: false });
+    expect(healthNotes({ seo: [finding('SEO_TIP', 'info')], diagnostics: [], shown: [] })).toEqual({ seo: 0, other: 1, otherDue: 0, samples: 0, atSeo: true });
+    expect(healthNotes({ seo: [finding('SEO_TIP', 'info')], diagnostics: [diag('HEADINGS', 'warning')], shown: [] })).toEqual({ seo: 0, other: 2, otherDue: 1, samples: 0, atSeo: false });
     expect(healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: [diag('HEADINGS', 'info')], shown: [] }).atSeo).toBe(true);
     // A problem of the project's own (a missing file the website uses) is above it, in the summary: Project health opens there.
     expect(healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: [diag('ASSET_MISSING', 'error')], shown: [] }).atSeo).toBe(false);
+    // So is a warning of its own, though the line leads with search and sharing.
+    expect(healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: [diag('HEADINGS', 'warning')], shown: [] }).atSeo).toBe(false);
+  });
+
+  it('counts the sample content the website still shows apart from the notes, and never as one to fix (#1782)', () => {
+    const samples = [diag('SAMPLE_DEFAULT', 'warning'), diag('SAMPLE_STARTER_COPY', 'warning'), diag('SAMPLE_STARTER_PHOTO', 'warning'), diag('SAMPLE_ELEMENT_STUB', 'warning')];
+    expect(healthNotes({ seo: [], diagnostics: samples, shown: [] })).toEqual({ seo: 0, other: 0, otherDue: 0, samples: 4, atSeo: true });
+    // Beside a real warning, which still counts and still opens Project health at the summary.
+    expect(healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: [...samples, diag('HEADINGS', 'warning')], shown: [] })).toEqual({ seo: 1, other: 1, otherDue: 1, samples: 4, atSeo: false });
+    // Sample content alone leaves Project health opening at search and sharing when that leads.
+    expect(healthNotes({ seo: [finding('SEO_BASE_URL_MISSING', 'warning')], diagnostics: samples, shown: [] }).atSeo).toBe(true);
+    expect(sampleItemsText(0)).toBe('');
+    expect(sampleItemsText(1)).toBe('1 sample item to replace or keep.');
+    expect(sampleItemsText(105)).toBe('105 sample items to replace or keep.');
+    // An export's result lists it last, in the same words.
+    expect(dialogFixes({ samples: ['hello@example.com'], seo: 1, other: 2, content: 105 })).toEqual(['hello@example.com is a sample detail from the starter.', '1 search and sharing suggestion is in Project health.', '2 notes to check are in Project health.', '105 sample items to replace or keep are in Project health.']);
+    expect(dialogFixLines({ samples: [], seo: 0, content: 1 })).toEqual([{ kind: 'samples', text: '1 sample item to replace or keep is in Project health.' }]);
   });
 
   it('says whichever counts there are, and nothing on a clean site', () => {

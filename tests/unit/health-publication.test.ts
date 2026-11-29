@@ -10,6 +10,7 @@ import { SAMPLE_CONTACT } from '@shared/sample-contact';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { blocksSaving, diagnosticKey, stopsExportOnly, validateState, type Diagnostic } from '@engine/validate';
+import { isSampleFinding } from '@engine/sample-content';
 import { describeDraftLink, publicationPlan, unfilledImages } from '@generator/checks';
 import { draftLinksStop } from '../../src/main/export';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
@@ -104,8 +105,11 @@ describe('links on the published website to drafts', () => {
     const without = diagnostics.filter((d) => d.code !== 'LINK_TO_DRAFT');
     expect(diagnostics.length).toBeGreaterThan(without.length);
     expect(notes).toEqual(healthNotes({ seo: [], diagnostics: [...without, other], shown: [] }));
-    // Everything else is still counted.
-    expect(notes.otherDue).toBe(without.filter((d) => d.severity !== 'info').length + 1);
+    // Everything else is still counted: the starter's sample content apart from the notes (#1782).
+    const samples = without.filter(isSampleFinding);
+    expect(samples.length).toBeGreaterThan(0);
+    expect(notes.samples).toBe(samples.length);
+    expect(notes.otherDue).toBe(without.filter((d) => d.severity !== 'info' && !isSampleFinding(d)).length + 1);
   });
 });
 
