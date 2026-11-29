@@ -5,7 +5,8 @@
  * records the hierarchy, so a page's address and its place can never disagree.
  */
 import { addressesLeft } from './published';
-import type { PublishedDoc } from './types';
+import { keptPublishedAddresses } from './collections';
+import type { ProjectState, PublishedDoc } from './types';
 
 type PageLike = { id: string; route: string };
 
@@ -106,8 +107,10 @@ export function planRouteMove(state: MoveSite, pageId: string, to: string, valid
   const inBranch = new Set(branch.map((p) => p.id));
   // Where each page of the branch is now: a bookmark to one of those addresses must keep reaching that page.
   const was = new Map(branch.map((p) => [p.route.toLowerCase(), p]));
-  // With the addresses exports delivered for pages that have left them, which the site keeps working too (#1382).
-  const kept: unknown[] = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), ...addressesLeft(state)];
+  // With the addresses exports delivered for pages that have left them, which the site keeps working too (#1382), and
+  // for posts, once there are collections to find them in (#1888).
+  const left = (state as { collections?: unknown }).collections ? keptPublishedAddresses(state as unknown as ProjectState) : addressesLeft(state);
+  const kept: unknown[] = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), ...left];
   const moves: RouteMove[] = [];
   for (const p of branch) {
     const next = p.id === pageId ? to : to + p.route.slice(page.route.length);

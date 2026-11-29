@@ -4,7 +4,8 @@ import { acceptMessage, newSessionId, postToFrame, viewAfter, type BridgeMessage
 import type { InspectLayoutOptions } from '@shared/api';
 import { attributeFindings, failedImages, missingImages, missingSections, staleImages } from './inspect-check';
 import { descOf } from './model';
-import { MEASURING_SESSION_PREFIX, measuringFrameStyle } from './measuring-frame';
+import { MEASURING_SESSION_PREFIX, measuringFrameStyle, measuringScheme, withMeasuredScheme } from './measuring-frame';
+import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { perfMark, perfOn, picturesOf } from './perf';
 
 /** How long a page check waits for the editor to show the revision it is about (it arrives before the request). */
@@ -22,6 +23,9 @@ type InspectRequest = { requestId: string; pageId: string; width: number; revisi
 export async function runInspection(req: InspectRequest) {
   const state = () => getState().snapshot?.state;
   let report = await measure(req, 1);
+  // A second look shows the same palette as the first, whatever the canvas switched to meanwhile.
+  const measuredIn = (report as { scheme?: unknown } | null)?.scheme;
+  if (measuredIn === 'light' || measuredIn === 'dark') req = { ...req, scheme: measuredIn };
   // A page the dev server has not caught up with (a route created moments ago, sections just added, an image
   // just changed) is missing some of its sections or images, or shows an image it no longer uses, and a file the
   // server has not picked up yet fails to load; give it one more chance before reporting.
@@ -65,7 +69,9 @@ async function measure(req: InspectRequest, attempt: number): Promise<unknown> {
   if (runtime.state !== 'ready' || !page) return { error: 'The preview is not running.' };
   const origin = new URL(runtime.url).origin;
   const sessionId = MEASURING_SESSION_PREFIX + newSessionId();
-  const frame = hiddenFrame(sessionId, req.width);
+  // The palette the page is measured in, set on the frame before the page loads (#2001).
+  const scheme = schemeFor(req.scheme);
+  const frame = hiddenFrame(sessionId, req.width, scheme);
   return new Promise((resolve) => {
     const done = (report: unknown) => {
       window.removeEventListener('message', onMsg);
@@ -78,7 +84,7 @@ async function measure(req: InspectRequest, attempt: number): Promise<unknown> {
         const ms = (k: string) => (typeof waited?.[k] === 'number' ? (waited[k] as number) : null);
         perfMark('inspect.done', { req: req.requestId, attempt, images: ms('images'), fonts: ms('fonts'), frame: ms('frame'), ...picturesOf(report) });
       }
-      resolve(report);
+      resolve(withMeasuredScheme(report, scheme));
     };
     /** The load the frame last reported: a result measured on another one says nothing of this page. */
     let view: FrameView | null = null;
@@ -122,10 +128,19 @@ const PREVIEW_MEASURE_MS = 8000;
 const PREVIEW_PREPARE_MS = 15000;
 
 /**
- * A hidden frame for measuring, `width` CSS pixels wide, kept out of sight, reach and the accessibility tree, but
- * rendered as the preview is (see measuringFrameStyle).
+ * The palette a measurement shows on the project as the editor has it now: `requested`, else the canvas's (see
+ * measuringScheme); none on a site with one palette.
  */
-function hiddenFrame(sessionId: string, width: number): HTMLIFrameElement {
+function schemeFor(requested: unknown): PaletteScheme | undefined {
+  const s = getState();
+  return measuringScheme(requested, hasDarkPalette(s.snapshot?.state.tokens), s.previewScheme, window.matchMedia('(prefers-color-scheme: dark)').matches);
+}
+
+/**
+ * A hidden frame for measuring, `width` CSS pixels wide, kept out of sight, reach and the accessibility tree, but
+ * rendered as the preview is (see measuringFrameStyle), in `scheme`'s palette.
+ */
+function hiddenFrame(sessionId: string, width: number, scheme?: PaletteScheme): HTMLIFrameElement {
   const frame = document.createElement('iframe');
   frame.name = sessionId;
   frame.setAttribute('sandbox', 'allow-scripts allow-same-origin');
@@ -133,7 +148,7 @@ function hiddenFrame(sessionId: string, width: number): HTMLIFrameElement {
   frame.tabIndex = -1;
   // Nothing in it can take focus or a click, or be read out, while it is in the window.
   frame.inert = true;
-  Object.assign(frame.style, measuringFrameStyle(width));
+  Object.assign(frame.style, measuringFrameStyle(width, scheme));
   return frame;
 }
 
@@ -236,11 +251,13 @@ export function componentFrame(): ComponentFrame {
     const s = getState();
     const runtime = s.runtime;
     if (runtime.state !== 'ready' || !s.snapshot) return fail('The preview is not running.');
+    const scheme = measure?.scheme;
     if (!frame) {
-      frame = hiddenFrame(sessionId, width);
+      frame = hiddenFrame(sessionId, width, scheme);
       document.body.appendChild(frame);
     }
     frame.style.width = `${width}px`;
+    frame.style.colorScheme = scheme ?? '';
     const from = JSON.stringify([spec, s.snapshot.revision, runtime.url]);
     if (from === shownFrom) definitionId = shownDefinition;
     else {
@@ -283,7 +300,9 @@ export function componentFrame(): ComponentFrame {
     );
     if (disposed) return fail('The component preview was closed.');
     if (!measured) return fail('Timed out measuring the component preview.');
-    const report = (measured.payload as { report?: { preview?: PreviewState } }).report;
+    // Said in the palette it was measured in, and never in one it was not.
+    const report = withMeasuredScheme((measured.payload as { report?: unknown }).report, scheme) as { preview?: PreviewState; error?: unknown } | undefined;
+    if (typeof report?.error === 'string') return fail(report.error);
     // The pictures the preview held when it was measured (scripts/perf), kept out of the result as marks are.
     if (perfOn && report && typeof report === 'object') {
       perfMark('componentPreview.measured', { width, ...picturesOf(report) });
@@ -332,7 +351,10 @@ export function cancelComponentPreviews(requestId: string) {
 export async function runComponentPreviews(req: { requestId: string; steps: ComponentPreviewStep[]; measure?: ComponentPreviewMeasure }) {
   const frames = new Map<number, ComponentFrame>();
   const results: ComponentPreviewResult[] = [];
-  const measure = req.measure && typeof req.measure === 'object' ? req.measure : undefined;
+  const asked = req.measure && typeof req.measure === 'object' ? req.measure : undefined;
+  // One palette for the whole batch, set on its frames before they load (#2001).
+  const scheme = schemeFor(asked?.scheme);
+  const measure: ComponentPreviewMeasure | undefined = asked || scheme ? { ...asked, scheme } : undefined;
   const until = Number.isFinite(measure?.budgetMs) ? Date.now() + Math.max(0, measure!.budgetMs!) : Infinity;
   const opening = getState().snapshot?.workspaceKey;
   let cancelled = false;
