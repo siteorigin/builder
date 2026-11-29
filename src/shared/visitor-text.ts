@@ -135,7 +135,7 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'mainNav', label: 'Main navigation', hint: 'The name screen readers give the header’s links.' },
       { key: 'submenu', label: 'Submenu button', hint: 'The button beside a header link that shows the links under it.', fills: ['link'] },
       { key: 'home', label: 'Home link', hint: 'The name of the logo’s link on a header without a site name, whose logo has no alternative text.' },
-      { key: 'searchLink', label: 'Search link', hint: 'The name of the header’s search button, on a header set to show search.' },
+      { key: 'searchLink', label: 'Search link', hint: 'The name of the header’s search link, on a header set to show search.' },
       { key: 'breadcrumb', label: 'Breadcrumb', hint: 'The name screen readers give the trail of links back to Home, on a page introduction set to show it.' },
       { key: 'themeToggle', label: 'Light and dark switch', hint: 'The header’s button that switches between the light and dark colors, on a site whose visitors can switch (Site styles > Colors).' }
     ]
