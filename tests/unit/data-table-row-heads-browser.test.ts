@@ -60,8 +60,8 @@ interface Reading {
   corner: { left: number; right: number; onTop: boolean };
   /** How much of the region is left for values beside the headings. */
   valueRoom: number;
-  /** The last column's cells, fully in view once the region is scrolled to its end. */
-  lastInView: boolean;
+  /** The last column's words, each wholly between the headings' edge and the region's far edge. */
+  lastTextInView: boolean;
 }
 
 /**
@@ -77,11 +77,13 @@ async function scrolledToEnd(page: Page, keyboard: boolean): Promise<Reading> {
   await page.evaluate(`(() => { const el = ${REGION}; el.style.scrollBehavior = 'auto'; el.scrollLeft = el.scrollWidth; })()`);
   return (await page.evaluate(`(() => {
     const el = ${REGION};
-    const box = el.getBoundingClientRect();
-    const rel = (r) => ({ left: Math.round(r.left - box.left), right: Math.round(r.right - box.left), width: Math.round(r.width) });
+    const box = () => el.getBoundingClientRect();
+    const rel = (r) => ({ left: Math.round(r.left - box().left), right: Math.round(r.right - box().left), width: Math.round(r.width) });
+    // What the visitor sees just inside the cell's start edge, with the page scrolled down to the cell.
     const onTop = (cell) => {
+      window.scrollTo(0, window.scrollY + cell.getBoundingClientRect().top - 4);
       const r = cell.getBoundingClientRect();
-      const hit = document.elementFromPoint(r.left + Math.min(8, r.width / 2), r.top + r.height / 2);
+      const hit = document.elementFromPoint(r.left + Math.min(8, r.width / 2), r.top + Math.min(12, r.height / 2));
       return !!hit && (hit === cell || cell.contains(hit));
     };
     const heads = [...el.querySelectorAll('tbody tr')].map((tr) => {
@@ -89,16 +91,20 @@ async function scrolledToEnd(page: Page, keyboard: boolean): Promise<Reading> {
       return { ...rel(cell.getBoundingClientRect()), onTop: onTop(cell), scope: cell.getAttribute('scope') };
     });
     const cornerCell = el.querySelector('thead th');
-    const lastCells = [...el.querySelectorAll('tr > :last-child')].map((c) => c.getBoundingClientRect());
-    const widest = Math.max(...heads.map((h) => h.right));
+    const edge = Math.max(...heads.map((h) => h.right));
+    const words = [...el.querySelectorAll('tr > :last-child')].map((c) => {
+      const range = document.createRange();
+      range.selectNodeContents(c);
+      return rel(range.getBoundingClientRect());
+    });
     return {
       overflow: el.scrollWidth - el.clientWidth,
       pageOverflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-      regionWidth: Math.round(box.width),
+      regionWidth: Math.round(box().width),
       heads,
       corner: { ...rel(cornerCell.getBoundingClientRect()), onTop: onTop(cornerCell) },
-      valueRoom: Math.round(box.width - widest),
-      lastInView: lastCells.every((c) => c.left >= box.left - 0.5 && c.right <= box.right + 0.5)
+      valueRoom: Math.round(box().width - edge),
+      lastTextInView: words.every((w) => w.left >= edge && w.right <= Math.round(box().width) + 1)
     };
   })()`)) as Reading;
 }
@@ -127,7 +133,7 @@ describe.each(ENGINES)('a wide Data table with row headings, scrolled to its las
   });
 
   async function open(key: string, width: number, textScale = 1): Promise<Page> {
-    const page = await browser.newPage({ viewport: { width, height: 800 } });
+    const page = await browser.newPage({ viewport: { width, height: 4000 } });
     const body = bodies.get(key)!.replace('</head>', textScale === 1 ? '</head>' : `<style>html { font-size: ${textScale * 100}%; }</style></head>`);
     await page.route(`${ORIGIN}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body }));
     await page.goto(`${ORIGIN}/`);
@@ -144,7 +150,7 @@ describe.each(ENGINES)('a wide Data table with row headings, scrolled to its las
       // The table is wider than its region, which scrolled; the page itself never does.
       expect(r.overflow).toBeGreaterThan(100);
       expect(r.pageOverflow).toBe(0);
-      expect(r.lastInView).toBe(true);
+      expect(r.lastTextInView).toBe(true);
       for (const [i, h] of r.heads.entries()) {
         // Pinned at the region's start, painted over the values that slid beneath it, and still a row heading.
         expect(h.left, STATIONS[i]).toBeGreaterThanOrEqual(-1);
