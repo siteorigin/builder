@@ -1,5 +1,4 @@
 import { publishedState } from '@generator/index';
-import { resolveRedirects } from '@shared/redirects';
 import type { AssetRecord, ProjectState, PublishedDoc } from '@shared/types';
 
 /**
@@ -10,18 +9,14 @@ import type { AssetRecord, ProjectState, PublishedDoc } from '@shared/types';
  * copies made of an image after it was added, which follow its file and content.
  */
 function websiteInputs(state: ProjectState, record: PublishedDoc | undefined, library: ReadonlySet<string>) {
-  const withRecord = { ...state, published: record };
-  const live = publishedState(withRecord);
-  const { manifest: _manifest, brief: _brief, sources: _sources, published: _published, assets, site, ...rest } = live;
+  const { manifest: _manifest, brief: _brief, sources: _sources, published: _published, assets, site, ...rest } = publishedState({ ...state, published: record });
   void [_manifest, _brief, _sources, _published];
-  // Each old address by where it leads in the end, whichever way the site keeps it: publishedState works redirects out
-  // only once the site has a draft, so a first draft made meanwhile would otherwise change how the same ones read.
-  const entries = new Set(Object.values(live.collections ?? {}).flatMap((c) => Object.keys(c?.entries ?? {})));
-  const redirects = resolveRedirects(withRecord, 'website').live.flatMap((r) =>
-    r.page ? (Object.hasOwn(live.pages, r.page.id) ? [[r.from, r.to, r.page.id]] : []) : r.entry ? (entries.has(r.entry.entry.id) ? [[r.from, r.to, r.entry.entry.id]] : []) : [[r.from, r.to]]
-  );
+  // The old addresses as the site keeps them, which the website's redirects and archive pages are worked out from:
+  // publishedState works them out only once the site has a draft, so a first draft made meanwhile would otherwise
+  // change how the same ones read.
   const { redirects: _redirects, ...ownSite } = site;
   void _redirects;
+  const redirects = state.site.redirects ?? [];
   // An image or a document added to the library reaches the website only once something links to or shows it, which is
   // an edit of its own; one removed is taken off what showed it. So only those both projects hold are compared. Every
   // font the library holds is offered by the website's styles (shared/fonts), so a font added or removed counts.
@@ -36,9 +31,9 @@ function websiteInputs(state: ProjectState, record: PublishedDoc | undefined, li
 }
 
 /**
- * Whether two plain values hold the same content: objects compared key by key whatever order their keys are in (a
- * document read back from disk, or put back by Undo, may list them in another), with a key holding `undefined` the same
- * as a missing one; arrays item by item, in order.
+ * Whether two plain values hold the same content: objects key by key, in order (the order of a collection's categories
+ * is the order the website lists them in), with a key holding `undefined` the same as a missing one; arrays item by
+ * item, in order.
  */
 function sameContent(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
@@ -48,7 +43,8 @@ function sameContent(a: unknown, b: unknown): boolean {
   const y = b as Record<string, unknown>;
   const keys = (o: Record<string, unknown>) => Object.keys(o).filter((k) => o[k] !== undefined);
   const kx = keys(x);
-  return kx.length === keys(y).length && kx.every((k) => Object.hasOwn(y, k) && sameContent(x[k], y[k]));
+  const ky = keys(y);
+  return kx.length === ky.length && kx.every((k, i) => k === ky[i] && sameContent(x[k], y[k]));
 }
 
 /**

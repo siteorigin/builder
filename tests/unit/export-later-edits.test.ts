@@ -212,12 +212,19 @@ describe('laterWebsiteEdits', () => {
     expect(laterWebsiteEdits(withAsset(s, 'a_serif', font), s)).toBe(true);
   });
 
-  it('ignores the same content with its keys in another order', () => {
+  it('takes a field set to nothing as one left out', () => {
+    const start = base();
+    const { description: _description, ...home } = start.pages[start.site.homePageId];
+    void _description;
+    const s = { ...start, pages: { ...start.pages, [home.id]: home } };
+    expect(laterWebsiteEdits(s, { ...s, pages: { ...s.pages, [home.id]: { ...home, description: undefined } } })).toBe(false);
+    expect(laterWebsiteEdits(s, { ...s, pages: { ...s.pages, [home.id]: { ...home, description: 'Books and coffee' } } })).toBe(true);
+  });
+
+  it('sees an old address removed that led nowhere, which still kept its address from an archive page', () => {
     const s = base();
-    const home = s.pages[s.site.homePageId];
-    const reordered = Object.fromEntries(Object.entries(s.site).reverse()) as ProjectState['site'];
-    const pages = Object.fromEntries(Object.entries(s.pages).reverse());
-    expect(laterWebsiteEdits(s, { ...s, site: reordered, pages: { ...pages, [home.id]: Object.fromEntries(Object.entries(home).reverse()) as typeof home } })).toBe(false);
+    const kept = { ...s, site: { ...s.site, redirects: [{ from: '/blog/category/news/', to: '/nowhere/', custom: true as const }] } };
+    expect(laterWebsiteEdits(kept, s)).toBe(true);
   });
 
   it('ignores a first draft made beside an old address the author kept, which still leads where it did', () => {
