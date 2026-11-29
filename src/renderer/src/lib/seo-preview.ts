@@ -14,7 +14,7 @@ import { serpAddress, serpSnippet, type SerpAddress, type SerpDevice, type SerpR
 import { publicUrl } from '@shared/public-url';
 import { agentDiscovery, LLMS_TXT_FILE } from '@shared/llms';
 import { isArticleDate } from '@shared/articles';
-import { pageStructuredDataFinding, SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@engine/seo-rules';
+import { entryStructuredDataFinding, pageStructuredDataFinding, SEO_DESCRIPTION_RANGE, SEO_TITLE_RANGE } from '@engine/seo-rules';
 import { archiveMetadata, createSeoResolver, entryMetadata, pageMetadata, sameAddress, type SeoMetadata } from '@generator/seo-metadata';
 import type { ArchivePage } from '@shared/archives';
 import { documentGraph } from '@generator/structured-data';
@@ -307,5 +307,5 @@ export function structuredPreview(state: ProjectState, subject: SeoSubject): Str
       graph = { kind: 'error', message: e instanceof Error ? e.message : String(e) };
     }
   }
-  return { status, problem: pageStructuredDataFinding(state, meta), graph };
+  return { status, problem: pageStructuredDataFinding(state, meta) ?? entryStructuredDataFinding(state, meta), graph };
 }

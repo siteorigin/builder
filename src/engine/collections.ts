@@ -32,6 +32,7 @@ import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { archivePages, archivePathTail, archiveRoute, type ArchivePage } from '@shared/archives';
 import { customFieldName, entryFieldLabel, entryFieldSchema } from '@shared/entry-fields';
 import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
+import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredData } from '@shared/entry-structured-data';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { addressSlug, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
 import { articleOnly, isImageBlock, isRichBlock } from '@shared/richtext';
@@ -609,6 +610,14 @@ function browseOf(settings: CollectionDoc, input: CollectionBrowse): CollectionB
   return storedBrowse({ ...settings, browse: input });
 }
 
+/** Sets or removes what a collection's entries are for search engines (shared/entry-structured-data.ts), checked against its fields. */
+function setStructuredData(settings: CollectionDoc, input: unknown) {
+  const c = checkCollectionStructuredData(input, settings.fields);
+  if (!c.ok) fail(`${settings.name}: ${c.message}`);
+  else if (c.value) settings.structuredData = c.value;
+  else delete settings.structuredData;
+}
+
 /** Sets or removes a collection's browsing (see browseOf). */
 function setBrowse(settings: CollectionDoc, browse: CollectionBrowse | undefined) {
   if (browse) settings.browse = browse;
@@ -648,6 +657,7 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   if (op.termArchives !== undefined) settings.termArchives = op.termArchives;
   if (typeof op.rss === 'boolean') settings.rss = op.rss;
   if (op.browse) setBrowse(settings, browseOf(settings, op.browse));
+  if (op.structuredData) setStructuredData(settings, op.structuredData);
   state.collections[op.collectionId] = { settings, entries: {} };
   if (op.archiveTemplate) setArchiveLayout(state, state.collections[op.collectionId], op.archiveTemplate);
   return { collectionId: op.collectionId, ...(route !== undefined ? { route } : {}) };
@@ -781,7 +791,15 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     c.settings.fields = fields;
     // A filter or sort whose field has gone, or no longer gives that control, goes with it.
     if (op.browse === undefined && c.settings.browse !== undefined) setBrowse(c.settings, storedBrowse(c.settings));
+    // So does a fact read from such a field: it is read from nothing, and the type stays.
+    if (op.structuredData === undefined && c.settings.structuredData !== undefined) {
+      const kept = prunedStructuredData(c.settings.structuredData, fields);
+      if (kept) c.settings.structuredData = kept;
+      else delete c.settings.structuredData;
+    }
   }
+  if (op.structuredData === null) delete c.settings.structuredData;
+  else if (op.structuredData !== undefined) setStructuredData(c.settings, op.structuredData);
   // Once its fields and groupings are what the change makes them.
   if (op.browse === null) delete c.settings.browse;
   else if (op.browse !== undefined) setBrowse(c.settings, browseOf(c.settings, op.browse));
@@ -969,7 +987,10 @@ export function entryReferenceUses(state: ProjectState, entryIds: string | Reado
 }
 
 type EntryFields = Partial<
-  Pick<Op<'entry.update'>, 'title' | 'slug' | 'publishedAt' | 'updatedAt' | 'draft' | 'author' | 'excerpt' | 'featuredImage' | 'featuredImageAlt' | 'terms' | 'values' | 'body' | 'seoTitle' | 'description' | 'socialImage' | 'canonical' | 'noindex' | 'searchHidden'>
+  Pick<
+    Op<'entry.update'>,
+    'title' | 'slug' | 'publishedAt' | 'updatedAt' | 'draft' | 'author' | 'excerpt' | 'featuredImage' | 'featuredImageAlt' | 'terms' | 'values' | 'body' | 'seoTitle' | 'description' | 'socialImage' | 'canonical' | 'noindex' | 'searchHidden' | 'structuredType'
+  >
 >;
 
 function date(v: string, what: string): string {
@@ -1065,7 +1086,7 @@ function applyEntryFields(state: ProjectState, c: Collection, entry: EntryDoc, o
  * with none keeps no settings object at all, as entries stored before they existed have none.
  */
 function applyEntrySeo(state: ProjectState, entry: EntryDoc, op: EntryFields, label: string) {
-  if (op.seoTitle === undefined && op.description === undefined && op.socialImage === undefined && op.canonical === undefined && op.noindex === undefined && op.searchHidden === undefined) return;
+  if (op.seoTitle === undefined && op.description === undefined && op.socialImage === undefined && op.canonical === undefined && op.noindex === undefined && op.searchHidden === undefined && op.structuredType === undefined) return;
   const seo: EntrySeo = entry.seo && typeof entry.seo === 'object' ? { ...entry.seo } : {};
   const text = (k: 'title' | 'description', v: string | undefined) => {
     if (v === undefined) return;
@@ -1091,6 +1112,9 @@ function applyEntrySeo(state: ProjectState, entry: EntryDoc, op: EntryFields, la
     if (op[k] === true) seo[k] = true;
     else if (op[k] === false) delete seo[k];
   }
+  // Its own type, or back to its collection's.
+  if (op.structuredType === null) delete seo.structuredType;
+  else if (op.structuredType !== undefined) seo.structuredType = op.structuredType;
   if (Object.keys(seo).length) entry.seo = seo;
   else delete entry.seo;
 }
@@ -1316,6 +1340,11 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
     else if (routed && hasArchivePages(s)) claim(s.route!, `the ${s.name} collection`, owner);
     const settingProblem = collectionSettingProblem(s);
     if (settingProblem) out.push({ severity: 'error', code: 'COLLECTION_INVALID', message: `${name}: ${settingProblem}`, owner, site: 'settings' });
+    // The website reads what it can of a hand-edited one (a fact read from a field that has gone is read from nothing).
+    if (s.structuredData !== undefined) {
+      const sd = checkCollectionStructuredData(s.structuredData, s.fields && typeof s.fields === 'object' ? s.fields : {});
+      if (!sd.ok) out.push({ severity: 'warning', code: 'STRUCTURED_DATA_INVALID', message: `${name}: what its entries are for search engines can’t all be used. ${sd.message}`, owner, site: 'structuredData' });
+    }
     const taxonomies = s.taxonomies && typeof s.taxonomies === 'object' ? s.taxonomies : {};
     const fields = s.fields && typeof s.fields === 'object' ? s.fields : {};
     if (taxonomies !== s.taxonomies || Object.entries(taxonomies).some(([id, t]) => !isTermId(id) || typeof t?.label !== 'string' || !t.terms || typeof t.terms !== 'object'))
@@ -1376,6 +1405,8 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
       }
       if (seo?.canonical !== undefined && !storedCanonical(seo.canonical))
         out.push({ severity: 'warning', code: 'CANONICAL_INVALID', message: `${what}: its canonical URL is not a full http(s) address, so its own public URL is used.`, owner: eo, site: 'canonical' });
+      if (seo?.structuredType !== undefined && !isEntryStructuredType(seo.structuredType))
+        out.push({ severity: 'warning', code: 'STRUCTURED_DATA_INVALID', message: `${what}: “${String(seo.structuredType).slice(0, 40)}” is not a type its page can be, so it is what its collection’s entries are.`, owner: eo, site: 'structuredType' });
       for (const [tax, ids] of Object.entries(e.terms && typeof e.terms === 'object' ? e.terms : {})) {
         const t = own(taxonomies, tax);
         const unknown = Array.isArray(ids) ? ids.filter((id) => !t || !Object.hasOwn(t.terms ?? {}, id)) : [String(ids)];

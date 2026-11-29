@@ -1,4 +1,5 @@
 import { axesOf, selectedVariants } from '@shared/variants';
+import { collectionEntryType } from '@shared/entry-structured-data';
 import { storedBrowse } from '@shared/collection-browse';
 import { archiveLoopIds } from '@generator/collection-browse';
 import { agentDiscovery, oneLine } from '@shared/llms';
@@ -400,6 +401,10 @@ export function collectionsSummary(state: ProjectState) {
         entries: entries.length,
         published: entries.filter((e) => e?.draft === false).length,
         ...(fields.length ? { fields } : {}),
+        // What its entries' pages are about for search engines, and the fields that state each type's facts
+        // (define_collection's structuredData replaces it whole).
+        ...(s ? { entryType: collectionEntryType(s) } : {}),
+        ...(s?.structuredData && typeof s.structuredData === 'object' ? { structuredData: s.structuredData } : {}),
         taxonomies,
         // What visitors can do on its index and in the listings that browse it (define_collection's browse replaces it
         // whole), and whether the index's own design keeps it from the index: one with no loop over the page's entries.

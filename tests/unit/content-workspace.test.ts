@@ -21,8 +21,11 @@ import {
   pluralNoun,
   withArticle,
   customCollectionOps,
+  draftEntryType,
+  draftFactFields,
   draftFeedChoice,
   draftInFeed,
+  draftMappedTypes,
   entryNoun,
   entryNounLower,
   fieldNameFor,
@@ -68,6 +71,8 @@ describe('starter collections', () => {
     expect(team.settings.kind).toBe('structured');
     expect(hasDetailPages(team.settings) || hasArchivePages(team.settings)).toBe(false);
     expect(Object.keys(team.settings.fields)).toEqual(['role', 'department', 'photo', 'featured']);
+    // Given pages, each member's is about a person with their role (#1913).
+    expect(team.settings.structuredData).toEqual({ type: 'Person', fields: { Person: { jobTitle: 'role' } } });
     expect(entryNoun(team)).toBe('Team member');
     expect(entryNounLower(team)).toBe('team member');
     const { ops, ref } = newPostOps(s, 'team', 'Ana Ruiz');
@@ -463,6 +468,71 @@ describe('the schema dialog', () => {
       expect(validateOperation({ type: 'collection.update', collectionId: 'team', fields: { [name]: { type: 'string', label, default: '' } } }).ok, `${label} → ${name}`).toBe(true);
       expect(name in Object.prototype).toBe(false);
     }
+  });
+});
+
+describe('what the schema dialog says entries are for search engines (#1913)', () => {
+  const shop = () => {
+    const s = createStarterState('business', 'Riverside Studio', false);
+    return run(s, [
+      { type: 'collection.create', collectionId: 'shop', kind: 'structured', route: '/shop/', fields: { cost: { type: 'number', label: 'Cost' }, starts: { type: 'date', label: 'Starts' } } } as EditOperation,
+      { type: 'entry.create', collectionId: 'shop', entryId: 'en_bowl1', title: 'Bowl', values: { cost: 12 } } as EditOperation
+    ]);
+  };
+
+  it('saves the type, its currency and a fact read from a field added in the same save, under the name it is given', () => {
+    const s = shop();
+    const c = s.collections.shop;
+    const draft = schemaDraftOf(c);
+    expect(draft.entryType).toBe('');
+    expect(draftEntryType(c, draft)).toBe('WebPage');
+    expect(draftMappedTypes(c, draft)).toEqual([]);
+    const typed = {
+      ...draft,
+      entryType: 'Product' as const,
+      currency: 'eur',
+      fields: [...draft.fields, { name: '', schema: newFieldSchema('enum', 'Stock', 'shop'), added: true, key: 'new-1' }]
+    };
+    expect(draftMappedTypes(c, typed)).toEqual(['Product']);
+    expect(draftFactFields(typed, 'price')).toEqual([{ key: 'cost', label: 'Cost' }]);
+    expect(draftFactFields(typed, 'availability')).toEqual([{ key: 'new-1', label: 'Stock' }]);
+    const mapped = { ...typed, factFields: { Product: { price: 'cost', availability: 'new-1' } } };
+    const settled = settleDraft(c, mapped);
+    if (typeof settled === 'string') throw new Error(settled);
+    const op = schemaUpdateOp(c, settled)!;
+    expect(op.structuredData).toEqual({ type: 'Product', currency: 'EUR', fields: { Product: { price: 'cost', availability: 'stock' } } });
+    const saved = run(s, [op]);
+    expect(saved.collections.shop.settings.structuredData).toEqual({ type: 'Product', currency: 'EUR', fields: { Product: { price: 'cost', availability: 'stock' } } });
+    // Opened again and saved untouched, nothing changes.
+    expect(schemaUpdateOp(saved.collections.shop, schemaDraftOf(saved.collections.shop))).toBeNull();
+  });
+
+  it('saves no currency the dialog no longer shows, and leaves one that is not three letters A to Z for the engine to refuse', () => {
+    const c = shop().collections.shop;
+    const draft = schemaDraftOf(c);
+    expect(schemaUpdateOp(c, { ...draft, entryType: 'Person', currency: 'XYZ' })!.structuredData).toEqual({ type: 'Person' });
+    expect(schemaUpdateOp(c, { ...draft, entryType: 'Product', currency: 'uſd' })!.structuredData).toEqual({ type: 'Product', currency: 'uſd' });
+    expect(() => run(shop(), [schemaUpdateOp(c, { ...draft, entryType: 'Product', currency: 'uſd' })!])).toThrow(/not a currency code/);
+  });
+
+  it('maps the fields of a type an entry is set to, and drops a fact whose field is removed', () => {
+    let s = run(shop(), [
+      { type: 'collection.update', collectionId: 'shop', structuredData: { type: 'Product', fields: { Product: { price: 'cost' }, Event: { startDate: 'starts' } } } } as EditOperation,
+      { type: 'entry.update', collectionId: 'shop', entryId: 'en_bowl1', structuredType: 'Event' } as EditOperation
+    ]);
+    const c = s.collections.shop;
+    const draft = schemaDraftOf(c);
+    expect(draftMappedTypes(c, draft)).toEqual(['Product', 'Event']);
+    const removed = { ...draft, fields: draft.fields.filter((f) => f.name !== 'starts') };
+    const settled = settleDraft(c, removed);
+    if (typeof settled === 'string') throw new Error(settled);
+    const op = schemaUpdateOp(c, settled)!;
+    expect(op.structuredData).toEqual({ type: 'Product', fields: { Product: { price: 'cost' } } });
+    s = run(s, [op]);
+    expect(s.collections.shop.settings.structuredData).toEqual({ type: 'Product', fields: { Product: { price: 'cost' } } });
+    // Back to its kind: the setting goes.
+    const cleared = schemaDraftOf(s.collections.shop);
+    expect(schemaUpdateOp(s.collections.shop, { ...cleared, entryType: '', factFields: {} })!.structuredData).toBeNull();
   });
 });
 

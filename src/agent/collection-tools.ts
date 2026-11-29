@@ -12,7 +12,8 @@ import type { Collection, CollectionFieldSchema, CollectionFieldValue, EntryDoc,
 import { COLLECTION_FIELD_TYPES, MAX_GALLERY_PHOTOS } from '@shared/types';
 import { GALLERY_CAPTION_MAX, galleryRows } from '@shared/gallery-field';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import type { EditOperation } from '@shared/ops';
+import { COLLECTION_STRUCTURED_DATA, ENTRY_STRUCTURED_TYPE, type EditOperation } from '@shared/ops';
+import { collectionEntryType, entryType } from '@shared/entry-structured-data';
 import { assignedTermIds, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, orderedEntries, termIdFor } from '@shared/collections';
 import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
 import { taxonomyFeedUses } from '@engine/terms';
@@ -100,7 +101,8 @@ export const UPSERT_ENTRY_ARGS = z
       })
       .strict()
       .optional()
-      .describe('Change one block of the text alone, in place of body: every other block, pictures included, stays as it is.')
+      .describe('Change one block of the text alone, in place of body: every other block, pictures included, stays as it is.'),
+    structuredType: ENTRY_STRUCTURED_TYPE
   })
   .strict();
 export type ListEntriesArgs = z.infer<typeof LIST_ENTRIES_ARGS>;
@@ -368,6 +370,9 @@ export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
             ...(Object.keys(collection.settings.fields ?? {}).length ? { fields: Object.entries(collection.settings.fields ?? {}).flatMap(([name, f]) => (f && typeof f === 'object' ? [{ name, type: f.type }] : [])) } : {}),
             ...(entryValues(collection, entry, state.pages).length ? { values: entryValues(collection, entry, state.pages) } : {}),
             ...(entryRoute(collection, entry) !== undefined ? { route: entryRoute(collection, entry) } : {}),
+            // What its page is about for search engines, and whether that is its own choice rather than its collection's.
+            structuredType: entryType(collection.settings, entry),
+            ...(entry.seo?.structuredType ? { ownStructuredType: true } : {}),
             ...(isSyncedCollection(collection.settings) ? { readOnly: true } : {})
           }
         : {}),
@@ -815,7 +820,8 @@ export const DEFINE_COLLECTION_ARGS = z
       .optional()
       .describe(
         'Search, filters and sorting visitors get on every page of its index (a real estate or directory index), over every published entry, with the ready-made cards or in its own design\'s loops over the page\'s entries; and in each list connect_collection_list gives browse, over that list\'s entries only. read_project shows the current setting as browse. search: its titles, excerpts and categories, and the options of its choice filters. filters: terms.<grouping ID>, or field.<name> of an enum (pick options), boolean (yes or no) or number field (a range). sort: title, publishedAt, or field.<name> of a string, number or date field. Replaces the whole setting; null removes it.'
-      )
+      ),
+    structuredData: COLLECTION_STRUCTURED_DATA
   })
   .strict();
 export type DefineCollectionArgs = z.infer<typeof DEFINE_COLLECTION_ARGS>;
@@ -872,7 +878,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
   const issues: FieldIssue[] = [];
   const cleanup = args.removeFields !== undefined || args.removeOptions !== undefined || args.removeTaxonomies !== undefined || args.fieldOrder !== undefined;
   if (!collection && cleanup) issues.push({ field: 'removeFields', message: 'a new collection has nothing to remove or reorder: list its fields in fields, in order' });
-  const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, browse: args.browse });
+  const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, browse: args.browse, structuredData: args.structuredData });
   if (args.singularName !== undefined) settings.singularName = args.singularName.trim() || (collection ? null : undefined);
   if (settings.singularName === undefined) delete settings.singularName;
   if (args.fields) {
@@ -965,7 +971,9 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
             fields: Object.keys(now.fields ?? {}),
             taxonomies: Object.keys(now.taxonomies ?? {}),
             ...(hasDetailPages(now) && now.route ? { route: now.route } : {}),
-            ...(now.browse ? { browse: now.browse } : {})
+            ...(now.browse ? { browse: now.browse } : {}),
+            entryType: collectionEntryType(now),
+            ...(now.structuredData ? { structuredData: now.structuredData } : {})
           }
         : {}),
       // A choice field whose default was removed starts new entries on the first choice it has left.
