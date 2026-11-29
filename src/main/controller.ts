@@ -1825,7 +1825,9 @@ export class Controller {
         workspace = {};
       }
       // How its sources last synced (#1859), read now so its first snapshot says so.
-      const syncStatus = await readSourceSyncStatus(session.local(SOURCE_SYNC_FILE));
+      const read = await readSourceSyncStatus(session.local(SOURCE_SYNC_FILE));
+      if (read.unread) this.syncStatusUnread.add(session);
+      const syncStatus = read.statuses;
       const way = await this.makeWay(since).catch((e: Error) => ({ ok: false, message: `The open project could not be closed: ${e.message}` }));
       trace('open', way.ok ? 'attaching' : `not attached: ${way.message ?? 'the project open now stays'}`);
       if (!way.ok) {
@@ -1966,6 +1968,7 @@ export class Controller {
     this.copiesFailed.clear();
     this.session = session;
     this.sourceSyncStatus = syncStatus;
+    this.syncStatusOf = { session, statuses: syncStatus };
     this.keptPage = null;
     // In place before the first snapshot, so the editor opens with it.
     if (runtimeError) this.pendingStatus = runtimeError;
@@ -4817,16 +4820,60 @@ export class Controller {
   }
 
   /**
-   * Keep how a sync of source `sourceId` ended (#1859), in the project's local state and the next snapshot, while it is
-   * still the open project's and the source is still there. One the project's closing or a stop ended keeps nothing.
-   * A status that cannot be written is still shown in this opening; it is only not there when the project is next opened.
+   * Keep how a sync of source `sourceId` ended (#1859), in the project's local state and the next snapshot, while the
+   * source is still the one it synced (`binding`: its settings as the sync began, never a replacement saved meanwhile).
+   * A sync that landed is kept even when the project began closing since, while this app still holds the folder; one
+   * the closing or a stop ended keeps nothing. A status that cannot be written is still shown in this opening.
    */
-  private async keepSyncStatus(s: ProjectSession, sourceId: string, r: SourceSyncResult, current: () => boolean): Promise<void> {
-    if (!keptSyncResult(r) || !current() || s.readOnly || !Object.hasOwn(s.state.sources ?? {}, sourceId)) return;
-    const next = withSyncResult(this.sourceSyncStatus, new Set(Object.keys(s.state.sources ?? {})), sourceId, r, new Date().toISOString());
-    this.sourceSyncStatus = next;
-    await s.whileOwner(() => writeSourceSyncStatus(s.local(SOURCE_SYNC_FILE), next)).catch(() => false);
+  private async keepSyncStatus(s: ProjectSession, sourceId: string, binding: SourceDoc | undefined, r: SourceSyncResult): Promise<void> {
+    if (!binding || !keptSyncResult(r) || s.readOnly || s.state.sources?.[sourceId] !== binding) return;
+    const statuses = this.session === s ? this.sourceSyncStatus : this.closedSyncStatus(s);
+    if (!statuses) return;
+    const next = withSyncResult(statuses, new Set(Object.keys(s.state.sources ?? {})), sourceId, r, new Date().toISOString());
+    if (this.session === s) this.sourceSyncStatus = next;
+    await this.writeSyncStatus(s, next);
     if (this.session === s && !this.closing) this.sendSnapshot();
+  }
+
+  /** The statuses of a project that has closed since its sync began: those it had, kept until the next opening. */
+  private closedSyncStatus(s: ProjectSession): Record<string, SourceSyncStatus> | null {
+    return this.syncStatusOf?.session === s ? this.syncStatusOf.statuses : null;
+  }
+
+  /** The project and statuses the editor last showed, so a sync that ends as its project closes still has them. */
+  private syncStatusOf: { session: ProjectSession; statuses: Record<string, SourceSyncStatus> } | null = null;
+
+  /** Statuses are written one at a time, in the order they were made, so the file always ends as the last one left it. */
+  private syncStatusWrites: Promise<unknown> = Promise.resolve();
+
+  /** Write `statuses` as project `s`'s, after any write before it, while this app still owns the project. */
+  private writeSyncStatus(s: ProjectSession, statuses: Record<string, SourceSyncStatus>): Promise<void> {
+    if (this.session === s) this.syncStatusOf = { session: s, statuses };
+    // An opening whose file could not be read writes none over it: it may hold other sources' statuses.
+    if (this.syncStatusUnread.has(s)) return Promise.resolve();
+    const write = this.syncStatusWrites.then(() => s.whileOwner(() => writeSourceSyncStatus(s.local(SOURCE_SYNC_FILE), statuses)).catch(() => false));
+    this.syncStatusWrites = write;
+    return write.then(() => undefined);
+  }
+
+  /** Openings whose sync status file was there but could not be read. */
+  private syncStatusUnread = new WeakSet<ProjectSession>();
+
+  /**
+   * Source `sourceId`'s status once its settings are saved (`was`: as they were before, null for a new connection):
+   * new or changed settings start with no syncs, whatever the source synced under that ID or those settings before; the
+   * same settings saved again keep their last success, and drop a failure, as the save tested them first. Made in the
+   * same turn as the save, so no sync of the new settings can end before it.
+   */
+  private syncStatusAfterSave(s: ProjectSession, sourceId: string, was: SourceDoc | null): Promise<void> {
+    if (this.session !== s || !Object.hasOwn(this.sourceSyncStatus, sourceId)) return Promise.resolve();
+    const saved = s.state.sources?.[sourceId];
+    const { [sourceId]: status, ...rest } = this.sourceSyncStatus;
+    const same = !!was && !!saved && sourceFingerprint(was) === sourceFingerprint(saved);
+    this.sourceSyncStatus = same && status.lastSuccessAt ? { ...rest, [sourceId]: { lastSuccessAt: status.lastSuccessAt } } : rest;
+    const written = this.writeSyncStatus(s, this.sourceSyncStatus);
+    if (!this.closing) this.sendSnapshot();
+    return written;
   }
 
   /** The source syncs in progress: each is ended when its project closes. */
@@ -4851,6 +4898,8 @@ export class Controller {
     try {
       return (result = await this.serialImport(async () => {
         if (!current()) return closed;
+        // The source as this sync reads it: its status is kept only while that is still the source.
+        const binding = Object.hasOwn(s.state.sources ?? {}, sourceId) ? s.state.sources![sourceId] : undefined;
         const r = await syncSource(
           {
             session: s,
@@ -4864,7 +4913,7 @@ export class Controller {
           sourceId
         );
         // Kept before the next import's turn, so two syncs one after another are kept in the order they ended.
-        await this.keepSyncStatus(s, sourceId, r, current);
+        await this.keepSyncStatus(s, sourceId, binding, r);
         return r;
       }));
     } finally {
@@ -4942,16 +4991,11 @@ export class Controller {
     if (this.aiBusy()) return { ok: false, message: 'The AI is making changes. Stop it before changing a source.' };
     const r = await s.apply({ operations: [{ ...draft, type: 'source.upsert' } as EditOperation], expectedRevision: revision }, { label: `Save “${draft.name.trim()}”`, source: 'user' });
     if (!r.ok) return { ok: false, message: r.error?.code === 'STALE_REVISION' ? 'The project changed while the source was being tested. Save it again.' : (r.error?.message ?? 'The source could not be saved.') };
+    const kept = this.syncStatusAfterSave(s, draft.sourceId, now);
     // Tested and saved here: these settings may sign in with the user's secrets.
     const saved = s.state.sources?.[draft.sourceId];
     if (saved) await sourceStores(s).approvals.approve(s.state.manifest.projectId, saved).catch(() => undefined);
-    // A new connection has no syncs yet, whatever one of the same ID did before it was detached.
-    if (!now && Object.hasOwn(this.sourceSyncStatus, draft.sourceId) && this.session === s) {
-      const { [draft.sourceId]: _gone, ...rest } = this.sourceSyncStatus;
-      this.sourceSyncStatus = rest;
-      await s.whileOwner(() => writeSourceSyncStatus(s.local(SOURCE_SYNC_FILE), rest)).catch(() => false);
-      if (this.session === s && !this.closing) this.sendSnapshot();
-    }
+    await kept;
     return { ok: true, revision: r.revision };
   }
 

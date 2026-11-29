@@ -10,7 +10,7 @@ import type { SourceSyncStatus } from '@shared/api';
 
 /** Renderer code, outside the Node type-check project: loaded by path at run time. */
 const NOTE_PATH = '../../src/renderer/src/panels/SourceSyncNote';
-type Props = { name: string | undefined; attached: boolean; syncing: boolean; status: SourceSyncStatus | undefined; canSync: boolean; onSync?: () => void };
+type Props = { name: string | undefined; attached: boolean; orphaned?: boolean; syncing: boolean; status: SourceSyncStatus | undefined; canSync: boolean; onSync?: () => void };
 let SourceSyncNote: FunctionComponent<Props>;
 
 beforeAll(async () => {
@@ -26,7 +26,7 @@ describe('a synced collection’s note', () => {
   it('says when its entries were last synced, and offers no retry while that sync stands', () => {
     const m = html({ status: { lastSuccessAt: OK } });
     expect(m).toContain(`<time dateTime="${OK}">`);
-    expect(text(m)).toMatch(/^Synced from Stock API on .+: its entries are changed there\.$/);
+    expect(text(m)).toMatch(/^Synced from Stock API: its entries are changed there\. Last synced on .+\.$/);
     expect(m).not.toContain('<button');
   });
 
@@ -35,7 +35,7 @@ describe('a synced collection’s note', () => {
     expect(m).toContain('is-failed');
     expect(m).toContain(`<time dateTime="${FAILED}">`);
     expect(m).toContain(`<time dateTime="${OK}">`);
-    expect(text(m)).toMatch(/^The last sync from Stock API failed on .+\. The source could not be reached\. The last sync that succeeded was on .+\.Try again$/);
+    expect(text(m)).toMatch(/^The last sync from Stock API failed on .+\. The source could not be reached, or did not send its records\. The last sync that succeeded was on .+\.Try again$/);
   });
 
   it('says a failure with no success behind it, and a code it has no words for as a read that failed', () => {
@@ -45,8 +45,14 @@ describe('a synced collection’s note', () => {
   });
 
   it('asks for a first sync of a source only connected, and says so while one runs', () => {
-    expect(text(html({ attached: false }))).toBe('Connected to Stock API. Sync it to bring its entries in.Sync now');
+    expect(text(html({ attached: false }))).toBe('Connected to Stock API. Its entries come in with its first sync.Sync now');
     expect(text(html({ syncing: true, status: { lastFailure: { at: FAILED, code: 'network' } } }))).toBe('Syncing from Stock API…');
+  });
+
+  it('says an orphaned collection can only be detached, with no sync status or retry', () => {
+    const m = html({ name: undefined, orphaned: true, status: undefined, onSync: undefined });
+    expect(text(m)).toBe('The source these entries were synced from is no longer in the project. Detach the collection to edit them here.');
+    expect(m).not.toContain('<button');
   });
 
   it('offers no retry where the project cannot sync, and holds it while another sync runs', () => {

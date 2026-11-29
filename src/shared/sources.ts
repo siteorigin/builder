@@ -478,7 +478,7 @@ export const sourceConversionKey = (d: { converter?: unknown; mapping?: unknown 
  * Only these codes are kept on disk; any other is kept as `failed`.
  */
 export const SOURCE_SYNC_FAILURES: Readonly<Record<string, string>> = {
-  network: 'The source could not be reached.',
+  network: 'The source could not be reached, or did not send its records.',
   auth: 'The source refused its credentials.',
   timeout: 'It took too long, so it was stopped.',
   stale: 'The project changed while it was syncing.',
@@ -486,7 +486,7 @@ export const SOURCE_SYNC_FAILURES: Readonly<Record<string, string>> = {
   secrets: 'The secrets it signs in with could not be read.',
   secret: 'What the source sent holds one of your secrets.',
   converter: 'Its converter could not put the records in shape.',
-  invalid: 'The source sent records its collection cannot hold.',
+  invalid: 'What the source sent could not be read as entries of its collection.',
   'too-large': 'The source holds more than one sync can bring.',
   image: 'A picture could not be fetched.',
   'adapter-unavailable': 'This kind of source cannot be read by this version of the app.',

@@ -3,7 +3,7 @@
  * replaces the last one and clears a failure, a failure is kept beside the last success, sources the project no longer
  * has go, and a file this app did not write is read as none.
  */
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -40,22 +40,34 @@ describe('a source’s sync status', () => {
 
   it('reads back what it wrote, and none from a missing, damaged or linked file', async () => {
     const path = local();
-    expect(await readSourceSyncStatus(path)).toEqual({});
+    expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });
     const statuses = { stock: { lastSuccessAt: '2026-11-28T09:30:00.000Z', lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'network' } } };
     expect(await writeSourceSyncStatus(path, statuses)).toBe(true);
     expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual({ sources: statuses });
-    expect(await readSourceSyncStatus(path)).toEqual(statuses);
+    expect(await readSourceSyncStatus(path)).toEqual({ statuses });
 
     writeFileSync(path, '{"sources":{"stock":{"lastSuccessAt":"not a time"}}}');
-    expect(await readSourceSyncStatus(path)).toEqual({});
+    expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });
     writeFileSync(path, 'not json');
-    expect(await readSourceSyncStatus(path)).toEqual({});
+    expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });
 
     // A link to another project's file is never read through.
     const other = local();
     await writeSourceSyncStatus(other, statuses);
     rmSync(path);
     symlinkSync(other, path);
-    expect(await readSourceSyncStatus(path)).toEqual({});
+    expect(await readSourceSyncStatus(path)).toEqual({ statuses: {} });
+  });
+
+  it('reads a file it cannot open now as unread, so nothing is written over it, and an unknown code as a failed read', async () => {
+    const path = local();
+    writeFileSync(path, JSON.stringify({ sources: { stock: { lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'from-a-later-app' } } } }));
+    expect(await readSourceSyncStatus(path)).toEqual({ statuses: { stock: { lastFailure: { at: '2026-11-29T14:05:00.000Z', code: 'failed' } } } });
+    chmodSync(path, 0o000);
+    try {
+      expect(await readSourceSyncStatus(path)).toEqual({ statuses: {}, unread: true });
+    } finally {
+      chmodSync(path, 0o600);
+    }
   });
 });

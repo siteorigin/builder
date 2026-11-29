@@ -12,14 +12,38 @@ function When({ at }: { at: string }) {
 /**
  * The note under a synced collection's head (#1859): where its entries are changed, when the editor last brought them in
  * from the source, and a failed sync since then, which stays until a sync succeeds, with a way to try again. `attached`:
- * the collection holds the source's entries (its first sync landed); before that it is only connected.
+ * the collection holds the source's entries (its first sync landed); before that it is only connected. `orphaned`: it is
+ * attached to a source the project no longer has, so it can only be detached.
  */
-export function SourceSyncNote({ name, attached, syncing, status, canSync, onSync }: { name: string | undefined; attached: boolean; syncing: boolean; status: SourceSyncStatus | undefined; canSync: boolean; onSync?: () => void }) {
+export function SourceSyncNote({
+  name,
+  attached,
+  orphaned = false,
+  syncing,
+  status,
+  canSync,
+  onSync
+}: {
+  name: string | undefined;
+  attached: boolean;
+  orphaned?: boolean;
+  syncing: boolean;
+  status: SourceSyncStatus | undefined;
+  canSync: boolean;
+  onSync?: () => void;
+}) {
   if (syncing)
     return (
       <div className="posts-source-note">
         <Spinner decorative />
-        <span>Syncing from {name ?? 'its source'}…</span>
+        <span className="posts-source-text">Syncing from {name ?? 'its source'}…</span>
+      </div>
+    );
+  if (orphaned)
+    return (
+      <div className="posts-source-note">
+        <Plug aria-hidden="true" />
+        <span className="posts-source-text">The source these entries were synced from is no longer in the project. Detach the collection to edit them here.</span>
       </div>
     );
   const failure = status?.lastFailure;
@@ -33,7 +57,7 @@ export function SourceSyncNote({ name, attached, syncing, status, canSync, onSyn
     return (
       <div className="posts-source-note is-failed" data-testid="source-sync-failed">
         <AlertTriangle aria-hidden="true" />
-        <span>
+        <span className="posts-source-text">
           {attached ? 'The last sync' : 'The first sync'} from {name ?? 'its source'} failed on <When at={failure.at} />. {SOURCE_SYNC_FAILURES[sourceSyncFailureCode(failure.code)]}{' '}
           {success ? (
             <>
@@ -53,10 +77,10 @@ export function SourceSyncNote({ name, attached, syncing, status, canSync, onSyn
       <Plug aria-hidden="true" />
       <span>
         {!attached ? (
-          `Connected to ${name ?? 'an external source'}. Sync it to bring its entries in.`
+          `Connected to ${name ?? 'an external source'}. Its entries come in with its first sync.`
         ) : success ? (
           <>
-            Synced from {name ?? 'an external source'} on <When at={success} />: its entries are changed there.
+            Synced from {name ?? 'an external source'}: its entries are changed there. Last synced on <When at={success} />.
           </>
         ) : (
           `Synced from ${name ?? 'an external source'}: its entries are changed there.`

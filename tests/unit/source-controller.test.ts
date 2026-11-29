@@ -216,7 +216,7 @@ describe('how a source last synced (#1859)', () => {
     const failed = c.snapshot()!.sourceSyncStatus!.team;
     expect(failed).toEqual({ lastSuccessAt: first.lastSuccessAt, lastFailure: { at: expect.any(String), code: 'network' } });
     // Only the times and the failure's code are kept on disk, never its words.
-    expect(readFileSync(join(dir, '.siteorigin', 'source-sync.json'), 'utf8')).not.toContain('503');
+    expect(JSON.parse(readFileSync(join(dir, '.siteorigin', 'source-sync.json'), 'utf8'))).toEqual({ sources: { team: failed } });
 
     // Reopened, the project says the same.
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
@@ -227,8 +227,20 @@ describe('how a source last synced (#1859)', () => {
     env.syncReply = twoRecords;
     expect(await c.syncSource('team', c.openingKey!)).toMatchObject({ ok: true, unchanged: 2 });
     const again = c.snapshot()!.sourceSyncStatus!.team;
-    expect(again.lastFailure).toBeUndefined();
+    expect(again).toEqual({ lastSuccessAt: expect.any(String) });
     expect(Date.parse(again.lastSuccessAt!)).toBeGreaterThanOrEqual(Date.parse(failed.lastFailure!.at));
+
+    // The same settings saved again keep their last sync; other settings start with none, as nothing synced them yet.
+    const saved = c.session!.state.sources!.team;
+    env.syncReply = { ok: false, code: 'network' };
+    await c.syncSource('team', c.openingKey!);
+    env.syncReply = undefined;
+    expect(await c.saveSource(structuredClone(plain), c.openingKey!, sourceFingerprint(saved))).toMatchObject({ ok: true });
+    expect(c.snapshot()!.sourceSyncStatus).toEqual({ team: again });
+    expect(await c.saveSource({ ...plain, config: { url: 'https://api.example/people' } }, c.openingKey!, sourceFingerprint(c.session!.state.sources!.team))).toMatchObject({ ok: true });
+    expect(c.snapshot()!.sourceSyncStatus).toEqual({});
+    expect((await c.trustAndOpen(dir)).ok).toBe(true);
+    expect(c.snapshot()!.sourceSyncStatus).toEqual({});
   });
 
   it('keeps a failed first sync, nothing from a sync the project refused before it began, and starts a reconnected source afresh', async () => {
@@ -239,7 +251,7 @@ describe('how a source last synced (#1859)', () => {
     expect(c.snapshot()!.sourceSyncStatus).toEqual({ team: { lastFailure: { at: expect.any(String), code: 'unapproved' } } });
     // From an opening that has ended, nothing is synced or kept.
     expect(await c.syncSource('team', 'another opening')).toMatchObject({ ok: false });
-    expect(c.snapshot()!.sourceSyncStatus!.team.lastFailure!.code).toBe('unapproved');
+    expect(c.snapshot()!.sourceSyncStatus).toEqual({ team: { lastFailure: { at: expect.any(String), code: 'unapproved' } } });
 
     // Detached and connected again under the same ID: the new connection has no syncs yet.
     expect((await c.session!.apply({ operations: [{ type: 'source.remove', sourceId: 'team' } as EditOperation] }, { label: 'Detach', source: 'user' })).ok).toBe(true);

@@ -29,23 +29,33 @@ const FILE_SCHEMA = z.object({ sources: z.record(z.string().max(64), STATUS_SCHE
 
 /**
  * The statuses kept at `path`: none while there is no file, nor when what is there is not one this app wrote (a link,
- * too large, another shape), which the next sync writes over.
+ * too large, another shape), which the next sync writes over. A file there that cannot be read now (its permissions,
+ * the disk) is `unread`: shown as none, and never written over, as it may hold other sources' statuses.
  */
-export async function readSourceSyncStatus(path: string): Promise<Record<string, SourceSyncStatus>> {
+export async function readSourceSyncStatus(path: string): Promise<{ statuses: Record<string, SourceSyncStatus>; unread?: true }> {
+  let text: string;
   try {
     const dir = await fs.lstat(dirname(path)).catch(() => null);
-    if (dir && !dir.isDirectory()) return {};
-    const read = FILE_SCHEMA.safeParse(JSON.parse((await readRegularFile(path, MAX_FILE_BYTES)).toString('utf8')));
-    if (!read.success) return {};
-    const out: Record<string, SourceSyncStatus> = {};
-    for (const [id, status] of Object.entries(read.data.sources)) {
-      if (id === '__proto__') continue;
-      out[id] = status.lastFailure ? { ...status, lastFailure: { ...status.lastFailure, code: sourceSyncFailureCode(status.lastFailure.code) } } : status;
-    }
-    return out;
-  } catch {
-    return {};
+    if (dir && !dir.isDirectory()) return { statuses: {}, unread: true };
+    text = (await readRegularFile(path, MAX_FILE_BYTES)).toString('utf8');
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    // None yet, or not a file of statuses at all (a link, a folder, too large): the next sync writes a new one.
+    return code && code !== 'ENOENT' && code !== 'ELOOP' ? { statuses: {}, unread: true } : { statuses: {} };
   }
+  let read;
+  try {
+    read = FILE_SCHEMA.safeParse(JSON.parse(text));
+  } catch {
+    return { statuses: {} };
+  }
+  if (!read.success) return { statuses: {} };
+  const statuses: Record<string, SourceSyncStatus> = {};
+  for (const [id, status] of Object.entries(read.data.sources)) {
+    if (id === '__proto__') continue;
+    statuses[id] = status.lastFailure ? { ...status, lastFailure: { ...status.lastFailure, code: sourceSyncFailureCode(status.lastFailure.code) } } : status;
+  }
+  return { statuses };
 }
 
 /** Write `statuses` whole at `path`, in place of what was there. Resolves with whether it was written. */

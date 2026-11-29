@@ -125,7 +125,7 @@
   .posts-panel .panel-head :is(.btn, .icon-btn, .posts-switch):focus-visible { outline-offset: -2px; }
   .posts-source-note { display: flex; align-items: center; gap: 7px; margin: 0 10px 8px; padding: 6px 9px; border-radius: var(--r-md); background: var(--panel-2); border: 1px solid var(--border); font-size: 12px; line-height: 16px; color: var(--text-2); }
   .posts-source-note > svg { flex: none; width: 14px; height: 14px; color: var(--text-3); }
-  .posts-source-note > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .posts-source-note > .posts-source-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .posts-source-note.is-failed { align-items: flex-start; background: var(--amber-soft); border-color: var(--amber); color: var(--text); }
   .posts-source-note.is-failed > svg { margin-top: 1px; color: var(--amber); }
   .posts-source-sync { flex: none; align-self: center; }
