@@ -6,6 +6,7 @@ import type { AssetRecord, ChoiceOption, ChoicesProp, ElementRef, PageDoc, Graph
 import { isEntryBinding, refKey } from '@shared/types';
 import { copiesWrong } from '@shared/api';
 import { ICONS } from '@shared/icons';
+import { ICON_GROUPS, ICON_ORDER, iconName, searchIcons } from '../lib/icon-search';
 import { api, copyTextAction, getState, markDraft, setState, toast, useStore, type PendingEdit } from '../store';
 import { isImeComposing } from '../lib/ime';
 import { linkFieldProblem } from '../lib/link-problems';
@@ -54,8 +55,6 @@ import { documentDetails, documentLabels, isLibraryDocument, libraryDocuments } 
 import { assetArrived } from '../lib/import-review';
 
 export { groupFields };
-
-const sentence = (s: string) => (s ? s[0].toUpperCase() + s.slice(1) : s);
 
 /**
  * Which section of a page a link jumps to: the page's sections by their headings (a section without an ID gets one
@@ -1486,173 +1485,6 @@ export function IconGlyph({ name, size = 18 }: { name: string; size?: number }) 
       {nodes.map(([tag, attrs], i) => createElement(tag, { key: i, ...attrs }))}
     </svg>
   );
-}
-
-/** Names that read better than the icon's file name. */
-const ICON_LABELS: Record<string, string> = {
-  'building-2': 'Building',
-  'flower-2': 'Flower',
-  'circle-check': 'Check in a circle',
-  'badge-check': 'Verified badge',
-  'shield-check': 'Shield with a check',
-  'chart-line': 'Line chart',
-  'pen-tool': 'Pen',
-  'map-pin': 'Location pin',
-  'message-circle': 'Speech bubble',
-  'layout-grid': 'Grid',
-  'book-open': 'Open book',
-  'chevron-down': 'Chevron',
-  utensils: 'Knife and fork',
-  zap: 'Lightning',
-  x: 'Cross',
-  linkedin: 'LinkedIn',
-  youtube: 'YouTube',
-  github: 'GitHub',
-  'x-twitter': 'X (Twitter)'
-};
-const iconName = (k: string) => ICON_LABELS[k] ?? sentence(k.replace(/-/g, ' '));
-
-/** Words people search with for what an icon means, beside its name. */
-const ICON_WORDS: Record<string, string> = {
-  'arrow-right': 'next go forward continue more',
-  'arrow-up-right': 'external link visit open out',
-  check: 'tick yes done included',
-  'circle-check': 'tick yes done complete success included',
-  'badge-check': 'verified certified approved accredited qualified',
-  star: 'rating review favorite featured quality',
-  heart: 'love like favorite care wellbeing wedding',
-  leaf: 'eco green organic natural sustainable environment plant',
-  house: 'home residential property real estate family',
-  'building-2': 'office company commercial business apartment',
-  hammer: 'build construction builder carpentry carpenter repair renovation handyman',
-  wrench: 'repair fix maintenance service plumber plumbing mechanic tools handyman',
-  paintbrush: 'paint painter decorating decorator',
-  palette: 'color art design creative',
-  'pen-tool': 'design illustration graphic vector write edit pencil',
-  ruler: 'measure plan drawing architect design',
-  sparkles: 'new magic special clean cleaning shine spa beauty',
-  sun: 'summer day light weather solar',
-  moon: 'night evening sleep',
-  'shield-check': 'secure security safe safety protection insurance guarantee trust',
-  clock: 'time hours opening',
-  calendar: 'date booking appointment schedule event diary',
-  phone: 'call telephone mobile contact',
-  mail: 'email envelope message contact newsletter inbox',
-  'map-pin': 'location address place directions find map visit',
-  'message-circle': 'chat talk comment speech message support help question faq',
-  users: 'team people staff group community clients family',
-  user: 'person profile account customer',
-  briefcase: 'work job career business professional services',
-  'chart-line': 'growth graph results analytics stats finance accounting sales',
-  target: 'goal aim focus mission',
-  lightbulb: 'idea tip advice insight innovation',
-  rocket: 'launch startup fast growth',
-  compass: 'direction navigation explore planning strategy guide',
-  camera: 'photo photography photographer',
-  image: 'picture photo gallery',
-  coffee: 'cafe drink tea break cup',
-  gift: 'present voucher offer',
-  globe: 'world web website international online',
-  lock: 'secure private password privacy',
-  zap: 'fast speed quick energy power electric electrician',
-  award: 'prize winner certificate quality',
-  handshake: 'partnership deal agreement trust welcome',
-  'thumbs-up': 'like approve good recommend',
-  scissors: 'cut hair salon barber hairdresser tailor',
-  truck: 'delivery shipping transport removals moving van',
-  stethoscope: 'health medical doctor clinic care',
-  'graduation-cap': 'education school study training course learn',
-  layers: 'stack levels',
-  'layout-grid': 'apps gallery dashboard',
-  quote: 'testimonial review quotation',
-  plus: 'add more',
-  minus: 'remove less',
-  menu: 'hamburger list',
-  x: 'close cancel no',
-  'chevron-down': 'expand more down',
-  sofa: 'furniture interior living room couch',
-  trees: 'forest garden landscaping outdoors park',
-  'flower-2': 'florist garden plant spring spa beauty wedding',
-  dumbbell: 'fitness gym exercise workout training',
-  utensils: 'food restaurant dining eat menu kitchen chef cook',
-  music: 'audio song sound band',
-  'book-open': 'read learn guide library story',
-  code: 'developer software programming web',
-  'heart-handshake': 'care support charity volunteer community',
-  instagram: 'social',
-  facebook: 'social',
-  linkedin: 'social',
-  youtube: 'social video',
-  github: 'social code',
-  'x-twitter': 'social twitter tweet'
-};
-
-/** Symbols typed into the search that name an icon. */
-const ICON_SYMBOLS: Record<string, string[]> = {
-  '+': ['plus'],
-  '-': ['minus'],
-  '−': ['minus'],
-  '×': ['x'],
-  '→': ['arrow-right'],
-  '->': ['arrow-right'],
-  '↗': ['arrow-up-right'],
-  '✓': ['check', 'circle-check'],
-  '✔': ['check', 'circle-check'],
-  '*': ['star'],
-  '★': ['star'],
-  '♥': ['heart'],
-  '❤': ['heart'],
-  '@': ['mail'],
-  '"': ['quote'],
-  '“': ['quote'],
-  '<>': ['code'],
-  '</>': ['code']
-};
-
-/** The icons in browsing order, grouped by what they are for; any icon not named here is listed last. */
-const ICON_GROUPS: { name: string; icons: string[] }[] = (() => {
-  const groups = [
-    { name: 'Business', icons: ['briefcase', 'chart-line', 'target', 'lightbulb', 'rocket', 'compass', 'award', 'badge-check', 'shield-check', 'lock', 'zap', 'handshake', 'heart-handshake'] },
-    { name: 'Contact and places', icons: ['phone', 'mail', 'message-circle', 'map-pin', 'globe', 'clock', 'calendar', 'users', 'user', 'house', 'building-2'] },
-    { name: 'Trades and making', icons: ['hammer', 'wrench', 'paintbrush', 'palette', 'pen-tool', 'ruler', 'scissors', 'truck', 'sofa', 'camera', 'image'] },
-    { name: 'Life and nature', icons: ['leaf', 'trees', 'flower-2', 'sun', 'moon', 'coffee', 'utensils', 'gift', 'music', 'dumbbell', 'stethoscope', 'graduation-cap', 'book-open'] },
-    { name: 'Marks and shapes', icons: ['star', 'heart', 'thumbs-up', 'sparkles', 'quote', 'check', 'circle-check', 'arrow-right', 'arrow-up-right', 'plus', 'minus', 'x', 'chevron-down', 'menu', 'layers', 'layout-grid', 'code'] },
-    { name: 'Social', icons: ['instagram', 'facebook', 'linkedin', 'youtube', 'github', 'x-twitter'] }
-  ].map((g) => ({ ...g, icons: g.icons.filter((k) => Object.hasOwn(ICONS, k)) }));
-  const grouped = new Set(groups.flatMap((g) => g.icons));
-  const rest = Object.keys(ICONS).filter((k) => !grouped.has(k));
-  return rest.length ? [...groups, { name: 'More', icons: rest }] : groups;
-})();
-const ICON_ORDER = ICON_GROUPS.flatMap((g) => g.icons);
-
-/**
- * Icons for a search: every word must start a word of the icon's name or of what it means. The icon the query names
- * exactly comes first (Enter takes it), then other name matches, then matches by meaning.
- */
-function searchIcons(query: string): string[] {
-  // Emoji and text presentation selectors are dropped, so a pasted ❤️ is the ❤ it shows.
-  const typed = query.replace(/[\uFE0E\uFE0F]/g, '').trim();
-  const words = typed.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-  if (!typed) return ICON_ORDER;
-  // A symbol on its own finds the icon that draws it, and nothing else.
-  if (!words.length) return (ICON_SYMBOLS[typed] ?? []).filter((k) => Object.hasOwn(ICONS, k));
-  const whole = words.join(' ');
-  // A word is also its singular ("arrows", "boxes"), so a plural finds what the word does.
-  const forms = words.map((w) => [w, ...(w.length > 3 && w.endsWith('s') ? [w.slice(0, -1)] : []), ...(w.length > 4 && w.endsWith('es') ? [w.slice(0, -2)] : [])]);
-  const ranked: [string, number][] = [];
-  for (const k of ICON_ORDER) {
-    const label = iconName(k).toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
-    const named = [...k.split('-'), ...label];
-    const meant = (ICON_WORDS[k] ?? '').split(' ');
-    // Each word is ranked by its best match: a whole word of the name, then a whole word of the meaning, then the
-    // start of a word in either; the icon ranks by its weakest word. "care" finds care before career.
-    const rank = (f: string[]) =>
-      named.some((p) => f.includes(p)) ? 1 : meant.some((p) => f.includes(p)) ? 2 : named.some((p) => p.startsWith(f[0])) ? 3 : meant.some((p) => p.startsWith(f[0])) ? 4 : 0;
-    const ranks = forms.map(rank);
-    if (label.join(' ') === whole || k.replace(/-/g, ' ') === whole) ranked.push([k, 0]);
-    else if (ranks.every(Boolean)) ranked.push([k, Math.max(...ranks)]);
-  }
-  return ranked.sort((a, b) => a[1] - b[1]).map(([k]) => k);
 }
 
 /** The option a 2D arrow key moves to: the next or previous tile in reading order, or the nearest one in the row above or below. */
