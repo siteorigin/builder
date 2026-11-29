@@ -559,9 +559,75 @@ describe('reporting buttons without a destination', () => {
     expect(unlinked(withPricing().s)).toEqual(expect.arrayContaining([expect.stringContaining('the “Call us today” button has no link, so visitors won’t see it')]));
   });
 
-  // Release gap: unlinkedButtons (src/generator/checks.ts) reads managed designs only, so a release button with no link goes unreported.
-  it.fails('says visitors will not see a button of the shipped theme’s Pricing', () => {
+  it('says visitors will not see a button of the shipped theme’s Pricing', () => {
     expect(unlinked(withPricing().s)).toEqual(expect.arrayContaining([expect.stringContaining('the “Book a visit” button has no link, so visitors won’t see it')]));
+  });
+
+  it('reports a shipped Centered hero’s labelled buttons with no destination, as the Inspector and export notes do', () => {
+    const s = fresh();
+    const hero = place(s, s.components[installComponent(s, 'hero.centered')], {
+      primaryLabel: 'Book a Private Consultation',
+      primaryLink: { type: 'none', target: '' },
+      secondaryLabel: 'See our work',
+      secondaryLink: { type: 'none', target: '' }
+    });
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    expect(unlinked(s)).toEqual(
+      expect.arrayContaining([
+        expect.stringContaining('the “Book a Private Consultation” button has no link, so visitors won’t see it'),
+        expect.stringContaining('the “See our work” button has no link, so visitors won’t see it')
+      ])
+    );
+    const found = unlinkedAt(s, owner, hero.id);
+    expect(unlinkedField(found, 'primaryLink')).toMatchObject({ nodeId: hero.id, label: 'Book a Private Consultation', hide: { prop: 'primaryLabel' } });
+    expect(unlinkedField(found, 'secondaryLink')).toMatchObject({ nodeId: hero.id, label: 'See our work', hide: { prop: 'secondaryLabel' } });
+    expect(unlinkedButtonWarnings(s)).toEqual(expect.arrayContaining(['Home · Centered hero: “Book a Private Consultation”', 'Home · Centered hero: “See our work”']));
+    // Hiding clears the label the shipped code shows the button for, and the finding goes with it.
+    const s1 = applyOperations(s, [hideButtonOp(owner, hero.id, unlinkedField(found, 'primaryLink')!.hide!)]).state;
+    expect(unlinkedAt(s1, owner, hero.id).map((b) => b.label)).toEqual(['See our work']);
+    // A linked button, or one with no label, is no finding.
+    hero.props.primaryLink = { type: 'page', target: pageNamed(s, 'Contact').id };
+    hero.props.secondaryLabel = '';
+    expect(unlinkedAt(s, owner, hero.id)).toEqual([]);
+  });
+
+  it('reports each shipped Pricing card on its own, and hides one without touching the others', () => {
+    const { s, pricing } = withPricing();
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    const found = unlinkedAt(s, owner, pricing.id);
+    const plans = pricing.props.plans as Array<{ id: string; actionLabel: string }>;
+    expect(found.map((b) => [b.label, b.link, b.hide])).toEqual(plans.map((p) => [p.actionLabel, { prop: 'plans', itemId: p.id, field: 'actionLink' }, { prop: 'plans', itemId: p.id, field: 'actionLabel' }]));
+    const first = hideAt(unlinkedField(found, 'plans', plans[0].id, 'actionLink'), plans[0].id)!;
+    const s1 = applyOperations(s, [hideButtonOp(owner, pricing.id, first.hide!)]).state;
+    expect(unlinkedAt(s1, owner, pricing.id).map((b) => b.link?.itemId)).toEqual(plans.slice(1).map((p) => p.id));
+  });
+
+  it('reports a shipped Pricing comparison’s plan actions, leaving out a third plan with no name', () => {
+    const s = fresh();
+    const def = s.components[installComponent(s, 'pricing.compare')];
+    const compare = place(s, def);
+    const owner = { kind: 'page' as const, id: s.site.homePageId };
+    // Its plans come with words and no destination.
+    expect(unlinkedAt(s, owner, compare.id).map((b) => [b.link, b.hide])).toEqual(['planOne', 'planTwo', 'planThree'].map((plan) => [{ prop: plan, field: 'actionLink' }, { prop: plan, field: 'actionLabel' }]));
+    expect(unlinked(s)).toHaveLength(3);
+    const plan = (name: string) => (def.properties[name] as { default: Record<string, unknown> }).default;
+    compare.props.planOne = { ...plan('planOne'), actionLink: { type: 'email', target: 'hello@example.com' } };
+    compare.props.planThree = { ...plan('planThree'), name: '' };
+    expect(unlinkedAt(s, owner, compare.id).map((b) => b.link?.prop)).toEqual(['planTwo']);
+  });
+
+  it('leaves out a shipped Feature card with words and no destination, which shows no button at all', () => {
+    const s = fresh();
+    const card = place(s, s.components[installComponent(s, 'block.feature')], { linkLabel: 'Read more', link: { type: 'none', target: '' } });
+    expect(unlinkedAt(s, { kind: 'page', id: s.site.homePageId }, card.id)).toEqual([]);
+  });
+
+  it('finds no unlinked button in a fresh starter', () => {
+    for (const starter of ['business', 'showcase'] as const) {
+      const s = createStarterState(starter, 'Test Studio', false);
+      expect(unlinked(s), starter).toEqual([]);
+      expect(unlinkedButtonWarnings(s), starter).toEqual([]);
+    }
   });
 
   it('warns on export about each button left out, naming where it is', () => {

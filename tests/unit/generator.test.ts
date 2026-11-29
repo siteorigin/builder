@@ -486,8 +486,7 @@ describe('links and buttons', () => {
     expect(validateState(s).filter((d) => d.code === 'BUTTON_UNLINKED')).toHaveLength(4);
   });
 
-  // Release gap: unlinkedButtons (src/generator/checks.ts) reads managed designs only, so a release button with no link goes unreported.
-  it.fails('reports a labelled button of the release without a link', () => {
+  it('reports a labelled button of the release without a link', () => {
     const s = fresh();
     instanceOf(s, 'hero.split').props.primaryLink = { type: 'none', target: '' };
     const found = validateState(s).filter((d) => d.code === 'BUTTON_UNLINKED');

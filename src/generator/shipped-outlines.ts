@@ -25,10 +25,10 @@ const chosenHeading = (b: TreeBuilder, id: string, text: Binding) => b.text(id, 
 /** The eyebrow, heading and lead most sections open with. */
 const intro = (b: TreeBuilder) => [b.text('eyebrow', 'p', prop('eyebrow')), chosenHeading(b, 'heading', prop('heading')), b.text('lead', 'p', prop('lead'))];
 
-/** A section's primary and secondary buttons, where they are given words. */
+/** A section's primary and secondary buttons, each shown while it has words (`{#if has(primaryLabel)}`). */
 const buttons = (b: TreeBuilder, primary: ButtonAppearance = 'primary', secondary: ButtonAppearance = 'secondary') => [
-  b.link('md-primary', prop('primaryLink'), prop('primaryLabel'), primary),
-  b.link('md-secondary', prop('secondaryLink'), prop('secondaryLabel'), secondary)
+  b.link('md-primary', prop('primaryLink'), prop('primaryLabel'), primary, { when: prop('primaryLabel') }),
+  b.link('md-secondary', prop('secondaryLink'), prop('secondaryLabel'), secondary, { when: prop('secondaryLabel') })
 ];
 
 /** A plain link (`appearance="plain"` or `"link"`): without a destination the website shows its words on their own. */
@@ -62,7 +62,7 @@ const plans = (b: TreeBuilder, prices: (b: TreeBuilder) => string[]) =>
         b.text('md-description', 'p', item('description')),
         ...prices(b),
         rich(b, 'md-features', item('features')),
-        b.link('md-action', item('actionLink'), item('actionLabel'), 'secondary')
+        b.link('md-action', item('actionLink'), item('actionLabel'), 'secondary', { when: item('actionLabel') })
       ])
     ])
   ]);
@@ -100,7 +100,7 @@ const OUTLINES: Readonly<Record<string, Build>> = {
   'features.grid': (b) =>
     b.el('root', 'section', {}, [
       ...intro(b),
-      b.el('grid', 'ul', {}, [b.repeat('md-items', 'items', [b.el('card', 'li', {}, [b.text('cardTitle', 'h3', item('title')), b.text('md-description', 'p', item('description')), b.link('md-link', item('link'), item('linkLabel'), 'text')])])])
+      b.el('grid', 'ul', {}, [b.repeat('md-items', 'items', [b.el('card', 'li', {}, [b.text('cardTitle', 'h3', item('title')), b.text('md-description', 'p', item('description')), b.link('md-link', item('link'), item('linkLabel'), 'text', { when: item('linkLabel') })])])])
     ]),
   'features.bento': (b) =>
     b.el('root', 'section', {}, [
@@ -109,9 +109,9 @@ const OUTLINES: Readonly<Record<string, Build>> = {
         b.el('featured', 'li', {}, [
           b.text('md-featured-title', 'h3', { $prop: 'featured', field: 'title' }),
           b.text('md-featured-description', 'p', { $prop: 'featured', field: 'description' }),
-          b.link('md-featured-link', { $prop: 'featured', field: 'link' }, { $prop: 'featured', field: 'linkLabel' }, 'text')
+          b.link('md-featured-link', { $prop: 'featured', field: 'link' }, { $prop: 'featured', field: 'linkLabel' }, 'text', { when: { $prop: 'featured', field: 'linkLabel' } })
         ]),
-        b.repeat('md-items', 'items', [b.el('card', 'li', {}, [b.text('cardTitle', 'h3', item('title')), b.text('md-description', 'p', item('description')), b.link('md-link', item('link'), item('linkLabel'), 'text')])])
+        b.repeat('md-items', 'items', [b.el('card', 'li', {}, [b.text('cardTitle', 'h3', item('title')), b.text('md-description', 'p', item('description')), b.link('md-link', item('link'), item('linkLabel'), 'text', { when: item('linkLabel') })])])
       ])
     ]),
   'content.media': (b) =>
@@ -120,14 +120,14 @@ const OUTLINES: Readonly<Record<string, Build>> = {
       chosenHeading(b, 'heading', prop('heading')),
       rich(b, 'body', prop('body')),
       b.el('points', 'ul', {}, [b.repeat('md-points', 'points', [b.el('md-point', 'li', {}, [b.text('md-point-text', 'span', item('text'))])])]),
-      b.link('action', prop('actionLink'), prop('actionLabel'), 'primary'),
-      b.link('link', prop('link'), prop('linkLabel'), 'text')
+      b.link('action', prop('actionLink'), prop('actionLabel'), 'primary', { when: prop('actionLabel') }),
+      b.link('link', prop('link'), prop('linkLabel'), 'text', { when: prop('linkLabel') })
     ]),
   'features.alternating': (b) =>
     b.el('root', 'section', {}, [
       ...intro(b),
       b.el('rows', 'ul', {}, [
-        b.repeat('md-items', 'items', [b.el('md-row', 'li', {}, [b.text('md-eyebrow', 'p', item('eyebrow')), b.text('rowTitle', 'h3', item('title')), b.text('rowText', 'p', item('text')), b.link('md-link', item('link'), item('linkLabel'), 'text')])])
+        b.repeat('md-items', 'items', [b.el('md-row', 'li', {}, [b.text('md-eyebrow', 'p', item('eyebrow')), b.text('rowTitle', 'h3', item('title')), b.text('rowText', 'p', item('text')), b.link('md-link', item('link'), item('linkLabel'), 'text', { when: item('linkLabel') })])])
       ])
     ]),
   // Every tab's panel is in the page, chosen or not, each named by the label of the tab that shows it.
@@ -136,7 +136,7 @@ const OUTLINES: Readonly<Record<string, Build>> = {
       ...intro(b),
       b.repeat('md-tabs', 'tabs', [
         b.el('list', 'div', {}, [b.el('md-tab', 'dt', {}, [b.text('md-label', 'span', item('label'))])]),
-        b.el('panels', 'div', {}, [b.el('md-panel', 'div', {}, [b.text('md-heading', 'h3', item('heading'), { when: item('heading') }), rich(b, 'md-copy', item('copy')), b.link('md-action', item('actionLink'), item('actionLabel'), 'text')])])
+        b.el('panels', 'div', {}, [b.el('md-panel', 'div', {}, [b.text('md-heading', 'h3', item('heading'), { when: item('heading') }), rich(b, 'md-copy', item('copy')), b.link('md-action', item('actionLink'), item('actionLabel'), 'text', { when: item('actionLabel') })])])
       ])
     ]),
   // Each step's title is the button that shows its picture, read as the step's heading.
@@ -146,7 +146,7 @@ const OUTLINES: Readonly<Record<string, Build>> = {
     b.el('root', 'section', {}, [
       ...intro(b),
       b.el('md-steps', 'ol', {}, [b.repeat('md-step', 'steps', [b.el('md-step-item', 'li', {}, [b.text('stepTitle', 'h3', item('title')), b.text('stepText', 'p', item('description'))])])]),
-      b.link('action', prop('actionLink'), prop('actionLabel'), 'primary')
+      b.link('action', prop('actionLink'), prop('actionLabel'), 'primary', { when: prop('actionLabel') })
     ]),
   'content.text': (b) => b.el('root', 'section', {}, [b.text('eyebrow', 'p', prop('eyebrow')), chosenHeading(b, 'heading', prop('heading')), rich(b, 'body', prop('body'))]),
   'stats.row': (b) =>
@@ -215,20 +215,20 @@ const OUTLINES: Readonly<Record<string, Build>> = {
   'contact.details': (b) =>
     b.el('root', 'section', {}, [
       ...intro(b),
-      b.link('md-action', prop('actionLink'), prop('actionLabel'), 'primary'),
+      b.link('md-action', prop('actionLink'), prop('actionLabel'), 'primary', { when: prop('actionLabel') }),
       b.el('list', 'ul', {}, [b.repeat('md-items', 'items', [b.el('method', 'li', {}, [b.text('md-label', 'span', item('label')), ...plainLink(b, 'md-value', item('link'), item('value'))])])])
     ]),
   // The search form's own words are controls; its results are found as the visitor searches.
   'site.search': (b) => b.el('root', 'section', {}, [b.text('eyebrow', 'p', prop('eyebrow')), b.text('heading', 'h2', prop('heading'), { when: prop('heading') }), b.text('lead', 'p', prop('lead'))]),
-  'block.feature': (b) => b.el('root', 'div', {}, [chosenHeading(b, 'title', prop('title')), b.el('md-badge', 'p', {}, [b.text('badge', 'span', prop('badge'))]), b.text('description', 'p', prop('description')), b.link('link', prop('link'), prop('linkLabel'), 'text')]),
+  'block.feature': (b) => b.el('root', 'div', {}, [chosenHeading(b, 'title', prop('title')), b.el('md-badge', 'p', {}, [b.text('badge', 'span', prop('badge'))]), b.text('description', 'p', prop('description')), b.el('md-foot', 'div', { when: prop('link') }, [b.link('link', prop('link'), prop('linkLabel'), 'text', { when: prop('linkLabel') })])]),
   'block.stat': (b) =>
     b.el('root', 'div', {}, [b.el('md-figure', 'dl', {}, [b.el('label', 'dt', {}, [b.text('md-label', 'span', prop('label'))]), b.el('md-value-row', 'dd', {}, [b.text('value', 'span', prop('value')), b.text('unit', 'span', prop('unit'))])]), b.text('footnote', 'p', prop('footnote'))]),
   'block.testimonial': (b) =>
     b.el('root', 'figure', {}, [
       b.el('md-quote', 'blockquote', {}, [b.text('quote', 'p', prop('quote'))]),
-      b.el('attribution', 'figcaption', {}, [b.text('md-name', 'p', prop('name')), b.text('md-role', 'p', prop('role')), b.link('source', prop('sourceLink'), prop('sourceLabel'), 'text'), b.text('md-disclosure', 'p', prop('disclosure'))])
+      b.el('attribution', 'figcaption', {}, [b.text('md-name', 'p', prop('name')), b.text('md-role', 'p', prop('role')), b.link('source', prop('sourceLink'), prop('sourceLabel'), 'text', { when: prop('sourceLabel') }), b.text('md-disclosure', 'p', prop('disclosure'))])
     ]),
-  'block.callout': (b) => b.el('root', 'div', {}, [b.text('eyebrow', 'p', prop('eyebrow')), chosenHeading(b, 'heading', prop('heading')), b.text('text', 'p', prop('text')), b.link('action', prop('actionLink'), prop('actionLabel'), 'primary')]),
+  'block.callout': (b) => b.el('root', 'div', {}, [b.text('eyebrow', 'p', prop('eyebrow')), chosenHeading(b, 'heading', prop('heading')), b.text('text', 'p', prop('text')), b.link('action', prop('actionLink'), prop('actionLabel'), 'primary', { when: prop('actionLabel') })]),
   // A file's card links to it from its title; its format shows on the tile beside it.
   'block.download': (b) =>
     b.el('root', 'div', {}, [
@@ -257,13 +257,42 @@ const OUTLINES: Readonly<Record<string, Build>> = {
     ])
 };
 
-const made = new WeakMap<ComponentDefinition, ComponentDefinition | null>();
+/**
+ * Sections read through a design of their own only for the buttons they show, by component ID: the Markdown copies
+ * write them their own way (generator/markdown.ts), so these stand for nothing else of their markup.
+ */
+const BUTTON_OUTLINES: Readonly<Record<string, Build>> = {
+  // The comparison's plans, each action shown while it has words, and the third plan while it has a name.
+  'pricing.compare': (b) => {
+    const action = (plan: string) => {
+      const label = { $prop: plan, field: 'actionLabel' };
+      return b.link(`md-${plan}-action`, { $prop: plan, field: 'actionLink' }, label, 'secondary', { when: label });
+    };
+    return b.el('root', 'section', {}, [
+      b.el('md-actions', 'tr', {}, [b.el('md-planOne', 'td', {}, [action('planOne')]), b.el('md-planTwo', 'td', {}, [action('planTwo')]), b.el('md-planThree', 'td', { when: { $prop: 'planThree', field: 'name' } }, [action('planThree')])])
+    ]);
+  }
+};
+
+const made = { outline: new WeakMap<ComponentDefinition, ComponentDefinition | null>(), buttons: new WeakMap<ComponentDefinition, ComponentDefinition | null>() };
 
 /** The design `state`'s definition `id` is read as, or null; a function of the ID alone, for a derived value. */
-const outlineFor = (id: string) => (s: ProjectState) => {
+const outlineFor = (id: string, builds: Readonly<Record<string, Build>>) => (s: ProjectState) => {
   const def = Object.hasOwn(s.components, id) ? s.components[id] : undefined;
-  return def && rendersAsShipped(def) ? outlineOf(def) : null;
+  return def && rendersAsShipped(def) ? outlineOf(def, builds[def.componentId]) : null;
 };
+
+/** The design one of `builds` makes for a shipped section, cached as shippedOutline says. */
+function shippedDesign(state: ProjectState, def: ComponentDefinition, which: keyof typeof made, builds: Readonly<Record<string, Build>>): ComponentDefinition | undefined {
+  if (def.kind !== 'code' || !Object.hasOwn(builds, def.componentId)) return undefined;
+  if (isTracked(state)) return derived(state, `${which === 'outline' ? 'shippedOutline' : 'shippedButtons'}:${def.id}`, outlineFor(def.id, builds)) ?? undefined;
+  let out = made[which].get(def);
+  if (out === undefined) {
+    out = rendersAsShipped(def) ? outlineOf(def, builds[def.componentId]) : null;
+    made[which].set(def, out);
+  }
+  return out ?? undefined;
+}
 
 /**
  * The managed design a shipped Foundation section of `state` is read as for its Markdown, with the section's own ID,
@@ -271,16 +300,14 @@ const outlineFor = (id: string) => (s: ProjectState) => {
  * run it is the run's derived value for the definition, so every file that reads it depends on what went into it;
  * otherwise it is kept for each definition object, which a change replaces.
  */
-export function shippedOutline(state: ProjectState, def: ComponentDefinition): ComponentDefinition | undefined {
-  if (def.kind !== 'code' || !Object.hasOwn(OUTLINES, def.componentId)) return undefined;
-  if (isTracked(state)) return derived(state, `shippedOutline:${def.id}`, outlineFor(def.id)) ?? undefined;
-  let out = made.get(def);
-  if (out === undefined) {
-    out = rendersAsShipped(def) ? outlineOf(def) : null;
-    made.set(def, out);
-  }
-  return out ?? undefined;
-}
+export const shippedOutline = (state: ProjectState, def: ComponentDefinition): ComponentDefinition | undefined => shippedDesign(state, def, 'outline', OUTLINES);
+
+/**
+ * The design a shipped Foundation section's buttons are read through: its outline, or for a section the Markdown
+ * copies write another way, a design of its buttons alone. Undefined as for shippedOutline.
+ */
+export const shippedButtonsOutline = (state: ProjectState, def: ComponentDefinition): ComponentDefinition | undefined =>
+  shippedOutline(state, def) ?? shippedDesign(state, def, 'buttons', BUTTON_OUTLINES);
 
 /**
  * Words a design reads as a heading for the Markdown copies that the markup does not make one, by component ID: a

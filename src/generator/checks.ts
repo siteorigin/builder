@@ -31,7 +31,7 @@ import { itemStylesOf, liveItemStyles } from '@shared/item-styles';
 import { CODE_TEXT_ATTR, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { findTheme } from '@catalogue/index';
 import { shippedAsIs } from '@engine/shipped-copy';
-import { headingInMarkdownOnly, shippedOutline, shownWhenChosen } from './shipped-outlines';
+import { headingInMarkdownOnly, shippedButtonsOutline, shippedOutline, shownWhenChosen } from './shipped-outlines';
 
 const BUTTONS = new Set(['primary', 'secondary', 'text', 'light']);
 
@@ -1066,6 +1066,8 @@ export function unlinkedButtons(state: ProjectState, tree: NodeTree): UnlinkedBu
   const shownAgain = new Set<string>();
   const through = new Map<UnlinkedButton, string[]>();
   walkRendered(state, tree, {
+    // Foundation's sections are code: read through the designs that stand for the buttons their markup shows.
+    outline: (def) => shippedButtonsOutline(state, def),
     again: (slot) => void shownAgain.add(slot),
     node: (n, scope, reportId, inDef) => {
       if (!inDef) return;
