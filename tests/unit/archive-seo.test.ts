@@ -193,6 +193,19 @@ describe('a collection’s archive pages when found or shared', () => {
     expect(() => run(s, { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns' } })).toThrow(/Say what to change/);
   });
 
+  it('hold a tag description typed while the AI ran, and take noindex in the groupings of a new collection', () => {
+    const s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kilns', termId: 'kilns' }, { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns', description: 'Old.' } });
+    const typed: EditOperation = { type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns', description: 'New.' } };
+    expect(readFields(s, [typed])).toEqual([{ found: true, value: { tagSearch: 'Old.', tag: 'Kilns' } }]);
+    expect(shownField(typed, { tagSearch: 'Old.', tag: 'Kilns' })).toBe('Old.');
+    expect(fieldKey([typed])).not.toBe(fieldKey([{ type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'other', description: 'x' } }]));
+    // The switch is a gesture, never held.
+    expect(readFields(s, [{ type: 'collection.update', collectionId: 'posts', tagSearch: { termId: 'kilns', noindex: true } }])).toBeNull();
+    const made = run(createStarterState('business', 'Riverside Studio', false), { type: 'collection.create', collectionId: 'posts', taxonomies: { tags: { label: 'Tags', terms: { kilns: { label: 'Kilns', noindex: true }, glaze: { label: 'Glaze' } } } } } as EditOperation);
+    expect(made.collections.posts.settings.taxonomies.tags.terms.kilns).toEqual({ label: 'Kilns', noindex: true });
+    expect(made.collections.posts.settings.taxonomies.tags.terms.glaze).toEqual({ label: 'Glaze' });
+  });
+
   it('hold a description typed while the AI ran as a field of its own, one per category', () => {
     const s = run(blog(), { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'news', description: 'Old.' } });
     const news: EditOperation = { type: 'collection.update', collectionId: 'posts', categoryDescription: { termId: 'news', description: 'New.' } };

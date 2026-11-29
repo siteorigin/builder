@@ -352,7 +352,7 @@ const descriptionOf = (text: string | undefined) => text?.trim() || undefined;
  * editor that sends the terms' names alone never erases what a category's archive says of itself.
  */
 function normalizeTaxonomies(
-  raw: Record<string, { label: string; terms?: Record<string, { label: string; description?: string }> }>,
+  raw: Record<string, { label: string; terms?: Record<string, { label: string; description?: string; noindex?: boolean }> }>,
   previous: Record<string, CollectionTaxonomy> = {}
 ): Record<string, CollectionTaxonomy> {
   const entries = Object.entries(raw);
@@ -374,7 +374,7 @@ function normalizeTaxonomies(
       const kept = Object.hasOwn(previous, id) && Object.hasOwn(previous[id]?.terms ?? {}, termId) ? previous[id].terms[termId]?.description : undefined;
       const description = term.description !== undefined ? descriptionOf(term.description) : typeof kept === 'string' ? descriptionOf(kept) : undefined;
       const keptTerm = Object.hasOwn(previous, id) && Object.hasOwn(previous[id]?.terms ?? {}, termId) ? previous[id].terms[termId] : undefined;
-      out[id].terms[termId] = { label, ...(description ? { description } : {}), ...(keptTerm?.noindex === true ? { noindex: true as const } : {}) };
+      out[id].terms[termId] = { label, ...(description ? { description } : {}), ...((term.noindex ?? keptTerm?.noindex) === true && id === 'tags' ? { noindex: true as const } : {}) };
     }
   }
   return out;

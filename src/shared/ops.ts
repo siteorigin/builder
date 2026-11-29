@@ -284,12 +284,12 @@ const COLLECTION_SETTINGS = {
       z.string(),
       z.object({
         label: z.string().min(1).max(60),
-        terms: z.record(z.string(), z.object({ label: z.string().min(1).max(80), description: limited(TEXT_LIMITS.pageDescription).optional() })).optional()
+        terms: z.record(z.string(), z.object({ label: z.string().min(1).max(80), description: limited(TEXT_LIMITS.pageDescription).optional(), noindex: z.boolean().optional() })).optional()
       })
     )
     .optional()
     .describe(
-      'Every grouping, by stable ID ("categories", "tags"), each with its terms by stable ID. Replaces the whole set: a grouping or term left out is removed from every entry. A category\'s description is what its archive page tells search engines and link previews; a term given without one keeps the one it has.'
+      'Every grouping, by stable ID ("categories", "tags"), each with its terms by stable ID. Replaces the whole set: a grouping or term left out is removed from every entry. A category\'s description is what its archive page tells search engines and link previews; a term given without one keeps the one it has, and without noindex keeps whether its archive may be listed (true asks search engines not to list a tag\'s archive).'
     ),
   fields: z
     .record(z.string(), z.record(z.string(), z.unknown()))
