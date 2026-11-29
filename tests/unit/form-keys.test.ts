@@ -20,6 +20,7 @@ import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { RUNTIME_DIR, generateProject } from '@generator/index';
 import { ProjectSession } from '../../src/main/project/session';
+import { ASSET_STUB, writeServerRichRuntime } from './form-runtime';
 
 /** The contact form Foundation ships, as the app loads it. */
 const contactForm: ComponentDefinition = structuredClone(getTheme('foundation').components.find((c) => c.componentId === 'contact.form')!);
@@ -80,10 +81,11 @@ describe('the editor computes the keys the exported form sends', () => {
     const files = generateProject(fresh());
     for (const name of ['util.js', 'visitor-text.js']) writeFileSync(join(dir, 'runtime', name), files.get(`${RUNTIME_DIR}/${name}`)!);
     writeFileSync(join(dir, 'app-state.js'), "export const page = { url: new URL('https://site.test/contact/') };\n");
-    writeFileSync(join(dir, 'app-paths.js'), 'export const resolve = (route) => route;\n');
+    writeFileSync(join(dir, 'app-paths.js'), `export const resolve = (route) => route; ${ASSET_STUB}\n`);
+    const richText = writeServerRichRuntime(dir, files, join(dir, 'app-paths.js'));
     for (const [name, def] of [['current', contactForm], ['legacy', LEGACY]] as const) {
       const code = compile(def.source!, { filename: `${name}.svelte`, generate: 'server', runes: true }).js.code;
-      writeFileSync(join(dir, 'components', `${name}.js`), code.replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
+      writeFileSync(join(dir, 'components', `${name}.js`), richText(code).replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
       forms[name] = (await import(/* @vite-ignore */ join(dir, 'components', `${name}.js`))).default;
     }
   });

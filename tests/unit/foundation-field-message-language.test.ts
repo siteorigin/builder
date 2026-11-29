@@ -25,9 +25,15 @@ describe.each(RELEASES)("%s", (file) => {
       ];
       expect(shown).toHaveLength(1);
       const [, tag, attributes] = shown[0];
-      // Isolated inside the row's own span, so the row keeps the page's direction and alignment.
+      // Isolated inside the row's own span, so the row keeps the page's direction and alignment. A group of
+      // checkboxes says what is missing in the page's own words (issue #1914), which keep the page's language.
       expect(tag).toBe("bdi");
-      expect(source).toContain("<span><bdi");
+      expect(source).toContain(
+        "<span>{#if fields?.[i]?.type === 'checkboxes'}{problems[i]}{:else}<bdi",
+      );
+      expect(source).toContain(
+        "fields[i].required && control && !control.closest('fieldset').querySelector(':checked') ? text().formChooseSome : ''",
+      );
       expect(attributes.trim().split(/\s+/).sort()).toEqual([
         'dir="auto"',
         'lang=""',

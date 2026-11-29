@@ -247,13 +247,16 @@ describe('editing a form’s questions', () => {
   });
 
   it('shows each type of field only the settings it uses, and offers the new types only where the form renders them', () => {
-    expect(formFieldSettingsHidden({ type: 'choice' })).toEqual(['placeholder', 'value']);
+    // Only a file chooser takes the kinds of file it accepts and a hint under it (issue #1914).
+    const file = ['accept', 'hint'];
+    for (const type of ['choice', 'checkboxes']) expect(formFieldSettingsHidden({ type })).toEqual(['placeholder', 'value', ...file]);
     // A dropdown's placeholder is what it shows until an answer is picked (issue #1337).
-    expect(formFieldSettingsHidden({ type: 'select' })).toEqual(['value']);
-    for (const type of ['checkbox', 'date', 'time']) expect(formFieldSettingsHidden({ type })).toEqual(['placeholder', 'options', 'value']);
+    expect(formFieldSettingsHidden({ type: 'select' })).toEqual(['value', ...file]);
+    for (const type of ['checkbox', 'date', 'time']) expect(formFieldSettingsHidden({ type })).toEqual(['placeholder', 'options', 'value', ...file]);
+    expect(formFieldSettingsHidden({ type: 'file' })).toEqual(['placeholder', 'options', 'value']);
     // A hidden field sends its value, and there is nothing for a visitor to fill in or leave out.
-    expect(formFieldSettingsHidden({ type: 'hidden' })).toEqual(['placeholder', 'options', 'required']);
-    for (const type of ['text', 'email', 'tel', 'textarea', undefined]) expect(formFieldSettingsHidden({ type })).toEqual(['options', 'value']);
+    expect(formFieldSettingsHidden({ type: 'hidden' })).toEqual(['placeholder', 'options', 'required', ...file]);
+    for (const type of ['text', 'email', 'tel', 'url', 'number', 'textarea', undefined]) expect(formFieldSettingsHidden({ type })).toEqual(['options', 'value', ...file]);
     expect(offersFormChoices(contactForm)).toBe(true);
     expect(offersFormChoices(LEGACY)).toBe(false);
     // A copy whose code no longer names fields the theme's way is custom code: its fields are its own business.
@@ -266,8 +269,11 @@ describe('editing a form’s questions', () => {
       const fields = def.properties.fields;
       if (fields?.type !== 'list') throw new Error(`${componentId} has no fields list`);
       const type = fields.fields.type;
-      expect(type?.type === 'enum' && type.options.map((o) => o.value)).toEqual(['text', 'email', 'tel', 'textarea', 'date', 'time', 'choice', 'select', 'checkbox', 'hidden']);
+      expect(type?.type === 'enum' && type.options.map((o) => o.value)).toEqual(['text', 'email', 'tel', 'url', 'number', 'textarea', 'date', 'time', 'choice', 'checkboxes', 'select', 'checkbox', 'file', 'hidden']);
       expect(fields.fields.value).toMatchObject({ type: 'string', default: '' });
+      // A file field's accepted kinds and its hint (issue #1914).
+      expect(fields.fields.accept).toMatchObject({ type: 'string', default: '' });
+      expect(fields.fields.hint).toMatchObject({ type: 'string', default: '' });
       expect(offersFormChoices(def)).toBe(true);
       expect(formRefusesUnchoosable(def)).toBe(true);
     }

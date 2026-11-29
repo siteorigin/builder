@@ -22,6 +22,7 @@ import type { InstanceNode, ListItem, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { ProjectSession } from '../../src/main/project/session';
 import { netlifyFormMarkup } from '../../src/main/export';
+import { ASSET_STUB, clientRichRuntime, writeServerRichRuntime } from './form-runtime';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const ORIGIN = 'https://site.test';
@@ -90,7 +91,7 @@ const STATE_STUB = `export const page = {
  * `$app/paths`: `resolve` puts the path the site is published under, which a test can set, in front of a route, as
  * SvelteKit does for a site mounted below its host's root.
  */
-const PATHS_STUB = `export const resolve = (route) => (window.siteBase ?? '') + route;`;
+const PATHS_STUB = `export const resolve = (route) => (window.siteBase ?? '') + route; ${ASSET_STUB}`;
 
 /**
  * The component, the exported draft keeper and Svelte's browser runtime as one script. It mounts a stand-in for
@@ -125,6 +126,7 @@ window.unmountForms = () => {
     '\0drafts': files.get(`${RUNTIME_DIR}/drafts.js`)!,
     '../runtime/visitor-text.js': files.get(`${RUNTIME_DIR}/visitor-text.js`)!,
     '../runtime/util.js': files.get(`${RUNTIME_DIR}/util.js`)!,
+    ...clientRichRuntime(files),
     '$app/navigation': NAVIGATION_STUB,
     '$app/state': STATE_STUB,
     '$app/paths': PATHS_STUB
@@ -728,8 +730,9 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       // The page the server renders, which a test can name for another page of the site.
       writeFileSync(join(dir, 'app-state.js'), "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/contact/', 'https://site.test/'); } };\n");
       const code = compile(exportedFormSource(), { filename: 'ContactForm.svelte', generate: 'server', runes: true }).js.code;
-      writeFileSync(join(dir, 'app-paths.js'), "export const resolve = (route) => (globalThis.soTestBase ?? '') + route;\n");
-      writeFileSync(join(dir, 'components', 'form.js'), code.replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
+      writeFileSync(join(dir, 'app-paths.js'), `export const resolve = (route) => (globalThis.soTestBase ?? '') + route; ${ASSET_STUB}\n`);
+      const richText = writeServerRichRuntime(dir, exportedSite().files, join(dir, 'app-paths.js'));
+      writeFileSync(join(dir, 'components', 'form.js'), richText(code).replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
       serverForm = (await import(/* @vite-ignore */ join(dir, 'components', 'form.js'))).default;
     });
     afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -941,8 +944,9 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       for (const file of ['visitor-text.js', 'util.js']) writeFileSync(join(dir, 'runtime', file), exportedSite().files.get(`${RUNTIME_DIR}/${file}`)!);
       writeFileSync(join(dir, 'app-state.js'), "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/contact/', 'https://site.test/'); } };\n");
       const code = compile(exportedFormSource(), { filename: 'ContactForm.svelte', generate: 'server', runes: true }).js.code;
-      writeFileSync(join(dir, 'app-paths.js'), "export const resolve = (route) => (globalThis.soTestBase ?? '') + route;\n");
-      writeFileSync(join(dir, 'components', 'form.js'), code.replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
+      writeFileSync(join(dir, 'app-paths.js'), `export const resolve = (route) => (globalThis.soTestBase ?? '') + route; ${ASSET_STUB}\n`);
+      const richText = writeServerRichRuntime(dir, exportedSite().files, join(dir, 'app-paths.js'));
+      writeFileSync(join(dir, 'components', 'form.js'), richText(code).replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
       serverForm = (await import(/* @vite-ignore */ join(dir, 'components', 'form.js'))).default;
     });
     afterAll(() => rmSync(dir, { recursive: true, force: true }));

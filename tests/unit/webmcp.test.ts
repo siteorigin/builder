@@ -98,9 +98,10 @@ describe('the contact form’s code', () => {
     expect(adapted).toContain('toolname={so_webmcpName}');
     expect(adapted).toContain('tooldescription={so_webmcp?.description}');
     expect(adapted).not.toContain('toolautosubmit');
-    // Short text, long text, a dropdown, a single-choice question's answers and its group, and a checkbox: each from its
-    // label. A hidden field gets none, so agents are never asked to fill it in (issue #1337).
-    expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(field\.label/g)).toHaveLength(6);
+    // Short text, long text, a dropdown, a file chooser, the answers of a single-choice question or a group of checkboxes
+    // and its group, and a checkbox: each from its label. A hidden field gets none, so agents are never asked to fill it
+    // in (issue #1337).
+    expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(field\.label/g)).toHaveLength(7);
     expect(adapted).toMatch(/\n\t+<input type="hidden" name=\{names\[i\]\} value=\{String\(field\.value \?\? ''\)\.trim\(\) \|\| page\.url\.pathname\} \/>\n/);
     expect(adapted).toMatch(/<fieldset class="so-form__field so-form__choices" toolparamdescription=\{so_webmcp \? String\(field\.label/);
     // The spam trap tells agents to leave it empty. The service's hidden fields get no description, which keeps them out
@@ -110,7 +111,7 @@ describe('the contact form’s code', () => {
     expect(adapted).toMatch(/name="access_key" value/);
     // A field the browser sees change would change the tool under it: they stay as they are while an agent waits.
     expect(adapted.match(/readonly=\{status === 'sending' && !so_answering\}/g)).toHaveLength(2);
-    expect(adapted.match(/disabled=\{status === 'sending' && !so_answering\}/g)).toHaveLength(3);
+    expect(adapted.match(/disabled=\{status === 'sending' && !so_answering\}/g)).toHaveLength(4);
     expect(adapted).not.toMatch(/(?:readonly|disabled)=\{status === 'sending'\}/);
     // Sending tells the agent how it went, and empties the form only after that.
     expect(adapted).toContain('\tfunction submit(event) {');
@@ -127,8 +128,8 @@ describe('the contact form’s code', () => {
     const adapted = adaptFormSource(SIGNUP_SOURCE)!;
     expect(adapted).not.toBeNull();
     expect(adapted).toContain('toolname={so_webmcpName}');
-    expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(field\.label/g)).toHaveLength(6);
-    expect(adapted.match(/(?:readonly|disabled)=\{status === 'sending' && !so_answering\}/g)).toHaveLength(5);
+    expect(adapted.match(/toolparamdescription=\{so_webmcp \? String\(field\.label/g)).toHaveLength(7);
+    expect(adapted.match(/(?:readonly|disabled)=\{status === 'sending' && !so_answering\}/g)).toHaveLength(6);
     // Its hidden field, as the contact form's, takes no description.
     expect(adapted).toMatch(/\n\t+<input type="hidden" name=\{names\[i\]\} value=\{String\(field\.value \?\? ''\)\.trim\(\) \|\| page\.url\.pathname\} \/>\n/);
     // The snippet is written once, wherever the one-row layout places it.

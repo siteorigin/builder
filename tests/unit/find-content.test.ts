@@ -107,7 +107,7 @@ describe('finding content', () => {
     const st = added.state;
     const named = (owner: string, nodeId: string) =>
       [...new Set(contentFields(st).filter((f) => f.owner.id === owner && f.nodeId === nodeId).map((f) => (f.source?.kind === 'prop' ? [f.source.prop, f.source.field].filter(Boolean).join('.') : '?')))].sort();
-    expect(named(contact.id, added.results[0].nodeId as string)).toEqual(['errorMessage', 'eyebrow', 'fields.label', 'fields.placeholder', 'heading', 'lead', 'submitLabel', 'successMessage']);
+    expect(named(contact.id, added.results[0].nodeId as string)).toEqual(['errorMessage', 'eyebrow', 'fields.label', 'fields.placeholder', 'heading', 'lead', 'privacyNotice', 'submitLabel', 'successMessage']);
     const header = st.site.shell.header.rootIds[0];
     expect(st.components[(st.site.shell.header.nodes[header] as InstanceNode).definitionId].kind).toBe('code');
     expect(named('header', header).every((k) => ['siteName', 'links.label', 'links.link', 'ctaLabel', 'ctaLink'].includes(k))).toBe(true);

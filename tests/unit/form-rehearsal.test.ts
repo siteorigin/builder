@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { RUNTIME_DIR, defFile, generateProject } from '@generator/index';
+import { ASSET_STUB, clientRichRuntime } from './form-runtime';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const bridge = readFileSync(resolve('src/runtime/bridge.client.js'), 'utf8');
@@ -54,9 +55,10 @@ window.mountForm = (props) => {
     '\0form': compile(source, { filename: 'ContactForm.svelte', generate: 'client', css: 'injected', runes: true }).js.code,
     '../runtime/visitor-text.js': files.get(`${RUNTIME_DIR}/visitor-text.js`)!,
     '../runtime/util.js': files.get(`${RUNTIME_DIR}/util.js`)!,
+    ...clientRichRuntime(files),
     // The page the router is on, which a hidden field sends when it has no value of its own.
     '$app/state': 'export const page = { get url() { return new URL(location.href); } };',
-    '$app/paths': 'export const resolve = (route) => route;'
+    '$app/paths': `export const resolve = (route) => route; ${ASSET_STUB}`
   };
   const out = (await build({
     configFile: false,
