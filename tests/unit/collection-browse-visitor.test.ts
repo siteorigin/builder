@@ -206,6 +206,9 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     try {
       await expect(titles(page)).resolves.toEqual(['Reef View', 'Café Corner', 'Quay Flat']);
       expect(await page.locator('.so-archive__pages').count()).toBe(1);
+      // Records list their facts, not a publication date (#1857).
+      await expect(page.locator('.so-archive__card').first().locator('.so-archive__facts').innerText()).resolves.toMatch(/Price\s+990,000/);
+      expect(await page.locator('.so-archive__meta, .so-archive__card time').count()).toBe(0);
       // Nothing loads until a control is used.
       expect(loads()).toBe(0);
       const search = page.getByRole('search', { name: 'Browse Homes' });
@@ -213,6 +216,9 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await expect.poll(() => status(page).innerText()).toBe('1 match');
       await expect(titles(page)).resolves.toEqual(['Orchard Farm']);
       await expect(page.locator('.so-archive__title a').getAttribute('href')).resolves.toBe('/homes/orchard-farm/');
+      // A match from a later page shows its facts as the page's own cards do.
+      await expect(page.locator('.so-archive__facts').innerText()).resolves.toMatch(/Price\s+510,000/);
+      expect(await page.locator('.so-archive__meta, .so-archive__card time').count()).toBe(0);
       // The page's own cards and page links are not shown meanwhile.
       expect(await page.locator('.so-archive__pages').count()).toBe(0);
       await search.getByRole('searchbox', { name: 'Search' }).fill('CAFE corner');

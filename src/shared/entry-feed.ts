@@ -251,7 +251,8 @@ export function isFactField(f: CollectionFieldSchema | undefined): boolean {
 /**
  * The facts a record's card on its collection's index shows (#1857): the first few of the collection's facts, in
  * its order, that the record holds, each as its page shows it (a choice by its label, a number as the site's language
- * writes it, a date in words). None for an article, whose card shows its date and author instead.
+ * writes it, a date in words). A fact its page leaves out (no value, or a zero) is left out here too. None for an
+ * article, whose card shows its date and author instead.
  */
 export function recordFacts(state: ProjectState, collection: Collection, entry: EntryDoc, max = RECORD_CARD_FACTS): RecordFact[] {
   if (collectionKind(collection.settings) !== 'structured') return [];
@@ -261,7 +262,7 @@ export function recordFacts(state: ProjectState, collection: Collection, entry: 
     if (out.length >= max) break;
     if (!isFactField(f) || !entryValuePresent(entryFieldValue(ctx, `field.${name}`, 'raw'))) continue;
     const shown = entryFieldValue(ctx, `field.${name}`);
-    const value = (typeof shown === 'number' ? String(shown) : typeof shown === 'string' ? shown : '').replace(/\s+/g, ' ').trim();
+    const value = (typeof shown === 'number' ? String(shown) : typeof shown === 'string' ? shown : '').trim();
     if (!value) continue;
     out.push({ label: typeof f.label === 'string' && f.label.trim() ? f.label.trim() : name, value });
   }
