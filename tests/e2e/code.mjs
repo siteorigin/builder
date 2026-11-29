@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, assertTabsResolve, createProject, eventually, launch, scratch, step } from './harness.mjs';
+import { MOD, answerChoosers, assertTabsResolve, choosersShown, createProject, eventually, launch, scratch, step } from './harness.mjs';
 
 const LIVE_FIX = !!process.env.LIVE_FIX;
 const { WORK, SHOTS: OUT, cleanup } = scratch('code');
@@ -20,6 +20,18 @@ await win.getByRole('tab', { name: 'AI assistant' }).press('Home');
 await win.getByRole('tab', { name: 'General', selected: true }).waitFor();
 await assertTabsResolve(win, 'settings, general');
 await win.getByRole('switch', { name: 'Developer mode' }).click();
+if (process.platform === 'darwin') {
+  step('choose a macOS application as the editor and restore the default');
+  const editor = win.locator('.settings-code-editor');
+  const title = 'Choose your code editor';
+  const path = '/System/Applications/TextEdit.app';
+  await answerChoosers(app, [{ dialog: 'open', title, selection: 'file', paths: [path] }]);
+  await editor.getByRole('button', { name: 'Choose…', exact: true }).click();
+  assert.equal((await choosersShown(app)).findLast((chooser) => chooser.title === title)?.outcome, 'chosen');
+  await editor.getByText('TextEdit', { exact: true }).waitFor();
+  await editor.getByRole('button', { name: 'Use system default', exact: true }).click();
+  await editor.getByText('System default', { exact: true }).waitFor();
+}
 await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });
 
