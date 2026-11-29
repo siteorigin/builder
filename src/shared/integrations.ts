@@ -139,7 +139,7 @@ function plausibleSiteText(v: unknown): string {
   if (PLAUSIBLE_ID.test(t)) return t;
   if (/^https?:\/\//i.test(t)) {
     try {
-      const id = /^\/js\/(pa-[A-Za-z0-9_-]+)\.js$/.exec(new URL(t).pathname)?.[1];
+      const id = /^\/js\/(pa-[A-Za-z0-9_-]+)(?:\.js)?$/.exec(new URL(t).pathname)?.[1];
       if (id) return id;
     } catch {
       // Not an address: read as a domain below.
@@ -413,11 +413,10 @@ export const quietRequest = (url: string, resourceType: string): boolean => reso
  * origin Builder does not know, which the assistant changes only with the author's say, as it does the head code
  * (engine/head-code-review.ts).
  */
-export function ownAddressTags(site: Pick<SiteDoc, 'integrations'>): string {
+export function ownAddressTags(site: Pick<SiteDoc, 'integrations'>): string[] {
   return usableIntegrations(site)
     .filter(({ integration: i, settings }) => (i.ownRequests?.(settings) ?? []).length > 0)
-    .map(({ integration: i, settings }) => i.tags(settings))
-    .join('\n');
+    .map(({ integration: i, settings }) => i.tags(settings));
 }
 
 /** What the integrations add to the published website's <head>, one tag per line. */

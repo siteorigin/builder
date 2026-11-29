@@ -63,8 +63,9 @@ const scriptString = (s: string) => JSON.stringify(s).replace(/[<\u2028\u2029]/g
  * The classic script that runs the choice, placed right after the <template> (see the file's comment). It listens
  * for the page's whole life: clicks on the banner's and the button's controls, another tab changing the choice
  * (storage), and a page coming back from the back-forward cache (pageshow), which a withdrawal made meanwhile reloads.
- * What waits is added as the page would have run it: each script that blocks the page in turn, then the deferred ones
- * and modules in their order, with async ones left to run when they arrive.
+ * What waits is added as the page would have run it: the scripts that block the page in their order, then the deferred
+ * ones and modules in theirs, with async ones left to run when they arrive. A withdrawal the browser will not store is
+ * kept in a cookie that only ever says no, so no page of the site takes an earlier yes for an answer.
  */
 export function consentScript(key: string, policy: string): string {
   return `<script>(() => {
@@ -74,10 +75,12 @@ export function consentScript(key: string, policy: string): string {
 	d[mark] = true;
 	// The scripts a browser runs (HTML's JavaScript types, and modules); anything else is data, with nothing to wait for.
 	const RUNS = /^(?:|module|(?:text|application)\\/(?:x-)?(?:javascript|ecmascript)|text\\/javascript1\\.[0-5]|text\\/(?:jscript|livescript))$/;
-	// Kept with this page in its history while a withdrawal the browser would not store reloads it.
-	const REFUSED = 'so-consent-refused';
+	// A no the browser would not store: kept in a cookie of its own, which only ever says no.
+	const NO = encodeURIComponent(KEY) + '=reject';
+	const refusedHere = () => d.cookie.split('; ').includes(NO);
 	// The choice remembered for what waits now, or null: none, another's, past its time, or storage the browser refuses.
 	const read = () => {
+		if (refusedHere()) return 'reject';
 		try {
 			const r = JSON.parse(localStorage.getItem(KEY) || 'null');
 			if (r && r.policy === POLICY && r.expires > Date.now() && (r.choice === 'accept' || r.choice === 'reject')) return r.choice;
@@ -86,22 +89,21 @@ export function consentScript(key: string, policy: string): string {
 	};
 	let storable = true;
 	try { localStorage.getItem(KEY); } catch { storable = false; }
-	// A choice this page holds that storage does not (the browser would not write it): another tab's never replaces it.
+	// A yes this page holds that storage does not (the browser would not write it): only a no from another tab replaces it.
 	let memory = false;
 	const save = (value) => {
+		if (value === 'accept') d.cookie = NO + '; path=/; max-age=0';
 		try {
 			localStorage.setItem(KEY, JSON.stringify({ choice: value, policy: POLICY, expires: Date.now() + DAYS * 864e5 }));
-			return !(memory = false);
+			memory = false;
 		} catch {
-			memory = true;
+			memory = value === 'accept';
 			// One that cannot be written is never left saying yes.
 			try { localStorage.removeItem(KEY); } catch {}
-			return read() !== 'accept';
+			if (value === 'reject') d.cookie = NO + '; path=/; max-age=' + DAYS * 86400 + '; samesite=lax';
 		}
 	};
-	const refused = !!(history.state && history.state[REFUSED]);
-	let choice = refused ? 'reject' : read(), started = false, reopened = false;
-	if (refused) save('reject');
+	let choice = read(), started = false, reopened = false;
 	const show = (ui) => root.setAttribute(${scriptString(CONSENT_UI_ATTR)}, ui);
 	show(choice ? 'saved' : 'choose');
 	const copy = (source) => {
@@ -110,39 +112,48 @@ export function consentScript(key: string, policy: string): string {
 		if (source.localName === 'script') el.textContent = source.textContent;
 		return el;
 	};
-	// Adds an external script and waits until it has run, or failed.
-	const run = (el) => new Promise((done) => {
-		el.async = false;
-		el.addEventListener('load', done, { once: true });
-		el.addEventListener('error', done, { once: true });
-		d.head.append(el);
-	});
-	// Adds what waits once the page has been read, and only while the visitor still accepts.
+	// A script's type as the browser reads it, a language attribute standing in for a missing type.
+	const typeOf = (source) => (source.hasAttribute('type') ? source.getAttribute('type') : source.getAttribute('language') ? 'text/' + source.getAttribute('language') : '').trim().toLowerCase();
+	// Adds what waits once the page has been read, and only while the visitor still accepts, as the page would have run
+	// it. Scripts added with async off run in the order they are added, each fetched at once; an inline script runs as
+	// it is added, so it waits for the blocking scripts before it; the deferred ones and modules come after them all.
 	const start = async () => {
+		if (storable && !memory) choice = read();
 		if (started || choice !== 'accept') return;
 		started = true;
 		const held = d.getElementById(${scriptString(CONSENT_TEMPLATE_ID)});
 		const later = [];
+		let blocking = [];
 		for (const source of held ? [...held.content.children] : []) {
 			if (choice !== 'accept') return;
-			const type = (source.getAttribute('type') || '').trim().toLowerCase();
+			const type = typeOf(source);
 			const external = source.hasAttribute('src');
 			if (source.localName !== 'script' || !RUNS.test(type) || (type !== 'module' && source.hasAttribute('nomodule')) || (external && source.hasAttribute('async'))) d.head.append(copy(source));
-			else if (type === 'module' ? !source.hasAttribute('async') : external && source.hasAttribute('defer')) later.push(source);
-			else if (external) await run(copy(source));
-			else d.head.append(copy(source));
+			else if (type === 'module' || (external && source.hasAttribute('defer'))) later.push(source);
+			else if (external) {
+				const el = copy(source);
+				el.async = false;
+				blocking.push(new Promise((done) => (el.addEventListener('load', done, { once: true }), el.addEventListener('error', done, { once: true }))));
+				d.head.append(el);
+			} else {
+				await Promise.all(blocking);
+				blocking = [];
+				if (choice !== 'accept') return;
+				d.head.append(copy(source));
+			}
 		}
 		for (const source of later) {
-			if (choice !== 'accept') return;
-			if (source.hasAttribute('src')) await run(copy(source));
-			else d.head.append(copy(source));
+			const el = copy(source);
+			if (!source.hasAttribute('async')) el.async = false;
+			d.head.append(el);
 		}
 	};
 	const begin = () => (d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', start, { once: true }) : start());
 	begin();
-	// Back from a withdrawal: the Privacy settings button it was made from has focus again.
-	if (history.state && history.state[REFUSED] === 'settings') {
-		const { [REFUSED]: _, ...rest } = history.state;
+	// Back from a withdrawal made from the Privacy settings button: that button has focus again.
+	const FOCUS = 'so-consent-focus';
+	if (history.state && history.state[FOCUS]) {
+		const { [FOCUS]: _, ...rest } = history.state;
 		history.replaceState(rest, '');
 		const focus = () => d.querySelector('[data-so-consent="settings"]')?.focus();
 		d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', focus, { once: true }) : focus();
@@ -159,11 +170,10 @@ export function consentScript(key: string, policy: string): string {
 		}
 		if (value !== 'accept' && value !== 'reject') return;
 		choice = value;
-		const kept = save(value);
-		// What has loaded keeps running until the page goes: reloading it stops it. A withdrawal the browser would not
-		// store goes with the page into its history, so the reload never takes an earlier yes for an answer.
+		save(value);
+		// What has loaded keeps running until the page goes: reloading it stops it.
 		if (value === 'reject' && started) {
-			if (!kept || reopened) history.replaceState({ ...history.state, [REFUSED]: kept ? 'settings' : true }, '');
+			if (reopened) history.replaceState({ ...history.state, [FOCUS]: true }, '');
 			return location.reload();
 		}
 		show('saved');
@@ -177,11 +187,13 @@ export function consentScript(key: string, policy: string): string {
 	// A choice made in another tab, or while this page waited in the back-forward cache, holds here too: a withdrawal
 	// reloads a page whose trackers run, and a choice cleared or run out asks again.
 	const follow = () => {
-		if (!storable || memory) return;
+		if (!storable) return;
 		const now = read();
+		if (memory && now !== 'reject') return;
 		if (started && now !== 'accept') return location.reload();
 		if (now === choice) return;
 		choice = now;
+		memory = false;
 		show(now ? 'saved' : 'choose');
 		begin();
 	};

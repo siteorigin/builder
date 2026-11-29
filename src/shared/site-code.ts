@@ -165,8 +165,8 @@ export function headCodeWithoutComments(text: string): string {
   return (out + text.slice(from)).trim();
 }
 
-/** A script type a browser runs (HTML's JavaScript MIME type essences, and modules); empty or absent is a classic script. */
-const RUNS = /^(?:module|(?:text|application)\/(?:x-)?(?:javascript|ecmascript)|text\/javascript1\.[0-5]|text\/(?:jscript|livescript))$/;
+/** The script types that only hold data the page reads, which load before the choice: structured data, import maps. */
+const DATA_TYPES = new Set(['application/ld+json', 'application/json', 'importmap']);
 /**
  * The handler of a stylesheet loaded without blocking the page (<link rel="preload" as="style" onload="this.rel=
  * 'stylesheet'">, or media="print" onload="this.media='all'"), its spaces aside, which does nothing else.
@@ -176,8 +176,9 @@ const STYLESHEET_SWAP = /^(?:this\.onload=null;)?this\.(?:rel=(['"])stylesheet\1
 const REACHES = new Set(['preconnect', 'dns-prefetch', 'prefetch', 'prerender', 'modulepreload']);
 
 /**
- * Whether an element of head markup waits for the visitor's consent while the site asks for it: scripts that run
- * (classic and module scripts, and speculation rules, which fetch pages), links that connect to or fetch from another
+ * Whether an element of head markup waits for the visitor's consent while the site asks for it: every script but
+ * structured data and import maps (classic and module scripts, speculation rules, which fetch pages, and any type
+ * Builder does not know), links that connect to or fetch from another
  * server early (preconnect, dns-prefetch, prefetch, any preload but a stylesheet's or a font's, modulepreload), and any element with an event
  * handler, so a visitor who says no sends nothing to a tracker. Verification <meta> tags, stylesheets, <style>,
  * structured data (JSON, JSON-LD) and import maps (which must stay where they are, before any module) load at once.
@@ -188,12 +189,12 @@ function waitsForConsent({ name, attrs }: HeadElement): boolean {
   // loaded without blocking the page uses only swaps itself in, so that stylesheet loads at once.
   const handlers = [...attrs.keys()].filter((k) => k.startsWith('on'));
   if (handlers.length && !(name === 'link' && handlers.length === 1 && handlers[0] === 'onload' && STYLESHEET_SWAP.test(attr('onload').replace(/\s+/g, '')))) return true;
-  if (name === 'script') {
-    const type = attr('type');
-    // A type spelt with a character reference (text&sol;javascript) is read by the browser, not here: it waits.
-    return !attrs.has('type') || type === '' || type.includes('&') || RUNS.test(type) || type === 'speculationrules';
-  }
+  // Only structured data and import maps load at once: every other script waits, whatever its type (one spelt with a
+  // character reference, text&sol;javascript, is read by the browser and not here; a web bundle fetches its source).
+  if (name === 'script') return !DATA_TYPES.has(attr('type'));
   if (name === 'link') {
+    // Relations spelt with a character reference (&Tab;preload) are the browser's to read: the link waits.
+    if (attr('rel').includes('&') || attr('as').includes('&')) return true;
     const rel = attr('rel').split(/[\t\n\f\r ]+/);
     // A preload fetches at once whatever it names (an image's srcset, a fetch to an endpoint): only a stylesheet's
     // or a font's loads before the choice.

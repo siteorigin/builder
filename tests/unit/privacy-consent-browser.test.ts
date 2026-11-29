@@ -191,10 +191,15 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
     await settle();
     expect([await ui(), await order(), requests]).toEqual(['saved', [], []]);
-    // Reloaded again, the page still keeps the visitor's no.
+    // Reloaded again, or any page of the site opened, the visitor's no holds.
     await tab.reload({ waitUntil: 'load' });
     await settle();
     expect([await order(), requests]).toEqual([[], []]);
+    const other = await context.newPage();
+    other.on('pageerror', (e) => errors.push(e.message));
+    await other.goto(`${SITE}/`, { waitUntil: 'load' });
+    await other.waitForTimeout(400);
+    expect([await uiIn(other), await orderIn(other), requests]).toEqual(['saved', [], []]);
   });
 
   it('asks again when what waits has changed since the choice, or the choice has run out', async () => {

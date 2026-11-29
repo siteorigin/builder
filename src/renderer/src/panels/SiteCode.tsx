@@ -214,8 +214,9 @@ export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange:
             </div>
             {on &&
               fields.map((field) => {
-                const value = saved(field);
                 const stored = raw(field);
+                // What a hand edit left that is not text shows as it is stored, so clearing it saves.
+                const value = stored === undefined || typeof stored === 'string' ? saved(field) : JSON.stringify(stored);
                 const problem = problems[`${id}.${field.key}`];
                 const savedProblem = problem ? null : stored !== undefined && typeof stored !== 'string' ? 'What is saved here is not text.' : value || !field.optional ? integrationFieldProblem(field, value) : null;
                 const shown = problem?.message ?? savedProblem;
@@ -234,7 +235,7 @@ export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange:
                         return p ? { message: p } : null;
                       }}
                       onProblem={(p) => setProblems((all) => ({ ...all, [`${id}.${field.key}`]: p }))}
-                      onCommit={(v) => (field.text(v) === value && (typeof stored === 'string' || (stored === undefined && !value)) ? undefined : onChange({ integrations: { [id]: { [field.key]: field.text(v) } } }))}
+                      onCommit={(v) => ((typeof stored === 'string' ? field.text(v) === value : stored === undefined && field.text(v) === '') ? undefined : onChange({ integrations: { [id]: { [field.key]: field.text(v) } } }))}
                     />
                   </Field>
                 );

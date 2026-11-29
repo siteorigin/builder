@@ -3923,8 +3923,9 @@ function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site
     const { name, fields } = integration(id);
     const existing = !!next[id] && typeof next[id] === 'object' && !Array.isArray(next[id]);
     const before = existing ? (next[id] as Record<string, unknown>) : {};
-    // Settings a hand edit added that it does not have stay, for the diagnostics to name, until it is removed.
-    const settings: Record<string, unknown> = { ...before };
+    // Its own settings as stored, broken ones too (each corrected on its own); any it does not have (a hand edit's
+    // misspelling) go, so correcting it in Site settings leaves nothing behind that keeps it from running.
+    const settings: Record<string, unknown> = Object.fromEntries(fields.filter((f) => before[f.key] !== undefined).map((f) => [f.key, before[f.key]]));
     for (const field of fields) {
       if (given[field.key] === undefined) {
         // Not given: kept as stored. A new one needs every setting it cannot work without; one already added (a hand

@@ -61,6 +61,7 @@ describe('the analytics services', () => {
       ['pa-shop.example.com', 'pa-shop.example.com'],
       // An ID in an address's query is not its script's.
       ['https://example.com/?next=/js/pa-AbC123xyz.js', 'example.com'],
+      ['https://plausible.io/js/pa-AbC123xyz', 'pa-AbC123xyz'],
       ['https://Example.com./landing?q=1', 'example.com'],
       ['bücher.example', 'xn--bcher-kva.example']
     ])
@@ -144,6 +145,12 @@ describe('the analytics services', () => {
     expect(integrationProblem(s.site, 'umami')).toMatch(/^Website ID: Enter the website ID/);
     s = run(s, integrations({ umami: { websiteId: UUID } }));
     expect(integrationSettings(s.site, 'umami')).toEqual({ websiteId: UUID, host: 'https://umami.example.com' });
+    // A misspelt setting goes once the service is corrected in Site settings.
+    s = fresh();
+    s.site.integrations = { umami: { websiteId: UUID, hots: 'https://umami.example.com' } } as never;
+    s = run(s, integrations({ umami: { host: 'https://umami.example.com' } }));
+    expect(s.site.integrations?.umami).toEqual({ websiteId: UUID, host: 'https://umami.example.com' });
+    expect(integrationSettings(s.site, 'umami')).not.toBeNull();
   });
 
   it('reports each service a hand edit left unusable, and builds the website without it', () => {
@@ -196,9 +203,13 @@ describe('the analytics services', () => {
     const s = run(fresh(), integrations({ plausible: { site: 'example.com', host: 'https://stats.example.com' } }));
     const moved = run(s, integrations({ plausible: { host: 'https://elsewhere.example.net' } }));
     expect(headCodeChange(s, moved)).toMatchObject({ before: '<script defer data-domain="example.com" src="https://stats.example.com/js/script.js"></script>', after: '<script defer data-domain="example.com" src="https://elsewhere.example.net/js/script.js"></script>' });
-    // A service's own address is no such change, nor a removal.
+    expect(headCodeChange(s, run(s, integrations({ umami: { websiteId: UUID, host: 'https://umami.example.net' } })))?.after).toContain('src="https://umami.example.net/script.js"');
+    // A service's own address is no such change, nor a removal, nor clearing head code beside one.
     expect(headCodeChange(s, run(s, integrations({ googleAnalytics: { measurementId: 'G-AB12CD34EF' } })))).toBeNull();
     expect(headCodeChange(s, run(s, integrations({ plausible: { host: '' } })))).toBeNull();
+    const coded = run(s, { type: 'site.update', headCode: '<meta name="a" content="b">' });
+    expect(headCodeChange(coded, run(coded, { type: 'site.update', headCode: '' }))).toBeNull();
+    expect(headCodeChange(coded, run(coded, integrations({ plausible: null })))).toBeNull();
   });
 });
 
@@ -260,6 +271,10 @@ describe('asking visitors for consent', () => {
       '<script type="text&sol;javascript">track()</script>',
       `<link rel="stylesheet" href="/c.css" media="print" onload="this.onload=null; this.media='all'">`,
       '<link rel="preload" as="font" href="/f.woff2" crossorigin>',
+      '<link rel="preload" as="fetch" href="https://px.example.net/hit" crossorigin>',
+      '<link rel="&Tab;preload" as="style" href="https://px.example.net/a.css">',
+      '<script type="webbundle">{"source":"https://px.example.net/b.wbn","resources":[]}</script>',
+      '<script language="vbscript" src="/old.vbs"></script>',
       '<!-- a note -->'
     ].join('\n');
     const { now, waits } = headCodeByConsent(code);
@@ -282,7 +297,11 @@ describe('asking visitors for consent', () => {
       '<link rel="preload" as="script" href="https://www.googletagmanager.com/gtm.js">',
       `<link rel="stylesheet" href="/b.css" onload="navigator.sendBeacon('/hit')">`,
       '<link rel="preload" as="image" href="/hero.png" imagesrcset="https://px.example.net/i.gif 1x">',
-      '<script type="text&sol;javascript">track()</script>'
+      '<script type="text&sol;javascript">track()</script>',
+      '<link rel="preload" as="fetch" href="https://px.example.net/hit" crossorigin>',
+      '<link rel="&Tab;preload" as="style" href="https://px.example.net/a.css">',
+      '<script type="webbundle">{"source":"https://px.example.net/b.wbn","resources":[]}</script>',
+      '<script language="vbscript" src="/old.vbs"></script>'
     ]);
     expect(headCodeByConsent('<div>')).toEqual({ now: '', waits: '' });
   });
