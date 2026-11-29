@@ -8,6 +8,9 @@
   .cs-part > h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
   .cs-note { margin: -6px 0 0; font-size: 12px; line-height: 1.5; color: var(--text-3); }
   .cs-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; align-items: start; }
+  .cs-facts { display: flex; flex-direction: column; gap: 8px; min-width: 0; margin: 0; padding: 0; border: 0; }
+  .cs-facts > legend { padding: 0; margin-bottom: 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+  .cs-currency { max-width: 8ch; text-transform: uppercase; }
   .cs-add { align-self: flex-start; }
   .cs-error { margin: 0; max-width: 46ch; }
 

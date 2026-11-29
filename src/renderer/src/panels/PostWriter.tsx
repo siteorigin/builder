@@ -1,6 +1,6 @@
 import './PostsPanel.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
-import { Bold, Check, CircleAlert, Clock, Eye, FileText, FileX, Heading2, Heading3, Heading4, ImageOff, ImagePlus, Italic, Link, List, ListChecks, Library, ListOrdered, Newspaper, Pilcrow, Plus, Quote, Redo2, Search, Send, TriangleAlert, Undo2, Unlink, Upload } from 'lucide-react';
+import { Bold, Check, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, Heading3, Heading4, ImageOff, ImagePlus, Italic, Link, List, ListChecks, ListIndentDecrease, ListIndentIncrease, Library, ListOrdered, Minus, Newspaper, Pilcrow, Plus, Quote, Redo2, Search, Send, SquareCode, Table, TriangleAlert, Undo2, Unlink, Upload } from 'lucide-react';
 import type { Collection, EntryDoc, ImageValue, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
@@ -28,7 +28,7 @@ import { assetArrived, reviewImport } from '../lib/import-review';
 import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../lib/pending';
 import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
 import { setTypedAheadField } from '../lib/typed-ahead';
-import { articleProblem, blockAtCaret, blockAtPoint, caretIn, figureElement, fillFigure, insertFigure, pastedArticle, pasteArticle, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
+import { articleProblem, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, codeEnter, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pastedArticle, pasteArticle, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
 import { MAX_POST_TITLE, futureDateWarning, futurePublishChoice, futurePublishQuestion, listedCollection, postAt } from '../lib/posts';
 import { PostTermFields } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
@@ -353,7 +353,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * yet, so entry text turned off meanwhile never takes away what was typed. Turned on again, it shows the saved text.
    */
   const bodyOn = collectionHasBody(collection.settings) || status.dirty || !!status.problem;
-  const [pressed, setPressed] = useState<{ bold: boolean; italic: boolean; block: string; link: boolean; held: boolean; figure: boolean }>({ bold: false, italic: false, block: 'p', link: false, held: false, figure: false });
+  const [pressed, setPressed] = useState<{ bold: boolean; italic: boolean; code: boolean; block: string; link: boolean; held: boolean; figure: boolean }>({ bold: false, italic: false, code: false, block: 'p', link: false, held: false, figure: false });
   /** Changes to the post's fields (title, date…) on their way, for the bar's save state. */
   const [fieldsSaving, setFieldsSaving] = useState(0);
   /** Whether a field of the post holds text it could not save (marked invalid beside it), for the bar and the note. */
@@ -534,7 +534,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       if (!el || !sel?.anchorNode || !el.contains(sel.anchorNode)) return;
       const block = blockAtCaret(el);
       const tag = block?.tagName.toLowerCase() ?? 'p';
-      setPressed({ bold: document.queryCommandState('bold'), italic: document.queryCommandState('italic'), block: tag === 'ul' && block?.classList.contains('so-rich--check') ? 'check' : tag, link: linkAtCaret(el), held: !!heldLink(el, selRange()), figure: !!heldFigure(el, selRange()) });
+      setPressed({ bold: document.queryCommandState('bold'), italic: document.queryCommandState('italic'), code: codeAtCaret(el), block: tag === 'ul' && block?.classList.contains('so-rich--check') ? 'check' : tag, link: linkAtCaret(el), held: !!heldLink(el, selRange()), figure: !!heldFigure(el, selRange()) });
     };
     document.addEventListener('selectionchange', onSel);
     return () => document.removeEventListener('selectionchange', onSel);
@@ -957,6 +957,23 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (mod && !e.shiftKey && !e.altKey && k === 'b') return void (e.preventDefault(), command(() => document.execCommand('bold')));
     if (mod && !e.shiftKey && !e.altKey && k === 'i') return void (e.preventDefault(), command(() => document.execCommand('italic')));
     if (mod && !e.shiftKey && !e.altKey && k === 'k') return void (e.preventDefault(), e.stopPropagation(), openLink());
+    if (mod && e.shiftKey && !e.altKey && k === 'c') return void (e.preventDefault(), command(() => void toggleCode(root.current!)));
+    const el = root.current;
+    if (!el || mod || e.altKey) return;
+    // Enter in a block of code is a new line (or, on its empty last line, a paragraph after it); in a paragraph of only
+    // "```" or "---", it makes a block of code or a rule.
+    if (e.key === 'Enter' && !e.shiftKey) {
+      const run = codeEnter(el) ?? enterShortcut(el);
+      if (run) return void (e.preventDefault(), command(() => void run()));
+    }
+    // Tab moves between a table's cells and puts a list item inside the one before it; Shift+Tab takes it out again.
+    // Anywhere else, or when there is nowhere to go, Tab moves on as it always does.
+    const where = blockAtCaret(el)?.tagName;
+    if (e.key === 'Tab' && (where === 'TABLE' || where === 'UL' || where === 'OL')) {
+      let done = false;
+      command(() => void (done = e.shiftKey ? tableTab(el, true) || outdentItem(el) : tableTab(el, false) || indentItem(el)));
+      if (done) e.preventDefault();
+    }
   };
 
   /**
@@ -1176,7 +1193,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     </div>
   );
   const values = <EntryValueFields state={state} collection={collection} entry={entry} readOnly={readOnly} set={setValue} refuse={refuse} />;
-  const blockLabel = { p: 'Paragraph', h2: 'Heading 2', h3: 'Heading 3', h4: 'Heading 4', blockquote: 'Quote', ul: 'Bulleted list', ol: 'Numbered list', check: 'Check list' } as Record<string, string>;
+  const blockLabel = { p: 'Paragraph', h2: 'Heading 2', h3: 'Heading 3', h4: 'Heading 4', blockquote: 'Quote', pre: 'Code block', ul: 'Bulleted list', ol: 'Numbered list', check: 'Check list', table: 'Table' } as Record<string, string>;
+  const inList = pressed.block === 'ul' || pressed.block === 'ol' || pressed.block === 'check';
   // Undo reaches what is typed and not saved yet (it is saved first, as its own step); Redo waits for it.
   const canUndo = snap.history.canUndo || status.dirty;
   const canRedo = snap.history.canRedo && !status.dirty;
@@ -1186,15 +1204,21 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     { id: 'h3', label: 'Heading 3', icon: <Heading3 />, on: pressed.block === 'h3', run: () => block('h3') },
     { id: 'h4', label: 'Heading 4', icon: <Heading4 />, on: pressed.block === 'h4', run: () => block('h4') },
     { id: 'blockquote', label: 'Quote', icon: <Quote />, on: pressed.block === 'blockquote', run: () => block('blockquote') },
+    { id: 'pre', label: 'Code block', icon: <SquareCode />, on: pressed.block === 'pre', run: () => block('pre') },
     { id: 'bold', label: 'Bold', keys: '⌘B', icon: <Bold />, on: pressed.bold, run: () => command(() => document.execCommand('bold')), gap: true },
     { id: 'italic', label: 'Italic', keys: '⌘I', icon: <Italic />, on: pressed.italic, run: () => command(() => document.execCommand('italic')) },
+    { id: 'code', label: 'Code', keys: '⇧⌘C', icon: <Code />, on: pressed.code, run: () => command(() => void toggleCode(root.current!)) },
     { id: 'ul', label: 'Bulleted list', icon: <List />, on: pressed.block === 'ul', run: () => list('ul'), gap: true },
     { id: 'ol', label: 'Numbered list', icon: <ListOrdered />, on: pressed.block === 'ol', run: () => list('ol') },
     { id: 'check', label: 'Check list', icon: <ListChecks />, on: pressed.block === 'check', run: () => list('check') },
+    { id: 'outdent', label: 'Outdent list item', keys: '⇧Tab', icon: <ListIndentDecrease />, off: !inList, run: () => command(() => void outdentItem(root.current!)) },
+    { id: 'indent', label: 'Indent list item', keys: 'Tab', icon: <ListIndentIncrease />, off: !inList, run: () => command(() => void indentItem(root.current!)) },
     // Edit only when the Link command will edit (see heldLink); Remove link takes any link holding chosen text.
     { id: 'link', label: pressed.held ? 'Edit link' : 'Link', keys: '⌘K', icon: <Link />, on: pressed.link, run: openLink, gap: true },
     { id: 'unlink', label: 'Remove link', icon: <Unlink />, off: !pressed.link, run: () => command(() => unlinkSelection(root.current!)) },
     { id: 'image', label: pressed.figure ? 'Edit picture' : 'Picture', icon: <ImagePlus />, run: () => openImage(null), gap: true },
+    { id: 'table', label: 'Table', icon: <Table />, run: () => command(() => void insertTable(root.current!)) },
+    { id: 'hr', label: 'Horizontal rule', icon: <Minus />, run: () => command(() => void insertRule(root.current!)) },
     { id: 'undo', label: 'Undo', keys: '⌘Z', icon: <Undo2 />, off: !canUndo, run: () => void history('undo'), gap: true },
     { id: 'redo', label: 'Redo', keys: '⇧⌘Z', icon: <Redo2 />, off: !canRedo, run: () => void history('redo') }
   ];

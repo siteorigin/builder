@@ -194,6 +194,50 @@ describe('collection tools for every model', () => {
     expect(grants.at(-1)).toEqual({ collectionWrite: { kind: 'entry', collectionId: 'posts' } });
   });
 
+  it('reads and writes a post’s search title and meta description under a run limited to it, leaving its words', async () => {
+    const before = blog();
+    const { h, now } = host(before, { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', label: 'the post' });
+    expect((await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content).toMatchObject({ seoTitle: 'Spring open studio at Riverside' });
+    const description = 'Meet twenty makers at the spring open studio, with kiln tours and clay to try.';
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', seoTitle: 'Spring open studio' })).ok).toBe(true);
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', seoDescription: description })).ok).toBe(true);
+    const was = entry(before, 'en_spring');
+    expect(entry(now(), 'en_spring')).toEqual({ ...was, seo: { title: 'Spring open studio', description } });
+    expect((await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content).toMatchObject({ seoDescription: description, excerpt: was.excerpt });
+    // "" clears one override, so its title or excerpt shows again, and leaves the other.
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', seoTitle: '' })).ok).toBe(true);
+    expect(entry(now(), 'en_spring').seo).toEqual({ description });
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', seoDescription: '' })).ok).toBe(true);
+    expect(entry(now(), 'en_spring').seo).toBeUndefined();
+  });
+
+  it('writes code, blocks of code, tables, rules and lists inside lists from body lines, reading lines side by side together (#1880)', async () => {
+    const { h, now } = host(blog());
+    const body = ['Run `npm ci` first.', '```', '- not a list', '  kept', '```', '| Plan | Price |', '| --- | --- |', '| Basic | $5 |', '---', '- One', '  1. Step', '- Two'];
+    const r = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', body });
+    expect(r.ok).toBe(true);
+    expect(entry(now(), 'en_spring').body).toEqual([
+      { type: 'p', spans: [{ text: 'Run ' }, { text: 'npm ci', code: true }, { text: ' first.' }] },
+      { type: 'pre', spans: [{ text: '- not a list\n  kept' }] },
+      { type: 'table', head: true, rows: [[[{ text: 'Plan' }], [{ text: 'Price' }]], [[{ text: 'Basic' }], [{ text: '$5' }]]] },
+      { type: 'hr' },
+      { type: 'ul', items: [[{ text: 'One' }]] },
+      { type: 'ol', depth: 1, items: [[{ text: 'Step' }]] },
+      { type: 'ul', items: [[{ text: 'Two' }]] }
+    ]);
+  });
+
+  it('changes a list inside a list item alone, at its depth (#1880)', async () => {
+    const { h, now } = host(blog());
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', body: ['- Parent', '  1. Child'] })).ok).toBe(true);
+    const read = await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' });
+    const { blocks, revision } = read.content as unknown as { blocks: Array<{ block: number; hash?: string }>; revision: number };
+    const child = blocks.find((b) => b.block === 1)!;
+    const r = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', blockEdit: { block: 1, hash: child.hash, revision, text: '  1. Renamed' } });
+    expect(r.ok).toBe(true);
+    expect(entry(now(), 'en_spring').body).toEqual([{ type: 'ul', items: [[{ text: 'Parent' }]] }, { type: 'ol', depth: 1, items: [[{ text: 'Renamed' }]] }]);
+  });
+
   it('edits only the fields it is sent, keeping every other detail, and keeps the pictures a rewrite reads back', async () => {
     const before = blog();
     const { h, now } = host(before);

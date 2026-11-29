@@ -3,13 +3,14 @@ import type { ReactElement } from 'react';
 import { runsOnNode } from '@shared/deploy-target';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowRightLeft, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
+import { ArrowRightLeft, Bot, Code2, Globe, Languages, PlugZap, Server, SearchCode, MessageSquareText, FileQuestion, ShieldCheck, BookmarkPlus, FileImage, ListChecks, ListTodo, Radio, SquareDashed, ChevronDown, ClipboardCopy, ClipboardPaste, Code, Component, FileCode2, FileText, FolderOpen, History, Link2, Plus, Redo2, Replace, Search, SearchX, TextSearch, Undo2, Settings, Sparkles, Upload, X, Palette, Eye, LogOut, MousePointer2, Monitor, NotebookPen, PanelRight, Smartphone, Stethoscope, Tablet, House, ListTree, PanelLeft } from 'lucide-react';
 import { useDialogFocus, sendCommand, openSection } from '../components/ui';
 import { closeProject } from '../lib/leave';
 import { api, projectHistory, setState, setViewport, toast, useStore } from '../store';
 import { showGetStarted } from './FirstSteps';
 import { pageShowing, partName } from '@shared/page-shell';
 import { insert, revealSection, selectPage, askAiAbout, chooseMode, setMode, openSiteStyles, openOutline, openComponentStudio, planLayers, currentOwner } from '../lib/actions';
+import { showProjectTasks } from '../lib/project-tasks';
 import { copiedHere, copySelection, pasteFromMenu } from '../lib/clipboard';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { platformKeys } from './CopyPaste';
@@ -247,6 +248,9 @@ export function CommandMenu() {
       // redirect being written, else at Add redirect, which a site with none still has.
       ...SITE_SECTIONS.filter((c) => (c.gate === 'endpoints' ? dev && !admitted : c.gate === 'deployment' ? (dev || (!!snap && runsOnNode(snap.state.site))) && !admitted : true)).map((c) => ({ id: c.id, label: c.label, keywords: c.keywords, action: `Open ${c.label} in Site styles`, group: 'View', icon: c.icon, run: () => (openSiteStyles(), requestAnimationFrame(() => openSection(c.section, { focus: c.focus }))) })),
       { id: 'brief', label: 'Project brief', keywords: 'description notes client audience goals private', action: 'Open the Project tab', group: 'Project', icon: <NotebookPen />, run: () => setState({ rightTab: 'project', dockOpen: true }) },
+      // The project's to-do list (#1927), in the Project tab under the brief: shown, or shown ready for a new task.
+      { id: 'tasks', label: 'Project tasks', keywords: 'to-do todo list checklist follow-up work remaining private', action: 'Open the to-do list in the Project tab', group: 'Project', icon: <ListTodo />, run: () => showProjectTasks(false) },
+      ...(snap.readOnly ? [] : [{ id: 'add-task', label: 'Add a project task…', keywords: 'to-do todo new task checklist follow-up reminder', action: 'Type a new task in the Project tab', group: 'Project', icon: <ListTodo />, run: () => showProjectTasks(true) }]),
       { id: 'find', kbd: '⇧⌘F', label: 'Find and replace…', keywords: 'search words site content', action: 'Open Find and replace', group: 'Edit', icon: <Replace />, run: () => setState({ modal: { kind: 'find' } }) },
       { id: 'copy', kbd: platformKeys('⌘C'), label: 'Copy the selected section or element', group: 'Edit', icon: <ClipboardCopy />, run: () => void copySelection() },
       { id: 'paste', kbd: platformKeys('⌘V'), label: 'Paste the copied section or element', group: 'Edit', icon: <ClipboardPaste />, run: () => void pasteFromMenu() },

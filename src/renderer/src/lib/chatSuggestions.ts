@@ -4,7 +4,8 @@ import { propBindingValue } from '@shared/bindings';
 import { isBinding } from '@shared/types';
 import { keptPublishedAddresses } from '@shared/collections';
 import { isRichBlock, richTextToPlain } from '@shared/richtext';
-import { childLists, headerMenu } from '@engine/tree';
+import { cellWords } from '@shared/table-cells';
+import { childLists, headerMenuRoom } from '@engine/tree';
 import { listPropFor, refLabel, resolveRef } from './model';
 
 /**
@@ -140,7 +141,7 @@ function contentOf(state: ProjectState, tree: NodeTree, rootIds: string[], top =
       const t = (v && typeof v === 'object' ? v : schema.default) as { columns?: unknown; rows?: unknown };
       const texts = [
         ...(Array.isArray(t.columns) ? t.columns : []).map((c) => (c && typeof c === 'object' ? (c as { label?: unknown }).label : '')),
-        ...(Array.isArray(t.rows) ? t.rows : []).flatMap((r) => Object.values((r && typeof r === 'object' && (r as { cells?: object }).cells) || {}))
+        ...(Array.isArray(t.rows) ? t.rows : []).flatMap((r) => Object.values((r && typeof r === 'object' && (r as { cells?: object }).cells) || {}).map(cellWords))
       ];
       copy(texts.filter((x) => typeof x === 'string' && x.trim()).join(' '));
     } else if (schema.type === 'image') {
@@ -301,11 +302,8 @@ function namesOf(state: ProjectState, page: PageDoc): string[] {
 
 /** Whether the shared header's menu has room for one more link. */
 function menuHasRoom(state: ProjectState): boolean {
-  const menu = headerMenu(state);
-  if (!menu) return false;
-  const links = menu.node.props?.links;
-  const count = Array.isArray(links) ? links.length : Array.isArray(menu.schema.default) ? menu.schema.default.length : 0;
-  return menu.schema.max === undefined || count < menu.schema.max;
+  // The new page is a top-level one, so it needs room on the bar (#1931).
+  return !!headerMenuRoom(state)?.top;
 }
 
 /** The first page this site is missing, as an explicit request to create it. A page that goes by the name already (in any title, menu label or address) is never asked for again. */

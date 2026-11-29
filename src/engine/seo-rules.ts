@@ -15,7 +15,7 @@ import type { Collection, EntryDoc, GraphNode, NodeTree, OwnerRef, ProjectState 
 import { slotChildren } from '@shared/types';
 import { isImageBlock, isRichBlock } from '@shared/richtext';
 import { archivePages } from '@shared/archives';
-import { isDraftEntry, siteEntries } from '@shared/collections';
+import { isDraftEntry, isSyncedCollection, siteEntries } from '@shared/collections';
 import { checkPublicUrl, placeholderHost, publicUrl } from '@shared/public-url';
 import { agentDiscovery } from '@shared/llms';
 import { crawlerAction, crawlerRules, isWholeSitePattern, KNOWN_CRAWLERS, presetAction, type CrawlerKind, type CrawlerRules } from '@shared/crawler-policy';
@@ -26,6 +26,7 @@ import { webMcpOn } from '@shared/webmcp';
 import { isLibraryImage } from '@generator/seo-graph';
 import { sitePublisher } from '@shared/site-identity';
 import { inspectPageStructuredData, typePhrase } from '@shared/page-structured-data';
+import { inspectEntryStructuredData, typePhrase as entryTypePhrase, type EntryStructuredIssue } from '@shared/entry-structured-data';
 import { liveRedirects, publishedState } from '@generator/index';
 import { loopEntries } from '@generator/collection-loops';
 import { bodyImageProblems } from './collections';
@@ -77,14 +78,15 @@ const ownerOf = (meta: EffectiveSeo): Owner => (meta.subject.kind === 'page' ? {
 
 /**
  * Where a document's title or description is changed: a page's own Search & sharing field; an entry's own search
- * title or description when it has one (it is what search engines are shown), else its title or excerpt. The AI can
- * set a page's (update_page_seo); collections and their entries are changed only in the editor for now.
+ * title or description when it has one (it is what search engines are shown), else its title or excerpt. The AI sets a
+ * page's (update_page_seo) and an entry's (upsert_collection_entry), but not a synced entry's.
  */
 function fieldFix(state: ProjectState, meta: EffectiveSeo, field: 'title' | 'description'): { destination: EditorDestination; aiFixable: boolean } {
   if (meta.subject.kind === 'page') return { destination: { kind: 'pageSeo', pageId: meta.subject.pageId, field }, aiFixable: true };
-  const seo = entryOf(state, meta)?.entry.seo;
+  const at = entryOf(state, meta);
+  const seo = at?.entry.seo;
   const own = seo && typeof seo === 'object' && seoText(field === 'title' ? seo.title : seo.description) !== '';
-  return { destination: { kind: 'entry', collectionId: meta.subject.collectionId, entryId: meta.subject.entryId, field: field === 'title' ? (own ? 'seoTitle' : 'title') : own ? 'seoDescription' : 'excerpt' }, aiFixable: false };
+  return { destination: { kind: 'entry', collectionId: meta.subject.collectionId, entryId: meta.subject.entryId, field: field === 'title' ? (own ? 'seoTitle' : 'title') : own ? 'seoDescription' : 'excerpt' }, aiFixable: !!at && !isSyncedCollection(at.collection.settings) };
 }
 
 const baseUrl: SeoAuditRule = {
@@ -331,8 +333,8 @@ const genericLinkText: SeoAuditRule = {
           code: 'SEO_LINK_TEXT_GENERIC',
           message: `A link says only “${seoText(l.label)}”${l.owner.kind === 'shell' ? ` in the shared ${l.owner.id}` : ''}.`,
           explanation: 'Search engines, screen readers and AI agents read a link’s words to learn where it goes; words that name the destination say so where “read more” cannot.',
-          // A page's or the shared header's or footer's link is the AI's to reword; an entry's text and a collection's layouts are the editor's for now.
-          aiFixable: l.owner.kind === 'page' || l.owner.kind === 'shell',
+          // A page's, the shared header's or footer's, or an entry's link is the AI's to reword (not a synced entry's); a collection's layouts are opened to be changed.
+          aiFixable: l.owner.kind === 'page' || l.owner.kind === 'shell' || (l.owner.kind === 'entry' && Object.values(state.collections).some((c) => Object.hasOwn(c.entries, l.owner.id) && !isSyncedCollection(c.settings))),
           ...linkFix(state, l)
         })
       );
@@ -469,8 +471,7 @@ const entryHeadings: SeoAuditRule = {
               owner: { kind: 'entry', id: entry.id },
               site: `body|heading|${i}`,
               explanation: 'Search engines, screen readers and AI agents read headings as the outline of the text; a skipped level makes that outline look like something is missing.',
-              // An entry's text is changed only in the editor for now.
-              aiFixable: false,
+              aiFixable: !isSyncedCollection(collection.settings),
               destination: { kind: 'entry', collectionId: collection.settings.id, entryId: entry.id, field: 'body' }
             })
           );
@@ -660,6 +661,76 @@ const pageStructuredData: SeoAuditRule = {
   id: 'page-structured-data',
   check({ state, documents }) {
     return documents.flatMap((d) => pageStructuredDataFinding(state, d) ?? []);
+  }
+};
+
+/**
+ * What the audit says of one entry's structured data (shared/entry-structured-data.ts), or null: an entry its
+ * collection (or the entry itself) says is a product, an event, a local business or another entity whose structured
+ * data can't say so yet, because a fact it needs is read from no field, left empty, or contradicts another, or one of
+ * its values can't be used. `only` keeps the issues that are the collection's or the entry's own. Only the author knows
+ * the facts, so the AI is not offered to fill them in.
+ */
+export function entryStructuredDataFinding(state: ProjectState, d: EffectiveSeo, only?: (i: EntryStructuredIssue) => boolean, count = 1): SeoFinding | null {
+  if (d.subject.kind !== 'entry' || !d.visibility.indexable) return null;
+  const e = entryOf(state, d);
+  if (!e?.entry || !e.collection?.settings) return null;
+  const found = inspectEntryStructuredData(e.collection.settings, e.entry);
+  const issues = found.issues.filter((i) => !only || only(i));
+  if (!issues.length) return null;
+  // Whether these issues keep the entity out; and whether anything does (another of its issues, said apart).
+  const ready = !issues.some((i) => i.blocking);
+  const what = entryTypePhrase(found.type);
+  const collectionName = seoText(e.collection.settings.name) || e.collection.settings.id;
+  const several = count > 1;
+  const whose = several ? `${count} entries of ${collectionName}, ${named(state, d)} among them,` : named(state, d);
+  // Only the collection's settings put right what every entry of it lacks: the field a fact is read from, the currency.
+  const shared = issues.every((i) => i.collection);
+  return finding('entity', {
+    severity: 'warning',
+    code: ready ? 'SEO_ENTRY_STRUCTURED_DATA_UNUSABLE' : 'SEO_ENTRY_STRUCTURED_DATA_INCOMPLETE',
+    message: ready
+      ? `${whose} ${several ? 'have' : 'has'} structured data that can’t all be used: ${issues.map((i) => i.message).join(' ')}`
+      : `${whose} ${several ? 'are' : 'is'} marked as ${what}, but ${several ? 'their' : 'its'} structured data can’t name ${several ? 'them' : 'it'} until the facts are complete: ${issues.map((i) => i.message).join(' ')}`,
+    owner: ownerOf(d),
+    // Apart from the entry's own issues, which the same entry may have too.
+    site: shared ? `structuredData|${e.collection.settings.id}` : 'structuredType',
+    explanation: `Search engines and AI answer engines compare products, events, courses and places by the facts their pages state. ${
+      found.ready
+        ? 'A fact that can’t be used is left out on its own; the rest is written as before.'
+        : 'Until the facts it needs (a price and its currency, a start date, an address) are there, the page’s structured data leaves the entity out; the rest of it is written as before.'
+    }${shared ? ` The type, the field each fact is read from and the currency are chosen in the ${collectionName} collection’s settings.` : ''}`,
+    aiFixable: false,
+    ...(shared ? {} : { destination: { kind: 'entry' as const, collectionId: e.collection.settings.id, entryId: e.entry.id, field: issues.some((i) => i.fact === 'title') ? ('title' as const) : ('structuredType' as const) } })
+  });
+}
+
+/**
+ * Entries whose structured data can't name what they are. A fact read from no field (or a currency left unchosen) is
+ * the collection's to put right: it is said once for every entry of the type it keeps out, on the first of them, not
+ * once an entry. A value an entry leaves empty or can't use is said of that entry.
+ */
+const entryStructuredData: SeoAuditRule = {
+  id: 'entry-structured-data',
+  check({ state, documents }) {
+    const out: SeoFinding[] = [];
+    const shared = new Map<string, EffectiveSeo[]>();
+    for (const d of documents) {
+      const own = entryStructuredDataFinding(state, d, (i) => !i.collection);
+      if (own) out.push(own);
+      const e = entryOf(state, d);
+      if (!e?.entry || !e.collection?.settings || !d.visibility.indexable) continue;
+      const found = inspectEntryStructuredData(e.collection.settings, e.entry);
+      const gaps = found.issues.filter((i) => i.collection);
+      if (!gaps.length) continue;
+      const key = `${e.collection.settings.id}\n${found.type}\n${gaps.map((i) => i.message).join('\n')}`;
+      shared.set(key, [...(shared.get(key) ?? []), d]);
+    }
+    for (const docs of shared.values()) {
+      const f = entryStructuredDataFinding(state, docs[0], (i) => i.collection, docs.length);
+      if (f) out.push(f);
+    }
+    return out;
   }
 };
 
@@ -946,7 +1017,7 @@ const collectionArchives: SeoAuditRule = {
           owner,
           site: 'incoming-links',
           explanation: 'Search engines and visitors find pages by following links; a collection nothing links to may never be found, beyond its line in the sitemap. Link to its index from a menu, or to its entries from a page.',
-          aiFixable: false
+          aiFixable: true
         })
       );
     }
@@ -974,6 +1045,7 @@ export const BASELINE_SEO_RULES: readonly SeoAuditRule[] = [
   publisherAddresses,
   localBusinessDetails,
   pageStructuredData,
+  entryStructuredData,
   agenticDiscovery,
   webMcpReadiness,
   crawlerPolicy

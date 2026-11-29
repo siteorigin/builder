@@ -129,7 +129,8 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
       if (isImeComposing(e)) return;
       e.preventDefault();
       e.stopPropagation();
-      closeRef.current();
+      // Holding Escape is one press: what it did (a job called off, say) is not followed by the dialog closing too.
+      if (!e.repeat) closeRef.current();
       return;
     }
     if (e.key !== 'Tab') return;
@@ -148,14 +149,15 @@ export function useDialogFocus(ref: React.RefObject<HTMLElement | null>, onClose
  * The one dialog shell. `footer` holds the actions: the dismiss-only action is always a secondary "Close".
  * The title icon is quiet (--text-2) unless the dialog gives it a meaning hue. A press on the backdrop closes
  * it, except with `dismissOnBackdrop={false}`: a dialog over work in progress, whose close would cancel that
- * work, ends only by its own buttons, Escape, or the close button.
+ * work, ends only by its own buttons, Escape, or the close button. While `busy`, Escape does nothing, unless
+ * `onBusyEscape` says what it does instead: call the work off, leaving the dialog open (a website export, #1891).
  */
-export function Modal({ title, icon, onClose, children, footer, wide, describedBy, busy, dismissOnBackdrop = true, actions }: { title: ReactNode; icon?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; describedBy?: string; busy?: boolean; dismissOnBackdrop?: boolean; /** Controls in the header, before Close (the code workspace's toolbar). */ actions?: ReactNode }) {
+export function Modal({ title, icon, onClose, children, footer, wide, describedBy, busy, onBusyEscape, dismissOnBackdrop = true, actions }: { title: ReactNode; icon?: ReactNode; onClose: () => void; children: ReactNode; footer?: ReactNode; wide?: boolean; describedBy?: string; busy?: boolean; onBusyEscape?: () => void; dismissOnBackdrop?: boolean; /** Controls in the header, before Close (the code workspace's toolbar). */ actions?: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   const titleId = useId();
   // While busy (creating a project, opening a trusted one), only the dialog's own buttons can end it.
   const close = () => !busy && onClose();
-  const onKeyDown = useDialogFocus(ref, close);
+  const onKeyDown = useDialogFocus(ref, () => (busy ? onBusyEscape?.() : onClose()));
   // A dialog is on screen whatever opened it: one opened from a hidden panel (lib/hideable) still reads the store as
   // it is now.
   return createPortal(

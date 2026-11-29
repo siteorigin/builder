@@ -750,7 +750,7 @@ describe('copy and paste (#62)', () => {
 });
 
 describe('placement role (#661)', () => {
-  it('is set in one step Undo takes back, and only from the editor', async () => {
+  it('is set in one step Undo takes back, from the editor or a run (#1980)', async () => {
     const { s } = await make();
     const home = s.state.pages[s.state.site.homePageId];
     const themed = home.rootIds.map((id) => home.nodes[id] as InstanceNode).find((n) => s.state.components[n.definitionId]?.componentId === 'features.grid')!;
@@ -758,11 +758,13 @@ describe('placement role (#661)', () => {
     const definitionId = fork.results![0].definitionId as string;
     const entries = s.historyInfo().entries.length;
     const revision = s.revision;
-    const refused = await s.apply({ operations: [{ type: 'component.setInsertAs', definitionId, insertAs: 'element' }] }, { label: 'Set role', source: 'ai' });
-    expect(refused.ok).toBe(false);
-    expect(refused.error?.message).toMatch(/only for the editor/);
+    const byRun = await s.apply({ operations: [{ type: 'component.setInsertAs', definitionId, insertAs: 'section' }] }, { label: 'Set role', source: 'ai' });
+    expect(byRun.ok).toBe(true);
+    expect(s.state.components[definitionId].insertAs).toBe('section');
+    expect(s.historyInfo().entries.length).toBe(entries + 1);
+    expect((await s.undo()).ok).toBe(true);
     expect(s.state.components[definitionId].insertAs).toBeUndefined();
-    expect([s.revision, s.historyInfo().entries.length]).toEqual([revision, entries]);
+    expect(s.revision).toBeGreaterThan(revision);
     const r = await s.apply({ operations: [{ type: 'component.setInsertAs', definitionId, insertAs: 'element' }] }, { label: 'Insert as a subcomponent', source: 'user' });
     expect(r.ok).toBe(true);
     expect(s.state.components[definitionId].insertAs).toBe('element');

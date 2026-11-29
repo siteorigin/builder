@@ -351,10 +351,12 @@ export function ListSourceSwitch({ state, owner, node, prop, schema, manual }: {
   const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
   const sources = collection ? Object.entries(rowFieldSchemas(collection)) : [];
   const problem = connectionProblem(state, owner, node, prop, connection);
+  // A menu whose entries all show at its top level shows no more of them than it takes there (#1931).
+  const shown = Math.min(typeof schema.max === 'number' ? schema.max : Infinity, typeof schema.maxTopLevel === 'number' && !connection.fields?.sub ? schema.maxTopLevel : Infinity);
   return (
     <div className="cq-source cq-connected" data-list-source={prop}>
       {toggle}
-      <QueryControls state={state} owner={owner} query={query} onChange={(q) => send({ ...connection, query: q }, `Choose which entries the ${label} show`)} note={<FoundEntries state={state} owner={owner} query={query} max={typeof schema.max === 'number' ? schema.max : undefined} />} />
+      <QueryControls state={state} owner={owner} query={query} onChange={(q) => send({ ...connection, query: q }, `Choose which entries the ${label} show`)} note={<FoundEntries state={state} owner={owner} query={query} max={Number.isFinite(shown) ? shown : undefined} />} />
       <div className="cq-map" role="group" aria-labelledby={`${id}-map`}>
         <div className="field-label" id={`${id}-map`}>
           Each {schema.itemLabel.toLowerCase()} shows

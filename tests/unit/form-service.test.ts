@@ -8,7 +8,20 @@ import { describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
-import { FORM_PROVIDERS, FORM_SERVICES, formConnectionProblem, formServiceSetup } from '@shared/form-contract';
+import {
+  ENDPOINT_ACTION_SOURCE,
+  FORM_PROVIDERS,
+  FORM_SERVICES,
+  PROJECT_ENDPOINT_STATIC,
+  PROJECT_ENDPOINT_WORDS,
+  PROJECT_SERVICE_SOURCE,
+  formConnectionProblem as connectionProblemOn,
+  formServiceSetup as serviceSetupOn,
+  projectEndpointPath,
+  readsFormServices,
+  sendsToProjectEndpoints,
+  type FormSite
+} from '@shared/form-contract';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
@@ -17,6 +30,11 @@ import { validateState } from '@engine/validate';
 const LEGACY: ComponentDefinition = JSON.parse(readFileSync(join(__dirname, 'fixtures/v1-project/siteorigin/components/foundation.contact.form/component.json'), 'utf8'));
 /** Foundation's contact form, as the app loads it. */
 const contactForm = getTheme('foundation').components.find((c) => c.componentId === 'contact.form')!;
+const STATIC: FormSite = {};
+const NODE: FormSite = { deployTarget: 'node' };
+/** The settings as the inspector sorts them on a static website, unless another site is named. */
+const formServiceSetup = (def: ComponentDefinition | undefined, props: Record<string, unknown>, site: FormSite = STATIC) => serviceSetupOn(def, props, site);
+const formConnectionProblem = (def: ComponentDefinition, props: Record<string, unknown>, site: FormSite = STATIC) => connectionProblemOn(def, props, site);
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
 
@@ -170,5 +188,74 @@ describe('contact form service settings', () => {
     node.props.provider = { $prop: 'service' };
     expect(unconnected(s)).toEqual([expect.stringContaining(FORM_SERVICES.endpoint.invalid!)]);
     expect(formConnectionProblem(contactForm, { provider: 'mailchimp' })).toMatch(/Choose a form service/);
+  });
+
+  describe('the site’s own API endpoints (#1879)', () => {
+    const signupForm = getTheme('foundation').components.find((c) => c.componentId === 'block.signup')!;
+
+    it('is how both of the theme’s forms read their endpoint', () => {
+      for (const def of [contactForm, signupForm]) {
+        expect(def.source).toContain(PROJECT_SERVICE_SOURCE);
+        expect(def.source).toContain(ENDPOINT_ACTION_SOURCE);
+        expect(def.source).toContain("import { resolve } from '$app/paths';");
+        // The preview offers a live test of a form that says it sends to one (src/runtime/bridge.client.js).
+        expect(def.source).toContain("data-project-endpoint={provider === 'endpoint' && action && !/^https:/i.test(action) ? '' : undefined}");
+        expect(readsFormServices(def)).toBe(true);
+        expect(sendsToProjectEndpoints(def)).toBe(true);
+      }
+      // A form saved before it takes only a full HTTPS address, and is still sorted by service.
+      expect(readsFormServices(LEGACY)).toBe(true);
+      expect(sendsToProjectEndpoints(LEGACY)).toBe(false);
+    });
+
+    it('takes a plain path under /api/, and nothing that could leave the site', () => {
+      for (const ok of ['/api/contact', ' /api/contact ', '/api/newsletter/', '/api/v1/forms.contact', '/api/a~b_c-d']) expect(projectEndpointPath(ok)).toBe(ok.trim());
+      for (const bad of ['', '/api', '/api/', '/contact', 'api/contact', '//evil.example/api/contact', '/\\evil.example', '/api//contact', '/api/../admin', '/api/./contact', '/api/contact?to=x', '/api/contact#x', '/api/posts/[id]', '/api/%2e%2e/admin', 'https://site.example/api/contact', null, 42, { $prop: 'url' }])
+        expect(projectEndpointPath(bad)).toBeUndefined();
+    });
+
+    it('connects a form to one on a Node.js server, and says what a static website needs', () => {
+      const endpoint = '/api/contact';
+      for (const def of [contactForm, signupForm]) {
+        expect(formConnectionProblem(def, { provider: 'endpoint', endpoint }, NODE)).toBeUndefined();
+        expect(formConnectionProblem(def, { provider: 'endpoint', endpoint }, STATIC)).toBe(PROJECT_ENDPOINT_STATIC);
+        // A full HTTPS address works on either.
+        expect(formConnectionProblem(def, { provider: 'endpoint', endpoint: 'https://formspree.io/f/abc123' }, NODE)).toBeUndefined();
+      }
+      expect(formServiceSetup(contactForm, { endpoint }, NODE)).toEqual({ prop: 'endpoint', hidden: ['accessKey', 'formName'], setup: PROJECT_ENDPOINT_WORDS.setup, problem: undefined, projectEndpoints: true });
+      expect(formServiceSetup(contactForm, {}, NODE)?.problem).toBe(PROJECT_ENDPOINT_WORDS.missing);
+      expect(formServiceSetup(contactForm, { endpoint: '/contact' }, NODE)?.problem).toBe(PROJECT_ENDPOINT_WORDS.invalid);
+      expect(formServiceSetup(contactForm, { endpoint: '//evil.example/api/contact' }, NODE)?.problem).toBe(PROJECT_ENDPOINT_WORDS.invalid);
+      // A static website keeps the form service's words, and offers no endpoints to pick.
+      expect(formServiceSetup(contactForm, {}, STATIC)).toEqual({ prop: 'endpoint', hidden: ['accessKey', 'formName'], setup: FORM_SERVICES.endpoint.setup, problem: FORM_SERVICES.endpoint.missing });
+      // Another service never takes the path.
+      expect(formServiceSetup(contactForm, { provider: 'web3forms', endpoint }, NODE)).toMatchObject({ prop: 'accessKey', problem: FORM_SERVICES.web3forms.missing });
+      expect(formServiceSetup(contactForm, { provider: 'web3forms', endpoint }, NODE)).not.toHaveProperty('projectEndpoints');
+    });
+
+    it('leaves a copy whose code takes only an HTTPS address asking for one', () => {
+      expect(formConnectionProblem(LEGACY, { provider: 'endpoint', endpoint: '/api/contact' }, NODE)).toBe(FORM_SERVICES.endpoint.invalid);
+      expect(formServiceSetup(LEGACY, {}, NODE)).toMatchObject({ setup: FORM_SERVICES.endpoint.setup, problem: FORM_SERVICES.endpoint.missing });
+      expect(formServiceSetup(LEGACY, {}, NODE)).not.toHaveProperty('projectEndpoints');
+      // Nor does one whose endpoint check was changed.
+      const edited = { ...contactForm, source: contactForm.source!.replace("part === '..')) return resolve(address);", "part === '..')) return address;") };
+      expect(edited.source).not.toBe(contactForm.source);
+      expect(readsFormServices(edited)).toBe(true);
+      expect(formConnectionProblem(edited, { provider: 'endpoint', endpoint: '/api/contact' }, NODE)).toBe(FORM_SERVICES.endpoint.invalid);
+      // Or one that keeps the endpoint check but no longer sends with it.
+      const unused = { ...contactForm, source: contactForm.source!.replace("provider === 'endpoint' ? endpointAction(endpoint) : undefined", "provider === 'endpoint' ? undefined : undefined") };
+      expect(unused.source).not.toBe(contactForm.source);
+      expect(unused.source).toContain(ENDPOINT_ACTION_SOURCE);
+      expect(sendsToProjectEndpoints(unused)).toBe(false);
+    });
+
+    it('is not flagged by the project check on a Node.js server, and is on a static website', () => {
+      const { s, node } = withForm({ provider: 'endpoint', endpoint: '/api/contact' });
+      expect(unconnected(s)).toEqual([`Home: the contact form is not connected to a form service, so visitors cannot send it. ${PROJECT_ENDPOINT_STATIC}`]);
+      s.site.deployTarget = 'node';
+      expect(unconnected(s)).toEqual([]);
+      node.props.endpoint = '/api/../contact';
+      expect(unconnected(s)).toEqual([expect.stringContaining(PROJECT_ENDPOINT_WORDS.invalid)]);
+    });
   });
 });

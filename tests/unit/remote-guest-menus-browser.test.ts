@@ -185,7 +185,7 @@ describe.skipIf(!browserInstalled)('the Command Menu and Project health for a li
     const seen = await health();
     for (const own of ['Open in Assets', 'Reinstall', 'Keep it', 'Show headings']) expect(seen.buttons.has(own), own).toBe(true);
     expect(seen.keeps).toBeGreaterThan(0);
-    expect(seen.siteRow).toEqual(['Go to Default description', 'Keep as is']);
+    expect(seen.siteRow).toEqual(['Go to Default description', ' Fix with AI', 'Keep as is']);
     expect(seen.buttons.has('Replace everywhere…') || seen.buttons.has('Replace on pages…')).toBe(true);
     expect(seen.buttons.has('Find on pages…')).toBe(false);
   });

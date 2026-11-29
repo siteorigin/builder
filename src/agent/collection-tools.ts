@@ -12,10 +12,12 @@ import type { Collection, CollectionFieldSchema, CollectionFieldValue, EntryDoc,
 import { COLLECTION_FIELD_TYPES, MAX_GALLERY_PHOTOS } from '@shared/types';
 import { GALLERY_CAPTION_MAX, galleryRows } from '@shared/gallery-field';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import type { EditOperation } from '@shared/ops';
+import { COLLECTION_STRUCTURED_DATA, ENTRY_STRUCTURED_TYPE, type EditOperation } from '@shared/ops';
+import { collectionEntryType, entryType } from '@shared/entry-structured-data';
 import { assignedTermIds, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, orderedEntries, termIdFor } from '@shared/collections';
-import { syncedRefusal } from '@shared/collection-grant';
-import { ENTRY_LINK_PREFIX, entryTarget, isImageBlock, richTextToMarkdown, type RichBlock, type RichText } from '@shared/richtext';
+import { syncedRefusal, type CollectionWriteGrant, type SchemaRemoval } from '@shared/collection-grant';
+import { taxonomyFeedUses } from '@engine/terms';
+import { ENTRY_LINK_PREFIX, entryTarget, isImageBlock, isListBlock, richTextToMarkdown, type RichBlock, type RichText } from '@shared/richtext';
 import { sha256Hex } from '@shared/sha256';
 import { libraryAlt } from '@shared/asset-alt';
 import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeRichText } from '@engine/values';
@@ -61,14 +63,17 @@ export const READ_ENTRY_ARGS = z
   .strict();
 export const UPSERT_ENTRY_ARGS = z
   .object({
+    action: z.enum(['delete']).optional().describe('"delete" deletes the entry entryId names, with nothing else sent; left out, the call creates or edits one.'),
     collectionId,
-    entryId: z.string().min(1).max(40).optional().describe('The entry to edit; leave it out to create a new draft.'),
+    entryId: z.string().min(1).max(40).optional().describe('The entry to edit or delete; leave it out to create a new draft.'),
     title: z.string().min(1).max(200).optional().describe('Required for a new entry.'),
     publishedAt: z.string().max(10).optional().describe('YYYY-MM-DD.'),
     updatedAt: z.string().max(10).optional().describe('When it was last revised, YYYY-MM-DD. "" removes it.'),
     draft: z.boolean().optional().describe('false publishes it.'),
     author: z.string().max(80).optional().describe('The byline. "" removes it.'),
     excerpt: z.string().max(320).optional().describe('"" removes it.'),
+    seoTitle: z.string().max(TEXT_LIMITS.seoTitle).optional().describe('Search title, used as written. "" goes back to the title.'),
+    seoDescription: z.string().max(TEXT_LIMITS.pageDescription).optional().describe('Meta description for search results. "" goes back to the excerpt.'),
     categories: z.array(z.string().min(1).max(80)).max(20).optional().describe('Category names; replaces its categories, [] removes them. A name the collection lacks is added.'),
     terms: z
       .array(z.object({ taxonomyId: z.string().min(1).max(60).describe('A grouping other than categories, from read_project collections taxonomies ("tags", say).'), names: z.array(z.string().min(1).max(80)).max(20) }).strict())
@@ -92,11 +97,12 @@ export const UPSERT_ENTRY_ARGS = z
         hash: z.string().min(1).max(16).describe("That block's hash, as read."),
         revision: z.number().int().min(0).describe('The revision of that read (or of a block edit of this entry since, whose result names it).'),
         // Markdown escapes literal marks, so a block the engine holds can take up to twice its length to send back.
-        text: z.string().min(1).max(2 * MAX_BODY_LINE).describe('The whole block again as Markdown, with the change made: one paragraph, heading, quote or list.')
+        text: z.string().min(1).max(2 * MAX_BODY_LINE).describe('The whole block again as Markdown, with the change made: one paragraph, heading, quote, list, block of code or table.')
       })
       .strict()
       .optional()
-      .describe('Change one block of the text alone, in place of body: every other block, pictures included, stays as it is.')
+      .describe('Change one block of the text alone, in place of body: every other block, pictures included, stays as it is.'),
+    structuredType: ENTRY_STRUCTURED_TYPE
   })
   .strict();
 export type ListEntriesArgs = z.infer<typeof LIST_ENTRIES_ARGS>;
@@ -105,17 +111,17 @@ export type UpsertEntryArgs = z.infer<typeof UPSERT_ENTRY_ARGS>;
 
 /** How one block is changed alone (#1120): the locator a read returns, checked against the revision it was read at. */
 const BLOCK_EDIT_FORMAT =
-  "To change one paragraph, heading, quote or list alone, send blockEdit: its block and hash from the read's blocks, that read's revision, and the whole block again as Markdown with the change made, once you have read it to its end. Every other block, pictures included, stays as it is, with its block and hash, at the revision the result gives; text after the block moves, so read again for any part not yet read. After STALE_REVISION, read that part again and use what it returns.";
+  "To change one paragraph, heading, quote, list, block of code or table alone, send blockEdit: its block and hash from the read's blocks, that read's revision, and the whole block again as Markdown with the change made, once you have read it to its end. Every other block, pictures included, stays as it is, with its block and hash, at the revision the result gives; text after the block moves, so read again for any part not yet read. After STALE_REVISION, read that part again and use what it returns.";
 const BODY_FORMAT =
-  'Each line of body is a block: a paragraph, "## " or "### " a heading, "- " or "1. " a list item, "> " a quote, with **bold**, *italic* and [label](/route/, https://… or entry:en_…) links. A picture is a line of its own: keep each one already there exactly as read (its alt text and caption cannot be changed here); add a library image as ![alt](asset:<assetId>) or ![alt](asset:<assetId> "caption"), with an assetId from search_assets or an attached image.';
+  'Each line of body is a block: a paragraph, "## " or "### " a heading, "- " or "1. " a list item (indented two spaces a level for a list inside the item above it), "> " a quote, "---" a horizontal rule, with **bold**, *italic*, `code` and [label](/route/, https://… or entry:en_…) links. A block of code is its lines between lines of ``` (more backticks when it holds them), and a table is its rows as "| a | b |" lines with "| --- | --- |" under a row of headings (first, for a table without one), "\\|" a pipe in a cell and "<br>" a line break there. A picture is a line of its own: keep each one already there exactly as read (its alt text and caption cannot be changed here); add a library image as ![alt](asset:<assetId>) or ![alt](asset:<assetId> "caption"), with an assetId from search_assets or an attached image.';
 
 export const LIST_ENTRIES_DESCRIPTION = `List a collection's entries (blog posts, projects), ${ENTRY_LIST_PAGE} at a time in the collection's order, drafts included: each entry's ID, title, date and whether it is a draft. Call again with offset set to next for more.`;
 export const LIST_ENTRIES_BRIEF = `${ENTRY_LIST_PAGE} entries at a time: ID, title, date, draft. More: offset=next.`;
 export const READ_ENTRY_DESCRIPTION =
-  "Read one entry of a collection: its title, date, last-revised date and author when it has them, draft status, excerpt, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it.";
+  "Read one entry of a collection: its title, date, last-revised date and author when it has them, draft status, excerpt, search title and meta description when set, featured image, categories, other terms and custom field values, and its text as Markdown a part at a time. blocks locates each block of the part in the text (from start to end), with a hash for each one blockEdit can change. Call again with offset set to next until next is null before rewriting the text: body replaces it whole. A value shown cut short (clipped) is read whole with field, the same way, before it is rewritten; one marked editorOnly is the author's to change in the editor: leave it out of values to keep it.";
 export const READ_ENTRY_BRIEF = 'Its details, and its text as Markdown a part at a time, with blocks (number, start, end, hash): offset=next until next is null, before rewriting it whole. A clipped value: field, the same way. editorOnly: leave it out.';
-export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a blog post, a team member), or change one by its entryId: only the fields given change, the rest stays as it is. categories files it under categories by name, adding any the collection lacks, and terms under the terms of its other groupings, by name too. values sets its custom fields (read_project collections lists them); featuredImage is its picture. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT} A collection synced from an external source (readOnly) cannot be written.`;
-export const UPSERT_ENTRY_BRIEF = `Only the fields given change. categories and terms by name; values for custom fields. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone. Never for a readOnly collection.`;
+export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a blog post, a team member), or change one by its entryId: only the fields given change, the rest stays as it is. categories files it under categories by name, adding any the collection lacks, and terms under the terms of its other groupings, by name too. values sets its custom fields (read_project collections lists them); featuredImage is its picture; seoTitle and seoDescription are what search results show. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT} action "delete" with collectionId and entryId alone deletes that entry, which is refused while anything links to it. A collection synced from an external source (readOnly) cannot be written.`;
+export const UPSERT_ENTRY_BRIEF = `Only the fields given change. categories and terms by name; values for custom fields. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone. action "delete" with only collectionId and entryId deletes it. Never for a readOnly collection.`;
 /** The same tool in a run limited to one post, which may not create an entry or add a category (scope.ts). */
 const PINNED_CATEGORIES = 'Category names the collection already has; replaces its categories, [] removes them. A new category is more than this request may change: ask to widen the scope first.';
 const PINNED_TERMS = 'Terms its other groupings already have, by name: each grouping given replaces its terms. A new term is more than this request may change: ask to widen the scope first.';
@@ -353,6 +359,9 @@ export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
             ...(entry.author ? { author: entry.author } : {}),
             draft: entry.draft !== false,
             ...(entry.excerpt ? { excerpt: entry.excerpt } : {}),
+            // Its own search settings, where it has them: without one, its title or excerpt is shown.
+            ...(entry.seo?.title ? { seoTitle: entry.seo.title } : {}),
+            ...(entry.seo?.description ? { seoDescription: entry.seo.description } : {}),
             ...(entry.featuredImage ? { featuredImage: entry.featuredImage } : {}),
             categories: termNames(collection, entry, 'categories'),
             ...(otherTerms(collection, entry).length ? { terms: otherTerms(collection, entry) } : {}),
@@ -361,6 +370,9 @@ export function runReadEntry(args: ReadEntryArgs, host: ToolHost): ToolOutcome {
             ...(Object.keys(collection.settings.fields ?? {}).length ? { fields: Object.entries(collection.settings.fields ?? {}).flatMap(([name, f]) => (f && typeof f === 'object' ? [{ name, type: f.type }] : [])) } : {}),
             ...(entryValues(collection, entry, state.pages).length ? { values: entryValues(collection, entry, state.pages) } : {}),
             ...(entryRoute(collection, entry) !== undefined ? { route: entryRoute(collection, entry) } : {}),
+            // What its page is about for search engines, and whether that is its own choice rather than its collection's.
+            structuredType: entryType(collection.settings, entry),
+            ...(entry.seo?.structuredType ? { ownStructuredType: true } : {}),
             ...(isSyncedCollection(collection.settings) ? { readOnly: true } : {})
           }
         : {}),
@@ -453,14 +465,17 @@ function blockEditValue(edit: NonNullable<UpsertEntryArgs['blockEdit']>, body: R
   if (typeof made === 'string') return issue(made.replace(/\.$/, ''));
   if (!made.length) return issue('the block is empty. To take a block out, send body with the whole text without it');
   if (made.length > 1) return issue(`this Markdown makes ${made.length} blocks, and blockEdit changes one. Send the one block (its lines are one block when they are items of one list), or body to add blocks`);
+  // A list inside a list item, read alone, is at the top: it stays as deep as the block it replaces.
+  const was = body[edit.block];
+  if (was && isListBlock(was) && was.depth && isListBlock(made[0]) && !made[0].depth) made[0] = { ...made[0], depth: was.depth };
   const next = body.slice();
   next[edit.block] = made[0];
   const stored = store(next);
   if (typeof stored === 'string') return issue(stored.replace(/\.$/, ''));
   // Every other block as any write stores it: one kept in a form the engine writes more simply (two spans with the same
   // marks, left by a link pointed elsewhere) is no change of the author's, and does not stand in the way.
-  const was = store(body);
-  const expected = typeof was === 'string' || was.length !== body.length ? null : was.map((b, i) => (i === edit.block ? made[0] : b));
+  const before = store(body);
+  const expected = typeof before === 'string' || before.length !== body.length ? null : before.map((b, i) => (i === edit.block ? made[0] : b));
   if (!expected || sortedJson(stored) !== sortedJson(expected)) return issue('stored there, this block would join or change the block next to it (a list beside a list becomes one). Send another kind of block, or body with the whole text');
   return stored;
 }
@@ -601,6 +616,9 @@ const given = <T extends object>(v: T): Partial<T> => Object.fromEntries(Object.
 const entryNoun = (collection: Collection) => (collection.settings.singularName?.trim() || (collectionKind(collection.settings) === 'structured' ? 'entry' : 'post')).toLowerCase();
 
 export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  // A run limited to one post changes it and never deletes it, nor says what else there is to delete.
+  const pinned = args.action === 'delete' ? (host.entryLimit?.() ?? null) : null;
+  if (pinned) return toolError('SCOPE_MISMATCH', `Deleting an entry is more than this request may change (${pinned.label}). Nothing was applied. Ask with request_clarification (widenScope: true) first.`);
   // A block edit in a run limited to one post names that post, before anything says whether another has such a block.
   const outside = args.blockEdit ? outsidePost(host, args.collectionId, args.entryId, 'changed') : null;
   if (outside) return toolError('SCOPE_MISMATCH', `${outside.field}: ${outside.message}. Nothing was applied. Change this post's blocks, or ask with request_clarification (widenScope: true) to change another.`);
@@ -611,7 +629,8 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   const { collection } = found;
   // A synced collection's entries are its source's: nothing is planned for them, and the author detaches it to edit them.
   if (isSyncedCollection(collection.settings)) return toolError('SCOPE_MISMATCH', `${syncedRefusal(collection.settings.name)} Nothing was applied.`, { details: { collectionId: collection.settings.id, sourceId: collection.settings.sourceId } });
-  const { collectionId: _c, entryId: id, categories, terms: groupings, values, body, blockEdit, title, ...rest } = args;
+  if (args.action === 'delete') return deleteEntry(args, collection, host, callId);
+  const { action: _a, collectionId: _c, entryId: id, categories, terms: groupings, values, body, blockEdit, title, seoDescription, ...rest } = args;
   const issues: FieldIssue[] = [];
   let entry: EntryDoc | undefined;
   if (id !== undefined) {
@@ -635,6 +654,8 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   }
   const fields: Record<string, unknown> = given(rest);
   if (title !== undefined) fields.title = title.trim();
+  // The operation calls an entry's meta description its description.
+  if (seoDescription !== undefined) fields.description = seoDescription;
   if (fields.publishedAt !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(String(fields.publishedAt))) issues.push({ field: 'publishedAt', message: `"${String(fields.publishedAt)}" is not a date written YYYY-MM-DD` });
   if (fields.updatedAt !== undefined) {
     // "" removes the revision date: the operation's null.
@@ -683,6 +704,23 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   };
 }
 
+/**
+ * upsert_collection_entry's delete (#1909): the one entry removed, under a grant for exactly that. Links to it are
+ * never pointed elsewhere here: the engine refuses the deletion and says where they are.
+ */
+async function deleteEntry(args: UpsertEntryArgs, collection: Collection, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  const extra = Object.keys(args).filter((k) => k !== 'action' && k !== 'collectionId' && k !== 'entryId' && (args as Record<string, unknown>)[k] !== undefined);
+  if (args.entryId === undefined) return fieldError([{ field: 'entryId', message: 'name the entry to delete by its entryId, from list_collection_entries' }], 'Nothing was applied.');
+  if (extra.length) return fieldError(extra.map((field) => ({ field, message: 'a delete takes only collectionId and entryId' })), 'Nothing was applied.');
+  const hit = entryFor(collection, args.entryId);
+  if ('error' in hit) return fieldError([hit.error], 'Nothing was applied.');
+  const { entry } = hit;
+  const op: EditOperation = { type: 'entry.remove', collectionId: collection.settings.id, entryId: entry.id };
+  const res = await host.apply([op], host.revision(), `Delete ${entryNoun(collection)} “${entry.title.slice(0, 60)}”`, callId, { collectionWrite: { kind: 'entry', collectionId: collection.settings.id, entryId: entry.id, remove: true } });
+  if (!res.ok) return applyFailure(res);
+  return { ok: true, mutated: true, ops: [op], results: res.results, content: { ok: true, revision: res.revision, collectionId: collection.settings.id, entryId: entry.id, deleted: true } };
+}
+
 const schemaOf = (args: z.ZodType): JsonSchema & { properties: Record<string, unknown>; required?: string[] } => {
   const schema = z.toJSONSchema(args, { unrepresentable: 'any', io: 'input' }) as JsonSchema & { properties: Record<string, unknown>; required?: string[] };
   delete schema.$schema;
@@ -718,6 +756,8 @@ export function collectionToolSchemas(state: ProjectState, pin?: { collectionId:
     const only = { type: 'string', enum: [pin.entryId], description: 'This request may change only this post.' };
     read.properties.entryId = only;
     upsert.properties.entryId = only;
+    // A run limited to one post changes it, and never deletes it.
+    delete upsert.properties.action;
     upsert.required = [...new Set([...(upsert.required ?? []), 'entryId'])];
     upsert.properties.categories = { ...(upsert.properties.categories as object), description: PINNED_CATEGORIES };
     upsert.properties.terms = { ...(upsert.properties.terms as object), description: PINNED_TERMS };
@@ -742,7 +782,7 @@ const FIELD_ROW = z
 
 export const DEFINE_COLLECTION_ARGS = z
   .object({
-    action: z.enum(['create', 'update']).describe('create a new collection, or update one read_project lists.'),
+    action: z.enum(['create', 'update', 'delete']).describe('create a new collection, update one read_project lists, or delete one with every entry in it (send only its collectionId).'),
     collectionId: z.string().min(1).max(60).describe('Its stable lowercase ID and folder name ("team", "case-studies"); for update, from read_project collections. "posts" is the ready-made blog.'),
     name: z.string().min(1).max(80).optional().describe('What it is called ("Team"). Defaults to one made from the ID.'),
     singularName: z.string().max(80).optional().describe('What one entry is called ("Team member"). "" removes it.'),
@@ -761,6 +801,14 @@ export const DEFINE_COLLECTION_ARGS = z
       .max(10)
       .optional()
       .describe('Groupings its entries are filed under (categories, tags, or its own). update: one named here is added or relabelled; every grouping and term it has stays.'),
+    removeFields: z.array(z.string().min(1).max(40)).max(30).optional().describe("update: custom fields to remove, by name, with every entry's value of each."),
+    removeOptions: z
+      .array(z.object({ field: z.string().min(1).max(40).describe('An enum field.'), options: z.array(z.string().max(60)).min(1).max(50).describe('Its choices to remove.') }).strict())
+      .max(30)
+      .optional()
+      .describe('update: choices to remove from enum fields. One an entry still has is refused: change that entry first.'),
+    removeTaxonomies: z.array(z.string().min(1).max(60)).max(10).optional().describe('update: groupings to remove, by ID, with their terms and every entry filed under them.'),
+    fieldOrder: z.array(z.string().min(1).max(40)).max(30).optional().describe('update: every custom field it will have, by name, in their new order.'),
     browse: z
       .object({
         search: z.boolean().optional(),
@@ -772,15 +820,16 @@ export const DEFINE_COLLECTION_ARGS = z
       .optional()
       .describe(
         'Search, filters and sorting visitors get on every page of its index (a real estate or directory index), over every published entry, with the ready-made cards or in its own design\'s loops over the page\'s entries; and in each list connect_collection_list gives browse, over that list\'s entries only. read_project shows the current setting as browse. search: its titles, excerpts and categories, and the options of its choice filters. filters: terms.<grouping ID>, or field.<name> of an enum (pick options), boolean (yes or no) or number field (a range). sort: title, publishedAt, or field.<name> of a string, number or date field. Replaces the whole setting; null removes it.'
-      )
+      ),
+    structuredData: COLLECTION_STRUCTURED_DATA
   })
   .strict();
 export type DefineCollectionArgs = z.infer<typeof DEFINE_COLLECTION_ARGS>;
 
 export const DEFINE_COLLECTION_DESCRIPTION =
-  'Create a collection (a Team, Projects or Events: entries kept apart from the pages), or change one. A blog is the ready-made collection "posts": create it with only collectionId "posts", which brings its index at /blog/, categories, tags and the RSS feed. A change sets its name, what one entry is called, its kind, pages and address, and its custom fields and groupings. An update only adds and relabels: every field, option, grouping and term the collection has stays, with every entry\'s values. Then write its entries with upsert_collection_entry (custom fields as values), show them on a page with connect_collection_list, or in a section placed by upsert_page_with_sections. A collection synced from an external source (readOnly) cannot be changed.';
+  'Create a collection (a Team, Projects or Events: entries kept apart from the pages), or change one. A blog is the ready-made collection "posts": create it with only collectionId "posts", which brings its index at /blog/, categories, tags and the RSS feed. A change sets its name, what one entry is called, its kind, pages and address, and its custom fields and groupings. fields and taxonomies only add and relabel: every field, option, grouping and term the collection has stays, with every entry\'s values, unless the update names it in removeFields, removeOptions or removeTaxonomies; fieldOrder reorders the fields. action "delete" deletes the collection and every entry in it. Then write its entries with upsert_collection_entry (custom fields as values), show them on a page with connect_collection_list, or in a section placed by upsert_page_with_sections. A collection synced from an external source (readOnly) cannot be changed.';
 export const DEFINE_COLLECTION_BRIEF =
-  'Create a collection, or update one. A blog is the ready-made "posts" (create with only that collectionId). An update only adds or relabels fields and groupings, keeping every one it has. browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. Then its entries with upsert_collection_entry. Never a readOnly one.';
+  'Create a collection, update one, or delete one with its entries (only collectionId). A blog is the ready-made "posts" (create with only that collectionId). fields and taxonomies only add or relabel, keeping every one it has; removeFields, removeOptions and removeTaxonomies remove them, fieldOrder reorders fields. browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. Then its entries with upsert_collection_entry. Never a readOnly one.';
 
 /** A field row as collection.create and collection.update take it: the new field, or the field it has with what the row adds. */
 function fieldSchema(row: z.infer<typeof FIELD_ROW>, was: CollectionFieldSchema | undefined, issues: FieldIssue[], at: string): Record<string, unknown> | null {
@@ -821,12 +870,15 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
   const ids = () => Object.keys(state.collections ?? {}).sort();
   if (args.action === 'create' && exists) return fieldError([{ field: 'collectionId', message: `there is already a collection "${id}": use action "update" to change it, or choose another ID` }], 'Nothing was applied.');
   if (args.action === 'create' && !isCollectionId(id)) return fieldError([{ field: 'collectionId', message: `"${id}" is not a collection ID: lowercase letters, numbers and hyphens, starting with a letter` }], 'Nothing was applied.');
-  if (args.action === 'update' && !exists) return fieldError([{ field: 'collectionId', message: ids().length ? `there is no collection "${id}". Collections: ${ids().join(', ')}` : 'this project has no collections yet: use action "create"' }], 'Nothing was applied.');
+  if (args.action !== 'create' && !exists) return fieldError([{ field: 'collectionId', message: ids().length ? `there is no collection "${id}". Collections: ${ids().join(', ')}` : 'this project has no collections yet: use action "create"' }], 'Nothing was applied.');
   const collection = exists ? state.collections[id] : undefined;
   if (collection && isSyncedCollection(collection.settings)) return toolError('SCOPE_MISMATCH', `${syncedRefusal(collection.settings.name)} Nothing was applied.`, { details: { collectionId: id, sourceId: collection.settings.sourceId } });
+  if (args.action === 'delete') return deleteCollection(args, collection!, host, callId);
 
   const issues: FieldIssue[] = [];
-  const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, browse: args.browse });
+  const cleanup = args.removeFields !== undefined || args.removeOptions !== undefined || args.removeTaxonomies !== undefined || args.fieldOrder !== undefined;
+  if (!collection && cleanup) issues.push({ field: 'removeFields', message: 'a new collection has nothing to remove or reorder: list its fields in fields, in order' });
+  const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, browse: args.browse, structuredData: args.structuredData });
   if (args.singularName !== undefined) settings.singularName = args.singularName.trim() || (collection ? null : undefined);
   if (settings.singularName === undefined) delete settings.singularName;
   if (args.fields) {
@@ -845,6 +897,17 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
     }
     settings.fields = fields;
   }
+  const remove: SchemaRemoval = {};
+  const defaultsMoved: Array<{ field: string; default: string }> = [];
+  if (collection && (args.removeFields || args.removeOptions || args.fieldOrder)) {
+    const fields = (settings.fields ?? structuredClone(collection.settings.fields ?? {})) as Record<string, Record<string, unknown>>;
+    removeFields(collection, fields, args, remove, defaultsMoved, issues);
+    settings.fields = fields;
+    if (args.fieldOrder) {
+      const ordered = orderFields(fields, args.fieldOrder, issues);
+      if (ordered) settings.fields = ordered;
+    }
+  }
   if (args.taxonomies) {
     const have = collection?.settings.taxonomies ?? {};
     const taxonomies: Record<string, { label: string; terms: Record<string, { label: string }> }> = structuredClone(have);
@@ -857,13 +920,38 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
     }
     settings.taxonomies = taxonomies;
   }
+  if (collection && args.removeTaxonomies) {
+    const have = collection.settings.taxonomies ?? {};
+    const taxonomies = (settings.taxonomies ?? structuredClone(have)) as Record<string, unknown>;
+    const named = new Set((args.taxonomies ?? []).map((t) => t.id.trim()));
+    const gone: string[] = [];
+    let where: string[];
+    for (const [i, raw] of args.removeTaxonomies.entries()) {
+      const tid = raw.trim();
+      const at = `removeTaxonomies[${i}]`;
+      if (!Object.hasOwn(have, tid)) issues.push({ field: at, message: Object.keys(have).length ? `${collection.settings.name} has no grouping "${tid}". Its groupings: ${Object.keys(have).join(', ')}` : `${collection.settings.name} has no groupings` });
+      else if (named.has(tid)) issues.push({ field: at, message: `“${tid}” is also in taxonomies: keep it or remove it` });
+      else if (gone.includes(tid)) issues.push({ field: at, message: `“${tid}” is listed twice` });
+      else if ((where = taxonomyFeedUses(state, id, tid).map((u) => u.where)).length) {
+        // A feed of posts choosing one of its terms would list nothing once it goes (as deleting the term alone is
+        // refused), and one following each entry's own terms would list every entry.
+        issues.push({ field: at, message: `${where.slice(0, 3).join(', ')}${where.length > 3 ? ` and ${where.length - 3} more` : ''} list${where.length === 1 ? 's' : ''} entries by “${have[tid].label}”. Choose something else there before removing it` });
+      } else {
+        gone.push(tid);
+        delete taxonomies[tid];
+      }
+    }
+    settings.taxonomies = taxonomies;
+    if (gone.length) remove.taxonomies = gone;
+  }
   if (collection && !Object.keys(settings).length) issues.push({ field: 'arguments', message: 'send at least one setting, field or grouping to change' });
   if (issues.length) return fieldError(issues, 'Nothing was applied.');
 
   const op = { type: args.action === 'create' ? 'collection.create' : 'collection.update', collectionId: id, ...settings } as EditOperation;
   const name = String(settings.name ?? collection?.settings.name ?? id);
   const label = collection ? `Change collection “${name.slice(0, 60)}”` : `Add collection “${name.slice(0, 60)}”`;
-  const res = await host.apply([op], revision, label, callId, { collectionWrite: { kind: 'schema', collectionId: id, action: args.action } });
+  const grant: CollectionWriteGrant = { kind: 'schema', collectionId: id, action: args.action, ...(Object.keys(remove).length ? { remove } : {}), ...(args.fieldOrder && settings.fields ? { fieldOrder: Object.keys(settings.fields) } : {}) };
+  const res = await host.apply([op], revision, label, callId, { collectionWrite: grant });
   if (!res.ok) return applyFailure(res);
   const now = host.state().collections?.[id]?.settings;
   return {
@@ -883,11 +971,112 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
             fields: Object.keys(now.fields ?? {}),
             taxonomies: Object.keys(now.taxonomies ?? {}),
             ...(hasDetailPages(now) && now.route ? { route: now.route } : {}),
-            ...(now.browse ? { browse: now.browse } : {})
+            ...(now.browse ? { browse: now.browse } : {}),
+            entryType: collectionEntryType(now),
+            ...(now.structuredData ? { structuredData: now.structuredData } : {})
           }
-        : {})
+        : {}),
+      // A choice field whose default was removed starts new entries on the first choice it has left.
+      ...(defaultsMoved.length ? { defaultsMoved } : {})
     }
   };
+}
+
+/**
+ * The fields, options and groupings an update was asked to remove (#1909), taken out of `fields` as the call will send
+ * them, each checked against the collection as it is: a field or choice it lacks, or one also added or changed in the
+ * same call, is refused. Each named for removal is recorded in `remove`, which the grant lets go and nothing else.
+ */
+function removeFields(collection: Collection, fields: Record<string, Record<string, unknown>>, args: DefineCollectionArgs, remove: SchemaRemoval, moved: Array<{ field: string; default: string }>, issues: FieldIssue[]) {
+  const have = collection.settings.fields ?? {};
+  const name = collection.settings.name;
+  const listed = Object.keys(have);
+  const named = new Set((args.fields ?? []).map((r) => r.name.trim()));
+  const missing = (field: string) => (listed.length ? `${name} has no field "${field}". Its fields: ${listed.join(', ')}` : `${name} has no custom fields`);
+  const gone: string[] = [];
+  for (const [i, raw] of (args.removeFields ?? []).entries()) {
+    const field = raw.trim();
+    const at = `removeFields[${i}]`;
+    if (!Object.hasOwn(have, field)) issues.push({ field: at, message: missing(field) });
+    else if (named.has(field)) issues.push({ field: at, message: `“${field}” is also in fields: keep it or remove it` });
+    else if (gone.includes(field)) issues.push({ field: at, message: `“${field}” is listed twice` });
+    else {
+      gone.push(field);
+      delete fields[field];
+    }
+  }
+  if (gone.length) remove.fields = gone;
+  const options: NonNullable<SchemaRemoval['options']> = [];
+  for (const [i, row] of (args.removeOptions ?? []).entries()) {
+    const field = row.field.trim();
+    const at = `removeOptions[${i}]`;
+    const was = Object.hasOwn(have, field) ? have[field] : undefined;
+    if (!was) {
+      issues.push({ field: `${at}.field`, message: missing(field) });
+      continue;
+    }
+    if (was.type !== 'enum') {
+      issues.push({ field: `${at}.field`, message: `“${field}” is a ${was.type} field: only an enum field has choices` });
+      continue;
+    }
+    if (gone.includes(field) || options.some((o) => o.field === field)) {
+      issues.push({ field: `${at}.field`, message: gone.includes(field) ? `“${field}” is removed whole in removeFields` : `“${field}” is listed twice` });
+      continue;
+    }
+    const current = fields[field] as { options: Array<{ value: string; label: string }>; default: string };
+    // Choices the same call adds to the field: one also removed is a contradiction, never silently dropped.
+    const adding = new Set((args.fields ?? []).find((r) => r.name.trim() === field)?.options?.map((o) => o.trim()) ?? []);
+    // A choice by its value as read_project lists it, or by its label when no value matches and one choice alone has it.
+    const values: string[] = [];
+    for (const [j, option] of row.options.entries()) {
+      const labelled = was.options.filter((o) => o.label === option);
+      const hit = was.options.find((o) => o.value === option) ?? (labelled.length === 1 ? labelled[0] : undefined);
+      if (!hit)
+        issues.push({ field: `${at}.options[${j}]`, message: labelled.length > 1 ? `several choices of “${field}” are labelled "${option}": name one by its value (${labelled.map((o) => o.value).join(', ')})` : `“${field}” has no choice "${option}". Its choices: ${was.options.map((o) => o.value).join(', ')}` });
+      else if (adding.has(hit.value)) issues.push({ field: `${at}.options[${j}]`, message: `"${hit.value}" is also added in fields: keep it or remove it` });
+      else if (!values.includes(hit.value)) values.push(hit.value);
+    }
+    const left = current.options.filter((o) => !values.includes(o.value));
+    if (!left.length) {
+      issues.push({ field: `${at}.options`, message: `“${field}” keeps at least one choice: remove the field in removeFields instead` });
+      continue;
+    }
+    current.options = left;
+    if (values.includes(was.default)) {
+      // The first choice it keeps, as a new choice field's default is its first; a required one never defaults to nothing.
+      const next = (was.required ? left.find((o) => o.value.trim() !== '') : undefined) ?? left[0];
+      current.default = next.value;
+      moved.push({ field, default: next.value });
+    }
+    options.push({ field, values });
+  }
+  if (options.length) remove.options = options;
+}
+
+/** The fields in the order named: every field the update leaves, each once, or null with the issue said. */
+function orderFields(fields: Record<string, Record<string, unknown>>, order: string[], issues: FieldIssue[]): Record<string, Record<string, unknown>> | null {
+  const names = order.map((n) => n.trim());
+  const have = Object.keys(fields);
+  const twice = names.find((n, i) => names.indexOf(n) !== i);
+  const unknown = names.filter((n) => !Object.hasOwn(fields, n));
+  const left = have.filter((n) => !names.includes(n));
+  if (twice) issues.push({ field: 'fieldOrder', message: `“${twice}” is listed twice` });
+  else if (unknown.length || left.length)
+    issues.push({ field: 'fieldOrder', message: `list every field the collection will have, each once: ${[...(unknown.length ? [`no field ${unknown.map((n) => `"${n}"`).join(', ')}`] : []), ...(left.length ? [`missing ${left.join(', ')}`] : [])].join('; ')}. Its fields: ${have.join(', ')}` });
+  if (issues.some((i) => i.field === 'fieldOrder')) return null;
+  return Object.fromEntries(names.map((n) => [n, fields[n]]));
+}
+
+/** define_collection's delete: the one collection removed with every entry in it, refused by the engine while anything outside it needs it. */
+async function deleteCollection(args: DefineCollectionArgs, collection: Collection, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  const extra = Object.keys(args).filter((k) => k !== 'action' && k !== 'collectionId' && (args as Record<string, unknown>)[k] !== undefined);
+  if (extra.length) return fieldError(extra.map((field) => ({ field, message: 'delete takes only the collectionId: the whole collection goes, with every entry in it' })), 'Nothing was applied.');
+  const id = collection.settings.id;
+  const op: EditOperation = { type: 'collection.remove', collectionId: id };
+  const res = await host.apply([op], host.revision(), `Delete collection “${collection.settings.name.slice(0, 60)}”`, callId, { collectionWrite: { kind: 'schema', collectionId: id, action: 'delete' } });
+  if (!res.ok) return applyFailure(res);
+  const removed = (res.results?.at(-1) as { removedEntries?: number } | undefined)?.removedEntries ?? Object.keys(collection.entries).length;
+  return { ok: true, mutated: true, ops: [op], results: res.results, content: { ok: true, revision: res.revision, collectionId: id, deleted: true, removedEntries: removed } };
 }
 
 /** define_collection's schema for one run. */

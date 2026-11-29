@@ -1,8 +1,8 @@
 /** Read-only helpers for the AI result card: the status of each check, and where a change's link goes. */
-import type { ChatChange, ChatContext, ChatMessage, FieldLocation } from '@shared/api';
+import type { ChatChange, ChatContext, ChatMessage, FieldLocation, LocatedDestination } from '@shared/api';
 import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { hasArchivePages, hasDetailPages } from '@shared/collections';
-import { locateField } from '@engine/locate';
+import { locate, locateField } from '@engine/locate';
 import { refExists, resolveRef } from './model';
 import { pageShowing, partName } from '@shared/page-shell';
 import { layoutName, postTitle, requestComponentId, targetableDesign } from './chatTarget';
@@ -34,11 +34,13 @@ export function changeText(c: ChatChange): { label: string; operations: string[]
 
 /**
  * Whether a finished turn is an answer and nothing more: it changed nothing, and has nothing unfinished, nothing a check
- * found and nothing to recover (`offers`: Continue or Try again). It then reads as a reply rather than a result card, so a
+ * found, no review edition to save, and nothing to recover (`offers`: Continue or Try again). It then reads as a reply rather than a result card, so a
  * card always means the site changed or something needs the author.
  */
 export function answerOnly(r: NonNullable<ChatMessage['result']>, offers: boolean): boolean {
   if (r.status !== 'no-changes' || r.incomplete || offers || (Array.isArray(r.changes) && r.changes.length)) return false;
+  // A client review edition the turn captured is offered on its card, to be saved (#1984).
+  if (typeof r.reviewEdition?.editionId === 'string') return false;
   const { issues, unverified } = checksOf(r);
   return !issues.length && !unverified.length;
 }
@@ -125,14 +127,22 @@ export function changeTarget(state: ProjectState, currentPageId: string | null, 
 }
 
 /**
- * Where "Open in inspector" goes for a located field, worked out now: the component and list item are found by
- * their IDs wherever they have moved, and the field by the same rules the answer named it with. A field that
- * has gone, or is no longer shown in the Inspector, is never swapped for another one that looks like it.
+ * Where a located place's button goes, worked out now: a component and list item are found by their IDs wherever
+ * they have moved, and the field by the same rules the answer named it with; a page's, an entry's or a site's setting
+ * is checked to still be there. A place that has gone, or is no longer shown, is never swapped for another one that
+ * looks like it. A page's or the shared header's or footer's field opens on a page (the one being viewed when it shows
+ * it); anything else opens where the editor edits it.
  */
-export function locationTarget(state: ProjectState, currentPageId: string | null, l: FieldLocation): { pageId: string; selection: ElementRef } | { error: string } {
-  const found = locateField(state, l, currentPageId);
-  if (!found.ok) return { error: `${l.path.at(-1) ?? 'That field'} can no longer be opened. ${found.message}` };
-  return { pageId: found.pageId, selection: { owner: found.owner, instancePath: [], nodeId: l.nodeId } };
+export function locationTarget(state: ProjectState, currentPageId: string | null, l: FieldLocation): { pageId: string; selection: ElementRef } | { destination: LocatedDestination } | { error: string } {
+  const d = l.destination;
+  const gone = (message: string) => ({ error: `${l.path.at(-1) ?? 'That field'} can no longer be opened. ${message}` });
+  if (d.kind === 'prop' && (d.owner.kind === 'page' || d.owner.kind === 'shell')) {
+    const found = locateField(state, d, currentPageId);
+    if (!found.ok) return gone(found.message);
+    if (found.pageId) return { pageId: found.pageId, selection: { owner: found.owner, instancePath: [], nodeId: d.nodeId } };
+  }
+  const found = locate(state, d, currentPageId);
+  return found.ok ? { destination: d } : gone(found.message);
 }
 
 /**

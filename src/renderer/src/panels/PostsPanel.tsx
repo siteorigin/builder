@@ -1,9 +1,9 @@
 import './PostsPanel.css';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
-import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, Globe, LayoutTemplate, Library, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Tags, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, Globe, LayoutTemplate, Library, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
-import { headerMenu as findHeaderMenu } from '@engine/tree';
+import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
 import { reviewPostImport } from './PostImportReview';
@@ -13,10 +13,11 @@ import { POST_SORTS, POST_STATUSES, bulkDeletePlan, bulkStatusOps, bulkTermOps, 
 import { TermsManager, postTaxonomies, termsManagerTitle, termsOf } from './PostTerms';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { SourceDialog } from './SourceDialog';
+import { SourceSyncNote } from './SourceSyncNote';
 import { detachOps, sourceOfCollection, syncSummary } from '../lib/sources';
 import { sourceFingerprint } from '@shared/sources';
 import { STARTER_COLLECTIONS, contentRows, customCollectionOps, entryNoun, entryNounLower, isReadOnlyCollection, starterCollectionOps, withArticle, pluralNoun, isArticleCollection } from '../lib/content';
-import { noteContentChoice, openLayout } from '../lib/actions';
+import { noteContentChoice, openLayout, openSeoChat } from '../lib/actions';
 import type { EditOperation } from '@shared/ops';
 import { POSTS_COLLECTION_ID, collectionHasBody, collectionKind, hasDetailPages } from '@shared/collections';
 import type { CollectionKind, ProjectState } from '@shared/types';
@@ -311,11 +312,15 @@ function AddCollection({ state, onMade, onCancel }: { state: ProjectState; onMad
     if (!r?.ok) return;
     const asked = plan.ops.some((o) => o.type === 'collection.create' && o.addToNavigation);
     const made = r.results?.find((x, i) => plan.ops[i]?.type === 'collection.create');
-    if (asked && made?.addedToNavigation === false) toast('Added the blog. Its link could not join the header menu, which is full or shows links from somewhere else: link one to the Posts index in the header’s menu.', 'info');
+    // Said only when a menu offered didn't take it: otherwise the link is where the offer said.
+    const offered = blogMenuOffer(state);
+    if (asked && made && ((offered.header && made.addedToNavigation === false) || (offered.footer && made.addedToFooter === false))) toast(`Added the blog. ${blogMenuSaid(made, offered)}`, 'info');
     onMade(plan.collectionId);
   };
   const starters = STARTER_COLLECTIONS.filter((c) => c.id !== POSTS_COLLECTION_ID || !Object.hasOwn(state.collections, POSTS_COLLECTION_ID));
-  const offersBlog = starters.some((c) => c.id === POSTS_COLLECTION_ID) && !!findHeaderMenu(state);
+  // The header menu and the footer's links take the blog's link while they can (#1882).
+  const menus = blogMenuOffer(state);
+  const offersBlog = starters.some((c) => c.id === POSTS_COLLECTION_ID) && (menus.header || menus.footer);
   /** The starter's operations, the blog's with the header link when it is asked for. */
   const starterPlan = (id: string) => {
     const plan = starterCollectionOps(getState().snapshot!.state, id);
@@ -377,7 +382,7 @@ function AddCollection({ state, onMade, onCancel }: { state: ProjectState; onMad
             </button>
             {c.id === POSTS_COLLECTION_ID && offersBlog && (
               <label className="content-check content-starter-option">
-                <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} /> Add a Blog link to the header menu
+                <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} /> {blogMenuLabel(menus)}
               </label>
             )}
           </li>
@@ -666,6 +671,15 @@ export function PostsPanel() {
     setState({ post: { collectionId: collection.settings.id, entryId }, postView: 'write', postReveal: null });
   };
 
+  /** Edit with AI…: the entry opens as Open does (the one being written is saved first, or kept), then the chat takes it. */
+  const editWithAi = async (entryId: string) => {
+    if (!collection) return;
+    const collectionId = collection.settings.id;
+    await open(entryId);
+    const now = getState().post;
+    if (now?.collectionId === collectionId && now.entryId === entryId) void openSeoChat({ mode: 'edit', scope: 'entry', collectionId, entryId, text: '' });
+  };
+
   const create = async () => {
     const t = title.trim();
     const to = addTarget.current;
@@ -788,8 +802,11 @@ export function PostsPanel() {
   const syncNow = async (collectionId: string, sourceId: string, name: string) => {
     if (syncing) return;
     setSyncing(collectionId);
-    const r = await api.project.syncSource(sourceId, snap.workspaceKey).catch((e: Error) => ({ ok: false as const, message: e.message }));
+    const opening = snap.workspaceKey;
+    const r = await api.project.syncSource(sourceId, opening).catch((e: Error) => ({ ok: false as const, message: e.message }));
     setSyncing(null);
+    // Said only in the project it was asked in, never into another opened since.
+    if (getState().snapshot?.workspaceKey !== opening) return;
     toast(r.ok ? syncSummary(name, r) : r.message, r.ok ? 'info' : 'error');
   };
 
@@ -832,7 +849,7 @@ export function PostsPanel() {
     if (source)
       return [
         { heading: `Synced from ${source.name}` },
-        { label: syncing === collectionId ? 'Syncing…' : 'Sync now', icon: <Plug />, description: syncing && syncing !== collectionId ? 'Another collection is syncing: this one can sync once it is done.' : 'Bring in what changed in the source.', disabled: !!syncing, onSelect: () => void syncNow(collectionId, source.id, source.name) },
+        { label: syncing === collectionId ? 'Syncing…' : 'Sync now', icon: <Plug />, description: snap.readOnly ? 'The project is open read-only.' : syncing && syncing !== collectionId ? 'Another collection is syncing: this one can sync once it is done.' : 'Bring in what changed in the source.', disabled: !!syncing || !!snap.readOnly, onSelect: () => void syncNow(collectionId, source.id, source.name) },
         { label: 'Source settings…', onSelect: () => setConnecting(collectionId) },
         { label: 'Detach to local collection', description: 'Keep its entries here, to edit them in the app. A collection with entries cannot be connected to a source again.', onSelect: () => void detach(collectionId) }
       ];
@@ -1087,10 +1104,13 @@ export function PostsPanel() {
   const rowEl = (id: string) => listRef.current?.querySelector<HTMLElement>(`[data-post="${id}"]`);
   /** Keyboard focus on a row: its card beside the list shows while its title is cut short (past its two lines). */
   const showPeek = (row: HTMLElement | null) => setPeek(row?.matches(':focus-visible') ? { id: row.dataset.post! } : null);
-  const syncingHere = !!collection && syncing === collection.settings.id;
+  const source = collection ? sourceOfCollection(state, collection.settings.id) : undefined;
+  /** Attached to a source the project no longer has: it can only be detached, as its options say. */
+  const orphaned = !!collection && !source && collection.settings.sourceId !== undefined;
+  /** Syncing this collection from its source: not once it was detached meanwhile. */
+  const syncingHere = !!collection && syncing === collection.settings.id && !!source && !orphaned;
   /** The head's New button resumes a titled form typed for another collection, and says so. */
   const resumes = adding && !!title.trim() && !!formTarget && formTarget !== collection;
-  const source = collection ? sourceOfCollection(state, collection.settings.id) : undefined;
 
   /** Open the new-entry form for the collection shown, under the head that opened it. */
   const openForm = () => {
@@ -1180,6 +1200,8 @@ export function PostsPanel() {
       ...(readOnly
         ? []
         : [
+            // The entry opens in the writer and the chat becomes an edit of it alone, the message box ready.
+            { label: 'Edit with AI…', icon: <Sparkles />, onSelect: () => void editWithAi(r.id) },
             { label: 'Duplicate as draft', icon: <Copy />, onSelect: () => void duplicate(r.id) },
             { separator: true },
             { label: `Delete ${noun}…`, icon: <Trash2 />, danger: true, onSelect: () => void remove(r.id) }
@@ -1328,11 +1350,16 @@ export function PostsPanel() {
         </button>
         {menu.node}
       </div>
-      {(readOnly || syncingHere) && (
-        <div className="posts-source-note">
-          {syncingHere ? <Spinner decorative /> : <Plug aria-hidden="true" />}
-          <span>{syncingHere ? `Syncing from ${source?.name ?? 'its source'}…` : `Synced from ${source?.name ?? 'an external source'}: its entries are changed there.`}</span>
-        </div>
+      {(readOnly || syncingHere || source) && (
+        <SourceSyncNote
+          name={orphaned ? undefined : source?.name}
+          attached={readOnly}
+          orphaned={orphaned}
+          syncing={syncingHere}
+          status={source && !orphaned && Object.hasOwn(snap.sourceSyncStatus ?? {}, source.id) ? snap.sourceSyncStatus![source.id] : undefined}
+          canSync={!syncing && !snap.readOnly}
+          onSync={source && !orphaned && !snap.readOnly ? () => void syncNow(collection.settings.id, source.id, source.name) : undefined}
+        />
       )}
       {all > 0 && (
         <div className="posts-tools">

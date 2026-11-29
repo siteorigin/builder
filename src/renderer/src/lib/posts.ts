@@ -5,7 +5,7 @@
 import { TEXT_LIMITS } from '@shared/text-limits';
 import type { Collection, EntryDoc, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, entryRoute, hasDetailPages, isSyncedCollection, orderedEntries, siteEntries } from '@shared/collections';
+import { POSTS_COLLECTION_ID, entryRoute, hasDetailPages, isSyncedCollection, keptPublishedAddresses, orderedEntries, siteEntries } from '@shared/collections';
 import { newId } from '@shared/ids';
 import { formatArticleDate, isArticleDate } from '@shared/articles';
 import { fold } from './fold';
@@ -302,6 +302,11 @@ export function futurePublishChoice(answer: boolean | null): 'publish' | 'keep-d
 /** Where the links and old addresses of a deleted entry, and the references naming it, go instead. */
 export type DeleteChoice = { kind: 'page' | 'entry'; id: string; label: string; group: string };
 
+/** The old addresses the site keeps working, an export's for a post that has left them among them (#1888). */
+function keptAddressesOf(state: ProjectState): unknown[] {
+  return [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), ...keptPublishedAddresses(state)];
+}
+
 /**
  * What deleting an entry has to deal with first (#1461): the links pointing to it, its old addresses kept working, and
  * the references naming it, by the entries holding them; and the places all of those can go instead. A reference names
@@ -316,7 +321,7 @@ export function deleteHolds(
   ref: PostRef
 ): { links: number; linkedFrom: string[]; kept: number; references: number; referencedFrom: string[]; synced: string | null; choices: DeleteChoice[] } {
   const uses = entryLinkUses(state, ref.entryId);
-  const kept: unknown = state.site.redirects;
+  const kept: unknown = keptAddressesOf(state);
   const keptN = Array.isArray(kept) ? kept.filter((r) => (r as { entryId?: unknown })?.entryId === ref.entryId).length : 0;
   const refs = entryReferenceUses(state, ref.entryId);
   const all = state.collections ?? {};
@@ -361,7 +366,7 @@ export function deleteAsksWhere(state: ProjectState, ref: PostRef): boolean {
  * each reference by its entry and field. The same means the author's choice still covers everything it changes.
  */
 export function deleteFingerprint(state: ProjectState, ref: PostRef): string {
-  const kept: unknown = state.site.redirects;
+  const kept: unknown = keptAddressesOf(state);
   const addresses = Array.isArray(kept) ? kept.filter((r) => (r as { entryId?: unknown })?.entryId === ref.entryId).map((r) => String((r as { from?: unknown }).from)) : [];
   const links = entryLinkUses(state, ref.entryId).map((u) => `${JSON.stringify(u.owner)}:${u.where}:${u.label}`);
   const refs = entryReferenceUses(state, ref.entryId).map((r) => `${r.collection.settings.id}:${r.entry.id}:${r.field}`);
@@ -469,7 +474,7 @@ export function bulkDeletePlan(state: ProjectState, collectionId: string, ids: r
   const set = new Set(entries.map((e) => e.id));
   const holds = new Set<string>();
   for (const u of entryLinkUses(state, set)) holds.add(u.link.target);
-  const kept: unknown = state.site.redirects;
+  const kept: unknown = keptAddressesOf(state);
   if (Array.isArray(kept)) for (const r of kept) if (typeof (r as { entryId?: unknown })?.entryId === 'string') holds.add((r as { entryId: string }).entryId);
   for (const r of entryReferenceUses(state, set)) {
     const v: unknown = r.entry.values?.[r.field];

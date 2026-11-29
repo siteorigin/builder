@@ -4,7 +4,7 @@
  * long copy or empty fields without touching its starting content or any placement.
  */
 import type { ComponentDefinition, ListItem, ListProp, ObjectProp, PropSchema, ScalarPropSchema } from '@shared/types';
-import { isImageBlock, isListBlock, spanRuns, toRichText, type RichBlock, type RichSpan, type RichText } from '@shared/richtext';
+import { isImageBlock, isListBlock, mapRuns, spanRuns, toRichText, type RichBlock, type RichSpan, type RichText } from '@shared/richtext';
 import { MAX_RICH_BLOCKS, MAX_RICH_CHARS } from '@engine/values';
 import { namesFormFields } from '@shared/form-contract';
 
@@ -44,7 +44,8 @@ function longerRich(value: unknown): RichText | undefined {
   const blocks = toRichText(value);
   if (!blocks.length) return [{ type: 'p', spans: [{ text: FILLER }] }];
   // A picture (only an article's text has them) keeps its caption as it is.
-  const out = blocks.map((b): RichBlock => (isImageBlock(b) ? b : isListBlock(b) ? { ...b, items: b.items.map(longerSpans) } : { ...b, spans: longerSpans(b.spans) }));
+  // A block of code keeps its text as written.
+  const out = blocks.map((b): RichBlock => (b.type === 'pre' ? b : mapRuns(b, longerSpans)));
   // One more paragraph after the last text block, so a design sized for one paragraph shows how it grows.
   const longer: RichText = [...out, { type: 'p', spans: [{ text: FILLER }] }];
   return longer.length > MAX_RICH_BLOCKS || richChars(longer) > MAX_RICH_CHARS ? undefined : longer;
@@ -145,4 +146,11 @@ export function studioSampleProps(def: ComponentDefinition, sample: StudioSample
     if (v !== undefined) out[name] = v;
   }
   return Object.keys(out).length ? out : undefined;
+}
+
+/** Whether a sample fills at least one of the component's fields with something other than its starting value. */
+export function sampleChanges(def: ComponentDefinition, sample: StudioSample): boolean {
+  const props = studioSampleProps(def, sample);
+  if (!props) return false;
+  return Object.entries(props).some(([name, v]) => JSON.stringify(v) !== JSON.stringify((def.properties as Record<string, { default?: unknown }>)[name]?.default));
 }

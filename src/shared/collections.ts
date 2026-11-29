@@ -276,11 +276,29 @@ export function collectionRoutes(state: ProjectState): RouteOwner[] {
  * addresses are (#1382, see shared/published): those no collection, entry or archive page of a collection holds.
  */
 export function keptPublishedAddresses(state: ProjectState): SiteRedirect[] {
-  const left = addressesLeft(state);
-  if (!left.length) return left;
+  const recordedEntries = state.published?.entries;
   // The collections' own addresses once, however many addresses there are (as collectionRouteOwner finds each).
-  const held = new Set(collectionRoutes(state).map((o) => o.route.toLowerCase()));
+  let owners: RouteOwner[] | undefined;
+  // Each entry's own address now, for the addresses exports delivered for an entry that has left them (#1888).
+  const entryRoutes = recordedEntries && typeof recordedEntries === 'object' && Object.keys(recordedEntries).length ? entryAddresses((owners = collectionRoutes(state))) : undefined;
+  const left = addressesLeft(state, entryRoutes);
+  if (!left.length) return left;
+  const held = new Set((owners ?? collectionRoutes(state)).map((o) => o.route.toLowerCase()));
   return left.filter((r) => !held.has(r.from) && !archiveRouteOwner(state, r.from));
+}
+
+/** Each entry with a page of its own, by ID, and that page's address. */
+function entryAddresses(owners: RouteOwner[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const o of owners) if (o.kind === 'entry') out.set(o.entryId, o.route);
+  return out;
+}
+
+/** The entries an export of `live` (the published project) delivers a page of their own for, with that page's address. */
+export function deliveredEntries(live: ProjectState): Array<{ id: string; route: string }> {
+  return siteEntries(live)
+    .filter((e) => !isDraftEntry(e.entry))
+    .map((e) => ({ id: e.entry.id, route: e.route }));
 }
 
 /** Every address of the site: pages, old addresses kept working (of pages and of entries), collections and entries. */
@@ -327,4 +345,12 @@ export function archiveRouteOwner(state: ProjectState, route: string, exceptColl
 export function collectionRouteOwner(state: ProjectState, route: string): RouteOwner | undefined {
   const key = route.toLowerCase();
   return collectionRoutes(state).find((o) => o.route.toLowerCase() === key) ?? archiveRouteOwner(state, route);
+}
+
+/** What one entry of a collection is called, capitalised: its singular name, "Post" for the blog, else "Entry". */
+export function entryNoun(collection: { settings: { id?: unknown; singularName?: unknown; kind?: unknown } } | undefined): string {
+  const s = collection?.settings;
+  const own = typeof s?.singularName === 'string' ? s.singularName.trim() : '';
+  if (own) return own;
+  return !s || s.id === POSTS_COLLECTION_ID || collectionKind(s) === 'editorial' ? 'Post' : 'Entry';
 }

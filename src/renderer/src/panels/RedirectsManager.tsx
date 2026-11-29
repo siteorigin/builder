@@ -46,7 +46,7 @@ function destination(state: ProjectState, r: SiteRedirect, live: LiveRedirect | 
   }
   if (r.entryId !== undefined) {
     const entry = siteEntries(state).find((e) => e.entry.id === r.entryId);
-    return entry ? { text: `${entry.entry.title} (${entry.route})`, draft } : { text: 'A post that no longer exists', draft: false };
+    return entry ? { text: `${entry.entry.title} (${entry.route})`, draft } : { text: 'An entry that no longer exists', draft: false };
   }
   return { text: r.to ?? '', draft };
 }
@@ -83,6 +83,16 @@ export function RedirectsFields({ state, problems, revision }: { state: ProjectS
   const openings = useRef(0);
   const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
   const posts = siteEntries(state);
+  // The entries by collection: under a heading each once more than one collection has some.
+  const groups = useMemo(() => {
+    const by = new Map<string, [string, string, typeof posts]>();
+    for (const p of posts) {
+      const id = p.collection.settings.id;
+      const g = by.get(id) ?? by.set(id, [id, p.collection.settings.name || id, []]).get(id)!;
+      g[2].push(p);
+    }
+    return [...by.values()];
+  }, [posts]);
   const host = redirectHost(state.site);
   const findings = (from: string) => problems.filter((d) => d.site === `redirect:${from}`);
 
@@ -105,11 +115,11 @@ export function RedirectsFields({ state, problems, revision }: { state: ProjectS
     const to = draft.to.trim();
     if (draft.from === null && !typed) return setError({ field: 'from', message: 'Type the old address, such as /old-services/.' });
     // An empty address is never taken for Home.
-    if (draft.kind === 'path' && !to) return setError({ field: 'to', message: 'Type the address it sends visitors to, such as /blog/, or / for Home.' });
+    if (draft.kind === 'path' && !to) return setError({ field: 'to', message: 'Type the address it sends visitors to, such as /blog/, / for Home, or https://shop.example.com/.' });
     // A page or post that has gone is never saved again as the destination: the form asks for its replacement.
     if (draft.kind === 'page' && !pages.some((p) => p.id === draft.pageId)) return setError({ field: 'target', message: 'Choose the page it sends visitors to now.' });
-    if (draft.kind === 'post' && !posts.some((p) => p.entry.id === draft.entryId)) return setError({ field: 'target', message: 'Choose the post it sends visitors to now.' });
-    const target = draft.kind === 'page' ? { pageId: draft.pageId } : draft.kind === 'post' ? { entryId: draft.entryId } : { to: to.startsWith('/') ? to : `/${to}` };
+    if (draft.kind === 'post' && !posts.some((p) => p.entry.id === draft.entryId)) return setError({ field: 'target', message: 'Choose the entry it sends visitors to now.' });
+    const target = draft.kind === 'page' ? { pageId: draft.pageId } : draft.kind === 'post' ? { entryId: draft.entryId } : { to: to.startsWith('/') || /^[a-z][a-z0-9+.-]*:/i.test(to) ? to : `/${to}` };
     const op: EditOperation = draft.from === null ? { type: 'redirect.add', from: typed.startsWith('/') ? typed : `/${typed}`, ...target } : { type: 'redirect.update', from: draft.from, ...target };
     // Against the project as it was when the form opened: a redirect removed and made again meanwhile is not changed.
     const done = await applyOps([op], draft.from === null ? 'Add redirect' : 'Change redirect', undefined, draft.revision);
@@ -154,7 +164,7 @@ export function RedirectsFields({ state, problems, revision }: { state: ProjectS
             onChange={(k) => (setError(null), setDraft({ ...draft, kind: k }))}
             options={[
               { value: 'page', label: 'A page' },
-              { value: 'post', label: 'A post', disabled: !posts.length },
+              { value: 'post', label: 'An entry', disabled: !posts.length },
               { value: 'path', label: 'An address' }
             ]}
           />
@@ -177,24 +187,34 @@ export function RedirectsFields({ state, problems, revision }: { state: ProjectS
         </Field>
       )}
       {draft.kind === 'post' && (
-        <Field label="Post" info="It follows the post wherever it moves." error={error?.field === 'target' ? error.message : undefined}>
+        <Field label="Entry" info="It follows the entry wherever it moves." error={error?.field === 'target' ? error.message : undefined}>
           <select id={`${uid}-post`} className="select" value={draft.entryId} onChange={(e) => (setError(null), setDraft({ ...draft, entryId: e.target.value }))}>
             {!posts.some((p) => p.entry.id === draft.entryId) && (
               <option value={draft.entryId} disabled>
-                {draft.entryId ? 'The post it sent visitors to is gone: choose another' : 'Choose a post'}
+                {draft.entryId ? 'The entry it sent visitors to is gone: choose another' : 'Choose an entry'}
               </option>
             )}
-            {posts.map((p) => (
-              <option key={p.entry.id} value={p.entry.id}>
-                {p.entry.title} ({p.route})
-              </option>
-            ))}
+            {groups.length > 1
+              ? groups.map(([id, name, list]) => (
+                  <optgroup key={id} label={name}>
+                    {list.map((p) => (
+                      <option key={p.entry.id} value={p.entry.id}>
+                        {p.entry.title} ({p.route})
+                      </option>
+                    ))}
+                  </optgroup>
+                ))
+              : posts.map((p) => (
+                  <option key={p.entry.id} value={p.entry.id}>
+                    {p.entry.title} ({p.route})
+                  </option>
+                ))}
           </select>
         </Field>
       )}
       {draft.kind === 'path' && (
-        <Field label="Address" error={error?.field === 'to' ? error.message : undefined}>
-          <input id={`${uid}-path`} className="input" value={draft.to} placeholder="/blog/" onChange={(e) => (setError(null), setDraft({ ...draft, to: e.target.value }))} />
+        <Field label="Address" info="An address of this site, or another site’s full https:// address." error={error?.field === 'to' ? error.message : undefined}>
+          <input id={`${uid}-path`} className="input" value={draft.to} placeholder="/blog/ or https://shop.example.com/" onChange={(e) => (setError(null), setDraft({ ...draft, to: e.target.value }))} />
         </Field>
       )}
       <div className="so-redirect-actions">

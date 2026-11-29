@@ -8,8 +8,8 @@
  * depth, not another repository or the editor's own state (`.git`, `.siteorigin/`), not installed tools or build
  * caches, not a link or a special file, not a path that would lead out of the project.
  *
- * External sources' settings and converters are the one private part a saved version still needs to restore the site
- * as it was, so they are captured as attachments beside the tree: read and checked like every other file, but kept apart
+ * External sources' settings and converters, and the to-do list (#1927), are the private parts a saved version still
+ * needs to restore the project as it was, so they are captured as attachments beside the tree: read and checked like every other file, but kept apart
  * so they can be stored outside Git. Whether they hold what the project holds is the caller's to check (as
  * exportedSourcesProblem does for an export).
  *
@@ -31,6 +31,7 @@ import { constants as fsConstants, promises as fs, type BigIntStats } from 'node
 import type { FileHandle } from 'node:fs/promises';
 import { join, sep } from 'node:path';
 import { converterPathOf, isCanonicalPath, MANIFEST_FILE, sourcePathOf } from './documents';
+import { TASKS_FILE } from '@shared/tasks';
 import { CREDENTIAL_STEMS, isPrivateFileName } from './private-files';
 import { isMissing, stampOf, statTrusted } from './stable-read';
 
@@ -48,6 +49,8 @@ export type SnapshotExclusion =
   | 'private'
   /** The project brief, or a copy of it beside it. */
   | 'brief'
+  /** A copy of the project's to-do list an editor or a file manager left beside it (the list itself is an attachment). */
+  | 'tasks'
   /** Anything in the external sources' folder but their settings and converters. */
   | 'source'
   /** Outside the allowlist. */
@@ -58,6 +61,8 @@ export type SnapshotPlace =
   | { kind: 'tree' }
   /** An external source's settings or converter: held beside the tree, never in it. */
   | { kind: 'attachment'; sourceId: string; part: 'settings' | 'converter' }
+  /** The project's to-do list (#1927), private as the brief is, which a saved version still brings back: held beside the tree. */
+  | { kind: 'attachment'; part: 'tasks' }
   | { kind: 'excluded'; reason: SnapshotExclusion };
 
 /** The files at the project's top a snapshot holds: its manifest, the starter's configuration and lockfile, and the files the app writes there. */
@@ -168,6 +173,8 @@ export function snapshotPlace(rel: string): SnapshotPlace {
     // The brief, and any copy of it an editor or a file manager left beside it (`brief.json~`, `.#brief.json`,
     // `brief (1).json`), which can hold notes the author has since taken out.
     if (parts.length === 2 && name.includes('brief')) return excluded('brief');
+    // The to-do list beside the tree, and any copy of it (`tasks.json~`, `Tasks.json`, `tasks (1).json`) out of it.
+    if (parts.length === 2 && name.includes('tasks')) return rel === TASKS_FILE ? { kind: 'attachment', part: 'tasks' } : excluded('tasks');
     if (fold(parts[1]) === 'sources') {
       const settings = sourcePathOf(rel);
       if (settings) return { kind: 'attachment', sourceId: settings, part: 'settings' };
@@ -231,11 +238,8 @@ export interface SnapshotFile {
   read(): Promise<Buffer>;
 }
 
-/** An external source's settings (`source.json`) or converter (`converter.mjs`), captured beside the tree. */
-export interface SnapshotAttachment extends SnapshotFile {
-  sourceId: string;
-  part: 'settings' | 'converter';
-}
+/** An external source's settings (`source.json`) or converter (`converter.mjs`), or the to-do list, captured beside the tree. */
+export type SnapshotAttachment = SnapshotFile & ({ sourceId: string; part: 'settings' | 'converter' } | { part: 'tasks' });
 
 /** A project's snapshot: the tree a version holds, and the attachments kept beside it. Each sorted by path. */
 export interface SnapshotInventory {
@@ -571,8 +575,10 @@ export async function captureSnapshotInventory(root: string, opts: { settleMs?: 
   files.forEach((l, i) => {
     const captured = hashed[i];
     const file: SnapshotFile = { path: l.rel, mode: l.executable ? '100755' : '100644', size: Number(l.size), sha256: captured.sha256, read: () => readCaptured(l, captured) };
-    if (l.place.kind === 'attachment') attachments.push({ ...file, sourceId: l.place.sourceId, part: l.place.part });
-    else tree.push(file);
+    if (l.place.kind === 'attachment') {
+      const { kind: _kind, ...where } = l.place;
+      attachments.push({ ...file, ...where });
+    } else tree.push(file);
   });
   const byPath = (a: SnapshotFile, b: SnapshotFile) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
   return { tree: tree.sort(byPath), attachments: attachments.sort(byPath) };

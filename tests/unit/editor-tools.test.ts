@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
 import type { PreviewControlResult, PreviewControlSettings } from '@shared/preview-control';
+import type { InstanceNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
 import { asksForHistory, asksForPreview, toolsForRun } from '@agent/tools';
@@ -286,6 +287,23 @@ describe('Chat switches the preview controls (#1405)', () => {
     expect(result?.canUndo).toBe(false);
   });
 
+  it("switches Component Studio's sample, variant and UI state for the component the request is about (#1980)", async () => {
+    const session = await sessionFor();
+    const home = session.state.pages[session.state.site.homePageId];
+    const fork = await session.apply({ operations: [{ type: 'component.fork', definitionId: (home.nodes[home.rootIds[0]] as InstanceNode).definitionId }] }, { label: 'Edit everywhere', source: 'user' });
+    const id = (fork.results![0] as { definitionId: string }).definitionId;
+    const revision = session.revision;
+    const studio = { sample: 'long', variants: [{ axis: 'tone', option: 'muted' }], states: [{ name: 'open', value: true }] };
+    // The starter's sections are code components, which a run reaches only with Developer mode.
+    const { adapter, run, editor } = runner(session, [() => [call('c1', 'set_preview', { studio })], () => finish('Showing long copy.')], { codeEnabled: async () => true });
+    await run('Show it with long copy, the muted tone and the drawer open', { component: { id, name: 'Hero' } });
+    expect(resultOf(adapter, 'c1').ok).toBe(true);
+    expect(adapter.requests[0].system).toContain('Component Studio is open');
+    // Bound to the component the request is about, so another studio opened since is never changed.
+    expect(editor.asked).toEqual([{ studio: { definitionId: id, ...studio } }]);
+    expect(session.revision).toBe(revision);
+  });
+
   it('says the editor refused, rather than claiming a change', async () => {
     const session = await sessionFor();
     const controlPreview = async (): Promise<PreviewControlResult> => ({ now: { width: 1280, preset: 'desktop', scheme: 'system', mode: 'edit', darkPalette: false }, changed: [], refused: [{ setting: 'scheme', reason: 'This site has a single color palette.' }] });
@@ -314,6 +332,8 @@ describe('Chat switches the preview controls (#1405)', () => {
   it('knows a request for the preview or for Undo when it sees one', () => {
     for (const t of ['Switch to phone view and turn on dark mode preview', 'Show me this at 768px', 'Go back to Edit mode', 'What does it look like on mobile?']) expect(asksForPreview(t), t).toBe(true);
     for (const t of ['Show me this on an iPhone', 'How does it look on desktop?']) expect(asksForPreview(t), t).toBe(true);
+    // Component Studio's bar (#1980).
+    for (const t of ['Switch the sample to long copy', 'Show it with empty fields', 'Preview the UI state with the drawer open']) expect(asksForPreview(t), t).toBe(true);
     for (const t of ['Undo my last change', 'Revert that', 'Put it back', 'redo', 'Go back one step']) expect(asksForHistory(t), t).toBe(true);
     for (const t of ['Add a pricing section', 'Rewrite the about page']) {
       expect(asksForPreview(t), t).toBe(false);

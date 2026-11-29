@@ -2,13 +2,17 @@ import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'r
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronRight, Plus, Trash2 } from 'lucide-react';
 import type { TableProp } from '@shared/types';
 import type { TableEdit } from '@engine/table';
+import type { RichPages } from '@shared/richtext';
 import { DraftInput, Field, missingNote, RequiredMark } from '../components/ui';
 import { announcementText } from '../lib/announce';
 import './TableEditor.css';
 import {
   addColumnNote,
   addRowNote,
+  ALIGN_OPTIONS,
+  cellSource,
   cellText,
+  columnAlignment,
   columnTitle,
   focusAfterRemove,
   readTable,
@@ -33,13 +37,32 @@ type After = { at: number; from: string } & (
   | { kind: 'moved'; axis: 'row' | 'column'; id: string; direction: TableMove; index: number; start: number; title: string }
 );
 
+/** A column's values as the grid shows them, sitting where the site puts them. */
+const alignClass = (align: string) => (align === 'start' ? '' : ` is-${align}`);
+
 /**
  * A table property, shown as the table it is: a header over its values, each row a disclosure that opens one field
- * per column in place, and below it the columns, named, reordered, added and removed. Every change is one step
- * naming its row and column by ID (`onTable`), so a step taken right after typing in a cell never puts back what
- * the cell held before.
+ * per column in place, and below it the columns, named, aligned, reordered, added and removed. A cell's field edits
+ * its text form (**bold**, *italic*, [label](/route/)); the grid shows its words. Every change is one step naming its
+ * row and column by ID (`onTable`), so a step taken right after typing in a cell never puts back what the cell held
+ * before.
  */
-export function TableEditor({ name, schema, value, onTable, refused }: { name: string; schema: TableProp; value: unknown; onTable: (edit: TableEdit) => Promise<boolean>; /** Why its last edit was refused, said here in place of a toast. */ refused?: string }) {
+export function TableEditor({
+  name,
+  schema,
+  value,
+  pages,
+  onTable,
+  refused
+}: {
+  name: string;
+  schema: TableProp;
+  value: unknown;
+  /** The site's pages, by ID: a cell's link to one is written with its address. */
+  pages: RichPages;
+  onTable: (edit: TableEdit) => Promise<boolean>;
+  /** Why its last edit was refused, said here in place of a toast. */ refused?: string;
+}) {
   const table = readTable(value, schema.default);
   const { columns, rows } = table;
   const [open, setOpen] = useState<string | null>(null);
@@ -229,7 +252,7 @@ export function TableEditor({ name, schema, value, onTable, refused }: { name: s
                     <span className="sr-only">Row</span>
                   </th>
                   {columns.map((c, ci) => (
-                    <th key={c.id} scope="col" title={columnTitle(c, ci)}>
+                    <th key={c.id} scope="col" className={alignClass(columnAlignment(c)).trim() || undefined} title={columnTitle(c, ci)}>
                       <span className="table-grid-text">{columnTitle(c, ci)}</span>
                     </th>
                   ))}
@@ -266,7 +289,7 @@ export function TableEditor({ name, schema, value, onTable, refused }: { name: s
                           // A row with nothing in its first column still has a name there: its position.
                           const unnamed = ci === 0 && !text.trim();
                           return (
-                            <td key={c.id} title={text || undefined} onClick={() => editCell(r.id, c.id)}>
+                            <td key={c.id} className={alignClass(columnAlignment(c)).trim() || undefined} data-cell={`${r.id} ${c.id}`} title={text || undefined} onClick={() => editCell(r.id, c.id)}>
                               <span className={`table-grid-text${unnamed ? ' table-grid-blank' : ''}`}>{unnamed ? `Row ${i + 1}` : text}</span>
                             </td>
                           );
@@ -292,12 +315,16 @@ export function TableEditor({ name, schema, value, onTable, refused }: { name: s
                                       id={key(`cell-${r.id}-${c.id}`)}
                                       wrap
                                       className="textarea table-text"
-                                      value={cellText(r, c.id)}
+                                      value={cellSource(r, c.id, pages)}
+                                      aria-describedby={key(`cellhint-${r.id}`)}
                                       onCommit={(v) => void onTable({ action: 'setCell', rowId: r.id, columnId: c.id, value: v })}
                                     />
                                   </Field>
                                 </div>
                               ))}
+                              <p className="insp-note table-cell-hint" id={key(`cellhint-${r.id}`)}>
+                                **bold**, *italic*, [words](/page/) for a link
+                              </p>
                               <div className="table-row-tools">
                                 <span className="table-row-move">
                                   <span aria-hidden="true">Move</span>
@@ -354,7 +381,7 @@ export function TableEditor({ name, schema, value, onTable, refused }: { name: s
           {columns.map((c, i) => {
             const title = columnTitle(c, i);
             return (
-              <li key={c.id} className="table-col">
+              <li key={c.id} className="table-col" data-column={c.id}>
                 <span className="table-col-num" aria-hidden="true">
                   {i + 1}
                 </span>
@@ -369,6 +396,20 @@ export function TableEditor({ name, schema, value, onTable, refused }: { name: s
                     onCommit={(v) => void onTable({ action: 'renameColumn', columnId: c.id, value: v })}
                   />
                 </div>
+                <select
+                  id={key(`colalign-${c.id}`)}
+                  className="select sm table-col-align"
+                  aria-label={`Column ${title} alignment`}
+                  title="Where the column's values sit: End lines up prices, times and other figures"
+                  value={columnAlignment(c)}
+                  onChange={(e) => void onTable({ action: 'alignColumn', columnId: c.id, value: e.target.value })}
+                >
+                  {ALIGN_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.label}
+                    </option>
+                  ))}
+                </select>
                 <span className="table-move">
                   <button className="icon-btn sm" id={key(`colleft-${c.id}`)} aria-label={`Move column ${title} left`} title="Move left" disabled={i === 0} onClick={() => move('column', c.id, i, 'left', title)}>
                     <ArrowLeft />
