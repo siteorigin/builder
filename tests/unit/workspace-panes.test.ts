@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { fitPanes } from '../../src/renderer/src/lib/workspace-panes';
 
 const both = { files: true, preview: true };
-const show = (files: boolean, preview: boolean, editor = true) => ({ files, preview, editor });
+const show = (files: boolean, preview: boolean) => ({ files, preview });
 
 describe('fitPanes', () => {
   it('shows what is wanted where the editor keeps its room beside it', () => {
@@ -15,6 +15,12 @@ describe('fitPanes', () => {
 
   it('shows what is wanted before the row is measured', () => {
     expect(fitPanes({ files: true, preview: false }, null, null)).toEqual(show(true, false));
+  });
+
+  it('keeps the editor its 360px exactly', () => {
+    // 562: the files (190) and a gap leave 360; at 561, 359.
+    expect(fitPanes({ files: true, preview: false }, null, 562)).toEqual(show(true, false));
+    expect(fitPanes({ files: true, preview: false }, null, 561)).toEqual(show(false, false));
   });
 
   it('puts the preview away first, then the files, as the row narrows', () => {
@@ -33,12 +39,12 @@ describe('fitPanes', () => {
 
   it('shows the pane asked for even where the other would fit and it alone would not', () => {
     // 600: the files alone leave 398, the preview alone (260) only 328, so it takes the row.
-    expect(fitPanes(both, 'preview', 600)).toEqual(show(false, true, false));
+    expect(fitPanes(both, 'preview', 600)).toEqual(show(false, true));
   });
 
-  it('gives the row to the pane asked for where it would crush the editor, and to nothing that was not', () => {
-    expect(fitPanes(both, 'files', 554)).toEqual(show(true, false, false));
-    expect(fitPanes(both, 'preview', 554)).toEqual(show(false, true, false));
+  it('shows the pane asked for on its own where it would crush the editor, and nothing that was not', () => {
+    expect(fitPanes(both, 'files', 554)).toEqual(show(true, false));
+    expect(fitPanes(both, 'preview', 554)).toEqual(show(false, true));
     expect(fitPanes({ files: false, preview: true }, 'files', 554)).toEqual(show(false, false));
   });
 

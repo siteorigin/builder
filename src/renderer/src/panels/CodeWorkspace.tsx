@@ -53,21 +53,16 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
   useLayoutEffect(() => {
     const el = main.current;
     if (!dev || !el) return;
-    const measure = () => setRow(el.getBoundingClientRect().width);
-    measure();
+    // Layout widths, not the dialog's drawn box, which its opening animation scales.
+    setRow(el.offsetWidth);
     if (typeof ResizeObserver === 'undefined') return;
-    const watch = new ResizeObserver(measure);
+    const watch = new ResizeObserver(([entry]) => setRow(entry.contentRect.width));
     watch.observe(el);
     return () => watch.disconnect();
   }, [dev]);
   // Until the row is measured the preview waits, so it never starts only to be put away again.
-  const fitted = row === null ? { files: want.files, preview: false, editor: true } : fitPanes(want, asked, row);
-  const panes = { files: fitted.files, preview: fitted.preview, checks: want.checks };
-  // A preview that has shown stays (hidden) while the room puts it away, keeping its address and what it was showing;
-  // turning it off lets it go.
-  const [previewKept, setPreviewKept] = useState(false);
-  if (panes.preview && !previewKept) setPreviewKept(true);
-  if (!want.preview && previewKept) setPreviewKept(false);
+  const fitted = row === null ? { files: want.files, preview: false } : fitPanes(want, asked, row);
+  const panes = { ...fitted, checks: want.checks };
   // Bumped after each save that landed: the preview shows it.
   const [saves, setSaves] = useState(0);
   const [issues, setIssues] = useState<PreviewIssue[]>([]);
@@ -107,8 +102,6 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
     const go = () => {
       setOpen(next);
       setIssues([]);
-      // A pane that took the whole row gives it back to the editor the file opens in.
-      if (!fitted.editor) setAsked(null);
     };
     if (leave.current) leave.current(go);
     else go();
@@ -193,14 +186,12 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
   return (
     <Modal wide busy={busy} title={<span className="cw-slot" ref={titleRef} />} icon={<span className="cw-slot" ref={iconRef} />} onClose={() => closing.current()} footer={<div className="cw-slot" ref={footerRef} />} actions={dev ? actions : undefined}>
       <div className={`code-workspace${dev && panes.files ? ' with-files' : ''}${dev && panes.preview ? ' with-preview' : ''}`}>
-        <div className={`cw-main${fitted.editor ? '' : ' pane-only'}`} ref={main}>
+        <div className="cw-main" ref={main}>
           {dev && panes.files && (
             <FileList code={code} files={files} loading={loadingFiles} open={open} onOpen={choose} onRefresh={() => void refresh()} onOpenProject={projectReadOnly ? null : () => void hand({ kind: 'project' })} />
           )}
-          <div className="cw-editor" hidden={!fitted.editor}>
-            {editor}
-          </div>
-          {dev && (panes.preview || previewKept) && <WorkspacePreview file={open} saves={saves} onIssues={setIssues} hidden={!panes.preview} />}
+          <div className="cw-editor">{editor}</div>
+          {dev && panes.preview && <WorkspacePreview file={open} saves={saves} onIssues={setIssues} />}
         </div>
         {dev && panes.checks && <WorkspaceChecks opening={opening ?? null} issues={issues} onOpen={choose} own={own} />}
       </div>
