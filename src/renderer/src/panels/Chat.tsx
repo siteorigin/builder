@@ -1227,10 +1227,10 @@ export function Chat() {
     if (!text.trim() || running || sending || !conversation) return false;
     if (!configured) return (openSettings(), false);
     if (getState().settingsSaving) return false;
-    // Image files dropped on the composer are still being added: an edit started now would miss them, and would hold the
+    // Image and document files dropped on the composer are still being added: an edit started now would miss them, and would hold the
     // project while their records are saved (#679). Continue and Try again wait for them too.
     // A question asked now would go without them too; only one put back with its own images (Try again) need not wait.
-    if (dropping && !(context && context.mode === 'ask')) return (toast('The images are still being added. Send once they show under your message.', 'info'), false);
+    if (dropping && !(context && context.mode === 'ask')) return (toast('The dropped files are still being added. Send once they show under your message.', 'info'), false);
     // A code component open in Component Studio is edited through its source, which only Developer mode lets the AI
     // change (#1410): without it the draft stays, and says how. A question changes nothing, so it is still asked.
     // Continue and Try again send the context they were written with, which is checked the same way.

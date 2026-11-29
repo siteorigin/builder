@@ -1565,7 +1565,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const { assets, omitted } = fitAssets(list);
       const documents = list.some((x) => x.kind === 'document') ? ' A document is a file visitors download: link a button, a menu item or another link field to it with { type: "document", target: assetId } (written as text: "document:<assetId>"). Text links cannot go to a document.' : '';
       const left = omitted ? ` ${omitted} more matched but did not fit: search with narrower words, or a lower limit.` : '';
-      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${assets !== list ? SHORTENED_ASSETS : ''}${left}` } };
+      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}` } };
     }
     case 'apply_operations': {
       const a = args as z.infer<(typeof TOOL_ARGS)['apply_operations']>;
