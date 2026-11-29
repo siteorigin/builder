@@ -9,6 +9,7 @@ import { checkLocalBaseURL, keyDoubt, localKeyProblem } from '@shared/local';
 import { AskAiShortcut } from './ShortcutSettings';
 import { sendOnEnterHint } from '../lib/shortcut-keys';
 import { AI_IMAGE_PRIVACY } from '../lib/ai-privacy';
+import { ENDPOINT_CODE_DRAFT, hasDraft } from '../lib/pending';
 
 /** A connection test's outcome, shown only while what it tested is still what is on screen. */
 type TestResult = { signature: string; provider: ProviderId; edits: number; ok: boolean; message: string; draft: boolean; stage?: 'server' | 'chat' };
@@ -223,6 +224,19 @@ export function SettingsModal() {
         })
       : setState({ modal: null });
   const update = updateSettings;
+  const setDeveloperMode = async (developerMode: boolean) => {
+    if (!developerMode && hasDraft(ENDPOINT_CODE_DRAFT)) {
+      const discard = await confirmDialog({
+        title: 'Turn off Developer mode?',
+        body: 'The API endpoint editor will close and discard your unsaved changes.',
+        confirmLabel: 'Turn off and discard',
+        cancelLabel: 'Keep editing',
+        tone: 'caution'
+      });
+      if (discard !== true) return;
+    }
+    await update({ developerMode });
+  };
   const activeProvider = settings.ai.provider ?? 'openai';
   const provider = viewed ?? activeProvider;
   const status = providers.find((p) => p.id === provider);
@@ -702,7 +716,7 @@ export function SettingsModal() {
                       />
                     </InlineRow>
                     <div className="settings-row">
-                      <SwitchRow id={DEVELOPER_MODE_SWITCH} checked={settings.developerMode} onChange={(v) => void update({ developerMode: v })} label="Developer mode" hint="Shows code components and source views, for people comfortable editing Svelte. Code is checked before it’s saved." />
+                      <SwitchRow id={DEVELOPER_MODE_SWITCH} checked={settings.developerMode} onChange={(v) => void setDeveloperMode(v)} label="Developer mode" hint="Shows code components and source views, for people comfortable editing Svelte. Code is checked before it’s saved." />
                     </div>
                     {settings.developerMode && <CodeEditorRow editor={settings.externalEditor} onDefault={() => void update({ externalEditor: { kind: 'system' } })} />}
                     <div className="settings-row">
