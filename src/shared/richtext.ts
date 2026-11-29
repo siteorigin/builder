@@ -689,6 +689,9 @@ export function articleLines(text: string, from: ArticleLinesState = { fence: nu
     if (out.fence) {
       if (new RegExp(`^ {0,3}\`{${out.fence.length},}\\s*$`).test(line)) out.fence = null;
       out.tableLines = 0;
+    } else if (out.breaks && !out.tableLines) {
+      // A line going on from a break starts neither a block of code nor a table, as articlePieces reads it.
+      out.tableLines = 0;
     } else {
       out.fence = FENCE_RE.exec(line)?.[1] ?? null;
       out.tableLines = !out.fence && TABLE_LINE_RE.test(line) ? out.tableLines + 1 : 0;

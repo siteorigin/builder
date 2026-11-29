@@ -981,6 +981,8 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
     expect(body([headless, headless]).filter((b) => b.type === 'table')).toHaveLength(2);
     // Inside a fence, a line ending in a backslash or looking like a line of dashes is code like any other.
     expect(body(['```sh', 'echo a\\', '| --- |', '```'])).toEqual([{ type: 'pre', spans: [{ text: 'echo a\\\n| --- |' }] }]);
+    // A line going on from a break is no table row, so the next line still starts afresh.
+    expect(body(['Intro\\\n| continuation\\', '## New section']).map((b) => b.type)).toEqual(['p', 'h2']);
     // A table row ending in a backslash is a row like any other.
     expect(body(['| Header |', '| --- |', '| path\\', '| keep |']).filter((b) => b.type === 'table')).toHaveLength(1);
     // A long block of code sent a line at a time is read once, not again for every line.
