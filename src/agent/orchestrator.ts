@@ -61,6 +61,21 @@ import { planReplay, replayStart, summarizeEarlier, summaryText, type EarlierSum
  * Budgets for one run. They are sized for building a whole multi-page site in one request; a run that
  * reaches one with valid work keeps that work and ends partial (see stopAtLimit) so the user can say "continue".
  */
+
+/** What the author reads for a failed step with no wording of its own: the model's message speaks to the model (#1975). */
+export function plainFailure(code: ToolErrorCode): string {
+  switch (code) {
+    case 'STALE_REVISION':
+      return 'The site changed in the meantime, so this was not applied.';
+    case 'SAVE_FAILED':
+      return 'The change could not be saved to the project folder.';
+    case 'CANCELLED':
+      return 'This was cancelled.';
+    default:
+      return 'This step did not work.';
+  }
+}
+
 export const LIMITS = {
   modelTurns: 50,
   toolCalls: 100,
@@ -3344,7 +3359,7 @@ export class Orchestrator {
           if (outcome.ok) failures.delete(key);
           else {
             // The author is told in their own words where the failure has some; the model's message is the model's.
-            activity.detail = outcome.content.ok ? undefined : (outcome.content.error.author ?? outcome.content.error.message);
+            activity.detail = outcome.content.ok ? undefined : (outcome.content.error.author ?? plainFailure(outcome.content.error.code));
             // Only a change that keeps failing ends the run; a read or check that fails (a preview that is
             // not running) costs a step but never throws away the work.
             // A tool this step did not offer never ran, so it says nothing about the change itself.
