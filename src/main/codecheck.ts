@@ -15,7 +15,7 @@ import type { CodePropsTaken } from '@shared/api';
 import { isCodeMarker, mentionsCodeMarker } from '@shared/code-markers';
 import { CODE_TEXT_ATTR, CODE_TEXT_HOOK, codeTextField, parseCodeTextPath } from '@shared/code-text';
 import { codeTakesBlocks, effectiveTokens, propKey, slotIdent } from '@generator/index';
-import { SO_APPEAR_ATTR, SO_STAGGER_ATTR } from '@engine/tree';
+import { SO_STAGGER_ATTR, codeTakesEntrance } from '@engine/tree';
 import { getTheme } from '@catalogue/index';
 import { axesOf } from '@shared/variants';
 import { richTextToParagraphs, toRichText } from '@shared/richtext';
@@ -888,8 +888,8 @@ const EDITOR_PROPS = new Set(['class', 'children', 'so_o', 'so_oi', 'so_id', 'so
  */
 function editorProp(name: string, source: string, axisProps: ReadonlySet<string>): boolean {
   if (EDITOR_PROPS.has(name) || name.startsWith('slot_') || axisProps.has(name)) return true;
-  if (name === 'so_appear') return SO_APPEAR_ATTR.test(source);
-  return name === 'so_stagger' && SO_APPEAR_ATTR.test(source) && SO_STAGGER_ATTR.test(source);
+  if (name === 'so_appear') return codeTakesEntrance(source);
+  return name === 'so_stagger' && codeTakesEntrance(source) && SO_STAGGER_ATTR.test(source);
 }
 
 /** Each prop the script destructures from $props() by name, with the default written for it, if any. */

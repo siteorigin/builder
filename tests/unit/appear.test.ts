@@ -223,9 +223,11 @@ describe('entrances in the generated site', () => {
     for (const instrument of [false, true]) {
       const files = generateProject(s, { instrument });
       expect(files.has(runtime)).toBe(false);
+      // The theme's sections place what a placement gives them, as they ship, and are given nothing.
+      const themeCode = new Set(Object.values(s.components).filter((d) => d.kind === 'code' && d.owner === 'theme').map((d) => defFile(d)));
+      expect(themeCode.size).toBeGreaterThan(0);
       for (const [path, content] of files) {
-        // The theme's sections place what a placement gives them, as they ship, and are given nothing.
-        const dormant = content.replace(/\n\t\tso_(?:appear|stagger) = undefined,| data-appear=\{so_appear\} data-appear-stagger=\{so_stagger\}/g, '');
+        const dormant = themeCode.has(path) ? content.replace(/\n\t\tso_(?:appear|stagger) = undefined,| data-appear=\{so_appear\} data-appear-stagger=\{so_stagger\}/g, '') : content;
         expect(dormant, path).not.toMatch(/data-appear|so_appear|so_stagger|observeAppear|so-appear/);
       }
     }
@@ -251,6 +253,25 @@ describe('entrances in the generated site', () => {
       expect(usesAppear(t)).toBe(false);
       expect(files.has(runtime)).toBe(false);
       expect(files.get(pageFile(home(t)))).not.toMatch(/so_appear/);
+      // Nor while another section enters.
+      const other = apply(t, [appear(owner(t), section(t, 'project.banner').id, 'fade')]);
+      const page = generateProject(other).get(pageFile(home(other)))!;
+      expect(page).toContain('so_appear={"fade"}');
+      expect(page.match(/<C_foundation_features_grid\w*\s[^>]*>/)![0]).not.toMatch(/so_appear|so_stagger/);
+    }
+  });
+
+  it('gives code that has an entrance of its own, or places none, nothing from its placement', () => {
+    const s = fresh();
+    const grid = section(s, 'features.grid');
+    // A copy of the theme's code that places no entrance is refused one; so is one that gives so_appear its own.
+    for (const edit of [(src: string) => src.replace(/ data-appear=\{so_appear\}/, ''), (src: string) => src.replace('so_appear = undefined,', "so_appear = 'fade',")]) {
+      const d = applyOperations(s, [{ type: 'component.duplicate', definitionId: grid.definitionId, name: 'Own grid' }]);
+      const def = d.state.components[d.results[0].definitionId as string];
+      def.source = edit(def.source!);
+      const t = apply(d.state, [{ type: 'node.insert', owner: owner(d.state), definitionId: def.id }]);
+      const placed = home(t).rootIds.at(-1)!;
+      expect(() => apply(t, [appear(owner(t), placed, 'lift')])).toThrow(/code components whose markup places data-appear=\{so_appear\}/);
     }
   });
 
@@ -275,6 +296,16 @@ describe('entrances in the generated site', () => {
     expect(usesAppear(s)).toBe(false);
     files = generateProject(s);
     expect(files.has(runtime)).toBe(false);
+    // While something else enters, the placement's none reaches the design, which passes the code nothing.
+    let t = apply(s, [{ type: 'node.insert', owner: owner(s), componentId: 'layout.section' }]);
+    const other = home(t).rootIds.at(-1)!;
+    t = apply(t, [{ type: 'node.insert', owner: owner(t), parentId: other, slot: 'content', primitive: 'stack' }]);
+    t = apply(t, [appear(owner(t), (home(t).nodes[other] as InstanceNode).slots!.content.at(-1)!, 'lift')]);
+    expect(usesAppear(t)).toBe(true);
+    files = generateProject(t);
+    expect(files.get(pageFile(home(t)))!.match(new RegExp(`<C_\\w+\\s[^>]*so_appear=\\{"none"\\}[^>]*>`))).not.toBeNull();
+    expect(files.get(defFile(t.components[made]))).toContain(`so_appear={so_appear === 'none' ? undefined : so_appear ?? "fade"}`);
+    compiles(files);
     // Its code copy writes in what the placement chose.
     const copy = (t: ProjectState) => {
       const c = applyOperations(t, [{ type: 'component.convertToCode', owner: owner(t), nodeId: placed, name: 'Hours code' }]);
@@ -297,6 +328,10 @@ describe('entrances in the generated site', () => {
     const files = generateProject(s);
     expect(files.get(defFile(s.components[design.id]))).toMatch(/<C_\w+\s[^>]*so_appear=\{"lift"\}\s+so_stagger=\{item\.id\}/);
     compiles(files);
+    // Code that places no stagger is given its entrance, and not its item.
+    feature.source = feature.source!.replace(/ data-appear-stagger=\{so_stagger\}/, '');
+    const call = generateProject(s).get(defFile(s.components[design.id]))!.match(/<C_\w+\s[^>]*so_appear=\{"lift"\}[^>]*>/)![0];
+    expect(call).not.toContain('so_stagger');
   });
 
   it('puts a section’s entrance on its design’s root element and starts the observer from the layout', () => {
