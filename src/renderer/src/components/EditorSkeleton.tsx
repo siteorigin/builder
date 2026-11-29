@@ -2,7 +2,7 @@ import './EditorSkeleton.css';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { api, useStore } from '../store';
 import { Spinner, useWindowWidth } from './ui';
-import { fitPanels, toolbarTier } from '../lib/layout';
+import { compactSidePanels, fitPanels, toolbarTier } from '../lib/layout';
 import { useToolbarChrome } from '../lib/window-chrome';
 
 /** An opening shorter than this shows only the outline: the one loading sign appears once the wait is noticeable
@@ -97,7 +97,8 @@ export function EditorSkeleton({ name }: { name: string | null }) {
   const dockOpen = useStore((s) => s.dockOpen);
   const leftWidth = useStore((s) => s.leftWidth);
   const rightWidth = useStore((s) => s.rightWidth);
-  const shown = fitPanels(windowWidth, { left: leftTab ? leftWidth : null, right: dockOpen ? rightWidth : null });
+  const showDock = dockOpen && !(leftTab && compactSidePanels(windowWidth));
+  const shown = fitPanels(windowWidth, { left: leftTab ? leftWidth : null, right: showDock ? rightWidth : null });
   const mac = api.platform === 'darwin';
   const chrome = useToolbarChrome();
   return (
@@ -134,7 +135,7 @@ export function EditorSkeleton({ name }: { name: string | null }) {
         <div className="sk-canvas">
           <CanvasSkeleton label={name ? `Opening ${name}…` : 'Opening…'} />
         </div>
-        {dockOpen && (
+        {showDock && (
           <div className="sk-dock" style={{ width: shown.right }}>
             <div className="sk-head sk-tabs">
               <span className="sk-bar sk-tab" />

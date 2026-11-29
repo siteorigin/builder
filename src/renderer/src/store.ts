@@ -14,7 +14,7 @@ import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
 import { waitingQuestion } from './lib/chatQuestions';
 import { attachImage, chatStatePatch, draftFor, keepAnswer, imagesFor, withDraft, type ChatDrafts, type ChatImages } from './lib/chatDrafts';
-import { PANEL_DEFAULTS, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
+import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, restoreZoom, type Zoom } from './lib/layout';
 import { draftCount, HELD_DRAFT, refusedDraftCount, sendTyped, setDraft, trackApply, type ApplyOutcome } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
 import { checkHeld, fieldKey, placeOf, readFields, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
@@ -770,6 +770,14 @@ function sendEdit(batch: Parameters<BuilderApi['project']['apply']>[0], opts: Pa
   return sendTyped(typed, () => api.project.apply(batch, opts));
 }
 export const setState = (p: Partial<State>) => {
+  if (!p.screen && (p.leftTab || p.dockOpen) && typeof window !== 'undefined' && compactSidePanels(window.innerWidth)) {
+    const before = getState();
+    if ((p.leftTab === undefined ? before.leftTab : p.leftTab) && (p.dockOpen ?? before.dockOpen)) {
+      // Bringing a panel forward in a compact window gives it the other panel's room.
+      p = p.dockOpen ? { ...p, leftTab: null } : { ...p, dockOpen: false };
+    }
+  }
+
   // The last panel shown besides the SEO view is where leaving the view goes back to.
   // A hidden sidebar, or a project just opened with the view showing, goes back to Pages.
   if ('leftTab' in p) rememberPanelBeforeSeo(p.leftTab === 'seo' ? ('screen' in p ? 'pages' : (useStore.getState().leftTab ?? 'pages')) : p.leftTab);

@@ -236,6 +236,35 @@ assert.equal(await button('Preview').innerText(), 'Preview', 'the Preview label 
 assert.ok((await toolbar.locator('.zoom-btn').isVisible()) && (await button('Settings').isVisible()), 'Zoom and Settings are back in the toolbar');
 assert.equal(await button('More').count(), 0, 'More has gone');
 
+step('the editor keeps the canvas visible at 200% interface zoom');
+await size(1100, 700);
+const beforeNarrow = await layout();
+l = await zoomUi(2, 550);
+assert.ok(l.canvas.width >= 200, `the canvas has room even when zoomed (${l.canvas.width}px)`);
+assert.ok(l.side && !l.dock, 'the sidebar stays open and the right panel gives the canvas room');
+assert.equal(await button('Right panel').getAttribute('aria-pressed'), 'false');
+for (const action of [toolbar.locator('.project-title'), button('Desktop'), button('Export')]) await action.click({ trial: true });
+await win.screenshot({ path: join(OUT, 'layout-1100-zoom200.png') });
+
+l = await zoomUi(1, 1100);
+assert.deepEqual({ side: l.side, dock: l.dock }, { side: beforeNarrow.side, dock: beforeNarrow.dock }, 'zooming out restores both panel widths');
+const tab = win.getByRole('tab', { name: 'Inspector', exact: true });
+await tab.focus();
+l = await zoomUi(2, 550);
+assert.ok(!l.side && l.dock && l.canvas.width >= 190, 'an already focused right panel keeps its place');
+assert.ok(await tab.evaluate((el) => el === document.activeElement), 'focus stays in the right panel during zoom');
+const layers = win.locator('.rail').getByRole('button', { name: 'Layers', exact: true });
+await layers.focus();
+await win.keyboard.press('Enter');
+l = await settled(550);
+assert.ok(l.side && !l.dock && l.canvas.width >= 200, 'switching to Layers keeps the preview and closes the other panel');
+await button('Right panel').click();
+l = await settled(550);
+assert.ok(!l.side && l.dock && l.canvas.width >= 190, 'the right panel can be reopened directly at this zoom');
+await zoomUi(1, 1100);
+const pagesRail = win.locator('.rail').getByRole('button', { name: 'Pages', exact: true });
+if ((await pagesRail.getAttribute('aria-pressed')) !== 'true') await pagesRail.click();
+
 step('splitters stop before the canvas gets too narrow');
 l = await size(1100, 700);
 assert.deepEqual(await panels(), { side: 260, dock: 340 }, 'the default widths fit the minimum window');
