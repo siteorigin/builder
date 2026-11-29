@@ -866,6 +866,16 @@ describe('update_site_brand', () => {
     expect(shellProps(session.state, 'footer').tagline).toBe(was);
   });
 
+  it('keeps the mark on a tagline of the author’s own that a new description comes to match (#1882)', async () => {
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Baked here.', tagline: 'Baked here.' })], () => finish()], {}, 'business', (s) => {
+      (s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode).props.tagline = 'Baked here.';
+    });
+    await run('Use the tagline as the description');
+    expect(session.state.site.description).toBe('Baked here.');
+    const after = applyOperations(session.state, [{ type: 'site.update', description: 'Bread and pastries.' }]).state;
+    expect(shellProps(after, 'footer').tagline).toBe('Baked here.');
+  });
+
   it('carries a new description into the footer’s tagline that showed the old one (#1882)', async () => {
     const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Fast, honest repairs across the harbour.' })], () => finish()]);
     await run('New description');

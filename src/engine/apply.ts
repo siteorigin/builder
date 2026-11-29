@@ -28,7 +28,7 @@ import type {
   RichText,
   VariantAxis
 } from '@shared/types';
-import type { BackgroundImageValue, Binding, EntryDoc, EntryPlace, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
+import type { BackgroundImageValue, Binding, ScalarPropSchema, EntryDoc, EntryPlace, SiteIntegrations, SiteRedirect, SiteSearchSettings } from '@shared/types';
 import { withAuthoredRel } from '@shared/link-rel';
 import { groupLookup, hasGroupStyles, partInInteractionGroup } from '@shared/interaction-groups';
 import { repeatProp, APPEAR_PRESETS, DIVIDER_SHAPES, ELEMENT_ACTIONS, ICON_POSITIONS, OVERLAY_MODES, SCHEMA_VERSION, conditionRef, isContainerScope, isGroupStyleState, parseStyleScopeKey, styleScopeKey, isAppearPreset, isBinding, isBindingRef, isComparison, isEntryBinding, slotChildren, type AppearPreset, type ElementAction, type ElementTag, type IconPosition, type OverlayMode, type TextTag } from '@shared/types';
@@ -79,7 +79,7 @@ import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
-import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuSlot, instancesOf, shellMenu, itemLinkPairs, settledRoot, subtreeIds, allTrees, type ParentInfo } from './tree';
+import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenu, headerMenuSlot, instancesOf, shellMenu, shellMenuRoom, itemLinkPairs, settledRoot, subtreeIds, allTrees, type ParentInfo } from './tree';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -1229,12 +1229,10 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
  */
 function openMenu(state: ProjectState, part: 'header' | 'footer'): { node: InstanceNode; schema: NonNullable<ReturnType<typeof shellMenu>>['schema']; list: Array<Record<string, unknown>> } | null {
   const menu = shellMenu(state, part);
-  if (!menu) return null;
-  const { node, schema } = menu;
-  if (isBinding(node.props.links) || (node.listSources && Object.hasOwn(node.listSources, 'links'))) return null;
-  const list = node.props.links ?? structuredClone(schema.default);
-  if (!Array.isArray(list) || (schema.max !== undefined && list.length >= schema.max)) return null;
-  return { node, schema, list: list as Array<Record<string, unknown>> };
+  const room = shellMenuRoom(state, part);
+  if (!menu || !room || room.full) return null;
+  // A list still on its design's links starts from a copy of them: the design keeps its own.
+  return { node: menu.node, schema: menu.schema, list: menu.node.props.links === undefined ? structuredClone(room.links) : room.links };
 }
 
 /** A new row of a menu, normalized as its list's rows are; null when its rows can't hold it (a short label limit, say). */
@@ -3667,14 +3665,15 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
   }
   if (op.description !== undefined) {
     // The footer's tagline that showed the old description shows the new one; a tagline of the author's own stays.
-    carrySiteDescription(state, s.description, op.description, (def, node, text) => {
+    const problem = carrySiteDescription(state, s.description, op.description, (def, node, text) => {
       try {
-        return normalizeScalar(def.properties[TAGLINE_PROP], text, state, `${def.name} → ${def.properties[TAGLINE_PROP].label}`, node.props[TAGLINE_PROP]) as string;
+        return { value: normalizeScalar(def.properties[TAGLINE_PROP] as ScalarPropSchema, text, state, `${def.name} → ${def.properties[TAGLINE_PROP].label}`, node.props[TAGLINE_PROP]) as string };
       } catch (e) {
-        if (e instanceof EngineError) return null;
+        if (e instanceof EngineError) return { problem: e.message };
         throw e;
       }
     });
+    if (problem) fail(problem);
     s.description = op.description;
   }
   if (op.baseUrl !== undefined) {

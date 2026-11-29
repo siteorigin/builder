@@ -21,7 +21,7 @@ import { checkEmail, checkTelephone } from '@shared/site-identity';
 import { detailPlaces } from '@engine/business-details';
 import { isLanguageCode } from '@shared/languages';
 import { checkPublicUrl } from '@shared/public-url';
-import { BRAND_PROP, COPYRIGHT_PROP, brandLabel, brandPlacements, followsSiteName, siteNameText } from '@shared/site-name';
+import { BRAND_PROP, COPYRIGHT_PROP, TAGLINE_PROP, brandLabel, brandPlacements, followsSiteDescription, followsSiteName, siteNameText } from '@shared/site-name';
 import { fieldError, type FieldIssue } from './macros';
 import type { JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
@@ -348,7 +348,9 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     if (args.tagline !== undefined) {
       // A new description carries into a tagline that showed the old one (shared/site-name.ts), so the tagline asked
       // for is set after it even when the footer already says it.
-      const carries = ops.some((o) => o.type === 'site.update' && o.description !== undefined && o.description !== state.site.description);
+      // Only a tagline that follows the description changes with it: forcing an edit of one of the author's own that
+      // already says the asked-for words would release its mark (InstanceNode.keepsText).
+      const carries = followsSiteDescription(state, footer, TAGLINE_PROP) === true && ops.some((o) => o.type === 'site.update' && o.description !== undefined && o.description !== state.site.description);
       if (carries && Object.hasOwn(state.components[footer.definitionId]?.properties ?? {}, 'tagline')) ops.push({ type: 'instance.setProp', owner: { kind: 'shell', id: 'footer' }, nodeId: footer.id, prop: 'tagline', value: args.tagline });
       else setProp('footer', footer, 'tagline', args.tagline);
     }

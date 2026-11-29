@@ -1411,6 +1411,8 @@ export interface PostImportResult {
   firstEntryId?: string;
   /** Whether the new blog's link joined the header menu; absent when none was asked for. */
   addedToNavigation?: boolean;
+  /** Whether it joined the footer's links (#1882); absent when none was asked for. */
+  addedToFooter?: boolean;
   /** The pictures that did not come through (the library refused them): the file, the posts that show it, and why. */
   notes?: Array<{ file: string; posts: string[]; reason: string }>;
   message?: string;

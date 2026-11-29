@@ -87,7 +87,10 @@ describe('labels a page rename leaves behind', () => {
 
   it('offers the release’s page introduction heading that still says the old name', () => {
     const { s, id } = lookbook(undefined, () => createStarterState('business', 'Test Studio', false));
-    expect(renameLabels(s, id, 'Lookbook').filter((l) => l.where !== 'Header menu link' && l.where !== 'Footer link').map((l) => [l.where, l.preselect])).toEqual([['Page introduction heading', true]]);
+    expect(renameLabels(s, id, 'Lookbook').filter((l) => l.where !== 'Header menu link').map((l) => [l.where, l.preselect])).toEqual([
+      ['Page introduction heading', true],
+      ['Footer link', true]
+    ]);
   });
 
   it('leaves labels the author changed, even only in case or spacing', () => {

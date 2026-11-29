@@ -9,7 +9,7 @@
 import { isBinding, type InstanceNode, type LinkValue, type OwnerRef, type ProjectState } from '@shared/types';
 import { canonicalRels, linkRels } from '@shared/link-rel';
 import type { EditOperation } from '@shared/ops';
-import { headerMenu, menuGroups, shellMenu, shownUnder } from '@engine/tree';
+import { footerMenuRoom, headerMenu, menuGroups, shellMenu, shownUnder } from '@engine/tree';
 import { headerOrder } from '@engine/header-order';
 import { pageHeadings } from '@generator/checks';
 
@@ -207,4 +207,27 @@ export function footerCopyPlan(state: ProjectState): FooterCopyPlan | null {
     left: top.length - copied.length,
     matches: now.length === copied.length && copied.every((it, i) => same(it, now[i]))
   };
+}
+
+/** The menus a new blog's link is offered to (#1882): the header's while it has a menu, the footer's links while they have room. */
+export function blogMenuOffer(state: ProjectState): { header: boolean; footer: boolean } {
+  const room = footerMenuRoom(state);
+  return { header: !!headerMenu(state), footer: !!room && !room.full };
+}
+
+/** The offer's words: "Add a Blog link to the header menu and footer links". */
+export const blogMenuLabel = (offer: { header: boolean; footer: boolean }): string =>
+  `Add a Blog link to the ${[offer.header && 'header menu', offer.footer && 'footer links'].filter(Boolean).join(' and ')}`;
+
+/**
+ * What became of a new blog's links (`addedToNavigation` for the header, `addedToFooter` for the footer's links): where
+ * the link was added, and an offered menu that couldn't take it. Nothing when none was asked for.
+ */
+export function blogMenuSaid(result: { addedToNavigation?: boolean; addedToFooter?: boolean }, offer: { header: boolean; footer: boolean }): string {
+  const { addedToNavigation: header, addedToFooter: footer } = result;
+  if (header === undefined && footer === undefined) return '';
+  const landed = [header && 'header menu', footer && 'footer links'].filter(Boolean);
+  if (!landed.length) return 'Its Blog link could not join the header menu, which is full or shows links from somewhere else: link one to the Posts index in the header’s menu.';
+  const missed = [offer.header && header === false && 'the header menu', offer.footer && footer === false && 'the footer links'].filter(Boolean);
+  return `Added the Blog link to the ${landed.join(' and ')}.${missed.length ? ` It could not join ${missed.join(' or ')}, which ${missed.length > 1 || footer === false ? 'are' : 'is'} full or ${missed.length > 1 || footer === false ? 'show' : 'shows'} links from somewhere else.` : ''}`;
 }

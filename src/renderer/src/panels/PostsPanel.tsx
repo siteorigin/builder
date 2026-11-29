@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from 'react-dom';
 import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, Globe, LayoutTemplate, Library, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
-import { footerMenuRoom, headerMenu as findHeaderMenu } from '@engine/tree';
+import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
 import { reviewPostImport } from './PostImportReview';
@@ -312,14 +312,15 @@ function AddCollection({ state, onMade, onCancel }: { state: ProjectState; onMad
     if (!r?.ok) return;
     const asked = plan.ops.some((o) => o.type === 'collection.create' && o.addToNavigation);
     const made = r.results?.find((x, i) => plan.ops[i]?.type === 'collection.create');
-    if (asked && made?.addedToNavigation === false) toast('Added the blog. Its link could not join the header menu, which is full or shows links from somewhere else: link one to the Posts index in the header’s menu.', 'info');
+    // Said only when a menu offered didn't take it: otherwise the link is where the offer said.
+    const offered = blogMenuOffer(state);
+    if (asked && made && ((offered.header && made.addedToNavigation === false) || (offered.footer && made.addedToFooter === false))) toast(`Added the blog. ${blogMenuSaid(made, offered)}`, 'info');
     onMade(plan.collectionId);
   };
   const starters = STARTER_COLLECTIONS.filter((c) => c.id !== POSTS_COLLECTION_ID || !Object.hasOwn(state.collections, POSTS_COLLECTION_ID));
-  const offersBlog = starters.some((c) => c.id === POSTS_COLLECTION_ID) && !!findHeaderMenu(state);
-  // The footer's links take the blog's link too, while they have room (#1882).
-  const footerRoom = footerMenuRoom(state);
-  const toFooter = !!footerRoom && !footerRoom.full;
+  // The header menu and the footer's links take the blog's link while they can (#1882).
+  const menus = blogMenuOffer(state);
+  const offersBlog = starters.some((c) => c.id === POSTS_COLLECTION_ID) && (menus.header || menus.footer);
   /** The starter's operations, the blog's with the header link when it is asked for. */
   const starterPlan = (id: string) => {
     const plan = starterCollectionOps(getState().snapshot!.state, id);
@@ -381,7 +382,7 @@ function AddCollection({ state, onMade, onCancel }: { state: ProjectState; onMad
             </button>
             {c.id === POSTS_COLLECTION_ID && offersBlog && (
               <label className="content-check content-starter-option">
-                <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} /> Add a Blog link to the header menu{toFooter ? ' and footer links' : ''}
+                <input type="checkbox" checked={toMenu} disabled={busy} onChange={(e) => setToMenu(e.target.checked)} /> {blogMenuLabel(menus)}
               </label>
             )}
           </li>

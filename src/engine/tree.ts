@@ -320,30 +320,24 @@ export function headerMenu(state: ProjectState): { node: InstanceNode; schema: E
 }
 
 /**
- * The links of the shared header's menu (its own, or its design's defaults) and the most it holds, with whether it is
- * full: a new page's link then has no room. Null for a site whose header has no menu.
+ * The links of the shared header's or footer's menu that a new link can join: its own list, or its design's while it
+ * has none, with the most it holds and whether it is full (a new link then has no room). Null when that part has no
+ * menu, or its list is filled from somewhere else (a binding, or a list connected to a collection), as the engine then
+ * adds no link to it.
  */
-export function headerMenuRoom(state: ProjectState): { links: Array<Record<string, unknown>>; max?: number; full: boolean } | null {
-  const menu = headerMenu(state);
-  if (!menu) return null;
-  const links = (menu.node.props.links ?? menu.schema.default ?? []) as Array<Record<string, unknown>>;
-  const max = menu.schema.max;
-  return { links, max, full: max !== undefined && links.length >= max };
-}
-
-/**
- * The links of the shared footer's menu that a new link can join (#1882): its own list, or its design's while it has
- * none, with the most it holds and whether it is full. Null when the footer has no menu, or its list is filled from
- * somewhere else (a binding, or a list connected to a collection), as the engine then adds no link to it.
- */
-export function footerMenuRoom(state: ProjectState): { links: Array<Record<string, unknown>>; max?: number; full: boolean } | null {
-  const menu = shellMenu(state, 'footer');
+export function shellMenuRoom(state: ProjectState, part: 'header' | 'footer'): { links: Array<Record<string, unknown>>; max?: number; full: boolean } | null {
+  const menu = shellMenu(state, part);
   if (!menu || isBinding(menu.node.props.links) || (menu.node.listSources && Object.hasOwn(menu.node.listSources, 'links'))) return null;
   const links = menu.node.props.links ?? menu.schema.default ?? [];
   if (!Array.isArray(links)) return null;
   const max = menu.schema.max;
   return { links: links as Array<Record<string, unknown>>, max, full: max !== undefined && links.length >= max };
 }
+
+/** The header menu's room for a new page's link (see shellMenuRoom). */
+export const headerMenuRoom = (state: ProjectState) => shellMenuRoom(state, 'header');
+/** The footer links' room for a new link (#1882; see shellMenuRoom). */
+export const footerMenuRoom = (state: ProjectState) => shellMenuRoom(state, 'footer');
 
 /** The shared header's or footer's instance whose `links` list (label + link items) is that part's menu, if there is one. */
 export function shellMenu(state: ProjectState, part: 'header' | 'footer'): { node: InstanceNode; schema: Extract<ComponentDefinition['properties'][string], { type: 'list' }> } | null {

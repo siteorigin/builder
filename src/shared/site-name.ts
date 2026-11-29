@@ -251,13 +251,16 @@ export function siteDescriptionNote(state: ProjectState): string | undefined {
 
 /**
  * Carries a change of the site's description from `previous` to `next` into the shared footer's tagline (#1882): a
- * tagline that says the old description says the new one, written as the field holds text (`fit`, which gives null
- * when the field can't hold it: the tagline then keeps its words, and stops following). A tagline of the author's own
- * is kept, and so is any tagline when the description is cleared, so clearing it never empties the footer. An
- * author's tagline the new description happens to match is marked to stay as it is, as a brand label is.
+ * tagline that says the old description says the new one, written as the field holds text (`fit`). A tagline of the
+ * author's own is kept, and so is any tagline when the description is cleared, so clearing it never empties the
+ * footer. An author's tagline the new description happens to match is marked to stay as it is, as a brand label is.
+ *
+ * Returns why the change cannot be carried, changing nothing, when a following tagline can't hold the new description
+ * (a design whose tagline is shorter): the author shortens the description, or gives the footer its own tagline first.
  */
-export function carrySiteDescription(state: ProjectState, previous: string, next: string, fit: (def: ComponentDefinition, node: InstanceNode, text: string) => string | null): void {
-  if (previous === next) return;
+export function carrySiteDescription(state: ProjectState, previous: string, next: string, fit: (def: ComponentDefinition, node: InstanceNode, text: string) => { value: string } | { problem: string }): string | null {
+  if (previous === next) return null;
+  const changes: Array<() => void> = [];
   for (const { node, def } of taglinePlacements(state)) {
     const keep = new Set(kept(node));
     const text = shown(def, node, TAGLINE_PROP);
@@ -265,9 +268,14 @@ export function carrySiteDescription(state: ProjectState, previous: string, next
     const wasKept = keep.delete(TAGLINE_PROP);
     if (text === undefined) continue;
     if (!wasKept && saysDescription(text, previous)) {
-      const written = words(next) ? fit(def, node, next) : null;
-      if (written !== null) node.props[TAGLINE_PROP] = written;
+      if (words(next)) {
+        const written = fit(def, node, next);
+        if ('problem' in written) return `The footer’s tagline shows the site’s description and can’t hold this one: ${written.problem} Use a shorter description, or give the footer its own tagline first.`;
+        changes.push(() => (node.props[TAGLINE_PROP] = written.value));
+      }
     } else if (saysDescription(text, next)) keep.add(TAGLINE_PROP);
-    setKept(node, keep);
+    changes.push(() => setKept(node, keep));
   }
+  for (const change of changes) change();
+  return null;
 }

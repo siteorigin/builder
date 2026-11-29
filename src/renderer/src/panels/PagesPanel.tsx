@@ -523,7 +523,7 @@ export function PagesPanel() {
   const footerRoom = parent ? null : footerMenuRoom(st);
   const toHeader = !!headerMenu && !menuFull;
   const toFooter = !!footerRoom && !footerRoom.full;
-  const navLabel = toHeader ? `Add to header menu${toFooter ? ' and footer links' : ''}${navNote ? `, ${navNote}` : ''}` : toFooter ? 'Add to footer links' : 'Add to header menu';
+  const navLabel = toHeader ? `Add to header menu${toFooter ? ' and footer links' : ''}${navNote ? `, ${navNote}` : ''}` : toFooter || !headerMenu ? 'Add to footer links' : 'Add to header menu';
   /** Select the shared header and land on its navigation list, ready to edit. */
   const editMenu = () => {
     if (!headerMenu) return;
@@ -556,7 +556,10 @@ export function PagesPanel() {
     setCreating(false);
     const id = r?.[0]?.pageId as string | undefined;
     if (!id) return addInput.current?.focus();
-    if (nav && toHeader && r?.[0]?.addedToNavigation === false) toast(`Added ${t}. The header menu is full, so it isn’t in the menu yet.`, 'info', { label: 'Edit menu', run: editMenu });
+    // A menu offered that didn't take the link (its rows can't hold the title, say) is named, so the page is not
+    // taken to be in it.
+    const missed = [nav && toHeader && r?.[0]?.addedToNavigation === false && 'header menu', nav && toFooter && r?.[0]?.addedToFooter === false && 'footer links'].filter(Boolean);
+    if (missed.length) toast(`Added ${t}. Its link couldn’t join the ${missed.join(' or the ')}, so it isn’t there yet.`, 'info', missed.includes('header menu') ? { label: 'Edit menu', run: editMenu } : undefined);
     closeForm();
     setQuery('');
     selectPage(id);
