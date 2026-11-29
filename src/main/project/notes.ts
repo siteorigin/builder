@@ -5,7 +5,7 @@ import { z } from 'zod';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { normalizeRoute } from '@shared/routes';
 import { utf8Length } from '@shared/live/messages';
-import { MAX_NOTES, MAX_NOTES_BYTES, normalizeNoteText, NOTE_TEXT_MAX, NOTE_SCHEMA, type LiveNote, type NoteAuthorRole, type NoteDraft } from '@shared/live/notes';
+import { applyNoteChanges, MAX_NOTES, MAX_NOTES_BYTES, normalizeNoteText, NOTE_TEXT_MAX, NOTE_SCHEMA, type LiveNote, type NoteAuthorRole, type NoteChange, type NoteDraft } from '@shared/live/notes';
 import { readRegularFile } from '../packs/files';
 import { atomicWrite, toJson } from './fsutil';
 
@@ -61,6 +61,17 @@ export class NotesStore {
 
   delete(id: string, authorize?: NotesAuthorize): Promise<NotesChange> {
     return this.change((notes) => (notes.some((n) => n.id === id) ? notes.filter((n) => n.id !== id) : GONE), authorize);
+  }
+
+  /**
+   * Make an AI request's changes to the notes (#2000), or take them back, as its History step is kept, undone or
+   * redone (applyNoteChanges): a note changed since by someone else stays as it is.
+   */
+  applyChanges(changes: readonly NoteChange[], direction: 'forward' | 'back'): Promise<NotesChange> {
+    return this.change((notes) => {
+      const next = applyNoteChanges(notes, changes, direction);
+      return next.length > notes.length && utf8Length(JSON.stringify(next)) > MAX_NOTES_BYTES ? FULL : next;
+    });
   }
 
   /** One change at a time, against the notes as the last one left them; nothing is kept that did not reach the disk. */

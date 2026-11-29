@@ -11,7 +11,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
-import type { AltReview, AssetRecord, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
+import type { AltReview, AssetRecord, ElementRef, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
 import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
@@ -42,7 +42,7 @@ import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult } from '@shared/review-edition';
 import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
-import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
+import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion, type PendingNotes } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
 import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
@@ -1299,6 +1299,38 @@ export class Controller {
     return { ok: false, error: { ...failed, message: scrubHostPaths(failed.message, dir ? [dir, homedir()] : [homedir()]).slice(0, MAX_MESSAGE_LENGTH) } };
   }
 
+  /**
+   * Make the note changes History moves over AI steps carry (#2000), in order, then let them go from History's record
+   * of what is pending. A move whose notes cannot be saved now stays pending, for reopening to finish.
+   */
+  private async notesFollow(session: ProjectSession, pending: readonly PendingNotes[]): Promise<void> {
+    const key = this.workspaceKey;
+    if (this.session !== session || !key) return;
+    const done: string[] = [];
+    for (const p of pending) {
+      const result = await this.noteChange(key, (_s, store) => store.applyChanges(p.changes, p.direction)).catch((): NotesChange => ({ ok: false, message: '', unavailable: true }));
+      if (!result.ok && result.unavailable) break;
+      done.push(p.id);
+    }
+    if (done.length && this.session === session) await session.notesApplied(done).catch(() => undefined);
+  }
+
+  /** The open project's notes as an AI request reads them (#2000), newest first; null when they cannot be read. */
+  async notesForAi(): Promise<LiveNote[] | null> {
+    return this.workspaceKey ? ((await this.listNotes(this.workspaceKey))?.notes ?? null) : null;
+  }
+
+  /**
+   * A note an AI request pins for the host (#2000), checked against the project as it is now; it is kept only with
+   * the request's History step. Why not, when it cannot be one.
+   */
+  noteForAi(draft: { pageId: string; target: ElementRef | null; text: string }): LiveNote | string {
+    const s = this.session;
+    if (!s || s.readOnly) return s ? READ_ONLY_NOTES : 'The project is not open.';
+    const place = notePlace(s.state, draft);
+    return typeof place === 'string' ? place : makeNote(draft, place, { name: 'AI', role: 'host' });
+  }
+
   /** The notes changed: the editor is sent them, and the live session's guests are told. */
   private notesChanged(notes: readonly LiveNote[]): void {
     this.send('notes:changed', { notes: [...notes], guestNotes: this.live.guestNotes } satisfies LiveNotes);
@@ -2113,6 +2145,9 @@ export class Controller {
       // Images still waiting for their copies are made once the project can take them (after a conflict is settled, say).
       this.copyPending(session);
     });
+    // The pinned notes AI turns changed follow their History steps (#2000); a move a crash cut short is finished now.
+    session.on('notes', (pending: PendingNotes[]) => void this.notesFollow(session, pending));
+    if (!session.readOnly && session.notesPending().length) void this.notesFollow(session, session.notesPending());
     session.on('history', () => {
       this.broadcast();
       // An AI request that ended lets the copies it held off be given (ProjectSession.fillCopies waits for it).
