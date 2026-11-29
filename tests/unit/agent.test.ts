@@ -1237,6 +1237,10 @@ describe('asksForReviewEdition (#1984)', () => {
     expect(asksToCaptureReviewEdition('Save a client sign-off snapshot of Home')).toBe(true);
     expect(asksToCaptureReviewEdition('List the review editions, then take me to About')).toBe(false);
     expect(asksToCaptureReviewEdition('List the review editions. Do not create a new review edition')).toBe(false);
+    expect(asksToCaptureReviewEdition('Take screenshots of Home, About and Contact for the client')).toBe(true);
+    expect(asksToCaptureReviewEdition('Take screenshots of Home but not Contact for the client')).toBe(true);
+    expect(asksToCaptureReviewEdition('List the new review editions')).toBe(false);
+    expect(asksToSaveVersion('Save some snapshots, for the client')).toBe(false);
   });
   it('leaves a version asked for beside an edition to save_version, in either order', () => {
     expect(asksToSaveVersion('Save a version called Launch and capture a client review edition')).toBe(true);

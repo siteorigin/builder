@@ -2308,8 +2308,8 @@ export class Orchestrator {
     /** A call's result as the model receives it, in the one shape every tool result has. */
     // A change that worked landed, this time or the first time it was sent: a cut report of it never asks for it again.
     const resultItem = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => {
-      // Every change to the site the model sends ends here, refused before it ran or not: the last one decides (#1984).
-      if (MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief') editRefused = !outcome.ok;
+      // (#1984) Every change to the site the model sends ends here, refused before it ran or not; only one that lands clears it.
+      if (MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief') editRefused = outcome.ok ? editRefused && !outcome.mutated : true;
       return resultItemOf(call, outcome);
     };
     const resultItemOf = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({ kind: 'tool_result', callId: call.id, name: call.name, content: serializeResult(outcome.content, call.name, outcome.ok && MUTATING_TOOLS.has(call.name as never)), isError: !outcome.ok });
