@@ -263,12 +263,15 @@ describe('the page a failed website export offers to open (#1851)', () => {
     }
   });
 
-  it('falls back to the one page a message names, and offers none for a page since deleted', () => {
+  it('falls back to the one page a message names only when the result names none, and offers none for a page since deleted', () => {
     const s = createStarterState('business', 'Open Doors', false);
     const contact = contactOf(s);
     expect(failedExportPage({ ok: false, message: '“Contact” (/contact/) shows “Error” in place of its content.' }, s.pages)?.id).toBe(contact.id);
     const { [contact.id]: _gone, ...rest } = s.pages;
-    expect(failedExportPage({ ok: false, message: 'The production build failed while building the Contact page (/visit/contact/).', pageId: contact.id }, rest)).toBeNull();
+    // Another page now at the address the message names is not the page the build was working on.
+    const other = Object.values(rest)[0];
+    const moved = { ...rest, [other.id]: { ...other, route: '/visit/contact/' } };
+    expect(failedExportPage({ ok: false, message: 'The production build failed while building the Contact page (/visit/contact/).', pageId: contact.id }, moved)).toBeNull();
     expect(failedExportPage({ ok: true, message: 'Exported (/contact/).', pageId: contact.id }, s.pages)).toBeNull();
   });
 });

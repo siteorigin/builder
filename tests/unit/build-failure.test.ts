@@ -141,7 +141,10 @@ describe('explaining a failed production build', () => {
   it('matches a route under the site’s public address path, and names it as the build did', () => {
     const s = state();
     s.site.baseUrl = 'https://example.com/studio';
-    expect(explainBuildFailure(s, { error: 'Prerendering failed', logs: ['Error: boom', '500 /studio/about/ (linked from /studio)'] }, ctx).message).toBe('The production build failed while building the About page (/studio/about/).');
+    const r = explainBuildFailure(s, { error: 'Prerendering failed', logs: ['Error: boom', '500 /studio/about/ (linked from /studio)'] }, ctx);
+    expect(r.message).toBe('The production build failed while building the About page (/studio/about/).');
+    // The page goes with it by id, as the address the build named is not the page's own route (#1851).
+    expect(r.pageId).toBe(Object.values(s.pages).find((p) => p.route === '/about/')!.id);
   });
 
   it('names a route that is not one of the pages', () => {

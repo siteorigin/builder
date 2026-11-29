@@ -217,13 +217,14 @@ export function nothingToFix(result: { ok: boolean; warnings: string[]; fixesLis
 
 /**
  * The page a failed website export names as the one it was building, the author's way back to fix it: the page the
- * failure identified (`pageId`), while the project still has it, else the one page whose address the message names in
- * brackets. The build names a page at its address on the website, under the site's public address path, so only the
+ * failure identified (`pageId`), while the project still has it, else, for a result that names none, the one page
+ * whose address the message names in brackets. The build names a page at its address on the website, under the site's public address path, so only the
  * id finds it there (#1851).
  */
 export function failedExportPage(result: { ok: boolean; message?: string; pageId?: string }, pages: Record<string, PageDoc>): PageDoc | null {
   if (result.ok) return null;
-  if (result.pageId && Object.hasOwn(pages, result.pageId)) return pages[result.pageId];
+  // An id is the page itself: once it is deleted, another page at the address the message names is not the one.
+  if (result.pageId) return Object.hasOwn(pages, result.pageId) ? pages[result.pageId] : null;
   const message = result.message ?? '';
   const named = Object.values(pages).filter((p) => message.includes(`(${p.route})`));
   return named.length === 1 ? named[0] : null;
