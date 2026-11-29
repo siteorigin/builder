@@ -313,6 +313,8 @@ describe('locate', () => {
     expect(locate(state, { kind: 'site', field: 'baseUrl' })).toEqual({ ok: true, path: ['Site styles', 'Site details', 'Website', 'Public URL'], value: 'https://studio.example' });
     expect(locate(state, { kind: 'site', field: 'crawlerPolicy' })).toMatchObject({ ok: true, path: ['Site styles', 'Crawlers', 'Crawler policy'] });
     expect(locate(state, { kind: 'site', field: 'llmsTxt' })).toMatchObject({ ok: true, path: ['Site styles', 'AI agents', 'Page index for AI tools'] });
+    state.site.headCode = '<meta name="x" content="y">';
+    expect(locate(state, { kind: 'site', field: 'headCode' })).toEqual({ ok: true, path: ['Site styles', 'Custom code', 'Head code'], value: '<meta name="x" content="y">' });
     // A person's publisher has a photo where an organization has a logo.
     expect(locate(state, { kind: 'site', field: 'logo' })).toMatchObject({ ok: true, path: ['Site styles', 'Site details', 'Publisher', 'Logo'] });
     state.site.identity = { kind: 'Person' };
