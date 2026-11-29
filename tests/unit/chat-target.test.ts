@@ -5,7 +5,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { grantsWider, type ChatContext, type ChatMessage } from '@shared/api';
 import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
-import { chatContextFor, codeDesign, composerScope, editScope, requestTarget, retryView, targetOf, grantedScope, withGrant } from '../../src/renderer/src/lib/chatTarget';
+import { chatContextFor, codeDesign, composerScope, editScope, requestTarget, retryView, seoChatView, seoViewName, targetOf, grantedScope, withGrant } from '../../src/renderer/src/lib/chatTarget';
 import { NEW_STUDIO } from '../../src/renderer/src/lib/studio';
 import { continueContext } from '../../src/renderer/src/lib/result';
 import { makeInstance } from '@engine/install';
@@ -390,6 +390,42 @@ describe('the composer with a post open in the Posts workspace (#400)', () => {
     ]).state;
     return { state, home, hero, post: { collectionId: 'posts', entryId: 'en_spring' } };
   }
+
+  it('sends a change from the SEO view’s Overview or an archive to the whole site, saying what the view showed (#1962)', () => {
+    const { state, home } = blog();
+    const picked: ElementRef = { owner: { kind: 'page', id: home }, instancePath: [], nodeId: state.pages[home].rootIds[0] };
+    const homeCtx = { pageId: state.site.homePageId, pageTitle: state.pages[state.site.homePageId].title, selection: null, selectionLabel: null, viewport: 1280 };
+    // What the SEO view shows: nothing chosen (or the one chosen gone) is its Overview; a page or a post is the request's
+    // own target instead; an index or archive is said by what it is, with its heading.
+    expect(seoChatView(undefined)).toEqual({ view: 'overview' });
+    expect(seoChatView({ subject: { kind: 'page', pageId: home }, title: 'Home' })).toBeNull();
+    expect(seoChatView({ subject: { kind: 'entry', collectionId: 'posts', entryId: 'en_spring' } as never, title: 'Spring open studio' })).toBeNull();
+    expect(seoChatView({ subject: { kind: 'archive', collectionId: 'posts' }, title: 'Journal' })).toEqual({ view: 'archive', collectionId: 'posts', title: 'Journal' });
+    const materials = { view: 'archive' as const, collectionId: 'posts', term: { taxonomy: 'categories' as const, id: 'materials' }, title: 'Materials' };
+    expect(seoChatView({ subject: { kind: 'archive', collectionId: 'posts', term: { taxonomy: 'categories', id: 'materials' } }, title: 'Materials' })).toEqual(materials);
+    for (const seo of [{ view: 'overview' as const }, materials]) {
+      // Nothing on the page or selection out of sight under the view is offered.
+      const scope = composerScope(state, { pageId: home, selection: picked, definitionMode: null, seo });
+      expect(scope).toEqual({ page: null, component: null, selection: null, selectionLabel: null, empty: true, seo });
+      // An edit reaches the whole site from the home page, whatever scope was chosen before, and names what was shown.
+      for (const chosen of ['selection', 'page', 'site'] as const) {
+        expect(editScope(scope, chosen)).toBe('site');
+        expect(chatContextFor(state, scope, { enabled: { page: true, scope: chosen }, viewport: 1280 })).toEqual({ ...homeCtx, scope: 'site', seo });
+      }
+      // A question reads the site, from what the view showed.
+      expect(chatContextFor(state, scope, { enabled, viewport: 1280, ask: true })).toEqual({ ...homeCtx, seo, mode: 'ask' });
+      // The request is named by what the view showed, never the home page it started from.
+      expect(targetOf({ ...homeCtx, scope: 'site', seo })).toBe(seo.view === 'overview' ? 'SEO overview' : 'Materials');
+    }
+    // A post chosen in the view is still the request's target.
+    expect(composerScope(state, { pageId: home, selection: null, definitionMode: null, post: { collectionId: 'posts', entryId: 'en_spring' }, seo: null }).post).toMatchObject({ entryId: 'en_spring' });
+    // A category and a tag with the same name are two targets; one read back damaged names nothing.
+    const tag = { ...materials, term: { taxonomy: 'tags' as const, id: 'materials' } };
+    expect(requestTarget({ context: { ...homeCtx, scope: 'site', seo: materials } })).not.toBe(requestTarget({ context: { ...homeCtx, scope: 'site', seo: tag } }));
+    expect(requestTarget({ context: { ...homeCtx, scope: 'site', seo: { view: 'overview' } } })).not.toBe(requestTarget({ context: { ...homeCtx, scope: 'site' } }));
+    expect(seoViewName({ view: 'archive', collectionId: 'posts' })).toBeNull();
+    expect(seoViewName('overview')).toBeNull();
+  });
 
   it('is about the post, never the page, selection or design behind the writer, whatever scope was chosen', () => {
     const { state, home, hero, post } = blog();

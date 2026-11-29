@@ -15,7 +15,7 @@ import { applyOperations } from '@engine/apply';
 
 vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => undefined }, platform: 'darwin' } });
 
-const { activeWorkspace, canvasCovered, changeWithoutDocument, stylesShortcutCloses } = await import('../../src/renderer/src/lib/workspace');
+const { activeWorkspace, canvasCovered, stylesShortcutCloses } = await import('../../src/renderer/src/lib/workspace');
 const { waitingPreview } = await import('../../src/renderer/src/lib/posts');
 const { keepSeoSubject, sameSubject, seoDocument, seoDocuments } = await import('../../src/renderer/src/lib/seo-view');
 
@@ -102,18 +102,6 @@ describe('what the editor puts in front of its page', () => {
     expect(canvasCovered('write')).toBe(true);
     expect(canvasCovered('preview')).toBe(false);
     expect(canvasCovered(null)).toBe(false);
-  });
-
-  it('holds back a change asked of the AI while the SEO view has no document, never a question or another view', () => {
-    expect(changeWithoutDocument('seo', false, false)).toBe(true);
-    expect(changeWithoutDocument('seo', true, false)).toBe(false);
-    expect(changeWithoutDocument('seo', false, true), 'a question changes nothing').toBe(false);
-    // The writer with no post open sends a change to the whole site instead (#1424), never to the page under it.
-    expect(changeWithoutDocument('write', false, false)).toBe(false);
-    expect(changeWithoutDocument('write', true, false)).toBe(false);
-    expect(changeWithoutDocument('write', false, true), 'a question changes nothing').toBe(false);
-    expect(changeWithoutDocument('preview', false, false)).toBe(false);
-    expect(changeWithoutDocument(null, false, false)).toBe(false);
   });
 });
 
