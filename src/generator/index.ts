@@ -130,6 +130,8 @@ import { derived, isTracked, type GenerationCache } from './cache';
 import { createSeoResolver, entryMetadata, pageMetadata, sameAddress, type SeoMetadata } from './seo-metadata';
 import { ogLocale, twitterHandle, type EffectiveSeo } from '@shared/seo';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerSvelte } from './video';
+import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
+import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEmbed } from './embed';
 import { APPEAR_CSS, APPEAR_FILE, appearJs, usesAppear } from './appear';
 import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, themeToggleJs, usesThemeToggle } from './color-scheme';
 // static-pages imports this module too: only its functions are used here, at generation time, never while loading.
@@ -6191,6 +6193,15 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   if (usesVideo(state)) {
     put(`${RUNTIME_DIR}/${VIDEO_HELPER_FILE}`, () => VIDEO_JS);
     put(`${RUNTIME_DIR}/${VIDEO_PLAYER_FILE}`, () => videoPlayerSvelte(!!opts.instrument));
+  }
+  // The map and the embedded content frame, each while a component of the site shows one, the same way.
+  if (usesMap(state)) {
+    put(`${RUNTIME_DIR}/${MAP_HELPER_FILE}`, () => MAP_JS);
+    put(`${RUNTIME_DIR}/${MAP_FRAME_FILE}`, () => mapFrameSvelte(!!opts.instrument));
+  }
+  if (usesEmbed(state)) {
+    put(`${RUNTIME_DIR}/${EMBED_HELPER_FILE}`, () => EMBED_JS);
+    put(`${RUNTIME_DIR}/${EMBED_FRAME_FILE}`, () => embedFrameSvelte(!!opts.instrument));
   }
   // The entrance observer, while a page of the site can show an entrance (see generator/appear.ts); the layout that
   // starts it is written after it. Like search, asked of the plain state: it decides only whether the file exists.

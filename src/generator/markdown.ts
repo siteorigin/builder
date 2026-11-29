@@ -30,6 +30,7 @@ import { isFormContract } from '@shared/form-contract';
 import { selectedVariants } from '@shared/variants';
 import { rendersAsShipped } from '@engine/shipped-copy';
 import { shippedOutline } from './shipped-outlines';
+import { mapDirectionsUrl, readMap } from '@shared/map';
 
 /** What the Markdown of one document is written for. */
 export interface MarkdownContext {
@@ -473,13 +474,24 @@ export function pageMarkdown(ctx: MarkdownContext, page: PageDoc): string {
     const which = shippedCode(state, def);
     // The compact video's only words are its caption.
     if (which === 'block.video') return void addPlain(props.caption);
-    if (which !== 'data.table' && !isFormContract(which) && which !== 'media.video') return;
+    // A map's place: its address and a link to directions, which work without the map. An embed's content is
+    // another site's, so only the words around it.
+    const place = () => {
+      const at = readMap(props);
+      if (!at) return;
+      if (at.address) addPlain(at.address);
+      add(`[Get directions](${mapDirectionsUrl(at)})`);
+    };
+    if (which === 'block.map') return void (addPlain(props.caption), place());
+    if (which === 'block.embed') return void addPlain(props.caption);
+    if (which !== 'data.table' && !isFormContract(which) && which !== 'media.video' && which !== 'media.map' && which !== 'media.embed') return;
     const words = (key: string) => (Array.isArray(props[key]) ? addRich(props[key]) : addPlain(props[key]));
     words('eyebrow');
     // The release's own sections take their heading's level from their placement; another theme's form keeps its code's.
     const fixed = which === 'block.signup' ? 3 : 2;
     addPlain(props.heading, (rendersAsShipped(def) && TAG_LEVEL[String(props.headingLevel)]) || fixed);
     words('lead');
+    if (which === 'media.map') place();
     if (which !== 'data.table') return;
     const caption = typeof props.caption === 'string' ? inline(props.caption) : '';
     if (caption) add(`**${caption}**`);

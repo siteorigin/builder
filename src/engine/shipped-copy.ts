@@ -49,6 +49,8 @@ export const SHIPPED_COPY: Readonly<Record<string, readonly string[]>> = {
   'blog.list': INTRO,
   'media.gallery': INTRO,
   'media.video': INTRO,
+  'media.map': INTRO,
+  'media.embed': INTRO,
   'cta.banner': INTRO,
   'contact.details': INTRO,
   // Their headings name the form and the search for screen readers (`aria-labelledby`).
@@ -59,6 +61,8 @@ export const SHIPPED_COPY: Readonly<Record<string, readonly string[]>> = {
   'block.testimonial': ['quote', 'name', 'role', 'initials', 'disclosure', 'portrait'],
   'block.callout': ['eyebrow', 'heading', 'text'],
   'block.video': ['caption'],
+  'block.map': ['caption'],
+  'block.embed': ['caption'],
   'block.download': ['heading'],
   'block.facts': ['heading']
 };
