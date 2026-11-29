@@ -1135,12 +1135,17 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
       seoTitle: { type: 'string', maxLength: TEXT_LIMITS.seoTitle, description: SEO_TITLE_DESCRIPTION },
       socialImage: { type: 'string', maxLength: 200, description: SOCIAL_IMAGE_DESCRIPTION },
       noindex: { type: 'boolean', description: NOINDEX_DESCRIPTION },
-      searchHidden: { type: 'boolean', description: SEARCH_HIDDEN_DESCRIPTION },
       canonical: { type: 'string', maxLength: CANONICAL_URL_MAX, description: CANONICAL_DESCRIPTION },
       draft: { type: 'boolean', description: DRAFT_DESCRIPTION },
-      showHeader: { type: 'boolean', description: SHOW_HEADER_DESCRIPTION },
-      showFooter: { type: 'boolean', description: SHOW_FOOTER_DESCRIPTION },
-      preferStaticHtml: { type: 'boolean', description: STATIC_HTML_DESCRIPTION },
+      // A large model sets these with page.update (#1950): only a focused run's tool offers them.
+      ...(focused
+        ? {
+            searchHidden: { type: 'boolean', description: SEARCH_HIDDEN_DESCRIPTION },
+            showHeader: { type: 'boolean', description: SHOW_HEADER_DESCRIPTION },
+            showFooter: { type: 'boolean', description: SHOW_FOOTER_DESCRIPTION },
+            preferStaticHtml: { type: 'boolean', description: STATIC_HTML_DESCRIPTION }
+          }
+        : {}),
       language: { type: 'string', maxLength: 20, description: LANGUAGE_DESCRIPTION },
       ...(only ? {} : { translationOf: { type: 'string', maxLength: 120, description: TRANSLATION_DESCRIPTION } }),
       structuredData: structuredDataSchema(),

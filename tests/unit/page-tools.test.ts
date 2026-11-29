@@ -70,6 +70,23 @@ describe('the page and redirect tools a small model is offered', () => {
     }
     for (const compact of [false, true]) expect(findForbiddenShapes(envelopeSchema(small.tools, { compact }))).toEqual([]);
   });
+
+  it('offers the site and page settings in the macro tools to a focused run alone (#1950)', () => {
+    const state = createStarterState('business', 'Riverside Studio', false);
+    const props = (r: ReturnType<typeof toolsForRun>, name: string) => Object.keys((r.tools.find((t) => t.name === name)!.parameters as { properties: Record<string, unknown> }).properties);
+    const settings = { update_site_brand: ['colorScheme', 'regenerateDarkPalette', 'favicon', 'direction', 'headerMenuOrder', 'notFoundHeading'], update_site_seo: ['favicon', 'search'], upsert_page_with_sections: ['showHeader', 'showFooter', 'searchHidden', 'preferStaticHtml'] };
+    const small = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
+    // A large model sends them as operations, so its window keeps the room for reads.
+    const large = toolsForRun({ state, selection: null, capabilities: native, codeEnabled: true, definitionOps: true });
+    expect([small.focused, large.focused]).toEqual([true, false]);
+    for (const [name, fields] of Object.entries(settings)) {
+      expect(props(small, name), name).toEqual(expect.arrayContaining(fields));
+      for (const field of fields) expect(props(large, name), `${name}.${field}`).not.toContain(field);
+    }
+    expect(small.tools.find((t) => t.name === 'update_site_brand')!.description).toContain('colorScheme');
+    expect(large.tools.find((t) => t.name === 'update_site_brand')!.description).not.toContain('colorScheme');
+    expect(large.tools.find((t) => t.name === 'update_site_seo')!.description).not.toContain('favicon');
+  });
 });
 
 describe('delete_page', () => {

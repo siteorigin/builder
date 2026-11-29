@@ -23,9 +23,9 @@ import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report'
 import type { PerformanceStatus } from '@shared/performance';
 import { getTree, findParent, displayName, instancesOf, subtreeIds } from '@engine/tree';
 import { newMacroMemory, runUpsert, UPSERT_ARGS, UPSERT_BRIEF, UPSERT_DESCRIPTION, upsertToolSchema, type MacroMemory } from './macros';
-import { BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, brandToolSchema, runBrand } from './brand';
+import { BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, BRAND_FOCUSED_DESCRIPTION, brandToolSchema, runBrand } from './brand';
 import { DELETE_PAGE_ARGS, DELETE_PAGE_BRIEF, DELETE_PAGE_DESCRIPTION, MANAGE_PAGES_ARGS, MANAGE_PAGES_BRIEF, MANAGE_PAGES_DESCRIPTION, MANAGE_REDIRECTS_ARGS, MANAGE_REDIRECTS_BRIEF, MANAGE_REDIRECTS_DESCRIPTION, runDeletePage, runManagePages, runManageRedirects } from './page-tools';
-import { ARCHIVE_SEO_ARGS, ARCHIVE_SEO_BRIEF, ARCHIVE_SEO_DESCRIPTION, archiveSeoToolSchema, PAGE_SEO_ARGS, PAGE_SEO_BRIEF, PAGE_SEO_DESCRIPTION, pageSeoToolSchema, runArchiveSeo, runPageSeo, runSiteSeo, SITE_SEO_ARGS, SITE_SEO_BRIEF, SITE_SEO_DESCRIPTION, siteSeoToolSchema } from './seo-tools';
+import { ARCHIVE_SEO_ARGS, ARCHIVE_SEO_BRIEF, ARCHIVE_SEO_DESCRIPTION, archiveSeoToolSchema, PAGE_SEO_ARGS, PAGE_SEO_BRIEF, PAGE_SEO_DESCRIPTION, pageSeoToolSchema, runArchiveSeo, runPageSeo, runSiteSeo, SITE_SEO_ARGS, SITE_SEO_BRIEF, SITE_SEO_DESCRIPTION, SITE_SEO_FOCUSED_DESCRIPTION, siteSeoToolSchema } from './seo-tools';
 import { CONNECT_LIST_ARGS, CONNECT_LIST_BRIEF, CONNECT_LIST_DESCRIPTION, connectListSchema, runConnectList } from './collection-lists';
 import { hasSources, INSPECT_SOURCE_ARGS, INSPECT_SOURCE_BRIEF, INSPECT_SOURCE_DESCRIPTION, runInspectSource, runWriteSource, WRITE_SOURCE_ARGS, WRITE_SOURCE_BRIEF, WRITE_SOURCE_DESCRIPTION, type SourceToolHost } from './source-tools';
 import { collectionCompanionSchemas, collectionToolSchemas, OPEN_COLLECTION_ID, REORDER_ENTRIES_ARGS, REORDER_ENTRIES_BRIEF, REORDER_ENTRIES_DESCRIPTION, runReorderEntries, runUpdateTerm, UPDATE_TERM_ARGS, UPDATE_TERM_BRIEF, UPDATE_TERM_DESCRIPTION, DEFINE_COLLECTION_ARGS, DEFINE_COLLECTION_BRIEF, DEFINE_COLLECTION_DESCRIPTION, defineCollectionSchema, runDefineCollection, UPSERT_PINNED_ENTRY_BRIEF, UPSERT_PINNED_ENTRY_DESCRIPTION, LIST_ENTRIES_ARGS, LIST_ENTRIES_BRIEF, LIST_ENTRIES_DESCRIPTION, READ_ENTRY_ARGS, READ_ENTRY_BRIEF, READ_ENTRY_DESCRIPTION, runListEntries, runReadEntry, runUpsertEntry, UPSERT_ENTRY_ARGS, UPSERT_ENTRY_BRIEF, UPSERT_ENTRY_DESCRIPTION } from './collection-tools';
@@ -1028,9 +1028,10 @@ function runTools(opts: {
   const defines = !focused || !!opts.collectionRequest;
   const macros: ToolDefinition[] = [
     { name: 'upsert_page_with_sections', ...describe('upsert_page_with_sections'), parameters: upsertToolSchema(state, undefined, focused) },
-    { name: 'update_site_brand', ...describe('update_site_brand'), parameters: brandToolSchema(state) },
+    // A focused run's site tools also set the site settings a large model sends as operations (#1950).
+    { name: 'update_site_brand', ...describe('update_site_brand'), ...(focused ? { description: BRAND_FOCUSED_DESCRIPTION } : {}), parameters: brandToolSchema(state, focused) },
     { name: 'update_page_seo', ...describe('update_page_seo'), parameters: pageSeoToolSchema() },
-    { name: 'update_site_seo', ...describe('update_site_seo'), parameters: siteSeoToolSchema() },
+    { name: 'update_site_seo', ...describe('update_site_seo'), ...(focused ? { description: SITE_SEO_FOCUSED_DESCRIPTION } : {}), parameters: siteSeoToolSchema(focused) },
     // A collection's index and its category and tag archives say what their collection and terms do (#1962).
     ...(Object.keys(state.collections ?? {}).length ? [{ name: 'update_archive_seo', ...describe('update_archive_seo'), parameters: archiveSeoToolSchema() }] : []),
     // Deleting, copying and arranging pages and their old addresses: a large model sends page.remove, page.duplicate,

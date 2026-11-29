@@ -57,7 +57,16 @@ export const BRAND_ARGS = z.object({
 });
 export type BrandArgs = z.infer<typeof BRAND_ARGS>;
 
+/**
+ * A large model's description: it sets the dark palette, favicon, text direction, header menu order and not-found wording
+ * with apply_operations (token.setColorScheme, site.update), so only a focused run's tool offers them (#1950), and the
+ * general tool set stays inside the room its window keeps for reads.
+ */
 export const BRAND_DESCRIPTION =
+  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, and the type scale (the size of every heading and text style at once), and the site\'s public address, language and link preview image. Send only what changes. Fonts must be installed; an error lists the choices.';
+
+/** A focused run's description, with the site settings its tool also sets (#1950). */
+export const BRAND_FOCUSED_DESCRIPTION =
   'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, and the type scale (the size of every heading and text style at once), the site\'s public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu\'s order and the not-found page\'s wording. Send only what changes. Fonts must be installed; an error lists the choices.';
 
 export const BRAND_BRIEF = 'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), installed fonts, the type scale (every heading and text size at once), the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors), favicon, header menu order and not-found page wording. Send only what changes.';
@@ -67,7 +76,8 @@ export function brandThemes(state: Pick<ProjectState, 'site'>) {
   return listThemes().filter((t) => !t.devOnly && t.id !== state.site.themeId);
 }
 
-export function brandToolSchema(state: ProjectState): JsonSchema {
+/** The tool's schema; the dark palette and site settings only in a focused run's (see BRAND_DESCRIPTION). */
+export function brandToolSchema(state: ProjectState, focused = false): JsonSchema {
   const fonts = installedFontNames(state);
   const themes = brandThemes(state);
   const font = (description: string) => ({ type: 'string', enum: fonts, description });
@@ -99,18 +109,22 @@ export function brandToolSchema(state: ProjectState): JsonSchema {
       baseUrl: { type: 'string', maxLength: 200, description: 'Public https:// address. "" clears it.' },
       language: { type: 'string', maxLength: 20, description: 'Language code, such as "en".' },
       socialImage: { type: 'string', maxLength: 200, description: 'Link preview image assetId. "" removes it.' },
-      colorScheme: {
-        type: 'string',
-        enum: [...COLOR_SCHEME_MODES],
-        description: 'Dark palette: none (single), for devices set to dark (system), or that plus a header Light/Dark switch (toggle).'
-      },
-      regenerateDarkPalette: { type: 'boolean', description: 'Remake the dark colors from the light ones.' },
-      favicon: { type: 'string', maxLength: 200, description: 'Browser tab icon assetId. "" removes it.' },
-      direction: { type: 'string', enum: ['auto', 'ltr', 'rtl'], description: 'auto follows the language.' },
-      headerMenuOrder: { type: 'string', enum: ['own', 'follow'], description: 'follow: page links keep the page order.' },
-      notFoundHeading: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundHeading, description: 'Not-found page wording, in the site language; "" restores a default.' },
-      notFoundMessage: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundMessage },
-      notFoundLinkLabel: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundLinkLabel }
+      ...(focused
+        ? {
+            colorScheme: {
+              type: 'string',
+              enum: [...COLOR_SCHEME_MODES],
+              description: 'Dark palette: none (single), for devices set to dark (system), or that plus a header Light/Dark switch (toggle).'
+            },
+            regenerateDarkPalette: { type: 'boolean', description: 'Remake the dark colors from the light ones.' },
+            favicon: { type: 'string', maxLength: 200, description: 'Browser tab icon assetId. "" removes it.' },
+            direction: { type: 'string', enum: ['auto', 'ltr', 'rtl'], description: 'auto follows the language.' },
+            headerMenuOrder: { type: 'string', enum: ['own', 'follow'], description: 'follow: page links keep the page order.' },
+            notFoundHeading: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundHeading, description: 'Not-found page wording, in the site language; "" restores a default.' },
+            notFoundMessage: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundMessage },
+            notFoundLinkLabel: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundLinkLabel }
+          }
+        : {})
     },
     additionalProperties: false
   };
