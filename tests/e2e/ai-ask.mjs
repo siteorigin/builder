@@ -60,7 +60,7 @@ try {
   // The first reply takes a moment, as a real model would, so the question is still running.
   server.script(
     { ...envelopeReply('read_page', { pageId: contact.id }, 'Reading the Contact page'), delayMs: 3000 },
-    envelopeReply('locate_field', { owner, nodeId, prop: 'items', itemId: hours.id, field: 'value' }, 'Finding the field'),
+    envelopeReply('locate_field', { target: { kind: 'prop', owner, nodeId, prop: 'items', itemId: hours.id, field: 'value' } }, 'Finding the field'),
     envelopeReply('finish', { message: `The hours read “${HOURS}”. Change them at ${PATH}.\n\n${MARKDOWN}` })
   );
   await message().fill('Read the actual Contact page and tell me the current studio hours exactly as written. Tell me where in the editor I can change those hours myself. Please leave the site unchanged.');

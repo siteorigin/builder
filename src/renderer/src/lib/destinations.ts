@@ -145,7 +145,7 @@ export function destinationLabel(dest: EditorDestination): string {
     case 'pageSeo':
       return dest.field === 'structuredData' ? 'Go to Structured data' : dest.field === 'pageTitle' ? 'Go to page title' : dest.field === 'canonical' ? 'Go to canonical URL' : 'Go to Search & sharing';
     case 'entry':
-      return dest.field === 'body' && dest.picture ? 'Go to picture' : dest.field === 'canonical' ? 'Go to canonical URL' : 'Open post';
+      return dest.field === 'body' && dest.picture ? 'Go to picture' : dest.field === 'canonical' ? 'Go to canonical URL' : dest.field === 'structuredType' ? 'Go to Search & sharing' : 'Open post';
     case 'colors':
       return 'Go to Colors';
     case 'element':

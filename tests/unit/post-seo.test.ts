@@ -32,7 +32,7 @@ vi.stubGlobal('window', { builder: bridge });
 // does not follow, with just the shapes this test uses.
 type PostRef = { collectionId: string; entryId: string };
 type Edit = { fields: Record<string, unknown>; label: string };
-type Change = { kind: 'title' | 'description'; text: string } | { kind: 'socialImage'; assetId: string | null } | { kind: 'canonical'; url: string } | { kind: 'noindex' | 'searchHidden'; on: boolean };
+type Change = { kind: 'title' | 'description'; text: string } | { kind: 'socialImage'; assetId: string | null } | { kind: 'canonical'; url: string } | { kind: 'noindex' | 'searchHidden'; on: boolean } | { kind: 'structuredType'; type: string | null };
 const load = (path: string) => import(/* @vite-ignore */ path);
 const { postSeoEdit, savePostSeo } = (await load('../../src/renderer/src/lib/post-seo')) as {
   postSeoEdit: (entry: EntryDoc, change: Change) => Edit | null;
@@ -120,6 +120,13 @@ describe('what a change to a post’s search settings writes', () => {
     expect(postSeoEdit(p, { kind: 'noindex', on: false })).toEqual({ fields: { noindex: false }, label: 'Show post to search engines' });
     expect(postSeoEdit(p, { kind: 'searchHidden', on: true })).toEqual({ fields: { searchHidden: true }, label: 'Hide post from site search' });
     expect(postSeoEdit(p, { kind: 'searchHidden', on: false })).toEqual({ fields: { searchHidden: false }, label: 'Show post in site search' });
+  });
+
+  it('makes a post another type for search engines, or its collection’s again, and writes nothing when it already is (#1913)', () => {
+    expect(postSeoEdit(post({}), { kind: 'structuredType', type: 'Event' })).toEqual({ fields: { structuredType: 'Event' }, label: 'Make post an event for search engines' });
+    expect(postSeoEdit(post({ structuredType: 'Event' }), { kind: 'structuredType', type: 'Event' })).toBeNull();
+    expect(postSeoEdit(post({ structuredType: 'Event' }), { kind: 'structuredType', type: null })).toEqual({ fields: { structuredType: null }, label: 'Use the collection’s type for search engines' });
+    expect(postSeoEdit(post({}), { kind: 'structuredType', type: null })).toBeNull();
   });
 });
 

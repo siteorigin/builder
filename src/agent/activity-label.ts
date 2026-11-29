@@ -163,7 +163,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   audit_seo: (a, { state }) => (typeof a.pageId === 'string' && a.pageId ? `Checking SEO for ${pageTitle(state, a.pageId) ?? 'a page'}` : 'Checking site SEO'),
   request_clarification: () => 'Waiting for your answer',
-  locate_field: () => 'Finding the field in the Inspector',
+  locate_field: () => 'Finding it in the editor',
   open_page: (a, { state }) => `Opening ${openedPageTitle(state, a.page) ?? 'a page'}`,
   open_in_editor: (a, ctx) => {
     const { state } = ctx;
@@ -234,7 +234,8 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   },
   inspect_source_sample: (a, { state }) => `Reading sample records from ${sourceName(state, a.sourceId) ?? 'a source'}`,
   write_source_converter: (a, { state }) => `Setting how ${sourceName(state, a.sourceId) ?? 'a source'} fills its collection`,
-  update_project_brief: (a) => (a.action === 'set_description' ? 'Updating the project description' : 'Adding a note to the project brief'),
+  update_project_brief: (a) =>
+    a.action === 'set_description' ? 'Updating the project description' : a.action === 'read_notes' ? 'Reading the project brief notes' : a.action === 'replace_note' ? 'Changing a note in the project brief' : a.action === 'remove_note' ? 'Removing a note from the project brief' : 'Adding a note to the project brief',
   read_layout: () => 'Reading the layout',
   edit_collection_layout: (a, { state }) => {
     const o = a.owner as { kind?: unknown; id?: unknown } | undefined;

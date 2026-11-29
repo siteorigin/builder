@@ -1,19 +1,19 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Component, Cpu, FileText, Globe, History, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
-import { codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
+import { answeredImage, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel } from '../lib/model';
 import { api, getState, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, inspectorFocusRequest, openThread, openRunThread, replaceThread } from '../store';
 import { afterSendMessage, afterSendTextFiles, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, moveTextFiles, textFilesFor, unsentDrafts, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
-import { importIntoChat, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
+import { importAnswerImage, importIntoChat, importPastedAnswerImage, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
 import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
 import { PROVIDER_LABELS, turnModelText, type TurnModel } from '@shared/turn-model';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
 import { chatContextFor, codeDesign, composerScope, editScope, layoutName, requestTarget, retryView, seoChatView, seoViewName, targetOf, grantedScope, withGrant } from '../lib/chatTarget';
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
-import { chatSuggestions } from '../lib/chatSuggestions';
+import { chatSuggestions, workspaceStarters } from '../lib/chatSuggestions';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
 import { readTextFile } from '@shared/chat-text-files';
 import { auditOnce } from '../lib/seo-health';
@@ -29,6 +29,7 @@ import { saveOpenPost } from '../lib/post-draft';
 import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, retryableId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
 import { summaryNow, turnState } from '@shared/turns';
 import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
+import { isLocatedDestination } from '@engine/locate';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
 import { requestRoutingReview } from '../lib/formRoutingReview';
@@ -875,11 +876,11 @@ export function Chat() {
     localModel && !asking && settings
       ? headroomWarning({ draft, history: replayed, contextWindow: settings.ai.local.contextWindow, model: contextModel, reportedWindow, toolMode: settings.ai.local.toolMode, pageTools: !askMode && !component && !scope.post && !scope.template && !(toSelection && !!scope.selection && smallToolsCover(st, scope.selection)) })
       : null;
-  // Starters come from what this project holds: the page, the selection, the pages and the images that exist.
-  // The starters are changes to make, so a question starts from an empty box. They are about pages, so a component
-  // edited everywhere offers none.
+  // Starters come from what this project holds: the page, the selection, the pages and the images that exist. With a
+  // workspace in front of the canvas (the SEO view's Overview or an archive, a post, a component edited everywhere, a
+  // collection layout), they come from what it shows instead, never from the page out of sight under it (#2059).
   // A local server or model that failed its last check is said instead, so no starters are offered.
-  const fresh = !component && !scope.post && !scope.empty && !scope.template && msgs.length === 0 && configured && !notReady && !!conversation && !draft.trim();
+  const fresh = msgs.length === 0 && configured && !notReady && !!conversation && !draft.trim();
   // Worked out only while the panel shows: they read the page, the selection, the site's images and its search
   // findings, which a hidden panel need not follow. Hidden, it keeps the ones it last showed; shown again, it works
   // them out in that same render.
@@ -888,7 +889,8 @@ export function Chat() {
     ? shownStarters.current
     : (shownStarters.current = !fresh
     ? []
-    : askMode
+    : (workspaceStarters({ state: st, scope, ask: askMode, toSelection, developerMode: !!settings?.developerMode, seoFindings: scope.seo ? seoFindingsOf(st) : undefined, entryNoun: scope.post ? entryNounLower(st.collections[scope.post.collectionId]) : undefined }) ??
+      (askMode
       ? // A question's strongest use is finding where something is edited, so its starters ask that about what is here.
         page
         ? [
@@ -896,7 +898,7 @@ export function Chat() {
             `Which parts of the “${page.title}” page are shared with other pages?`
           ].map((text) => ({ text, kind: 'ask' }))
         : []
-      : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: seoPage ?? pageId, selection: workspace ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }));
+      : chatSuggestions({ state: st, assetUsage: snap.assetUsage, pageId: page?.id ?? null, selection: workspace ? null : selection, context: { page: ctxOn.page, selection: toSelection }, seoFindings: seoFindingsOf(st) }))));
   const stepNow = currentStep(working?.activities);
   // The run strip is the one place that says what a run is doing now: an edit's current step, or its phase. A question
   // says its current step, or "Reading the site" as the dock tab and the canvas say it; that it changes nothing is said
@@ -983,6 +985,57 @@ export function Chat() {
         { label: 'Browse in Assets…', onSelect: () => setState({ leftTab: 'assets' }) }
       ],
       'Attach files',
+      { focusLast, above: true }
+    );
+  };
+  /** Whether `q` can be answered with a picture: any question but one about scope or where forms send (#1968). */
+  const takesImage = (q: WaitingQuestion | null): q is WaitingQuestion => !!q && !q.question.widen && !q.question.formRouting;
+  /**
+   * Whether `q` can be answered with an image added now, from the computer: never a live-session guest's, whose request
+   * the host's own files never reach (Orchestrator.admitAnswerImage). A library image still answers it.
+   */
+  const takesNewImage = (q: WaitingQuestion | null): q is WaitingQuestion => takesImage(q) && !msgs.find((m) => m.id === q.messageId)?.guest;
+  /** Whether `q` is still the question the AI waits on, unanswered, in the project it was asked in. */
+  const stillAsked = (q: WaitingQuestion, opening: string | undefined) => () => {
+    const s = getState();
+    // An answer already on its way (typed, or a choice) wins: the image is no longer wanted.
+    if (answering.current === `${q.runId}:${q.question.id}`) return false;
+    if (!opening || s.snapshot?.workspaceKey !== opening || s.activeRunId !== q.runId || s.runStatus !== 'awaiting-input') return false;
+    // With its thread on screen, the question shown must be this one; with another thread open, main decides (it refuses
+    // an answer to any question but the one waiting), so a switch of thread never drops the image.
+    return s.conversation?.id !== s.runConversationId || waitingQuestion(s.conversation, s.activeRunId, s.runStatus)?.question.id === q.question.id;
+  };
+  /**
+   * Answer `q` with an image added just now (#1968): dropped, pasted or chosen with the app's chooser, imported into
+   * Assets beside the request that waits, then given as the answer while that question still waits.
+   */
+  const answerWithNewImage = (q: WaitingQuestion, add: (target: { runId: string; questionId: string }, still: () => boolean) => Promise<string | null>) => {
+    const still = stillAsked(q, getState().snapshot?.workspaceKey);
+    // Never counted as a file being added to the next message: one abandoned for another answer holds nothing up.
+    void add({ runId: q.runId, questionId: q.question.id }, still).then((id) => {
+      if (!id || !still()) return;
+      void answer(q, { assetId: id, name: '' }, false);
+      if (document.activeElement === document.body || document.activeElement === taRef.current) focusComposer();
+    });
+  };
+  /** The image menu while a question waits: a library image answers it in one click, or one added from the computer. */
+  const answerImages = (el: HTMLElement, q: WaitingQuestion, focusLast = false) => {
+    const library = imageLabels(attachable.filter((i) => i.kind !== 'document'));
+    attachMenu.openAt(
+      el,
+      [
+        { heading: 'Answer with an image' },
+        ...library.map((i) => ({
+          label: i.label,
+          onSelect: () => {
+            void answer(q, i, false);
+            focusComposer();
+          }
+        })),
+        ...(library.length && takesNewImage(q) ? [{ separator: true as const }] : []),
+        ...(takesNewImage(q) ? [{ label: 'Add an image from your computer…', onSelect: () => answerWithNewImage(q, (target, still) => importAnswerImage(undefined, target, still)) }] : [])
+      ],
+      'Answer with an image',
       { focusLast, above: true }
     );
   };
@@ -1666,7 +1719,7 @@ export function Chat() {
                       onClick={() => {
                         // A starter about another page, a new page or the whole site needs more than this page, so it
                         // widens the chip to Whole site, where the change shows before anything is sent.
-                        if (!askMode && !component && s.kind !== 'page' && s.kind !== 'selection' && chosen !== 'site') {
+                        if (!askMode && !component && s.kind !== 'page' && s.kind !== 'selection' && s.kind !== 'workspace' && chosen !== 'site') {
                           starterWidened.current.set(conversation.id, ctxChosen.scope);
                           widenedHere.current = conversation.id;
                           widen();
@@ -1960,7 +2013,8 @@ export function Chat() {
           className={`composer${asking ? ' answering' : ''}${fileOver ? ' file-over' : ''}`}
           // Image files dropped here are imported into Assets and attached to this conversation's next message.
           onDragEnter={(e) => {
-            if (!isFileDrag([...e.dataTransfer.types]) || !conversation || asking) return;
+            // While a question waits, one image dropped here is its answer (#1968); a question about scope takes words.
+            if (!isFileDrag([...e.dataTransfer.types]) || !conversation || (asking && !takesNewImage(asking))) return;
             e.preventDefault();
             fileDepth.current++;
             setFileOver(true);
@@ -1968,9 +2022,14 @@ export function Chat() {
           onDragOver={(e) => {
             if (!isFileDrag([...e.dataTransfer.types]) || !conversation) return;
             e.preventDefault();
-            // The answer box takes words only: images go with the next message, once the question is answered.
-            e.dataTransfer.dropEffect = asking ? 'none' : 'copy';
-            if (!fileOver && !asking) setFileOver(true);
+            // A question about scope or where forms send takes words only: images go with the next message.
+            const refuses = !!asking && !takesNewImage(asking);
+            e.dataTransfer.dropEffect = refuses ? 'none' : 'copy';
+            // A question that changed under the drag to one that takes words only ends the highlight.
+            if (refuses && fileOver) {
+              fileDepth.current = 0;
+              setFileOver(false);
+            } else if (!fileOver && !refuses) setFileOver(true);
           }}
           onDragLeave={(e) => {
             // Leaving the composer itself, whatever the drag carries, always ends its highlight.
@@ -1988,7 +2047,12 @@ export function Chat() {
             fileDepth.current = 0;
             setFileOver(false);
             if (!conversation) return;
-            if (asking) return void toast('Answer the question first. Files can go with your next message.', 'info');
+            if (asking && !takesNewImage(asking)) return void toast(takesImage(asking) ? 'Answer with a library image or in words: an image from your computer can’t answer a collaborator’s question.' : 'Answer the question first. Files can go with your next message.', 'info');
+            // While a question waits, one image file dropped here answers it (#1968).
+            if (asking) {
+              const dropped = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
+              return void (dropped.length && answerWithNewImage(asking, (target, still) => importAnswerImage(dropped, target, still)));
+            }
             // Text files are source copy for the AI to read (#1925): attached whole, never imported into Assets.
             const { texts, others } = splitDrop([...e.dataTransfer.files]);
             const paths = others.map((f) => api.pathForFile(f)).filter(Boolean);
@@ -2045,7 +2109,8 @@ export function Chat() {
               const files = pastedImageFiles(e.clipboardData);
               if (!files.length || !conversation) return;
               e.preventDefault();
-              if (asking) return void toast('Answer the question first. Images can go with your next message.', 'info');
+              if (asking && !takesNewImage(asking)) return void toast(takesImage(asking) ? 'Answer with a library image or in words: an image from your computer can’t answer a collaborator’s question.' : 'Answer the question first. Images can go with your next message.', 'info');
+              if (asking) return answerWithNewImage(asking, (target, still) => importPastedAnswerImage(files, target, still));
               setDroppingCount((n) => n + 1);
               void importPastedIntoChat(files, conversation.id)
                 .then(({ ids, to }) => ids.length && to === getState().conversation?.id && (document.activeElement === document.body || document.activeElement === taRef.current) && focusComposer())
@@ -2165,6 +2230,19 @@ export function Chat() {
             )}
             {!asking && modelButton}
             <span className="grow" />
+            {takesImage(asking) && (takesNewImage(asking) || attachable.some((i) => i.kind !== 'document')) && (
+              // While a question waits, an image answers it (#1968): one from the library, or one added from the computer.
+              <button type="button" className="icon-btn sm composer-attach" title="Answer with an image" aria-label="Answer with an image" {...attachMenu.triggerProps()}
+                onClick={(e) => answerImages(e.currentTarget, asking)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                  e.preventDefault();
+                  answerImages(e.currentTarget, asking, e.key === 'ArrowUp');
+                }}
+              >
+                <ImagePlus />
+              </button>
+            )}
             {!asking && (
               // Text files from this computer (#1925), and library images and documents in one click, by name and ID;
               // Assets is a click further for browsing.
@@ -2447,18 +2525,29 @@ function Reply({ m, recipient, latest = false, children }: { m: ChatMessage; rec
   );
 }
 
-/** The fields an answer points to, each with the way to open it. */
+/** Where a located place opens, for its button: Site styles, the Inspector, or the entry in Content. */
+function opensIn(l: FieldLocation): { label: string; icon: ReactNode } {
+  const kind = l.destination.kind;
+  if (kind === 'site' || kind === 'colors') return { label: 'Site styles', icon: <Palette /> };
+  if (kind === 'entry') return { label: 'Content', icon: <FileText /> };
+  return { label: 'inspector', icon: <SlidersHorizontal /> };
+}
+
+/** The places an answer points to, each with the way to open it. */
 function Locations({ list }: { list: FieldLocation[] }) {
   return (
     <ul className="locations" aria-label="Where to change it">
-      {list.map((l, i) => (
-        <li key={i}>
-          <span className="location-path">{l.path.join(' → ')}</span>
-          <button className="btn btn-sm" onClick={() => openLocation(l)} title={`Open ${l.path.at(-1)} in the Inspector`}>
-            <SlidersHorizontal /> Open in inspector
-          </button>
-        </li>
-      ))}
+      {list.map((l, i) => {
+        const at = opensIn(l);
+        return (
+          <li key={i}>
+            <span className="location-path">{l.path.join(' → ')}</span>
+            <button className="btn btn-sm" onClick={() => openLocation(l)} title={`Open ${l.path.at(-1)} in ${at.label === 'inspector' ? 'the Inspector' : at.label}`}>
+              {at.icon} Open in {at.label}
+            </button>
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -2509,9 +2598,10 @@ const AssistantMessage = memo(function AssistantMessage({
   // A live turn lists the steps already taken; the step under way is named once, in the run strip.
   const taken = live ? activities.filter((a) => a.status !== 'running') : activities;
   const answers = questions.map((q) => {
-    // A picture chosen from the offer is shown with its name, told apart from any other offered with the same one.
+    // A picture chosen from the offer, or the author's own (#1968), is shown with its name, told apart from any other
+    // offered with the same one.
     const offered = offeredImages(q);
-    const picked = q.answeredAssetId ? offered.find((i) => i.assetId === q.answeredAssetId) : undefined;
+    const picked = answeredImage(q, offered);
     return (
       <div key={q.key} className={`answered${q.answered === undefined ? ' unanswered' : ''}`}>
         <span className="answered-q">{q.text}</span>
@@ -2571,22 +2661,20 @@ const AssistantMessage = memo(function AssistantMessage({
   );
 });
 
-/** The located fields of a result read back from disk: anything malformed is left out, never shown broken. */
+/** The located places of a result read back from disk: anything malformed is left out, never shown broken. */
 function storedLocations(list: unknown): FieldLocation[] {
   if (!Array.isArray(list)) return [];
-  const text = (v: unknown) => typeof v === 'string';
   return list.filter((l): l is FieldLocation => {
     if (!l || typeof l !== 'object') return false;
     const x = l as Partial<FieldLocation>;
-    const owner = !!x.owner && text(x.owner.id) && (x.owner.kind === 'page' || (x.owner.kind === 'shell' && (x.owner.id === 'header' || x.owner.id === 'footer')));
-    const item = x.itemId === undefined ? x.field === undefined : text(x.itemId) && text(x.field);
-    return owner && item && text(x.nodeId) && text(x.prop) && Array.isArray(x.path) && x.path.length > 0 && x.path.every(text);
+    return isLocatedDestination(x.destination) && Array.isArray(x.path) && x.path.length > 0 && x.path.every((p) => typeof p === 'string');
   });
 }
 
 /**
- * Open a located field where it is now: its page, its component selected in the Inspector, the list item open
- * and the field focused. Nothing in the site changes. A field that has gone is said so, and nothing moves.
+ * Open a located place where it is now: a component's field on its page, selected in the Inspector with the list item
+ * open and the field focused; anything else where the editor edits it. Nothing in the site changes. A place that has
+ * gone is said so, and nothing moves.
  */
 function openLocation(l: FieldLocation) {
   const s = getState();
@@ -2594,13 +2682,16 @@ function openLocation(l: FieldLocation) {
   if (!st || !s.snapshot) return;
   const target = locationTarget(st, s.pageId, l);
   if ('error' in target) return toast(target.error, 'info');
+  if ('destination' in target) return openEditorDestination(target.destination);
+  const d = l.destination;
+  if (d.kind !== 'prop') return;
   selectPage(target.pageId);
   setState({
     selection: target.selection,
     mode: 'edit',
     rightTab: 'inspect',
     dockOpen: true,
-    inspectorFocus: inspectorFocusRequest({ opening: s.snapshot.workspaceKey, owner: target.selection.owner, nodeId: l.nodeId, prop: l.prop, ...(l.itemId !== undefined ? { itemId: l.itemId, field: l.field } : l.field !== undefined ? { field: l.field } : {}), label: l.path.at(-1) ?? 'That field' })
+    inspectorFocus: inspectorFocusRequest({ opening: s.snapshot.workspaceKey, owner: target.selection.owner, nodeId: d.nodeId, prop: d.prop, ...(d.itemId !== undefined ? { itemId: d.itemId, field: d.field } : d.field !== undefined ? { field: d.field } : {}), label: l.path.at(-1) ?? 'That field' })
   });
 }
 

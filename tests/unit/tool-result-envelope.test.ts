@@ -182,7 +182,7 @@ const CASES = {
   audit_performance: { where: 'site', ok: () => ({}), fail: () => ({ offset: -1 }), code: 'INVALID_ARGUMENT' },
   request_clarification: { where: 'site', ok: () => ({ question: 'Which one?', choices: ['This', 'That'] }), fail: () => ({ question: 'Which picture, and may I change more?', widenScope: true, assetIds: [PHOTO.id] }), code: 'INVALID_ARGUMENT' },
   open_page: { where: 'ask', request: 'Take me to the Home page', ok: (s) => ({ page: s.site.homePageId }), fail: () => ({ page: 'Nowhere' }), code: 'INVALID_ARGUMENT' },
-  locate_field: { where: 'ask', ok: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0), prop: 'heading' }), fail: (s) => ({ owner: onHome(s), nodeId: rootAt(s, 0), prop: 'nothing' }), code: 'INVALID_ARGUMENT' },
+  locate_field: { where: 'ask', ok: (s) => ({ target: { kind: 'prop', owner: onHome(s), nodeId: rootAt(s, 0), prop: 'heading' } }), fail: (s) => ({ target: { kind: 'prop', owner: onHome(s), nodeId: rootAt(s, 0), prop: 'nothing' } }), code: 'INVALID_ARGUMENT' },
   upsert_page_with_sections: {
     where: 'site',
     ok: () => ({ slug: 'services', title: 'Services', sections: [{ componentId: 'intro.page', props: { heading: 'What we do', lead: 'Three clear services.' } }] }),
