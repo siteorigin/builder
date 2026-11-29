@@ -9,6 +9,7 @@ import { archiveGraphScript, documentGraph } from '@generator/structured-data';
 import { publishedState } from '@generator/index';
 import type { GraphNode, SeoGraph } from '@generator/seo-graph';
 import { applyOperations } from '@engine/apply';
+import { runSeoAudit } from '@engine/seo-audit';
 import { run, seoSite } from './fixtures/seo-site';
 
 const ROOT = 'https://example.com/studio/';
@@ -181,5 +182,40 @@ describe('what an entry’s page is about', () => {
     expect(entityOf(s, 'person')!.image).toBeUndefined();
     const own = run(s, { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', featuredImage: 'img_bowls' } as EditOperation);
     expect(entityOf(own, 'person')!.image).toMatchObject({ '@type': 'ImageObject' });
+  });
+});
+
+describe('the audit of entries’ structured data', () => {
+  const catalogue = (n: number, structuredData: unknown) => {
+    let s = run(seoSite().state, {
+      type: 'collection.create',
+      collectionId: 'products',
+      kind: 'structured',
+      route: '/products/',
+      fields: { retailPrice: { type: 'number', label: 'Price' } },
+      structuredData
+    } as EditOperation);
+    for (let i = 0; i < n; i++) s = run(s, { type: 'entry.create', collectionId: 'products', entryId: `en_p${i}`, title: `Bowl ${i}`, draft: false, publishedAt: '2027-01-05', values: i ? { retailPrice: 10 + i } : {} } as EditOperation);
+    return s;
+  };
+  const findings = (s: ProjectState) => runSeoAudit(s).filter((f) => f.code.startsWith('SEO_ENTRY_STRUCTURED_DATA'));
+
+  it('says once for the collection that a fact it needs is read from no field', () => {
+    const f = findings(catalogue(3, { type: 'Product', currency: 'USD' }));
+    expect(f).toHaveLength(1);
+    expect(f[0].message).toMatch(/^3 entries of Products, .* are marked as a product, but their structured data can’t name them until the facts are complete: Add the price: choose the field it is read from\./);
+    expect(f[0].destination).toMatchObject({ kind: 'entry', collectionId: 'products', field: 'structuredType' });
+  });
+
+  it('names the one entry whose own value is missing', () => {
+    const f = findings(catalogue(3, { type: 'Product', currency: 'USD', fields: { Product: { price: 'retailPrice' } } }));
+    expect(f).toHaveLength(1);
+    expect(f[0].message).toBe('“Bowl 0” (Products) is marked as a product, but its structured data can’t name it until the facts are complete: Add the price.');
+    expect(f[0].owner).toEqual({ kind: 'entry', id: 'en_p0' });
+  });
+
+  it('finds nothing once every entry states what it needs', () => {
+    const s = run(catalogue(2, { type: 'Product', currency: 'USD', fields: { Product: { price: 'retailPrice' } } }), { type: 'entry.update', collectionId: 'products', entryId: 'en_p0', values: { retailPrice: 5 } } as EditOperation);
+    expect(findings(s)).toEqual([]);
   });
 });

@@ -270,6 +270,20 @@ const BROWSE_LIST = z
   .optional()
   .describe("true lets visitors search, filter and sort the entries the list shows, with the controls the collection's browse setting offers (collection.update browse); left out, they cannot. It never changes which entries show.");
 
+/** What a collection's entries are for search engines, as collection.create and collection.update (and define_collection) take it. */
+export const COLLECTION_STRUCTURED_DATA = z
+  .object({
+    type: z.enum(ENTRY_STRUCTURED_TYPES).optional(),
+    currency: z.string().max(8).optional(),
+    fields: z.object(Object.fromEntries(MAPPED_TYPES.map((t) => [t, z.object(Object.fromEntries(ENTRY_TYPE_FACTS[t].map((f) => [f, z.string().max(80).optional()]))).strict().optional()]))).strict().optional()
+  })
+  .strict()
+  .nullable()
+  .optional()
+  .describe(
+    `What each entry's page is about for search engines and AI answer engines (JSON-LD): type is one of ${ENTRY_STRUCTURED_TYPES.join(', ')} (default: BlogPosting for posts, Article for another editorial collection, WebPage for a structured one, which claims no entity). The entity is named by the entry's title. fields names, for each type, the custom field (by name) each of its facts is read from: ${MAPPED_TYPES.map((t) => `${t} ${ENTRY_TYPE_FACTS[t].join('/')}`).join('; ')}. A price is a number or text field, availability an enum or text field holding a Schema.org availability (InStock, OutOfStock, PreOrder...), offerUrl a link or text field, startDate/endDate date or text fields, the rest text fields. currency is the three-letter code every price is in. A Product needs a price and currency, a Service its service type, an Event its start and a venue or address, a LocalBusiness its address; until then only the web page is described. Replaces the whole setting; null removes it.`
+  );
+
 const COLLECTION_SETTINGS = {
   name: z.string().min(1).max(80).optional(),
   kind: z.enum(['editorial', 'structured']).optional().describe('What it holds: "editorial", dated articles such as blog posts (the default), or "structured", records such as team members, projects or events.'),
@@ -323,18 +337,7 @@ const COLLECTION_SETTINGS = {
     .describe(
       'Controls every page of its index gives visitors, working in their browser over every published entry (with the ready-made cards, or in its own design\'s loops over the page\'s entries): search (its titles and excerpts), filters (terms.<grouping> or field.<name> of an enum, boolean or number field: pick terms or options, yes or no, or a number range) and sort (title, publishedAt, or field.<name> of a string, number or date field: both directions each). Replaces the whole setting; null removes it.'
     ),
-  structuredData: z
-    .object({
-      type: z.enum(ENTRY_STRUCTURED_TYPES).optional(),
-      currency: z.string().max(8).optional(),
-      fields: z.object(Object.fromEntries(MAPPED_TYPES.map((t) => [t, z.object(Object.fromEntries(ENTRY_TYPE_FACTS[t].map((f) => [f, z.string().max(80).optional()]))).strict().optional()]))).strict().optional()
-    })
-    .strict()
-    .nullable()
-    .optional()
-    .describe(
-      `What each entry's page is about for search engines and AI answer engines (JSON-LD): type is one of ${ENTRY_STRUCTURED_TYPES.join(', ')} (default: BlogPosting for posts, Article for another editorial collection, WebPage for a structured one, which claims no entity). The entity is named by the entry's title. fields names, for each type, the custom field (by name) each of its facts is read from: ${MAPPED_TYPES.map((t) => `${t} ${ENTRY_TYPE_FACTS[t].join('/')}`).join('; ')}. A price is a number or text field, availability an enum or text field holding a Schema.org availability (InStock, OutOfStock, PreOrder...), offerUrl a link or text field, startDate/endDate date or text fields, the rest text fields. currency is the three-letter code every price is in. A Product needs a price and currency, a Service its service type, an Event its start and a venue or address, a LocalBusiness its address; until then only the web page is described. Replaces the whole setting; null removes it.`
-    )
+  structuredData: COLLECTION_STRUCTURED_DATA
 };
 
 /**
@@ -369,6 +372,13 @@ export const STRUCTURED_DATA_PATCH_BRIEF = structuredDataPatch(false);
 
 const CANONICAL_DESCRIPTION = 'The full address (https://…) search engines are told is the original, when it is published elsewhere first. "" uses its own public URL.';
 
+/** One entry's own type for search engines, as entry.create and entry.update (and upsert_collection_entry) take it. */
+export const ENTRY_STRUCTURED_TYPE = z
+  .enum(ENTRY_STRUCTURED_TYPES)
+  .nullable()
+  .optional()
+  .describe("What this entry's page is about for search engines, where it differs from its collection's type (one service among products); its facts are read from that type's fields in the collection's structuredData. null goes back to the collection's type.");
+
 /** An entry's details, as entry.create and entry.update take them. */
 const ENTRY_FIELDS = {
   slug: z.string().max(400).optional().describe('The last part of its address: lowercase letters, numbers and hyphens, in any script ("spring-sale", "春のセール"). Defaults to a slug of the title, numbered when taken.'),
@@ -388,11 +398,7 @@ const ENTRY_FIELDS = {
   canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
   noindex: z.boolean().optional().describe('true asks search engines not to list it and leaves it out of the sitemap; it stays published.'),
   searchHidden: z.boolean().optional().describe("Leave it out of the site's own Site search results. Independent of noindex."),
-  structuredType: z
-    .enum(ENTRY_STRUCTURED_TYPES)
-    .nullable()
-    .optional()
-    .describe("What this entry's page is about for search engines, where it differs from its collection's type (one service among products); its facts are read from that type's fields in the collection's structuredData. null goes back to the collection's type.")
+  structuredType: ENTRY_STRUCTURED_TYPE
 };
 
 /** Where a posts import made an entry from (see EntryImport). */

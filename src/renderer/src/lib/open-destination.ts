@@ -212,7 +212,8 @@ const POST_FIELDS: Record<string, string> = {
   excerpt: '[data-entry-field="excerpt"] textarea',
   seoTitle: '[data-entry-field="seoTitle"] input',
   seoDescription: '[data-entry-field="seoDescription"] textarea',
-  canonical: '[data-entry-field="canonical"] input'
+  canonical: '[data-entry-field="canonical"] input',
+  structuredType: '[data-entry-field="structuredType"] select'
 };
 
 /** Focus a field of the open post once the writer shows it, its details opened first when it is one of them. */

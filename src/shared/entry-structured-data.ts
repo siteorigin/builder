@@ -8,7 +8,8 @@
  * always were; a structured collection's records are plain web pages until the author says what they are, since a
  * product, a person or a course is no article.
  *
- * The facts are read from the entry's own values (a field it leaves empty has the field's default), each checked as a
+ * The facts are read from the entry's own values (a field it leaves empty has the field's default, but for a number,
+ * which is never empty, so its default says nothing), each checked as a
  * page's are (shared/page-structured-data.ts). The entity is written only once the facts it needs are there; the SEO
  * audit and the editor say which are missing.
  */
@@ -267,7 +268,10 @@ export function inspectEntryStructuredData(settings: CollectionDoc, entry: Entry
       continue;
     }
     const stored = own(entry.values, name!);
-    const c = checkEntryFact(fact, stored === undefined ? field.default : stored);
+    // A number field is never empty, so its default (0, as a rule) says nothing of an entry that gives no number: a
+    // product without its price is not free.
+    const value = stored !== undefined ? stored : field.type === 'number' ? undefined : field.default;
+    const c = checkEntryFact(fact, value);
     if (!c.ok) issues.push({ fact, message: `${field.label || name}: ${c.message}`, blocking: false, collection: false });
     else if (c.value) facts[fact] = c.value;
   }

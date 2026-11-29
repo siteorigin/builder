@@ -3,7 +3,8 @@
  * change writes and the undo step it is named by, worked out the same way wherever it was made, and the save itself,
  * which the writer follows as one of its own when it holds the same post.
  */
-import type { EntryDoc, EntrySeo } from '@shared/types';
+import type { EntryDoc, EntrySeo, EntryStructuredType } from '@shared/types';
+import { ENTRY_STRUCTURED_TYPE_LABELS } from '@shared/entry-structured-data';
 import { applyOps } from '../store';
 import { followPostChange } from './post-draft';
 import type { PostRef } from './posts';
@@ -13,7 +14,9 @@ export type PostSeoChange =
   | { kind: 'title' | 'description'; text: string }
   | { kind: 'socialImage'; assetId: string | null }
   | { kind: 'canonical'; url: string }
-  | { kind: 'noindex' | 'searchHidden'; on: boolean };
+  | { kind: 'noindex' | 'searchHidden'; on: boolean }
+  /** What its page is about for search engines, or null for its collection's type. */
+  | { kind: 'structuredType'; type: EntryStructuredType | null };
 
 /** What a change writes into the post (an `entry.update`'s fields), and the undo step it is named by. */
 export interface PostSeoEdit {
@@ -44,6 +47,9 @@ export function postSeoEdit(entry: EntryDoc, change: PostSeoChange): PostSeoEdit
       return { fields: { noindex: change.on }, label: change.on ? 'Hide post from search engines' : 'Show post to search engines' };
     case 'searchHidden':
       return { fields: { searchHidden: change.on }, label: change.on ? 'Hide post from site search' : 'Show post in site search' };
+    case 'structuredType':
+      if ((seo.structuredType ?? null) === change.type) return null;
+      return { fields: { structuredType: change.type }, label: change.type ? `Make post a ${ENTRY_STRUCTURED_TYPE_LABELS[change.type].toLowerCase()} for search engines` : 'Use the collection’s type for search engines' };
   }
 }
 
