@@ -38,7 +38,7 @@ import { reviewSheet, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult } from '@shared/review-edition';
-import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, heldDraftAssetsNote, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, uncheckedPagesWarning, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
+import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, uncheckedPagesWarning, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
@@ -5208,7 +5208,7 @@ export class Controller {
    * was chosen, its picture and its edit: one that has changed since (relinked, edited again, undone) is left as it is,
    * so a crop is never made of a picture it was not chosen on.
    */
-  async editImage(assetId: string, opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null }; opening: string }): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }> {
+  async editImage(assetId: string, opts: { edit: ImageEdit | null; expected: { hash: string; edit: ImageEdit | null; source: string }; opening: string }): Promise<{ ok: boolean; entryId?: string; revision?: number; message?: string }> {
     const s = this.session;
     if (!s) return { ok: false };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
@@ -5216,7 +5216,8 @@ export class Controller {
     const before = s.state.assets.assets[assetId];
     if (before?.kind !== 'image') return { ok: false, message: 'That image is no longer in the library.' };
     const name = before.name.trim() || 'The image';
-    const asShown = (a: AssetRecord | undefined): a is AssetRecord => a?.kind === 'image' && a.hash === opts.expected.hash && sameEdit(a.edit, opts.expected.edit);
+    // Its picture, its edit and the source the edit is made from: two sources can crop to the very same picture.
+    const asShown = (a: AssetRecord | undefined): a is AssetRecord => a?.kind === 'image' && a.hash === opts.expected.hash && sameEdit(a.edit, opts.expected.edit) && editSourceOf(a).hash === opts.expected.source;
     const changed = { ok: false, message: `${name} changed while it was being cropped, so it was left as it is. Open Crop and rotate again.` };
     if (!asShown(before)) return changed;
     const settled = opts.edit && settleEdit(opts.edit, editSourceOf(before));
@@ -5236,6 +5237,8 @@ export class Controller {
             at.revision = s.revision;
           });
           const stored = await storeImageEdit(s.dir, record, settled, fence);
+          // Copies that could not be made of these bytes before (their file went missing) are made of the file written now.
+          this.copiesFailed.delete(`${assetId}:${stored.hash}`);
           const label = settled ? `Crop and rotate ${name}` : `Show ${name} as it was`;
           const apply = (expectedRevision: number) => s.apply({ operations: [{ type: 'asset.edit', assetId, edit: settled, ...stored }], expectedRevision }, { label, source: 'user' });
           // Only on top of the project as it was when the picture was written (or now, when going back wrote nothing); an
@@ -5244,6 +5247,7 @@ export class Controller {
           if (r.error?.code === 'STALE_REVISION' && asShown(s.state.assets.assets[assetId])) r = await apply(s.revision);
           if (r.error?.code === 'STALE_REVISION') return changed;
           if (!r.ok) return { ok: false, message: r.error?.message ?? `${name} could not be changed.` };
+          this.copyPending(s);
           return { ok: true, entryId: r.entryId, revision: r.revision };
         } catch (e) {
           if (e instanceof AssetChanged) return changed;
@@ -5257,13 +5261,20 @@ export class Controller {
    * Put back the original of a cropped or turned image (#1932) that has left the project folder, from the file the
    * author locates: only its very bytes are taken, and the project itself does not change. `path` skips the dialog.
    */
-  async locateEditSource(assetId: string, path?: string): Promise<{ ok: boolean; message?: string }> {
+  async locateEditSource(assetId: string, expected: { file: string; hash: string }, path?: string): Promise<{ ok: boolean; message?: string }> {
     const s = this.session;
     if (!s) return { ok: false };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
     const before = s.state.assets.assets[assetId];
     if (before?.kind !== 'image' || !before.edit) return { ok: false, message: 'That image has no original to locate.' };
     const name = before.name.trim() || 'the image';
+    // The original the author is looking for: one the image no longer has is not put back.
+    const same = () => {
+      const source = s.state.assets.assets[assetId]?.edit?.source;
+      return !!source && source.file === expected.file && source.hash === expected.hash;
+    };
+    const changed = { ok: false, message: `${before.name.trim() || 'The image'} changed while the file was being chosen. Look at it again in Assets.` };
+    if (!same()) return changed;
     let file = path;
     if (!file) {
       const r = await dialog.showOpenDialog(this.getWindow()!, { title: `Locate the original of ${name}`, buttonLabel: 'Use this file', properties: ['openFile'], filters: [{ name: 'Images', extensions: IMAGE_EXTENSIONS }] });
@@ -5274,12 +5285,14 @@ export class Controller {
     // The file is written while no sweep can find it unnamed, after any import in progress.
     return this.serialImport(() =>
       s.withImport(async () => {
-        const source = s.state.assets.assets[assetId]?.edit?.source;
-        if (!source || source.file !== before.edit!.source.file || source.hash !== before.edit!.source.hash) return { ok: false, message: `${before.name.trim() || 'The image'} changed while the file was being chosen. Look at it again in Assets.` };
+        if (!same()) return changed;
         try {
-          const written = await restoreEditSource(s.dir, s.state.assets.assets[assetId], file, this.writeFence(s));
+          const written = await restoreEditSource(s.dir, s.state.assets.assets[assetId], file, this.writeFence(s, () => {
+            if (!same()) throw new AssetChanged();
+          }));
           return { ok: true, message: written ? `The original of ${name} is back in the project folder.` : `The original of ${name} is already in the project folder.` };
         } catch (e) {
+          if (e instanceof AssetChanged) return changed;
           return { ok: false, message: (e as Error).message };
         }
       })
@@ -5923,6 +5936,12 @@ export class Controller {
       const draftOnly = await timed('export.draftAssets', () => draftOnlyAssetFiles(folder, snap.state, snap.drafts ?? new Map()))();
       const heldNote = heldDraftAssetsNote(snap.state, draftOnly);
       if (heldNote) warn(heldNote);
+      // And the pictures cropped or turned images were made from (#1932), which a build would serve uncropped: held with
+      // them, for an opening to put back. One only a draft uses is held as a draft's file already.
+      const sources = (await timed('export.editSources', () => editSourceFiles(folder, snap.state))()).filter((f) => !draftOnly.includes(f));
+      const sourcesNote = heldEditSourcesNote(snap.state, sources);
+      if (sourcesNote) warn(sourcesNote);
+      warn(...(await missingEditSourceWarnings(folder, snap.state)));
       for (const { file, route, draft, markdown } of withheldStaticFiles(folder, snap.state))
         warn(
           markdown
@@ -5937,7 +5956,7 @@ export class Controller {
       // The handoff is never built here: a server hook of its own that leaves the site's out is only seen in a build.
       const ownHook = await ownServerHookNote(folder);
       if (ownHook) warn(ownHook);
-      await holdDraftAssets(folder, draftOnly);
+      await holdDraftAssets(folder, [...draftOnly, ...sources]);
       const problem = await this.publish(s, folder, dest, format, `${slugify(snap.state.site.name) || 'website'}-source`);
       if (problem) return { ok: false, message: problem, warnings: [] };
       this.exportPaths.add(dest);

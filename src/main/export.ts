@@ -368,18 +368,23 @@ const importedToken = (name: string) => name.match(/-([a-f0-9]{8})(?:-\d+w)?\.[a
  */
 export async function leaveOutRetiredAssets(copy: string, state: ProjectState, opts: { authoring?: boolean } = {}): Promise<string[]> {
   const library = libraryAssetFiles(state);
-  // A cropped or turned picture's source (#1932) is the project's to go back to, wherever it is copied.
-  for (const a of Object.values(state.assets.assets)) if (typeof a.edit?.source?.file === 'string') library.add(a.edit.source.file);
+  // A cropped or turned picture's source (#1932) is the project's to go back to, wherever it is copied; the copies made
+  // of it before it was edited are no one's, so it keeps none of them (its eight hash characters keep nothing).
+  const sources = new Set<string>();
+  for (const a of Object.values(state.assets.assets)) if (typeof a.edit?.source?.file === 'string') sources.add(a.edit.source.file);
   try {
     const text = await fs.readFile(join(copy, 'siteorigin', 'assets.json'), 'utf8').catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
     const doc = text === null ? null : (JSON.parse(text) as { assets?: Record<string, { file?: unknown; variants?: Array<{ file?: unknown }>; edit?: { source?: { file?: unknown } } } | null> } | null);
-    for (const a of Object.values(doc?.assets ?? {})) for (const f of [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : []), a?.edit?.source?.file]) if (typeof f === 'string') library.add(f);
+    for (const a of Object.values(doc?.assets ?? {})) {
+      for (const f of [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : [])]) if (typeof f === 'string') library.add(f);
+      if (typeof a?.edit?.source?.file === 'string') sources.add(a.edit.source.file);
+    }
   } catch {
     return [];
   }
   // Without case, as the disk may read paths: a record of `static/Assets/…` keeps its file wherever the folder is.
-  const listed = new Set([...library].map((f) => f.toLowerCase()));
-  const shared = new Set([...listed].filter((f) => /^static\/assets\/[^/]+$/.test(f) && IMPORTED_MEDIA_FILE.test(basename(f))).map((f) => importedToken(basename(f))));
+  const listed = new Set([...library, ...sources].map((f) => f.toLowerCase()));
+  const shared = new Set([...library].map((f) => f.toLowerCase()).filter((f) => /^static\/assets\/[^/]+$/.test(f) && IMPORTED_MEDIA_FILE.test(basename(f))).map((f) => importedToken(basename(f))));
   const dir = join(copy, 'static', 'assets');
   const st = await fs.stat(dir).catch(() => null);
   if (!st?.isDirectory()) return [];
@@ -726,6 +731,42 @@ export async function draftOnlyAssetFiles(project: string, state: ProjectState, 
     if (drafted.has(a.id) || own.some((f) => held.has(f))) for (const f of own) held.add(f);
   }
   return candidates.filter((rel) => held.has(rel) && library.has(rel));
+}
+
+/**
+ * The sources of cropped or turned pictures (#1932) in a staged editable project, for holdDraftAssets to keep out of
+ * the handoff's own build, which serves static/ as it is: the picture as it was before its crop is the project's to go
+ * back to, never the website's. One the website names (as pruneWebsiteAssets finds it), or another record shows, stays.
+ */
+export async function editSourceFiles(project: string, state: ProjectState): Promise<string[]> {
+  const sources = new Set(Object.values(state.assets.assets).flatMap((a) => (typeof a.edit?.source?.file === 'string' ? [a.edit.source.file] : [])));
+  if (!sources.size) return [];
+  const shown = libraryAssetFiles(state);
+  const site = await websiteFiles(project, state);
+  const candidates = site.files.filter((rel) => sources.has(rel) && !shown.has(rel));
+  if (!candidates.length) return [];
+  const named = await websiteNames(project, site, candidates.map((rel) => basename(rel)));
+  return candidates.filter((rel) => !namesAsset(named, rel));
+}
+
+/** The export's note for an editable project whose cropped pictures' sources it kept out of its build (editSourceFiles), or null. */
+export function heldEditSourcesNote(state: ProjectState, files: readonly string[]): string | null {
+  if (!files.length) return null;
+  const held = new Set(files);
+  const names = [...new Set(Object.values(state.assets.assets).flatMap((a) => (a.edit && held.has(a.edit.source.file) ? [a.name.trim() || basename(a.file)] : [])))].sort((a, b) => a.localeCompare(b));
+  return `The originals of cropped or rotated images are kept in ${DRAFT_ASSETS_DIR}/ rather than static/assets/, so a build of the exported project leaves them out: ${listNames(names)}. Opening the project in SiteOrigin Builder puts them back.`;
+}
+
+/** The export's notes on cropped or turned pictures (#1932) whose sources are not in the staged editable project: they can't be cropped again or restored there. */
+export async function missingEditSourceWarnings(project: string, state: ProjectState): Promise<string[]> {
+  const out: string[] = [];
+  for (const a of Object.values(state.assets.assets)) {
+    const source = a.edit?.source;
+    if (a.kind !== 'image' || typeof source?.file !== 'string' || !/^static\/assets\/[^/]+$/.test(source.file)) continue;
+    const there = await fs.lstat(join(project, source.file)).then((st) => st.isFile(), () => false);
+    if (!there) out.push(`${a.name.trim() || basename(a.file)} is missing the original it was cropped or rotated from in the project folder, so the exported project can't crop it again or restore it. Locate the original in Crop and rotate, then export again.`);
+  }
+  return out;
 }
 
 /** The export's note for an editable project whose drafts' own files it kept out of its build (draftOnlyAssetFiles), or null. */
@@ -1141,8 +1182,14 @@ export async function locatedPhotos(project: string, state: ProjectState): Promi
   const out: string[] = [];
   for (const a of Object.values(state.assets.assets)) {
     if (a.kind !== 'image') continue;
-    const buf = await readLibraryImage(project, a);
-    if (buf && photoMetadata(buf)?.location) out.push(a.name);
+    // A cropped picture keeps no location of its own; the source it was cropped from (#1932), which the project keeps, may.
+    for (const shown of a.edit ? [a, { ...a, ...a.edit.source }] : [a]) {
+      const buf = await readLibraryImage(project, shown);
+      if (buf && photoMetadata(buf)?.location) {
+        out.push(a.name);
+        break;
+      }
+    }
   }
   return out.sort();
 }

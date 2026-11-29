@@ -293,9 +293,10 @@ export function planComponentPackage(state: ProjectState, rootId: string, app?: 
     if (def.kind === 'code' && from && def.source?.includes(`so-${defKey(from)}__`))
       fail(`${quoted(def.name)} was converted to code by an earlier version and still relies on the original design's styles. Convert the design to code again, then export that.`);
   }
-  // Code that writes a library file's address shows a file the other site won't have, wherever it lands.
+  // Code that writes a library file's address shows a file the other site won't have, wherever it lands: a cropped
+  // picture's source (#1932) too.
   const files = Object.values(state.assets.assets).flatMap((a) =>
-    [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : [])].flatMap((f) => (typeof f === 'string' && f.startsWith('static/') ? [{ name: a.name, url: f.slice('static'.length) }] : []))
+    [a?.file, ...(Array.isArray(a?.variants) ? a.variants.map((v) => v?.file) : []), a?.edit?.source?.file].flatMap((f) => (typeof f === 'string' && f.startsWith('static/') ? [{ name: a.name, url: f.slice('static'.length) }] : []))
   );
   for (const def of defs) {
     const hit = def.kind === 'code' && files.find((f) => def.source?.includes(f.url));

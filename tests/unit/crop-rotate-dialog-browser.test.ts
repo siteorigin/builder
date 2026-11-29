@@ -115,7 +115,7 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     await page.evaluate((a) => (globalThis as unknown as { openDialog(a: unknown): void }).openDialog(a), asset as unknown);
     await page.locator('.crop-dialog-crop').waitFor();
     // The dialog's entrance moves it: measured before it settles, a drag would land off its mark.
-    await page.evaluate(() => Promise.all(document.getAnimations().map((a) => a.finished)));
+    await page.evaluate('Promise.all(document.getAnimations().map((a) => a.finished))');
   };
   const applied = () => page.evaluate(() => (globalThis as unknown as { applied: Array<ImageEdit | null> }).applied);
   const apply = () => page.getByRole('button', { name: 'Apply', exact: true });
@@ -151,11 +151,11 @@ describe.skipIf(!browserInstalled)('Crop and rotate (#1932)', { timeout: 30_000 
     // Only corners resize a held shape.
     expect(await page.locator('.crop-dialog-handle').count()).toBe(4);
     await page.getByRole('radio', { name: 'Tall' }).click();
-    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('168 × 300 px from the 400 × 300 original');
+    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('169 × 300 px from the 400 × 300 original');
     // Turned, a tall crop of the wide picture is a wide crop of the tall one.
     await page.getByRole('button', { name: 'Rotate left' }).click();
     expect(await page.getByRole('radio', { name: 'Wide' }).getAttribute('aria-checked')).toBe('true');
-    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('300 × 168 px from the 400 × 300 original');
+    await expect.poll(() => page.locator('.crop-dialog-size').textContent()).toBe('300 × 169 px from the 400 × 300 original');
     // A square, as large as the turned picture holds, centred where the crop was.
     await page.getByRole('radio', { name: '1:1' }).click();
     await apply().click();

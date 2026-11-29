@@ -978,13 +978,16 @@ function registerIpc() {
     return typeof assetId === 'string' && typeof o.opening === 'string' ? controller.makeWebCopy(assetId, { replace: o.replace === true, opening: o.opening }) : { ok: false };
   });
   handle('project:editImage', (assetId: unknown, opts: unknown) => {
-    const o = (opts ?? {}) as { edit?: unknown; expected?: { hash?: unknown; edit?: unknown } | null; opening?: unknown };
+    const o = (opts ?? {}) as { edit?: unknown; expected?: { hash?: unknown; edit?: unknown; source?: unknown } | null; opening?: unknown };
     const edit = parseImageEdit(o.edit);
-    const expected = o.expected && typeof o.expected === 'object' ? { hash: o.expected.hash, edit: parseImageEdit(o.expected.edit) } : null;
-    if (typeof assetId !== 'string' || typeof o.opening !== 'string' || edit === undefined || !expected || typeof expected.hash !== 'string' || expected.edit === undefined) return { ok: false };
-    return controller.editImage(assetId, { edit, expected: { hash: expected.hash, edit: expected.edit }, opening: o.opening });
+    const expected = o.expected && typeof o.expected === 'object' ? { hash: o.expected.hash, edit: parseImageEdit(o.expected.edit), source: o.expected.source } : null;
+    if (typeof assetId !== 'string' || typeof o.opening !== 'string' || edit === undefined || !expected || typeof expected.hash !== 'string' || expected.edit === undefined || typeof expected.source !== 'string') return { ok: false };
+    return controller.editImage(assetId, { edit, expected: { hash: expected.hash, edit: expected.edit, source: expected.source }, opening: o.opening });
   });
-  handle('project:locateEditSource', (assetId: unknown) => (typeof assetId === 'string' ? controller.locateEditSource(assetId) : { ok: false }));
+  handle('project:locateEditSource', (assetId: unknown, expected: unknown) => {
+    const e = (expected ?? {}) as { file?: unknown; hash?: unknown };
+    return typeof assetId === 'string' && typeof e.file === 'string' && typeof e.hash === 'string' ? controller.locateEditSource(assetId, { file: e.file, hash: e.hash }) : { ok: false };
+  });
   handle('project:photoMetadata', (assetId: unknown) => (typeof assetId === 'string' ? controller.photoMetadata(assetId) : null));
   handle('project:locateAsset', (assetId: string, path?: string) => controller.locateAsset(String(assetId), typeof path === 'string' && path ? path : undefined));
   handle('project:regenerateAssetCopies', (assetId: string) => controller.regenerateAssetCopies(String(assetId)));

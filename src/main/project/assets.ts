@@ -12,7 +12,7 @@ import { slugify } from '@shared/routes';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS, documentFormat } from '@shared/document-files';
 import { COPY_EXTENSIONS, copyMime, isCopyMime, overPixelLimit, type CopyMime } from '@shared/picture-formats';
 import { atomicWrite, safeJoin, sha } from './fsutil';
-import { damagedCopy } from './asset-files';
+import { damagedCopy, IMPORTED_MEDIA_FILE } from './asset-files';
 import { countMediaRead, perf } from '../perf';
 import { readRegularFile } from '../packs/files';
 import { sanitizeSvg } from './svg';
@@ -1154,7 +1154,9 @@ export type StoredEdit = Pick<AssetEditSource, 'file' | 'mime' | 'bytes' | 'hash
 export async function storeImageEdit(projectDir: string, record: AssetRecord, edit: ImageEdit | null, fence: WriteFence = unfenced): Promise<StoredEdit> {
   const name = record.name.trim() || 'This image';
   const source = editSourceOf(record);
-  if (record.kind !== 'image' || !isCopyMime(source.mime) || !LIBRARY_FILE.test(source.file) || !(source.width > 0 && source.height > 0)) throw new Error(`${name} can't be cropped or turned: only a JPEG, PNG, WebP or AVIF picture the library added can.`);
+  // Only a file the importer named: a website export leaves out a source by that name, as it does every library file
+  // the website does not show.
+  if (record.kind !== 'image' || !isCopyMime(source.mime) || !LIBRARY_FILE.test(source.file) || !IMPORTED_MEDIA_FILE.test(basename(source.file)) || !(source.width > 0 && source.height > 0)) throw new Error(`${name} can't be cropped or turned: only a JPEG, PNG, WebP or AVIF picture the library added can.`);
   const settled = edit && settleEdit(edit, source);
   const problem = settled && editProblem(settled, source);
   if (problem) throw new Error(problem);
@@ -1164,9 +1166,23 @@ export async function storeImageEdit(projectDir: string, record: AssetRecord, ed
   if (!buf) throw new Error(`${which} of ${name} is missing from the project folder, so it can't be ${settled ? 'cropped or turned' : 'shown as it was'}. ${record.edit ? 'Locate the original in Crop and rotate first.' : 'Locate it first.'}`);
   if (sha(buf) !== source.hash) throw new Error(`${which} of ${name} is not the picture the library recorded, so it can't be ${settled ? 'cropped or turned' : 'shown as it was'}.`);
   const copies = !overPixelLimit(source.mime, source.width, source.height) ? { copiesPending: true as const } : {};
-  if (!settled) return { file: source.file, mime: source.mime, bytes: source.bytes, hash: source.hash, width: source.width, height: source.height, ...copies };
+  if (!settled) {
+    // Nothing is written, but the image goes back only while the project may be written, the image is as it was shown
+    // (`fence` checks), and its source is still there.
+    const gone = new Error(`${which} of ${name} is missing from the project folder, so it can't be shown as it was. Locate the original in Crop and rotate first.`);
+    const there = await fence(async () => {
+      if (!(await fs.lstat(at).then((st) => st.isFile() && st.size === source.bytes, () => false))) throw gone;
+    });
+    if (!there) throw new Error(`${name} was not shown as it was because ${NOT_WRITTEN}.`);
+    return { file: source.file, mime: source.mime, bytes: source.bytes, hash: source.hash, width: source.width, height: source.height, ...copies };
+  }
   const made = await mediaWorker.edit(buf, source.mime, settled, source.width * source.height);
-  if (!made.ok) throw new Error(made.unreadable ? `${name} could not be cropped or turned because ${unusableReason('damaged', source.mime)}` : `${name} could not be cropped or turned${made.error && /outside/.test(made.error) ? ': the crop goes outside the picture' : ''}. Try again.`);
+  if (!made.ok) {
+    if (made.unreadable) throw new Error(`${name} could not be cropped or turned because ${unusableReason('damaged', source.mime)}`);
+    // A moving picture is refused whatever the crop: trying again would not help.
+    if (made.error && /still JPEG/.test(made.error)) throw new Error(`${name} can't be cropped or turned: it moves, and only a still JPEG, PNG, WebP or AVIF picture can be.`);
+    throw new Error(`${name} could not be cropped or turned${made.error && /outside/.test(made.error) ? ': the crop goes outside the picture' : ''}. Try again.`);
+  }
   // The worker's own reading of the source: a crop chosen on a picture of another size would cut the wrong part.
   if (made.picture.source.width !== source.width || made.picture.source.height !== source.height) throw new Error(`${name} is not the size the library recorded for it, so it was not cropped or turned. Locate its file again in Assets.`);
   // Its source's credits (author, copyright), as a web-sized copy carries them; a WebP or AVIF has them from the worker.

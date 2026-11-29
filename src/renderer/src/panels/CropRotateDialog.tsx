@@ -51,12 +51,15 @@ export function CropRotateDialog({
   const [tries, setTries] = useState(0);
   const file = assetUrl(devUrl, source.file);
   const src = file && tries ? `${file}?v=${tries}` : file;
+  const [locating, setLocating] = useState(false);
   const was = currentEdit(asset);
   const [rotate, setRotate] = useState<QuarterTurn>(was?.rotate ?? 0);
   const [crop, setCrop] = useState<CropRect>(was?.crop ?? wholeRect(turnedSize(source, was?.rotate ?? 0)));
   const [shape, setShape] = useState('free');
   const [portrait, setPortrait] = useState(false);
-  const [shown, setShown] = useState<'loading' | 'ok' | 'failed'>('loading');
+  // Whether the picture at `src` has loaded: a new address (the preview restarted, the original put back) loads again.
+  const [load, setLoad] = useState<{ src: string | null; state: 'loading' | 'ok' | 'failed' }>({ src: null, state: 'loading' });
+  const shown = load.src === src ? load.state : 'loading';
   const turned = turnedSize(source, rotate);
   const preset = CROP_SHAPES.find((s) => s.id === shape) ?? CROP_SHAPES[0];
   const ratioOf = (id: string, tall: boolean, size = turned): number | null => {
@@ -72,8 +75,13 @@ export function CropRotateDialog({
   useLayoutEffect(() => {
     const el = frame.current;
     if (!el) return;
-    setRoom(el.clientWidth);
-    const watch = new ResizeObserver(() => setRoom(el.clientWidth));
+    // The width inside the frame's padding: the stage is drawn there.
+    const inner = () => {
+      const css = getComputedStyle(el);
+      return Math.max(0, el.clientWidth - parseFloat(css.paddingLeft) - parseFloat(css.paddingRight));
+    };
+    setRoom(inner());
+    const watch = new ResizeObserver(() => setRoom(inner()));
     watch.observe(el);
     return () => watch.disconnect();
   }, []);
@@ -83,8 +91,9 @@ export function CropRotateDialog({
   const quarter = rotate % 180 !== 0;
   const pic = quarter ? { width: stage.height, height: stage.width } : stage;
 
-  // A drag keeps where it started; Escape puts the crop back there. One pointer at a time.
-  const gesture = useRef<{ pointer: number; handle: CropHandle; start: CropRect; x: number; y: number; el: Element } | null>(null);
+  // A drag keeps where it started, and the picture's size, scale and shape as they were then; Escape puts the crop back
+  // there. One pointer at a time. A turn, a shape, Reset or Apply ends it first, so it never mixes two pictures' pixels.
+  const gesture = useRef<{ pointer: number; handle: CropHandle; start: CropRect; x: number; y: number; el: Element; scale: number; bounds: { width: number; height: number }; ratio: number | null } | null>(null);
   const escape = useRef<((e: KeyboardEvent) => void) | null>(null);
   const stopEscape = () => {
     if (escape.current) window.removeEventListener('keydown', escape.current, true);
@@ -104,7 +113,7 @@ export function CropRotateDialog({
     const el = e.currentTarget;
     el.setPointerCapture(e.pointerId);
     const start = crop;
-    gesture.current = { pointer: e.pointerId, handle, start, x: e.clientX, y: e.clientY, el };
+    gesture.current = { pointer: e.pointerId, handle, start, x: e.clientX, y: e.clientY, el, scale, bounds: turned, ratio };
     stopEscape();
     escape.current = (k) => {
       if (k.key !== 'Escape') return;
@@ -119,7 +128,7 @@ export function CropRotateDialog({
   const onPointerMove = (e: React.PointerEvent) => {
     const g = gesture.current;
     if (!g || g.pointer !== e.pointerId) return;
-    setCrop(dragRect(g.start, g.handle, (e.clientX - g.x) / scale, (e.clientY - g.y) / scale, turned, ratio));
+    setCrop(dragRect(g.start, g.handle, (e.clientX - g.x) / g.scale, (e.clientY - g.y) / g.scale, g.bounds, g.ratio));
   };
   const onPointerEnd = (e: React.PointerEvent) => {
     if (gesture.current?.pointer === e.pointerId) finish();
@@ -136,18 +145,21 @@ export function CropRotateDialog({
   };
 
   const turn = (dir: 1 | -1) => {
+    finish();
     setCrop((c) => turnRect(c, turned, dir));
     setRotate((r) => nextTurn(r, dir));
     // A held shape turns with the picture: a wide crop turned is a tall one.
     if (typeof preset.ratio === 'number' && preset.ratio !== 1) setPortrait((p) => !p);
   };
   const chooseShape = (id: string, tall = portrait) => {
+    finish();
     setShape(id);
     setPortrait(tall);
     const r = ratioOf(id, tall);
     if (r) setCrop((c) => shapeCrop(c, r, turned));
   };
   const reset = () => {
+    finish();
     setRotate(0);
     setCrop(wholeRect(source));
     setShape('free');
@@ -172,7 +184,7 @@ export function CropRotateDialog({
       footer={
         <>
           {was && (
-            <button className="btn" disabled={busy} onClick={() => onApply(null)} title="Show the picture as it was added, everywhere it is used">
+            <button className="btn" disabled={busy} onClick={() => (finish(), onApply(null))} title="Show the picture as it was added, everywhere it is used">
               <Undo2 /> Restore original
             </button>
           )}
@@ -180,7 +192,7 @@ export function CropRotateDialog({
           <button className="btn" disabled={busy} onClick={onClose}>
             Cancel
           </button>
-          <button className="btn btn-primary" disabled={busy || !changed || shown !== 'ok'} onClick={() => onApply(draft)}>
+          <button className="btn btn-primary" disabled={busy || !changed || shown !== 'ok'} onClick={() => (finish(), onApply(draft))}>
             {busy && <Spinner decorative />} Apply
           </button>
         </>
@@ -213,7 +225,7 @@ export function CropRotateDialog({
             />
           )}
           <span className="grow" />
-          <button className="btn btn-sm btn-ghost" disabled={busy || (rotate === 0 && !settleEdit({ rotate: 0, crop: roundRect(crop, turned) }, source))} onClick={reset} title="Start again from the whole picture, unturned">
+          <button className="btn btn-sm btn-ghost" disabled={busy || (rotate === 0 && shape === 'free' && !settleEdit({ rotate: 0, crop: roundRect(crop, turned) }, source))} onClick={reset} title="Start again from the whole picture, unturned">
             Reset
           </button>
         </div>
@@ -226,16 +238,16 @@ export function CropRotateDialog({
               {onLocate && (
                 <button
                   className="btn btn-sm"
-                  disabled={busy}
-                  onClick={() =>
-                    void onLocate().then((back) => {
-                      if (!back) return;
-                      setShown('loading');
-                      setTries((n) => n + 1);
-                    })
-                  }
+                  disabled={busy || locating}
+                  onClick={() => {
+                    // One at a time; once it is back, the picture is asked for again, past any cache.
+                    setLocating(true);
+                    void onLocate()
+                      .then((back) => back && setTries((n) => n + 1))
+                      .finally(() => setLocating(false));
+                  }}
                 >
-                  <FileSearch /> Locate the original…
+                  {locating ? <Spinner decorative /> : <FileSearch />} Locate the original…
                 </button>
               )}
             </div>
@@ -249,8 +261,8 @@ export function CropRotateDialog({
                   src={src}
                   alt=""
                   draggable={false}
-                  onLoad={() => setShown('ok')}
-                  onError={() => setShown('failed')}
+                  onLoad={() => setLoad({ src, state: 'ok' })}
+                  onError={() => setLoad({ src, state: 'failed' })}
                   style={{ width: pic.width, height: pic.height, left: (stage.width - pic.width) / 2, top: (stage.height - pic.height) / 2, transform: `rotate(${rotate}deg)` }}
                 />
                 {shown === 'ok' && scale > 0 && <span className="crop-dialog-shade" style={box} />}

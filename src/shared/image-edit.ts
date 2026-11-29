@@ -68,14 +68,13 @@ export function turnRect(r: CropRect, size: Size, dir: 1 | -1): CropRect {
 const sameRect = (a: CropRect, b: CropRect) => a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 /**
- * A crop held inside the picture and to whole pixels, each side at least one pixel (or the picture's own, when it is
- * smaller). Rounding keeps the far edges where they were as closely as the near ones.
+ * A crop held inside the picture and to whole pixels, each side at least one pixel and at most the picture's. Its size
+ * is rounded first, then its place, so moving a crop never changes its size.
  */
 export function roundRect(r: CropRect, bounds: Size): CropRect {
   const axis = (at: number, length: number, limit: number) => {
-    const start = Math.min(Math.max(0, Math.round(at)), Math.max(0, limit - 1));
-    const end = Math.min(limit, Math.max(start + 1, Math.round(at + length)));
-    return [start, end - start] as const;
+    const size = Math.min(Math.max(1, Math.round(length)), Math.max(1, limit));
+    return [Math.min(Math.max(0, Math.round(at)), Math.max(0, limit - size)), size] as const;
   };
   const [x, width] = axis(r.x, r.width, bounds.width);
   const [y, height] = axis(r.y, r.height, bounds.height);

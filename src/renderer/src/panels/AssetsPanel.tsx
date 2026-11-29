@@ -1008,7 +1008,7 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     setEditing(true);
     try {
       const r = await api.project
-        .editImage(at.asset.id, { edit, expected: { hash: at.asset.hash, edit: currentEdit(at.asset) }, opening: at.opening })
+        .editImage(at.asset.id, { edit, expected: { hash: at.asset.hash, edit: currentEdit(at.asset), source: editSourceOf(at.asset).hash }, opening: at.opening })
         .catch((e: Error) => ({ ok: false, message: e.message }) as Awaited<ReturnType<typeof api.project.editImage>>);
       // Nothing is said about a project that has been closed or opened again since.
       if (getState().snapshot?.workspaceKey !== at.opening) return;
@@ -1032,7 +1032,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
   /** Put back an edited image's original from a file the author locates (#1932): true once it is back. */
   const locateSource = async (a: AssetRecord): Promise<boolean> => {
     const opening = getState().snapshot?.workspaceKey;
-    const r = await api.project.locateEditSource(a.id).catch((e: Error) => ({ ok: false, message: e.message }));
+    const source = editSourceOf(a);
+    // Only the original the dialog shows: one the image no longer has is not put back.
+    const r = await api.project.locateEditSource(a.id, { file: source.file, hash: source.hash }).catch((e: Error) => ({ ok: false, message: e.message }));
     if (getState().snapshot?.workspaceKey !== opening) return false;
     if (r.message) toast(r.message, r.ok ? 'info' : 'error');
     return r.ok;
@@ -1738,8 +1740,9 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
               <button
                 className="btn btn-sm"
                 data-testid="asset-crop"
-                disabled={!devUrl || !!snap.readOnly || !!gone?.original || editing}
-                title={snap.readOnly ? snap.readOnly.reason : gone?.original ? 'Locate the file to crop or rotate this image' : !devUrl ? 'The picture appears once the site preview is running' : 'Crop or rotate the picture everywhere it is used; the original is kept'}
+                // An edited image is made again from its original, so one whose own file has gone can still be cropped.
+                disabled={!devUrl || !!snap.readOnly || (!!gone?.original && !sel.edit) || editing}
+                title={snap.readOnly ? snap.readOnly.reason : gone?.original && !sel.edit ? 'Locate the file to crop or rotate this image' : !devUrl ? 'The picture appears once the site preview is running' : 'Crop or rotate the picture everywhere it is used; the original is kept'}
                 onClick={() => setCropping({ asset: sel, opening: snap.workspaceKey })}
               >
                 <Crop /> Crop and rotate…

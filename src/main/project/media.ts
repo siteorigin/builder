@@ -295,10 +295,13 @@ function jpegInfo(buf: Buffer): ImageInfo | null {
 /** The orientation in an extended WebP's EXIF chunk, which its header flags; 1 when it has none. */
 function webpOrientation(buf: Buffer): number {
   if (!(buf[20] & 0x08)) return 1;
-  for (let p = 12; p + 8 <= buf.length; ) {
+  // Within the RIFF container as it says it is, and only a chunk that is whole.
+  const end = Math.min(buf.length, buf.readUInt32LE(4) + 8);
+  for (let p = 12; p + 8 <= end; ) {
     const size = buf.readUInt32LE(p + 4);
+    if (p + 8 + size > end) return 1;
     if (buf.toString('ascii', p, p + 4) === 'EXIF') {
-      let tiff = buf.subarray(p + 8, Math.min(buf.length, p + 8 + size));
+      let tiff = buf.subarray(p + 8, p + 8 + size);
       // Some writers keep JPEG's "Exif\0\0" before the TIFF block.
       if (tiff.toString('latin1', 0, 6) === 'Exif\0\0') tiff = tiff.subarray(6);
       try {

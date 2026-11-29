@@ -65,6 +65,14 @@ describe('image dimensions', () => {
     // Metadata without an orientation, and none at all.
     expect(imageInfo(await base().withExif({ IFD0: { Artist: 'Ana' } }).toBuffer(), 'image/webp')).toEqual({ width: 96, height: 64, orientation: 1 });
     expect(imageInfo(await base().toBuffer(), 'image/webp')).toEqual({ width: 96, height: 64, orientation: 1 });
+    // An EXIF chunk that claims more than the file holds is no orientation at all.
+    const cut = Buffer.from(await base().withMetadata({ orientation: 6 }).toBuffer());
+    for (let p = 12; p + 8 <= cut.length; p += 8 + cut.readUInt32LE(p + 4) + (cut.readUInt32LE(p + 4) & 1))
+      if (cut.toString('ascii', p, p + 4) === 'EXIF') {
+        cut.writeUInt32LE(cut.length, p + 4);
+        break;
+      }
+    expect(imageInfo(cut, 'image/webp')).toEqual({ width: 96, height: 64, orientation: 1 });
   });
 
   it('reads the primary AVIF item’s extent, not a thumbnail’s, and applies its rotation', () => {
