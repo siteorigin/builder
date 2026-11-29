@@ -42,7 +42,7 @@ import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, reviewPages, reviewRoutes, reviewWidths, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult } from '@shared/review-edition';
 import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedPhotos, locationKeptNote, locationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanablePhotosMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
-import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion, type PendingNotes } from './project/session';
+import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
 import { DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
@@ -114,7 +114,7 @@ import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { formDestinationProblems } from '@engine/collection-sources';
 import { displayName } from '@engine/tree';
 import { LiveHostManager, type LiveGuestEdit, type LiveNotesAnswer } from './live/host';
-import { makeNote, notePlace, NotesStore, type NotesChange } from './project/notes';
+import { makeNote, NoteMoves, notePlace, NotesStore, type NotesChange } from './project/notes';
 import { NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type LiveNote, type LiveNoteResult, type LiveNotes, type NoteAuthorRole, type NoteDraft } from '@shared/live/notes';
 import { LiveGuestManager } from './live/guest';
 import { loopbackPreview } from './live/preview-proxy';
@@ -1299,20 +1299,13 @@ export class Controller {
     return { ok: false, error: { ...failed, message: scrubHostPaths(failed.message, dir ? [dir, homedir()] : [homedir()]).slice(0, MAX_MESSAGE_LENGTH) } };
   }
 
-  /**
-   * Make the note changes History moves over AI steps carry (#2000), in order, then let them go from History's record
-   * of what is pending. A move whose notes cannot be saved now stays pending, for reopening to finish.
-   */
-  private async notesFollow(session: ProjectSession, pending: readonly PendingNotes[]): Promise<void> {
+  /** History's pending note moves (#2000), made in order, one drain at a time (NoteMoves). */
+  private readonly noteMoves = new NoteMoves();
+
+  /** Make the note changes History moves over AI steps carry (#2000), for the project open in `session`. */
+  private notesFollow(session: ProjectSession): Promise<void> {
     const key = this.workspaceKey;
-    if (this.session !== session || !key) return;
-    const done: string[] = [];
-    for (const p of pending) {
-      const result = await this.noteChange(key, (_s, store) => store.applyChanges(p.changes, p.direction)).catch((): NotesChange => ({ ok: false, message: '', unavailable: true }));
-      if (!result.ok && result.unavailable) break;
-      done.push(p.id);
-    }
-    if (done.length && this.session === session) await session.notesApplied(done).catch(() => undefined);
+    return this.noteMoves.drain(session, (move) => (key ? this.noteChange(key, (_s, store) => store.applyChanges(move.changes, move.direction)) : Promise.resolve({ ok: false, message: '', unavailable: true })), () => this.session === session && !!key && this.workspaceKey === key && !session.readOnly);
   }
 
   /** The open project's notes as an AI request reads them (#2000), newest first; null when they cannot be read. */
@@ -2146,8 +2139,8 @@ export class Controller {
       this.copyPending(session);
     });
     // The pinned notes AI turns changed follow their History steps (#2000); a move a crash cut short is finished now.
-    session.on('notes', (pending: PendingNotes[]) => void this.notesFollow(session, pending));
-    if (!session.readOnly && session.notesPending().length) void this.notesFollow(session, session.notesPending());
+    session.on('notes', () => void this.notesFollow(session));
+    if (!session.readOnly && (session.notesPending().length || session.notesPendingUnreadable().length)) void this.notesFollow(session);
     session.on('history', () => {
       this.broadcast();
       // An AI request that ended lets the copies it held off be given (ProjectSession.fillCopies waits for it).

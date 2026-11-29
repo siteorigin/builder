@@ -171,6 +171,37 @@ export class NotesStore {
   }
 }
 
+/** A History move's note changes still to make (ProjectSession's PendingNotes). */
+export interface NoteMove {
+  id: string;
+  changes: NoteChange[];
+  direction: 'forward' | 'back';
+}
+
+/**
+ * Makes the note changes History moves over AI steps carry (#2000), then lets them go from History's record of what
+ * is pending. That record is the queue, drained in order and one drain at a time, so a later move never overtakes an
+ * earlier one; a move whose notes cannot be saved now holds back every move after it, for the next drain or reopening
+ * to finish. A record that is not one this app wrote is let go of without being made.
+ */
+export class NoteMoves {
+  private chain: Promise<void> = Promise.resolve();
+
+  drain(history: { notesPending(): NoteMove[]; notesPendingUnreadable(): string[]; notesApplied(ids: readonly string[]): Promise<void> }, apply: (move: NoteMove) => Promise<NotesChange>, current: () => boolean): Promise<void> {
+    const run = async () => {
+      if (!current()) return;
+      const done = history.notesPendingUnreadable();
+      for (const move of history.notesPending()) {
+        const result = await apply(move).catch((): NotesChange => ({ ok: false, message: '', unavailable: true }));
+        if (!result.ok && result.unavailable) break;
+        done.push(move.id);
+      }
+      if (done.length && current()) await history.notesApplied(done).catch(() => undefined);
+    };
+    return (this.chain = this.chain.then(run, run));
+  }
+}
+
 const GONE = 'That note has already been deleted.';
 /** The most the file may hold as it is written (indented), well past what MAX_NOTES_BYTES of notes takes. */
 const MAX_FILE_BYTES = MAX_NOTES_BYTES * 2;

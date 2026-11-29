@@ -28,7 +28,7 @@ import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ContextOv
 import { describeOps, InspectionLog, pagesTouched, type Viewport } from './report';
 import { narrowedInspection } from './layout-targets';
 import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, readsBriefNotes, updateBriefTool, withoutBriefAsks } from './brief-tools';
-import { NoteStage, noteChangeLabels, noteGuidance, notesAsked, notesNamed, noteToolHost } from './note-tools';
+import { NoteStage, noteChangeLabels, noteGuidance, notesAsked, notesNamed, noteToolHost, stillApplying } from './note-tools';
 import type { BriefWriteGrant } from '@shared/brief';
 import type { TaskWriteGrant } from '@shared/tasks';
 import { activityLabel } from './activity-label';
@@ -2212,15 +2212,17 @@ export class Orchestrator {
     const componentTask = !ask && authority.kind === 'site' && (userMsg.context?.task === 'component' || (CONTINUE.test(userMsg.text) && requestTask === 'component'));
     /** The request as its tools are chosen from: a pinned note quoted in it (Fix with AI, #2000) is a participant's words, never the author's. */
     const gateText = withoutNoteFeedback(userMsg.text);
+    /** And the request a "Continue" carries on, read the same way. */
+    const requestGate = request ? withoutNoteFeedback(request) : request;
     /** A request typed into the chat that asks for a component (or a "continue" of one): a small site run is given the tool that builds one whole. */
-    const componentAsked = !ask && (asksForComponent(gateText) || (CONTINUE.test(gateText) && !!request && asksForComponent(request)));
+    const componentAsked = !ask && (asksForComponent(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksForComponent(requestGate)));
     const svelteAsked = /\bsvelte\b/i.test(gateText);
     // So does a request for a collection: a small site run is then offered the tools that make and show one.
-    const collectionAsked = !ask && (asksForCollection(gateText, session.state) || (CONTINUE.test(gateText) && !!request && asksForCollection(request, session.state)));
-    const sourceAsked = asksForSource(gateText, session.state) || (CONTINUE.test(gateText) && !!request && asksForSource(request, session.state));
-    const performanceAsked = asksForPerformance(gateText) || (CONTINUE.test(gateText) && !!request && asksForPerformance(request));
+    const collectionAsked = !ask && (asksForCollection(gateText, session.state) || (CONTINUE.test(gateText) && !!requestGate && asksForCollection(requestGate, session.state)));
+    const sourceAsked = asksForSource(gateText, session.state) || (CONTINUE.test(gateText) && !!requestGate && asksForSource(requestGate, session.state));
+    const performanceAsked = asksForPerformance(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksForPerformance(requestGate));
     /** The author asks to find words, or change them wherever they are (#1948): only then is a run that may change the site offered the site-wide search and replace. */
-    const contentAsked = asksToFindText(gateText) || (CONTINUE.test(gateText) && !!request && asksToFindText(request));
+    const contentAsked = asksToFindText(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksToFindText(requestGate));
     /** The author asks to go to a page (#1357): only then is the run offered open_page. A collaborator's request never moves the host's editor. */
     const pageAsked = !run.delegation && asksToOpenPage(gateText, session.state);
     // The brief is the author's own (#518): only their own message, asking in so many words, lets a run change it
@@ -2249,11 +2251,11 @@ export class Orchestrator {
       !run.delegation &&
       !session.readOnly &&
       (asksForDownload(maskMentions(gateText)) ||
-        (CONTINUE.test(gateText) && !!request && asksForDownload(maskMentions(request))) ||
+        (CONTINUE.test(gateText) && !!requestGate && asksForDownload(maskMentions(requestGate))) ||
         // A conversation that has made one goes on offering it: "make another for the French pages".
         earlier.some((m) => m?.role === 'assistant' && storedGeneratedFiles(m.result?.files).length > 0));
     /** The author asks to save a component to their personal library, or to use one from it (#1970): only then may the run write to it, or insert from it. */
-    const libraryAsked = (asks: (text: string) => boolean) => !run.delegation && (asks(maskMentions(gateText)) || (CONTINUE.test(gateText) && !!request && asks(maskMentions(request))));
+    const libraryAsked = (asks: (text: string) => boolean) => !run.delegation && (asks(maskMentions(gateText)) || (CONTINUE.test(gateText) && !!requestGate && asks(maskMentions(requestGate))));
     const libraryWanted = { save: libraryAsked(asksToSaveToLibrary), use: libraryAsked(asksToUseLibrary) };
     /**
      * The author asks about pinned notes (#2000): only their own request reads them, never a guest's, and pins or
@@ -2308,12 +2310,13 @@ export class Orchestrator {
      * The run's History step, which names the guest a collaborator's request was for. Its access is asked once more as
      * the run is decided: one taken away while it finished leaves nothing of it.
      */
-    const completeRun = (named: string) => {
+    const completeRun = async (named: string) => {
       // A run that changed only the brief is named for that, never with the request's (or the reply's) private words.
       const label = briefOnly(executedOps) ? BRIEF_RUN_LABEL : tasksOnly(executedOps) ? TASK_RUN_LABEL : named;
       if (delegation) return session.completeRun(guestRunLabel(label, delegation.guestName), delegation.guestName, () => !run.abort.signal.aborted && !delegation.check());
-      // The pinned notes it pinned or resolved (#2000) are kept with its step, and undone with it.
-      const notes = noteStage.changes();
+      // The pinned notes it pinned or resolved (#2000) are kept with its step, and undone with it: only those that still
+      // change something, so Undo never reopens a note someone else resolved meanwhile.
+      const notes = noteStage.changes().length ? await stillApplying(noteStage.changes(), () => this.deps.notes!.list()) : [];
       // A request with a review edition to capture (#1984) is stopped, and undone, up to the moment its changes are kept.
       // So is one that stepped History (#2012): kept after a Stop, its changes would take away the step's Redo.
       return reviewQueued || stepped ? session.completeRun(label, undefined, () => !run.abort.signal.aborted, notes) : notes.length ? session.completeRun(label, undefined, undefined, notes) : session.completeRun(label);
@@ -2350,7 +2353,7 @@ export class Orchestrator {
     const editor: EditorTools = delegation
       ? {}
       : // A "continue" carries on a request that may have stepped History already: it never steps it again.
-        { preview: !!this.deps.controlPreview, history: !ask && !!session.stepHistoryForRun && !CONTINUE.test(userMsg.text), asked: { preview: asksForPreview(userMsg.text), history: asksForHistory(userMsg.text) } };
+        { preview: !!this.deps.controlPreview, history: !ask && !!session.stepHistoryForRun && !CONTINUE.test(gateText), asked: { preview: asksForPreview(gateText), history: asksForHistory(gateText) } };
     /** What Undo and Redo would step now, read as each step's tools are chosen. */
     const historyNext = () => {
       const h = session.historyInfo();
@@ -2937,7 +2940,10 @@ export class Orchestrator {
               stage: noteStage,
               pin: notesWanted.pin && !ask,
               resolve: notesWanted.resolve && !ask,
-              only: notesNamed(userMsg.text)
+              only: notesNamed(userMsg.text),
+              // A request that stepped History (#1405) changes no notes: the step is the author's own, never this turn's,
+              // and what it changes after it (#2012) is only the site.
+              blocked: () => (stepped ? 'This request stepped History, so it changes no notes. The author can ask again for that.' : null)
             })
           }
         : {}),
@@ -2957,6 +2963,8 @@ export class Orchestrator {
             stepHistory: async (direction: 'undo' | 'redo', count: number) => {
               if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
               if (stepped) return refused('CONFLICT', `This request already ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}: one History step per request. For another, the author can ask again or use the toolbar.`, false);
+              // Notes it pinned or resolved (#2000) are kept with its own step, which a History step leaves it without.
+              if (noteStage.changes().length) return refused('CONFLICT', `This request already pinned or resolved notes, which are kept with its own change, so it cannot also ${direction}. The author can ${direction} from the toolbar once it finishes.`, false);
               const r = await session.stepHistoryForRun!(runId, direction, count);
               if (r.ok) {
                 stepped = { direction, steps: count, ...(r.label ? { label: r.label } : {}) };
@@ -3877,21 +3885,19 @@ export class Orchestrator {
             const dev = needs(finalText, true);
             const review = await captureReview(left.length > 0 || !!dev.needs);
             await finish(left.length || dev.needs ? 'partial' : 'completed', `${finalText || `${said}.`}${reviewSaid(review)}`, { usage, changes: stepChanges(), ...reviewFields(review, left), ...dev });
-          } else if (noteStage.changes().length) {
-            // It changed only pinned notes (#2000): they are its step, which its turn's Undo takes back.
-            const committed = await completeRun(`AI: ${turnName(finalText, userMsg.text)}`);
-            msg.text = finalText;
-            const review = await captureReview(false);
-            await finish('completed', `${finalText || 'Done.'}${reviewSaid(review)}`, { usage, changes: noteChangeLabels(noteStage.changes()).map((label) => ({ label })), ...reviewFields(review, inspections.checks(session.state)), canUndo: committed });
           } else {
-            await completeRun('AI (no changes)');
+            // A run that changed only pinned notes (#2000) keeps them as its step, which its turn's Undo takes back.
+            const noted = noteStage.changes().length > 0;
+            const committed = await completeRun(noted ? `AI: ${turnName(finalText, userMsg.text)}` : 'AI (no changes)');
+            const kept: { changes?: Array<{ label: string }>; canUndo?: boolean } = committed && noted ? { changes: noteChangeLabels(noteStage.changes()).map((label) => ({ label })), canUndo: true } : {};
             msg.text = finalText;
             // Nothing landed, but the request asked for pages that a rejected or skipped change never made.
             const unfinished = [...[...macros.drafts.keys()].map((r) => `The page ${r} was not built.`), ...waiting.map((r) => `Links to ${r} do not go anywhere yet.`), ...(carried?.deferred ?? []).map(leftWaiting), ...missing().map(notCreated)];
             const review = await captureReview(unfinished.length > 0);
             if (unfinished.length)
-              await finish('no-changes', `This request is not finished: nothing was changed. ${unfinished.join(' ')}${carried?.deferred.length ? '' : ' Press Continue, or reply "continue", to try again.'}`, {
+              await finish(kept.canUndo ? 'partial' : 'no-changes', `This request is not finished: ${kept.canUndo ? 'only its note changes were kept' : 'nothing was changed'}. ${unfinished.join(' ')}${carried?.deferred.length ? '' : ' Press Continue, or reply "continue", to try again.'}`, {
                 usage,
+                ...kept,
                 checks: [...inspections.checks(session.state), ...unfinished.map((text): ChatCheck => ({ status: 'issue', text })), ...review.checks],
                 incomplete: true,
                 unfinished: unfinishedPages(),
@@ -3899,8 +3905,8 @@ export class Orchestrator {
                 ...needs(finalText, true)
               });
             // A request that only captured an edition changed nothing: stopped, it was stopped; not captured, it failed.
-            else if (review.outcome === 'stopped' || review.outcome === 'failed') await finish(review.outcome === 'stopped' ? 'cancelled' : 'failed', review.checks[0]?.text ?? 'The client review edition was not captured.', { usage, checks: inspections.checks(session.state) });
-            else await finish('no-changes', finalText || 'No changes were needed.', { usage, ...reviewFields(review, inspections.checks(session.state)), ...needs(finalText, true) });
+            else if (review.outcome === 'stopped' || review.outcome === 'failed') await finish(review.outcome === 'stopped' ? 'cancelled' : 'failed', review.checks[0]?.text ?? 'The client review edition was not captured.', { usage, ...kept, checks: inspections.checks(session.state) });
+            else await finish(kept.canUndo ? 'completed' : 'no-changes', finalText || (kept.canUndo ? 'Done.' : 'No changes were needed.'), { usage, ...kept, ...reviewFields(review, inspections.checks(session.state)), ...needs(finalText, !kept.canUndo) });
           }
           return;
         }

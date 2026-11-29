@@ -138,14 +138,15 @@ export function applyNoteChanges(notes: readonly LiveNote[], changes: readonly N
 
 /**
  * A note quoted in a request as feedback (#2000): who left it and in what role, then its words in curly quotes, with
- * any quote marks of its own made plain. `withoutNoteFeedback` takes the quote back out of a request, so the words a
- * participant wrote never decide which tools the author's request is offered.
+ * any quote marks of their own made plain. `withoutNoteFeedback` takes the whole quote back out of a request, its
+ * author's name too, so nothing a participant wrote decides which tools the author's request is offered.
  */
 export function quoteNoteFeedback(authorName: string, role: string, text: string): string {
-  return `${authorName} (${role}) wrote: “${text.replace(/["“”]/g, "'")}”`;
+  const plain = (t: string) => t.replace(/["“”]/g, "'");
+  return `Feedback note from ${plain(authorName)} (${role}): “${plain(text)}”`;
 }
 
-const QUOTED_FEEDBACK = /\bwrote: “[^”]*”/gu;
+const QUOTED_FEEDBACK = /\bFeedback note from [^“”\n]{1,200}? \((?:host|viewer|copy editor|collaborator)\): “[^”]*”/gu;
 export function withoutNoteFeedback(text: string): string {
-  return text.replace(QUOTED_FEEDBACK, 'wrote: (feedback)');
+  return text.replace(QUOTED_FEEDBACK, '(quoted feedback)');
 }

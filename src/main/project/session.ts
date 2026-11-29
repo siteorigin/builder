@@ -2399,7 +2399,9 @@ export class ProjectSession extends EventEmitter {
       const h = usableJournalHistory(journal.history) || older ? journal.history : null;
       const at = h ? h.entries.findIndex((e) => e?.runId === journal.finishRun) : -1;
       const docs = at >= 0 ? h!.entries[at].docs : null;
-      const blobs = docs && typeof docs === 'object' && Object.keys(docs).length ? Object.values(docs).flatMap((d) => (d && typeof d === 'object' ? [d.before, d.after] : [undefined])) : null;
+      // A step that changed only pinned notes (#2000) names no documents: its note changes are the evidence instead.
+      const notesOnly = !!docs && typeof docs === 'object' && !Object.keys(docs).length && notesOf(h!.entries[at], 'forward').length > 0;
+      const blobs = docs && typeof docs === 'object' && Object.keys(docs).length ? Object.values(docs).flatMap((d) => (d && typeof d === 'object' ? [d.before, d.after] : [undefined])) : notesOnly ? [] : null;
       let whole = at >= 0 && at < h!.cursor && !!blobs && (await Promise.all(blobs.map((b) => (b === null ? true : this.getBlob(String(b)).then(() => true, () => false))))).every(Boolean);
       // The step must cover every file the marked run changed, from its checkpoint to what it left.
       if (whole && run?.paths && typeof run.paths === 'object')
@@ -2793,7 +2795,7 @@ export class ProjectSession extends EventEmitter {
       ? Object.keys(step).length
         ? this.planHistory(step, opts, this.revision + 1)
         : null
-      : opts.history !== false && Object.keys(changed).length
+      : opts.history !== false && (Object.keys(changed).length || opts.notes?.length)
         ? this.planHistory(changed, opts, this.revision + 1)
         : opts.cursor !== undefined
           ? { history: withNotesPending({ ...this.history, cursor: opts.cursor }, opts.notesPending), pruned: false, entryId: undefined }
@@ -6490,13 +6492,22 @@ export class ProjectSession extends EventEmitter {
    * them on opening, as a move made just before a crash left them, and then lets them go (notesApplied).
    */
   notesPending(): PendingNotes[] {
-    return [...(this.history.notesPending ?? [])];
+    // Only records this app wrote: a damaged one is never made, so it cannot spoil the notes (notesApplied lets it go).
+    return (Array.isArray(this.history.notesPending) ? this.history.notesPending : []).filter(
+      (p) => !!p && typeof p.id === 'string' && (p.direction === 'forward' || p.direction === 'back') && Array.isArray(p.changes) && p.changes.length > 0 && p.changes.every((c) => NOTE_CHANGE_SCHEMA.safeParse(c).success)
+    );
+  }
+
+  /** Pending records that are not ones this app wrote, to let go of without making them. */
+  notesPendingUnreadable(): string[] {
+    const fine = new Set(this.notesPending().map((p) => p.id));
+    return (Array.isArray(this.history.notesPending) ? this.history.notesPending : []).flatMap((p) => (p && typeof p.id === 'string' && !fine.has(p.id) ? [p.id] : []));
   }
 
   /** The notes now have these moves' changes (or never will): they are no longer pending. */
   notesApplied(ids: readonly string[]): Promise<void> {
     return this.serialize(async () => {
-      const left = (this.history.notesPending ?? []).filter((p) => !ids.includes(p.id));
+      const left = (Array.isArray(this.history.notesPending) ? this.history.notesPending : []).filter((p) => !ids.includes(p?.id));
       if (left.length === (this.history.notesPending ?? []).length || this.readOnly || this.unsettled || !(await this.stillOwner())) return;
       const { notesPending: _gone, ...rest } = this.history;
       await this.installHistory(left.length ? { ...rest, notesPending: left } : rest);
