@@ -86,7 +86,7 @@ const constrained = { toolCalling: 'constrained-json' as const, contextWindowTok
 describe('upsert_collection_entry writes an entry’s address, search settings and featured image alt text', () => {
   it('writes each one, reads back the ones it has, and clears each with its empty value', async () => {
     const { h, now } = host(site());
-    const set = { slug: 'spring-studio', featuredImageAlt: 'The kiln at dusk', seoTitle: 'Spring at Riverside', description: 'Twenty makers open their doors.', socialImage: SHARE.id, canonical: 'https://example.org/spring/', noindex: true, searchHidden: true };
+    const set = { slug: 'spring-studio', featuredImageAlt: 'The kiln at dusk', seoTitle: 'Spring at Riverside', seoDescription: 'Twenty makers open their doors.', socialImage: SHARE.id, canonical: 'https://example.org/spring/', noindex: true, searchHidden: true };
     const r = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', ...set });
     expect(r.ok, JSON.stringify(r.content)).toBe(true);
     expect(r.content).toMatchObject({ slug: 'spring-studio', route: '/blog/spring-studio/' });
@@ -98,13 +98,13 @@ describe('upsert_collection_entry writes an entry’s address, search settings a
     const read = (await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content;
     expect(read).toMatchObject(set);
     // Every one cleared: the post falls back to its title, excerpt, featured image, library alt text and own address.
-    const cleared = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', featuredImageAlt: null, seoTitle: '', description: '', socialImage: null, canonical: '', noindex: false, searchHidden: false });
+    const cleared = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', featuredImageAlt: null, seoTitle: '', seoDescription: '', socialImage: null, canonical: '', noindex: false, searchHidden: false });
     expect(cleared.ok, JSON.stringify(cleared.content)).toBe(true);
     const after = now().collections.posts.entries.en_spring;
     expect(after.featuredImageAlt).toBeUndefined();
     expect(after.seo).toBeUndefined();
     const again = (await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content;
-    for (const k of ['featuredImageAlt', 'seoTitle', 'description', 'socialImage', 'canonical', 'noindex', 'searchHidden']) expect(again, k).not.toHaveProperty(k);
+    for (const k of ['featuredImageAlt', 'seoTitle', 'seoDescription', 'socialImage', 'canonical', 'noindex', 'searchHidden']) expect(again, k).not.toHaveProperty(k);
     expect(again.slug).toBe('spring-studio');
     // Each switch on its own.
     expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', searchHidden: true })).ok).toBe(true);
@@ -134,7 +134,7 @@ describe('upsert_collection_entry writes an entry’s address, search settings a
     expect(pinned.tools.map((t) => t.name)).not.toContain('reorder_collection_entries');
     expect(pinned.tools.map((t) => t.name)).not.toContain('update_collection_term');
     const { h, now } = host(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', label: 'the post “Spring open studio”' });
-    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', description: 'Twenty makers.' })).ok).toBe(true);
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', seoDescription: 'Twenty makers.' })).ok).toBe(true);
     const moved = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', slug: 'elsewhere' });
     expect(moved.content.error?.code).toBe('SCOPE_MISMATCH');
     expect(now().collections.posts.entries.en_spring.slug).toBe('spring-open-studio');

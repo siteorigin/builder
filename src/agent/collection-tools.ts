@@ -90,8 +90,6 @@ export const UPSERT_ENTRY_ARGS = z
     featuredImage: z.string().min(1).max(80).nullable().optional().describe('A library image\'s assetId (an image attached to the request, or from search_assets); null removes it.'),
     featuredImageAlt: z.string().max(TEXT_LIMITS.imageAlt).nullable().optional().describe('Featured image alt text. "" or null: the library\'s.'),
     slug: z.string().min(1).max(400).optional().describe('Its address\'s last part ("spring-sale"); the old one keeps working.'),
-    seoTitle: z.string().max(TEXT_LIMITS.seoTitle).optional().describe('Search title. "" resets.'),
-    description: z.string().max(TEXT_LIMITS.pageDescription).optional().describe('Search description. "" resets.'),
     socialImage: z.string().min(1).max(80).nullable().optional().describe('Sharing image assetId; null resets.'),
     canonical: z.string().max(CANONICAL_URL_MAX).optional().describe('https://… of the original. "" resets.'),
     noindex: z.boolean().optional().describe('Ask search engines not to list it; it stays published.'),
@@ -338,12 +336,10 @@ export function bodyPart(body: RichText, pages: ProjectState['pages'], collectio
   }
 }
 
-/** An entry's own search settings as upsert_collection_entry writes them: only those it has. */
+/** An entry's other search settings as upsert_collection_entry writes them, beside seoTitle and seoDescription: only those it has. */
 function entrySeo(entry: EntryDoc): Record<string, unknown> {
   const seo = entry.seo && typeof entry.seo === 'object' ? entry.seo : {};
   return given({
-    seoTitle: seo.title || undefined,
-    description: seo.description || undefined,
     socialImage: seo.socialImage || undefined,
     canonical: seo.canonical || undefined,
     noindex: seo.noindex === true ? true : undefined,
