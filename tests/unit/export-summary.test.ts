@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { explainBuildFailure } from '../../src/main/export';
 import { applyOperations } from '@engine/apply';
 import { publicationPlan } from '@generator/checks';
-import { dialogFixes, dialogFixLines, draftEntriesSentence, entryCounts, exportedCounts, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText } from '../../src/renderer/src/lib/export-summary';
+import { dialogFixes, dialogFixLines, draftEntriesSentence, entryCounts, exportedCounts, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText } from '../../src/renderer/src/lib/export-summary';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const entry = (collectionId: string, id: string, draft: boolean): EditOperation => ({ type: 'entry.create', collectionId, entryId: id, title: `Entry ${id}`, publishedAt: '2026-01-12', draft });
@@ -277,5 +277,26 @@ describe('the page a failed website export offers to open (#1851)', () => {
     const moved = { ...rest, [other.id]: { ...other, route: '/visit/contact/' } };
     expect(failedExportPage({ ok: false, message: 'The production build failed while building the Contact page (/visit/contact/).', pageId: contact.id }, moved)).toBeNull();
     expect(failedExportPage({ ok: true, message: 'Exported (/contact/).', pageId: contact.id }, s.pages)).toBeNull();
+  });
+
+  it('opens the collection layout of the post the build was working on, never another post in its place (#1852)', () => {
+    const s = blog();
+    const post = siteEntries(s).find((e) => e.entry.id === 'en_aaaa2')!;
+    const r = explainBuildFailure(s, { ...failure, logs: ['Error: boom', `Failed to prerender \`${post.route}\``] });
+    expect(r.layout).toEqual({ collectionId: 'posts', entryId: 'en_aaaa2' });
+    expect(failedExportLayout({ ok: false, ...r }, s)).toEqual({ collectionId: 'posts', entryId: 'en_aaaa2', label: 'Posts layout' });
+    // The layout's failure is no page's, whatever page now has the address.
+    expect(failedExportPage({ ok: false, ...r, message: `x (${post.route})` }, { ...s.pages, pg_x: page('X', post.route) })).toBeNull();
+    // A post since removed is not shown by another, and a removed collection leads nowhere.
+    expect(failedExportLayout({ ok: false, ...r }, run(s, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_aaaa2' } as EditOperation))).toBeNull();
+    expect(failedExportLayout({ ok: false, layout: { collectionId: 'gone', entryId: 'en_aaaa2' } }, s)).toBeNull();
+    expect(failedExportLayout({ ok: true, ...r }, s)).toBeNull();
+  });
+
+  it('opens a collection’s index layout only while it has one to open', () => {
+    const s = blog();
+    const target = { ok: false, layout: { collectionId: 'posts', archive: true as const } };
+    expect(failedExportLayout(target, s)).toBeNull();
+    expect(failedExportLayout(target, run(s, { type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' } as EditOperation))).toEqual({ collectionId: 'posts', archive: true, label: 'Posts index layout' });
   });
 });

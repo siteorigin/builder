@@ -3,6 +3,9 @@ import { createStarterState } from '../../src/catalogue/starters';
 import { hidePaths, stripTerminal } from '../../src/main/build-failure';
 import { explainBuildFailure } from '../../src/main/export';
 import { serializeBuildError } from '../../src/runtime/build-diagnostics';
+import { applyOperations } from '@engine/apply';
+import { siteEntries } from '@shared/collections';
+import type { EditOperation } from '@shared/ops';
 
 const state = () => createStarterState('business', 'Studio', false);
 const ctx = { appVersion: '1.2.3', platform: 'darwin arm64', roots: [{ path: '/var/folders/ab/T/export-1/project', label: '<project>' }, { path: '/var/folders/ab/T/export-1', label: '<temp>' }, { path: '/Users/ada', label: '~' }] };
@@ -155,6 +158,34 @@ describe('explaining a failed production build', () => {
     const r = explainBuildFailure(s, { error: 'x', failure: { message: 'Build failed', cause: { message: 'Unexpected token', id: '<project>/src/routes/visit/contact/+page.svelte', loc: { line: 7 } } }, logs: [] }, ctx);
     expect(r.message).toBe('The production build failed while building the Visit contact page (/visit/contact/).');
     expect(r.pageId).toBe('pg_visitcontact');
+  });
+
+  it('leads to the collection layout of the entry or index it was building (#1852)', () => {
+    let s = applyOperations(state(), [
+      { type: 'collection.create', collectionId: 'posts', route: '/blog/' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_opening', title: 'First opening', draft: false }
+    ] as EditOperation[]).state;
+    const route = siteEntries(s).find((e) => e.entry.id === 'en_opening')!.route;
+    const r = explainBuildFailure(s, { error: 'Prerendering failed', logs: ['Error: boom', `500 ${route} (linked from /blog/)`] }, ctx);
+    expect(r.message).toBe(`The production build failed while building ${route}.`);
+    expect(r.pageId).toBeUndefined();
+    expect(r.layout).toEqual({ collectionId: 'posts', entryId: 'en_opening' });
+    // Under the site's public address path, as the build names it.
+    s = structuredClone(s);
+    s.site.baseUrl = 'https://example.com/studio';
+    expect(explainBuildFailure(s, { error: 'Prerendering failed', logs: ['Error: boom', `500 /studio${route} (linked from /studio/blog/)`] }, ctx).layout).toEqual({ collectionId: 'posts', entryId: 'en_opening' });
+    // The collection's index leads to its index layout, once it has one: the ready-made cards have none to edit.
+    const index = (st: typeof s) => explainBuildFailure(st, { error: 'Prerendering failed', logs: ['Error: boom', '500 /studio/blog/ (linked from /studio)'] }, ctx);
+    expect(index(s).message).toBe('The production build failed while building /studio/blog/.');
+    expect(index(s).layout).toBeUndefined();
+    const designed = applyOperations(s, [{ type: 'collection.update', collectionId: 'posts', archiveTemplate: 'start' }] as EditOperation[]).state;
+    expect(index(designed).layout).toEqual({ collectionId: 'posts', archive: true });
+    // A draft has no page on the website to lead to.
+    const draft = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_opening', draft: true }] as EditOperation[]).state;
+    expect(explainBuildFailure(draft, { error: 'Prerendering failed', logs: ['Error: boom', `500 /studio${route} (linked from /studio/blog/)`] }, ctx).layout).toBeUndefined();
+    // A page is still the page, and an address the site does not have leads nowhere.
+    expect(explainBuildFailure(s, { error: 'Prerendering failed', logs: ['Error: boom', '500 /studio/about/ (linked from /studio)'] }, ctx).layout).toBeUndefined();
+    expect(explainBuildFailure(s, { error: 'Prerendering failed', logs: ['404 /studio/old-page (linked from /studio)'] }, ctx).layout).toBeUndefined();
   });
 
   it('names a route that is not one of the pages', () => {

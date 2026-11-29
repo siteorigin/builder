@@ -6767,7 +6767,7 @@ export class Controller {
    * the checks under way are called off and no more are begun. Nothing when there is no browser to open them in, or
    * the project closes meanwhile (the export then stops as it is put in place).
    */
-  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false): Promise<{ stop?: { message: string; warnings: string[]; details: string }; unchecked?: string; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
+  private async openBuiltPages(s: ProjectSession, out: string, live: ProjectState, node = false): Promise<{ stop?: ReturnType<typeof brokenPagesStop>; unchecked?: string; checks?: Array<{ page: ReviewPage; check: PageCheck }> }> {
     const check = this.pageCheck;
     const pages = reviewPages(live);
     if (!check || !pages.length || this.session !== s) return {};
