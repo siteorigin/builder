@@ -218,6 +218,23 @@ describe('Tabbed showcase', () => {
     expect(textAfter(html, tagsWith(html, 'role', 'tab')[0])).toBe('Tab 1');
   });
 
+  it('leaves the picture frame out of a tab with no picture chosen, and keeps it for one with a picture (#2036)', async () => {
+    // The sample tabs have no pictures chosen: no empty frame, a text-only panel, and nothing for Project health to warn about.
+    const { state, node } = inserted(SHOWCASE);
+    let html = await renderHome(state);
+    expect(html).not.toContain('tabs__frame');
+    expect(tagsWith(html, 'role', 'tabpanel').every((t) => attrOf(t, 'class')!.includes('tabs__panel--text'))).toBe(true);
+    expect(validateState(state).filter((d) => d.code === 'IMAGE_UNFILLED' && d.nodeId === node.id)).toEqual([]);
+    // A tab that has a picture keeps the framed picture beside its copy; the others stay text-only.
+    const imaged = sampleTabs({ image: { assetId: 'asset-1', alt: 'A desk' } });
+    const withAsset = fresh();
+    withAsset.assets.assets['asset-1'] = { id: 'asset-1', name: 'asset-1', file: 'static/assets/asset-1.jpg', mime: 'image/jpeg', bytes: 1, width: 10, height: 10, hash: 'x', kind: 'image', createdAt: '' };
+    html = await renderHome(inserted(SHOWCASE, { tabs: imaged }, withAsset).state);
+    expect(html.match(/tabs__frame/g)).toHaveLength(1);
+    const panels = tagsWith(html, 'role', 'tabpanel').map((t) => attrOf(t, 'class')!.includes('tabs__panel--text'));
+    expect(panels).toEqual([false, true, true]);
+  });
+
   it('follows the tone a placement chooses', async () => {
     for (const tone of ['muted', 'inverse']) {
       const { state, def: placed } = inserted(SHOWCASE, undefined, fresh());
