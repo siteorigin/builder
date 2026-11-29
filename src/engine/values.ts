@@ -1,6 +1,6 @@
 import type { ChoiceOption, ImageValue, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema } from '@shared/types';
 import { canonicalRels } from '@shared/link-rel';
-import { articleOnly, cleanBlocks, endsWithBreak, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, headingRowEnds, isTableBlock, startsHeadlessTable, tableFits, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns } from '@shared/richtext';
+import { articleOnly, cleanBlocks, endsWithBreak, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, endsInFence, headingRowEnds, isTableBlock, startsHeadlessTable, tableFits, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns } from '@shared/richtext';
 import { collectionRoutes, findEntry } from '@shared/collections';
 import { collectionIndexRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
@@ -256,7 +256,7 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     for (const x of v) {
       const text = typeof x === 'string' || typeof x === 'number' ? String(x) : null;
       const prev = parts[parts.length - 1];
-      if (isArticle && text !== null && typeof prev === 'string') parts[parts.length - 1] = `${prev}${endsWithBreak(prev) || (startsHeadlessTable(text) && !headingRowEnds(prev)) ? '\n\n' : '\n'}${text}`;
+      if (isArticle && text !== null && typeof prev === 'string') parts[parts.length - 1] = `${prev}${!endsInFence(prev) && (endsWithBreak(prev) || (startsHeadlessTable(text) && !headingRowEnds(prev))) ? '\n\n' : '\n'}${text}`;
       else parts.push(text ?? x);
     }
     blocks = parts.flatMap((x) => {

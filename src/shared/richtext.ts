@@ -668,6 +668,17 @@ const DELIMITER_RE = /^ {0,3}\|(?:\s*:?-+:?\s*\|)+\s*$/;
 /** Whether text starts with a table's line of dashes: a table without headings, as the text form writes one. */
 export const startsHeadlessTable = (text: string): boolean => DELIMITER_RE.test(text.split(/\r?\n/, 1)[0]);
 
+/** Whether text ends inside a fenced block of code that is still open. */
+export function endsInFence(text: string): boolean {
+  let open: string | null = null;
+  for (const line of text.split(/\r?\n/)) {
+    if (open) {
+      if (new RegExp(`^ {0,3}\`{${open.length},}\\s*$`).test(line)) open = null;
+    } else open = FENCE_RE.exec(line)?.[1] ?? null;
+  }
+  return open !== null;
+}
+
 /** Whether text ends in a table's one row so far, which a line of dashes next makes its row of headings. */
 export function headingRowEnds(text: string): boolean {
   const lines = text.split(/\r?\n/);

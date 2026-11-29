@@ -289,6 +289,11 @@ describe('formatting post text has no form for (#1506)', () => {
     // Nested items keep their depth, and a fenced block keeps its tabs and what a reference definition looks like in it.
     expect(md('- A\n  - B\n    - C').blocks).toEqual([{ type: 'ul', items: [[{ text: 'A' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'B' }]] }, { type: 'ul', depth: 2, items: [[{ text: 'C' }]] }]);
     expect(md('```\n\tif (a)\n```js\n[example]: /target\n```').blocks).toEqual([{ type: 'pre', spans: [{ text: '\tif (a)\n```js\n[example]: /target' }] }]);
+    expect(md('9. A\n10. B\n\n       - C').blocks).toEqual([{ type: 'ol', items: [[{ text: 'A' }], [{ text: 'B' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'C' }]] }]);
+    // A table larger than a post's table can be keeps its words, a row a paragraph, and the review says so.
+    const big = read(`<table><tr>${Array.from({ length: 31 }, (_, i) => `<td>c${i}</td>`).join('')}</tr></table>`);
+    expect(big.blocks).toEqual([{ type: 'p', spans: [{ text: Array.from({ length: 31 }, (_, i) => `c${i}`).join(' · ') }] }]);
+    expect(big.notes).toEqual(['A table larger than a post’s table can be became plain lines of text.']);
     expect(md('Above\n\n---\n\nBelow').blocks).toEqual([{ type: 'p', spans: [{ text: 'Above' }] }, { type: 'hr' }, { type: 'p', spans: [{ text: 'Below' }] }]);
   });
 });

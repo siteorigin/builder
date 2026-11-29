@@ -469,8 +469,9 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
       endPara();
       const ordered = /\d/.test(first[2]);
       const indent = first[1].length;
-      // Where the first item's words start: a line indented that far goes on in its item.
-      const item0Width = indent + first[2].length + Math.min(first[3].length || 1, 4);
+      // Where the current item's words start: a line indented that far goes on in it.
+      const wordsAt = (m: RegExpExecArray) => m[1].length + m[2].length + Math.min(m[3].length || 1, 4);
+      let item0Width = wordsAt(first);
       const items: ListItem[] = [];
       let blank = false;
       while (i < lines.length) {
@@ -480,6 +481,7 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
         const item = sibling && sibling[1].length <= indent ? sibling : null;
         if (item && /\d/.test(item[2]) === ordered) {
           items.push({ ordered, lines: [item[4]] });
+          item0Width = wordsAt(item);
           blank = false;
         } else if (!l.trim()) {
           blank = true;

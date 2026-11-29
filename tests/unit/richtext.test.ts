@@ -976,6 +976,8 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
     expect(body(['A\\', 'B'])).toEqual([{ type: 'p', spans: [{ text: 'A\n' }] }, { type: 'p', spans: [{ text: 'B' }] }]);
     const headless = '| --- | --- |\n| a | b |';
     expect(body([headless, headless]).filter((b) => b.type === 'table')).toHaveLength(2);
+    // Inside a fence, a line ending in a backslash or looking like a line of dashes is code like any other.
+    expect(body(['```sh', 'echo a\\', '| --- |', '```'])).toEqual([{ type: 'pre', spans: [{ text: 'echo a\\\n| --- |' }] }]);
     expect(body(['- One', '  - Two'])).toEqual([{ type: 'ul', items: [[{ text: 'One' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'Two' }]] }]);
   });
 

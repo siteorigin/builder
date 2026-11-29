@@ -215,6 +215,10 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     await writer({ html: '<ul><li>A<ul><li>B</li></ul><ol><li>C</li></ol></li></ul>' }, 'B');
     await page.keyboard.press('Shift+Tab');
     expect(await html()).toBe('<ul><li>A</li><li>B<ol><li>C</li></ol></li></ul>');
+    // Words of the item after its list stay its own.
+    await writer({ html: '<ul><li>A<ul><li>B</li></ul><strong>tail</strong></li></ul>' }, 'B');
+    await page.keyboard.press('Shift+Tab');
+    expect(await html()).toBe('<ul><li>A<strong>tail</strong></li><li>B</li></ul>');
   });
 
   it('keeps the caret in place when a paragraph with a line break becomes a block of code', async () => {
@@ -236,6 +240,10 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     await writer({ html: '<ul><li>A<ul><li>B</li></ul></li></ul>' }, 'B');
     expect(await paste('', '', '<ul><li>X</li></ul><p>after</p>')).toBe(true);
     expect(await read()).toEqual([{ type: 'ul', items: [[{ text: 'A' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'B' }], [{ text: 'X' }]] }, p('after')]);
+    // Items pasted after another block start at the top, side by side.
+    await writer({ html: '<ul><li>A<ul><li>B</li></ul></li></ul>' }, 'B');
+    expect(await paste('', '', '<h2>Title</h2><ul><li>X</li><li>Y</li></ul>')).toBe(true);
+    expect(await read()).toEqual([{ type: 'ul', items: [[{ text: 'A' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'B' }]] }, { type: 'h2', spans: [{ text: 'Title' }] }, { type: 'ul', items: [[{ text: 'X' }], [{ text: 'Y' }]] }]);
     // After a pasted block of code, typing goes on below it.
     await writer({ html: '<p><br></p>' });
     expect(await paste('', '', '<pre>abc</pre>')).toBe(true);
@@ -252,5 +260,8 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
       })()`);
     expect(await at(1, 0)).toBe('LI:0:inner');
     expect(await at(2, 1)).toBe('TD:1:outer');
+    // A list of empty items is no block of the stored text.
+    await writer({ html: '<ul><li>A<ul><li><br></li></ul></li></ul><h2>Same</h2><blockquote>Same</blockquote>' });
+    expect(await page.evaluate<string>(`postDom.revealWords(document.getElementById('body'), { block: 2, start: 0, end: 4, words: 'Same' })?.tagName`)).toBe('BLOCKQUOTE');
   });
 });

@@ -12,7 +12,7 @@
  * forward, so a damaged post is read in one pass. Its size is capped by the file it came from.
  */
 import type { LinkValue, RichText } from '@shared/types';
-import { richTextToPlain } from '@shared/richtext';
+import { cleanBlocks, isTableBlock, richTextToPlain, tableAsParagraphs, tableFits } from '@shared/richtext';
 import { blocksFromDom, type RichDomNode } from '@shared/richtext-tree';
 import { relsFromAttribute } from '@shared/link-rel';
 
@@ -25,6 +25,8 @@ export interface HtmlReport {
   /** Embedded videos and posts kept as a link to their address. */
   embedLinks: number;
   forms: number;
+  /** Tables larger than an article's table holds, kept as plain paragraphs, one a row. */
+  tables: number;
   /** WordPress shortcodes removed, by name. */
   shortcodes: string[];
   /** Galleries some of whose pictures were left out: how many each named, and how many of those the export lacks. */
@@ -47,7 +49,7 @@ export interface HtmlReport {
   ticked: number;
 }
 
-export const emptyReport = (): HtmlReport => ({ scripts: 0, embeds: [], embedLinks: 0, forms: 0, shortcodes: [], galleries: [], galleryOverflow: 0, droppedLinks: 0, raised: 0, struck: 0, ticked: 0, footnotes: 0, lostFootnotes: 0, inPostLinks: 0 });
+export const emptyReport = (): HtmlReport => ({ scripts: 0, embeds: [], embedLinks: 0, forms: 0, tables: 0, shortcodes: [], galleries: [], galleryOverflow: 0, droppedLinks: 0, raised: 0, struck: 0, ticked: 0, footnotes: 0, lostFootnotes: 0, inPostLinks: 0 });
 
 /** A block-editor footnote: its ID, as the text's number names it, and its text as HTML. */
 export interface Footnote {
@@ -726,7 +728,14 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
   const tree = convert(parsed, opts, report, false, places);
   const { blocks, droppedLinks } = blocksFromDom(tree, {}, { link: opts.link });
   report.droppedLinks += droppedLinks;
-  return blocks;
+  // A table larger than an article's table holds keeps its words, a row a paragraph, so the post still imports.
+  return cleanBlocks(
+    blocks.flatMap((b) => {
+      if (!isTableBlock(b) || tableFits(b.rows)) return [b];
+      report.tables++;
+      return tableAsParagraphs(b);
+    })
+  );
 }
 
 /** `fn` applied to the parts of `html` outside its code (`<pre>` and `<code>`), which stays as written. */

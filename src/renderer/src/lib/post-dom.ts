@@ -512,7 +512,12 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   const tail = { ...line, spans: after };
   // Pasted into a list inside a list item, a pasted list goes in at that depth and deeper.
   const base = line.kind === 'li' ? (line.depth ?? 0) : 0;
-  const middle = linesOf(pasted).map((l) => (l.kind === 'li' && base ? { ...l, depth: (l.depth ?? 0) + base } : l));
+  // Only the items it starts with: after another block, the lists it holds start at the top.
+  let leading = true;
+  const middle = linesOf(pasted).map((l) => {
+    if (l.kind !== 'li') leading = false;
+    return l.kind === 'li' && leading && base ? { ...l, depth: (l.depth ?? 0) + base } : l;
+  });
   let caret: { line: PasteLine; offset: number };
   if (middle[0].kind === 'p' && spansWords(before)) head.spans = [...head.spans, ...(middle.shift() as { spans: RichSpan[] }).spans];
   const last = middle[middle.length - 1];
@@ -710,21 +715,22 @@ function textRuns(root: HTMLElement): Array<{ block: number; item?: number; el: 
   const has = (el: Element) => !!wordsOf(el).trim();
   const ownWords = (li: Element) => [...li.childNodes].some((c) => !(c instanceof Element && listKind(c)) && !!(c.textContent ?? '').trim());
   const list = (el: Element) => {
-    block++;
+    // A list block counts only once it keeps an item (a list of empty items is not kept).
+    let opened = false;
     let item = 0;
-    let goesOn = false;
     for (const li of el.children) {
       if (li.tagName !== 'LI') continue;
       const inner = [...li.children].filter((c) => listKind(c));
       if (!ownWords(li) && !inner.length) continue;
-      if (goesOn) {
+      if (!opened) {
         block++;
         item = 0;
-        goesOn = false;
+        opened = true;
       }
       out.push({ block, item: item++, el: li as HTMLElement });
       for (const c of inner) list(c);
-      goesOn = inner.length > 0;
+      // The items after a list inside this one go on in a block of their own.
+      if (inner.length) opened = false;
     }
   };
   for (const b of root.children) {
@@ -890,7 +896,7 @@ export function outdentItem(root: HTMLElement): boolean {
   keepingCaret(item.li, () => {
     const after = [...item.list.children].slice([...item.list.children].indexOf(item.li) + 1);
     // The lists its item holds after this one come along too, so the text reads in the same order.
-    const later = [...parent.children].slice([...parent.children].indexOf(item.list) + 1);
+    const later = [...parent.children].slice([...parent.children].indexOf(item.list) + 1).filter((c) => listKind(c));
     if (after.length) {
       const rest = item.list.cloneNode(false) as HTMLElement;
       rest.append(...after);
@@ -1233,8 +1239,9 @@ export function toggleCode(root: HTMLElement): boolean {
   if (!sel?.rangeCount) return false;
   const held = heldCode(root);
   if (held) {
-    keepingCaret(held, () => {
-      const parent = held.parentElement as HTMLElement;
+    const parent = held.parentElement as HTMLElement;
+    // Counted within the element the code's words stay in.
+    keepingCaret(parent, () => {
       held.replaceWith(...held.childNodes);
       parent.normalize();
       return parent;
