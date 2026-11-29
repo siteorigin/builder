@@ -55,7 +55,7 @@ import { checkCanonicalUrl } from '@shared/seo';
 import { isWebMcpForm, toolOverrides, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_MAX, webMcpToolName } from '@shared/webmcp';
 import { checkSearchEndpoint, checkSearchPathPrefix } from '@shared/site-search';
 import { codeProblemText, globalCssProblem, hasCode, headCodeProblem } from '@shared/site-code';
-import { fathomIdText, fathomSiteIdProblem } from '@shared/integrations';
+import { integration, integrationFieldProblem, isIntegrationId } from '@shared/integrations';
 import { feedRowFields } from '@shared/entry-feed';
 import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, collectionRouteOwner, findEntry, hasArchivePages, keptPublishedAddresses, siteEntries } from '@shared/collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
@@ -3867,6 +3867,8 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     }
   }
   if (op.integrations !== undefined) setIntegrations(s, op.integrations);
+  if (op.privacyConsent === true) s.privacyConsent = true;
+  else if (op.privacyConsent === false) delete s.privacyConsent;
   // The header menu keeps its own order unless it follows the pages (engine/header-order.ts): stored only then.
   if (op.headerMenuOrder !== undefined) {
     if (op.headerMenuOrder === 'follow') s.headerMenuOrder = 'follow';
@@ -3905,18 +3907,41 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
 }
 
 /**
- * Adds, changes or removes the integrations given (shared/integrations.ts), leaving the others as they are. The
- * integrations are stored only while one is added.
+ * Adds, changes or removes the integrations given (shared/integrations.ts), leaving the others as they are. Of one
+ * given, only the settings given change, each checked: a new one needs every setting it cannot work without, and an
+ * optional one given as "" is left out. One a hand edit left unusable keeps its other settings as they are, so they
+ * can be corrected one at a time (the diagnostics say which). The integrations are stored only while one is added.
  */
 function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site.update'>['integrations']>): void {
-  const next: SiteIntegrations = site.integrations && typeof site.integrations === 'object' ? { ...site.integrations } : {};
-  if (patch.fathom === null) delete next.fathom;
-  else if (patch.fathom !== undefined) {
-    const problem = fathomSiteIdProblem(patch.fathom.siteId);
-    if (problem) fail(`Fathom Analytics: ${problem}`);
-    next.fathom = { siteId: fathomIdText(patch.fathom.siteId) };
+  const next: Record<string, unknown> = site.integrations && typeof site.integrations === 'object' && !Array.isArray(site.integrations) ? { ...site.integrations } : {};
+  for (const [id, given] of Object.entries(patch)) {
+    if (!isIntegrationId(id) || given === undefined) continue;
+    if (given === null) {
+      delete next[id];
+      continue;
+    }
+    const { name, fields } = integration(id);
+    const existing = !!next[id] && typeof next[id] === 'object' && !Array.isArray(next[id]);
+    const before = existing ? (next[id] as Record<string, unknown>) : {};
+    // Its own settings as stored, broken ones too (each corrected on its own); any it does not have (a hand edit's
+    // misspelling) go, so correcting it in Site settings leaves nothing behind that keeps it from running.
+    const settings: Record<string, unknown> = Object.fromEntries(fields.filter((f) => before[f.key] !== undefined).map((f) => [f.key, before[f.key]]));
+    for (const field of fields) {
+      if (given[field.key] === undefined) {
+        // Not given: kept as stored. A new one needs every setting it cannot work without; one already added (a hand
+        // edit left without one) is corrected a setting at a time, in any order.
+        if (before[field.key] === undefined && !field.optional && !existing) fail(`${name}: ${integrationFieldProblem(field, '')}`);
+        continue;
+      }
+      const problem = integrationFieldProblem(field, given[field.key]);
+      if (problem) fail(`${name}: ${problem}`);
+      const kept = field.text(given[field.key]);
+      if (kept) settings[field.key] = kept;
+      else delete settings[field.key];
+    }
+    next[id] = settings;
   }
-  if (Object.keys(next).length) site.integrations = next;
+  if (Object.keys(next).length) site.integrations = next as SiteIntegrations;
   else delete site.integrations;
 }
 

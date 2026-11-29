@@ -142,8 +142,8 @@ import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, isEmptyLayou
 // checks imports this module too: only its functions are used here, at generation time, never while loading.
 import { codeImageProp, eagerCodeImage, evaluate, firstSectionImages, notFoundSectionRoutes, shippedCode } from './checks';
 import { webMcpOn } from '@shared/webmcp';
-import { headCodeWithoutComments, siteGlobalCss, siteHeadCode } from '@shared/site-code';
-import { integrationHead } from '@shared/integrations';
+import { siteGlobalCss } from '@shared/site-code';
+import { CONSENT_BANNER, CONSENT_CSS, CONSENT_KEYS, CONSENT_SETTINGS, CONSENT_TEMPLATE_ID, consentPolicy, consentScript, consentStorageKey, publishedHeadParts, showsConsent } from './privacy-consent';
 import { adaptedForm, declaresFormTool, formTool, pageToolNames, shellToolNames, showsSiteSearch, WEBMCP_SEARCH_FILE, webMcpSearchJs } from './webmcp';
 import { BREADCRUMB_CONTEXT, documentTrail, graphScript, inGenerationRun, perRun, searchPageRoute, treeShowsBreadcrumb } from './structured-data';
 import type { TrailStep } from './seo-graph';
@@ -1796,8 +1796,10 @@ export function generateSiteCss(state: ProjectState): string {
   const appear = derived(state, 'usesAppear', usesAppear) ? `\n${APPEAR_CSS}` : '';
   // The visitor's Light/Dark switch, while the site has one.
   const toggle = usesThemeToggle(state) ? `\n${THEME_TOGGLE_CSS}` : '';
+  // The consent banner and its Privacy settings button, while the site asks visitors before analytics load.
+  const consent = showsConsent(state.site) ? `\n${CONSENT_CSS}` : '';
   // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS).
-  return `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${toggle}\n${DRAFT_NOTE_CSS}`;
+  return `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${toggle}${consent}\n${DRAFT_NOTE_CSS}`;
 }
 
 /** The cards that must render as their plain container, in a stable order so an unchanged answer compares equal. */
@@ -4910,9 +4912,14 @@ export function generateLayout(state: ProjectState, opts: GenerateOptions): stri
   // The site's own head code and its integrations' tags (shared/site-code.ts, shared/integrations.ts), on the published
   // website alone: never in the editor's preview, and never under `vite dev`, which the editor's canvas runs, so the
   // author's scripts never run while they edit and their analytics never count their own visits.
+  // A site that asks visitors before analytics and marketing load shows them its banner, and a button to change their
+  // choice, on the published website alone too (./privacy-consent).
   const published = opts.instrument ? '' : publishedHead(state);
+  const consent = !opts.instrument && showsConsent(state.site);
   const publishedImport = published ? `\n\timport { dev } from '$app/env';` : '';
   const publishedTags = published ? `\n\t{#if !dev}{@html ${js(published)}}{/if}` : '';
+  const consentBanner = consent ? `{#if !dev}\n${CONSENT_BANNER}\n{/if}\n` : '';
+  const consentSettings = consent ? `{#if !dev}\n${CONSENT_SETTINGS}\n{/if}\n` : '';
   const devBridge = opts.instrument
     ? `\n\timport { onMount } from 'svelte';\n\tif (typeof window !== 'undefined' && !window.__siteoriginLiveViewer && !window.__siteoriginBridge && !window.__siteoriginHold) {\n\t\twindow.__siteoriginHold = (e) => (e.preventDefault(), e.stopImmediatePropagation());\n\t\tdocument.addEventListener('submit', window.__siteoriginHold, true);\n\t}\n\tonMount(() => {\n\t\tif (!window.__siteoriginLiveViewer) import('virtual:siteorigin-bridge');\n\t});\n\tafterNavigate(() => { if (!window.__siteoriginLiveViewer) window.dispatchEvent(new CustomEvent('siteorigin:navigated')); });`
     : '';
@@ -4958,7 +4965,7 @@ ${editing}</script>
 </svelte:head>
 
 <a class="so-skip-link" href="#main" lang={textLang('skipLink')} data-search-ignore>{text().skipLink}</a>
-{#if showHeader}
+${consentBanner}{#if showHeader}
 ${header}
 {/if}
 <main id="main">
@@ -4967,7 +4974,7 @@ ${header}
 {#if showFooter}
 ${footer}
 {/if}
-`
+${consentSettings}`
   );
 }
 
@@ -4982,10 +4989,13 @@ export function generateGlobalCss(state: ProjectState): string {
 
 /**
  * What the published website adds to every page's <head>: its integrations' tags, then the author's head code without
- * its comments (see headCodeWithoutComments).
+ * its comments (see headCodeWithoutComments). On a site that asks visitors for consent, what waits for it is held in a
+ * <template> instead, with the script that adds it once they accept (./privacy-consent).
  */
 export function publishedHead(state: ProjectState): string {
-  return [integrationHead(state.site), headCodeWithoutComments(siteHeadCode(state.site))].filter(Boolean).join('\n');
+  const { now, waits } = publishedHeadParts(state.site);
+  const held = waits ? `<template id="${CONSENT_TEMPLATE_ID}">\n${waits}\n</template>\n${consentScript(consentStorageKey(state), consentPolicy(waits))}` : '';
+  return [now, held].filter(Boolean).join('\n');
 }
 
 export const LAYOUT_TS = `// Generated by SiteOrigin Builder. Every page is prerendered to static HTML.
@@ -5127,9 +5137,10 @@ const withoutKeys = <T extends object>(o: T, keys: string[]): Partial<T> => (key
 export function generateVisitorTextJs(state: ProjectState): string {
   const site = siteLanguage(state.site);
   const codes = visitorTextCodes(state);
-  // The Light/Dark switch's name goes only to a site that has the switch.
+  // The Light/Dark switch's name goes only to a site that has the switch, and the consent banner's words only to a site
+  // that shows it.
   const toggle = usesThemeToggle(state);
-  const dropped = toggle ? [] : ['themeToggle'];
+  const dropped = [...(toggle ? [] : ['themeToggle']), ...(showsConsent(state.site) ? [] : CONSENT_KEYS)];
   const resolved = codes.map((code) => [code, resolveVisitorText(state.site, code)] as const);
   const text = Object.fromEntries(resolved.map(([code, { words }]) => [code, withoutKeys(words, dropped)]));
   const english = Object.fromEntries(resolved.map(([code, r]) => [code, r.english.filter((key) => !dropped.includes(key))] as const).filter(([, keys]) => keys.length));

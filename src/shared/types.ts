@@ -1257,6 +1257,11 @@ export interface SiteDoc {
   globalCss?: string;
   /** Services added in Site settings, each set up from what the author chose (src/shared/integrations.ts). */
   integrations?: SiteIntegrations;
+  /**
+   * The website asks each visitor before it loads analytics and marketing: the integrations and the head code's
+   * scripts wait until they accept (src/generator/privacy-consent.ts). Absent: everything loads with the page.
+   */
+  privacyConsent?: true;
 }
 
 /**
@@ -1268,10 +1273,21 @@ export interface NotFoundLink {
   link: { type: 'page' | 'collection'; target: string };
 }
 
-/** The integrations added to a site, each under its own key while it is added. */
+/** The integrations added to a site, each under its own key while it is added (src/shared/integrations.ts). */
 export interface SiteIntegrations {
   /** Fathom Analytics, by the site ID from Fathom's own settings. */
   fathom?: { siteId: string };
+  /**
+   * Plausible Analytics, by the site's domain as Plausible knows it, or the script ID of its own snippet (pa-…); `host`
+   * serves it from the author's own address.
+   */
+  plausible?: { site: string; host?: string };
+  /** Umami, by the website ID from Umami's own settings; `host` is the author's own Umami, else Umami Cloud. */
+  umami?: { websiteId: string; host?: string };
+  /** Cloudflare Web Analytics, by the token in its JS snippet. */
+  cloudflare?: { token: string };
+  /** Google Analytics 4, by the measurement ID of the site's web data stream. */
+  googleAnalytics?: { measurementId: string };
 }
 
 /**

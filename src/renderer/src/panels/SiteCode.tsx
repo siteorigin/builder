@@ -1,15 +1,23 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type { SiteDoc } from '@shared/types';
-import { GLOBAL_CSS_MAX, globalCssProblem, hasCode, HEAD_CODE_MAX, headCodeProblem, type CodeProblem } from '@shared/site-code';
-import { addedIntegrations, FATHOM_ID_MAX, fathomIdText, fathomSiteId, fathomSiteIdProblem, INTEGRATIONS } from '@shared/integrations';
-import { DraftInput, Field, openSection, type DraftProblem } from '../components/ui';
+import { GLOBAL_CSS_MAX, globalCssProblem, hasCode, HEAD_CODE_MAX, headCodeByConsent, headCodeProblem, siteHeadCode, type CodeProblem } from '@shared/site-code';
+import { addedIntegrations, asksConsent, INTEGRATIONS, integrationFieldProblem, integrationProblem, integrationSettings, usableIntegrations, type Integration, type IntegrationField } from '@shared/integrations';
+import { DraftInput, Field, openSection, SwitchRow, type DraftProblem } from '../components/ui';
 import { openSiteStyles } from '../lib/actions';
 
-/** What the Integrations section's closed heading says: how many are added, or nothing while none is. */
+/** What the Integrations section's closed heading says: how many are added, and whether visitors are asked first. */
 export function integrationsScope(site: SiteDoc): string | undefined {
   const n = addedIntegrations(site).length;
-  return n ? `${n} added` : undefined;
+  return [n ? `${n} added` : '', asksConsent(site) ? 'asks for consent' : ''].filter(Boolean).join(', ') || undefined;
 }
+
+/** What waits for a visitor's consent on a site that asks: the integrations that run, then the head code's scripts. */
+function waitingFor(site: SiteDoc): string[] {
+  const names = usableIntegrations(site).map(({ integration }) => integration.name);
+  return headCodeByConsent(siteHeadCode(site)).waits ? [...names, 'the scripts in your head code'] : names;
+}
+
+const listed = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 
 /** What the Custom code section's closed heading says: which of the two the site has, or nothing while neither. */
 export function siteCodeScope(site: SiteDoc): string | undefined {
@@ -80,7 +88,7 @@ export function SiteCodeFields({ site, developer, onChange }: { site: SiteDoc; d
       <CodeField
         id="site-head-code"
         label="Head code"
-        info="Added to the <head> of every page of the published website: verification <meta> tags, <link> hints and stylesheets, and <script>s such as analytics. It never runs in the editor, so your own visits are never counted. For styles of your own, use Custom CSS, which loads after the site’s."
+        info="Added to the <head> of every page of the published website: verification <meta> tags, <link> hints and stylesheets, and <script>s such as analytics. It never runs in the editor, so your own visits are never counted. While the site asks visitors for consent (Integrations), its scripts wait until they accept. For styles of your own, use Custom CSS, which loads after the site’s."
         value={site.headCode}
         check={headCodeProblem}
         limit={HEAD_CODE_MAX}
@@ -109,38 +117,76 @@ export function SiteCodeFields({ site, developer, onChange }: { site: SiteDoc; d
   );
 }
 
+/** A setting's name inside a sentence: "site ID", "custom domain". */
+const settingName = (field: IntegrationField) => field.label.replace(/^[A-Z](?=[a-z])/, (c) => c.toLowerCase());
+
+/** A setting's label, which says when the integration works without it. */
+const fieldLabel = (field: IntegrationField) => (field.optional ? `${field.label} (optional)` : field.label);
+
+/** What an integration's setting suggests: the site's own domain, for the domain a service knows the site by. */
+function placeholderFor(field: IntegrationField, site: SiteDoc): string {
+  if (!field.siteDomain || typeof site.baseUrl !== 'string') return field.placeholder;
+  try {
+    return new URL(site.baseUrl).hostname || field.placeholder;
+  } catch {
+    return field.placeholder;
+  }
+}
+
+/** The settings typed in an integration's Add form, as the operation takes them: what is typed, kept as its setting keeps it. */
+const typedSettings = ({ fields }: Integration, typed: Record<string, string>) => Object.fromEntries(fields.map((f) => [f.key, f.text(typed[f.key] ?? '')]));
+
 /**
- * Site settings' Integrations section: services the website works with, each added from what it needs (its site ID)
- * and removed with one button (shared/integrations.ts). A new one's ID stays in its form until Add saves it, so
- * putting it back (Cancel, or Escape) adds nothing; an added one's ID saves as it is changed, as other settings do.
- * `onChange` gives null when the change is refused.
+ * Site settings' Integrations section: services the website works with, each added from what it needs (its site ID,
+ * domain or token, and any address of the author's own) and removed with one button (shared/integrations.ts). A new
+ * one's settings stay in its form until Add saves them, so putting it back (Cancel, or Escape) adds nothing; an added
+ * one's settings save one by one as they are changed, as other settings do. `onChange` gives null when the change is
+ * refused.
  */
 export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange: (patch: Record<string, unknown>) => unknown }) {
   const added = addedIntegrations(site);
-  // The integration being added, and what is typed for it.
+  // The integration being added, and what is typed for it, by setting.
   const [adding, setAdding] = useState<string | null>(null);
-  const [typed, setTyped] = useState('');
-  const [addProblem, setAddProblem] = useState<string | null>(null);
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const [addProblem, setAddProblem] = useState<{ key: string; message: string } | null>(null);
   // While an Add is saving, its form holds still: what it shows is what is being saved.
   const [saving, setSaving] = useState(false);
-  const [problem, setProblem] = useState<DraftProblem | null>(null);
-  const stopAdding = () => (setAdding(null), setTyped(''), setAddProblem(null));
+  // Refused text in an added integration's field, by `${id}.${key}`.
+  const [problems, setProblems] = useState<Record<string, DraftProblem | null>>({});
+  const stopAdding = () => (setAdding(null), setTyped({}), setAddProblem(null));
+  const asks = asksConsent(site);
+  const waiting = waitingFor(site);
   return (
     <>
-      {INTEGRATIONS.map(({ id, name, summary }) => {
+      <SwitchRow
+        id="site-privacy-consent"
+        checked={asks}
+        onChange={(v) => onChange({ privacyConsent: v })}
+        label="Ask visitors for consent"
+        hint={asks ? (waiting.length ? `Waits until a visitor accepts: ${listed(waiting)}.` : 'Nothing here waits for consent yet, so visitors are not asked.') : undefined}
+        info="Shows a banner at the top of the published website asking each visitor before analytics and marketing load. Every integration and every script in the head code waits until they accept; with Reject, none loads. A Privacy settings button after the footer changes the choice. Change the banner’s words in Visitor text."
+      />
+      {INTEGRATIONS.map((integration) => {
+        const { id, name, summary, working: workingText, fields } = integration;
         const on = added.includes(id);
-        const saved = on ? fathomIdText(site.integrations?.fathom?.siteId) : '';
-        // Added, but with an ID a hand edit left unusable: the website is built without it until it is corrected.
-        const working = on && !!fathomSiteId(site);
-        const savedProblem = on && !problem ? fathomSiteIdProblem(saved) : null;
-        const shown = problem?.message ?? savedProblem;
+        const own = on ? ((site.integrations as Record<string, unknown> | undefined)?.[id] as Record<string, unknown> | undefined) : undefined;
+        const raw = (field: IntegrationField): unknown => (own && typeof own === 'object' ? own[field.key] : undefined);
+        const saved = (field: IntegrationField) => field.text(raw(field));
+        // Added, but with a setting a hand edit left unusable: the website is built without it until it is corrected.
+        const working = on && !!integrationSettings(site, id);
+        const broken = on && !working ? fields.find((f) => (raw(f) !== undefined && typeof raw(f) !== 'string') || integrationFieldProblem(f, raw(f))) : undefined;
+        // A hand edit's problem no field shows: a setting it does not have, or settings that are not a set of them.
+        const otherProblem = on && !working && !broken ? integrationProblem(site, id) : null;
         const add = async (e: FormEvent) => {
           e.preventDefault();
-          const p = fathomSiteIdProblem(typed);
-          if (p) return setAddProblem(p);
-          // The form keeps the ID until the change is taken: refused (the AI is changing the site), it is still there.
+          for (const field of fields) {
+            const p = integrationFieldProblem(field, typed[field.key] ?? '');
+            if (p) return setAddProblem({ key: field.key, message: p });
+          }
+          // The form keeps what was typed until the change is taken: refused (the AI is changing the site), it is still there.
           setSaving(true);
-          const done = await onChange({ integrations: { [id]: { siteId: fathomIdText(typed) } } });
+          const settings = Object.fromEntries(Object.entries(typedSettings(integration, typed)).filter(([, v]) => v !== ''));
+          const done = await onChange({ integrations: { [id]: settings } });
           setSaving(false);
           if (done !== null) stopAdding();
         };
@@ -149,44 +195,73 @@ export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange:
             <div className="site-integration-head">
               <div className="site-integration-name">
                 <span id={`integration-${id}`}>{name}</span>
-                <span className="site-integration-summary">{working ? 'Added. Counts visits to the published website, never the editor’s preview.' : on ? 'Added, but not counting visits until its site ID is corrected.' : summary}</span>
+                <span className="site-integration-summary">
+                  {working ? workingText : on ? `Added, but not counting visits until its ${broken ? settingName(broken) : 'settings'} ${broken ? 'is' : 'are'} corrected.${otherProblem ? ` ${otherProblem}` : ''}` : summary}
+                  {on && integration.cookies && !asks && ' It sets cookies: where visitors must agree first, turn on Ask visitors for consent.'}
+                </span>
               </div>
               {on ? (
-                <button type="button" className="btn btn-sm" onClick={() => (setProblem(null), onChange({ integrations: { [id]: null } }))}>
+                <button type="button" className="btn btn-sm" onClick={() => (setProblems((all) => Object.fromEntries(Object.entries(all).filter(([k]) => !k.startsWith(`${id}.`)))), onChange({ integrations: { [id]: null } }))}>
                   Remove<span className="sr-only"> {name}</span>
                 </button>
               ) : (
                 adding !== id && (
-                  <button type="button" className="btn btn-sm" onClick={() => (setAdding(id), setTyped(''), setAddProblem(null))}>
+                  <button type="button" className="btn btn-sm" disabled={saving} onClick={() => (setAdding(id), setTyped({}), setAddProblem(null))}>
                     Add<span className="sr-only"> {name}</span>
                   </button>
                 )
               )}
             </div>
-            {on && (
-              <Field label="Site ID" info={SITE_ID_INFO} error={shown && <span role={problem ? 'alert' : undefined}>{shown}{problem && <span className="field-saved"> Not saved.</span>}</span>}>
-                <DraftInput
-                  id={`integration-${id}-site-id`}
-                  className="input site-code-id"
-                  limit={FATHOM_ID_MAX}
-                  quietCount
-                  spellCheck={false}
-                  value={saved}
-                  placeholder="ABCDEFGH"
-                  check={(v) => {
-                    const p = fathomSiteIdProblem(v);
-                    return p ? { message: p } : null;
-                  }}
-                  onProblem={setProblem}
-                  onCommit={(v) => (fathomIdText(v) === saved ? undefined : onChange({ integrations: { [id]: { siteId: fathomIdText(v) } } }))}
-                />
-              </Field>
-            )}
+            {on &&
+              fields.map((field) => {
+                const stored = raw(field);
+                // What a hand edit left that is not text shows as it is stored, so clearing it saves.
+                const value = stored === undefined || typeof stored === 'string' ? saved(field) : JSON.stringify(stored);
+                const problem = problems[`${id}.${field.key}`];
+                const savedProblem = problem ? null : stored !== undefined && typeof stored !== 'string' ? 'What is saved here is not text.' : value || !field.optional ? integrationFieldProblem(field, value) : null;
+                const shown = problem?.message ?? savedProblem;
+                return (
+                  <Field key={field.key} label={fieldLabel(field)} info={field.info} error={shown && <span role={problem ? 'alert' : undefined}>{shown}{problem && <span className="field-saved"> Not saved.</span>}</span>}>
+                    <DraftInput
+                      id={`integration-${id}-${field.key}`}
+                      className="input site-code-id"
+                      limit={field.max}
+                      quietCount
+                      spellCheck={false}
+                      value={value}
+                      placeholder={placeholderFor(field, site)}
+                      check={(v) => {
+                        const p = integrationFieldProblem(field, v);
+                        return p ? { message: p } : null;
+                      }}
+                      onProblem={(p) => setProblems((all) => ({ ...all, [`${id}.${field.key}`]: p }))}
+                      onCommit={(v) => ((typeof stored === 'string' ? field.text(v) === value : stored === undefined && field.text(v) === '') ? undefined : onChange({ integrations: { [id]: { [field.key]: field.text(v) } } }))}
+                    />
+                  </Field>
+                );
+              })}
             {!on && adding === id && (
               <form className="site-integration-add" onSubmit={add} onKeyDown={(e) => e.key === 'Escape' && !saving && (e.preventDefault(), stopAdding())}>
-                <Field label="Site ID" info={SITE_ID_INFO} error={addProblem && <span role="alert">{addProblem}</span>}>
-                  <input id={`integration-${id}-new-id`} className="input site-code-id" value={typed} readOnly={saving} maxLength={FATHOM_ID_MAX} placeholder="ABCDEFGH" spellCheck={false} autoComplete="off" autoFocus onChange={(e) => (setTyped(e.target.value), setAddProblem(null))} />
-                </Field>
+                {fields.map((field, i) => (
+                  <Field key={field.key} label={fieldLabel(field)} info={field.info} error={addProblem?.key === field.key && <span role="alert">{addProblem.message}</span>}>
+                    <input
+                      id={`integration-${id}-new-${field.key}`}
+                      className="input site-code-id"
+                      value={typed[field.key] ?? ''}
+                      readOnly={saving}
+                      maxLength={field.max}
+                      placeholder={placeholderFor(field, site)}
+                      spellCheck={false}
+                      autoComplete="off"
+                      autoFocus={i === 0}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setTyped((t) => ({ ...t, [field.key]: v }));
+                        setAddProblem(null);
+                      }}
+                    />
+                  </Field>
+                ))}
                 <div className="site-integration-actions">
                   <button type="button" className="btn btn-sm" disabled={saving} onClick={stopAdding}>
                     Cancel<span className="sr-only"> adding {name}</span>
@@ -203,6 +278,3 @@ export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange:
     </>
   );
 }
-
-/** Where a Fathom site ID is found, behind the field's info button. */
-const SITE_ID_INFO = 'The code in your Fathom site’s settings, also in its embed code as data-site.';

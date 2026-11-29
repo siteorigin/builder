@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, nativeTheme, shell, type OpenDialogOptions, type WebContents } from 'electron';
 import { markdownMirrorRoute } from '@shared/llms';
+import { forgetOwnIntegrations, rememberOwnIntegrations } from '@shared/integrations';
 import { PREVIEW_PROJECT_STYLES } from '@shared/component-preview';
 import { firstStepsStart } from '@shared/first-steps';
 import { sampleFixtures } from '@engine/sample-content';
@@ -7125,6 +7126,9 @@ export class Controller {
     if (draftStop) return { ok: false, ...draftStop };
     // What visitors get: the published pages and the old addresses that lead to them.
     const live = publishedState(state);
+    // The build is opened in Builder's hidden windows (its pages checked, a review photographed): none reports a visit
+    // to the site's own self-hosted analytics either.
+    rememberOwnIntegrations(live.site);
     // A 404.html of the author's own would stop the build from writing the generated one.
     const ownNotFound = ownNotFoundFileStop(project);
     if (ownNotFound) return { ok: false, message: ownNotFound, warnings: [] };
@@ -7724,6 +7728,8 @@ export class Controller {
     this.cancelSiteExports();
     for (const job of this.pageChecks) job.abort();
     this.previews.stopAll();
+    // The closed project's self-hosted analytics addresses are its own: the next project's builds remember theirs.
+    forgetOwnIntegrations();
     this.recentExports = [];
     // A test request to the project's endpoints is the project's too.
     this.endpointRequest?.abort();

@@ -11,6 +11,7 @@
  */
 import type { ProjectState } from '@shared/types';
 import { hasCode } from '@shared/site-code';
+import { ownAddressTags } from '@shared/integrations';
 
 /** A change to the site's head code: the markup exactly as it is stored before the batch and after it. */
 export interface HeadCodeChange {
@@ -23,12 +24,26 @@ export interface HeadCodeChange {
 
 const stored = (state: ProjectState): string => (typeof state.site.headCode === 'string' ? state.site.headCode : '');
 
-/** The change a batch makes to the site's head code, or null when it leaves it as it was or clears it. */
+/**
+ * The head code as the review shows it: the author's markup, then the tags of any integration served from an address
+ * of the author's own (a self-hosted Plausible or Umami, shared/integrations.ts), which load a script from an origin
+ * Builder does not know just as head code would. A service's own address (plausible.io, Google's) is no such change.
+ */
+const shown = (state: ProjectState): string => [stored(state), ...ownAddressTags(state.site)].filter(Boolean).join('\n');
+
+/**
+ * The change a batch makes to the site's head code, or null when it leaves it as it was or clears it: head code that
+ * changes and stays, or an integration that comes to load from an address of the author's own (a new one, or a new
+ * address). Removing one, as clearing the head code, is no change to ask about.
+ */
 export function headCodeChange(before: ProjectState, after: ProjectState): HeadCodeChange | null {
   const was = stored(before);
   const now = stored(after);
-  if (was === now || !hasCode(now)) return null;
-  return { before: was, after: now, key: `head\u0000${JSON.stringify([was, now])}` };
+  const tagsBefore = ownAddressTags(before.site);
+  const added = ownAddressTags(after.site).filter((tag) => !tagsBefore.includes(tag));
+  if ((was === now || !hasCode(now)) && !added.length) return null;
+  const [from, to] = [shown(before), shown(after)];
+  return { before: from, after: to, key: `head\u0000${JSON.stringify([from, to])}` };
 }
 
 /** The review a refusal carries names its head code change in these words, the app's and never the model's. */
