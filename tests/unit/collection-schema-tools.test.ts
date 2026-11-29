@@ -355,6 +355,9 @@ describe('cleaning up a collection with define_collection and upsert_collection_
     // Related posts under each post follow its own categories, and would list every post once they go.
     const related = grid(posts({ news: { label: 'News' } }), { kind: 'template', id: 'posts' }, {}, 'categories');
     expect((await tool(host(related).h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content).toMatchObject({ ok: false, error: { message: expect.stringMatching(/“Post grid” in Posts layout lists entries by “Categories”/) } });
+    // With no post filed under a category any more, the list shows the same once they go.
+    const unfiled = applyOperations(related, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_kiln', terms: { categories: [] } }] as EditOperation[]).state;
+    expect((await tool(host(unfiled).h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content).toMatchObject({ ok: true, taxonomies: ['tags'] });
     // A grouping with no terms chooses nothing, whatever reads it from each entry.
     const empty = grid(posts({}), { kind: 'template', id: 'posts' }, {}, 'excerpt');
     expect((await tool(host(empty).h, 'define_collection', { action: 'update', collectionId: 'posts', removeTaxonomies: ['categories'] })).content, 'an empty grouping goes').toMatchObject({ ok: true, taxonomies: ['tags'] });

@@ -461,7 +461,9 @@ export function taxonomyFeedUses(state: ProjectState, collectionId: string, taxo
     if (u.blocks?.(collectionId, taxonomyId)) out.add(u.where);
     for (const r of u.readings()) if (r.collectionId === collectionId && r.taxonomyId === taxonomyId && r.words.trim() && termsNamed(c, taxonomyId, r.words).some((t) => terms.has(t))) out.add(u.where);
   }
-  for (const { owner, tree, label } of allTrees(state)) {
+  // A list following each entry's own terms lists the same with the grouping gone while no entry is filed under it.
+  const filed = Object.values(c.entries ?? {}).some((e) => (e?.terms?.[taxonomyId]?.length ?? 0) > 0);
+  for (const { owner, tree, label } of filed ? allTrees(state) : []) {
     if (owner.kind !== 'template' || owner.id !== collectionId) continue;
     for (const n of Object.values(tree.nodes ?? {})) {
       const def = n?.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
