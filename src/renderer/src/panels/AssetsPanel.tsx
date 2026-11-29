@@ -23,6 +23,7 @@ import { assetArrived, reviewImport } from '../lib/import-review';
 import { perfMark } from '../lib/perf';
 import { documentFacts, documentFileName, documentLabels, documentName, libraryDocuments } from '../lib/documents';
 import { altNotes } from '../lib/alt-review';
+import { trackApply, type ApplyOutcome } from '../lib/pending';
 import { imageUseRows, type ImageUseRow, type PlaceLabel, type UseField } from '../lib/asset-uses';
 import { defaultEditorNode } from '../lib/design-content';
 import { copiesWrong, type MissingAssetFiles, type WebCopyPlan } from '@shared/api';
@@ -1052,16 +1053,24 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
    */
   const locateFile = (a: AssetRecord) =>
     fixFiles(async () => {
-      const workspaceKey = getState().snapshot?.workspaceKey;
-      const r = await api.project.locateAsset(a.id);
-      if (!r.ok || !r.entryId || r.revision === undefined || !workspaceKey || getState().snapshot?.workspaceKey !== workspaceKey) return r;
-      const undo = { entryId: r.entryId, workspaceKey, revision: r.revision };
-      const review = r.altReview ?? [];
-      // With nothing to check, a review still open from replacing this image stays.
-      if (review.length) keepAltReview({ entryId: r.entryId, assetId: a.id, withId: a.id, review }, undo);
-      const check = review.length > 0 && selectedNow.current === a.id;
-      const more = check ? ` Check the alt text in ${review.length === 1 ? 'one place' : `${review.length} places`} below.` : '';
-      return { ...r, message: `${r.message ?? ''}${more}`, action: undoAction(undo) };
+      // Followed like an edit until its check is kept, so closing the project waits for that check to be saved.
+      let landed!: (o: ApplyOutcome) => void;
+      trackApply(new Promise<ApplyOutcome>((done) => (landed = done)));
+      try {
+        const workspaceKey = getState().snapshot?.workspaceKey;
+        const r = await api.project.locateAsset(a.id);
+        if (!r.ok || !r.entryId || r.revision === undefined || !workspaceKey || getState().snapshot?.workspaceKey !== workspaceKey) return r;
+        const undo = { entryId: r.entryId, workspaceKey, revision: r.revision };
+        const review = r.altReview ?? [];
+        // With nothing to check, a review still open from replacing this image stays.
+        if (review.length) keepAltReview({ entryId: r.entryId, assetId: a.id, withId: a.id, review, ...(r.hash ? { picture: r.hash } : {}) }, undo);
+        const check = review.length > 0 && selectedNow.current === a.id;
+        const more = check ? ` Check the alt text in ${review.length === 1 ? 'one place' : `${review.length} places`} below.` : '';
+        return { ...r, message: `${r.message ?? ''}${more}`, action: undoAction(undo) };
+      } finally {
+        // Whatever became of it, fixFiles says so: nothing more to report here.
+        landed({ ok: true });
+      }
     });
   const removeOne = async (a: AssetRecord) => {
     const i = shown.findIndex((x) => x.id === a.id);
@@ -1777,8 +1786,10 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
                   })}
                 </ul>
                 <div className="asset-note-actions">
+                  {/* A read-only project saves nothing of its workspace: Done would come back when it reopens. */}
                   <button
                     className="btn btn-sm"
+                    disabled={!!snap.readOnly}
                     onClick={() => {
                       dropAltReview(review.entryId);
                       requestAnimationFrame(() => document.querySelector<HTMLElement>('.asset-detail .asset-back')?.focus());

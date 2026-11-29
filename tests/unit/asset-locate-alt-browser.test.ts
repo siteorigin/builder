@@ -40,11 +40,18 @@ const ENTRY = [
   '};'
 ].join('\n');
 
-/** Every call to main answers nothing, but Locate file, which answers what the test sets in `window.located`. */
+/**
+ * Every call to main answers nothing, but Locate file, which answers what the test sets in `window.located`. Saved
+ * workspace state is kept, merged as main merges it, in `window.saved`.
+ */
 const BRIDGE = `
+  window.saved = {};
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : key === 'platform' ? 'darwin' : any(path ? path + '.' + key : key)),
-    apply: () => (path === 'on' ? () => {} : path === 'project.locateAsset' ? Promise.resolve(window.located) : Promise.resolve(undefined))
+    apply: (_, __, args) => {
+      if (path === 'project.saveLocalState') window.saved = { ...window.saved, ...args[0] };
+      return path === 'on' ? () => {} : path === 'project.locateAsset' ? Promise.resolve(window.located) : Promise.resolve(undefined);
+    }
   });
   window.builder = any('');
 `;
@@ -137,7 +144,7 @@ describe.skipIf(!browserInstalled)('Locate file with a different picture, in the
   it('lists the uses that carried their alt text over, says so with Undo, and drops the list once undone', async () => {
     const state = tidePools();
     const relinked = applyOperations(state, [{ type: 'asset.relink', assetId: 'a_tide', file: 'static/assets/mussels-9f8e7d6c.png', mime: 'image/png', bytes: 3000, hash: 'mussels', width: 1200, height: 800 }]);
-    await page.evaluate((r) => ((globalThis as unknown as { located: unknown }).located = r), { ok: true, message: 'mussels.png now shows wherever Tide pools is used.', entryId: 'e_relink', revision: 2, altReview: relinked.results[0].altReview });
+    await page.evaluate((r) => ((globalThis as unknown as { located: unknown }).located = r), { ok: true, message: 'mussels.png now shows wherever Tide pools is used.', entryId: 'e_relink', revision: 2, altReview: relinked.results[0].altReview, hash: 'mussels' });
     await openMissing(state);
     await page.getByRole('button', { name: 'Locate file…' }).click();
     await expect.poll(toasts).toContainEqual(expect.objectContaining({ action: 'Undo' }));
@@ -151,6 +158,8 @@ describe.skipIf(!browserInstalled)('Locate file with a different picture, in the
     expect(await note.locator(':scope > div > span').first().textContent()).toMatch(/They now show the new file, but their alt text was written for the old picture, or is empty\.$/);
     expect(await note.locator('.asset-alt-text').allTextContents()).toEqual([`Carried over: “${TIDE}”`, 'Carried over: “The shelf at low water”']);
     expect(await toasts()).toContainEqual({ text: 'mussels.png now shows wherever Tide pools is used. Check the alt text in 2 places below.', action: 'Undo' });
+    // Saved with the project's workspace, as a check of the image's own new picture, so it outlives a reopen (#1864).
+    expect(await page.evaluate('window.saved')).toEqual({ altReviews: [{ entryId: 'e_relink', assetId: 'a_tide', withId: 'a_tide', review: relinked.results[0].altReview, picture: 'mussels' }] });
     // Undone, the image shows its old file again: nothing is left to check.
     await receive(state, { revision: 3, ...missing, history: history(false) });
     await expect.poll(() => note.count()).toBe(0);

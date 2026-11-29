@@ -1,6 +1,5 @@
 import { altStillToCheck } from '@engine/alt-review';
 import { allTrees } from '@engine/tree';
-import type { ProjectSnapshot } from '@shared/api';
 import type { AltReview, OwnerRef, ProjectState } from '@shared/types';
 import { describePlace, type UseField } from './asset-uses';
 import { altReviewStands, placeKey, type AltReviewRecord, type HistorySnap } from './alt-review-saved';
@@ -47,7 +46,7 @@ export interface AltNote {
  * The checks shown with image `assetId`, newest first: each standing replacement of it, or by it, with the uses that
  * still need checking. A use a newer replacement lists again (a second Locate file) is shown with that one only.
  */
-export function altNotes(snap: HistorySnap & Pick<ProjectSnapshot, 'state'>, assetId: string, reviews: readonly AltReviewRecord[]): AltNote[] {
+export function altNotes(snap: HistorySnap, assetId: string, reviews: readonly AltReviewRecord[]): AltNote[] {
   const seen = new Set<string>();
   return [...reviews].reverse().flatMap((r): AltNote[] => {
     if ((r.assetId !== assetId && r.withId !== assetId) || !altReviewStands(r, snap)) return [];

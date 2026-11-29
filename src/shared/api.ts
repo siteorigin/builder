@@ -524,6 +524,11 @@ export interface SavedAltReview {
   withId: string;
   /** The uses to check, with the alt text each was left with. */
   review: AltReview[];
+  /**
+   * For Locate file, the picture it gave the image (its hash): the check is of that picture, so it is hidden while
+   * another one is the image's file (a later Locate file, or this one undone).
+   */
+  picture?: string;
 }
 
 export interface CreateProjectOptions {
@@ -1712,9 +1717,10 @@ export interface BuilderApi {
     photoMetadata(assetId: string): Promise<{ location: boolean; device: boolean } | null>;
     /**
      * Find the file of a library image whose original is missing (a dialog, unless `path` is given). A different
-     * picture is one step (`entryId`, `revision`), with the uses whose alt text it carried over to check (`altReview`).
+     * picture is one step (`entryId`, `revision`), with the uses whose alt text it carried over to check (`altReview`)
+     * and the new picture's `hash`.
      */
-    locateAsset(assetId: string, path?: string): Promise<{ ok: boolean; message?: string; entryId?: string; revision?: number; altReview?: AltReview[] }>;
+    locateAsset(assetId: string, path?: string): Promise<{ ok: boolean; message?: string; entryId?: string; revision?: number; altReview?: AltReview[]; hash?: string }>;
     /** Make again the smaller copies a library image is missing. */
     regenerateAssetCopies(assetId: string): Promise<{ ok: boolean; message?: string }>;
     /** The project's own API endpoints (src/routes/**\/+server.js or .ts), by route; Developer mode only (#1481). */

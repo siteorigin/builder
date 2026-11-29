@@ -25,8 +25,15 @@ function replaced() {
   return { before, after: after.state, review: after.results[0].altReview as AltReview[], owner, nodeId };
 }
 
-const history = (entries: Array<[string, boolean]> = []): HistoryInfo => ({ canUndo: false, canRedo: false, entries: entries.map(([id, applied]) => ({ id, label: id, source: 'user', time: '', revision: 1, applied })) });
-const snap = (state: ProjectState, h = history()) => ({ state, revision: 1, history: h });
+const history = (entries: Array<[string, boolean]> = []): HistoryInfo => ({
+  canUndo: entries.some(([, applied]) => applied),
+  canRedo: entries.some(([, applied]) => !applied),
+  entries: entries.map(([id, applied]) => ({ id, label: id, source: 'user', time: '', revision: 1, applied }))
+});
+const snap = (state: ProjectState, h = history(), aiBusy = false) => ({ state, revision: 1, history: h, aiBusy });
+
+/** The mussels photo given a new picture by Locate file, `hash` naming it. */
+const relink = (state: ProjectState, hash: string) => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_mussels', file: `static/assets/${hash}.png`, mime: 'image/png', bytes: 30, hash, width: 1200, height: 800 }]);
 
 describe('alt text checks read back as a project opens', () => {
   it('keeps one with a use still to check, and one undone for Redo', () => {
@@ -54,6 +61,28 @@ describe('alt text checks read back as a project opens', () => {
     const good = { entryId: 'e1', assetId: 'a_tide', withId: 'a_mussels', review };
     expect(readAltReviews(snap(after), 'nonsense')).toEqual([]);
     expect(readAltReviews(snap(after), [null, 3, { entryId: 1 }, { ...good, review: 'x' }, { ...good, entryId: 'e2', review: [{ path: 'image', reason: 'custom', alt: OWN }] }, good])).toEqual([good]);
+    // The same live place with a reason that is neither is left out, and the good one beside it kept.
+    expect(readAltReviews(snap(after), [{ ...good, review: [{ ...review[0], reason: 'other' }, review[0]] }])).toEqual([good]);
+  });
+
+  it('lets nothing go while the AI works, since what its edits removed may come back when it stops', () => {
+    const { after, review, owner, nodeId } = replaced();
+    const saved = [{ entryId: 'e1', assetId: 'a_tide', withId: 'a_mussels', review }];
+    const removed = applyOperations(after, [{ type: 'node.remove', owner, nodeId }]).state;
+    expect(readAltReviews(snap(removed, history([['e1', true]]), true), saved)).toEqual(saved);
+    expect(readAltReviews(snap(removed, history([['e1', true]])), saved)).toEqual([]);
+  });
+
+  it('keeps a Locate file check of a picture since replaced while its step can be redone, and lets it go once it can’t', () => {
+    const { after } = replaced();
+    const first = relink(after, 'pool');
+    const second = relink(first.state, 'kelp');
+    const saved = [{ entryId: 'e1', assetId: 'a_mussels', withId: 'a_mussels', review: first.results[0].altReview as AltReview[], picture: 'pool' }];
+    expect(readAltReviews(snap(first.state, history([['e1', true]])), saved)).toEqual(saved);
+    // A later Locate file gave it another picture: the first can come back only through Undo.
+    expect(readAltReviews(snap(second.state, history([['e1', true], ['e2', true]])), saved)).toEqual(saved);
+    // Undone, and its Redo discarded by a later edit: the uses still match, but it can never stand again.
+    expect(readAltReviews(snap(after), saved)).toEqual([]);
   });
 });
 
@@ -67,11 +96,45 @@ describe('the checks an image’s details show', () => {
     expect(altNotes(snap(after, history([['e1', false]])), 'a_mussels', [r])).toEqual([]);
   });
 
-  it('lists a use a newer Locate file listed again with that one only, and with the older once the newer is undone', () => {
-    const { after, review } = replaced();
-    const older = { entryId: 'e1', assetId: 'a_mussels', withId: 'a_mussels', review };
-    const newer = { entryId: 'e2', assetId: 'a_mussels', withId: 'a_mussels', review };
-    expect(altNotes(snap(after), 'a_mussels', [older, newer]).map((n) => n.review.entryId)).toEqual(['e2']);
-    expect(altNotes(snap(after, history([['e2', false]])), 'a_mussels', [older, newer]).map((n) => n.review.entryId)).toEqual(['e1']);
+  it('shows a Locate file check only while its picture is the image’s file: not after Done on a newer one, nor once undone', () => {
+    const { after } = replaced();
+    const first = relink(after, 'pool');
+    const second = relink(first.state, 'kelp');
+    const older = { entryId: 'e1', assetId: 'a_mussels', withId: 'a_mussels', review: first.results[0].altReview as AltReview[], picture: 'pool' };
+    const newer = { entryId: 'e2', assetId: 'a_mussels', withId: 'a_mussels', review: second.results[0].altReview as AltReview[], picture: 'kelp' };
+    const ids = (s: ProjectState, h: HistoryInfo, reviews: (typeof older)[]) => altNotes(snap(s, h), 'a_mussels', reviews).map((n) => n.review.entryId);
+    expect(ids(second.state, history([['e1', true], ['e2', true]]), [older, newer])).toEqual(['e2']);
+    // Done with the newer: the older is of a picture no longer shown.
+    expect(ids(second.state, history([['e1', true], ['e2', true]]), [older])).toEqual([]);
+    // The newer undone: the older picture is back, and so is its check.
+    expect(ids(first.state, history([['e1', true], ['e2', false]]), [older, newer])).toEqual(['e1']);
+    // Both undone, and their Redo discarded: the uses still match the image and its words, but neither picture shows.
+    expect(ids(after, history(), [older, newer])).toEqual([]);
+  });
+
+  it('lists a use two checks of the same picture both list with the newer only', () => {
+    const { after } = replaced();
+    const first = relink(after, 'pool');
+    const review = first.results[0].altReview as AltReview[];
+    const reviews = [{ entryId: 'e1', assetId: 'a_mussels', withId: 'a_mussels', review, picture: 'pool' }, { entryId: 'e2', assetId: 'a_mussels', withId: 'a_mussels', review, picture: 'pool' }];
+    expect(altNotes(snap(first.state), 'a_mussels', reviews).map((n) => n.review.entryId)).toEqual(['e2']);
+  });
+
+  it('shows the checks of two replacements from one image, newest first, each with its replacement', () => {
+    const blank = createStarterState('blank', 'Coast', false);
+    const owner: OwnerRef = { kind: 'page', id: blank.site.homePageId };
+    let r = applyOperations(blank, [{ type: 'asset.add', asset: image('a_tide', 'Low tide') }, { type: 'asset.add', asset: image('a_mussels', 'Mussels') }, { type: 'asset.add', asset: image('a_kelp', 'Kelp') }, { type: 'node.insert', owner, parentId: null, index: 0, componentId: 'layout.section' }]);
+    const section = r.results.at(-1)!.nodeId as string;
+    r = applyOperations(r.state, [{ type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'image' }, { type: 'node.insert', owner, parentId: section, slot: 'content', primitive: 'image' }]);
+    const [one, two] = r.results.map((x) => x.nodeId as string);
+    const state = applyOperations(r.state, [{ type: 'node.setContent', owner, nodeId: one, field: 'image', value: { assetId: 'a_tide', alt: 'One' } }, { type: 'node.setContent', owner, nodeId: two, field: 'image', value: { assetId: 'a_tide', alt: 'Two' } }]).state;
+    const target = (nodeId: string) => ({ kind: 'node' as const, owner, nodeId, path: ['image'] });
+    const a = applyOperations(state, [{ type: 'asset.replace', assetId: 'a_tide', withAssetId: 'a_mussels', uses: [target(one)] }]);
+    const b = applyOperations(a.state, [{ type: 'asset.replace', assetId: 'a_tide', withAssetId: 'a_kelp', uses: [target(two)] }]);
+    const reviews = [{ entryId: 'e1', assetId: 'a_tide', withId: 'a_mussels', review: a.results[0].altReview as AltReview[] }, { entryId: 'e2', assetId: 'a_tide', withId: 'a_kelp', review: b.results[0].altReview as AltReview[] }];
+    const alts = (id: string) => altNotes(snap(b.state), id, reviews).map((n) => n.checks.map((c) => c.alt));
+    expect(alts('a_tide')).toEqual([['Two'], ['One']]);
+    expect(alts('a_mussels')).toEqual([['One']]);
+    expect(alts('a_kelp')).toEqual([['Two']]);
   });
 });

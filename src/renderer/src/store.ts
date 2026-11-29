@@ -920,7 +920,12 @@ export function dropAltReview(entryId: string) {
 function saveAltReviews(next: AltReviewRecord[]) {
   setState({ altReviews: next });
   // Which snapshot a check waits for is this opening's own, never saved.
-  saveLocal({ altReviews: next.map((r): SavedAltReview => ({ entryId: r.entryId, assetId: r.assetId, withId: r.withId, review: r.review })) });
+  saveLocal({ altReviews: next.map(savedAltReview) });
+}
+
+/** A check as the workspace file keeps it. */
+export function savedAltReview(r: AltReviewRecord): SavedAltReview {
+  return { entryId: r.entryId, assetId: r.assetId, withId: r.withId, review: r.review, ...(r.picture !== undefined ? { picture: r.picture } : {}) };
 }
 
 /**
