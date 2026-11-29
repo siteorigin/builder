@@ -127,14 +127,29 @@ describe('the HTML reader', () => {
     expect(report.shortcodes).toEqual(['gallery']);
   });
 
-  it('keeps tables and code as plain text', () => {
+  it('keeps tables, code, blocks of code, rules and lists inside lists (#1880)', () => {
     const report = emptyReport();
-    expect(htmlToRichText('<table><tr><th>Day</th><th>Hours</th></tr><tr><td>Mon</td><td>9-5</td></tr></table><pre>a  b\nc</pre>', opts(), report)).toEqual([
-      { type: 'p', spans: [{ text: 'Day · Hours' }] },
-      { type: 'p', spans: [{ text: 'Mon · 9-5' }] },
-      { type: 'p', spans: [{ text: 'a b\nc' }] }
+    const html =
+      '<table><tr><th>Day</th><th>Hours</th></tr><tr><td>Mon</td><td><a href="https://example.com/">9-5</a></td></tr></table>' +
+      '<pre>a  b\n\tc</pre><hr><p>Run <code>npm  ci</code> first.</p>' +
+      '<ul><li>One<ol><li>Step</li><li>Next</li></ol></li><li>Two</li></ul>';
+    expect(htmlToRichText(html, opts(), report)).toEqual([
+      {
+        type: 'table',
+        head: true,
+        rows: [
+          [[{ text: 'Day' }], [{ text: 'Hours' }]],
+          [[{ text: 'Mon' }], [{ text: '9-5', link: { type: 'url', target: 'https://example.com/' } }]]
+        ]
+      },
+      { type: 'pre', spans: [{ text: 'a  b\n\tc' }] },
+      { type: 'hr' },
+      { type: 'p', spans: [{ text: 'Run ' }, { text: 'npm ci', code: true }, { text: ' first.' }] },
+      { type: 'ul', items: [[{ text: 'One' }]] },
+      { type: 'ol', depth: 1, items: [[{ text: 'Step' }], [{ text: 'Next' }]] },
+      { type: 'ul', items: [[{ text: 'Two' }]] }
     ]);
-    expect(report.tables).toBe(1);
+    expect(reportNotes(report)).toEqual([]);
   });
 
   it('finds captions and preformatted text wherever the post’s letters change length in lower case', () => {
@@ -203,26 +218,23 @@ describe('formatting post text has no form for (#1506)', () => {
     ]);
   });
 
-  it('says in the review what became ordinary text: code, superscripts and subscripts, struck text', () => {
+  it('says in the review what became ordinary text: superscripts and subscripts, struck text', () => {
     const { text, notes } = read(
       '<p>Text with <u>underline</u>, <s>strike</s>, H<sub>2</sub>O and m<sup>2</sup>, and <mark>highlight</mark>.</p>\n<!-- wp:code -->\n<pre class="wp-block-code"><code>model &lt;- lmer(yield ~ treatment + (1|block), data = trials)</code></pre>\n<!-- /wp:code -->',
       { autop: true }
     );
     expect(text).toEqual(['Text with underline, strike, H₂O and m², and highlight.', 'model <- lmer(yield ~ treatment + (1|block), data = trials)']);
+    // The block of code stays one (#1880): nothing of it is said.
     expect(notes).toEqual([
-      'A block of code or preformatted text became ordinary text.',
       '2 superscripts and subscripts became ordinary text on the line.',
       'Kept a struck-through passage as ordinary text, no longer struck through.'
     ]);
-    expect(read('<p><del>12%</del> 21%, <strike>a</strike> and <s></s></p><pre>a</pre><pre>b</pre><p><sup> </sup></p>').notes).toEqual([
-      '2 blocks of code or preformatted text became ordinary text.',
-      'Kept 2 struck-through passages as ordinary text, no longer struck through.'
-    ]);
+    expect(read('<p><del>12%</del> 21%, <strike>a</strike> and <s></s></p><pre>a</pre><pre>b</pre><p><sup> </sup></p>').notes).toEqual(['Kept 2 struck-through passages as ordinary text, no longer struck through.']);
     expect(read('<p>Plain <strong>bold</strong> text.</p>').notes).toEqual([]);
-    // Preformatted text in a table cell is still code: both are said.
+    // Preformatted text in a table cell keeps its lines in the cell.
     const cell = read('<table><tr><td><pre>a\nb</pre></td></tr></table>', { autop: true });
-    expect(cell.text).toEqual(['a\nb']);
-    expect(cell.notes).toEqual(['A table became plain lines of text.', 'A block of code or preformatted text became ordinary text.']);
+    expect(cell.blocks).toEqual([{ type: 'table', rows: [[[{ text: 'a\nb' }]]] }]);
+    expect(cell.notes).toEqual([]);
   });
 
   it('reads Markdown strikethrough and task lists', () => {
@@ -242,11 +254,17 @@ describe('formatting post text has no form for (#1506)', () => {
     expect(tasks.blocks).toEqual([{ type: 'check', items: [[{ text: 'task' }], [{ text: 'done' }], [{ text: 'also', strong: true }], [{ text: '---' }]] }]);
     expect(tasks.notes).toEqual(['Left out the tick of 2 done tasks: a check list shows every item alike.']);
     expect(md('- [ ] a\n- [ ] b').notes).toEqual([]);
-    // A list with only some task items, or tasks inside a list (which join it), keep their markers as written.
+    // A list with only some task items, or tasks inside a list (a list of its own in the item), keep their markers as written.
     expect(md('- [ ] task\n- plain').blocks).toEqual([{ type: 'ul', items: [[{ text: '[ ] task' }], [{ text: 'plain' }]] }]);
-    expect(md('- outer\n  - [x] inner').blocks).toEqual([{ type: 'ul', items: [[{ text: 'outer' }], [{ text: '[x] inner' }]] }]);
+    expect(md('- outer\n  - [x] inner').blocks).toEqual([
+      { type: 'ul', items: [[{ text: 'outer' }]] },
+      { type: 'ul', depth: 1, items: [[{ text: '[x] inner' }]] }
+    ]);
     expect(md('> - [ ] quoted').blocks).toEqual([{ type: 'check', items: [[{ text: 'quoted' }]] }]);
-    expect(md('- outer\n\n  > - [x] nested').blocks).toEqual([{ type: 'ul', items: [[{ text: 'outer' }], [{ text: '[x] nested' }]] }]);
+    expect(md('- outer\n\n  > - [x] nested').blocks).toEqual([
+      { type: 'ul', items: [[{ text: 'outer' }]] },
+      { type: 'ul', depth: 1, items: [[{ text: '[x] nested' }]] }
+    ]);
     // A marker is read from what was written: a reference named x is no task's tick, and an escaped bracket no marker.
     expect(md('- [x] done\n- [ ] [x]\n\n[x]: https://example.com/x').blocks).toEqual([
       { type: 'check', items: [[{ text: 'done' }], [{ text: 'x', link: { type: 'url', target: 'https://example.com/x' } }]] }
@@ -255,6 +273,27 @@ describe('formatting post text has no form for (#1506)', () => {
     expect(md('- [x]\n  done').blocks).toEqual([{ type: 'check', items: [[{ text: 'done' }]] }]);
     // GitHub's own task list markup is a form's checkboxes, not this reader's check list.
     expect(read('<ul class="contains-task-list"><li><input type="checkbox" checked>Done</li></ul>').blocks).toEqual([{ type: 'ul', items: [[{ text: 'Done' }]] }]);
-    expect(md('```\nx\n```').notes).toEqual(['A block of code or preformatted text became ordinary text.']);
+    // A fenced block of code stays one, its lines and spaces as written, and a fence inside a longer fence is its text (#1880).
+    expect(md('```\nx\n```').notes).toEqual([]);
+    expect(md('````js\n  ```\n  y\n````').blocks).toEqual([{ type: 'pre', spans: [{ text: '  ```\n  y' }] }]);
+    expect(md('| A | B |\n|---|---|\n| `a\\|b` | [x](https://example.com/) \\| y |').blocks).toEqual([
+      {
+        type: 'table',
+        head: true,
+        rows: [
+          [[{ text: 'A' }], [{ text: 'B' }]],
+          [[{ text: 'a|b', code: true }], [{ text: 'x', link: { type: 'url', target: 'https://example.com/' } }, { text: ' | y' }]]
+        ]
+      }
+    ]);
+    // Nested items keep their depth, and a fenced block keeps its tabs and what a reference definition looks like in it.
+    expect(md('- A\n  - B\n    - C').blocks).toEqual([{ type: 'ul', items: [[{ text: 'A' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'B' }]] }, { type: 'ul', depth: 2, items: [[{ text: 'C' }]] }]);
+    expect(md('```\n\tif (a)\n```js\n[example]: /target\n```').blocks).toEqual([{ type: 'pre', spans: [{ text: '\tif (a)\n```js\n[example]: /target' }] }]);
+    expect(md('9. A\n10. B\n\n       - C').blocks).toEqual([{ type: 'ol', items: [[{ text: 'A' }], [{ text: 'B' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'C' }]] }]);
+    // A table larger than a post's table can be keeps its words, a row a paragraph, and the review says so.
+    const big = read(`<table><tr>${Array.from({ length: 31 }, (_, i) => `<td>c${i}</td>`).join('')}</tr></table>`);
+    expect(big.blocks).toEqual([{ type: 'p', spans: [{ text: Array.from({ length: 31 }, (_, i) => `c${i}`).join(' · ') }] }]);
+    expect(big.notes).toEqual(['A table too large for a post’s table became plain lines of text.']);
+    expect(md('Above\n\n---\n\nBelow').blocks).toEqual([{ type: 'p', spans: [{ text: 'Above' }] }, { type: 'hr' }, { type: 'p', spans: [{ text: 'Below' }] }]);
   });
 });

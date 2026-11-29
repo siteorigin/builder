@@ -1563,8 +1563,10 @@ function linksOf(schema: PropSchema | undefined, v: unknown): Array<{ type: unkn
       return link(v);
     case 'richtext':
       return (Array.isArray(v) ? v : []).flatMap((b) => {
-        const block = (b && typeof b === 'object' ? b : {}) as { spans?: unknown; items?: unknown };
-        const spans = [...(Array.isArray(block.spans) ? block.spans : []), ...(Array.isArray(block.items) ? block.items.flatMap((it) => (Array.isArray(it) ? it : [])) : [])];
+        const block = (b && typeof b === 'object' ? b : {}) as { spans?: unknown; items?: unknown; rows?: unknown };
+        // A table's cells are runs as a list's items are.
+        const cells = Array.isArray(block.rows) ? block.rows.flatMap((r) => (Array.isArray(r) ? r : [])) : [];
+        const spans = [...(Array.isArray(block.spans) ? block.spans : []), ...[...(Array.isArray(block.items) ? block.items : []), ...cells].flatMap((it) => (Array.isArray(it) ? it : []))];
         return spans.flatMap((sp) => link((sp as { link?: unknown } | null)?.link));
       });
     case 'list':

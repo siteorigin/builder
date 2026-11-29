@@ -5,7 +5,7 @@
  */
 import type { BindingRef, ComponentDefinition, InstanceNode, ItemStyles, ListItem, ListProp, NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema } from '@shared/types';
 import { isBinding, isBindingRef } from '@shared/types';
-import { toRichText, type RichText } from '@shared/richtext';
+import { spanRuns, toRichText, type RichText } from '@shared/richtext';
 import { hasRequired, isEmptyPropValue } from '@shared/required';
 import { repeatedPartList } from '@shared/item-styles';
 import { newId } from '@shared/ids';
@@ -85,7 +85,7 @@ export function hasContent(schema: PropSchema, v: unknown): boolean {
     case 'icon':
       return typeof v === 'string' ? v.trim() !== '' : typeof v === 'number';
     case 'richtext':
-      return toRichText(v).some((b) => b.type === 'image' || ('spans' in b ? b.spans : b.items.flat()).some((s) => s.text.trim() !== ''));
+      return toRichText(v).some((b) => b.type === 'image' || b.type === 'hr' || spanRuns(b).flat().some((s) => s.text.trim() !== ''));
     case 'link': {
       const l = v as { type?: unknown; target?: unknown };
       return typeof l === 'object' && l.type !== 'none' && typeof l.target === 'string' && l.target.trim() !== '';
@@ -170,7 +170,7 @@ const reasonOf = (e: unknown) => (e instanceof EngineError || e instanceof Error
 /** Rich text as plain text, when nothing but the words is in it (and only one paragraph, unless the text takes several). */
 function plainFromRich(from: ScalarPropSchema, v: unknown, multiline: boolean): string | null {
   const blocks: RichText = toRichText(v, from.type === 'richtext' ? from.plainAs : undefined);
-  if (!blocks.every((b) => b.type === 'p' && b.spans.every((s) => !s.strong && !s.em && !s.link))) return null;
+  if (!blocks.every((b) => b.type === 'p' && b.spans.every((s) => !s.strong && !s.em && !s.code && !s.link))) return null;
   const text = blocks.map((b) => ('spans' in b ? b.spans.map((s) => s.text).join('') : '')).join('\n\n');
   // One line of text keeps no line break, so a paragraph broken over lines (an address) has no plain form there.
   return !multiline && text.includes('\n') ? null : text;
