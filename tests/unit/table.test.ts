@@ -637,7 +637,7 @@ describe('column alignment and rich cells (issue #1901)', () => {
     expect(shown.table.rows[0].cells[1]).toBe('[**Wheel**](/about/) [throwing](/about/)');
     expect(shown.table.columns.map((c) => c.align)).toEqual([undefined, undefined, 'end']);
     // Written back whole, it is the same table.
-    expect(normalizeTable(shown.table, 'Table')).toEqual(normalizeTable(tableOf(s, owner, nodeId), 'Table'));
+    expect(normalizeWith(shown.table, 'Table', tableCell(s))).toEqual(tableOf(s, owner, nodeId));
     expect(catalogueIndex('foundation').find((e) => e.componentId === 'data.table')!.props.table).toContain('[label](/route/)');
   });
 });
