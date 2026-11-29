@@ -689,7 +689,7 @@ export function ExportModal() {
     setCancelled('');
     const calledOff: ExportResult = { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
     let early: Promise<{ ok: true; value: ExportResult }> | null = null;
-    const job = kind === 'static' ? { id: newRunId(), asked: false, stopAsked: false, early: () => undefined } : null;
+    const job = kind === 'static' ? { id: newRunId(), asked: false, stopAsked: false, early: (): void => undefined } : null;
     if (job) early = new Promise((resolve) => (job.early = () => resolve({ ok: true, value: calledOff })));
     siteRun.current = job;
     setStage(null);
