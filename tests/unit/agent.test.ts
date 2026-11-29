@@ -3796,8 +3796,16 @@ describe('tool definitions', () => {
     const said = 'Renamed the home page. The head code and custom CSS need Developer mode, which is off, so I left them out.';
     const rename = (env: { session: { state: { site: { homePageId: string } } } }) => () => [call('r1', 'apply_operations', { expectedRevision: 0, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'page.update', pageId: env.session.state.site.homePageId, title: 'Start here' }] })];
     const off: { env?: Awaited<ReturnType<typeof setup>> } = {};
-    off.env = await setup([() => rename(off.env!)(), () => finish(said)], { codeEnabled: false });
+    off.env = await setup(
+      [() => rename(off.env!)(), () => [call('c1', 'apply_operations', { expectedRevision: 1, scope: { kind: 'site', targetIds: [] }, operations: [{ type: 'site.update', headCode: '<meta name="x" content="y">', globalCss: 'body { color: red; }' }] })], () => finish(said)],
+      { codeEnabled: false }
+    );
+    const site = { ...off.env.session.state.site };
     const { result } = await off.env.run('Rename the home page to Start here, and add head code and custom CSS');
+    // The code change was refused; the rename was kept.
+    expect(JSON.parse((off.env.adapter.requests[2].items.at(-1) as { content: string }).content).error?.message).toMatch(/Developer mode/);
+    expect(off.env.session.state.site.headCode).toBe(site.headCode);
+    expect(off.env.session.state.site.globalCss).toBe(site.globalCss);
     expect(result).toMatchObject({ status: 'partial', needs: 'developer-mode', canUndo: true });
     expect(off.env.session.state.pages[off.env.session.state.site.homePageId].title).toBe('Start here');
     // Nothing left to carry on with: what is left needs the setting, not another pass.
@@ -5048,7 +5056,8 @@ describe('Developer mode and code components (#132)', () => {
     const before = codeDefs(session.state);
     const headerDef = (session.state.site.shell.header.nodes[header()] as InstanceNode).definitionId;
     const { result } = await env.run('Duplicate the header and this section');
-    expect(result?.status).toBe('completed');
+    // The header it left for Developer mode makes the request partly done (#2049).
+    expect(result).toMatchObject({ status: 'partial', needs: 'developer-mode' });
     for (const i of [1, 2, 3, 4]) {
       const r = resultOf(env.adapter.requests[i]);
       expect(r.error?.code, `call ${i}`).toBe('SCOPE_MISMATCH');

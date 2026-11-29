@@ -3011,7 +3011,8 @@ function ResultCard({
         )}
         {children && <div className="result-answers">{children}</div>}
       </div>
-      {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} onRetry={canCompose ? () => void putRequestBack(m, true) : undefined} />}
+      {/* A turn the foot already offers to edit and try again puts its request back from there alone. */}
+      {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} onRetry={canCompose && !retryable ? () => void putRequestBack(m, true) : undefined} />}
       {/* Retrying puts the request back in the composer, so it is offered only while there is one to write in. */}
       {((r.canUndo && undoable) || reviewEntry || retryable || repair || onContinue || onRetry || edition) && (
         <div className="result-foot">
