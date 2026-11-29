@@ -378,6 +378,43 @@ describe('what keeps a page’s scripts', () => {
     expect(blocked(withSubmenu(withSource(unmarked)))).toMatchObject({ blocker: 'submenu' });
   });
 
+  it('keeps the scripts while the sticky header shows a notice, which only its script lets scroll away (#1839)', () => {
+    const shown = run(landing(), { type: 'page.update', pageId: LANDING, showHeader: true });
+    expect(blocked(shown)).toBeNull();
+    const notice = 'We are closed for the holidays from 24 December and open again on 3 January, with the usual hours.';
+    const noticed = withHeader(shown, (n) => (n.props.notice = notice));
+    expect(headerNode(noticed).props.sticky ?? true).toBe(true);
+    const v = blocked(noticed)!;
+    expect(v).toMatchObject({ blocker: 'notice', part: 'header', name: 'Header' });
+    expect(staticHtmlReason(v)).toBe('‘Header’ in the shared header needs JavaScript to keep its notice from covering the page while it sticks.');
+    expect(staticPageIds(noticed)).toEqual([]);
+    expect(generateProject(noticed).has(staticPageModule(noticed.pages[LANDING]))).toBe(false);
+    // A header that scrolls away with the page, or a notice of nothing but spaces, needs no measuring.
+    expect(blocked(withHeader(noticed, (n) => (n.props.sticky = false)))).toBeNull();
+    expect(blocked(withHeader(shown, (n) => (n.props.notice = '  \n ')))).toBeNull();
+    // Hidden on the page, the header's notice is not the page's.
+    expect(blocked(run(noticed, { type: 'page.update', pageId: LANDING, showHeader: false }))).toBeNull();
+    // No value of its own: the property's default decides.
+    const def = shown.components[headerNode(shown).definitionId];
+    const defaults = (s: ProjectState, change: (d: ComponentDefinition) => void) => {
+      const d = structuredClone(def);
+      change(d);
+      return { ...s, components: { ...s.components, [d.id]: d } };
+    };
+    const unset = withHeader(shown, (n) => {
+      delete n.props.notice;
+      delete n.props.sticky;
+    });
+    expect(blocked(unset)).toBeNull();
+    expect(blocked(defaults(unset, (d) => ((d.properties.notice as { default: unknown }).default = notice)))).toMatchObject({ blocker: 'notice' });
+    expect(blocked(defaults(withHeader(noticed, (n) => delete n.props.sticky), (d) => ((d.properties.sticky as { default: unknown }).default = false)))).toBeNull();
+    // Values it cannot read: bound, damaged.
+    expect(blocked(withHeader(shown, (n) => (n.props.notice = { $prop: 'notice' })))).toMatchObject({ blocker: 'unknown', part: 'header' });
+    expect(blocked(withHeader(noticed, (n) => (n.props.sticky = 'yes')))).toMatchObject({ blocker: 'unknown', part: 'header' });
+    // A submenu is found first, as the header lists its links before anything else it checks.
+    expect(blocked(withSubmenu(noticed))).toMatchObject({ blocker: 'submenu' });
+  });
+
   it('judges each placement of the header by its own links, whichever page is looked at first', () => {
     const s0 = run(landing(), { type: 'page.update', pageId: LANDING, showHeader: true });
     const def = headerNode(s0).definitionId;

@@ -93,11 +93,12 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
 };
 
 /**
- * The theme's site header, checked like STATIC_CODE: plain HTML everywhere but its submenus. Its phone menu is the
- * browser's own disclosure, and wherever its script never runs, an estimate from its words decides when the row folds
- * into that menu; a page served as plain HTML closes that menu as the header's script does with HEADER_MENU_SCRIPT.
- * But a submenu opens only from its script, so a placement passes only while none of its links shows under another
- * (headerMenu).
+ * The theme's site header, checked like STATIC_CODE: plain HTML everywhere but its submenus and a sticky notice. Its
+ * phone menu is the browser's own disclosure, and wherever its script never runs, an estimate from its words decides
+ * when the row folds into that menu; a page served as plain HTML closes that menu as the header's script does with
+ * HEADER_MENU_SCRIPT. But a submenu opens only from its script, and only its script lets a notice scroll away above the
+ * pinned brand row, so a placement passes only while none of its links shows under another (headerMenu) and it shows
+ * no notice while it sticks (headerNotice).
  */
 export const HEADER_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
   'foundation.shell.header': ['8105a7dbf7c63077b79bdba2092d9bc38fbadeb1939d2ad29a78087efb95c097', '5c2ff40e7c0875d2da11917d3ee939fdcf61220579628f0be883e0698433ff32']
@@ -155,6 +156,28 @@ function headerMenu(state: ProjectState, def: ComponentDefinition, node: Instanc
   return 'flat';
 }
 
+/**
+ * Whether a placement of the checked header sticks with a notice above its brand row. Only its script measures the
+ * notice and pins the header that far above the window's top edge, so the notice scrolls away and jump links land below
+ * the brand row; without it the whole header, notice and all, stays over the top of the page, taller than the scroll
+ * margin the theme gives every anchor (#1839). A value it cannot read as stored (bound, damaged) is one it cannot vouch
+ * for.
+ */
+function headerNotice(def: ComponentDefinition, node: InstanceNode): 'none' | 'notice' | 'unknown' {
+  const props: unknown = node.props;
+  const value = (key: string): unknown => {
+    if (props && typeof props === 'object' && Object.hasOwn(props, key)) return (props as Record<string, unknown>)[key];
+    return Object.hasOwn(def.properties ?? {}, key) ? def.properties[key].default : undefined;
+  };
+  const notice = value('notice');
+  if (notice !== undefined && notice !== null && typeof notice !== 'string') return 'unknown';
+  if (!notice?.trim()) return 'none';
+  const sticky = value('sticky');
+  if (sticky !== undefined && sticky !== null && typeof sticky !== 'boolean') return 'unknown';
+  // The header sticks unless told not to, as its code does with no value.
+  return sticky === false ? 'none' : 'notice';
+}
+
 /** What keeps a page's scripts, the first found in the order the page shows things. */
 export type StaticHtmlBlocker =
   /** A draft is not part of the website. */
@@ -174,6 +197,8 @@ export type StaticHtmlBlocker =
   | 'state'
   /** The checked header with a link shown under another: its submenus open from its script. */
   | 'submenu'
+  /** The checked header, sticking, with a notice: only its script lets the notice scroll away (headerNotice). */
+  | 'notice'
   /** A list visitors filter, or search, filter and sort (a collection's browse controls). */
   | 'filter'
   | 'carousel'
@@ -332,10 +357,12 @@ class Checker {
               if (found) return found;
             }
           }
-          // The checked header goes by what this placement's links show, so it is never kept as the component's verdict.
+          // The checked header goes by what this placement shows, so it is never kept as the component's verdict.
           if (checkedHeader(def)) {
             const menu = headerMenu(this.state, def, n);
             if (menu !== 'flat') return { blocker: menu, name: placed };
+            const notice = headerNotice(def, n);
+            if (notice !== 'none') return { blocker: notice, name: placed };
             this.header = true;
             return null;
           }
@@ -437,6 +464,8 @@ export function staticHtmlReason(v: Blocked): string {
       return `${who} needs JavaScript to switch what it shows.`;
     case 'submenu':
       return `${who} needs JavaScript to open its submenus.`;
+    case 'notice':
+      return `${who} needs JavaScript to keep its notice from covering the page while it sticks.`;
     case 'filter':
       return `${who} needs JavaScript to filter its list.`;
     case 'carousel':
