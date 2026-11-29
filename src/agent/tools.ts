@@ -24,6 +24,7 @@ import type { PerformanceStatus } from '@shared/performance';
 import { getTree, findParent, displayName, instancesOf, subtreeIds } from '@engine/tree';
 import { newMacroMemory, runUpsert, UPSERT_ARGS, UPSERT_BRIEF, UPSERT_DESCRIPTION, upsertToolSchema, type MacroMemory } from './macros';
 import { BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, brandToolSchema, runBrand } from './brand';
+import { DELETE_PAGE_ARGS, DELETE_PAGE_BRIEF, DELETE_PAGE_DESCRIPTION, MANAGE_REDIRECTS_ARGS, MANAGE_REDIRECTS_BRIEF, MANAGE_REDIRECTS_DESCRIPTION, runDeletePage, runManageRedirects } from './page-tools';
 import { ARCHIVE_SEO_ARGS, ARCHIVE_SEO_BRIEF, ARCHIVE_SEO_DESCRIPTION, archiveSeoToolSchema, PAGE_SEO_ARGS, PAGE_SEO_BRIEF, PAGE_SEO_DESCRIPTION, pageSeoToolSchema, runArchiveSeo, runPageSeo, runSiteSeo, SITE_SEO_ARGS, SITE_SEO_BRIEF, SITE_SEO_DESCRIPTION, siteSeoToolSchema } from './seo-tools';
 import { CONNECT_LIST_ARGS, CONNECT_LIST_BRIEF, CONNECT_LIST_DESCRIPTION, connectListSchema, runConnectList } from './collection-lists';
 import { hasSources, INSPECT_SOURCE_ARGS, INSPECT_SOURCE_BRIEF, INSPECT_SOURCE_DESCRIPTION, runInspectSource, runWriteSource, WRITE_SOURCE_ARGS, WRITE_SOURCE_BRIEF, WRITE_SOURCE_DESCRIPTION, type SourceToolHost } from './source-tools';
@@ -191,6 +192,8 @@ export const TOOL_ARGS = {
   update_page_seo: PAGE_SEO_ARGS,
   update_site_seo: SITE_SEO_ARGS,
   update_archive_seo: ARCHIVE_SEO_ARGS,
+  delete_page: DELETE_PAGE_ARGS,
+  manage_redirects: MANAGE_REDIRECTS_ARGS,
   upsert_managed_component: MANAGED_COMPONENT_ARGS,
   list_collection_entries: LIST_ENTRIES_ARGS,
   read_collection_entry: READ_ENTRY_ARGS,
@@ -295,6 +298,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   update_page_seo: PAGE_SEO_DESCRIPTION,
   update_site_seo: SITE_SEO_DESCRIPTION,
   update_archive_seo: ARCHIVE_SEO_DESCRIPTION,
+  delete_page: DELETE_PAGE_DESCRIPTION,
+  manage_redirects: MANAGE_REDIRECTS_DESCRIPTION,
   upsert_managed_component: MANAGED_COMPONENT_DESCRIPTION,
   list_collection_entries: LIST_ENTRIES_DESCRIPTION,
   read_collection_entry: READ_ENTRY_DESCRIPTION,
@@ -349,6 +354,8 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   update_page_seo: PAGE_SEO_BRIEF,
   update_site_seo: SITE_SEO_BRIEF,
   update_archive_seo: ARCHIVE_SEO_BRIEF,
+  delete_page: DELETE_PAGE_BRIEF,
+  manage_redirects: MANAGE_REDIRECTS_BRIEF,
   upsert_managed_component: MANAGED_COMPONENT_BRIEF,
   list_collection_entries: LIST_ENTRIES_BRIEF,
   read_collection_entry: READ_ENTRY_BRIEF,
@@ -598,7 +605,7 @@ export function toolDefinitions(opts: { codeEnabled?: boolean; definitionOps?: b
 
 /** Tools that take a revision or hash the model read earlier: only one of these can run per turn. */
 export const REVISION_BOUND_TOOLS = new Set<ToolName>(['apply_operations', 'apply_source_patch', 'edit_collection_layout']);
-const MACRO_TOOLS: ToolName[] = ['upsert_page_with_sections', 'update_site_brand', 'update_page_seo', 'update_site_seo', 'update_archive_seo', 'upsert_managed_component', 'upsert_collection_entry', 'define_collection', 'connect_collection_list'];
+const MACRO_TOOLS: ToolName[] = ['upsert_page_with_sections', 'update_site_brand', 'update_page_seo', 'update_site_seo', 'update_archive_seo', 'delete_page', 'manage_redirects', 'upsert_managed_component', 'upsert_collection_entry', 'define_collection', 'connect_collection_list'];
 /** Reads of a collection's entries, offered with the tools of a run that has collections to read. */
 const ENTRY_READS: ToolName[] = ['list_collection_entries', 'read_collection_entry'];
 const SELECTION_TOOLS = Object.keys(SELECTION_ARGS) as ToolName[];
@@ -712,6 +719,8 @@ export function asksForCollection(text: string, state?: ProjectState): boolean {
     return w.length > 1 && new RegExp(`(^|[^\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(s)?($|[^\\p{L}\\p{N}])`, 'u').test(words);
   };
   if (Object.entries(state?.collections ?? {}).some(([id, c]) => named(id) || named(id.replace(/-/g, ' ')) || named(c?.settings?.name) || named(c?.settings?.singularName))) return true;
+  // A field, choice or grouping of one, named as such ("Remove the Fax field", #1909).
+  if (/\b(?:fields?|choices?|options?|groupings?)\b/i.test(text) && Object.values(state?.collections ?? {}).some((c) => [...Object.entries(c?.settings?.fields ?? {}).flatMap(([n, f]) => [n, f?.label]), ...Object.entries(c?.settings?.taxonomies ?? {}).flatMap(([n, t]) => [n, t?.label])].some(named))) return true;
   // An address one of them holds: its index, an entry's page or an archive page ("/properties/", #1408).
   return !!state && [...text.matchAll(/(?:^|[\s"'(“‘`*[<])(\/[^\s"'()”’,;!?`*<>\]]+)/gu)].some((m) => {
     // An address as written, without its #fragment or ?query; //host/... names another site.
@@ -978,6 +987,9 @@ function runTools(opts: {
     { name: 'update_site_seo', ...describe('update_site_seo'), parameters: siteSeoToolSchema() },
     // A collection's index and its category and tag archives say what their collection and terms do (#1962).
     ...(Object.keys(state.collections ?? {}).length ? [{ name: 'update_archive_seo', ...describe('update_archive_seo'), parameters: archiveSeoToolSchema() }] : []),
+    // Deleting a page and its old addresses: a large model sends page.remove and redirect.* as operations, which a small
+    // model is never offered (#1909).
+    ...(focused ? (['delete_page', 'manage_redirects'] as const).map(plainTool) : []),
     ...(!focused || opts.componentRequest ? [managedComponentTool()] : []),
     // A new kind of content (a Team, Projects) is a collection, made and shown with these: a small model gets them when
     // the request asks for one or names one the project has, so its window stays for pages otherwise.
@@ -2074,6 +2086,10 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       return runSiteSeo(args as z.infer<typeof SITE_SEO_ARGS>, host, callId);
     case 'update_archive_seo':
       return runArchiveSeo(args as z.infer<typeof ARCHIVE_SEO_ARGS>, host, callId);
+    case 'delete_page':
+      return runDeletePage(args as z.infer<typeof DELETE_PAGE_ARGS>, host, callId);
+    case 'manage_redirects':
+      return runManageRedirects(args as z.infer<typeof MANAGE_REDIRECTS_ARGS>, host, callId);
     case 'list_collection_entries':
       return runListEntries(args as z.infer<typeof LIST_ENTRIES_ARGS>, host);
     case 'read_collection_entry':
