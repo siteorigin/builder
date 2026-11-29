@@ -2220,6 +2220,17 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'The configurable Edit with AI shortcut, Open AI chat in the command menu and Edit with AI… in the canvas and Layers menus are never chosen by an e2e script', owner: 'assistant' }]
   },
   {
+    id: 'assistant.commands',
+    area: 'assistant',
+    intent: 'Start, find or steer an AI conversation from the command menu, or hand it what I typed there',
+    start: 'Business site, the command menu open',
+    routes: ['command:ai:new', 'command:ai:manage', 'command:ai:ask', 'command:ai:site', 'command:handoff:edit', 'command:handoff:ask'],
+    outcome: 'New AI conversation opens the chat on a fresh conversation; Ask AI a question switches the chat to Ask and Edit whole site with AI to Edit on the whole site; typed text that matches nothing is offered to the AI as a change or a question and lands in its message box to send',
+    scenario: 'unit fixtures · none',
+    proof: [{ test: 'tests/unit/command-menu-ai-browser.test.ts', kind: 'unit' }],
+    gaps: [{ missing: 'No e2e script chooses these commands, and no test chooses Find, rename or delete AI conversations…', owner: 'assistant' }]
+  },
+  {
     id: 'assistant.edit-page',
     area: 'assistant',
     intent: 'Ask the assistant to change one page or post, from its menu in Pages or Posts',
