@@ -11,7 +11,8 @@ import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/typ
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { displayName } from '@engine/tree';
-import { MAX_MENTIONS, mentionLabel, mentionSpans, mentionToken, messageMentions, plainMentions, readMentions } from '@shared/chat-mentions';
+import { maskMentions, MAX_MENTIONS, mentionLabel, mentionSpans, mentionToken, messageMentions, plainMentions, readMentions } from '@shared/chat-mentions';
+import { storedTitle } from '@shared/conversations';
 import { insertMention, mentionOptions, mentionQuery } from '../../src/renderer/src/lib/chatMentions';
 import { chatContextFor, composerScope } from '../../src/renderer/src/lib/chatTarget';
 
@@ -81,7 +82,14 @@ describe('mention tokens', () => {
     expect(token).not.toMatch(/\n/);
     expect(messageMentions(`See ${token}.`)).toEqual([{ ...odd, label: 'Plans new and more' }]);
     expect(mentionLabel('   ')).toBe('Untitled');
-    expect(mentionLabel('x'.repeat(200))).toHaveLength(80);
+    expect(mentionLabel('x'.repeat(200))).toBe(`${'x'.repeat(79)}…`);
+    // Cut where a token can still read it: never inside an emoji.
+    const emoji = mentionLabel(`${'x'.repeat(78)}😀😀`);
+    expect(emoji).toBe(`${'x'.repeat(78)}…`);
+    expect(messageMentions(mentionToken({ kind: 'page', pageId: 'p', label: `${'x'.repeat(78)}😀😀` }))).toHaveLength(1);
+    // The longest ID a message can carry, in any script, still makes a token that reads back.
+    const long: ChatMention = { kind: 'asset', assetId: '图'.repeat(200), label: 'Wide' };
+    expect(messageMentions(mentionToken(long))).toEqual([long]);
   });
 
   it('leaves a broken or mismatched token as the words it is', () => {
@@ -91,11 +99,27 @@ describe('mention tokens', () => {
     expect(messageMentions('@[Hero](section:pg_1)')).toEqual([]);
     expect(messageMentions('@[Hero](section:pg_1/%E0%A4%A)')).toEqual([]);
     expect(messageMentions('email me at a@[b](page:c')).toEqual([]);
+    expect(messageMentions(`@[Long](page:${'x'.repeat(201)})`)).toEqual([]);
   });
 
-  it('caps what one message names', () => {
+  it('lists every item named, so a message naming too many can be refused rather than cut', () => {
     const many = Array.from({ length: MAX_MENTIONS + 5 }, (_, i) => mentionToken({ kind: 'page', pageId: `pg_${i}`, label: `P${i}` })).join(' ');
-    expect(messageMentions(many)).toHaveLength(MAX_MENTIONS);
+    expect(messageMentions(many).map((m) => (m as { pageId: string }).pageId)).toEqual(Array.from({ length: MAX_MENTIONS + 5 }, (_, i) => `pg_${i}`));
+  });
+
+  it('tells items apart by kind and by each ID, never by how they join', () => {
+    const page: ChatMention = { kind: 'page', pageId: 'x', label: 'X' };
+    const component: ChatMention = { kind: 'component', definitionId: 'x', label: 'X' };
+    const a: ChatMention = { kind: 'entry', collectionId: 'a/b', entryId: 'c', label: 'E' };
+    const b: ChatMention = { kind: 'entry', collectionId: 'a', entryId: 'b/c', label: 'E' };
+    expect(messageMentions([page, component, a, b].map(mentionToken).join(' '))).toEqual([page, component, a, b]);
+  });
+
+  it('reads the words around the items without their names, and titles a conversation by their names', () => {
+    const brief = mentionToken({ kind: 'page', pageId: 'pg_about', label: 'Update the project description' });
+    expect(maskMentions(`Compare ${brief} with the homepage`)).toBe('Compare @page with the homepage');
+    const text = `Compare ${brief} with home`;
+    expect(storedTitle({ title: '', named: false, messages: [{ id: 'm', role: 'user', text, time: '' }] } as never)).not.toMatch(/\]\(/);
   });
 
   it('reads what the renderer sent strictly: known kinds with the IDs they need, no more than a message carries', () => {
@@ -103,7 +127,7 @@ describe('mention tokens', () => {
     expect(readMentions([page, sectionA])).toEqual([page, sectionA]);
     // Extra fields never travel on.
     expect(readMentions([{ ...page, evil: true }])).toEqual([page]);
-    for (const bad of [null, 'x', {}, [null], [{ kind: 'page', label: 'P' }], [{ kind: 'widget', id: 'x', label: 'P' }], [{ kind: 'section', pageId: 'p', label: 'S' }], [{ kind: 'page', pageId: '', label: 'P' }], [{ kind: 'page', pageId: 'p' }], [{ kind: 'page', pageId: 'x'.repeat(201), label: 'P' }], Array.from({ length: MAX_MENTIONS + 1 }, () => page)])
+    for (const bad of [null, 'x', {}, [null], [{ ...page, label: 'x'.repeat(201) }], [{ kind: 'page', label: 'P' }], [{ kind: 'widget', id: 'x', label: 'P' }], [{ kind: 'section', pageId: 'p', label: 'S' }], [{ kind: 'page', pageId: '', label: 'P' }], [{ kind: 'page', pageId: 'p' }], [{ kind: 'page', pageId: 'x'.repeat(201), label: 'P' }], Array.from({ length: MAX_MENTIONS + 1 }, () => page)])
       expect(readMentions(bad), JSON.stringify(bad)?.slice(0, 80)).toBeNull();
   });
 });
@@ -180,6 +204,21 @@ describe('what the @ menu lists', () => {
     expect(sectionsOf({})).toEqual([]);
   });
 
+  it('tells same-named images apart by their IDs, and always leaves room for the last group', () => {
+    const s = structuredClone(state);
+    s.assets.assets.a_dup = asset('a_dup', 'Roof install', 'image', 'image/jpeg');
+    expect(mentionOptions(s, 'roof install').map((o) => o.detail)).toEqual(['Image · a_roof', 'Image · a_dup']);
+    expect(mentionOptions(state, 'roof install').map((o) => o.detail)).toEqual(['Image']);
+    // Every group full of matches: the assets still show.
+    for (let i = 0; i < 8; i++) {
+      s.pages[`pg_h${i}`] = { ...structuredClone(s.pages[s.site.homePageId]), id: `pg_h${i}`, title: `Hero ${i}`, route: `/hero-${i}/` };
+      s.site.pageOrder.push(`pg_h${i}`);
+      s.components[`def_h${i}`] = { ...structuredClone(s.components.def_calc), id: `def_h${i}`, name: `Hero ${i}` };
+    }
+    s.assets.assets.a_hero = asset('a_hero', 'Hero', 'image', 'image/jpeg');
+    expect(mentionOptions(s, 'hero').some((o) => o.key === 'asset:a_hero')).toBe(true);
+  });
+
   it('puts names that start with the query first, keeps each group short, and caps the list', () => {
     const s = structuredClone(state);
     for (let i = 0; i < 20; i++) s.assets.assets[`a_x${i}`] = asset(`a_x${i}`, i === 7 ? 'Panels on a roof' : `Roof panels ${i}`, 'image', 'image/jpeg');
@@ -189,7 +228,7 @@ describe('what the @ menu lists', () => {
     // Nothing typed yet: a few of each.
     const browsing = mentionOptions(s, '');
     expect(browsing.filter((o) => o.group === 'Images and documents')).toHaveLength(4);
-    expect(browsing.length).toBeLessThanOrEqual(30);
+    expect(browsing.length).toBeLessThanOrEqual(36);
   });
 });
 

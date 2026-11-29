@@ -39,7 +39,7 @@ import { checkTextFiles } from '@shared/chat-text-files';
 import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
 import { outsideOffer, themeUpdateNote } from './theme-update';
 import { mentionedNow, MENTION_GUIDANCE } from './mentions';
-import { plainMentions, readMentions } from '@shared/chat-mentions';
+import { maskMentions, plainMentions, readMentions } from '@shared/chat-mentions';
 import { authorityCheck, authorityLabel, canEditContracts, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, widenChoices, type Authority } from './scope';
 import { connectPendingLinks, newMacroMemory } from './macros';
 import { untilStopped } from './validation';
@@ -1955,16 +1955,17 @@ export class Orchestrator {
     const pageAsked = !run.delegation && asksToOpenPage(userMsg.text, session.state);
     // The brief is the author's own (#518): only their own message, asking in so many words, lets a run change it
     // (#1407). Never a guest's, a question, a layout's run (which never widens), or the request a "Continue" carries on.
-    const briefAllowance = !ask && !run.delegation && authority.kind !== 'template' ? briefWriteIntent(userMsg.text, session.state) : null;
+    // An item the message names with `@` (#1999) is read as its kind alone: its name never asks for anything.
+    const briefAllowance = !ask && !run.delegation && authority.kind !== 'template' ? briefWriteIntent(maskMentions(userMsg.text), session.state) : null;
     /** The author asks to open an entry, a section or an editor view, or to save a version (#1406): the same, for those tools. */
     const openAsked = !run.delegation && asksToOpenInEditor(userMsg.text, session.state);
-    const versionAsked = !run.delegation && asksToSaveVersion(userMsg.text);
+    const versionAsked = !run.delegation && asksToSaveVersion(maskMentions(userMsg.text));
     /** The author asks about client review editions (#1984): only their own request that may change the site lists or captures one. */
-    const reviewAsked = !run.delegation && !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition && asksForReviewEdition(userMsg.text);
+    const reviewAsked = !run.delegation && !ask && !!this.deps.reviewEditions && !!this.deps.captureReviewEdition && asksForReviewEdition(maskMentions(userMsg.text));
     /** And to capture one: asking which there are lists them, and captures nothing. */
-    const captureAsked = reviewAsked && asksToCaptureReviewEdition(userMsg.text);
+    const captureAsked = reviewAsked && asksToCaptureReviewEdition(maskMentions(userMsg.text));
     /** The author asks to save a component to their personal library, or to use one from it (#1970): only then may the run write to it, or insert from it. */
-    const libraryAsked = (asks: (text: string) => boolean) => !run.delegation && (asks(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asks(request)));
+    const libraryAsked = (asks: (text: string) => boolean) => !run.delegation && (asks(maskMentions(userMsg.text)) || (CONTINUE.test(userMsg.text) && !!request && asks(maskMentions(request))));
     const libraryWanted = { save: libraryAsked(asksToSaveToLibrary), use: libraryAsked(asksToUseLibrary) };
     // Stopped while preparing: the run is ending, not running.
     if (!signal.aborted) this.setStatus('running');

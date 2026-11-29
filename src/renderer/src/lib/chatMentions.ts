@@ -53,7 +53,8 @@ export interface MentionOption {
 /** The most rows one group lists, with and without words typed, and in all. */
 const PER_GROUP = 6;
 const PER_GROUP_BROWSING = 4;
-const MAX_OPTIONS = 30;
+/** Room for every group's best matches, so an exact name in the last group is never cut. */
+const MAX_OPTIONS = PER_GROUP * 6;
 
 const words = (q: string) => q.trim().toLowerCase().split(/\s+/).filter(Boolean);
 
@@ -66,6 +67,19 @@ function rank(q: string[], label: string, detail: string): number | null {
   const phrase = q.join(' ');
   if (name.startsWith(phrase)) return 0;
   return name.split(/[\s\-_/.,:·]+/).some((w) => w.startsWith(q[0])) ? 1 : 2;
+}
+
+/**
+ * Rows that share a name, told apart by their IDs in their detail, as attached images are (two images called "Roof
+ * install" are otherwise the same row to the eye and to a screen reader).
+ */
+function withTwinIds(rows: Array<Omit<MentionOption, 'group'>>, field: 'definitionId' | 'assetId'): Array<Omit<MentionOption, 'group'>> {
+  const counts = new Map<string, number>();
+  for (const r of rows) counts.set(r.label.toLowerCase(), (counts.get(r.label.toLowerCase()) ?? 0) + 1);
+  return rows.map((row) => {
+    const id = (row.mention as Record<string, unknown>)[field];
+    return (counts.get(row.label.toLowerCase()) ?? 0) > 1 && typeof id === 'string' ? { ...row, detail: `${row.detail} · ${id}` } : row;
+  });
 }
 
 const text = (v: unknown, fallback: string) => (typeof v === 'string' && v.trim() ? v.trim() : fallback);
@@ -106,10 +120,13 @@ export function mentionOptions(state: ProjectState, query: string, opts: { pageI
 
   add(
     'Components',
-    Object.values(state.components)
+    withTwinIds(
+      Object.values(state.components)
       .filter((d) => d && d.owner === 'project')
       .sort((a, b) => text(a.name, '').localeCompare(text(b.name, '')))
-      .map((d) => ({ key: `component:${d.id}`, label: text(d.name, 'Untitled component'), detail: d.kind === 'code' ? 'Code component' : 'Component', mention: { kind: 'component', definitionId: d.id, label: text(d.name, 'Untitled component') } }))
+      .map((d) => ({ key: `component:${d.id}`, label: text(d.name, 'Untitled component'), detail: d.kind === 'code' ? 'Code component' : 'Component', mention: { kind: 'component', definitionId: d.id, label: text(d.name, 'Untitled component') } })),
+      'definitionId'
+    )
   );
 
   const collections = Object.entries(state.collections ?? {}).filter(([, c]) => c && c.settings && c.entries);
@@ -137,11 +154,11 @@ export function mentionOptions(state: ProjectState, query: string, opts: { pageI
 
   add(
     'Images and documents',
-    Object.values(state.assets?.assets ?? {}).flatMap((a) => {
+    withTwinIds(Object.values(state.assets?.assets ?? {}).flatMap((a) => {
       const ref = attachableRef(a);
       if (!ref) return [];
-      return [{ key: `asset:${ref.assetId}`, label: ref.name, detail: ref.kind === 'document' ? (ref.format ?? 'Document') : 'Image', mention: { kind: 'asset', assetId: ref.assetId, label: ref.name } }];
-    })
+      return [{ key: `asset:${ref.assetId}`, label: ref.name, detail: ref.kind === 'document' ? (ref.format ?? 'Document') : 'Image', mention: { kind: 'asset', assetId: ref.assetId, label: ref.name } as ChatMention }];
+    }), 'assetId')
   );
 
   const out: MentionOption[] = [];

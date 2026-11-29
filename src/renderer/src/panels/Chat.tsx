@@ -32,7 +32,7 @@ import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
 import { isImeComposing } from '../lib/ime';
 import { insertMention, mentionOptions, mentionQuery, type MentionOption, type MentionQuery } from '../lib/chatMentions';
-import { mentionSpans, messageMentions, plainMentions } from '@shared/chat-mentions';
+import { MAX_MENTIONS, mentionSpans, messageMentions, plainMentions } from '@shared/chat-mentions';
 import { requestRoutingReview } from '../lib/formRoutingReview';
 import { textBlocks, textSpans, type TextBlock, type TextSpan } from '../lib/model-text';
 import { perfCount, perfOn, perfWork } from '../lib/perf';
@@ -551,6 +551,26 @@ export function Chat() {
     setState({ chatAnswer: typeof next === 'function' ? next(getState().chatAnswer) : next });
   const answerText = askingKey && answerBox.key === askingKey ? answerBox.text : '';
   const composerText = asking ? answerText : draft;
+  // An `@` put away with Escape belongs to the message it was typed in: a message sent or cleared, or another
+  // conversation, starts with the menu ready again.
+  useEffect(() => setMentionShut(null), [conversation?.id]);
+  useEffect(() => {
+    if (!draft) setMentionShut(null);
+  }, [draft]);
+  /** Where the caret goes once the message shows an item just written in from the `@` menu: set in the same commit as the
+   *  text, so no key typed straight after lands anywhere else. */
+  const caretAfterPick = useRef<{ text: string; caret: number } | null>(null);
+  useLayoutEffect(() => {
+    const want = caretAfterPick.current;
+    const ta = taRef.current;
+    if (!want || !ta || ta.value !== want.text) return;
+    caretAfterPick.current = null;
+    if (document.activeElement !== ta) ta.focus();
+    ta.setSelectionRange(want.caret, want.caret);
+    sizeToFit(ta);
+  });
+  /** The last `@` menu worked out, kept while nothing it depends on changes (the arrows only move its highlight). */
+  const mentionMemo = useRef<{ state: ProjectState | null; query: string; pageId: string | null; text: string; rows: MentionOption[] }>({ state: null, query: '', pageId: null, text: '', rows: [] });
   const answering = useRef<string | null>(null);
   /** When the last typed answer went in: an Enter right after it never sends the message that comes back. */
   const answeredAt = useRef(0);
@@ -1281,10 +1301,20 @@ export function Chat() {
   };
 
   /** The `@` being typed and the rows its menu offers, while the message box has focus and no question waits. */
-  const mention: MentionQuery | null = !asking && conversation && boxFocused ? mentionQuery(composerText, caret) : null;
-  const mentionRows: MentionOption[] = mention ? mentionOptions(st, mention.query, { pageId: scope.page?.id ?? pageId, text: composerText }) : [];
+  const typedMention: MentionQuery | null = !asking && conversation && boxFocused ? mentionQuery(composerText, caret) : null;
+  // One put away with Escape is not searched for at all.
+  const mention = typedMention && mentionShut !== typedMention.start ? typedMention : null;
+  const mentionPage = scope.page?.id ?? pageId ?? null;
+  const mentionRows: MentionOption[] = (() => {
+    if (!mention) return [];
+    const m = mentionMemo.current;
+    if (m.state === st && m.query === mention.query && m.pageId === mentionPage && m.text === composerText) return m.rows;
+    const rows = mentionOptions(st, mention.query, { pageId: mentionPage, text: composerText });
+    mentionMemo.current = { state: st, query: mention.query, pageId: mentionPage, text: composerText, rows };
+    return rows;
+  })();
   // Words with a space in them that match nothing were not a name after all: no menu. One word that matches nothing says so.
-  const mentionOpen = !!mention && mentionShut !== mention.start && (mentionRows.length > 0 || !/\s/.test(mention.query));
+  const mentionOpen = !!mention && (mentionRows.length > 0 || !/\s/.test(mention.query));
   const mentionKey = mention ? `${mention.start}:${mention.query}` : '';
   const mentionAt = mentionActive.key === mentionKey ? Math.min(mentionActive.i, Math.max(0, mentionRows.length - 1)) : 0;
   const mentionOption = (i: number) => `${mentionListId}-o${i}`;
@@ -1293,15 +1323,9 @@ export function Chat() {
     if (!row || !mention || !conversation) return;
     const next = insertMention(composerText, mention, row.mention);
     answeredAt.current = 0;
+    caretAfterPick.current = next;
     setChatDraft(conversation.id, next.text);
     setCaret(next.caret);
-    requestAnimationFrame(() => {
-      const ta = taRef.current;
-      if (!ta || ta.value !== next.text) return;
-      ta.focus();
-      ta.setSelectionRange(next.caret, next.caret);
-      sizeToFit(ta);
-    });
   };
 
   const send = async (text = draft, context?: ChatContext): Promise<boolean> => {
@@ -1320,11 +1344,15 @@ export function Chat() {
     const about = context ? (context.mode !== 'ask' ? context.component : undefined) : askMode ? undefined : scope.component;
     const code = about ? codeDesign(st, about.id) : null;
     if (code && !getState().settings?.developerMode) return (toast(codeModeOff(code.name), 'info'), false);
+    // A message names up to MAX_MENTIONS items with `@` (#1999): more is refused here, with the message kept, rather than
+    // some of them going without their IDs.
+    const named = context ? [] : messageMentions(text);
+    if (named.length > MAX_MENTIONS) return (toast(`A message can name up to ${MAX_MENTIONS} pages, sections, components, entries or assets with @. Remove some and send again.`, 'info'), false);
     // The message belongs to the conversation (and project) it was written in.
     const conversationId = conversation.id;
     const opening = snap.workspaceKey;
     // Freeze the exact context at send time.
-    const ctx: ChatContext = context ?? chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, mentions: messageMentions(text), ask: askMode });
+    const ctx: ChatContext = context ?? chatContextFor(st, scope, { enabled: ctxOn, viewport, assetIds: images, textFiles, mentions: named, ask: askMode });
     // Keep focus in the composer: the Send button is about to be disabled.
     taRef.current?.focus();
     setSending(true);
@@ -2045,7 +2073,7 @@ export function Chat() {
           }}
           onMouseDown={(e) => {
             const t = e.target as HTMLElement;
-            if (t === taRef.current || t.closest('button, a, input, textarea, [role="menu"]')) return;
+            if (t === taRef.current || t.closest('button, a, input, textarea, [role="menu"], .mention-menu')) return;
             e.preventDefault();
             const ta = taRef.current;
             if (!ta) return;

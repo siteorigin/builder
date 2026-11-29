@@ -35,7 +35,7 @@ const ENTRY = [
   '  }));',
   "  flushSync(() => createRoot(document.getElementById('root')).render(h(Chat)));",
   '};',
-  "window.so = { draft: () => useStore.getState().chatDrafts.c_m ?? '', addMessage: (m) => useStore.setState({ conversation: { ...useStore.getState().conversation, messages: [m] } }) };"
+  "window.so = { draft: () => useStore.getState().chatDrafts.c_m ?? '', addMessage: (m) => useStore.setState({ conversation: { ...useStore.getState().conversation, messages: [m] } }), toasts: () => useStore.getState().toasts.map((t) => t.text) };"
 ].join('\n');
 
 /** The preload bridge: sends are recorded and accepted; anything else answers a promise of nothing. */
@@ -136,8 +136,13 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     // The highlighted row is the box's active descendant, so a screen reader follows it while the cursor stays put.
     const first = menu().getByRole('option').first();
     expect(await first.getAttribute('aria-selected')).toBe('true');
+    // ArrowUp from the first row wraps to the last, and ArrowDown back.
+    await box().press('ArrowUp');
+    expect(await menu().getByRole('option').last().getAttribute('aria-selected')).toBe('true');
+    await box().press('ArrowDown');
+    expect(await first.getAttribute('aria-selected')).toBe('true');
     expect(await box().getAttribute('aria-activedescendant')).toBe(await first.getAttribute('id'));
-    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA');
+    expect(await page.evaluate<string | undefined>('document.activeElement?.tagName')).toBe('TEXTAREA');
     const row = menu().getByRole('option', { name: new RegExp(`^${other.title}`) });
     // Move down to it if it is not first, then Enter writes it in rather than sending.
     const rows = await menu().getByRole('option').allInnerTexts();
@@ -160,28 +165,38 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     expect(ctx.mentions).toEqual([{ kind: 'page', pageId: other.id, label: other.title }]);
   });
 
-  it('tells two same-named images apart by the one clicked', async () => {
-    await mount('Use ');
+  it('tells two same-named images apart by the one clicked, in the middle of the message', async () => {
+    await mount('Use @roo for the hero');
     await box().click();
+    // The caret after "@roo": the words after it stay where they are.
     await box().press('End');
-    await box().pressSequentially('@roof');
+    for (let i = 0; i < ' for the hero'.length; i++) await box().press('ArrowLeft');
     await menu().waitFor();
     const images = menu().getByRole('option', { name: /^Roof install/ });
     expect(await images.count()).toBe(2);
+    // Each says which it is.
+    expect(await images.allInnerTexts()).toEqual([expect.stringContaining('a_roof1'), expect.stringContaining('a_roof2')]);
     await images.nth(1).hover();
     expect(await images.nth(1).getAttribute('aria-selected')).toBe('true');
     await images.nth(1).click();
-    await expect.poll(draft).toBe(`Use ${mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' })} `);
-    expect(await page.evaluate(() => document.activeElement?.tagName)).toBe('TEXTAREA');
+    const token = mentionToken({ kind: 'asset', assetId: 'a_roof2', label: 'Roof install' });
+    await expect.poll(draft).toBe(`Use ${token} for the hero`);
+    expect(await page.evaluate<string | undefined>('document.activeElement?.tagName')).toBe('TEXTAREA');
+    // Typing goes on after the token and the space after it.
+    await box().pressSequentially('photo ');
+    await expect.poll(draft).toBe(`Use ${token} photo for the hero`);
   });
 
   it('puts the menu away with Escape and leaves the message as typed; Tab chooses; a new @ opens it again', async () => {
     await mount();
+    await page.evaluate("window.escapes = 0; window.addEventListener('keydown', (e) => e.key === 'Escape' && window.escapes++)");
     await box().click();
     await box().pressSequentially('Ask @');
     await menu().waitFor();
     await box().press('Escape');
     expect(await menu().count()).toBe(0);
+    // Nothing else hears that Escape (a dialog, the dock, a running request).
+    expect(await page.evaluate('window.escapes')).toBe(0);
     expect(await draft()).toBe('Ask @');
     // Still away as more is typed after that @.
     await box().pressSequentially('ho');
@@ -191,6 +206,30 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await menu().waitFor();
     await box().press('Tab');
     await expect.poll(draft).toMatch(/^Ask @ho and @\[[^\]]+\]\(page:[^)]+\) $/);
+  });
+
+  it('opens again for the next message after one sent with its @ put away', async () => {
+    await mount();
+    await box().click();
+    await box().pressSequentially('@');
+    await menu().waitFor();
+    await box().press('Escape');
+    await box().press('Enter');
+    await expect.poll(async () => (await calls('ai.send')).length).toBe(1);
+    await expect.poll(draft).toBe('');
+    await box().pressSequentially('@');
+    await menu().waitFor();
+  });
+
+  it('refuses to send a message naming more than it can carry, and keeps it', async () => {
+    const many = Array.from({ length: 21 }, (_, i) => mentionToken({ kind: 'asset', assetId: `a_${i}`, label: `Photo ${i}` })).join(' ');
+    await mount(`Compare ${many}`);
+    await box().click();
+    await box().press('End');
+    await box().press('Enter');
+    await expect.poll(() => page.evaluate<string[]>('so.toasts()')).toEqual([expect.stringContaining('up to 20')]);
+    expect(await calls('ai.send')).toEqual([]);
+    expect(await draft()).toBe(`Compare ${many}`);
   });
 
   it('says when nothing matches one word, and stays out of the way of words that are not a name', async () => {
@@ -205,7 +244,10 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     expect(((await calls('ai.send'))[0][1] as ChatContext).mentions).toBeUndefined();
     await mount();
     await box().click();
-    await box().pressSequentially('email me at greg@example.com and @zzz qqq');
+    await box().pressSequentially('email me at greg@');
+    expect(await menu().count()).toBe(0);
+    expect(await page.getByRole('status').filter({ hasText: 'match' }).count()).toBe(0);
+    await box().pressSequentially('example.com and @zzz qqq');
     expect(await menu().count()).toBe(0);
     expect(await page.getByRole('status').filter({ hasText: 'match' }).count()).toBe(0);
   });
@@ -218,6 +260,7 @@ describe.skipIf(!browserInstalled)('the composer’s @ menu (#1999)', { timeout:
     await chip.waitFor();
     expect(await chip.innerText()).toMatch(new RegExp(`^@${other.title}`));
     expect(await page.locator('.msg-user').innerText()).not.toContain('](page:');
+    expect(await page.locator('.msg-user').innerText()).toMatch(/^You: Link to @.+ now/);
     expect(await chip.getAttribute('title')).toBe(`Page: ${other.title}`);
   });
 });

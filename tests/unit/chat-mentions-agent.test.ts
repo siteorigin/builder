@@ -91,7 +91,7 @@ describe('a message that names items with @', () => {
     const other = Object.values(s.pages).find((p) => p.id !== env.home && p.rootIds.length)!;
     const node = other.nodes[other.rootIds[0]];
     const mentions: ChatMention[] = [
-      { kind: 'page', pageId: other.id, label: other.title },
+      { kind: 'page', pageId: other.id, label: 'An old title' },
       { kind: 'section', pageId: other.id, nodeId: node.id, label: 'Top' },
       { kind: 'component', definitionId: 'def_calc', label: 'Solar Calculator' },
       { kind: 'collection', collectionId: 'journal', label: 'Journal' },
@@ -126,6 +126,8 @@ describe('a message that names items with @', () => {
     const env = await setup();
     const mentions: ChatMention[] = [
       { kind: 'page', pageId: 'pg_gone', label: 'Old offers' },
+      { kind: 'component', definitionId: 'def_gone', label: 'Old calculator' },
+      { kind: 'collection', collectionId: 'gone', label: 'Old news' },
       { kind: 'section', pageId: env.home, nodeId: 'n_gone', label: 'Old banner' },
       { kind: 'entry', collectionId: 'journal', entryId: 'en_gone', label: 'Old post' },
       { kind: 'asset', assetId: 'a_gone', label: 'Old photo' }
@@ -133,6 +135,8 @@ describe('a message that names items with @', () => {
     expect(await env.send('Bring these back', { ...env.base, mentions })).toMatchObject({ ok: true });
     expect(editorContext(env.adapter.requests[0]).mentioned).toEqual([
       { kind: 'page', pageId: 'pg_gone', name: 'Old offers', removed: true },
+      { kind: 'component', definitionId: 'def_gone', name: 'Old calculator', removed: true },
+      { kind: 'collection', collectionId: 'gone', name: 'Old news', removed: true },
       { kind: 'section', pageId: env.home, nodeId: 'n_gone', name: 'Old banner', removed: true },
       { kind: 'entry', collectionId: 'journal', entryId: 'en_gone', title: 'Old post', removed: true },
       { kind: 'asset', assetId: 'a_gone', name: 'Old photo', removed: true }
@@ -141,7 +145,7 @@ describe('a message that names items with @', () => {
 
   it('adds nothing to a message that names nothing', async () => {
     const env = await setup();
-    expect(await env.send('Tidy the hero', env.base)).toMatchObject({ ok: true });
+    expect(await env.send('Tidy the hero', { ...env.base, mentions: [] })).toMatchObject({ ok: true });
     const req = env.adapter.requests[0];
     expect(editorContext(req)).not.toHaveProperty('mentioned');
     expect(req.system).not.toMatch(/named items in their message with @/);
@@ -156,7 +160,19 @@ describe('a message that names items with @', () => {
     expect(await env.send('x', { ...env.base, mentions: [{ kind: 'section', pageId: env.home, label: 'No node' }] as never })).toMatchObject(unreadable);
     const delegation: RunDelegation = { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null };
     expect(await env.send('x', { ...env.base, mentions: [{ kind: 'page', pageId: env.home, label: 'Home' }] }, delegation)).toMatchObject({ ok: false, message: 'That request could not be read.' });
+    expect(await env.send('x', { ...env.base, mentions: [] }, delegation)).toMatchObject({ ok: false, message: 'That request could not be read.' });
+    // More than a message carries is refused, never cut.
+    const many = Array.from({ length: 21 }, (_, i) => ({ kind: 'page' as const, pageId: `pg_${i}`, label: `P${i}` }));
+    expect(await env.send('x', { ...env.base, mentions: many })).toMatchObject(unreadable);
     expect(env.adapter.requests).toHaveLength(0);
     expect(env.orch.conversation?.messages ?? []).toHaveLength(0);
+  });
+
+  it('never reads an item’s name as the author asking for something', async () => {
+    const env = await setup();
+    const about = Object.values(env.session.state.pages).find((p) => p.id !== env.home)!;
+    const named = mentionToken({ kind: 'page', pageId: about.id, label: 'Update the project brief description' });
+    expect(await env.send(`Compare ${named} with the home page`, { ...env.base, scope: 'site', mentions: [{ kind: 'page', pageId: about.id, label: 'Update the project brief description' }] })).toMatchObject({ ok: true });
+    expect(env.adapter.requests[0].tools.map((t) => t.name)).not.toContain('update_project_brief');
   });
 });

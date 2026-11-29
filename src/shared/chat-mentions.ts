@@ -19,7 +19,9 @@ const MAX_ID = 200;
 /** A name as a token can hold it: one line, no brackets, trimmed and capped. Never empty. */
 export function mentionLabel(name: string): string {
   const clean = name.replace(/[[\]\\]/g, '').replace(/\s+/g, ' ').trim();
-  const cut = clean.length > MAX_LABEL ? `${clean.slice(0, MAX_LABEL - 1).trimEnd()}…` : clean;
+  // Cut by UTF-16 units, as the token is read, never inside a surrogate pair.
+  const head = clean.slice(0, MAX_LABEL - 1).replace(/[\uD800-\uDBFF]$/, '');
+  const cut = clean.length > MAX_LABEL ? `${head.trimEnd()}…` : clean;
   return cut || 'Untitled';
 }
 
@@ -41,15 +43,16 @@ function idsOf(m: ChatMention): string[] {
   }
 }
 
-/** An ID as a token holds it: encoded, brackets too, so no ID can end the token early. */
-const encodeId = (id: string): string => encodeURIComponent(id).replace(/[()!*']/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
+/** An ID as a token holds it: encoded, brackets too, so no ID can end the token early. A lone surrogate is never a real ID. */
+const encodeId = (id: string): string => encodeURIComponent(id.replace(/[\uD800-\uDFFF]/g, '\uFFFD')).replace(/[()!*']/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`);
 
 /** The token a mention is written into a message as. */
 export function mentionToken(m: ChatMention): string {
   return `@[${mentionLabel(m.label)}](${m.kind}:${idsOf(m).map(encodeId).join('/')})`;
 }
 
-const TOKEN = /@\[([^[\]\\\n]{1,80})\]\((page|section|component|collection|entry|asset):([^()\s/]{1,600}(?:\/[^()\s/]{1,600})?)\)/g;
+// An ID of up to 200 UTF-16 units encodes to at most 1,800 characters.
+const TOKEN = /@\[([^[\]\\\n]{1,80})\]\((page|section|component|collection|entry|asset):([^()\s/]{1,1800}(?:\/[^()\s/]{1,1800})?)\)/g;
 
 function decode(part: string): string | null {
   try {
@@ -99,14 +102,37 @@ export function mentionSpans(text: string): MentionSpan[] {
   return out;
 }
 
-/** The same item, whatever it was called when it was named. */
-export const sameMention = (a: ChatMention, b: ChatMention): boolean => a.kind === b.kind && idsOf(a).join('/') === idsOf(b).join('/');
+/** What makes an item that item, whatever it was called when it was named. */
+const identity = (m: ChatMention): string => JSON.stringify([m.kind, ...idsOf(m)]);
 
-/** The items a message names, each once, in the order it first names them, up to the most a message carries. */
+/** The same item, whatever it was called when it was named. */
+export const sameMention = (a: ChatMention, b: ChatMention): boolean => identity(a) === identity(b);
+
+/** The items a message names, each once, in the order it first names them: all of them, so a message naming more than a message carries can be refused rather than cut. */
 export function messageMentions(text: string): ChatMention[] {
+  const seen = new Set<string>();
   const out: ChatMention[] = [];
-  for (const { mention } of mentionSpans(text)) if (!out.some((m) => sameMention(m, mention))) out.push(mention);
-  return out.slice(0, MAX_MENTIONS);
+  for (const { mention } of mentionSpans(text)) {
+    const key = identity(mention);
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(mention);
+  }
+  return out;
+}
+
+/**
+ * A message with each token as a neutral word for its kind (`@page`): what the request's own words ask, read without
+ * the names it mentions, so an item called "Update the project description" never reads as asking for that.
+ */
+export function maskMentions(text: string): string {
+  let out = '';
+  let at = 0;
+  for (const s of mentionSpans(text)) {
+    out += `${text.slice(at, s.start)}@${s.mention.kind}`;
+    at = s.end;
+  }
+  return out + text.slice(at);
 }
 
 /** A message with each token as the name it shows, `@Pricing`: for a line that quotes it, such as a draft's label. */
