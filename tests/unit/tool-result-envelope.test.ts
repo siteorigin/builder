@@ -371,7 +371,7 @@ function endpointsOf(): EndpointToolHost {
       return { ok: true, hash: hashOf(text), endpoint: ep(file) };
     },
     declare: async (names) => ({ ok: true, declared: names, environment }),
-    test: async (req) => (req.path.startsWith('/api/search') ? { ok: true, status: 200, ms: 3, contentType: 'application/json', bytes: 2, truncated: false, json: true, checks: [] } : { ok: false, message: `No endpoint of the site answers at ${req.path}.` }),
+    test: async (req) => (req.path.startsWith('/api/search') ? { ok: true, status: 200, ms: 3, contentType: 'json', bytes: 2, truncated: false, json: true, checks: [] } : { ok: false, message: `No endpoint of the site answers at ${req.path}.` }),
     changes: () => []
   };
 }
