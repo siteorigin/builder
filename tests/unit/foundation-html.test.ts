@@ -1225,7 +1225,8 @@ describe('styles of one repeated item (#81)', () => {
   const cases = [
     ['features.grid', 'card', 'items', 'card', { title: 'Reading group' }, { title: 'Poetry evening' }],
     ['pricing.plans', 'plan', 'plans', 'plan', { name: 'Consultation' }, { name: 'Design' }],
-    ['testimonials.grid', 'card', 'items', 'card', { quote: 'One' }, { quote: 'Two' }]
+    ['testimonials.grid', 'card', 'items', 'card', { quote: 'One' }, { quote: 'Two' }],
+    ['testimonials.grid', 'featuredCard', 'items', 'card--featured', { quote: 'One', featured: true }, { quote: 'Two', featured: true }]
   ] as const;
   type Case = (typeof cases)[number];
   const items = (c: Case) => [{ id: 'i_reading', ...c[4] }, { id: 'i_poetry', ...c[5] }];
@@ -1247,8 +1248,6 @@ describe('styles of one repeated item (#81)', () => {
       expect(shownIn(c, true)).toHaveLength(2);
     });
     const title = `${c[0]} puts the item class on that item’s ${c[1]} only, wherever it is in the list`;
-    // Release gap: the release's testimonials card declares no list and places no so_oi class, so one card cannot be styled alone (#81).
-    if (c[0] === 'testimonials.grid') it.fails(title, () => putsItemClass(c));
-    else it(title, () => putsItemClass(c));
+    it(title, () => putsItemClass(c));
   }
 });
