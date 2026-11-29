@@ -15,6 +15,8 @@ import { tokenUsageCounts } from '@engine/tokens';
 import { slotFill } from '@engine/slots';
 import { validateOperation } from '@shared/ops';
 import { withPublished } from '@shared/published';
+import { todayArticleDate } from '@shared/articles';
+import { pageMetadata } from '@generator/seo-metadata';
 import { managedFoundation, useManaged } from './fixtures/engine-designs';
 import { metaOf } from './fixtures/packs';
 import { createPack } from '@catalogue/dsl';
@@ -1856,6 +1858,49 @@ describe('duplicating a page', () => {
     const copy = r.state.pages[r.results[0].pageId as string];
     const link = Object.values(copy.nodes).find((n) => n.kind === 'link' && (n as { link: { anchor?: string } }).link.anchor === 'so-site-nav') as { link: { target: string } };
     expect(link.link.target).toBe(contactId);
+  });
+});
+
+describe('a duplicated page says which page it is, not the original (#1942)', () => {
+  const calibres = () => {
+    const s = structuredClone(fresh());
+    const about = Object.values(s.pages).find((p) => p.title === 'About')!;
+    about.navLabel = 'Calibres';
+    about.seo = { ...about.seo, title: 'Calibre MS-01 Tourbillon', canonical: 'https://sablier.example/calibres/', description: 'Hand-wound calibres.', noindex: true };
+    return { s, about };
+  };
+
+  it("drops the original's browser title, canonical URL and navigation label, and keeps its other search settings", () => {
+    const { s, about } = calibres();
+    const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about.id }]);
+    const copy = r.state.pages[r.results[0].pageId as string];
+    expect(copy.title).toBe('About copy');
+    expect(copy.seo.title).toBeUndefined();
+    expect(copy.seo.canonical).toBeUndefined();
+    expect(copy.navLabel).toBeUndefined();
+    expect(copy.seo.description).toBe('Hand-wound calibres.');
+    expect(copy.seo.noindex).toBe(true);
+    // The original keeps all of it.
+    expect(r.state.pages[about.id]).toEqual(s.pages[about.id]);
+    // Its canonical link is its own address, and its browser title its own.
+    const meta = pageMetadata(r.state, copy)!;
+    expect(meta.canonical).toBe(meta.url);
+    expect(meta.title).not.toBe('Calibre MS-01 Tourbillon');
+  });
+
+  it('keeps the navigation label of a copy given the same title', () => {
+    const { s, about } = calibres();
+    const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about.id, title: 'About' }]);
+    expect(r.state.pages[r.results[0].pageId as string].navLabel).toBe('Calibres');
+  });
+
+  it('dates a copy of an article today, keeping its byline and excerpt', () => {
+    const { s, about } = calibres();
+    about.article = { date: '2020-03-14', byline: 'Ana Ruiz', excerpt: 'A new movement.' };
+    const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about.id }]);
+    const copy = r.state.pages[r.results[0].pageId as string];
+    expect(copy.article).toEqual({ date: todayArticleDate(), byline: 'Ana Ruiz', excerpt: 'A new movement.' });
+    expect(r.state.pages[about.id].article?.date).toBe('2020-03-14');
   });
 });
 
