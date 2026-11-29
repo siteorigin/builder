@@ -69,7 +69,7 @@ import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from './pro
 import { atomicWrite, readIfExists, safeJoin, sha, stageWrites, syncStaged, toJson } from './project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
 import { collectionRouteOwner } from '@shared/collections';
-import { fontCoverage } from './project/media';
+import { fontCoverage, fontInfo } from './project/media';
 import { FONT_FAMILY_RE, isValidFontAsset, projectFontStack } from '@shared/fonts';
 import { acquireFamily, fontsourceListing, FontLibraryError, previewFamily } from './font-library';
 import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef } from '@catalogue/font-library';
@@ -4257,6 +4257,10 @@ export class Controller {
           const started = outcomes.findIndex((o) => !o);
           // The files that came to each record, by name: those that matched are one record, and the author is told which.
           const matched = new Map<string, { record: AssetRecord; names: string[] }>();
+          // A library family is one family: the name of a file of it the project already has (kept as the author
+          // named it), else the name its package gives it.
+          const kept = library ? outcomes.find((o) => !!o && !('error' in o) && o.existing && typeof o.record.font?.family === 'string') : undefined;
+          const libraryFamily = kept && !('error' in kept) ? kept.record.font!.family : library && FONT_FAMILY_RE.test(library.family) ? library.family : undefined;
           for (const [i, o] of (started < 0 ? outcomes : outcomes.slice(0, started)).entries()) {
             if (!o) continue;
             if ('error' in o) {
@@ -4278,8 +4282,8 @@ export class Controller {
             const fontSource = library?.sources.get(picked[i]);
             if (fontSource && !existing) {
               record.fontSource = fontSource;
-              if (record.font && FONT_FAMILY_RE.test(library!.family)) {
-                record.font = { ...record.font, family: library!.family, ...(library!.category ? { category: library!.category } : {}) };
+              if (record.font && libraryFamily) {
+                record.font = { ...record.font, family: libraryFamily, ...(library!.category ? { category: library!.category } : {}) };
                 record.name = fontName(record.font);
               }
             }
@@ -4292,6 +4296,14 @@ export class Controller {
           if (started >= 0) errors.push(`${picked.length - started === 1 ? `${basename(picked[started])} was` : `${picked.length - started} files were`} not added because the project was closed.`);
           // A library family lands whole or not at all: never upright without its italic, or without a subset.
           if (library && errors.length) return { answer: { ok: false, assetIds: [], message: errors.join(' ') } };
+          if (library) {
+            if (restored.length) await this.checkAssetFiles(s);
+            // Its new files and what the files it already had learn of their origin are one change, to undo as one.
+            const changes = [...backfills, ...ops];
+            const r = changes.length ? await s.apply({ operations: changes }, { label: library.label, source: 'user' }) : null;
+            if (r && !r.ok) return { answer: { ok: false, assetIds: [], ...(restored.length ? { restoredAssetIds: restored } : {}), message: r.error?.message ?? 'The font could not be added.' } };
+            return { answer: { ok: true, assetIds: ids, ...(restored.length ? { restoredAssetIds: restored } : {}), ...(notes.length ? { note: notes.join(' ') } : {}) } };
+          }
           // Project health and Assets stop saying a restored font is missing as soon as the answer arrives.
           if (restored.length) await this.checkAssetFiles(s);
           if (backfills.length) {
@@ -4306,7 +4318,7 @@ export class Controller {
             const kinds = ['font', 'image', 'document'] as const;
             const one = kinds.find((k) => ops.every((o) => o.asset.kind === k));
             const noun = one ? [one, `${one}s`] : ['file', 'files'];
-            const r = await s.apply({ operations: ops }, { label: library?.label ?? (ops.length === 1 ? `Import ${noun[0]}` : `Import ${ops.length} ${noun[1]}`), source: 'user' });
+            const r = await s.apply({ operations: ops }, { label: ops.length === 1 ? `Import ${noun[0]}` : `Import ${ops.length} ${noun[1]}`, source: 'user' });
             if (!r.ok) {
               for (const a of waiting) claimed.delete(a.id);
               // A font's file already put back stays back, and is said so.
@@ -4346,6 +4358,14 @@ export class Controller {
     } catch (e) {
       return { ok: false, message: e instanceof FontLibraryError ? e.message : `The font could not be added: ${(e as Error).message}` };
     }
+    // Every file is read as a font before any is written, so a family with one damaged file changes nothing.
+    for (const f of got.files) {
+      const problem = await fontInfo(f.bytes).then(
+        () => null,
+        (e: Error) => e.message
+      );
+      if (problem) return { ok: false, message: `${got.family} was not added because ${f.name} is not a font the site can use (${problem}). Try again later.` };
+    }
     if (this.openedAs(key) !== s) return { ok: false, message: 'The project was closed before the font could be added.' };
     // The importer reads files: the family is written to a folder of its own, gone once the import has answered.
     const dir = await fs.mkdtemp(join(tmpdir(), 'siteorigin-font-'));
@@ -4369,11 +4389,11 @@ export class Controller {
   }
 
   /** A file of a font library family to preview it with, and the words to show (#1916). */
-  async fontLibraryPreview(ref: LibraryFontRef): Promise<{ ok: true; bytes: Uint8Array; sample: string } | { ok: false; message: string }> {
+  async fontLibraryPreview(ref: LibraryFontRef): Promise<{ ok: true; bytes: Uint8Array; sample: string; note?: string } | { ok: false; message: string }> {
     if ((ref.source !== 'bundled' && ref.source !== 'fontsource') || typeof ref.id !== 'string' || !FONTSOURCE_ID_RE.test(ref.id)) return { ok: false, message: 'That font is not in the font library.' };
     try {
-      const { bytes, sample } = await previewFamily(ref, { resources: resourcesDir() });
-      return { ok: true, bytes: new Uint8Array(bytes), sample };
+      const { bytes, sample, note } = await previewFamily(ref, { resources: resourcesDir() });
+      return { ok: true, bytes: new Uint8Array(bytes), sample, ...(note ? { note } : {}) };
     } catch (e) {
       return { ok: false, message: e instanceof FontLibraryError ? e.message : 'The preview could not be loaded.' };
     }

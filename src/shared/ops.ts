@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { FONT_FAMILY_RE, FONT_WEIGHT_RE, UNICODE_RANGE_RE } from './fonts';
+import { FONT_FAMILY_RE, FONT_WEIGHT_RE, isUnicodeRange } from './fonts';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS } from './document-files';
 import { sha256Hex } from './sha256';
 import { COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES } from './types';
@@ -68,7 +68,7 @@ const FONT_SOURCE = z.object({
   package: z.string().min(1).max(200),
   license: z.string().min(1).max(60),
   notice: z.string().min(1).max(64_000),
-  unicodeRange: z.string().max(4000).regex(UNICODE_RANGE_RE).optional()
+  unicodeRange: z.string().max(4000).refine(isUnicodeRange, 'Not a CSS unicode-range.').optional()
 });
 /** A style's token link: `{ token }`, or a colour token at part strength, `{ token, alpha }` (checked by validateStyleValue). */
 export const STYLE_TOKEN_REF = z.object({ token: z.string(), alpha: z.number().optional() }).strict();

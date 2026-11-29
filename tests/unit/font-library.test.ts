@@ -4,7 +4,7 @@
  * where it lands whole as the project's own fonts, with its licence and character ranges, or not at all.
  */
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -187,6 +187,13 @@ describe('downloading a family from Fontsource', () => {
     expect(restricted.asked.some((a) => a.url.endsWith('.woff2'))).toBe(false);
   });
 
+  it('refuses a family whose name the site’s styles cannot hold, before fetching its files', async () => {
+    const base = 'https://cdn.jsdelivr.net/npm/@fontsource-variable/test-mono@1.2.3/';
+    const odd = testMono({ [`${base}metadata.json`]: JSON.stringify({ family: "Test 'Mono'", styles: ['normal'], license: { type: 'OFL-1.1' } }) });
+    await expect(lib.acquireFamily({ source: 'fontsource', id: 'test-mono' }, { resources: process.cwd(), fetch: odd.fetcher })).rejects.toThrow('has a name the site’s styles cannot use');
+    expect(odd.asked.some((a) => a.url.endsWith('.css') || a.url.endsWith('.woff2'))).toBe(false);
+  });
+
   it('stops reading a file past its cap, whether or not it says how large it is', async () => {
     const huge = new ReadableStream<Uint8Array>({
       start(controller) {
@@ -246,9 +253,11 @@ describe('adding a family from the font library to a project', () => {
     const { c, dir, key } = await openProject();
     const s = c.session!;
     const before = s.revision;
+    const entries = s.historyInfo().entries.length;
     const r = await c.addLibraryFont({ source: 'bundled', id: 'jetbrains-mono' }, key);
     expect(r).toMatchObject({ ok: true, family: 'JetBrains Mono', stack: "'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace" });
     expect(s.revision).toBe(before + 1);
+    expect(s.historyInfo().entries.slice(entries).map((e) => e.label)).toEqual(['Add JetBrains Mono']);
     const fonts = r.assetIds!.map((id) => s.state.assets.assets[id]);
     expect(fonts).toHaveLength(jetbrains.faces.length);
     for (const a of fonts) {
@@ -260,7 +269,8 @@ describe('adding a family from the font library to a project', () => {
     expect(fonts.map((a) => a.font!.style).sort()).toEqual(['italic', 'italic', 'normal', 'normal']);
     // The generated site serves them itself, each subset for its own characters, with the licence beside them.
     const css = fontFaceCss(s.state);
-    expect(css.match(/unicode-range: U\+0000-00FF/g)).toHaveLength(2);
+    // Each file's rule carries that file's own range.
+    for (const a of fonts) expect(css).toContain(`src: url('/assets/${a.file.split('/').pop()}') format('woff2');\n\tfont-weight: 100 800;\n\tfont-style: ${a.font!.style};\n\tfont-display: swap;\n\tunicode-range: ${a.fontSource!.unicodeRange};`);
     expect(css).not.toMatch(/https?:/);
     const notice = fontLicenseNotice(s.state)!;
     expect(notice.match(/JetBrains Mono: @fontsource-variable\/jetbrains-mono@5\.3\.0 \(OFL-1\.1\)/g)).toHaveLength(1);
@@ -270,6 +280,7 @@ describe('adding a family from the font library to a project', () => {
     expect(again).toMatchObject({ ok: true, family: 'JetBrains Mono' });
     expect([...again.assetIds!].sort()).toEqual([...r.assetIds!].sort());
     expect(s.revision).toBe(before + 1);
+    expect(s.historyInfo().entries).toHaveLength(entries + 1);
   });
 
   it('downloads a Fontsource family into the project that asked, and adds nothing when one of its files fails', async () => {
@@ -285,12 +296,16 @@ describe('adding a family from the font library to a project', () => {
 
     lib.resetFontLibraryCaches();
     const { c: c2, key: key2 } = await openProject();
-    const broken = testMono({ [`${good.base}files/test-mono-latin-wght-normal.woff2`]: 500 });
+    const broken = testMono({ [`${good.base}files/test-mono-latin-wght-normal.woff2`]: Buffer.from('wOF2 but not really a font') });
     vi.stubGlobal('fetch', broken.fetcher);
     const revision = c2.session!.revision;
+    const files = () => (existsSync(join(c2.session!.dir, 'static', 'assets')) ? readdirSync(join(c2.session!.dir, 'static', 'assets')).sort() : []);
+    const before = files();
     const failed = await c2.addLibraryFont({ source: 'fontsource', id: 'test-mono' }, key2);
-    expect(failed).toMatchObject({ ok: false, message: expect.stringContaining('error 500') });
+    expect(failed).toMatchObject({ ok: false, message: expect.stringContaining('Test Mono was not added because test-mono-latin-wght-normal.woff2 is not a font the site can use') });
     expect(c2.session!.revision).toBe(revision);
+    // Not one file of the family was written, the good one included.
+    expect(files()).toEqual(before);
     expect(Object.values(c2.session!.state.assets.assets).filter((a) => a.kind === 'font')).toEqual([]);
   });
 
@@ -298,21 +313,47 @@ describe('adding a family from the font library to a project', () => {
     const { c, key } = await openProject();
     const { fetcher } = testMono();
     let release!: () => void;
+    let reached!: () => void;
     const held = new Promise<void>((r) => (release = r));
+    const atLicence = new Promise<void>((r) => (reached = r));
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
-      if (url.endsWith('LICENSE')) await held;
+      if (url.endsWith('LICENSE')) {
+        reached();
+        await held;
+      }
       return fetcher(url, init);
     });
+    const importing = vi.spyOn(c, 'importAssets');
     const adding = c.addLibraryFont({ source: 'fontsource', id: 'test-mono' }, key);
-    await new Promise((r) => setTimeout(r, 50));
+    await atLicence;
     const dir = c.session!.dir;
     await c.closeProject();
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     release();
     expect(await adding).toEqual({ ok: false, message: 'The project was closed before the font could be added.' });
+    expect(importing).not.toHaveBeenCalled();
     expect(Object.values(c.session!.state.assets.assets).filter((a) => a.kind === 'font')).toEqual([]);
     // A request naming an opening that has gone adds nothing either.
     expect(await c.addLibraryFont({ source: 'bundled', id: 'jetbrains-mono' }, key)).toEqual({ ok: false, message: 'That project is no longer open.' });
+  });
+
+  it('adds the faces a family lacks under the name the project already gives it, as one change', async () => {
+    const { c, key } = await openProject();
+    const s = c.session!;
+    // One face imported by hand, under the name its own tables give it ("Fira Code Light").
+    const by = join(temp('by-hand'), 'fira-code-latin-wght-normal.woff2');
+    writeFileSync(by, readFileSync(join(LIBRARY_DIR, 'fira-code', 'fira-code-latin-wght-normal.woff2')));
+    const manual = await c.importAssets([by], 'font');
+    expect(manual.ok).toBe(true);
+    expect(s.state.assets.assets[manual.assetIds[0]].font!.family).toBe('Fira Code Light');
+    const entries = s.historyInfo().entries.length;
+    const r = await c.addLibraryFont({ source: 'bundled', id: 'fira-code' }, key);
+    expect(r).toMatchObject({ ok: true, family: 'Fira Code Light' });
+    const faces = r.assetIds!.map((id) => s.state.assets.assets[id]);
+    expect(faces.map((a) => a.font!.family)).toEqual(['Fira Code Light', 'Fira Code Light']);
+    // The file the project had learns where it came from, in the same change as the file added beside it.
+    expect(faces.every((a) => a.fontSource?.package === '@fontsource-variable/fira-code@5.3.0')).toBe(true);
+    expect(s.historyInfo().entries.slice(entries).map((e) => e.label)).toEqual(['Add Fira Code']);
   });
 
   it('names the family as the library does when its files name only their default instance', async () => {
@@ -385,6 +426,9 @@ describe('a library font in the project record', () => {
     const op = (unicodeRange: string) => ({ type: 'asset.update', assetId: 'a_one', fontSource: { package: 'p', license: 'OFL-1.1', notice: NOTICE, unicodeRange } });
     expect(validateOperation(op('U+0000-00FF, U+0131')).ok).toBe(true);
     expect(validateOperation(op('U+0000; } body {')).ok).toBe(false);
+    // Ranges a browser's FontFace refuses, which would hide the font in the editor.
+    for (const bad of ['U+?A', 'U+00FF-0000', 'U+110000', 'U+', 'U+0000-00FF,']) expect(validateOperation(op(bad)).ok, bad).toBe(false);
+    expect(validateOperation(op('U+4??')).ok).toBe(true);
   });
 
   it('is never the assistant’s to write', async () => {

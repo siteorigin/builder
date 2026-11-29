@@ -7,8 +7,22 @@ import type { AssetRecord, FontCategory, OwnerRef, ProjectState } from './types'
 /** A family becomes a quoted CSS name, so only plain characters are allowed. */
 export const FONT_FAMILY_RE = /^[\p{L}\p{N}][\p{L}\p{N} _-]{0,59}$/u;
 export const FONT_WEIGHT_RE = /^([1-9]\d{0,2}|1000)( ([1-9]\d{0,2}|1000))?$/;
-/** A CSS unicode-range: one or more `U+0000-00FF` ranges or `U+4??` wildcards, comma separated. */
-export const UNICODE_RANGE_RE = /^U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?(,\s*U\+[0-9A-Fa-f?]{1,6}(-[0-9A-Fa-f]{1,6})?)*$/;
+/**
+ * Is this a CSS unicode-range a browser takes: comma-separated `U+0041`, `U+0000-00FF` (start no greater than end) or
+ * `U+4??` (wildcards only at the end), none past U+10FFFF? A FontFace given one that is not fails to load at all.
+ */
+export function isUnicodeRange(range: string): boolean {
+  if (typeof range !== 'string' || !range || range.length > 4000) return false;
+  const MAX = 0x10ffff;
+  return range.split(',').every((part) => {
+    const m = part.trim().match(/^U\+([0-9A-Fa-f]{1,6})(?:-([0-9A-Fa-f]{1,6}))?$|^U\+([0-9A-Fa-f]{0,5}\?{1,6})$/);
+    if (!m) return false;
+    if (m[3]) return m[3].length <= 6 && parseInt(m[3].replace(/\?/g, '0') || '0', 16) <= MAX;
+    const start = parseInt(m[1], 16);
+    const end = m[2] ? parseInt(m[2], 16) : start;
+    return start <= end && end <= MAX;
+  });
+}
 /** Where a font's file may be: a name the importer could have given it, in static/assets/. */
 export const FONT_FILE_RE = /^static\/assets\/[a-z0-9][a-z0-9-]*\.woff2?$/;
 
@@ -312,7 +326,7 @@ const publicUrl = (file: string) => '/' + file.replace(/^static\//, '');
  */
 export function fontUnicodeRange(a: AssetRecord): string | undefined {
   const range = a.fontSource?.unicodeRange;
-  return typeof range === 'string' && range.length <= 4000 && UNICODE_RANGE_RE.test(range) ? range : undefined;
+  return typeof range === 'string' && isUnicodeRange(range) ? range : undefined;
 }
 
 /** @font-face rules for every imported font, in a stable order. */

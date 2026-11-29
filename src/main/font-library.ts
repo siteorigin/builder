@@ -8,7 +8,7 @@
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFontRef, LIBRARY_SAMPLE } from '@catalogue/font-library';
-import { UNICODE_RANGE_RE } from '@shared/fonts';
+import { FONT_FAMILY_RE, isUnicodeRange } from '@shared/fonts';
 import type { FontCategory, FontSource } from '@shared/types';
 import { parseFontFaces } from './packs/build';
 import { sha } from './project/fsutil';
@@ -130,7 +130,7 @@ export function facesFromCss(id: string, css: string, subsets?: readonly string[
       left++;
       continue;
     }
-    if (f.unicodeRange && !UNICODE_RANGE_RE.test(f.unicodeRange)) throw new FontLibraryError(`${id} declares a character range the library cannot read.`);
+    if (f.unicodeRange && !isUnicodeRange(f.unicodeRange)) throw new FontLibraryError(`${id} declares a character range the library cannot read.`);
     faces.push({ file, style: f.style, weight: f.weight.replace(/\s+/g, ' '), ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}) });
   }
   return { faces, left };
@@ -171,6 +171,8 @@ export async function planFamily(
   const license = meta?.license?.type;
   if (typeof license !== 'string' || !LICENSES.has(license)) throw new FontLibraryError(`${typeof meta?.family === 'string' ? meta.family : id} is not under a licence the font library can add (${typeof license === 'string' ? license : 'none given'}).`);
   if (typeof meta.family !== 'string') throw new FontLibraryError(`Fontsource does not name the family of ${id}.`);
+  // The family becomes a quoted CSS name in the generated site, so it must be one the project can hold.
+  if (!FONT_FAMILY_RE.test(meta.family)) throw new FontLibraryError(`${meta.family.slice(0, 80)} has a name the site’s styles cannot use, so the font library cannot add it. Download its files and add them under another name.`);
   const sheets = pick.css ?? ['index.css', ...(Array.isArray(meta.styles) && meta.styles.includes('italic') ? ['wght-italic.css'] : [])];
   const faces: LibraryFace[] = [];
   let left = 0;
@@ -259,9 +261,13 @@ export async function acquireFamily(ref: LibraryFontRef, opts: { resources: stri
   const fetcher = opts.fetch ?? platformFetch;
   const plan = await cachedPlan(ref.id, fetcher);
   const files = await downloadFamily(plan, fetcher, opts.signal);
-  const note = plan.left ? `${plan.family}’s ${plan.left} files of Chinese, Japanese or Korean characters were left out: those characters use a fallback font.` : undefined;
+  const note = leftOutNote(plan);
   return { family: plan.family, ...(plan.category ? { category: plan.category } : {}), files, ...(note ? { note } : {}) };
 }
+
+/** What adding a family leaves out: the numbered pieces Chinese, Japanese and Korean characters are split into. */
+const leftOutNote = (plan: FamilyPlan) =>
+  plan.left ? `${plan.family}’s ${plan.left} files of Chinese, Japanese or Korean characters are left out: those characters use a fallback font.` : undefined;
 
 /** The file a preview draws with: the face of the family's own script when it has one, else upright Latin. */
 function previewFace<T extends LibraryFace>(faces: readonly T[], id: string, script?: string): T | undefined {
@@ -274,7 +280,7 @@ function previewFace<T extends LibraryFace>(faces: readonly T[], id: string, scr
 const previews = new Map<string, Promise<Buffer>>();
 
 /** One file of a family to draw a preview with, and the words to draw. */
-export async function previewFamily(ref: LibraryFontRef, opts: { resources: string; fetch?: Fetcher }): Promise<{ bytes: Buffer; sample: string }> {
+export async function previewFamily(ref: LibraryFontRef, opts: { resources: string; fetch?: Fetcher }): Promise<{ bytes: Buffer; sample: string; note?: string }> {
   if (ref.source === 'bundled') {
     const family = libraryFamily(ref.id);
     const dir = libraryDir(opts.resources);
@@ -282,8 +288,11 @@ export async function previewFamily(ref: LibraryFontRef, opts: { resources: stri
     if (!family || !entry) throw new FontLibraryError('That font is not in the font library.');
     const script = family.sample ? family.subsets[0] : undefined;
     const face = previewFace(entry.faces, ref.id, script);
-    if (!face || !WOFF2_NAME.test(face.file)) throw new FontLibraryError(`${family.name} has no file to preview.`);
-    return { bytes: await fs.readFile(join(dir, ref.id, face.file)), sample: family.sample ?? LIBRARY_SAMPLE };
+    if (!face || !WOFF2_NAME.test(face.file) || face.bytes > FILE_MAX) throw new FontLibraryError(`${family.name} has no file to preview.`);
+    // Checked as an Add checks it: a damaged file is never sent to be drawn.
+    const bytes = await fs.readFile(join(dir, ref.id, face.file)).catch(() => null);
+    if (!bytes || sha(bytes) !== face.sha256) throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
+    return { bytes, sample: family.sample ?? LIBRARY_SAMPLE };
   }
   const fetcher = opts.fetch ?? platformFetch;
   const plan = await cachedPlan(ref.id, fetcher);
@@ -297,7 +306,8 @@ export async function previewFamily(ref: LibraryFontRef, opts: { resources: stri
     p.catch(() => previews.delete(key));
     if (previews.size > 32) previews.delete(previews.keys().next().value!);
   }
-  return { bytes: await p, sample: LIBRARY_SAMPLE };
+  const note = leftOutNote(plan);
+  return { bytes: await p, sample: LIBRARY_SAMPLE, ...(note ? { note } : {}) };
 }
 
 /** Fontsource's variable families, fetched once a session (again after a failure). */
@@ -321,7 +331,7 @@ export function parseListing(text: string): FontsourceListing[] {
   if (!Array.isArray(rows)) throw new FontLibraryError('Fontsource sent a list of fonts the library cannot read. Try again later.');
   const out: FontsourceListing[] = [];
   for (const r of rows as Array<Record<string, unknown>>) {
-    if (!r || typeof r.id !== 'string' || !FONTSOURCE_ID_RE.test(r.id) || typeof r.family !== 'string' || !r.family.trim()) continue;
+    if (!r || typeof r.id !== 'string' || !FONTSOURCE_ID_RE.test(r.id) || typeof r.family !== 'string' || !FONT_FAMILY_RE.test(r.family.trim())) continue;
     if (r.variable !== true || typeof r.license !== 'string' || !LICENSES.has(r.license) || r.category === 'icons') continue;
     const subsets = Array.isArray(r.subsets) ? r.subsets.filter((s): s is string => typeof s === 'string') : [];
     out.push({ id: r.id, family: r.family.trim().slice(0, 80), category: typeof r.category === 'string' ? r.category : 'other', subsets, italic: Array.isArray(r.styles) && r.styles.includes('italic') });

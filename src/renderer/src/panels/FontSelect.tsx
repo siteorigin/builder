@@ -185,6 +185,7 @@ export function FontSelect({
             id={fallbackId}
             className="select sm"
             title="Shown while the font loads, and for any character its file lacks"
+            disabled={!!adding}
             value={fallback ?? ''}
             onChange={(e) => {
               const v = e.target.value;
