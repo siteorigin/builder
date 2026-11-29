@@ -2526,13 +2526,18 @@ export class ProjectSession extends EventEmitter {
       // One that cannot be read just now stops recovery, which the next opening tries again: never taken for an edit.
       const now = await readRunFile(this.dir, f.path).then(runFileHash, (e: unknown) => ((e as { code?: unknown }).code === RUN_FILE_REFUSED ? undefined : Promise.reject(e)));
       if (now === f.to) continue;
+      // Changed outside the app since: kept, whatever its version could be read as.
+      if (now !== f.from) {
+        leftFiles.push(f.path);
+        continue;
+      }
       // A version missing or damaged for good is left; one that cannot be read just now stops recovery too.
       const text = f.to === null ? null : await this.getBlob(f.to).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.message === 'A history blob is corrupted.' ? undefined : Promise.reject(e)));
       // Nor brought back beside another endpoint made for its route while the app was closed, nor declarations whose
       // names stay as someone else left them.
       const taken = f.from === null && f.to !== null && isApiEndpointFile(f.path) && (await this.routeTaken(f.path, leavingOnReplay)) !== null;
       const namesKept = f.path === ENV_DECLARATIONS_FILE && leftFiles.includes(ENV_NAMES_FILE);
-      if (now !== f.from || text === undefined || taken || namesKept || !(await putRunFile(this.dir, f.path, f.from, text))) leftFiles.push(f.path);
+      if (text === undefined || taken || namesKept || !(await putRunFile(this.dir, f.path, f.from, text))) leftFiles.push(f.path);
     }
     await this.syncFoldersOf(runFileMoves.map((f) => f.path));
     if (leftFiles.length) this.recoveryNotes.push(`An interrupted Undo or Redo left ${leftFiles.join(', ')} as ${leftFiles.length === 1 ? 'it is' : 'they are'}: changed outside the app since.`);
