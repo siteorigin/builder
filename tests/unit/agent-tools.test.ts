@@ -1950,17 +1950,23 @@ describe('context budget', () => {
     it('never lets a visitor-wording read that names what it left out replace one that has everything, nor one of other pieces', () => {
       const whole = JSON.stringify({ revision: 3, visitorText: { languages: [{ language: 'en', custom: {}, defaults: { menu: pad } }] } });
       const cut = JSON.stringify({ revision: 3, visitorText: { languages: [{ language: 'en', custom: {}, defaults: { menu: pad } }], notShown: ['fr'] } });
+      const moreKeys = JSON.stringify({ revision: 3, visitorText: { languages: [{ language: 'ja', custom: {}, defaults: { menu: pad }, moreKeys: ['home'] }] } });
       const items: CanonicalItem[] = [
         ...read('w1', { sections: ['visitorText'] }, whole, 'read_project'),
         ...read('w2', { sections: ['visitorText'] }, cut, 'read_project'),
         ...read('k1', { sections: ['visitorText'], keys: ['menu'] }, whole, 'read_project'),
         ...read('k2', { sections: ['visitorText'], keys: ['home'] }, whole, 'read_project'),
+        ...read('k3', { sections: ['visitorText'], keys: ['menu', 'menu'] }, whole, 'read_project'),
+        ...read('m1', { sections: ['visitorText'], language: 'ja' }, whole, 'read_project'),
+        ...read('m2', { sections: ['visitorText'], language: 'ja' }, moreKeys, 'read_project'),
         ...filler('f1'),
         ...filler('f2')
       ];
       const kept = structuredClone(items);
       applyContextBudget(items, optsWith(5000));
-      for (const id of ['w1', 'w2', 'k1', 'k2']) expect(at(items, id), id).toBe(at(kept, id));
+      // k1 and k3 ask for the same pieces, so the later replaces the earlier; nothing else is replaced.
+      for (const id of ['w1', 'w2', 'k2', 'k3', 'm1', 'm2']) expect(at(items, id), id).toBe(at(kept, id));
+      expect(at(items, 'k1')).toContain('[Superseded read_project');
     });
 
     it('never lets a read cut short by the size limit replace a complete one', () => {
@@ -3804,6 +3810,12 @@ describe('read_project visitorText section', () => {
     expect(fr.defaults.mainNav).toBe('Navigation');
     expect(fr.defaults.skipLink).toBe('Aller au contenu');
     expect(fr.defaults.home).toBe('Accueil');
+    // Wording kept by hand under another case is the same language: it is custom, and clearing it removes it too.
+    const hand = structuredClone(state);
+    hand.site.visitorText = { 'FR-ca': { menu: 'Main' }, fr: { menu: 'Menu FR' } } as never;
+    const handFr = (await read(hand, { sections: ['visitorText'], language: 'fr-CA' })).visitorText!.languages[0];
+    expect(handFr).toMatchObject({ custom: { menu: 'Main' } });
+    expect(handFr.defaults.menu).toBe('Menu FR');
     // The primary language's own read says what it holds under its own code.
     const primary = (await read(state, { sections: ['visitorText'], language: 'fr' })).visitorText!.languages[0];
     expect(primary.custom).toEqual({ mainNav: 'Navigation', menu: 'Menu FR' });
@@ -3860,6 +3872,15 @@ describe('read_project visitorText section', () => {
     expect(next.moreKeys?.length).toBeGreaterThan(0);
   });
 
+  it('names every language it leaves out, however many', async () => {
+    let state = stateIn('en');
+    for (let i = 0; i < 60; i++) state = applyOperations(state, [{ type: 'site.update', visitorText: { language: `fr-a${i}`, text: { menu: 'x' } } }]).state;
+    const out = (await read(state, { sections: ['visitorText'] })).visitorText!;
+    expect(out.notShownMore).toBeUndefined();
+    expect(out.languages.length + out.notShown!.length).toBe(61);
+    expect(new Set([...out.languages.map((l) => l.language), ...out.notShown!]).size).toBe(61);
+  });
+
   it('pages one language that is too long for a result by its pieces, so every piece can be read', async () => {
     const long = Object.fromEntries(VISITOR_TEXT_KEYS.map((k) => [k, 'ü'.repeat(300)]));
     const state = stateIn('en', { type: 'site.update', visitorText: { language: 'en', text: long } });
@@ -3870,6 +3891,7 @@ describe('read_project visitorText section', () => {
       const entry = out.visitorText!.languages[0];
       expect(out.error).toBeUndefined();
       expect(JSON.stringify(out).length).toBeLessThan(24000);
+      expect(Object.keys(entry.defaults).sort()).toEqual(Object.keys(entry.custom).sort());
       for (const k of Object.keys(entry.custom)) {
         expect(entry.custom[k]).toBe('ü'.repeat(300));
         seen.add(k);

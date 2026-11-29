@@ -150,8 +150,8 @@ function visitorTextSummary(state: ProjectState): { visitorTextSet?: Record<stri
 const VISITOR_TEXT_READ_CHARS = 14000;
 /** The longest language code the read names, as the tool's `language` argument takes it. */
 export const VISITOR_TEXT_CODE_LIMIT = 100;
-/** How many left-out languages one result names. */
-const VISITOR_TEXT_LISTED = 30;
+/** How many characters of left-out language codes one result names; past that it counts the rest. */
+const VISITOR_TEXT_LISTED_CHARS = 6000;
 
 /**
  * The wording visitors see from the site itself, by language, for read_project's visitorText section. With no
@@ -166,7 +166,7 @@ export function visitorTextRead(state: ProjectState, language?: string, keys?: r
   const site = state.site;
   const all = site.visitorText && typeof site.visitorText === 'object' && !Array.isArray(site.visitorText) ? site.visitorText : undefined;
   // Only languages the author has said something in: a hand-edited entry with no usable wording is no language here.
-  const stored = all ? Object.keys(all).filter((code) => isLanguageCode(code) && Object.keys(ownVisitorTextFor(site, code)).length > 0) : [];
+  const stored = all && !language ? Object.keys(all).filter((code) => isLanguageCode(code) && Object.keys(ownVisitorTextFor(site, code)).length > 0) : [];
   const wanted = language ? [language] : [siteLanguage(site), ...site.pageOrder.map((id) => state.pages[id]).filter(Boolean).map((p) => pageLanguage(site, p)), ...stored];
   const codes = new Map<string, string>();
   for (const code of wanted) if (code.length <= VISITOR_TEXT_CODE_LIMIT && !codes.has(visitorTextLanguage(code))) codes.set(visitorTextLanguage(code), code);
@@ -202,11 +202,13 @@ export function visitorTextRead(state: ProjectState, language?: string, keys?: r
     size += JSON.stringify(done).length;
     entries.push(done);
   }
+  let room = VISITOR_TEXT_LISTED_CHARS;
+  const named = left.filter((code) => (room -= code.length + 3) >= 0);
   const cut = left.length > 0 || entries.some((e) => e.moreKeys);
   return {
     builtInLanguages: VISITOR_TEXT_LANGUAGES,
     languages: entries,
-    ...(left.length ? { notShown: left.slice(0, VISITOR_TEXT_LISTED), ...(left.length > VISITOR_TEXT_LISTED ? { notShownMore: left.length - VISITOR_TEXT_LISTED } : {}) } : {}),
+    ...(left.length ? { notShown: named, ...(named.length < left.length ? { notShownMore: left.length - named.length } : {}) } : {}),
     ...(cut ? { note: 'Not everything fits one result. Read each notShown language with read_project sections ["visitorText"] and language, and each moreKeys list with keys.' } : {})
   };
 }
