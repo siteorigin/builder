@@ -9,7 +9,7 @@ import { canCarryOn, resultAsSaid, runStanding, summaryNow, turnState, type Turn
 describe('AI result card', () => {
   it('keeps every located field it can open, a table row or column named by one ID alone (#2028)', () => {
     const at = { owner: { kind: 'page', id: 'p_home' }, nodeId: 'n_table', prop: 'table', path: ['Home', 'Data table', 'Content', 'Table'] };
-    const kept = [at, { ...at, itemId: 'row_nine', field: 'col_host' }, { ...at, itemId: 'row_nine' }, { ...at, field: 'col_host' }];
+    const kept = [at, { ...at, itemId: 'row_nine', field: 'col_host' }, { ...at, itemId: 'row_nine' }, { ...at, field: 'col_host' }, { ...at, owner: { kind: 'shell', id: 'footer' } }];
     expect(storedLocations(kept)).toEqual(kept);
     // Anything malformed is still left out.
     expect(storedLocations([{ ...at, itemId: 3 }, { ...at, field: null }, { ...at, path: [] }, { ...at, owner: { kind: 'shell', id: 'sidebar' } }])).toEqual([]);

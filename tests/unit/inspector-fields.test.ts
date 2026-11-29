@@ -56,7 +56,14 @@ describe('locateField', () => {
     expect(goneRow).toMatchObject({ ok: false, message: 'Table in Data table no longer has that row.' });
     expect(!goneRow.ok && goneRow.hint).toContain('row_nine (9:00 AM · Elena Vance)');
     expect(!goneRow.ok && goneRow.hint).toContain('col_host (Host)');
-    expect(at('row_nine', 'col_gone')).toMatchObject({ ok: false, message: 'Table in Data table no longer has that column.' });
+    const goneColumn = at('row_nine', 'col_gone');
+    expect(goneColumn).toMatchObject({ ok: false, message: 'Table in Data table no longer has that column.' });
+    expect(!goneColumn.ok && goneColumn.hint).toContain('col_time (Time)');
+    // A long row's name is cut short in the hint, so every ID still fits.
+    node.props.table = { ...table, rows: [{ id: 'row_long', cells: { col_time: 'x'.repeat(300) } }] };
+    const long = at('row_gone');
+    expect(!long.ok && long.hint).toContain(`row_long (${'x'.repeat(39)}…)`);
+    node.props.table = structuredClone(table);
     // Found by ID, not position: moved rows and columns are still the same cell.
     table.rows.reverse();
     table.columns.reverse();

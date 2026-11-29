@@ -86,11 +86,13 @@ export function locateField(state: ProjectState, target: FieldTarget, currentPag
     const table = readTable(has(node.props, prop) ?? schema.default, schema.default);
     const at = [...head, entry.label ?? schema.label];
     if (target.itemId === undefined && target.field === undefined) return { ok: true, pageId, owner, path: at, value: table };
-    const listed = `Rows: ${table.rows.map((r, i) => `${r.id} (${tableRowTitle(table, r, i)})`).join(', ') || 'none'}. Columns: ${table.columns.map((c, i) => `${c.id} (${columnTitle(c, i)})`).join(', ') || 'none'}.`;
+    // Names cut short, so a full table's every ID fits in the reply.
+    const short = (s: string) => (s.length > 40 ? `${s.slice(0, 39)}…` : s);
+    const listed = `Rows: ${table.rows.map((r, i) => `${r.id} (${short(tableRowTitle(table, r, i))})`).join(', ') || 'none'}. Columns: ${table.columns.map((c, i) => `${c.id} (${short(columnTitle(c, i))})`).join(', ') || 'none'}.`;
     const ci = target.field === undefined ? -1 : table.columns.findIndex((c) => c.id === target.field);
     if (target.field !== undefined && ci < 0) return { ok: false, message: `${schema.label} in ${name} no longer has that column.`, hint: `Give field as a column ID, and itemId as a row ID for one cell. ${listed}` };
     const column = table.columns[ci];
-    if (target.itemId === undefined) return { ok: true, pageId, owner, path: [...at, 'Columns', columnTitle(column, ci)], value: column.label };
+    if (target.itemId === undefined) return { ok: true, pageId, owner, path: [...at, 'Columns', columnTitle(column, ci)], value: typeof column.label === 'string' ? column.label : '' };
     const ri = table.rows.findIndex((r) => r.id === target.itemId);
     if (ri < 0) return { ok: false, message: `${schema.label} in ${name} no longer has that row.`, hint: `Give itemId as a row ID, and field as a column ID for one cell. ${listed}` };
     const row = table.rows[ri];

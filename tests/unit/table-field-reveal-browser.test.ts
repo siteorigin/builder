@@ -58,6 +58,7 @@ const ENTRY = [
   '  };',
   '  requestAnimationFrame(step);',
   '});',
+  "window.findField = (req) => findField(document.getElementById('dock-panel-inspect'), req);",
   "createRoot(document.getElementById('root')).render(h(Panel));"
 ].join('\n');
 
@@ -112,17 +113,21 @@ describe.skipIf(!browserInstalled)('Open in inspector on a Data table, in a brow
 
   /** Reveal a request, then say where focus is: the label of the field it is in, its text, and which rows are open. */
   const reveal = (page: Page, req: { prop: string; itemId?: string; field?: string }) =>
-    page.evaluate<Landed, typeof req>(async (r) => {
-      const found = await (window as unknown as { reveal: (x: typeof r) => Promise<boolean> }).reveal(r);
-      const el = document.activeElement as HTMLTextAreaElement | HTMLInputElement | null;
+    page.evaluate<Landed>(`(async () => {
+      const found = await window.reveal(${JSON.stringify(req)});
+      const el = document.activeElement;
       const id = el?.id;
-      const label = (id && document.querySelector(`label[for="${CSS.escape(id)}"]`)?.textContent?.trim()) || el?.getAttribute('aria-label') || null;
-      const open = [...document.querySelectorAll<HTMLElement>('[data-row]')].filter((row) => !row.hidden).map((row) => row.dataset.row ?? '');
+      const label = (id && document.querySelector('label[for="' + CSS.escape(id) + '"]')?.textContent?.trim()) || el?.getAttribute('aria-label') || null;
+      const open = [...document.querySelectorAll('[data-row]')].filter((row) => !row.hidden).map((row) => row.dataset.row);
       return { found, label, value: el && 'value' in el ? el.value : null, open };
-    }, req);
+    })()`);
+  /** Whether the Inspector's finder sees a request's field as things stand, without opening anything. */
+  const finds = (page: Page, req: { prop: string; itemId?: string; field?: string }) => page.evaluate<boolean>(`!!window.findField(${JSON.stringify(req)})`);
 
   it('opens the located row and focuses the located cell', async () => {
     const { page, errors, close } = await open();
+    // A closed row's cells are not there to find: the finder waits for the row to open, never settling on the table.
+    expect(await finds(page, { prop: 'table', itemId: 'row_nine', field: 'col_host' })).toBe(false);
     expect(await reveal(page, { prop: 'table', itemId: 'row_nine', field: 'col_host' })).toEqual({ found: true, label: 'Host', value: 'Elena Vance', open: ['row_nine'] });
     // Another cell in another row: that row opens in its place.
     expect(await reveal(page, { prop: 'table', itemId: 'row_eight', field: 'col_room' })).toEqual({ found: true, label: 'Room', value: 'Hall', open: ['row_eight'] });

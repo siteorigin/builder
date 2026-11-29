@@ -58,9 +58,6 @@ export function TableEditor({ name, schema, value, onTable, refused, openRow }: 
   const focusSoon = (k: string, from: string) => (wantFocus.current = { key: k, from, until: Date.now() + FOCUS_MS });
   const shape = `${columns.map((c) => c.id).join(',')}|${rows.map((r) => r.id).join(',')}`;
   useEffect(() => {
-    if (openRow) setOpen(openRow.itemId);
-  }, [openRow?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
     const a = after.current;
     if (!a) return;
     // A step that has not landed by now was refused or overtaken: it never claims a later change, such as Undo.
@@ -98,6 +95,11 @@ export function TableEditor({ name, schema, value, onTable, refused, openRow }: 
       setSaid((p) => announcementText(tableMoveAnnouncement(a.axis, a.title, a.index, list.length), p.count) ?? p);
     }
   }, [shape]); // eslint-disable-line react-hooks/exhaustive-deps
+  // After the effect above, so a row asked for from outside wins over one a step just added. A row that has gone
+  // since it was asked for leaves the open row as it is.
+  useEffect(() => {
+    if (openRow && rows.some((r) => r.id === openRow.itemId)) setOpen(openRow.itemId);
+  }, [openRow?.seq]); // eslint-disable-line react-hooks/exhaustive-deps
   // Focus asked for above lands as soon as its control is on the page (a new row's first cell, once it opens).
   useEffect(() => {
     const want = wantFocus.current;
