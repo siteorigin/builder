@@ -453,7 +453,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: "Theme, project and the author's saved components by keywords, with their IDs (a saved one's savedId and digest, for insert_saved_component).",
   read_component: "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component.",
-  search_assets: 'Images, documents (link one as document:<assetId>), videos, recordings and fonts by name, each with its kind, assetId and uses (names can repeat). You cannot see images.',
+  search_assets: 'Images, documents (link one as document:<assetId>), videos and fonts by name, each with its kind, assetId and uses (names can repeat). You cannot see images.',
   search_site_content: SEARCH_CONTENT_BRIEF,
   replace_site_text: REPLACE_TEXT_BRIEF,
   read_source: "A component's Svelte source. Only project code components can be patched: a theme's code on a project copy (component.fork).",
