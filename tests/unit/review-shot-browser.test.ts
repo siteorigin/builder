@@ -86,6 +86,10 @@ beforeAll(async () => {
         <p>Choose <select><option>Option words</option><option>Other option</option></select> a time<span aria-hidden="true">Icon words</span><span style="opacity:0">Faded inline</span>. Try <span class="badge">this</span>.</p>
         <ul class="cards"><li><h2>Card title</h2><p>Card excerpt</p></li></ul>
         <h3>Opening   hours</h3>
+        <p>Phone us<a class="btn" href="#">Book now</a>today</p>
+        <details><summary><h4>FAQ</h4></summary><p>Folded answer</p></details>
+        <ul><li><h2 hidden>Gone</h2>Item under a hidden heading</li></ul>
+        <ul><li>Parent <ol><li>Child</li></ol> tail</li></ul>
         <script>window.secret = "Script words";</script>
         <select><option>Option words</option></select>
       </main>
@@ -183,7 +187,12 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
       { type: 'text', text: 'Choose a time. Try this.' },
       { type: 'heading', level: 2, text: 'Card title' },
       { type: 'text', text: 'Card excerpt' },
-      { type: 'heading', level: 3, text: 'Opening hours' }
+      { type: 'heading', level: 3, text: 'Opening hours' },
+      { type: 'text', text: 'Phone us Book now today' },
+      { type: 'heading', level: 4, text: 'FAQ' },
+      { type: 'item', list: 3, ordered: false, text: 'Item under a hidden heading' },
+      { type: 'item', list: 4, ordered: false, text: 'Parent tail' },
+      { type: 'item', list: 5, ordered: true, text: 'Child' }
     ];
     expect(desk.copy).toEqual({ complete: true, blocks });
     // At a phone width, the phone's words in place of the desktop's, and the rest as they were.

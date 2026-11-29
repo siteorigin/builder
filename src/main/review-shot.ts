@@ -146,8 +146,16 @@ const COPY = `(() => {
   const blocks = [];
   let chars = 0;
   let complete = true;
+  // Where a box laid out within the line (a button, a badge) meets the words beside it: a space between words, none
+  // before a stop, and one only where there is no space already.
+  const EDGE = '\\u0001';
   const add = (block, raw) => {
-    const text = raw.replace(/\\s+/g, ' ').trim();
+    const text = raw
+      .replace(/\\s+/g, ' ')
+      .replace(/ ?\\u0001[\\u0001 ]*/g, EDGE)
+      .replace(/^\\u0001|\\u0001(?=[.,;:!?)]|$)/g, '')
+      .replace(/\\u0001/g, ' ')
+      .trim();
     if (!text || !complete) return;
     if (blocks.length >= ${MAX_REVIEW_COPY_BLOCKS} || chars + text.length > ${MAX_REVIEW_COPY_CHARS}) return void (complete = false);
     chars += text.length;
@@ -170,9 +178,11 @@ const COPY = `(() => {
   };
   /**
    * The words of a block the page marks as one, as innerText puts them (a box of its own on a line of its own, except
-   * inside a box laid out within the line, such as a flex link), but leaving out what the walk below leaves out.
+   * inside a box laid out within the line, such as a flex link), but leaving out what the walk below leaves out, and
+   * a list item's own lists when noLists says so (they are items of their own).
    */
-  const textOf = (el, inLine) => {
+  const LISTS = new Set(['ul', 'ol', 'menu']);
+  const textOf = (el, inLine, noLists) => {
     let out = '';
     for (const c of el.childNodes) {
       if (c.nodeType === Node.TEXT_NODE) {
@@ -183,15 +193,18 @@ const COPY = `(() => {
       const how = accept(c);
       if (how === NodeFilter.FILTER_REJECT) continue;
       if (how === NodeFilter.FILTER_SKIP) {
-        out += textOf(c, inLine);
+        out += textOf(c, inLine, noLists);
         continue;
       }
+      if (noLists && LISTS.has(c.localName)) continue;
       if (c.localName === 'br') {
         out += '\\n';
         continue;
       }
       const own = !inLine && !inline(c);
-      out += (own ? '\\n' : '') + textOf(c, inLine || style(c).display.startsWith('inline-')) + (own ? '\\n' : '');
+      const atom = !inLine && style(c).display.startsWith('inline-');
+      const edge = own ? '\\n' : atom ? EDGE : '';
+      out += edge + textOf(c, inLine || atom, noLists) + edge;
     }
     return out;
   };
@@ -204,19 +217,43 @@ const COPY = `(() => {
       if (!walker.parentNode()) return null;
     }
   };
+  /** Whether el holds a heading that is shown (a card of an archive's grid, a summary titled by one), or a list item. */
+  const holds = (el, sel) => [...el.querySelectorAll(sel)].some((h) => (!h.checkVisibility || h.checkVisibility({ opacityProperty: true })) && !h.closest('[aria-hidden="true"]'));
+  /** List items read already, whose own lists are still to be walked. */
+  const read = new Set();
+  /** Whether node is a part of a list item read already, outside the lists inside it. */
+  const readAlready = (node) => {
+    const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+    const li = el && el.closest('li');
+    if (!li || (li === node && node.nodeType === Node.ELEMENT_NODE) || !read.has(li)) return false;
+    const list = el.closest('ul, ol, menu');
+    return !(list && li.contains(list));
+  };
   for (let n = walker.nextNode(); n && complete; ) {
+    if (readAlready(n)) {
+      n = n.nodeType === Node.ELEMENT_NODE ? past() : walker.nextNode();
+      continue;
+    }
     if (n.nodeType === Node.ELEMENT_NODE) {
       const tag = n.localName;
       const heading = /^h[1-6]$/.test(tag);
-      // A list item holding a heading (a card of an archive's grid) is read for its heading and text instead.
-      if (heading || (tag === 'li' && !n.querySelector('h1, h2, h3, h4, h5, h6')) || TEXT.has(tag)) {
+      // A block holding a heading, or a list (a card of an archive's grid, a summary titled by a heading) is walked
+      // into instead, so its headings and items stay so.
+      const whole = heading || (tag === 'li' ? !holds(n, 'h1, h2, h3, h4, h5, h6') : TEXT.has(tag) && !holds(n, 'h1, h2, h3, h4, h5, h6, li'));
+      if (whole) {
         flush();
-        if (heading) add({ type: 'heading', level: Number(tag[1]) }, textOf(n, false));
+        if (heading) add({ type: 'heading', level: Number(tag[1]) }, textOf(n, false, false));
         else if (tag === 'li') {
-          const list = n.parentElement && /^(ol|ul|menu)$/.test(n.parentElement.localName) ? n.parentElement : n;
+          const list = n.parentElement && LISTS.has(n.parentElement.localName) ? n.parentElement : n;
           if (!lists.has(list)) lists.set(list, lists.size);
-          add({ type: 'item', list: lists.get(list), ordered: list.localName === 'ol' }, textOf(n, false));
-        } else add({ type: 'text' }, textOf(n, false));
+          add({ type: 'item', list: lists.get(list), ordered: list.localName === 'ol' }, textOf(n, false, true));
+          // Its own lists are walked for their items.
+          if (n.querySelector('ul, ol, menu')) {
+            read.add(n);
+            n = walker.nextNode();
+            continue;
+          }
+        } else add({ type: 'text' }, textOf(n, false, false));
         n = past();
         continue;
       }
@@ -239,7 +276,7 @@ const COPY = `(() => {
       for (let el = parent; el !== block && !atom; el = el.parentElement) if (style(el).display.startsWith('inline-')) atom = el;
       if (run && run.block !== block) flush();
       if (!run) run = { block, atom, parts: [] };
-      else if (run.atom !== atom) run.parts.push(' ');
+      else if (run.atom !== atom) run.parts.push(EDGE);
       run.atom = atom;
       run.parts.push(n.data);
     }
