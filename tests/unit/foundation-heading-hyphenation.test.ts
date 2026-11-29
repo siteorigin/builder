@@ -6,7 +6,7 @@
  * a word without a dictionary inside its box.
  */
 import { existsSync, readFileSync } from 'node:fs';
-import { chromium, type Browser, type Page } from 'playwright';
+import { chromium, webkit, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 const RELEASES = ['resources/packs/foundation/pack.json', 'resources/packs-dev/foundation-alt/pack.json'];
@@ -28,14 +28,18 @@ describe.each(RELEASES)('%s', (file) => {
   it('hyphenates long heading words automatically, keeping the break a few letters in from each end', () => {
     const css = baseCss(file);
     const rule = css.match(/(^|\n)h1, h2, h3, h4, h5, h6 \{[^}]*\}/)?.[0] ?? '';
-    expect(rule).toMatch(/-webkit-hyphens: auto;/);
     expect(rule).toMatch(/[^-]hyphens: auto;/);
     expect(rule).toMatch(/hyphenate-limit-chars: 12 5 5;/);
-    // Safari versions without hyphenate-limit-chars still keep the break 5 letters in from each end.
-    expect(rule).toMatch(/-webkit-hyphenate-limit-before: 5;/);
-    expect(rule).toMatch(/-webkit-hyphenate-limit-after: 5;/);
     // The last resort for a word with no dictionary is unchanged.
     expect(css).toMatch(/body \{[^}]*overflow-wrap: anywhere;/);
+  });
+
+  it('turns automatic hyphenation off on headings in WebKit, after the rule that asks for it (issue #1844)', () => {
+    const css = baseCss(file);
+    const rule = css.search(/(^|\n)h1, h2, h3, h4, h5, h6 \{[^}]*hyphens: auto;/);
+    const webkitOnly = css.search(/@supports \(-webkit-hyphenate-limit-before: 5\) \{\s*h1, h2, h3, h4, h5, h6 \{ -webkit-hyphens: manual; hyphens: manual; \}\s*\}/);
+    expect(rule).toBeGreaterThanOrEqual(0);
+    expect(webkitOnly).toBeGreaterThan(rule);
   });
 });
 
@@ -123,5 +127,63 @@ describe.skipIf(!browserInstalled)('a long German heading word in a narrow colum
     // ...and the theme moves it to its own line whole.
     const themed = await lay(baseCss(file), SHORT, 200, NO_EMERGENCY);
     expect(themed.index).toBe(-1);
+  });
+});
+
+/**
+ * WebKit takes the first hyphenation point a long word allows even when the letters before it are wider than the
+ * line, and then never falls back to the body's `overflow-wrap: anywhere` for them (issue #1844): at 200% text a
+ * Page introduction's "Nutzungsbedingungen" set "Nutzungs-" on a line of its own, past the viewport's edge. Here the
+ * column is narrower than the first syllable of each word, at any font, so only the emergency wrap keeps it inside.
+ */
+const webkitInstalled = existsSync(webkit.executablePath());
+describe.skipIf(!webkitInstalled)('a long German heading word in a column narrower than its first syllable, in WebKit', () => {
+  let browser: Browser;
+  let page: Page;
+  beforeAll(async () => {
+    browser = await webkit.launch();
+    page = await browser.newPage({ viewport: { width: 320, height: 640 } });
+  });
+  afterAll(async () => {
+    await browser?.close();
+  });
+
+  const WORDS = ['Nutzungsbedingungen', 'Hochwasserschutzmaßnahmen', 'Strumpfhosenfabrikanten', 'Schriftstellerverband'];
+  /** Asks for automatic hyphenation back on top of the theme, as the theme asked for it before the fix. */
+  const FORCE_AUTO = 'h1 { -webkit-hyphens: auto; hyphens: auto; }';
+
+  type Layout = { right: number; edge: number; width: number; hyphens: string };
+  async function lay(css: string, word: string, extra = ''): Promise<Layout> {
+    await page.setContent(
+      `<!doctype html><html lang="de"><head><style>${css}</style><style>
+        body { margin: 0; font-family: Georgia, 'Times New Roman', serif; }
+        h1 { box-sizing: border-box; width: 160px; margin: 0 16px; font-size: 72px; line-height: 1.1; }
+        ${extra}
+      </style></head><body><h1>${word} und Abendkasse</h1></body></html>`,
+    );
+    return page.evaluate<Layout>(`(() => {
+      const h1 = document.querySelector('h1');
+      const range = document.createRange();
+      range.selectNodeContents(h1);
+      const right = Math.max(...[...range.getClientRects()].map((r) => r.right));
+      return { right, edge: h1.getBoundingClientRect().right, width: document.documentElement.scrollWidth, hyphens: getComputedStyle(h1).hyphens };
+    })()`);
+  }
+
+  it.for(RELEASES)('%s keeps every line of the heading inside it', async (file, { skip }) => {
+    // The fixture reproduces the bug on this host: with automatic hyphenation forced back on, some word's first
+    // hyphenated piece runs past the column. Without a German dictionary nothing hyphenates and nothing can be seen.
+    let reproduced = false;
+    for (const word of WORDS) {
+      const forced = await lay(baseCss(file), word, FORCE_AUTO);
+      if (forced.right > forced.edge + 0.5) reproduced = true;
+    }
+    if (!reproduced) skip('this WebKit has no German hyphenation dictionary');
+    for (const word of WORDS) {
+      const result = await lay(baseCss(file), word);
+      expect(result.hyphens, word).toBe('manual');
+      expect(result.right, word).toBeLessThanOrEqual(result.edge + 0.5);
+      expect(result.width, word).toBeLessThanOrEqual(320);
+    }
   });
 });
