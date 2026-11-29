@@ -342,6 +342,8 @@ export function applyContextBudget(
     const changes: Array<{ index: number; text: string }> = [];
     /** Each post a write landed on, as its result names it: never words in a post that happen to name another. */
     const entryWrites: Array<{ index: number; collectionId: string; entryId: string }> = [];
+    /** The version of the notes each brief result gives: a read's, or the one a change of them left. */
+    const noteVersions: Array<{ index: number; version: string }> = [];
     items.forEach((it, i) => {
       if (it.kind !== 'tool_result') return;
       if (!it.isError && opts.isMutation(it.name) && !readsBriefNotes(it.name, argsByCall.get(it.callId))) {
@@ -349,6 +351,10 @@ export function applyContextBudget(
         changes.push({ index: i, text: `${JSON.stringify(argsByCall.get(it.callId) ?? {})} ${it.content}` });
         const written = it.name === 'upsert_collection_entry' ? parse(it.content) : null;
         if (written?.ok === true && typeof written.collectionId === 'string' && typeof written.entryId === 'string') entryWrites.push({ index: i, collectionId: written.collectionId, entryId: written.entryId });
+      }
+      if (!it.isError && it.name === 'update_project_brief') {
+        const version = parse(it.content)?.version;
+        if (typeof version === 'string') noteVersions.push({ index: i, version });
       }
       const read = describeRead(it, i, argsByCall.get(it.callId) ?? {});
       if (read) reads.push(read);
@@ -375,8 +381,8 @@ export function applyContextBudget(
     const stale = (r: ReadInfo): boolean => {
       const changedAfter = (id: string) => changes.some((c) => c.index > r.index && c.text.includes(id));
       if (r.name === 'read_page') return changedAfter(r.pageId!);
-      // A page of the notes, once the notes changed (a later page with another version shows it) or anything did.
-      if (r.target.startsWith('brief-notes:')) return r.index < lastMutation || reads.some((n) => n.index > r.index && n.target.startsWith('brief-notes:') && !!n.hash && n.hash !== r.hash);
+      // A page of the notes, once a later read or change of them gives another version: nothing else changes them.
+      if (r.target.startsWith('brief-notes:')) return noteVersions.some((v) => v.index > r.index && v.version !== r.hash);
       // A post goes out of date when a later write lands on it, and a list of a collection when one lands on any of its posts.
       if (r.name === 'read_collection_entry') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.entryId === r.entryId);
       if (r.name === 'list_collection_entries') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId);

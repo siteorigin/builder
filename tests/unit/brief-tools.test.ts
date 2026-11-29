@@ -173,7 +173,9 @@ describe('changing or removing notes already in the brief (#1981)', () => {
       'Fix the typo in my project brief notes.',
       'Remove the old address text from my project brief.',
       'Take out the parking note from my brief.',
-      'Overwrite my working notes.'
+      'Overwrite my working notes.',
+      'Update my project brief to replace March 15 with April 1.',
+      'Remove the note I copied there yesterday from my project brief.'
     ])
       expect(actions(text, described), text).toEqual(['add_note', ...BRIEF_EDIT_ACTIONS]);
     expect(actions('Change the project description and fix the launch date in the brief.', described)).toEqual(['add_note', 'set_description', ...BRIEF_EDIT_ACTIONS]);
@@ -191,6 +193,7 @@ describe('changing or removing notes already in the brief (#1981)', () => {
     // With no description yet, the edits come with setting one.
     expect(actions('Rewrite my working notes as a short list', {})).toEqual(['add_note', 'set_description', ...BRIEF_EDIT_ACTIONS]);
     expect(actions('Change the project description to say we restore old stone houses.', described)).toEqual(['add_note', 'set_description']);
+    expect(actions("Change the project brief's description.", described)).toEqual(['add_note', 'set_description']);
     // Taking something off a page made from the brief, or declining, changes nothing of it.
     for (const text of [
       'Remove the hero copied from my project brief.',
@@ -248,7 +251,7 @@ describe('changing or removing notes already in the brief (#1981)', () => {
     expect(read.notes + rest.notes).toBe(notes);
     expect(rest.nextOffset).toBeUndefined();
     expect(resultOf(env.adapter, 'c2')).toMatchObject({ ok: true, updated: 'notes', replaced: 'Launch date is March 15.', with: 'Launch date is April 1.' });
-    expect(resultOf(env.adapter, 'c3')).toMatchObject({ ok: true, updated: 'notes', removed: 'Temporary: double-check the old Denver warehouse address.' });
+    expect(resultOf(env.adapter, 'c3')).toMatchObject({ ok: true, updated: 'notes', removed: 'Temporary: double-check the old Denver warehouse address.', version: notesVersion(`Launch date is April 1.\n\n${filler}\n- Last note: keep it calm.`) });
     expect(brief(env.session.state)).toEqual({ description: DESCRIPTION, notes: `Launch date is April 1.\n\n${filler}\n- Last note: keep it calm.` });
     const history = env.session.historyInfo().entries;
     expect(history.length).toBe(before + 1);
@@ -309,7 +312,12 @@ describe('the edit actions on the notes as saved (#1981)', () => {
       ['Intro\r\nDrop\r\nOutro', '\nDrop', 'Intro\r\nOutro'],
       ['Intro\n\nDrop\n \n\t\n\nOutro', 'Drop', 'Intro\n\n\t\n\nOutro'],
       ['Before\n-5°C\nAfter', '5°C', 'Before\n-\nAfter'],
-      ['Only note.', 'Only note.', '']
+      ['Only note.', 'Only note.', ''],
+      ['Keep this note.  \r\n\r\nDrop', 'Drop', 'Keep this note.  '],
+      ['  Indented.\nDrop', 'Drop', '  Indented.'],
+      ['- [x] Drop me\r\n- Keep', '[x] Drop me', '- Keep'],
+      ['Parking: none. Keep the side gate open.', 'Parking: none. ', 'Keep the side gate open.'],
+      ['12. Keep\n13. Drop', '3. Drop', '12. Keep\n1']
     ];
     for (const [notes, find, after] of cases) {
       const e = edit(notes);
@@ -404,6 +412,27 @@ describe('the edit actions on the notes as saved (#1981)', () => {
     expect(r.tombstoned).toBeGreaterThan(0);
     expect((items[2] as { content: string }).content).toMatch(/superseded.*read_notes from offset 0/);
     expect((items[10] as { content: string }).content).not.toMatch(/superseded/);
+
+    // Two pages of notes still current stay, whatever else changed since (the description); a page of an older version
+    // of the notes gives way first.
+    const at = (id: string, offset: number, version: string) => [
+      { kind: 'assistant', text: '', toolCalls: [{ id, name: 'update_project_brief', arguments: JSON.stringify({ action: 'read_notes', offset }) }] },
+      { kind: 'tool_result', callId: id, name: 'update_project_brief', content: JSON.stringify({ ok: true, revision: 1, notes: '笔记'.repeat(3000), offset, length: 12000, version }) }
+    ];
+    const describe = { kind: 'assistant', text: '', toolCalls: [{ id: 'd', name: 'update_project_brief', arguments: JSON.stringify({ action: 'set_description', text: 'x' }) }] };
+    const described2 = { kind: 'tool_result', callId: 'd', name: 'update_project_brief', content: JSON.stringify({ ok: true, revision: 2, updated: 'description' }) };
+    const later = Array.from({ length: 4 }, (_, i) => [
+      { kind: 'assistant', text: '', toolCalls: [{ id: `x${i}`, name: 'read_project', arguments: '{}' }] },
+      { kind: 'tool_result', callId: `x${i}`, name: 'read_project', content: JSON.stringify({ ok: true, revision: 2 }) }
+    ]).flat();
+    const kept = [{ kind: 'user', text: EDIT_REQUEST }, ...at('p0', 0, 'v1'), ...at('p1', 6000, 'v1'), describe, described2, ...later] as CanonicalItem[];
+    applyContextBudget(kept, { system: 'system', tools: [], capabilities: { contextWindowTokens: 13000, maxOutputTokens: 1000 }, isMutation: (n) => n === 'update_project_brief' });
+    expect((kept[2] as { content: string }).content).not.toMatch(/superseded/);
+    expect((kept[4] as { content: string }).content).not.toMatch(/superseded/);
+    const old = [{ kind: 'user', text: EDIT_REQUEST }, ...at('p0', 0, 'v1'), ...at('p1', 6000, 'v2'), ...later] as CanonicalItem[];
+    applyContextBudget(old, { system: 'system', tools: [], capabilities: { contextWindowTokens: 13000, maxOutputTokens: 1000 }, isMutation: (n) => n === 'update_project_brief' });
+    expect((old[2] as { content: string }).content).toMatch(/superseded/);
+    expect((old[4] as { content: string }).content).not.toMatch(/superseded/);
 
     // The same read failing twice, after a change landed, costs steps but never undoes the change.
     const env = await setup(

@@ -74,14 +74,14 @@ const WRITES_BRIEF = new RegExp(
  *  it ("remove the heading copied exactly from my project brief"). */
 const SOURCED = String.raw`\b(?:copied|taken|lifted|quoted|pulled|derived|based|adapted|borrowed|drawn|inspired|built|made|written|generated|sourced)\b`;
 const REMOVAL = String.raw`\b(?:remove|delete|drop|erase|strike|take\s+out|cut)\b`;
-const REMOVES_FROM_BRIEF = new RegExp(String.raw`${REMOVAL}(?:(?!${SOURCED})[^.?!\n]){0,160}?\bfrom\s+${NAME}`, 'i');
+const REMOVES_FROM_BRIEF = new RegExp(String.raw`${REMOVAL}[^.?!\n]{0,160}?(?<!${SOURCED}\s+(?:\S+\s+)?)\bfrom\s+${NAME}`, 'i');
 /** A verb that changes or takes out what the brief already says, not one that only adds to it. */
 const EDIT_VERB = String.raw`\b(?:change|edit|rewrite|replace|amend|clear|empty|wipe|remove|delete|drop|erase|strike|take\s+out|fix|correct|revise|tweak|adjust|reword|overwrite|reset)\b`;
 /**
  * A change to what the brief already says, aimed at the brief: an edit verb close before its name ("rewrite my working
  * notes"), something changed in it ("update the launch date in my brief": "update" counts here, where its object is
  * not the brief itself), something taken out of it, or the brief named and then the edits listed ("update my working
- * notes: change the launch date…"). An edit verb anywhere else in the sentence ("add to my brief that we'll remove the
+ * notes: change the launch date…", "update my brief to replace March 15 with April 1"). An edit verb anywhere else in the sentence ("add to my brief that we'll remove the
  * shop") changes nothing of the notes.
  */
 const EDITS_BRIEF = new RegExp(
@@ -89,7 +89,7 @@ const EDITS_BRIEF = new RegExp(
     `${EDIT_VERB}\\s+(?:(?![(\\["'“‘]*(?:${GUIDED})\\b)\\S+\\s+){0,4}?\\b${NAME}`,
     `(?:${EDIT_VERB}|\\bupdate\\b)(?!\\s+${NAME})[^.?!\\n]{0,160}?\\b(?:in|on|under|within)\\s+${NAME}`,
     REMOVES_FROM_BRIEF.source,
-    `\\b${NAME}[^.?!\\n:]{0,40}:\\s*(?:(?:please|also|and|then|just)\\s+)?${EDIT_VERB}`
+    `\\b${NAME}[^.?!\\n:]{0,40}?(?::\\s*|\\bto\\s+)(?:(?:please|also|and|then|just)\\s+)?${EDIT_VERB}`
   ].join('|'),
   'i'
 );
@@ -119,7 +119,7 @@ function asks(sentence: string): { brief: boolean; description: boolean; edit: b
   const named = WRITES_BRIEF.test(sentence) || REMOVES_FROM_BRIEF.test(sentence);
   const description = named && NAMES_DESCRIPTION.test(sentence);
   // The description is set whole, never edited in part: an edit of it alone leaves the notes as they are.
-  const edit = named && EDITS_BRIEF.test(sentence.replace(new RegExp(NAMES_DESCRIPTION.source, 'gi'), 'DESCRIPTION'));
+  const edit = named && EDITS_BRIEF.test(sentence.replace(new RegExp(NAMES_DESCRIPTION.source, 'gi'), 'ITS-SUMMARY'));
   return { brief: named || REMEMBERS.test(sentence), description, edit };
 }
 
@@ -210,21 +210,28 @@ export function notesVersion(text: string): string {
  * stood between it and the paragraph before goes with it. Every other character stays as saved.
  */
 function withoutPassage(text: string, start: number, end: number): string {
-  while (start < end && /\s/.test(text[start])) start++;
-  while (end > start && /\s/.test(text[end - 1])) end--;
-  const lineStart = text.lastIndexOf('\n', start - 1) + 1;
-  const nl = text.indexOf('\n', end);
+  // The line is judged by the passage's words, not by space or line breaks sent around them.
+  let from = start;
+  let to = end;
+  while (from < to && /\s/.test(text[from])) from++;
+  while (to > from && /\s/.test(text[to - 1])) to--;
+  const lineStart = text.lastIndexOf('\n', from - 1) + 1;
+  const nl = text.indexOf('\n', to);
   const lineEnd = nl === -1 ? text.length : nl;
-  const line = text.slice(lineStart, lineEnd).replace(/\r$/, '');
-  const left = text.slice(lineStart, start) + text.slice(end, lineEnd).replace(/\r$/, '');
-  const marker = MARKER.exec(line)?.[0] ?? '';
-  const emptied = left.trim() === '' || (marker !== '' && left.trimEnd() === marker.trimEnd() && text.slice(lineStart, start).startsWith(marker.trimEnd()));
+  const lead = text.slice(lineStart, from);
+  const rest = text.slice(to, lineEnd).replace(/\r$/, '');
+  const marker = MARKER.exec(text.slice(lineStart, lineEnd))?.[0] ?? '';
+  // Nothing left on the line, or only the start of its list marker ("- " of "- [x] Drop").
+  const emptied = rest.trim() === '' && (lead.trim() === '' || (marker !== '' && /\s$/.test(lead) && marker.startsWith(lead)));
   if (!emptied) return text.slice(0, start) + text.slice(end);
-  const before = text.slice(0, lineStart);
+  let before = text.slice(0, lineStart);
   let after = nl === -1 ? '' : text.slice(nl + 1);
-  // The last line went: the notes end where the text before it does.
-  if (!after) return before.replace(/\s+$/, '');
-  // A paragraph went from between two: one of the blank lines that stood either side of it is enough.
+  if (!after) {
+    // The last line went: so do the line break before it and one blank line that only separated it.
+    before = before.replace(/\r?\n$/, '');
+    return /(?:^|\n)[ \t]*$/.test(before) && before.includes('\n') ? before.replace(/\r?\n[ \t]*$/, '') : before;
+  }
+  // A paragraph went from between two, or from the start: one of the blank lines that stood either side of it is enough.
   if (/(?:^|\n)[ \t]*\r?\n$/.test(before) || before === '') after = after.replace(/^[ \t]*\r?\n/, '');
   return before + after;
 }
