@@ -1014,7 +1014,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const op = { type: 'entry.update', collectionId: post.collectionId, entryId: post.entryId, draft: draftOn } as never;
     const r = await track(applyOps([op], draftOn ? `Move ${noun} to drafts` : `Publish ${noun}`, undefined, revision));
     // A record without a page of its own is on the website wherever a list of its collection shows it.
-    const where = hasDetailPages(collection.settings) ? 'it is on the website from the next export.' : `lists of ${collection.settings.name} show it from the next export.`;
+    const where = hasDetailPages(collection.settings) ? 'it is on the website from the next export.' : `lists of ${inSentence(collection.settings.name)} show it from the next export.`;
     if (r) toast(draftOn ? 'Moved to drafts: it comes off the website at the next export.' : `Published: ${where}`, 'success');
   };
   const saveDraft = async () => {
