@@ -282,7 +282,7 @@ function inspectLayout(pageId: string, width: number, opts: InspectLayoutOptions
           clearTimeout(timer);
           resolve(r && typeof r === 'object' && !(r as { error?: unknown }).error && previewRevision !== null ? { ...r, previewRevision } : r);
         });
-        controller.send('inspect:request', { requestId, pageId, width, ...(revision !== null ? { revision } : {}), ...(opts.targets ? { targets: opts.targets } : {}), ...(opts.focus ? { focus: opts.focus } : {}) });
+        controller.send('inspect:request', { requestId, pageId, width, ...(revision !== null ? { revision } : {}), ...(opts.targets ? { targets: opts.targets } : {}), ...(opts.focus ? { focus: opts.focus } : {}), ...(opts.scheme ? { scheme: opts.scheme } : {}) });
       })
       .catch((e: unknown) => {
         // A request that could not be made is answered now, not at the deadline.
@@ -569,7 +569,7 @@ const orchestrator = new Orchestrator({
   controlPreview,
   fileDiagnostics: () => controller.fileDiagnostics(),
   performance: () => controller.performanceStatus(),
-  inspectComponent: (steps, signal) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS }, signal),
+  inspectComponent: (steps, signal, scheme) => previewComponents(steps, { readability: true, gaps: true, budgetMs: INSPECT_COMPONENT_BUDGET_MS, ...(scheme ? { scheme } : {}) }, signal),
   sources: (signal) => controller.agentSources(signal),
   onBusyChange: (busy) => {
     perf.mark(busy ? 'ai.runStart' : 'ai.runEnd');

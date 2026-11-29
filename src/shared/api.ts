@@ -1,3 +1,4 @@
+import type { PaletteScheme } from './color-scheme';
 import type { EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
 import type { EndpointEnvironment, EnvChange } from './endpoint-env';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
@@ -35,6 +36,11 @@ export interface InspectLayoutOptions {
   targets?: ElementRef[];
   /** List only the findings on these elements (validate_project narrowed to them). */
   focus?: string[];
+  /**
+   * On a site with a dark palette, the palette to measure the page in; omitted, the one the canvas previews (the
+   * device's when it follows the device). The report says which it measured (`scheme`). A single-palette site has one.
+   */
+  scheme?: PaletteScheme;
 }
 
 export interface RecentProject {

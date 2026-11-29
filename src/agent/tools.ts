@@ -14,7 +14,7 @@ import { documentTypeLabel } from '@shared/document-files';
 import { LINK_HELP_MARK } from './propschema';
 import type { Diagnostic } from '@engine/validate';
 import type { ModelCapabilities, ToolDefinition } from './types';
-import { colorSchemeMode } from '@shared/color-scheme';
+import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { agentProps, catalogueIndex, compactNode, componentDetail, componentStructure, layoutDetail, layoutGlance, layoutTree, pageDetail, pageIdFor, projectSummary, readField, selectionAbridged, tokensSummary } from './context';
 import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
@@ -119,14 +119,16 @@ export const TOOL_ARGS = {
       .min(1)
       .max(MAX_LAYOUT_TARGETS)
       .optional()
-      .describe("Findings' refs: measure only those elements. Omit for the whole page.")
+      .describe("Findings' refs: measure only those elements. Omit for the whole page."),
+    scheme: z.enum(['light', 'dark']).optional().describe("A site with a dark palette: measure in its light or dark colors, which contrast depends on. Omitted, the colors the preview shows. The result's scheme names the colors measured.")
   }),
   inspect_component: z.object({
     definitionId: z.string().optional().describe('A component of the project.'),
     componentId: z.string().optional().describe('Or a theme catalog component, whether or not the project has it yet.'),
     owner: owner.optional().describe('Or, with nodeId, a placement: its own content and variant choices are the starting point.'),
     nodeId: z.string().optional(),
-    offset: z.number().int().min(0).optional().describe('Continue a sweep: the offset a previous call returned in next.')
+    offset: z.number().int().min(0).optional().describe('Continue a sweep: the offset a previous call returned in next.'),
+    scheme: z.enum(['light', 'dark']).optional().describe("A site with a dark palette: measure in its light or dark colors, which contrast depends on. Omitted, the colors the preview shows. The result's scheme names the colors measured.")
   }),
   validate_project: VALIDATE_ARGS,
   audit_seo: AUDIT_SEO_ARGS,
@@ -1143,7 +1145,7 @@ export interface ToolHost {
    */
   inspectLayout(pageId: string, width: number, opts?: InspectLayoutOptions): Promise<unknown>;
   /** Show and measure a component in isolated previews, step by step (see inspect_component). */
-  inspectComponent?(steps: ComponentPreviewStep[]): Promise<ComponentPreviewResult[]>;
+  inspectComponent?(steps: ComponentPreviewStep[], scheme?: PaletteScheme): Promise<ComponentPreviewResult[]>;
   /** `images`: library images offered as choices, already checked to be in the project. */
   ask(question: string, choices: string[], widenScope?: boolean, images?: ChatImageRef[]): Promise<string>;
   /**
@@ -1263,18 +1265,37 @@ async function runSetPreview(a: z.infer<(typeof TOOL_ARGS)['set_preview']>, host
 }
 
 /**
+ * The palette a layout report was measured in, for the top of its result where it is never cut (#2001), and the
+ * report without it. A site with one palette has none.
+ */
+function measuredScheme(report: object): { scheme: { scheme?: PaletteScheme }; rest: Record<string, unknown> } {
+  const { scheme, ...rest } = report as Record<string, unknown>;
+  return { scheme: scheme === 'light' || scheme === 'dark' ? { scheme } : {}, rest };
+}
+
+/** Why a site with one palette cannot be measured in dark colors. */
+const SINGLE_PALETTE = 'This site has a single color palette, so it has no dark colors to measure. Omit scheme.';
+
+/**
  * Measure a page in the live preview at a width, for the model's inspect_layout and the application's own check
  * alike. A preview that is not running, did not load or did not answer is a check that could not run, never a clean
  * result; it names the page and width it was for in its details. `pageId` is an existing page's ID.
  */
-export async function measurePage(inspect: (pageId: string, width: number) => Promise<unknown>, pageId: string, viewport: keyof typeof WIDTHS, revision: number): Promise<ToolOutcome> {
+export async function measurePage(inspect: (pageId: string, width: number) => Promise<unknown>, pageId: string, viewport: keyof typeof WIDTHS, revision: number, scheme?: PaletteScheme): Promise<ToolOutcome> {
+  // `scheme`: the palette asked for, which a check that could not run names with its page and width.
+  const details = { pageId, viewport, ...(scheme ? { scheme } : {}) };
   try {
     const report = (await inspect(pageId, WIDTHS[viewport])) as { error?: unknown } | null;
-    if (!report || typeof report !== 'object' || report.error) return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${String(report?.error ?? 'no report')}`, { details: { pageId, viewport } });
-    const envelope = { revision, pageId, viewport, width: WIDTHS[viewport] };
-    return { ok: true, content: { ...envelope, report: fitInspection(envelope, report) }, report };
+    if (!report || typeof report !== 'object' || report.error) {
+      // A check the editor could not finish names the palette it was measuring in, when it said.
+      const tried = (report as { scheme?: unknown } | null)?.scheme;
+      return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${String(report?.error ?? 'no report')}`, { details: { ...details, ...(!scheme && (tried === 'light' || tried === 'dark') ? { scheme: tried } : {}) } });
+    }
+    const measured = measuredScheme(report);
+    const envelope = { revision, pageId, viewport, width: WIDTHS[viewport], ...measured.scheme };
+    return { ok: true, content: { ...envelope, report: fitInspection(envelope, measured.rest) }, report };
   } catch (e) {
-    return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${(e as Error).message}`, { details: { pageId, viewport } });
+    return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${(e as Error).message}`, { details });
   }
 }
 
@@ -1680,7 +1701,13 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const a = args as z.infer<(typeof TOOL_ARGS)['inspect_layout']>;
       const resolved = pageIdFor(state, a.pageId);
       if (!resolved) return toolError('INVALID_ARGUMENT', 'Unknown page.', { details: { viewport: a.viewport } });
+      const dual = hasDarkPalette(state.tokens);
+      // Filed under the palette asked for, so a refusal never stands in for a check of the light one.
+      if (a.scheme === 'dark' && !dual) return toolError('INVALID_ARGUMENT', SINGLE_PALETTE, { details: { pageId: resolved, viewport: a.viewport, scheme: a.scheme } });
       a.pageId = resolved;
+      // Asked for one palette, or the one the preview shows (the editor chooses it, and the report names it). A site
+      // with one palette is measured as the preview shows it, never forced to the device's light setting.
+      const scheme = a.scheme && dual ? { scheme: a.scheme } : undefined;
       // A narrowed check names the elements it measured, so it is never read as a check of the whole page.
       let targets: ElementRef[] | undefined;
       if (a.refs) {
@@ -1689,9 +1716,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         targets = found.targets;
       }
       // Measured from the project as the call read it.
-      if (!targets) return measurePage((pageId, width) => host.inspectLayout(pageId, width), resolved, a.viewport, revision);
+      if (!targets) return measurePage((pageId, width) => (scheme ? host.inspectLayout(pageId, width, scheme) : host.inspectLayout(pageId, width)), resolved, a.viewport, revision, scheme?.scheme);
       try {
-        const report = (await host.inspectLayout(a.pageId, WIDTHS[a.viewport], { targets })) as { error?: unknown; targets?: unknown } | null;
+        const report = (await host.inspectLayout(a.pageId, WIDTHS[a.viewport], { targets, ...scheme })) as { error?: unknown; targets?: unknown } | null;
         // One measurement per element asked for, each saying whether it shows and where it rendered.
         // An element the preview could not measure is no answer, never one that does not show.
         const answered = (t: unknown) => {
@@ -1702,22 +1729,27 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         // A preview that is not running or did not load is a failed check, never a clean result; nor is a narrowed
         // check that did not say what it found for each element.
         if (!report || typeof report !== 'object' || report.error || !measured)
-          return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${String(report?.error ?? (report ? 'the elements were not measured' : 'no report'))}`, { details: { pageId: resolved, viewport: a.viewport } });
-        const envelope = { revision, pageId: resolved, viewport: a.viewport, width: WIDTHS[a.viewport], scope: 'elements' as const };
-        const shaped = { ...report, targets: measured.map((t, i) => ({ ref: targetRef(a.refs![i]), ...t })) };
+          return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${String(report?.error ?? (report ? 'the elements were not measured' : 'no report'))}`, { details: { pageId: resolved, viewport: a.viewport, ...scheme } });
+        const measuredIn = measuredScheme(report);
+        const envelope = { revision, pageId: resolved, viewport: a.viewport, width: WIDTHS[a.viewport], ...measuredIn.scheme, scope: 'elements' as const };
+        const shaped = { ...measuredIn.rest, targets: measured.map((t, i) => ({ ref: targetRef(a.refs![i]), ...t })) };
         return { ok: true, content: { ...envelope, report: fitInspection(envelope, shaped) } };
       } catch (e) {
-        return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${(e as Error).message}`, { details: { pageId: resolved, viewport: a.viewport } });
+        return toolError('VALIDATION_FAILED', `Layout could not be inspected: ${(e as Error).message}`, { details: { pageId: resolved, viewport: a.viewport, ...scheme } });
       }
     }
     case 'inspect_component': {
       const a = args as z.infer<(typeof TOOL_ARGS)['inspect_component']>;
       const target = resolveInspectTarget(state, a);
       if ('error' in target) return toolError('INVALID_ARGUMENT', target.error);
+      const dualPalette = hasDarkPalette(state.tokens);
+      if (a.scheme === 'dark' && !dualPalette) return toolError('INVALID_ARGUMENT', SINGLE_PALETTE, { details: { scheme: a.scheme } });
+      // A site with one palette is shown as the preview shows it, never forced to the device's light setting.
+      if (!dualPalette) delete a.scheme;
       const cases = planComponentInspection(target);
       const offset = a.offset ?? 0;
       // Which check could not run, as a result that did would name it.
-      const which = { definitionId: target.def.id, ...(target.placement ? { placement: target.placement } : {}), ...(offset ? { offset } : {}) };
+      const which = { definitionId: target.def.id, ...(target.placement ? { placement: target.placement } : {}), ...(offset ? { offset } : {}), ...(a.scheme ? { scheme: a.scheme } : {}) };
       // Never one of the sweep's windows: a call past its end leaves a check that measured every case a clean one.
       if (offset >= cases.length) return toolError('INVALID_ARGUMENT', `There are ${cases.length} cases to measure; offset ${offset} is past the last.`);
       const failed = (message: string, recoverable?: boolean) => toolError('VALIDATION_FAILED', `The component could not be inspected: ${message}`, { details: which, recoverable });
@@ -1727,7 +1759,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const revision = host.revision();
       let results: ComponentPreviewResult[];
       try {
-        results = await host.inspectComponent(inspectionSteps(target, window));
+        const steps = inspectionSteps(target, window);
+        results = await (a.scheme ? host.inspectComponent(steps, a.scheme) : host.inspectComponent(steps));
       } catch (e) {
         return failed((e as Error).message);
       }

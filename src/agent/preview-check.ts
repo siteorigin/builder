@@ -7,6 +7,7 @@ import type { ProjectState } from '@shared/types';
 import { allTrees, placementCounts, shellMenu } from '@engine/tree';
 import { BUSINESS_DETAILS, changedDetailOwners } from '@engine/business-details';
 import { patchIdentity } from '@shared/site-identity';
+import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { named } from './completeness';
 import type { Viewport } from './report';
 
@@ -487,12 +488,23 @@ export interface Measurement {
   report?: unknown;
 }
 
+/** `scheme`: on a site with a dark palette, the palette measured; a site with one palette has none. */
 export interface CheckTarget {
   pageId: string;
   viewport: Viewport;
+  scheme?: PaletteScheme;
 }
 
-const keyOf = (pageId: string, viewport: string) => `${pageId}\n${viewport}`;
+const keyOf = (pageId: string, viewport: string, scheme?: PaletteScheme) => `${pageId}\n${viewport}\n${scheme ?? 'light'}`;
+
+/**
+ * The palettes a page is checked in (#2001): both on a site with a dark palette, which contrast and the rest can
+ * differ in; on a site with one, that one, named by no scheme.
+ */
+export const schemesOf = (state: ProjectState): Array<PaletteScheme | undefined> => (hasDarkPalette(state.tokens) ? ['light', 'dark'] : [undefined]);
+
+/** Which palette a finding was measured in, as the model and the card are told it. */
+const inScheme = (scheme?: PaletteScheme) => (scheme ? ` in ${scheme} mode` : '');
 /** At most this many problems per page and width go to the model; the rest are counted. */
 const PROBLEMS_SHOWN = 6;
 
@@ -555,7 +567,7 @@ export class PreviewCheck {
    * from before the run reached it. Phone width is measured too, so phone styles a later step adds have a page to
    * compare with. `seen` gives a measurement the run already has that no change has outdated.
    */
-  async beforeApply(ops: EditOperation[], state: ProjectState, measure: (pageId: string, viewport: Viewport) => Promise<Measurement>, seen: (pageId: string, viewport: Viewport) => Measurement | undefined) {
+  async beforeApply(ops: EditOperation[], state: ProjectState, measure: (pageId: string, viewport: Viewport, scheme?: PaletteScheme) => Promise<Measurement>, seen: (pageId: string, viewport: Viewport, scheme?: PaletteScheme) => Measurement | undefined) {
     const reach = visibleReach(ops, state);
     const pages = new Set(reach.pages);
     // The pages the finish will sample, from what this batch changes: the ones it edits directly are checked anyway.
@@ -564,26 +576,31 @@ export class PreviewCheck {
     const needed = this.widths(this.phone || reach.phone);
     const order = [...needed, ...(needed.includes('phone') ? [] : (['phone'] as const))];
     const todo: CheckTarget[] = [];
-    for (const [pageId, viewport] of order.flatMap((w) => [...pages].map((p) => [p, w] as const))) {
+    // Each palette the site has now; a dark palette the batch turns on has nothing to measure yet, and is compared with
+    // the light one's (see introduced).
+    const schemes = schemesOf(state);
+    for (const [pageId, viewport, scheme] of order.flatMap((w) => [...pages].flatMap((p) => schemes.map((sc) => [p, w, sc] as const)))) {
       if (!Object.hasOwn(state.pages, pageId)) continue;
-      const key = keyOf(pageId, viewport);
+      const key = keyOf(pageId, viewport, scheme);
       if (this.baselines.has(key)) continue;
       if (!Object.hasOwn(this.start.pages, pageId)) {
         this.baselines.set(key, 'empty');
         continue;
       }
+      // A dark palette the run turned on has no colors from before it: it is compared with the light baseline instead.
+      if (scheme === 'dark' && !hasDarkPalette(this.start.tokens)) continue;
       // The run has already changed what this page shows: a measurement now would count its changes as the page's own.
       if (this.shared || this.edited.includes(pageId)) {
         this.baselines.set(key, 'unknown');
         continue;
       }
-      const prior = seen(pageId, viewport);
+      const prior = seen(pageId, viewport, scheme);
       if (prior?.ok) this.baselines.set(key, { findings: findingsOf(prior.report) });
-      else todo.push({ pageId, viewport });
+      else todo.push({ pageId, viewport, ...(scheme ? { scheme } : {}) });
     }
     // Nothing has changed them yet, so the pages are measured together, in that order, a few at a time.
-    const measured = await inTurns(todo, MEASURE_AT_ONCE, (t) => measure(t.pageId, t.viewport));
-    todo.forEach((t, i) => this.baselines.set(keyOf(t.pageId, t.viewport), measured[i].ok ? { findings: findingsOf(measured[i].report) } : 'unknown'));
+    const measured = await inTurns(todo, MEASURE_AT_ONCE, (t) => (t.scheme ? measure(t.pageId, t.viewport, t.scheme) : measure(t.pageId, t.viewport)));
+    todo.forEach((t, i) => this.baselines.set(keyOf(t.pageId, t.viewport, t.scheme), measured[i].ok ? { findings: findingsOf(measured[i].report) } : 'unknown'));
   }
 
   /**
@@ -627,8 +644,11 @@ export class PreviewCheck {
     if (this.unreachable.has('index')) unchecked.push({ status: 'unverified', text: "Didn't check the collection index pages that show the changed index layout in the preview." });
     if (this.unreachable.has('not-found')) unchecked.push({ status: 'unverified', text: "Didn't check the page shown for an address the site does not have in the preview." });
     const widths = this.widths();
-    const targets = pages.flatMap((pageId) => widths.map((viewport) => ({ pageId, viewport })));
-    for (const [key, t] of this.flagged) if (live(t.pageId) && !targets.some((x) => keyOf(x.pageId, x.viewport) === key)) targets.push(t);
+    // On a site with a dark palette, every page and width in both palettes.
+    const schemes = schemesOf(state);
+    const targets: CheckTarget[] = pages.flatMap((pageId) => widths.flatMap((viewport) => schemes.map((scheme) => ({ pageId, viewport, ...(scheme ? { scheme } : {}) }))));
+    // A dark palette since turned off has nothing left to check.
+    for (const [key, t] of this.flagged) if (live(t.pageId) && (t.scheme !== 'dark' || schemes.includes('dark')) && !targets.some((x) => keyOf(x.pageId, x.viewport, x.scheme) === key)) targets.push(t);
     return { targets, unchecked };
   }
 
@@ -638,24 +658,26 @@ export class PreviewCheck {
    */
   introduced(state: ProjectState, measured: Array<CheckTarget & { m: Measurement | undefined }>): Array<CheckTarget & { problems: string; card: string }> {
     const out: Array<CheckTarget & { problems: string; card: string }> = [];
-    for (const { pageId, viewport, m } of measured) {
-      const key = keyOf(pageId, viewport);
+    for (const { pageId, viewport, scheme, m } of measured) {
+      const key = keyOf(pageId, viewport, scheme);
       if (!m?.ok) continue;
-      const base: Baseline | undefined = Object.hasOwn(this.start.pages, pageId) ? this.baselines.get(key) : 'empty';
+      // A dark palette the run turned on was never measured before it: the page's own problems are those it had in
+      // its light colors, which the dark palette is made from.
+      const base: Baseline | undefined = Object.hasOwn(this.start.pages, pageId) ? (this.baselines.get(key) ?? (scheme === 'dark' ? this.baselines.get(keyOf(pageId, viewport)) : undefined)) : 'empty';
       if (!base || base === 'unknown') continue;
       const found = introducedProblems(base === 'empty' ? null : base.findings, findingsOf(m.report));
       if (!found.length) {
         this.flagged.delete(key);
         continue;
       }
-      this.flagged.set(key, { pageId, viewport });
+      this.flagged.set(key, { pageId, viewport, ...(scheme ? { scheme } : {}) });
       const page = Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
-      const where = `${page ? `${page.title} (page ${pageId})` : `Page ${pageId}`} at ${viewport} width`;
+      const where = `${page ? `${page.title} (page ${pageId})` : `Page ${pageId}`} at ${viewport} width${inScheme(scheme)}`;
       const shown = found.slice(0, PROBLEMS_SHOWN);
       const more = found.length > shown.length ? ` And ${found.length - shown.length} more.` : '';
       // The card says the same for the author, without where each finding is in the project's terms.
       const plain = shown.map((f) => f.replace(/ \(at \{.*\}\)$/, '').replace(/([^.!?…])$/, '$1.'));
-      out.push({ pageId, viewport, problems: `${where}: ${shown.join(' ')}${more}`, card: `At ${viewport} width on ${page?.title ?? 'a page'}: ${plain.join(' ')}${more}` });
+      out.push({ pageId, viewport, ...(scheme ? { scheme } : {}), problems: `${where}: ${shown.join(' ')}${more}`, card: `At ${viewport} width on ${page?.title ?? 'a page'}${inScheme(scheme)}: ${plain.join(' ')}${more}` });
     }
     return out;
   }
@@ -666,9 +688,10 @@ export class PreviewCheck {
    */
   unresolved(state: ProjectState, measured: Array<CheckTarget & { m: Measurement | undefined }>): ChatCheck[] {
     return [...this.flagged.values()].flatMap((t) => {
-      if (!Object.hasOwn(state.pages, t.pageId)) return [];
-      const m = measured.find((x) => x.pageId === t.pageId && x.viewport === t.viewport)?.m;
-      return m?.ok ? [] : [{ status: 'issue' as const, text: `Found problems at ${t.viewport} width on ${state.pages[t.pageId].title} that could not be checked again after the last change.` }];
+      // A page gone, or a dark palette turned off since: nothing is left to fix there.
+      if (!Object.hasOwn(state.pages, t.pageId) || (t.scheme === 'dark' && !hasDarkPalette(state.tokens))) return [];
+      const m = measured.find((x) => x.pageId === t.pageId && x.viewport === t.viewport && keyOf(x.pageId, x.viewport, x.scheme) === keyOf(t.pageId, t.viewport, t.scheme))?.m;
+      return m?.ok ? [] : [{ status: 'issue' as const, text: `Found problems at ${t.viewport} width on ${state.pages[t.pageId].title}${inScheme(t.scheme)} that could not be checked again after the last change.` }];
     });
   }
 }

@@ -1,3 +1,4 @@
+import type { PaletteScheme } from '@shared/color-scheme';
 import { installedFonts } from '@catalogue/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
@@ -30,7 +31,7 @@ import { openingInSite } from '@shared/editor-opening';
 import { libraryAttachment, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
-import { inTurns, MEASURE_AT_ONCE, PreviewCheck, slots } from './preview-check';
+import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
 import { isSampleFinding } from '@engine/sample-content';
 import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
 import { outsideOffer, themeUpdateNote } from './theme-update';
@@ -185,7 +186,7 @@ export interface OrchestratorDeps {
   /** What the last website export measured of each page's first visit (#1488), for audit_performance; without it the tool says nothing is measured. */
   performance?(): PerformanceStatus | null;
   /** Show and measure a component in isolated previews (see inspect_component); without it the tool says it cannot run. */
-  inspectComponent?(steps: ComponentPreviewStep[], signal?: AbortSignal): Promise<ComponentPreviewResult[]>;
+  inspectComponent?(steps: ComponentPreviewStep[], signal?: AbortSignal, scheme?: PaletteScheme): Promise<ComponentPreviewResult[]>;
   /** The open project's external sources as the source tools read and test them (#680), ended with `signal`; without it the tools say they cannot run. */
   sources?(signal: AbortSignal): SourceToolHost;
   onBusyChange(busy: boolean): void;
@@ -2209,10 +2210,10 @@ export class Orchestrator {
      * final check's own deadline, as Date.now() reads it): an answer that comes later is ignored, and the check could
      * not run.
      */
-    const measureLive = async (pageId: string, viewport: Viewport, until?: number) => {
+    const measureLive = async (pageId: string, viewport: Viewport, until?: number, scheme?: PaletteScheme) => {
       const left = until !== undefined ? until - Date.now() : limitMs - (activeMs + Date.now() - lastResume);
       // Stopped, or out of time: the preview is not asked at all.
-      if (signal.aborted || left <= 0) return measurePage(() => Promise.reject(new Error(signal.aborted ? 'Stopped.' : 'The request reached its time limit.')), pageId, viewport, session.revision);
+      if (signal.aborted || left <= 0) return measurePage(() => Promise.reject(new Error(signal.aborted ? 'Stopped.' : 'The request reached its time limit.')), pageId, viewport, session.revision, scheme);
       let release = () => {};
       const cut = new Promise<never>((_, reject) => {
         const timer = setTimeout(() => reject(new Error('The request reached its time limit.')), left);
@@ -2226,7 +2227,8 @@ export class Orchestrator {
       // Never raced when the preview call throws at once: never an unhandled rejection.
       cut.catch(() => undefined);
       try {
-        return await measurePage((id, width) => Promise.race([this.deps.inspectLayout(id, width), cut]), pageId, viewport, session.revision);
+        // On a site with a dark palette, the palette is always named, never left to what the canvas shows (#2001).
+        return await measurePage((id, width) => Promise.race([scheme ? this.deps.inspectLayout(id, width, { scheme }) : this.deps.inspectLayout(id, width), cut]), pageId, viewport, session.revision, scheme);
       } finally {
         release();
       }
@@ -2446,7 +2448,12 @@ export class Orchestrator {
           return refused('SCOPE_MISMATCH', `${own} This call asked to change only ${authorityLabel(asked!.authority)}. Nothing in this batch was applied: send it with a scope that covers what it changes.`, true, 'This would change more than the assistant set out to change, so nothing was changed.');
         // The pages the batch will change are measured as they are, before this run reached them, for the preview check.
         const endBaselines = perf ? perf.span('ai.baselines') : NO_SPAN;
-        await preview.beforeApply(operations, session.state, measureLive, (pageId, viewport) => inspections.fresh(pageId, viewport));
+        await preview.beforeApply(
+          operations,
+          session.state,
+          (pageId, viewport, scheme) => measureLive(pageId, viewport, undefined, scheme),
+          (pageId, viewport, scheme) => inspections.fresh(pageId, viewport, scheme)
+        );
         endBaselines();
         // Stopped while the preview measured: the batch never lands.
         if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
@@ -2499,7 +2506,7 @@ export class Orchestrator {
       changedPageIds: () => [...new Set(preview.plan(session.state).targets.map((t) => t.pageId))],
       ...(this.deps.fileDiagnostics ? { fileDiagnostics: () => this.deps.fileDiagnostics!() } : {}),
       signal,
-      ...(this.deps.inspectComponent ? { inspectComponent: (steps: ComponentPreviewStep[]) => this.deps.inspectComponent!(steps, signal) } : {}),
+      ...(this.deps.inspectComponent ? { inspectComponent: (steps: ComponentPreviewStep[], scheme?: PaletteScheme) => this.deps.inspectComponent!(steps, signal, scheme) } : {}),
       // A collaborator's request never reaches the project's external sources, whose settings name the host's secrets.
       ...(this.deps.sources && !delegation ? { sources: this.deps.sources(signal) } : {}),
       ask: (question, choices, widenScope, images) => askUser(question, choices, widenScope, images),
@@ -2608,14 +2615,14 @@ export class Orchestrator {
      */
     const previewCheck = async (until?: number) => {
       const { targets, unchecked } = preview.plan(session.state);
-      const unmeasured = targets.filter((t) => !inspections.fresh(t.pageId, t.viewport)?.ok);
+      const unmeasured = targets.filter((t) => !inspections.fresh(t.pageId, t.viewport, t.scheme)?.ok);
       if (unmeasured.length) {
         const endCheck = perf ? perf.span('ai.finalCheck', { targets: unmeasured.length }) : NO_SPAN;
         const p = addActivity('Checking the changed pages in the preview', 'inspect_layout');
         if (signal.aborted) throw new Error('Canceled');
         // The pages are measured together, a few at a time (none is asked once the run is stopped), and recorded in
         // the order the plan lists them.
-        const measured = await inTurns(unmeasured, MEASURE_AT_ONCE, (t) => measureLive(t.pageId, t.viewport, until));
+        const measured = await inTurns(unmeasured, MEASURE_AT_ONCE, (t) => measureLive(t.pageId, t.viewport, until, t.scheme));
         if (signal.aborted) throw new Error('Canceled');
         unmeasured.forEach((t, i) => {
           const m = measured[i];
@@ -2627,7 +2634,8 @@ export class Orchestrator {
       }
       // Every current check of a page in the set counts, the model's at other widths too.
       const checkedPages = [...new Set(targets.map((t) => t.pageId))];
-      const latest = checkedPages.flatMap((pageId) => (['phone', 'tablet', 'desktop'] as const).map((viewport) => ({ pageId, viewport, m: inspections.fresh(pageId, viewport) })));
+      const schemes = schemesOf(session.state);
+      const latest = checkedPages.flatMap((pageId) => (['phone', 'tablet', 'desktop'] as const).flatMap((viewport) => schemes.map((scheme) => ({ pageId, viewport, ...(scheme ? { scheme } : {}), m: inspections.fresh(pageId, viewport, scheme) }))));
       return { broke: preview.introduced(session.state, latest), unresolved: [...preview.unresolved(session.state, latest), ...unchecked] };
     };
 
@@ -3360,8 +3368,9 @@ export class Orchestrator {
           if (call.name === 'inspect_component') {
             // Keyed by the component the tool resolved and its sample; each window of cases is kept apart, and a
             // repeated check of a window replaces the last.
-            const c = checked as { definitionId?: string; placement?: unknown; offset?: number };
-            inspections.recordComponent(c.definitionId ? JSON.stringify([c.definitionId, c.placement ?? null]) : `?${call.arguments}`, Number(c.offset) || 0, outcome.ok, checked);
+            // Each palette apart (#2001): a component clean in light colors is not checked in dark ones.
+            const c = checked as { definitionId?: string; placement?: unknown; offset?: number; scheme?: unknown };
+            inspections.recordComponent(c.definitionId ? JSON.stringify([c.definitionId, c.placement ?? null, ...(c.scheme === 'dark' ? ['dark'] : [])]) : `?${call.arguments}`, Number(c.offset) || 0, outcome.ok, checked);
           }
           this.emitMessage(msg, runId);
           items.push(resultItem(call, outcome));
