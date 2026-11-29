@@ -113,10 +113,12 @@ export const DEFINITION_ARGS = {
           })
           .strict(),
         z.object({ action: z.literal('set_default'), prop: z.string(), value: scalar }).strict(),
-        z.object({ action: z.literal('remove'), prop: z.string() }).strict()
+        z.object({ action: z.literal('remove'), prop: z.string() }).strict(),
+        z.object({ action: z.literal('order'), order: z.array(z.string()).min(1).max(200) }).strict()
       ])
     })
     .strict(),
+  set_component_placement: z.object({ insertAs: z.enum(['section', 'element']).nullable() }).strict(),
   style_definition_element: z
     .object({
       nodeId: z.string().optional(),
@@ -152,7 +154,9 @@ export const DEFINITION_DESCRIPTIONS: Record<DefinitionToolName, string> = {
   bind_definition_field:
     'Bind a node\'s content or condition to a property ({"$prop": name}, {"$prop": name, "field": objectField}) or, inside a repeat, to a field of each list item ({"$item": field}); a condition can also read UI state ({"$state": name}). null unbinds it, keeping what it shows. A "when" condition shows the node only when the value is set (or equals eq, or differs from ne); "unless" shows it only when it is not. Add a property with manage_component_prop, or UI state with manage_component_state, first.',
   manage_component_prop:
-    "Change the component's properties, which every placement fills in: add one (a camelCase name, its label, type and an optional default; type token with a tokenGroup for a site style each placement picks, which style_definition_element can then follow), set an existing one's default, or remove one.",
+    "Change the component's properties, which every placement fills in: add one (a camelCase name, its label, type and an optional default; type token with a tokenGroup for a site style each placement picks, which style_definition_element can then follow), set an existing one's default, remove one, or put them in a new order (order: every property name once, in the order each placement's Content lists them). Reordering keeps every binding and placement value: never remove and re-add a property to move it.",
+  set_component_placement:
+    'Where Insert puts a new placement of the component: "section" as one of a page\'s sections, "element" inside a layout (a column, a card), or null to let the editor tell from the design. Placements already on pages stay where they are.',
   manage_component_state:
     'Change the component\'s UI state, which each placement holds and visitors change with its buttons (tabs, a toggle, a dialog, steps): add a variable (a camelCase name; type "boolean" for yes/no, "enum" with its option values, or "item" with the list property whose active item it holds), remove one nothing uses, or set what clicking a button does (on_click: op "set" with a value, "toggle" a yes/no state, "next" or "prev" through a choice\'s options or a list\'s items, "select" for a button in a repeat of an item state\'s list to make its own item active, "none" to clear). Then show each panel only for one value with bind_definition_field: field "when", binding {"$state": name} and eq the value; for an item state, content in any repeat of its list with binding {"$state": name} and no eq shows only for the active item.',
   style_definition_element:
@@ -167,7 +171,8 @@ export const DEFINITION_DESCRIPTIONS: Record<DefinitionToolName, string> = {
 export const DEFINITION_BRIEFS: Record<DefinitionToolName, string> = {
   edit_definition_node: 'Content every placement shows unless the node is bound; exposeAsPart lets authors style it on each placement.',
   bind_definition_field: '$prop binds a property ($prop with field: one field of an object property), $item a list item field inside a repeat, $state UI state (when/unless only); null unbinds. when shows the node when the value is set (or eq, or not ne); unless when not. Add the property or state first.',
-  manage_component_prop: 'add a property (camelCase name; token with tokenGroup for a site style placements pick), set an existing default, or remove one.',
+  manage_component_prop: 'add a property (camelCase name; token with tokenGroup for a site style placements pick), set an existing default, remove one, or order: every property name once, in the new order (keeps bindings and values).',
+  set_component_placement: 'Where Insert puts a new placement: section, element (inside a layout), or null for automatic.',
   manage_component_state: 'add UI state (boolean, enum with options, or item with a list), remove one, or on_click: what a button does (set a value, toggle, next, prev, select its item, none). Show panels with bind_definition_field when {"$state": name} eq a value (an item state: no eq, in a repeat of its list).',
   style_definition_element:
     'Without variant: the base style; with variant: that option\'s rule. scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}, or {"$prop":name} to follow a token property; null clears.',
@@ -332,9 +337,15 @@ export function definitionTools(state: ProjectState, target: DefinitionTarget): 
   const changes = [
     add,
     ...(whole && plain.length ? [closed({ action: { type: 'string', enum: ['set_default'] }, prop: { type: 'string', enum: plain }, value: SCALAR }, ['action', 'prop', 'value'])] : []),
-    ...(whole && props.length ? [closed({ action: { type: 'string', enum: ['remove'] }, prop: { type: 'string', enum: props } }, ['action', 'prop'])] : [])
+    ...(whole && props.length ? [closed({ action: { type: 'string', enum: ['remove'] }, prop: { type: 'string', enum: props } }, ['action', 'prop'])] : []),
+    // The order every placement's Content lists them in, which only the whole design changes (#1980).
+    ...(whole && props.length > 1
+      ? [closed({ action: { type: 'string', enum: ['order'] }, order: { type: 'array', minItems: props.length, maxItems: props.length, items: { type: 'string', enum: props }, description: 'Every property name, each once, in the new order.' } }, ['action', 'order'])]
+      : [])
   ];
   tools.push({ ...describe('manage_component_prop'), parameters: closed({ change: oneOf(changes) }, ['change']) });
+  // Where Insert puts a new placement: the whole component's, as Component Studio sets it (#1980).
+  if (whole) tools.push({ ...describe('set_component_placement'), parameters: closed({ insertAs: { anyOf: [{ type: 'string', enum: ['section', 'element'] }, { type: 'null' }], description: 'section, element, or null for automatic.' } }, ['insertAs']) });
   // UI state: declaring or removing a variable is the whole design's (a component with state can no longer be detached
   // or converted to code, on every placement); a node selected in it wires its own buttons to the states it has.
   const buttons = nodes.filter((id) => tree.nodes[id]?.kind === 'link');
@@ -575,6 +586,19 @@ export async function runDefinitionTool(name: DefinitionToolName, args: unknown,
       }
       return applySelected([{ type: 'component.setPropSchema', definitionId: def.id, prop: change.prop, schema: raw }], host, `Add ${change.label}`, callId);
     }
+    if (change.action === 'order') {
+      const keys = Object.keys(def.properties);
+      const seen = new Set<string>();
+      for (const [i, name] of change.order.entries()) {
+        if (!Object.hasOwn(def.properties, name)) issues.push({ field: `change.order.${i}`, message: `"${def.name}" has no property "${name}". Properties: ${keys.join(', ') || 'none'}` });
+        else if (seen.has(name)) issues.push({ field: `change.order.${i}`, message: `"${name}" is listed twice` });
+        seen.add(name);
+      }
+      const missing = keys.filter((k) => !seen.has(k));
+      if (missing.length) issues.push({ field: 'change.order', message: `list every property once: ${missing.join(', ')} ${missing.length === 1 ? 'is' : 'are'} missing` });
+      if (issues.length) return fieldError(issues, NOTHING_APPLIED);
+      return applySelected([{ type: 'component.orderProperties', definitionId: def.id, order: change.order }], host, 'Reorder properties', callId);
+    }
     if (!Object.hasOwn(def.properties, change.prop)) return fieldError([{ field: 'change.prop', message: `"${def.name}" has no property "${change.prop}". Properties: ${Object.keys(def.properties).join(', ') || 'none'}` }], NOTHING_APPLIED);
     if (change.action === 'remove') return applySelected([{ type: 'component.removePropSchema', definitionId: def.id, prop: change.prop }], host, `Remove ${def.properties[change.prop].label}`, callId);
     const schema = def.properties[change.prop];
@@ -584,6 +608,11 @@ export async function runDefinitionTool(name: DefinitionToolName, args: unknown,
     for (const d of checked.deferred) issues.push({ field: 'change.value', message: `no page uses the route ${d.route}` });
     if (issues.length) return fieldError(issues.map((i) => ({ ...i, field: 'change.value' })), NOTHING_APPLIED);
     return applySelected([{ type: 'component.setPropDefault', definitionId: def.id, prop: change.prop, value: checked.props[change.prop] }], host, `Change ${schema.label}`, callId);
+  }
+
+  if (name === 'set_component_placement') {
+    const { insertAs } = args as z.infer<(typeof DEFINITION_ARGS)['set_component_placement']>;
+    return applySelected([{ type: 'component.setInsertAs', definitionId: def.id, insertAs }], host, insertAs === 'section' ? 'Insert as a section' : insertAs === 'element' ? 'Insert as an element' : 'Insert automatically', callId);
   }
 
   if (name === 'manage_component_state') {

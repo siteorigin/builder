@@ -3893,12 +3893,6 @@ export class ProjectSession extends EventEmitter {
       // Paste places what the editor copied; an AI run never sends it.
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'node.paste'))
         return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'node.paste is only for the editor. Use node.copy.', recoverable: true } };
-      // So is the order of a component's properties, set in Edit everywhere's property list.
-      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'component.orderProperties'))
-        return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'component.orderProperties is only for the editor.', recoverable: true } };
-      // And a component's placement role, chosen in Component Studio (#661).
-      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'component.setInsertAs'))
-        return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'component.setInsertAs is only for the editor.', recoverable: true } };
       // The project brief is the author's own (#518): the assistant reads it as background (#519), and changes it only
       // as its brief tool composed, when the author asked (#1407).
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'brief.update')) {

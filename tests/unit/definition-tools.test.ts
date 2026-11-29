@@ -27,7 +27,7 @@ const names = (t: ToolDefinition[]) => t.map((x) => x.name);
 const tool = (t: ToolDefinition[], name: string) => t.find((x) => x.name === name)!;
 type Schema = { enum?: string[]; anyOf?: Schema[]; properties?: Record<string, Schema>; items?: Schema; type?: string | string[] };
 const prop = (t: ToolDefinition, ...path: string[]): Schema => path.reduce<Schema>((s, k) => s.properties![k], t.parameters as Schema);
-const MICRO = ['edit_definition_node', 'bind_definition_field', 'manage_component_prop', 'style_definition_element', 'add_definition_variant', 'insert_definition_node', 'remove_definition_node'];
+const MICRO = ['edit_definition_node', 'bind_definition_field', 'manage_component_prop', 'set_component_placement', 'style_definition_element', 'add_definition_variant', 'insert_definition_node', 'remove_definition_node'];
 
 /** A project with the Split hero (a theme's design) copied for editing everywhere, as the editor makes one. */
 async function hero(prepare?: (s: ProjectState) => void) {
@@ -81,7 +81,9 @@ describe('choosing the definition tools', () => {
       for (const target of [whole, inner]) {
         const r = toolsForRun({ ...base, selection: target === inner ? { owner, nodeId: 'content' } : null, capabilities, definitionTarget: target });
         expect(r).toMatchObject({ mode: 'definition', focused: true });
-        expect(names(r.tools)).toEqual(expect.arrayContaining([...MICRO, 'read_component', 'request_clarification']));
+        expect(names(r.tools)).toEqual(expect.arrayContaining([...MICRO.filter((n) => n !== 'set_component_placement'), 'read_component', 'request_clarification']));
+        // Where Insert puts it is the whole design's (#1980).
+        expect(names(r.tools).includes('set_component_placement')).toBe(target === whole);
         // Declaring UI state is the whole design's; a node with no button to wire gets no state tool (#377).
         expect(names(r.tools).includes('manage_component_state')).toBe(target === whole);
         expect(names(r.tools)).not.toContain('apply_operations');
@@ -137,8 +139,10 @@ describe('choosing the definition tools', () => {
       [['tone'], ['default', 'muted', 'inverse']],
       [['layout'], ['default', 'media-start']]
     ]);
-    // The whole component may change or remove its properties; a new axis may be added.
-    expect(prop(tool(whole, 'manage_component_prop'), 'change').anyOf!.map((b) => b.properties!.action.enum![0])).toEqual(['add', 'set_default', 'remove']);
+    // The whole component may change, remove or reorder its properties, and set where Insert puts it; a new axis may be added.
+    expect(prop(tool(whole, 'manage_component_prop'), 'change').anyOf!.map((b) => b.properties!.action.enum![0])).toEqual(['add', 'set_default', 'remove', 'order']);
+    expect(prop(tool(whole, 'manage_component_prop'), 'change').anyOf![3].properties!.order.items!.enum).toEqual(Object.keys(def.properties));
+    expect(names(whole)).toContain('set_component_placement');
     expect(prop(tool(whole, 'add_definition_variant'), 'axis').enum).toBeUndefined();
     // A node selected in the design offers only it and what is inside it, and only additions to the contract.
     const inner = definitionTools(state, { definitionId: id, nodeId: 'content' })!;
@@ -146,6 +150,7 @@ describe('choosing the definition tools', () => {
     expect(prop(tool(inner, 'edit_definition_node'), 'nodeId').enum).not.toContain('media');
     expect(prop(tool(inner, 'style_definition_element'), 'partId').enum).toEqual(['eyebrow', 'heading', 'lead', 'actions']);
     expect(prop(tool(inner, 'manage_component_prop'), 'change').properties!.action.enum).toEqual(['add']);
+    expect(names(inner)).not.toContain('set_component_placement');
     expect(prop(tool(inner, 'add_definition_variant'), 'axis').enum).toEqual(['tone', 'layout']);
     // Only nodes that are not parts yet can be exposed, and the content fields are those of the nodes here (a container
     // can be made an interaction group).
@@ -236,6 +241,38 @@ describe('running the definition tools', () => {
     expect(session.state.components[id].properties.title.default).toBe('Welcome');
     expect((await run(host, 'edit_definition_node', { nodeId: 'lead', content: { tag: 'h3' } })).ok).toBe(true);
     expect((session.state.components[id].tree!.nodes.lead as { tag?: string }).tag).toBe('h3');
+  });
+
+  it('reorders bound properties and sets where Insert puts the component, without unbinding anything (#1980)', async () => {
+    const { session, id } = await hero();
+    const host = hostFor(session, authorityOf(session.state, id, null));
+    const def = () => session.state.components[id];
+    const keys = Object.keys(def().properties);
+    const bound = JSON.stringify(def().tree);
+    // The heading and lead are bound text: moving them to the top keeps every binding.
+    const order = ['heading', 'lead', ...keys.filter((k) => k !== 'heading' && k !== 'lead')];
+    expect(keys.slice(0, 2)).not.toEqual(['heading', 'lead']);
+    const moved = await run(host, 'manage_component_prop', { change: { action: 'order', order } });
+    expect(moved.ok).toBe(true);
+    expect(moved.ops).toEqual([{ type: 'component.orderProperties', definitionId: id, order }]);
+    expect(Object.keys(def().properties)).toEqual(order);
+    expect(JSON.stringify(def().tree)).toBe(bound);
+    // A list that leaves one out, names one twice or names one the component lacks changes nothing.
+    const revision = session.revision;
+    for (const [bad, message] of [
+      [order.slice(1), /list every property once: heading is missing/],
+      [[...order.slice(0, -1), order[0]], /"heading" is listed twice/],
+      [[...order.slice(0, -1), 'nothing'], /has no property "nothing"/]
+    ] as Array<[string[], RegExp]>) {
+      const r = await run(host, 'manage_component_prop', { change: { action: 'order', order: bad } });
+      expect(r.ok).toBe(false);
+      expect(errorOf(r).message).toMatch(message);
+    }
+    expect(session.revision).toBe(revision);
+    expect((await run(host, 'set_component_placement', { insertAs: 'element' })).ok).toBe(true);
+    expect(def().insertAs).toBe('element');
+    expect((await run(host, 'set_component_placement', { insertAs: null })).ok).toBe(true);
+    expect(def()).not.toHaveProperty('insertAs');
   });
 
   it('adds an element to a container, which the next step can bind, and removes one', async () => {
@@ -377,6 +414,8 @@ describe('running the definition tools', () => {
       ['edit_definition_node', { nodeId: 'heading', content: { text: 'Hello' } }],
       ['manage_component_prop', { change: { action: 'set_default', prop: 'heading', value: 'Hello' } }],
       ['manage_component_prop', { change: { action: 'remove', prop: 'lead' } }],
+      ['manage_component_prop', { change: { action: 'order', order: [...Object.keys(session.state.components[id].properties)].reverse() } }],
+      ['set_component_placement', { insertAs: 'element' }],
       ['add_definition_variant', { axis: 'size', option: 'large', label: 'Large' }]
     ];
     for (const [name, args] of scoped) {

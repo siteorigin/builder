@@ -937,7 +937,7 @@ export const OPERATION_SCHEMAS = {
     ),
   'component.duplicate': z.object({ type: z.literal('component.duplicate'), definitionId: z.string(), name: z.string().min(1).max(60) }),
   'component.rename': z.object({ type: z.literal('component.rename'), definitionId: z.string(), name: z.string().min(1).max(60), description: z.string().max(300).optional() }),
-  // Editor only: where Insert and quick-add put a new placement of a project component (#661).
+  // Where Insert and quick-add put a new placement of a project component (#661), chosen in Component Studio or by a run on its design (#1980).
   'component.setInsertAs': z
     .object({ type: z.literal('component.setInsertAs'), definitionId: z.string(), insertAs: z.enum(['section', 'element']).nullable() })
     .describe('Where Insert puts a new placement: one of a page\'s sections, or an element inside a layout; null lets the editor tell from the design.'),
@@ -989,11 +989,11 @@ export const OPERATION_SCHEMAS = {
     schema: z.record(z.string(), z.unknown()).describe('{ type, label, default, ... } as in component.createCode.')
   }),
   'component.removePropSchema': z.object({ type: z.literal('component.removePropSchema'), definitionId: z.string(), prop: z.string() }),
-  // The editor's property list in Edit everywhere. Not offered to the model.
+  // The editor's property list in Edit everywhere, or a run on the component's design (#1980).
   'component.orderProperties': z.object({
     type: z.literal('component.orderProperties'),
     definitionId: z.string(),
-    order: z.array(z.string()).describe('Every property name of the component, each once, in the order placements list them.')
+    order: z.array(z.string()).describe('Every property name of the component, each once, in the order placements list them. Only the order changes: every binding and placement value stays, so never remove and re-add a property to move it.')
   }),
   'component.setPropDefault': z.object({
     type: z.literal('component.setPropDefault'),

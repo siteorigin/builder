@@ -309,8 +309,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
 const describe = (name: ToolName) => ({ description: DESCRIPTIONS[name], ...(BRIEFS[name] !== undefined ? { brief: BRIEFS[name] } : {}) });
 
 /** Operations the assistant never sends: images and component packages are added only by the verified importer,
- *  a theme update one component at a time through update_theme_component, pastes come from the editor's own Copy, and a component's properties are reordered
- *  in Edit everywhere, where its placement role is chosen too. A collection is shaped with define_collection, its entries written with upsert_collection_entry and shown with connect_collection_list: a run reaches collections only through them. */
+ *  a theme update one component at a time through update_theme_component, and pastes come from the editor's own Copy. A collection is shaped with define_collection, its entries written with upsert_collection_entry and shown with connect_collection_list: a run reaches collections only through them. */
 const NEVER_OFFERED = new Set<OperationType>([
   // A whole design in one call reaches the assistant through a tool of its own, never as a raw operation.
   'component.upsert',
@@ -321,8 +320,6 @@ const NEVER_OFFERED = new Set<OperationType>([
   'component.import',
   'theme.refresh',
   'node.paste',
-  'component.orderProperties',
-  'component.setInsertAs',
   'collection.create',
   'collection.update',
   'collection.remove',
@@ -401,7 +398,11 @@ const DEFINITION_OPERATIONS = new Set<OperationType>([
   'component.containerToSlot',
   'component.setState',
   'component.removeState',
-  'node.setStateAction'
+  'node.setStateAction',
+  // The order placements list its properties in, and where Insert puts a new placement (#1980): the design and its
+  // bindings stay as they are.
+  'component.orderProperties',
+  'component.setInsertAs'
 ]);
 
 /**
@@ -1874,6 +1875,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
     case 'bind_definition_field':
     case 'manage_component_prop':
     case 'manage_component_state':
+    case 'set_component_placement':
     case 'style_definition_element':
     case 'add_definition_variant':
     case 'insert_definition_node':
