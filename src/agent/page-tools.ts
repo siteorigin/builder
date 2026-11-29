@@ -26,8 +26,8 @@ export const DELETE_PAGE_ARGS = z
 export type DeletePageArgs = z.infer<typeof DELETE_PAGE_ARGS>;
 
 export const DELETE_PAGE_DESCRIPTION =
-  'Delete a page of the site. Links to it are pointed to replacementPageId, which is needed while anything links to it (the error names where); its own menu items and page list cards go with it. Home is deleted only with newHome: true (a new, empty Home takes its place) or a replacement. Undo brings it back.';
-export const DELETE_PAGE_BRIEF = 'Delete a page (ID or route). replacementPageId: where links to it go, needed while anything links to it. Home: newHome true or a replacement.';
+  'Delete a page of the site. Links to it are pointed to replacementPageId, which is needed while anything links to it (the error names where); its own menu items and page list cards go with it. Home is deleted only with newHome: true (a new, empty Home takes its place) or a replacementPageId, which moves to "/". Undo brings it back.';
+export const DELETE_PAGE_BRIEF = 'Delete a page (ID or route). replacementPageId: where links to it go, needed while anything links to it. Home: newHome true, or a replacement that moves to "/".';
 
 export const MANAGE_REDIRECTS_ARGS = z
   .object({
@@ -59,6 +59,9 @@ export async function runDeletePage(args: DeletePageArgs, host: ToolHost, callId
   else if (replacement !== undefined && replacement === pageId) issues.push({ field: 'replacementPageId', message: 'links go to another page than the one deleted' });
   if (args.newHome && replacement !== undefined) issues.push({ field: 'newHome', message: 'send newHome or replacementPageId, not both' });
   if (args.newHome && pageId && pageId !== state.site.homePageId) issues.push({ field: 'newHome', message: 'only Home is replaced by a new, empty Home' });
+  // Without a choice the engine would move the first published page to "/": which page takes Home's place is the author's.
+  if (pageId && pageId === state.site.homePageId && !args.newHome && replacement === undefined)
+    issues.push({ field: 'replacementPageId', message: 'Home is deleted only with the page that moves to "/" in its place (replacementPageId) or newHome: true for a new, empty Home: ask the user which' });
   if (issues.length) return fieldError(issues, 'Nothing was applied.');
   const op: EditOperation = { type: 'page.remove', pageId: pageId!, ...(replacement ? { replacementPageId: replacement } : {}), ...(args.newHome ? { newHome: true as const } : {}) };
   const out = await applySelected([op], host, `Delete page “${(state.pages[pageId!].title || state.pages[pageId!].route).slice(0, 60)}”`, callId);
