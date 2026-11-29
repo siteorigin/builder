@@ -6,7 +6,7 @@
  */
 import type { AssetRecord, CollectionTaxonomy, EntryDoc, LinkValue, ProjectState, RichBlock, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
-import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, findEntry, hasArchivePages, hasTermArchives, hasDetailPages, isDeviceName, isSyncedCollection, isTermId, routeOwners, underArchiveFolder, type RouteOwner } from '@shared/collections';
+import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionHasBody, collectionKind, findEntry, hasArchivePages, hasTermArchives, hasDetailPages, isDeviceName, isSyncedCollection, isTermId, routeOwners, underArchiveFolder, type RouteOwner } from '@shared/collections';
 import { archivePathTail, archiveRoute } from '@shared/archives';
 import { hasTerm, publishedEntries } from '@shared/entry-feed';
 import { isArticleDate, todayArticleDate } from '@shared/articles';
@@ -227,13 +227,17 @@ function alreadyImported(state: ProjectState, source: ParsedSource, route: strin
 }
 
 /**
- * The posts of `state` imported before, for the reader to link to (see KnownPosts): in every collection, those of
- * `collectionId` (the one imported into) first, so a post imported into two collections is linked to in this one.
+ * The posts of `state` imported before, for the reader to link to (see KnownPosts): in every collection whose entries
+ * have pages to link to, those of `collectionId` (the one imported into; null: Posts) first, so a post imported into
+ * two collections is linked to in this one.
  */
-export function knownPosts(state: ProjectState, collectionId = POSTS_COLLECTION_ID): KnownPosts {
+export function knownPosts(state: ProjectState, collectionId: string | null = null): KnownPosts {
   const out: KnownPosts = { ids: {}, paths: {}, mount: siteMount(state.site) };
   const origin = (e: EntryDoc | undefined) => (e?.imported && typeof e.imported.site === 'string' && typeof e.imported.postId === 'string' ? e.imported : undefined);
-  const collections = Object.values(state.collections).sort((a, b) => Number(b.settings.id === collectionId) - Number(a.settings.id === collectionId));
+  const into = collectionId ?? POSTS_COLLECTION_ID;
+  const collections = Object.values(state.collections)
+    .filter((c) => hasDetailPages(c.settings))
+    .sort((a, b) => Number(b.settings.id === into) - Number(a.settings.id === into));
   for (const c of collections)
     for (const e of Object.values(c.entries)) {
       const from = origin(e);
@@ -319,27 +323,30 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
 }
 
 /**
- * Why posts can't be imported into collection `collectionId` of `state`, or null. Posts are articles: a collection of
- * records takes its entries from a spreadsheet instead, and one synced from a source has its entries written by the
- * source alone. Posts alone may be missing, since the import makes it.
+ * Why posts can't be imported into collection `collectionId` of `state` (null: Posts, which the import makes when the
+ * project has none), or null. A collection named must still be there. Posts are articles with text of their own: a
+ * collection of records takes its entries from a spreadsheet instead, and one synced from a source has its entries
+ * written by the source alone.
  */
-export function postImportTargetProblem(state: ProjectState, collectionId: string): string | null {
-  const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
-  if (!c) return collectionId === POSTS_COLLECTION_ID ? null : 'That collection is no longer in the project.';
+export function postImportTargetProblem(state: ProjectState, collectionId: string | null): string | null {
+  const id = collectionId ?? POSTS_COLLECTION_ID;
+  const c = Object.hasOwn(state.collections, id) ? state.collections[id] : undefined;
+  if (!c) return collectionId === null ? null : 'That collection is no longer in the project. Choose Import posts from the collection to import into.';
   const name = c.settings.name;
   if (collectionKind(c.settings) !== 'editorial') return `The ${name} collection holds records rather than articles, so posts can’t be imported into it. Import them into a collection of articles.`;
   if (isSyncedCollection(c.settings)) return `The ${name} collection is synced from an external source, which writes its entries. Detach it to a local collection, then import again.`;
+  if (!collectionHasBody(c.settings)) return `Entries of the ${name} collection have no text of their own, so the posts’ text would have nowhere to go. Turn on entry text in its settings, then import again.`;
   return null;
 }
 
 /**
- * Plans `source` into `state`'s collection `collectionId` (Posts by default, made when the project has none; any other
- * must be an editorial collection the project has, edited here rather than synced). Never changes `state`. With
+ * Plans `source` into `state`'s collection `collectionId` (absent or null: Posts, made when the project has none; one
+ * named must be a collection of articles the project has, edited here rather than synced). Never changes `state`. With
  * `consume`, each post's text as read is let go of once its own is planned (`source` is then the plan's to spend): a
  * read's posts and their plan are never both held whole. With `check: false`, what the engine would refuse is left
  * for checkPlan to find, against the same state.
  */
-export function planPostImport(state: ProjectState, source: ParsedSource, today = todayArticleDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string } = {}): PostImportPlan {
+export function planPostImport(state: ProjectState, source: ParsedSource, today = todayArticleDate(), opts: { consume?: boolean; check?: boolean; collectionId?: string | null } = {}): PostImportPlan {
   const problems: string[] = [];
   const collectionId = opts.collectionId ?? POSTS_COLLECTION_ID;
   const existing = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
@@ -352,7 +359,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   // A new Posts collection has an archive at its address; an existing one, only when it says so.
   const archived = !existing || hasArchivePages(existing.settings);
   // Imported posts keep their old permalinks working, which needs pages of their own to send visitors to.
-  const target = postImportTargetProblem(state, collectionId);
+  const target = postImportTargetProblem(state, opts.collectionId ?? null);
   if (target) problems.push(target);
   else if (existing && !hasDetailPages(existing.settings)) problems.push(`The ${name} collection has no entry pages, so the posts would have no addresses. Turn its entry pages on, then import again.`);
   if (!existing && !target) {

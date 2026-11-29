@@ -1,0 +1,58 @@
+/**
+ * Spreadsheet files (#1917): rows read as spreadsheets write them, with quotes, line breaks inside fields, any line
+ * ending, a byte order mark and the separator the first line uses; and written back so a spreadsheet reads every field
+ * exactly.
+ */
+import { describe, expect, it } from 'vitest';
+import { csvSeparator, csvText, parseCsv } from '@shared/csv';
+
+describe('reading a CSV file', () => {
+  it('reads quoted fields with separators, quotes and line breaks in them, by any line ending', () => {
+    const text = '﻿code,title,notes\r\nSOIL-101,"Soils, an introduction","Two lines:\r\nthe ""first"" and the second"\nBIO-2,Botany,\rCHEM,"",x\n';
+    expect(parseCsv(text)).toEqual([
+      ['code', 'title', 'notes'],
+      ['SOIL-101', 'Soils, an introduction', 'Two lines:\r\nthe "first" and the second'],
+      ['BIO-2', 'Botany', ''],
+      ['CHEM', '', 'x']
+    ]);
+  });
+
+  it('skips blank lines but keeps a row of empty fields, and reads a last line with no line end', () => {
+    expect(parseCsv('a,b\n\n,\n\n1,2')).toEqual([['a', 'b'], ['', ''], ['1', '2']]);
+    expect(parseCsv('a\n""\n')).toEqual([['a'], ['']]);
+  });
+
+  it('reads a quote inside unquoted text as part of it', () => {
+    expect(parseCsv('size,name\n5" tall,Pot')).toEqual([['size', 'name'], ['5" tall', 'Pot']]);
+  });
+
+  it('reads by the separator the first line uses most, outside quotes', () => {
+    expect(csvSeparator('a;b;c\n1,5;2;3')).toBe(';');
+    expect(csvSeparator('a\tb\n')).toBe('\t');
+    expect(csvSeparator('"a;b",c\n')).toBe(',');
+    expect(csvSeparator('title\n')).toBe(',');
+    expect(parseCsv('name;price\nLoaf;"3,50"')).toEqual([['name', 'price'], ['Loaf', '3,50']]);
+  });
+
+  it('refuses a quote never closed, and stops at the most rows asked for', () => {
+    expect(() => parseCsv('a,b\n"open,1\n2,3\n')).toThrow(/never closed/);
+    expect(parseCsv('a\n1\n2\n3\n', { max: 2 })).toEqual([['a'], ['1']]);
+  });
+});
+
+describe('writing a CSV file', () => {
+  it('writes fields a spreadsheet reads back exactly, with a byte order mark and CRLF line ends', () => {
+    const rows = [
+      ['title', 'notes', 'price'],
+      ['Soils, an introduction', 'He said "dig"\nthen left', '1200'],
+      [' edge ', 'semi;colon', 'tab\there'],
+      ['', '', '']
+    ];
+    const text = csvText(rows);
+    expect(text.startsWith('﻿title,notes,price\r\n')).toBe(true);
+    expect(text.endsWith('\r\n')).toBe(true);
+    expect(text).toContain('"Soils, an introduction","He said ""dig""\nthen left",1200\r\n');
+    expect(parseCsv(text)).toEqual(rows);
+    expect(parseCsv(csvText([['a'], [''], ['b']]))).toEqual([['a'], [''], ['b']]);
+  });
+});

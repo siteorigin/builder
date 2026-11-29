@@ -1847,11 +1847,10 @@ export interface BuilderApi {
     insertSavedComponent(id: string, digest: string, place: SavedInsertPlace, opening: string, revision: number): Promise<SavedInsertResult>;
     /**
      * Choose a WordPress export or a folder of Markdown posts and read it, writing nothing: what importing it into
-     * collection `collectionId` of the project open as `opening` would do (Posts, which the import makes when the
-     * project has none, or any other collection of articles). The review holds until it is imported, cancelled, or
-     * another takes its place.
+     * collection `collectionId` of the project open as `opening` would do (null: Posts, which the import makes when the
+     * project has none). The review holds until it is imported, cancelled, or another takes its place.
      */
-    reviewPostImport(kind: PostImportKind, opening: string, collectionId: string): Promise<PostImportReviewResult>;
+    reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null): Promise<PostImportReviewResult>;
     /** Import the posts of review `id`, as one change, while the project is still as it was reviewed. */
     commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting): Promise<PostImportResult>;
     /** Forget review `id`: nothing of it is imported. */

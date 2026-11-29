@@ -793,11 +793,13 @@ export function PostsPanel() {
    * it into the collection shown when it was asked for (Posts, made by the import, while there is none).
    */
   const importFrom = async (kind: PostImportKind) => {
-    const into = collection?.settings.id ?? POSTS_COLLECTION_ID;
+    // Asked for in this project, of this collection: saving the open post first changes neither.
+    const into = collection?.settings.id ?? null;
+    const opening = snap.workspaceKey;
     if (reading || !(await openSaved())) return;
     setReading(true);
     try {
-      await reviewPostImport(kind, into);
+      await reviewPostImport(kind, into, opening);
     } finally {
       setReading(false);
     }

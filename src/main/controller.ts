@@ -4684,10 +4684,10 @@ export class Controller {
 
   /**
    * Choose a WordPress export or a folder of Markdown posts (the chooser, unless `path` is given), read it in the
-   * import reader, and plan the import into collection `collectionId`, writing nothing. The review replaces any
-   * earlier one.
+   * import reader, and plan the import into collection `collectionId` (null: Posts, made when the project has none),
+   * writing nothing. The review replaces any earlier one.
    */
-  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string, path?: string): Promise<PostImportReviewResult> {
+  async reviewPostImport(kind: PostImportKind, opening: string, collectionId: string | null, path?: string): Promise<PostImportReviewResult> {
     const s = this.session;
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     if (!s || opening !== this.workspaceKey || this.closing) return closed;
@@ -4699,10 +4699,12 @@ export class Controller {
     const generation = ++this.postReviews;
     let file = path;
     if (!file) {
+      // The chooser names the collection the posts go into, when it is there already.
+      const into = collectionId !== null && Object.hasOwn(s.state.collections, collectionId) ? ` into ${s.state.collections[collectionId].settings.name}` : '';
       const r =
         kind === 'wordpress'
-          ? await dialog.showOpenDialog(this.getWindow()!, { title: 'Import posts from WordPress', buttonLabel: 'Read', properties: ['openFile'], filters: [{ name: 'WordPress export', extensions: ['xml'] }] })
-          : await dialog.showOpenDialog(this.getWindow()!, { title: 'Import a folder of Markdown posts', buttonLabel: 'Read', properties: ['openDirectory'] });
+          ? await dialog.showOpenDialog(this.getWindow()!, { title: `Import posts${into} from WordPress`, buttonLabel: 'Read', properties: ['openFile'], filters: [{ name: 'WordPress export', extensions: ['xml'] }] })
+          : await dialog.showOpenDialog(this.getWindow()!, { title: `Import a folder of Markdown posts${into}`, buttonLabel: 'Read', properties: ['openDirectory'] });
       if (r.canceled || !r.filePaths[0]) return { ok: false };
       file = r.filePaths[0];
     }

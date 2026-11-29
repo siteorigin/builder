@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { FileDown, TriangleAlert } from 'lucide-react';
 import type { PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPost, PostImportResult } from '@shared/api';
 import { formatArticleDate } from '@shared/articles';
-import { POSTS_COLLECTION_ID } from '@shared/collections';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { api, getState, setState, toast, undoAction, useStore } from '../store';
 import { Modal } from '../components/ui';
@@ -11,13 +10,12 @@ import { enterToggles, ReviewDisclosure, ReviewHeading, ReviewSummary } from './
 import './ImportReview.css';
 
 /**
- * Choose a WordPress export or a folder of Markdown posts and show what importing it into collection `collectionId`
- * would do (Posts, made by the import when the project has no collection). Nothing changes until the author imports
- * from the review (PostImportReviewModal).
+ * Choose a WordPress export or a folder of Markdown posts and show what importing it into collection `collectionId` of
+ * the project open as `opening` would do (null: Posts, made by the import when the project has no collection). Nothing
+ * changes until the author imports from the review (PostImportReviewModal).
  */
-export async function reviewPostImport(kind: PostImportKind, collectionId: string = POSTS_COLLECTION_ID): Promise<void> {
-  const opening = getState().snapshot?.workspaceKey;
-  if (!opening || getState().leaving) return;
+export async function reviewPostImport(kind: PostImportKind, collectionId: string | null, opening: string): Promise<void> {
+  if (getState().snapshot?.workspaceKey !== opening || getState().leaving) return;
   const r = await api.project.reviewPostImport(kind, opening, collectionId);
   const current = getState().snapshot?.workspaceKey === opening && !getState().leaving;
   if (!r.ok) {
