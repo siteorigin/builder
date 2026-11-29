@@ -20,10 +20,10 @@ import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { displayName, templateTrees } from '@engine/tree';
 import { describeDraftLink, draftTarget, emptySections, netlifyFormClashes, publicationIds, publicationPlan, shownArchiveLayouts, unlinkedButtons, unlinkedMenuLinks, blankPages } from '@generator/checks';
 import { archivePages } from '@shared/archives';
-import { declaresFormTool, showsSiteSearch } from '@generator/webmcp';
+import { declaresFormTool } from '@generator/webmcp';
 import { webMcpOn } from '@shared/webmcp';
 import { NODE_START_COMMAND, runsOnNode } from '@shared/deploy-target';
-import { checkSearchEndpoint, searchProvider, searchService } from '@shared/site-search';
+import { searchProvider } from '@shared/site-search';
 import { BROWSE_DATA_PREFIX, GENERATED_DIR, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, SITE_HANDLE_USAGE, defFile, webMcpFormFile, draftOnlyComponents, generateProject, generateServerHook, liveRedirects, pageAlternates, publishedState, redirectFile, siteEntries, isDraftEntry } from '@generator/index';
 import { SEARCH_INDEX_FILE } from '@generator/search';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
@@ -1918,27 +1918,6 @@ export function publicUrlWarning(state: ProjectState): string | null {
 export function publicUrlNote(state: ProjectState): ExportNote | null {
   const message = publicUrlWarning(state);
   return message ? { message, destination: { kind: 'site', field: 'baseUrl' } } : null;
-}
-
-/**
- * The website's Site search while it asks SearchSocket with no search address that works (none set, or a hand-edited
- * one that can't be used): the website is written all the same, and every search on it fails (#1903). The note leads
- * to Site search, where the address is set or the site's own index chosen. Null when the published website shows no
- * Site search, searches its own index, or has a usable address.
- */
-export function searchSocketNote(state: ProjectState): ExportNote | null {
-  const service = searchService(state.site);
-  if (!service || service.endpoint || !showsSiteSearch(state)) return null;
-  const raw = state.site.search?.endpoint;
-  const saved = typeof raw === 'string' ? raw.trim() : '';
-  const check = saved ? checkSearchEndpoint(saved) : null;
-  const fix = 'Set the Search address, or choose This site’s own index, in Site styles › Site search, then export again.';
-  const shown = saved.length > 80 ? `${saved.slice(0, 80)}…` : saved;
-  const message =
-    check && !check.ok
-      ? `Site search asks SearchSocket at “${shown}”, which can’t be used, so every search on the website fails. ${check.message} ${fix}`
-      : `Site search asks SearchSocket, but no Search address is set, so every search on the website fails. ${fix}`;
-  return { message, destination: { kind: 'site', field: 'search' } };
 }
 
 

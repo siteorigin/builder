@@ -6,6 +6,7 @@ import { formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, is
 import { websiteTrees } from '@engine/validate';
 import { findEntry } from '@shared/collections';
 import { publishedState } from '@generator/index';
+import { showsSiteSearch } from '@generator/webmcp';
 import { treeFor } from './model';
 import { requiredSite } from '@engine/required';
 import { CONTRAST_CODE, contrastPlaceOf } from '@engine/accessibility';
@@ -141,7 +142,7 @@ export function destinationLabel(dest: EditorDestination): string {
 
 /**
  * Whether what an export note describes still holds in the project as it is now: `open` while it does, `fixed` once it
- * was put right after the export, `gone` when the form it names is no longer on the website (removed, or on a page
+ * was put right after the export, `gone` when the form it names (or the Site search) is no longer on the website (removed, or on a page
  * now kept as a draft). Null for a note with nothing to fix. `forms` are the notes for the website's forms visitors
  * cannot send now (websiteFormNotes), and `trees` what the website shows now (websiteTrees of the published state),
  * passed in when several notes are read against one project.
@@ -150,8 +151,8 @@ export function noteState(state: ProjectState, note: ExportNote, forms: ExportNo
   const dest = note.destination;
   if (!dest) return null;
   if (dest.kind === 'site') {
-    // A search that works again: an address that can be used, or the site's own index.
-    if (dest.field === 'search') return searchService(state.site)?.endpoint === null ? 'open' : 'fixed';
+    // Gone once the website shows no Site search; fixed by an address that works, or by the site's own index.
+    if (dest.field === 'search') return !showsSiteSearch(state) ? 'gone' : searchService(state.site)?.endpoint === null ? 'open' : 'fixed';
     return dest.field !== 'baseUrl' ? null : publicUrl(state.site) ? 'fixed' : 'open';
   }
   // Only an SEO finding leads to a page's settings, a post or an element; an export note never does.
