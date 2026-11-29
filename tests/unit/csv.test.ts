@@ -35,6 +35,8 @@ describe('reading a CSV file', () => {
     // A quote inside unquoted text opens nothing, there as in the rows; separators in a quoted name are not counted.
     expect(csvSeparator('5" size;title\n')).toBe(';');
     expect(csvSeparator('"a;b;c ""x"" d",e\n')).toBe(',');
+    expect(csvSeparator('title;5,"wide;duration\nA;1;2\n')).toBe(';');
+    expect(parseCsv('title;5,"wide;duration\nA;1;2\n')).toEqual([['title', '5,"wide', 'duration'], ['A', '1', '2']]);
   });
 
   it('keeps a byte order mark inside a field, edge spaces around unquoted text, and an empty last field', () => {

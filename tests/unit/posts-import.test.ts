@@ -2285,6 +2285,12 @@ describe('importing posts into a collection other than Posts (#1917)', () => {
       const linked = [...Object.values(Object.values(known.ids)[0]), ...Object.values(known.paths).map((p) => p.entryId)];
       expect(Object.keys(known.paths).length).toBeGreaterThan(0);
       expect(linked.every((id) => Object.hasOwn(both.collections[into].entries, id) && !Object.hasOwn(both.collections[other].entries, id))).toBe(true);
+      // Each old address goes to the copy of the very post it was kept for.
+      for (const [from, to] of Object.entries(known.paths)) {
+        const kept = both.site.redirects!.find((r) => r.from.toLowerCase() === from)!;
+        const owner = Object.values(both.collections).flatMap((c) => Object.values(c.entries)).find((e) => e.id === kept.entryId)!;
+        expect(both.collections[into].entries[to.entryId].imported).toEqual(owner.imported);
+      }
     }
   });
 

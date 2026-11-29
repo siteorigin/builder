@@ -211,6 +211,15 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     expect(await page.getByTestId('records-import-empty').count()).toBe(0);
   });
 
+  it('a synced collection of records with entries offers no import either', async () => {
+    const s = site();
+    s.collections.courses.settings.sourceId = 'feed';
+    await mount(s, 'courses');
+    const names = await items('courses');
+    expect(names.some((t) => t.startsWith('Export as a spreadsheet'))).toBe(true);
+    expect(names.some((t) => /^Import/.test(t))).toBe(false);
+  });
+
   it('offers an empty collection of records its import', async () => {
     const s = site();
     delete s.collections.courses.entries.en_summer01;

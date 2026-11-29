@@ -140,8 +140,10 @@ function cellText(state: ProjectState, schema: CollectionFieldSchema, v: unknown
  * off. Numbers and yes-or-no cells are never formulas, and are written as they are.
  */
 const FORMULA = /^[=+\-@\t\r]/;
-const asText = (s: string) => (FORMULA.test(s) ? `'${s}` : s);
-const fromText = (s: string) => (s.startsWith("'") && FORMULA.test(s.slice(1)) ? s.slice(1) : s);
+// A value that already starts with that apostrophe is guarded too, so reading it back keeps its own apostrophe.
+const guarded = (t: string) => FORMULA.test(t) || (t.startsWith("'") && FORMULA.test(t.slice(1)));
+const asText = (s: string) => (guarded(s) ? `'${s}` : s);
+const fromText = (s: string) => (s.startsWith("'") && guarded(s.slice(1)) ? s.slice(1) : s);
 
 /**
  * Collection `collectionId`'s entries as a spreadsheet's rows: a header row (`slug`, `title`, `excerpt`, then each field
@@ -194,8 +196,8 @@ function cellValue(schema: CollectionFieldSchema, cell: unknown): unknown {
   if (schema.type === 'richtext' && Array.isArray(cell)) return cell;
   if (schema.type === 'link' && cell && typeof cell === 'object' && !Array.isArray(cell)) {
     const kind = (cell as { type?: unknown }).type;
-    // One without its kind would be read as no link at all, clearing the field: refused instead.
-    if (typeof kind !== 'string' || !kind || kind === 'none') return refuse('it is not a link the project can read: write the link’s address as text');
+    // One without its kind would be read as no link at all, clearing the field: refused instead. "none" says so itself.
+    if (typeof kind !== 'string' || !kind) return refuse('it is not a link the project can read: write the link’s address as text');
     return cell;
   }
   if (inexact(cell) && schema.type !== 'number') return refuse(INEXACT);
@@ -298,12 +300,15 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
   const planned = new Set<string>();
   const given = new Map<number, string>();
   let untitled = 0;
+  // Whether a link or formatted text was left for the engine's check, which then runs whatever else is said.
+  let deferred = false;
   const firstWith = new Map<string, number>();
   if (slugAt >= 0)
     rows.forEach((cells, row) => {
       const cell = cells[slugAt];
       if (cell === undefined || isBlank(cell)) return;
-      if (inexact(cell)) return void problems.push(`${at(row, slugAt)}: ${INEXACT}.`);
+      // A JSON number is no slug: one written with more digits than a number holds would be read as another's.
+      if (typeof cell === 'number') return void problems.push(`${at(row, slugAt)}: a slug is text: write it in quotes.`);
       const raw = textOf(cell)?.trim() ?? '';
       const slug = raw ? normalizeRoute(raw).slice(1, -1) : '';
       if (!slug || slug.includes('/') || validateSegment(slug)) return void problems.push(`${at(row, slugAt)}: “${raw.slice(0, 80)}” is not a slug. Use up to 60 lowercase letters, numbers and hyphens, starting with a letter or number.`);
@@ -355,8 +360,8 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
     } else if (!title && (!entry || titleCell !== undefined)) problem(titleAt, 'the title is blank, and an entry needs one');
     const excerptCell = cell(excerptAt);
     if (excerptCell !== undefined) {
-      const excerpt = isBlank(excerptCell) ? '' : textOf(excerptCell)?.trim();
-      if (excerpt === undefined) problem(excerptAt, 'it holds a list or an object, where the excerpt is text');
+      const excerpt = isBlank(excerptCell) ? '' : inexact(excerptCell) ? undefined : textOf(excerptCell)?.trim();
+      if (excerpt === undefined) problem(excerptAt, inexact(excerptCell) ? INEXACT : 'it holds a list or an object, where the excerpt is text');
       else if (excerpt.length > EXCERPT_MAX) problem(excerptAt, `the excerpt is longer than ${EXCERPT_MAX} characters`);
       else if (excerpt !== (entry?.excerpt ?? '')) op.excerpt = excerpt || null;
     }
@@ -368,14 +373,14 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
       const v = cells[column];
       if (v === undefined) return;
       const stored = entry ? own(entry.values ?? {}, name) : undefined;
+      // A value as the collection's spreadsheet wrote it is the one the entry has: unchanged, never read again.
+      if (stored !== undefined && typeof v === 'string' && v === cellText(state, schema, stored)) return;
       // A blank cell clears the entry's own value, so it shows the field's default. A CSV file's blank is also how it
       // writes an own value that is empty, so that one stays; a JSON file says which it means, with null or "".
       if (v === null || (typeof v === 'string' && !v.trim() && (csv || schema.type !== 'string'))) {
         if (stored !== undefined && (!csv || cellText(state, schema, stored) !== '')) values[name] = null;
         return;
       }
-      // A value as the collection's spreadsheet wrote it is the one the entry has: unchanged, never read again.
-      if (stored !== undefined && typeof v === 'string' && v === cellText(state, schema, stored)) return;
       let given: unknown;
       try {
         given = cellValue(schema, v);
@@ -385,13 +390,16 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
           const was = stored as LinkValue;
           const now = kept as LinkValue;
           const carried = { ...(was.newTab && now.type !== 'none' ? { newTab: true } : {}), ...(was.rel && was.type === 'url' && now.type === 'url' && !now.rel ? { rel: was.rel } : {}) };
-          if (Object.keys(carried).length && typeof given !== 'object') kept = fieldValue(state, schema, { ...now, ...carried }, schema.label, stored);
+          if (Object.keys(carried).length && typeof v === 'string') kept = fieldValue(state, schema, { ...now, ...carried }, schema.label, stored);
         }
         if (stored === undefined || JSON.stringify(kept) !== JSON.stringify(stored)) values[name] = kept;
       } catch (e) {
         // A link to an entry this import makes (by its address, or from text) is only there once it is made: the
         // engine's check of the whole import says whether it is.
-        if (!(e instanceof CellProblem) && (schema.type === 'link' || schema.type === 'richtext')) return void (values[name] = given);
+        if (!(e instanceof CellProblem) && (schema.type === 'link' || schema.type === 'richtext')) {
+          deferred = true;
+          return void (values[name] = given);
+        }
         problem(column, e instanceof CellProblem ? e.message : (e as Error).message.replace(new RegExp(`^${schema.label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}: `), '').replace(/\.$/, ''));
       }
     });
@@ -419,7 +427,7 @@ export function planRecordImport(state: ProjectState, collectionId: string, tabl
     problems.unshift(
       `${untitled === rows.length ? (untitled === 1 ? 'The record' : `All ${untitled.toLocaleString('en')} records`) : `${untitled.toLocaleString('en')} of the records`} would be new entries, which need a title: choose the column with each entry’s title.`
     );
-  if (!problems.length && check) checkRecordImport(state, table, plan);
+  if (check && (!problems.length || deferred)) checkRecordImport(state, table, plan);
   return plan;
 }
 

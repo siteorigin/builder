@@ -278,19 +278,38 @@ describe('planning an import into a structured collection', () => {
   });
 
   it('refuses a JSON link it can’t read rather than clearing the field, and keeps a link’s settings when only its address changes', () => {
-    const s = applyOperations(courses(), [{ type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', values: { site: { type: 'url', target: 'https://old.example/', newTab: true } } }] as EditOperation[]).state;
+    const s = applyOperations(courses(), [{ type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', values: { site: { type: 'url', target: 'https://old.example/', newTab: true, rel: ['sponsored'] } } }] as EditOperation[]).state;
     const bad = planRecordImport(s, 'courses', readJsonTable('c.json', '[{"slug":"summer","site":{"url":"https://new.example/"}},{"slug":"x","title":"X","site":[]}]'), ['slug', 'field:site', 'title'], 'update');
     expect(bad.problems).toEqual(['Record 1, site: it is not a link the project can read: write the link’s address as text.', 'Record 2, site: it holds a list or an object, where Course site takes one value.']);
     const moved = apply(s, plan(s, [['slug', 'site'], ['summer', 'https://new.example/']], 'update'));
-    expect(moved.collections.courses.entries.en_summer01.values.site).toEqual({ type: 'url', target: 'https://new.example/', newTab: true });
+    expect(moved.collections.courses.entries.en_summer01.values.site).toEqual({ type: 'url', target: 'https://new.example/', newTab: true, rel: ['sponsored'] });
+    // Moved to another entry by its `entry:` address, it still opens in a new tab; `rel` is a web address's alone.
+    const toEntry = apply(s, plan(s, [['slug', 'site'], ['summer', 'entry:en_summer01']], 'update'));
+    expect(toEntry.collections.courses.entries.en_summer01.values.site).toEqual({ type: 'entry', target: 'en_summer01', newTab: true });
   });
 
-  it('refuses a JSON number too long to read exactly, as a slug or as text', () => {
-    const table = readJsonTable('c.json', '[{"slug":9007199254740993,"title":"A"},{"title":"B","code":12345678901234567890}]');
-    expect(planRecordImport(courses(), 'courses', table, ['slug', 'title', 'field:code'], 'update').problems).toEqual([
-      'Record 1, slug: it is a number too long to read exactly: write it in quotes, as text.',
+  it('refuses a JSON number as a slug, and one too long to read exactly as text', () => {
+    const s = applyOperations(courses(), [{ type: 'entry.create', collectionId: 'courses', entryId: 'en_one00001', title: 'One', slug: '1' }] as EditOperation[]).state;
+    // 1.0000000000000001 is read as 1, another entry's slug: no number names an entry.
+    const table = readJsonTable('c.json', '[{"slug":1.0000000000000001,"title":"A"},{"title":"B","code":12345678901234567890,"excerpt":9007199254740993}]');
+    expect(planRecordImport(s, 'courses', table, ['slug', 'title', 'field:code', 'excerpt'], 'update').problems).toEqual([
+      'Record 1, slug: a slug is text: write it in quotes.',
+      'Record 2, excerpt: it is a number too long to read exactly: write it in quotes, as text.',
       'Record 2, code: it is a number too long to read exactly: write it in quotes, as text.'
     ]);
+  });
+
+  it('says a link the engine refuses beside the other problems, keeps a link turned off, and an own value of spaces', () => {
+    const s = courses();
+    const both = plan(s, [['title', 'site', 'tuition'], ['A', 'nowhere', '1'], ['B', '', '1,200']]);
+    expect(both.problems).toHaveLength(2);
+    expect(both.problems[0]).toMatch(/^Row 3, tuition: /);
+    expect(both.problems[1]).toMatch(/^Row 2: “A” → Course site: "nowhere"/);
+    const off = planRecordImport(s, 'courses', readJsonTable('c.json', '[{"title":"A","site":{"type":"none","target":""}}]'), ['title', 'field:site'], 'skip');
+    expect(off.problems).toEqual([]);
+    const lines = applyOperations(courses(), [{ type: 'collection.update', collectionId: 'courses', fields: { notes: { type: 'string', label: 'Notes', default: 'None yet', multiline: true } } }, { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', values: { notes: '\n' } }] as EditOperation[]).state;
+    const sheet = collectionSheet(lines, 'courses');
+    expect(plan(lines, sheet.map((r) => [...r]), 'update').unchanged).toBe(1);
   });
 
   it('reads a date with a time of day, and refuses one whose time is no time', () => {
@@ -324,12 +343,21 @@ describe('a collection as a spreadsheet', () => {
   });
 
   it('writes text a spreadsheet would run as a formula as text, and reads it back as it was, spacing and all', () => {
-    const s = applyOperations(courses(), [{ type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', title: 'Studio  A', excerpt: '=HYPERLINK("x")', values: { code: '-5', online: false, tuition: -3 } }] as EditOperation[]).state;
+    const s = applyOperations(courses(), [
+      { type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', title: 'Studio  A', excerpt: '=HYPERLINK("x")', values: { code: '-5', online: false, tuition: -3 } },
+      { type: 'entry.create', collectionId: 'courses', title: '@home', slug: 'home-study' }
+    ] as EditOperation[]).state;
     const sheet = collectionSheet(s, 'courses');
     const row = sheet.find((r) => r[0] === 'summer')!;
     expect([row[1], row[2], row[3], row[5], row[6]]).toEqual(['Studio  A', `'=HYPERLINK("x")`, "'-5", '-3', 'false']);
+    expect(sheet.find((r) => r[0] === 'home-study')![1]).toBe("'@home");
     const back = plan(s, sheet.map((r) => [...r]), 'update');
-    expect([back.problems, back.unchanged, back.records.length]).toEqual([[], 1, 0]);
+    expect([back.problems, back.unchanged, back.records.length]).toEqual([[], 2, 0]);
+    // A value starting with that apostrophe itself reads back with it.
+    const quoted = applyOperations(s, [{ type: 'entry.update', collectionId: 'courses', entryId: 'en_summer01', values: { code: "'=x" } }] as EditOperation[]).state;
+    const sheetQuoted = collectionSheet(quoted, 'courses');
+    expect(sheetQuoted.find((r) => r[0] === 'summer')![3]).toBe("''=x");
+    expect(plan(quoted, sheetQuoted.map((r) => [...r]), 'update')).toMatchObject({ unchanged: 2, records: [] });
     // Changed in the spreadsheet, the apostrophe is still not part of the value.
     const edited = apply(s, plan(s, [['slug', 'code'], ['summer', "'+64 9 555"]], 'update'));
     expect(edited.collections.courses.entries.en_summer01.values.code).toBe('+64 9 555');

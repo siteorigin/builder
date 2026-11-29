@@ -2,38 +2,31 @@
  * Comma-separated values as spreadsheets write them (RFC 4180): fields in double quotes may hold the separator, line
  * breaks and quotes written twice; lines end in CRLF, LF or CR; a leading byte order mark is no part of the first
  * field. A file written with semicolons or tabs between its fields (as spreadsheets set to some languages save it) is
- * read by the separator its first line uses most.
+ * read by the separator that splits its first row into the most fields.
  */
 
 /** The separators a spreadsheet's file is read with, the first winning a tie. */
 const SEPARATORS = [',', ';', '\t'] as const;
 
-/** The separator `text`'s first line uses most outside quotes: a comma unless it has none of them. */
+/**
+ * The separator `text`'s first row is read with into the most fields, as parseCsv reads it with each: a comma unless
+ * another gives more.
+ */
 export function csvSeparator(text: string): string {
-  const counts = new Map<string, number>(SEPARATORS.map((s) => [s, 0]));
-  const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-  let quoted = false;
-  // As parseCsv reads quotes: only one opening a field quotes it (`5" size;title` has a separator), and two in a
-  // quoted field are one quote in it.
-  let start = true;
-  for (let i = 0; i < src.length; i++) {
-    const ch = src[i];
-    if (quoted) {
-      if (ch === '"' && src[i + 1] === '"') i++;
-      else if (ch === '"') quoted = false;
-      continue;
-    }
-    if (ch === '"' && start) {
-      quoted = true;
-      start = false;
-      continue;
-    }
-    if (ch === '\n' || ch === '\r') break;
-    start = counts.has(ch);
-    if (start) counts.set(ch, counts.get(ch)! + 1);
-  }
   let best: string = ',';
-  for (const s of SEPARATORS) if (counts.get(s)! > counts.get(best)!) best = s;
+  let most = 0;
+  for (const separator of SEPARATORS) {
+    let fields = 0;
+    try {
+      fields = parseCsv(text, { separator, max: 1 })[0]?.length ?? 0;
+    } catch {
+      // Read with this separator, the first row never ends: it is not the file's.
+    }
+    if (fields > most) {
+      best = separator;
+      most = fields;
+    }
+  }
   return best;
 }
 
