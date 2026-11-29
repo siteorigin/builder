@@ -197,6 +197,8 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
   save_version: (a) => `Saving the version ${text(a.name) ? `"${text(a.name)}"` : ''}`.trim(),
   list_review_editions: () => 'Listing the client review editions',
   capture_review_edition: () => 'Queuing a client review edition',
+  save_component_to_library: (a, { state }) => `Saving ${componentName(state, a.definitionId) ?? 'a component'} to your library`,
+  insert_saved_component: (a, { state }) => `Inserting a saved component${pageTitle(state, a.pageId) ? ` on ${pageTitle(state, a.pageId)}` : ''}`,
   upsert_page_with_sections: (a) => (text(a.title) ? `Building the ${text(a.title)} page` : 'Building a page'),
   update_site_brand: () => 'Updating the site brand',
   update_page_seo: (a, { state }) => `Updating search settings for ${pageTitle(state, a.pageId) ?? 'a page'}`,

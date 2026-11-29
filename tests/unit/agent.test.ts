@@ -5,13 +5,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext, ChatMessage, Conversation } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
-import { Orchestrator } from '@agent/orchestrator';
+import { Orchestrator, type AgentLibrary } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
 import { ProjectSession } from '../../src/main/project/session';
 import { compileProject } from '../../src/main/compile';
 import { LIMITS, plainFailure } from '@agent/orchestrator';
 import { asksToOpenPage, copiesCode, imageRef, libraryImage, toolDefinitions, toolsForRun } from '@agent/tools';
-import { asksForReviewEdition, asksToCaptureReviewEdition, asksToOpenInEditor, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
+import { asksAboutComponentLibrary, asksForReviewEdition, asksToCaptureReviewEdition, asksToOpenInEditor, asksToSaveVersion, findComponentToOpen, findSectionToOpen } from '@agent/editor-nav';
 import { openingInSite } from '@shared/editor-opening';
 import { answerOnly } from '../../src/renderer/src/lib/result';
 import type { ReviewEditionManifest, ReviewEditionResult, ReviewWidth } from '@shared/review-edition';
@@ -97,6 +97,8 @@ interface SetupOptions {
   performance?: () => PerformanceStatus | null;
   /** The main process's client review editions (#1984): those listed, and the capture a run asks for once its changes are kept. */
   review?: Pick<ConstructorParameters<typeof Orchestrator>[0], 'reviewEditions' | 'captureReviewEdition'>;
+  /** The personal component library, as the main process lets a request reach it (#1970). */
+  library?: AgentLibrary;
 }
 
 async function setup(turns: Turn[], opts: SetupOptions = {}) {
@@ -117,7 +119,8 @@ async function setup(turns: Turn[], opts: SetupOptions = {}) {
     onBusyChange: (b) => (busy = b),
     ...(opts.codeEnabled !== undefined ? { codeEnabled: async () => opts.codeEnabled! } : {}),
     ...(opts.performance ? { performance: opts.performance } : {}),
-    ...opts.review
+    ...opts.review,
+    ...(opts.library ? { library: () => opts.library! } : {})
   });
   const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
   const run = async (text: string, extra: Partial<ChatContext> = {}) => {
@@ -552,6 +555,136 @@ describe('asksToOpenPage', () => {
     expect(asksToOpenPage('open company', named)).toBe(true);
     expect(asksToOpenPage('open our team', named)).toBe(true);
     expect(asksToOpenPage('View a list of fonts', named)).toBe(false);
+  });
+});
+
+describe('the personal component library from Chat (#1970)', () => {
+  const lastResult = (adapter: FakeAdapter, i: number) => JSON.parse((adapter.requests[i].items.at(-1) as { content: string }).content);
+  const offered = (adapter: FakeAdapter, i = 0) => adapter.requests[i].tools.map((t) => t.name);
+  const DIGEST = 'b'.repeat(24);
+  /** A library holding a managed estimator and a code badge, recording what each request asked of it. */
+  const libraryWith = () => {
+    const seen = { listed: 0, saved: [] as string[], inserted: [] as Array<{ runId: string; id: string; place: unknown; revision: number }> };
+    const library: AgentLibrary = {
+      list: async () => {
+        seen.listed++;
+        return [
+          { id: 'saved_est', digest: DIGEST, name: 'Solar Savings Estimator', description: 'Monthly savings from panel size', role: 'section', code: false, savedAt: '2026-11-01T00:00:00.000Z', from: 'Sunny Roofs' },
+          { id: 'saved_badge', digest: DIGEST, name: 'Solar badge', role: 'element', code: true, savedAt: '2026-11-01T00:00:00.000Z', from: 'Sunny Roofs' }
+        ];
+      },
+      save: async (definitionId) => {
+        seen.saved.push(definitionId);
+        return { ok: true, id: 'saved_new', name: 'Solar Savings Estimator', replaced: seen.saved.length > 1, notes: ['Links to this site’s pages were left out.'] };
+      },
+      insert: async (runId, id, _digest, place, revision) => {
+        seen.inserted.push({ runId, id, place, revision });
+        return { ok: true, name: 'Solar Savings Estimator', definitionId: 'def_x', nodeId: 'n_x', revision };
+      }
+    };
+    return { library, seen };
+  };
+  /** A project component made by hand before the request. */
+  const ownComponent = async (session: ProjectSession) => {
+    const owner = { kind: 'page' as const, id: session.state.site.homePageId };
+    const section = (await session.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
+    return (await session.apply({ operations: [{ type: 'component.createFromNode', owner, nodeId: section, name: 'Solar Savings Estimator' }] }, { label: 'Create' })).results![0].definitionId as string;
+  };
+
+  it('knows a request about the personal library from one about images or anything else', () => {
+    for (const yes of [
+      'Save the Solar Savings Estimator to my personal component library for reuse across projects',
+      'save it to my library',
+      'Add the pricing card to the library so I can use it in other projects',
+      'Insert the estimator from my component library on the About page',
+      'What saved components do I have?',
+      'use the hero I saved in my library'
+    ])
+      expect(asksAboutComponentLibrary(yes), yes).toBe(true);
+    for (const no of ['Make the hero background blue', 'Add a pricing section to the About page', 'Write a post about the local library opening', 'Save a version called Launch']) expect(asksAboutComponentLibrary(no), no).toBe(false);
+  });
+
+  it('lists saved components in search beside the theme and project ones, without code when Developer mode is off', async () => {
+    const { library, seen } = libraryWith();
+    const { run, adapter } = await setup([() => [call('s', 'search_components', { query: 'solar' })], () => finish('Found it.')], { library, codeEnabled: false });
+    await run('Find something for solar savings');
+    const found = lastResult(adapter, 1).results;
+    expect(found).toEqual([{ savedId: 'saved_est', digest: DIGEST, name: 'Solar Savings Estimator', description: 'Monthly savings from panel size', role: 'section', savedFrom: 'Sunny Roofs', savedComponent: true }]);
+    expect(seen.listed).toBe(1);
+    // A request that never mentions the library is offered nothing that writes to it.
+    expect(offered(adapter)).not.toContain('save_component_to_library');
+    expect(offered(adapter)).not.toContain('insert_saved_component');
+
+    const dev = libraryWith();
+    const withCode = await setup([() => [call('s', 'search_components', { query: 'solar' })], () => finish('Found them.')], { library: dev.library, codeEnabled: true });
+    await withCode.run('Find something for solar savings');
+    expect(lastResult(withCode.adapter, 1).results.map((r: { savedId: string; code?: boolean }) => [r.savedId, r.code ?? false])).toEqual([
+      ['saved_est', false],
+      ['saved_badge', true]
+    ]);
+  });
+
+  it('saves a project component to the library when asked, with no change to the site, and says what it left out', async () => {
+    const { library, seen } = libraryWith();
+    let id = '';
+    const { session, run, adapter } = await setup([() => [call('v', 'save_component_to_library', { definitionId: id })], () => [call('v2', 'save_component_to_library', { definitionId: id })], () => finish('Saved it to your library.')], { library });
+    id = await ownComponent(session);
+    const revision = session.revision;
+    const entries = session.historyInfo().entries.length;
+    const { result } = await run('Save the Solar Savings Estimator to my personal component library so I can reuse it across projects');
+    expect(offered(adapter)).toEqual(expect.arrayContaining(['save_component_to_library', 'insert_saved_component']));
+    expect(seen.saved).toEqual([id, id]);
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: true, saved: { savedId: 'saved_new', name: 'Solar Savings Estimator' }, replaced: false, notes: ['Links to this site’s pages were left out.'] });
+    expect(lastResult(adapter, 2)).toMatchObject({ ok: true, replaced: true, note: expect.stringMatching(/replaced the copy saved/) });
+    expect(session.revision).toBe(revision);
+    expect(session.historyInfo().entries).toHaveLength(entries);
+    expect(result?.status).toBe('no-changes');
+  });
+
+  it('saves only a component of the project’s own', async () => {
+    const { library, seen } = libraryWith();
+    const { run, adapter } = await setup([() => [call('v', 'save_component_to_library', { definitionId: 'foundation.layout.section' })], () => finish('That one is the theme’s.')], { library });
+    await run('Save the section to my library');
+    expect(lastResult(adapter, 1)).toMatchObject({ ok: false, error: { code: 'INVALID_ARGUMENT' } });
+    expect(seen.saved).toEqual([]);
+  });
+
+  it('inserts a saved component on a page as the run’s own change, and asks to widen a request limited to a page first', async () => {
+    const { library, seen } = libraryWith();
+    let session!: ProjectSession;
+    const insert = () => [call('i', 'insert_saved_component', { savedId: 'saved_est', digest: DIGEST, expectedRevision: session.revision, pageId: '/about/' })];
+    const site = await setup([insert, () => finish('Inserted it.')], { library });
+    session = site.session;
+    await site.run('Insert the Solar Savings Estimator from my library on the About page');
+    const about = Object.values(session.state.pages).find((p) => p.route === '/about/')!;
+    expect(seen.inserted).toEqual([{ runId: expect.any(String), id: 'saved_est', place: { owner: { kind: 'page', id: about.id }, parentId: null }, revision: session.revision }]);
+    expect(lastResult(site.adapter, 1)).toMatchObject({ ok: true, definitionId: 'def_x', nodeId: 'n_x', pageId: about.id });
+
+    const limited = libraryWith();
+    const page = await setup([insert, () => finish('I need to change more than this page.')], { library: limited.library });
+    session = page.session;
+    await page.run('Insert the Solar Savings Estimator from my library on this page', { scope: 'page' });
+    expect(lastResult(page.adapter, 1)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', recoverable: true, message: expect.stringMatching(/widenScope|request_wider_scope/) } });
+    expect(limited.seen.inserted).toEqual([]);
+  });
+
+  it('never lets a question or a guest write to the library, nor a guest read it', async () => {
+    const { library, seen } = libraryWith();
+    const asked = await setup([() => [call('s', 'search_components', { query: 'solar' })], () => finish('You have a Solar Savings Estimator saved.')], { library });
+    await asked.run('What is in my component library?', { mode: 'ask' });
+    expect(offered(asked.adapter)).not.toContain('save_component_to_library');
+    expect(offered(asked.adapter)).not.toContain('insert_saved_component');
+    expect(lastResult(asked.adapter, 1).results.map((r: { savedId?: string }) => r.savedId)).toContain('saved_est');
+
+    const guest = libraryWith();
+    const g = await setup([() => [call('s', 'search_components', { query: 'solar' })], () => finish('Nothing saved.')], { library: guest.library });
+    const r = await g.orch.send('Insert the estimator from my library', { pageId: g.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, mode: 'edit', scope: 'site' }, undefined, undefined, { guestName: 'Ana', grantId: 'g1', accept: () => null, check: () => null });
+    expect(r.ok).toBe(true);
+    while (g.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(offered(g.adapter)).not.toContain('insert_saved_component');
+    expect(lastResult(g.adapter, 1).results.some((x: { savedId?: string }) => x.savedId)).toBe(false);
+    expect(guest.seen.listed).toBe(0);
+    expect(seen.saved).toEqual([]);
   });
 });
 

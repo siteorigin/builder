@@ -430,8 +430,14 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       }
       case 'component.remove':
         return plain(op, `Removed the ${quoted(before.components[op.definitionId]?.name ?? 'component')} component`);
-      case 'component.import':
-        return plain(op, `Imported the ${quoted(res.definitionId ? componentName(res.definitionId) : 'component')} component`, designLink(res.definitionId));
+      case 'component.import': {
+        const what = quoted(res.definitionId ? componentName(res.definitionId) : 'component');
+        // A saved component an AI run inserted (#1970) is said where it went, linked to the placement.
+        const nodeId = typeof res.nodeId === 'string' ? res.nodeId : undefined;
+        const page = nodeId ? Object.values(after.pages).find((p) => Object.hasOwn(p.nodes, nodeId)) : undefined;
+        if (page && nodeId) return plain(op, `Inserted the ${what} component from your library on ${where({ kind: 'page', id: page.id })}`, linkTo({ kind: 'page', id: page.id }, nodeId));
+        return plain(op, `Imported the ${what} component`, designLink(res.definitionId));
+      }
       case 'component.setPropSchema':
       case 'component.removePropSchema': {
         const had = before.components[op.definitionId]?.properties[op.prop];

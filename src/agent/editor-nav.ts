@@ -163,6 +163,21 @@ export function asksToCaptureReviewEdition(text: string): boolean {
   });
 }
 
+/**
+ * Whether a request is about the author's personal component library (#1970), kept on this computer for every project:
+ * saving a component to it ("save it to my library for other projects") or using one saved there ("insert the pricing
+ * card from my component library", "my saved components"). Only then are the tools that write to it, or insert from
+ * it, offered; any request's component search lists what it holds.
+ */
+export function asksAboutComponentLibrary(text: string): boolean {
+  const library = String.raw`(?:the\s+|my\s+|our\s+|your\s+)?(?:personal\s+|own\s+|component\s+|components\s+|saved\s+)?librar(?:y|ies)\b`;
+  return (
+    /\b(?:my|personal|component|components)\s+librar(?:y|ies)\b|\bsaved\s+components?\b|\bcomponents?\s+(?:i|we)(?:'ve|\s+have)?\s+saved\b/iu.test(text) ||
+    new RegExp(String.raw`\b(?:save|add|put|keep|store|copy)\b[^.?!\n]{0,60}?\b(?:to|in|into)\s+` + library, 'iu').test(text) ||
+    new RegExp(String.raw`\b(?:from|in)\s+` + library, 'iu').test(text)
+  );
+}
+
 /** "On this page", "here": a section the author asks for is on the page they are on, and only there (#1406). */
 export function asksForThisPage(text: string): boolean {
   return /\b(?:this|the\s+current|my\s+current)\s+page\b|\bon\s+here\b/iu.test(text) || /\bhere[.?!]?$/iu.test(text.trimEnd());
