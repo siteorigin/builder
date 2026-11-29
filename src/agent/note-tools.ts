@@ -62,14 +62,16 @@ export function noteGuidance(writes: boolean): string {
 // ---------------------------------------------------------------------------
 
 /** A question about how to do it, anywhere in the request: answered in words. */
-const HOW_TO = /\bhow\s+(?:do|can|would|should|could)\s+(?:i|we|you)\b|\bhow\s+to\b|\bexplain\b/iu;
+const HOW_TO = /\b(?:how|where)\s+(?:do|can|would|should|could)\s+(?:i|we|you)\b|\bhow\s+to\b|\bexplain\b/iu;
+/** Names quoted in a request (a page called “How to Apply”): never what it asks. */
+const QUOTED_NAMES = /“[^”\n]*”/gu;
 /** Notes as the Notes popover keeps them: pinned, feedback, review or a client's, or open or resolved ones. */
 const NOTES_NAMED =
-  /\b(?:pinned|feedback|review|client|clients['’]?|client['’]s|guest|guests['’]?|guest['’]s|reviewer|reviewers['’]?|reviewer['’]s|visitor|visitors['’]?|sticky)\s+notes?\b|\bnotes?\s+(?:that\s+(?:were|was|are|is)\s+)?(?:pinned|left\s+(?:on|by|for)|from\s+(?:the\s+)?(?:client|guests?|reviewers?|session))\b|\b(?:open|unresolved|resolved|outstanding|remaining)\s+notes?\b|\bnotes?\s+(?:popover|checklist)\b/iu;
+  /\b(?:pinned|feedback|review|client|clients['’]?|client['’]s|guest|guests['’]?|guest['’]s|reviewer|reviewers['’]?|reviewer['’]s|visitor|visitors['’]?|sticky)\s+notes?\b|\bnotes?\s+(?:that\s+(?:were|was|are|is)\s+)?(?:pinned|left\s+(?:on|by|for)|from\s+(?:the\s+)?(?:client|guests?|reviewers?|session))\b|\b(?:open|unresolved|resolved|outstanding|remaining)\s+notes?\b|\bnotes?\s+(?:popover|checklist)\b|\bnotes?\s+ID\b/iu;
 /** A request to settle them: resolve or tick them off, or address or work through them (and so resolve those done). */
 const RESOLVES = /\b(?:resolve|resolving|tick(?:\s+(?:them|it|these|those))?\s+off|check(?:\s+(?:them|it|these|those))?\s+off|close|mark\b[^.?!\n]{0,60}?\b(?:done|resolved|complete|completed|addressed|fixed|closed)|address|work\s+through|go\s+through|handle|deal\s+with|action|fix)\b/iu;
 /** Asked to leave them as they are: "without resolving them", "don't mark them done". */
-const KEEPS_OPEN = /\b(?:don['’]?t|do\s+not|never|without|no\s+need\s+to|not|leave)\b[^.?!\n]{0,40}?\b(?:resolv\w*|mark\w*|tick\w*|clos\w*|check\w*\s+off|(?:them|it|these|those|the\s+notes?)\s+open)\b/iu;
+const KEEPS_OPEN = /\b(?:don['’]?t|do\s+not|never|without|no\s+need\s+to|not)\b[^.?!\n]{0,40}?\b(?:resolv\w*|mark\w*|tick\w*|clos\w*|check\w*\s+off)\b|\b(?:leave|keep)\s+(?:them|it|these|those|the\s+(?:\w+\s+)?notes?)\s+(?:open|unresolved)\b/iu;
 /** A request to pin one: "pin a note on Home", "leave a note on the hero for me". */
 const PINS = /\bpin\s+(?:a|an|another|one|this|that)\s+(?:\S+\s+){0,2}?(?:note|reminder)\b|\bleave\s+(?:a|an|another)\s+(?:pinned\s+)?(?:feedback\s+)?note\s+(?:on|for)\s+(?!(?:my|the|this|our)\s+(?:project\s+)?(?:brief|(?:working\s+|project\s+)?notes)\b)/iu;
 /** Asked not to ("don't pin it"). */
@@ -78,7 +80,7 @@ const NOT = /\b(?:don['’]?t|do\s+not|never|without)\b/iu;
 /** What a request typed by the author asks of the notes; a note quoted in it (a Fix with AI) asks nothing. */
 export function notesAsked(raw: string): { list: boolean; resolve: boolean; pin: boolean } {
   const text = withoutNoteFeedback(raw);
-  if (HOW_TO.test(text)) return { list: false, resolve: false, pin: false };
+  if (HOW_TO.test(text.replace(QUOTED_NAMES, '“”'))) return { list: false, resolve: false, pin: false };
   const pin = clauses(text).some((c) => PINS.test(c) && !NOT.test(c.slice(0, Math.max(0, c.search(PINS)))));
   const list = pin || NOTES_NAMED.test(text);
   const resolve = list && !KEEPS_OPEN.test(text) && clauses(text).some((c) => RESOLVES.test(c) && !NOT.test(c.slice(0, Math.max(0, c.search(RESOLVES)))));
@@ -212,7 +214,7 @@ export function noteToolHost(opts: {
 type NoteHost = { state(): ProjectState; revision(): number; notes?: NoteToolHost; shownPageId?(): string };
 
 /** The most notes one listing gives; the rest are counted, to narrow by page or status. */
-const LIST_MAX = 40;
+const LIST_MAX = 25;
 
 export async function executeNoteTool(name: NoteToolName, args: unknown, host: NoteHost, findPage: (state: ProjectState, ref: string) => { ok: true; pageId: string } | { ok: false; message: string }): Promise<ToolOutcome> {
   const notes = host.notes;
@@ -301,7 +303,7 @@ function noteElement(state: ProjectState, ref: ElementRef, pageId: string): { la
     const n: GraphNode | undefined = Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined;
     if (n?.kind !== 'instance') return null;
     def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-    if (!def?.tree) return def && ref.partId && Object.hasOwn(def.parts ?? {}, ref.partId) ? { label: def.parts[ref.partId].label, section: ref.instancePath[0], where: ref.owner.kind === 'shell' ? (ref.owner.id as 'header' | 'footer') : 'page' } : null;
+    if (!def?.tree) return def && ref.partId && Object.hasOwn(def.parts ?? {}, ref.partId) ? { label: def.parts[ref.partId].label, section: ref.instancePath[0], where: ref.owner.kind === 'shell' ? (ref.owner.id as 'header' | 'footer') : 'page', ...(ref.itemPath?.length ? { repeated: REPEATED } : {}) } : null;
     tree = def.tree;
   }
   const node = Object.hasOwn(tree.nodes, ref.nodeId) ? tree.nodes[ref.nodeId] : undefined;
@@ -309,7 +311,7 @@ function noteElement(state: ProjectState, ref: ElementRef, pageId: string): { la
   const label = def && ref.partId && Object.hasOwn(def.parts ?? {}, ref.partId) ? def.parts[ref.partId].label : displayName(state, node, def);
   // One item of a repeated list (a card of several) or a slot of a placement: the part is there, but which item it was
   // on is not checked here.
-  const repeated = ref.itemPath?.length || ref.slot !== undefined ? 'It is in one item of a repeated list (or a slot): read the section to find which, and ask the author when unsure.' : undefined;
+  const repeated = ref.itemPath?.length || ref.slot !== undefined ? REPEATED : undefined;
   return { label, section: ref.instancePath[0] ?? ref.nodeId, where: ref.owner.kind === 'shell' ? (ref.owner.id as 'header' | 'footer') : 'page', ...(repeated ? { repeated } : {}) };
 }
 
@@ -321,6 +323,9 @@ export async function stillApplying(changes: NoteChange[], read: () => Promise<L
   const notes = await read().catch(() => null);
   return notes ? changes.filter((c) => c.kind === 'pin' || notes.some((n) => n.id === c.id && n.resolved !== c.resolved)) : changes;
 }
+
+/** Said of a note pinned to one item of a repeated list, or a slot, which noteElement does not check is still there. */
+const REPEATED = 'It is in one item of a repeated list (or a slot): read the section to find which, and ask the author when unsure.';
 
 /** The changes a run made to the notes, as its result card lists them. */
 export function noteChangeLabels(changes: readonly NoteChange[]): string[] {

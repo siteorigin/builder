@@ -177,8 +177,8 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     expect(await page.locator('.notes-popover').count()).toBe(0);
     const after = await page.evaluate<{ drafts: string; tab: string; pageId: string; selection: unknown }>('(() => { const s = window.__store.getState(); return { drafts: JSON.stringify(s.chatDrafts), tab: s.rightTab, pageId: s.pageId, selection: s.selection }; })()');
     expect(after).toMatchObject({ tab: 'chat', pageId: other, selection: target });
-    expect(after.drafts).toContain('Address pinned feedback note n1 on the');
-    expect(after.drafts).toContain('Ann (viewer) wrote: “Swap this hero photo”');
+    expect(after.drafts).toContain('Address pinned feedback note ID n1 on the');
+    expect(after.drafts).toContain('Feedback note from Ann (viewer): “Swap this hero photo”');
     expect(await page.evaluate<unknown[]>('window.__calls')).toEqual([]);
   });
 

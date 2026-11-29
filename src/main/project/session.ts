@@ -6507,8 +6507,10 @@ export class ProjectSession extends EventEmitter {
   /** The notes now have these moves' changes (or never will): they are no longer pending. */
   notesApplied(ids: readonly string[]): Promise<void> {
     return this.serialize(async () => {
-      const left = (Array.isArray(this.history.notesPending) ? this.history.notesPending : []).filter((p) => !ids.includes(p?.id));
-      if (left.length === (this.history.notesPending ?? []).length || this.readOnly || this.unsettled || !(await this.stillOwner())) return;
+      const all = Array.isArray(this.history.notesPending) ? this.history.notesPending : [];
+      // Records that are not ones this app wrote go too.
+      const left = all.filter((p) => !!p && typeof p.id === 'string' && !ids.includes(p.id));
+      if ((left.length === all.length && Array.isArray(this.history.notesPending)) || this.readOnly || this.unsettled || !(await this.stillOwner())) return;
       const { notesPending: _gone, ...rest } = this.history;
       await this.installHistory(left.length ? { ...rest, notesPending: left } : rest);
     });
@@ -7300,7 +7302,7 @@ function notesOf(entry: HistoryEntry, direction: 'forward' | 'back'): PendingNot
 
 /** History with these note moves pending as well, after any still pending. */
 function withNotesPending(h: HistoryFile, pending: PendingNotes[] | undefined): HistoryFile {
-  return pending?.length ? { ...h, notesPending: [...(h.notesPending ?? []), ...pending] } : h;
+  return pending?.length ? { ...h, notesPending: [...(Array.isArray(h.notesPending) ? h.notesPending : []), ...pending] } : h;
 }
 
 function usableHistory(file: HistoryFile | null): HistoryFile {

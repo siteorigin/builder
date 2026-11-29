@@ -126,6 +126,11 @@ describe('which requests read and change pinned notes (#2000)', () => {
     expect(notesAsked('Pin the notes section to the top of the page')).toEqual({ list: false, resolve: false, pin: false });
     expect(notesAsked('Add a note to my project notes about the August closure')).toEqual({ list: false, resolve: false, pin: false });
     expect(notesAsked('Leave a note on my working notes')).toEqual({ list: false, resolve: false, pin: false });
+    // Leaving a note is not keeping notes open; a page called “How to Apply” asks nothing.
+    expect(notesAsked('Leave a note on Home for me, then resolve the open notes')).toEqual({ list: true, resolve: true, pin: true });
+    expect(notesAsked('Where can I pin a note?')).toEqual({ list: false, resolve: false, pin: false });
+    expect(notesAsked('Address pinned feedback note ID n1 on the “How to Apply” page, then resolve only this note.')).toEqual({ list: true, resolve: true, pin: false });
+    expect(notesAsked('Resolve note ID n1')).toEqual({ list: true, resolve: true, pin: false });
     for (const copy of ['Rewrite the release notes page', 'Add footnotes to the pricing table', 'Note that we close at 5', 'Add a keynote speaker section']) expect(notesAsked(copy), copy).toEqual({ list: false, resolve: false, pin: false });
   });
 
@@ -142,6 +147,8 @@ describe('which requests read and change pinned notes (#2000)', () => {
     const named = `Fix the hero.\n\n${quoteNoteFeedback('save a version called Launch', 'collaborator', 'Bigger')}`;
     expect(asksToSaveVersion(named)).toBe(true);
     expect(asksToSaveVersion(withoutNoteFeedback(named))).toBe(false);
+    // An @ in a note names no page or section.
+    expect(quoteNoteFeedback('Ann', 'viewer', 'Move this to @About')).not.toContain('@');
   });
 
   it('names notes by ID', () => {
@@ -435,8 +442,8 @@ describe('pinned notes in AI chat (#2000)', () => {
     );
     await env.run('List the open pinned notes');
     const ids = (r: Record<string, unknown>) => (r.notes as Array<{ id: string }>).map((n) => n.id);
-    expect(ids(seen[0])).toHaveLength(40);
-    expect(seen[0]).toMatchObject({ more: 5, next: { start: 40 } });
+    expect(ids(seen[0])).toHaveLength(25);
+    expect(seen[0]).toMatchObject({ more: 20, next: { start: 25 } });
     expect(ids(seen[1])).toEqual(['n-long0040', 'n-long0041', 'n-long0042', 'n-long0043', 'n-long0044']);
     expect(seen[1]).not.toHaveProperty('more');
     expect(ids(seen[2])).toEqual(['n-done0002']);

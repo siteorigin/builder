@@ -142,7 +142,8 @@ export function applyNoteChanges(notes: readonly LiveNote[], changes: readonly N
  * author's name too, so nothing a participant wrote decides which tools the author's request is offered.
  */
 export function quoteNoteFeedback(authorName: string, role: string, text: string): string {
-  const plain = (t: string) => t.replace(/["“”]/g, "'");
+  // Quote marks made plain, so the quote ends where it should; an @ made plain, so it names no page or section.
+  const plain = (t: string) => t.replace(/["“”]/g, "'").replace(/@/g, '(at)');
   return `Feedback note from ${plain(authorName)} (${role}): “${plain(text)}”`;
 }
 

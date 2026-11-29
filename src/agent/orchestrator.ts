@@ -2319,7 +2319,8 @@ export class Orchestrator {
       const notes = noteStage.changes().length ? await stillApplying(noteStage.changes(), () => this.deps.notes!.list()) : [];
       // A request with a review edition to capture (#1984) is stopped, and undone, up to the moment its changes are kept.
       // So is one that stepped History (#2012): kept after a Stop, its changes would take away the step's Redo.
-      return reviewQueued || stepped ? session.completeRun(label, undefined, () => !run.abort.signal.aborted, notes) : notes.length ? session.completeRun(label, undefined, undefined, notes) : session.completeRun(label);
+      // Stopped while the notes were read, or as the step is decided, nothing of it is kept: it is rolled back.
+      return reviewQueued || stepped || notes.length ? session.completeRun(label, undefined, () => !run.abort.signal.aborted, notes) : session.completeRun(label);
     };
     const selected = selectionTarget(userMsg.context?.selection);
     if (selected && partTexts) selected.texts = partTexts;
@@ -3906,7 +3907,7 @@ export class Orchestrator {
               });
             // A request that only captured an edition changed nothing: stopped, it was stopped; not captured, it failed.
             else if (review.outcome === 'stopped' || review.outcome === 'failed') await finish(review.outcome === 'stopped' ? 'cancelled' : 'failed', review.checks[0]?.text ?? 'The client review edition was not captured.', { usage, ...kept, checks: inspections.checks(session.state) });
-            else await finish(kept.canUndo ? 'completed' : 'no-changes', finalText || (kept.canUndo ? 'Done.' : 'No changes were needed.'), { usage, ...kept, ...reviewFields(review, inspections.checks(session.state)), ...needs(finalText, !kept.canUndo) });
+            else await finish(kept.canUndo ? (editRefused ? 'partial' : 'completed') : 'no-changes', finalText || (kept.canUndo ? 'Done.' : 'No changes were needed.'), { usage, ...kept, ...reviewFields(review, inspections.checks(session.state)), ...needs(finalText, !kept.canUndo) });
           }
           return;
         }
