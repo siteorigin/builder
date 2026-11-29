@@ -46,6 +46,10 @@ const SEO_TITLE_DESCRIPTION = 'Search result title, about 50 to 60 characters. "
 const SOCIAL_IMAGE_DESCRIPTION = 'Link preview image assetId. "" uses the site\'s.';
 const NOINDEX_DESCRIPTION = 'true keeps the page out of search engines and AI answers.';
 const CANONICAL_DESCRIPTION = 'The original https:// address, when published elsewhere first. "" uses its own.';
+const SEARCH_HIDDEN_DESCRIPTION = "Out of the site's own search.";
+const SHOW_HEADER_DESCRIPTION = 'false hides the shared header on this page.';
+const SHOW_FOOTER_DESCRIPTION = 'false hides the shared footer on this page.';
+const STATIC_HTML_DESCRIPTION = 'Plain HTML without scripts while nothing on it needs them.';
 
 const ARTICLE_DATE_DESCRIPTION = 'YYYY-MM-DD: makes a dated announcement page, shown in News lists. Blog posts are entries of the "posts" collection, never dated pages.';
 /** Placed first on a new article unless the call places a header of its own: it shows the page's title and details. */
@@ -92,8 +96,12 @@ export const UPSERT_ARGS = z.object({
   seoTitle: z.string().max(TEXT_LIMITS.seoTitle).optional().describe(SEO_TITLE_DESCRIPTION),
   socialImage: z.string().max(200).optional().describe(SOCIAL_IMAGE_DESCRIPTION),
   noindex: z.boolean().optional().describe(NOINDEX_DESCRIPTION),
+  searchHidden: z.boolean().optional().describe(SEARCH_HIDDEN_DESCRIPTION),
   canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
   draft: z.boolean().optional().describe(DRAFT_DESCRIPTION),
+  showHeader: z.boolean().optional().describe(SHOW_HEADER_DESCRIPTION),
+  showFooter: z.boolean().optional().describe(SHOW_FOOTER_DESCRIPTION),
+  preferStaticHtml: z.boolean().optional().describe(STATIC_HTML_DESCRIPTION),
   language: z.string().max(20).optional().describe(LANGUAGE_DESCRIPTION),
   translationOf: z.string().max(120).optional().describe(TRANSLATION_DESCRIPTION),
   structuredData: STRUCTURED_DATA_PATCH_BRIEF.optional().describe(STRUCTURED_DATA_DESCRIPTION),
@@ -887,6 +895,10 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     ...(args.seoTitle !== undefined ? { seoTitle: args.seoTitle } : {}),
     ...(args.socialImage !== undefined ? { socialImage: image || null } : {}),
     ...(args.noindex !== undefined ? { noindex: args.noindex } : {}),
+    ...(args.searchHidden !== undefined ? { searchHidden: args.searchHidden } : {}),
+    ...(args.showHeader !== undefined ? { showHeader: args.showHeader } : {}),
+    ...(args.showFooter !== undefined ? { showFooter: args.showFooter } : {}),
+    ...(args.preferStaticHtml !== undefined ? { preferStaticHtml: args.preferStaticHtml } : {}),
     ...(args.canonical !== undefined ? { canonical: args.canonical } : {}),
     ...(args.structuredData !== undefined ? { structuredData: args.structuredData } : {}),
     ...(args.draft !== undefined ? { draft: args.draft } : {}),
@@ -1123,8 +1135,12 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
       seoTitle: { type: 'string', maxLength: TEXT_LIMITS.seoTitle, description: SEO_TITLE_DESCRIPTION },
       socialImage: { type: 'string', maxLength: 200, description: SOCIAL_IMAGE_DESCRIPTION },
       noindex: { type: 'boolean', description: NOINDEX_DESCRIPTION },
+      searchHidden: { type: 'boolean', description: SEARCH_HIDDEN_DESCRIPTION },
       canonical: { type: 'string', maxLength: CANONICAL_URL_MAX, description: CANONICAL_DESCRIPTION },
       draft: { type: 'boolean', description: DRAFT_DESCRIPTION },
+      showHeader: { type: 'boolean', description: SHOW_HEADER_DESCRIPTION },
+      showFooter: { type: 'boolean', description: SHOW_FOOTER_DESCRIPTION },
+      preferStaticHtml: { type: 'boolean', description: STATIC_HTML_DESCRIPTION },
       language: { type: 'string', maxLength: 20, description: LANGUAGE_DESCRIPTION },
       ...(only ? {} : { translationOf: { type: 'string', maxLength: 120, description: TRANSLATION_DESCRIPTION } }),
       structuredData: structuredDataSchema(),
