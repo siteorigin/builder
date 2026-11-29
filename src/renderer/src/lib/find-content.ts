@@ -17,7 +17,8 @@ import { pageShowing, pagesShowing } from '@shared/page-shell';
 import { SAMPLE_CONTACT, SAMPLE_CONTACT_VALUES, SAMPLE_PATTERNS, type SampleContactKind } from '@shared/sample-contact';
 import { dialString } from '@shared/contact-links';
 import { publishedState } from '@generator/index';
-import { collectionHasBody, entryRoute, hasDetailPages, isSyncedCollection, orderedEntries } from '@shared/collections';
+import { collectionHasBody, entryRoute, findEntry, hasDetailPages, isSyncedCollection, orderedEntries } from '@shared/collections';
+import { articleProblem } from './post-dom';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { brandLabel, brandPlacements, followsSiteName, siteNameText, BRAND_PROP } from '@shared/site-name';
 
@@ -77,7 +78,7 @@ export interface ContentField {
   /** The field, as the inspector names it: "Heading", "Contact links › Email › Destination". */
   label: string;
   /** A collection entry's title, excerpt, text or search setting, changed with an entry edit (or, synced from a source, not here). */
-  entry?: { collectionId: string; entryId: string; field: EntryField; draft: boolean; synced: boolean };
+  entry?: { collectionId: string; entryId: string; field: EntryField; draft: boolean; synced: boolean; problem?: string };
   /** A site or page setting, changed with a site or page edit, and where it is changed by hand. */
   setting?: ContentSetting;
   destination?: EditorDestination;
@@ -300,7 +301,9 @@ function entryFields(state: ProjectState): ContentField[] {
       for (const [field, value] of fields) {
         // The text is rich, as a page's is: its words, formatting and links, read and changed block by block.
         const rich = field === 'body';
-        if (rich ? !Array.isArray(value) || !value.length : typeof value !== 'string' || !value.trim()) continue;
+        if (rich ? !(Array.isArray(value) ? value.length : typeof value === 'string' && value.trim()) : typeof value !== 'string' || !value.trim()) continue;
+        // Text the writer cannot show (damaged by a hand edit) is still found, but never written back, which would lose what it cannot read.
+        const problem = rich ? articleProblem(value) : null;
         out.push({
           key: JSON.stringify(['entry', c.settings.id, e.id, 'text', field]),
           owner: { kind: 'entry', id: e.id, collectionId: c.settings.id },
@@ -313,7 +316,7 @@ function entryFields(state: ProjectState): ContentField[] {
           where: e.title.trim() || 'Untitled entry',
           section: c.settings.name,
           label: ENTRY_LABELS[field],
-          entry: { collectionId: c.settings.id, entryId: e.id, field, draft: e.draft !== false, synced }
+          entry: { collectionId: c.settings.id, entryId: e.id, field, draft: e.draft !== false, synced, ...(problem ? { problem } : {}) }
         });
       }
     }
@@ -379,6 +382,12 @@ function linkPart(state: ProjectState, link: LinkValue, path: string): Part | nu
       const page = own(state.pages, link.target);
       if (!page) return null;
       return { path, kind: 'link', text: page.route + (link.anchor ? `#${link.anchor}` : ''), blocked: 'This goes to a page of the site. Choose another page for it in the inspector.' };
+    }
+    case 'entry': {
+      // Found by the entry's address, while it has one; the entry is chosen in the inspector (or a post's writer).
+      const found = findEntry(state, link.target);
+      const route = found && entryRoute(found.collection, found.entry);
+      return route ? { path, kind: 'link', text: route + (link.query ? `?${link.query}` : ''), blocked: 'This goes to an entry of the site. Choose another destination for it in the inspector.' } : null;
     }
     case 'collection': {
       // Found by the index's address, while the website has one; the collection is chosen in the inspector.
@@ -494,7 +503,7 @@ function blockedReason(f: ContentField, part: Part, start: number, end: number):
   if (f.setting) return undefined;
   if (f.entry?.synced) return `The ${f.section} collection is synced from an external source, so its entries are read-only here. Change this in the source, or detach the collection from it.`;
   // An entry's text is changed in the post writer, not the inspector.
-  if (f.entry) return f.rich ? partBlocked(part, start, end)?.replace('in the inspector', 'in the writer') : undefined;
+  if (f.entry) return f.entry.problem ?? (f.rich ? partBlocked(part, start, end)?.replace('in the inspector', 'in the writer') : undefined);
   if (f.computed) return 'This is shown from an article’s page settings or a collection entry. Change its title, date, byline or excerpt there.';
   if (!f.source) return 'This is part of a component’s design. Open it to change it everywhere, or to make this placement its own.';
   if (f.custom) return 'This belongs to a custom code component, which may use it as a setting. Change it in the inspector.';

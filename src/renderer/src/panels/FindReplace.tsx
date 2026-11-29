@@ -361,7 +361,12 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   const settled = searched === query;
   // A choice holds for one match as the author saw it: if its field or its reach changes, it has to be made again.
   const shownOn = useMemo(() => (state ? { header: pagesShowing(state, 'header').map((p) => p.id).join(), footer: pagesShowing(state, 'footer').map((p) => p.id).join() } : { header: '', footer: '' }), [state]);
-  const choiceKeys = useMemo(() => new Map(matches.map((m) => [m.id, `${m.id}\u0001${m.field.owner.kind !== 'shell' ? '' : m.field.owner.id === 'footer' ? shownOn.footer : shownOn.header}\u0001${JSON.stringify(m.field.value)}`])), [matches, shownOn]);
+  const choiceKeys = useMemo(() => {
+    // Each field's value written out once, however many matches it holds (a long post's text can hold many).
+    const values = new Map<string, string>();
+    const valueOf = (f: ContentField) => values.get(f.key) ?? values.set(f.key, JSON.stringify(f.value)).get(f.key)!;
+    return new Map(matches.map((m) => [m.id, `${m.id}\u0001${m.field.owner.kind !== 'shell' ? '' : m.field.owner.id === 'footer' ? shownOn.footer : shownOn.header}\u0001${valueOf(m.field)}`]));
+  }, [matches, shownOn]);
   const keyOf = (m: ContentMatch) => choiceKeys.get(m.id) ?? m.id;
   const samePages = shownOn.header === shownOn.footer;
   const replaceableKeys = useMemo(() => matches.filter((m) => !m.blocked).map((m) => choiceKeys.get(m.id) ?? m.id), [matches, choiceKeys]);

@@ -1333,6 +1333,28 @@ describe('collection entries (#1121)', () => {
     expect(contentTarget(s, edge.field, null)).toBeNull();
   });
 
+  it('finds text the writer cannot show, but never writes it back (#1850)', () => {
+    const s = structuredClone(withEntries());
+    // A hand edit left a block the writer cannot read: writing the text back would lose it.
+    s.collections.posts.entries.en_launch.body = [{ type: 'p', spans: [{ text: 'Driftglass Register notes.' }] }, { type: 'mystery', words: 'Kept' }] as unknown as RichText;
+    const [m] = findContent(s, 'driftglass register');
+    expect(m.field.label).toBe('Text');
+    expect(m.blocked).toMatch(/holds something the writer cannot show/);
+    expect(planReplace(s, [m], 'Tide Log')).toMatchObject({ operations: [], skipped: 1 });
+  });
+
+  it('finds where links in entry text go to another entry, chosen in the writer (#1850)', () => {
+    const s = applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'Read [our plans](entry:en_plans).' }]).state;
+    const route = s.collections.posts.entries.en_plans.slug;
+    const [link] = findContent(s, route);
+    expect(link).toMatchObject({ kind: 'link', blocked: 'This goes to an entry of the site. Choose another destination for it in the writer.' });
+    expect(link.field.entry?.entryId).toBe('en_launch');
+    // The words of the link still change, and it still goes to the entry.
+    const { after } = apply(s, findContent(s, 'our plans'), 'the plan');
+    const [para] = after.collections.posts.entries.en_launch.body as Array<{ spans: Array<{ text: string; link?: LinkValue }> }>;
+    expect(para.spans.find((sp) => sp.text === 'the plan')?.link).toMatchObject({ type: 'entry', target: 'en_plans' });
+  });
+
   it('leaves out the text of entries whose collection shows none (#1850)', () => {
     const s = structuredClone(applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: 'Hidden Driftglass words.' }]).state);
     expect(findContent(s, 'hidden driftglass')).toHaveLength(1);
