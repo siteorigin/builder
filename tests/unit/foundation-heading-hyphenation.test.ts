@@ -28,14 +28,18 @@ describe.each(RELEASES)('%s', (file) => {
   it('hyphenates long heading words automatically, keeping the break a few letters in from each end', () => {
     const css = baseCss(file);
     const rule = css.match(/(^|\n)h1, h2, h3, h4, h5, h6 \{[^}]*\}/)?.[0] ?? '';
-    expect(rule).toMatch(/-webkit-hyphens: auto;/);
     expect(rule).toMatch(/[^-]hyphens: auto;/);
     expect(rule).toMatch(/hyphenate-limit-chars: 12 5 5;/);
-    // Safari versions without hyphenate-limit-chars still keep the break 5 letters in from each end.
-    expect(rule).toMatch(/-webkit-hyphenate-limit-before: 5;/);
-    expect(rule).toMatch(/-webkit-hyphenate-limit-after: 5;/);
     // The last resort for a word with no dictionary is unchanged.
     expect(css).toMatch(/body \{[^}]*overflow-wrap: anywhere;/);
+  });
+
+  it('turns automatic hyphenation off on headings in WebKit, after the rule that asks for it (issue #1844)', () => {
+    const css = baseCss(file);
+    const rule = css.search(/(^|\n)h1, h2, h3, h4, h5, h6 \{[^}]*hyphens: auto;/);
+    const webkitOnly = css.search(/@supports \(-webkit-hyphenate-limit-before: 5\) \{\s*h1, h2, h3, h4, h5, h6 \{ -webkit-hyphens: manual; hyphens: manual; \}\s*\}/);
+    expect(rule).toBeGreaterThanOrEqual(0);
+    expect(webkitOnly).toBeGreaterThan(rule);
   });
 });
 
