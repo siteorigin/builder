@@ -1138,7 +1138,7 @@ function removeFields(collection: Collection, fields: Record<string, Record<stri
       const labelled = was.options.filter((o) => o.label === option);
       const hit = was.options.find((o) => o.value === option) ?? (labelled.length === 1 ? labelled[0] : undefined);
       if (!hit)
-        issues.push({ field: `${at}.options[${j}]`, message: labelled.length > 1 ? `several choices of “${field}” are labelled "${option}": name one by its value (${labelled.map((o) => o.value).join(', ')})` : `“${field}” has no choice "${option}". Its choices: ${was.options.map((o) => o.value).join(', ')}` });
+        issues.push({ field: `${at}.options[${j}]`, message: labelled.length > 1 ? `several choices of “${field}” are labeled "${option}": name one by its value (${labelled.map((o) => o.value).join(', ')})` : `“${field}” has no choice "${option}". Its choices: ${was.options.map((o) => o.value).join(', ')}` });
       else if (adding.has(hit.value)) issues.push({ field: `${at}.options[${j}]`, message: `"${hit.value}" is also added in fields: keep it or remove it` });
       else if (!values.includes(hit.value)) values.push(hit.value);
     }

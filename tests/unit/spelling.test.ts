@@ -42,6 +42,7 @@ const EXEMPT: { file: string; text: RegExp; why: string }[] = [
   { file: '*', text: /^app:catalogue$|\["catalogue"\]|^@catalogue\//, why: 'the catalogue’s name in the tool, channel and module contracts' },
   { file: 'src/agent/', text: /^catalogue$/, why: 'a section name the assistant’s tools take' },
   { file: 'src/main/project/image-variants.ts', text: /^centre$/, why: 'a position name sharp defines' },
+  { file: 'src/renderer/src/panels/ExportModal.tsx', text: /^export-cancelled$/, why: 'a class name and test id' },
   { file: 'src/renderer/src/panels/CommandMenu.tsx', text: /\bcolors colours\b/, why: 'a search word, so either spelling finds the command' },
   { file: 'src/renderer/src/panels/PropEditors.tsx', text: /\b(?:favourite favorite|colour color)\b/, why: 'search words, so either spelling finds the icon' },
   { file: 'src/renderer/src/lib/chatSuggestions.ts', text: /^(?:enquiry|enquiries)$/, why: 'words matched in what the author wrote' },

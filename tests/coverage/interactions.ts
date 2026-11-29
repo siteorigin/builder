@@ -472,7 +472,7 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Business starter · none',
     proof: [
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'rename it Portfolio from Pages: the heading and header link are offered' },
-      { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'update both: the heading and header link follow, the address stays' },
+      { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'update all three: the heading and menu links follow, the address stays' },
       { test: 'tests/e2e/page-navigation.mjs', kind: 'e2e', step: 'rename from the inspector, choosing only the heading' },
       { test: 'tests/e2e/text-limits.mjs', kind: 'e2e', step: 'an inline rename over the limit keeps the old title' },
       { test: 'tests/unit/page-navigation.test.ts', kind: 'unit' },
@@ -2220,6 +2220,28 @@ export const INTERACTIONS: Interaction[] = [
     gaps: [{ missing: 'The configurable Edit with AI shortcut, Open AI chat in the command menu and Edit with AI… in the canvas and Layers menus are never chosen by an e2e script', owner: 'assistant' }]
   },
   {
+    id: 'assistant.commands',
+    area: 'assistant',
+    intent: 'Start, find or steer an AI conversation from the command menu, or hand it what I typed there',
+    start: 'Business site, the command menu open',
+    routes: ['command:ai:new', 'command:ai:manage', 'command:ai:ask', 'command:ai:site', 'command:handoff:edit', 'command:handoff:ask'],
+    outcome: 'New AI conversation opens the chat on a fresh conversation; Ask AI a question switches the chat to Ask and Edit whole site with AI to Edit on the whole site; typed text that matches nothing is offered to the AI as a change or a question and lands in its message box to send',
+    scenario: 'unit fixtures · none',
+    proof: [{ test: 'tests/unit/command-menu-ai-browser.test.ts', kind: 'unit' }],
+    gaps: [{ missing: 'No e2e script chooses these commands, and no test chooses Find, rename or delete AI conversations…', owner: 'assistant' }]
+  },
+  {
+    id: 'assistant.edit-page',
+    area: 'assistant',
+    intent: 'Ask the assistant to change one page or post, from its menu in Pages or Posts',
+    start: 'Business site with a published post, a model connected',
+    routes: ['item:Pages:Edit with AI…', 'item:Posts:Edit with AI…'],
+    outcome: 'The page opens and the chat becomes an edit of that page alone, nothing selected and the message box ready; from Posts the entry opens in the writer (the one being written saved first) and the chat becomes an edit of that entry',
+    scenario: 'unit fixtures · none',
+    proof: [{ test: 'tests/unit/edit-with-ai.test.ts', kind: 'unit', step: 'opens the page chosen from the pages list as an edit of that page, with nothing selected' }],
+    gaps: [{ missing: 'No test chooses Edit with AI… from the Pages or Posts menu, and nothing proves the Posts one hands the chat the entry it opened', owner: 'assistant' }]
+  },
+  {
     id: 'assistant.ask',
     area: 'assistant',
     intent: 'Ask the assistant a question without it changing anything',
@@ -2561,6 +2583,21 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/posts-import.test.ts', kind: 'unit' },
       { test: 'tests/unit/posts-import-readers.test.ts', kind: 'unit' }
     ]
+  },
+  {
+    id: 'posts.records-file',
+    area: 'posts',
+    intent: 'Fill a collection of records (team members, products) from a spreadsheet, and take its entries out to one',
+    start: 'A collection of records, a .csv or .json file of rows',
+    routes: ['item:Posts:Import from a spreadsheet or JSON file…', 'item:Posts:Reading…', 'item:Posts:Export as a spreadsheet (.csv)…'],
+    outcome: 'The review reads the file column by column and imports it as one change of drafts and updates; a synced collection exports its entries but imports nothing; the export holds every entry, drafts too, and reads back as the same records',
+    scenario: 'unit fixtures · none',
+    proof: [
+      { test: 'tests/unit/collection-import-menu-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/record-file-controller.test.ts', kind: 'unit' },
+      { test: 'tests/unit/record-import.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'No e2e script imports or exports a spreadsheet from the Content panel, and no test holds the import item disabled as Reading… while a file is read', owner: 'posts' }]
   },
   {
     id: 'posts.feed',

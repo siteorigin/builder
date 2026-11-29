@@ -3976,7 +3976,8 @@ describe('read_project visitorText section', () => {
     ]).state;
     // Hand-edited entries that say nothing are no language here, and neither is a code too long to ask for.
     state.site.visitorText = { ...state.site.visitorText, de: [], ja: { menu: 7 }, [`x${'a'.repeat(120)}`]: { menu: 'x' } } as never;
-    const langs = (await read(state, { sections: ['visitorText'] })).visitorText!.languages;
+    // Two pieces each, so all four languages fit one result: which languages it lists is what this is about.
+    const langs = (await read(state, { sections: ['visitorText'], keys: ['menu', 'skipLink'] })).visitorText!.languages;
     expect(langs.map((l) => [l.language, l.builtIn])).toEqual([['en', 'en'], ['ES', 'es'], ['en-GB', 'en'], ['sv', null]]);
     expect(langs.find((l) => l.language === 'sv')).toMatchObject({ custom: { menu: 'Meny' }, defaults: { skipLink: 'Skip to content' } });
     expect(langs.find((l) => l.language === 'ES')).toMatchObject({ custom: { menu: 'Menú nuevo' }, defaults: { menu: 'Menú' } });
