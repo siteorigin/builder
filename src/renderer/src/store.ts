@@ -2308,7 +2308,7 @@ export function markDraft(key: string, on: boolean, note?: string) {
   }
 }
 
-export type ConfirmIcon = 'delete' | 'discard' | 'revert' | 'replace' | 'unlock' | 'leave' | 'key' | 'web' | 'email' | 'phone' | 'warning';
+export type ConfirmIcon = 'delete' | 'discard' | 'revert' | 'replace' | 'unlock' | 'leave' | 'key' | 'web' | 'email' | 'phone' | 'warning' | 'code';
 export interface ConfirmDetail {
   kind: 'lose' | 'risk' | 'keep' | 'undo' | 'final' | 'note';
   text: string;

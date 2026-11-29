@@ -30,6 +30,7 @@ import { foreignSyncedEntry, syncedEntryChange } from '@engine/collections';
 import { sourceIntegrityChange, sourceSyncRefusal, syncedDependencyLoss, type SourceSyncGrant } from '@engine/sources';
 import { formRoutingChanges, formRoutingRefusal, type FormRoutingGrant, type FormRoutingReview } from '@engine/form-routing';
 import { admits, FormRoutingGrants, reviewed } from './form-routing-grants';
+import { headCodeChange } from '@engine/head-code-review';
 import { codeNeeds, declareCodeNames, dependentsOf, filledSlots, removalWithPlacements } from '@engine/definitions';
 import { publicationPlan } from '@generator/checks';
 import { adviceValidation, blocksSaving, coreValidation, diagnosticKey, introducedDiagnostics, joinValidation, stopsExportOnly, validateState, type CoreValidation, type Diagnostic } from '@engine/validate';
@@ -4099,12 +4100,14 @@ export class ProjectSession extends EventEmitter {
       // Where a contact form sends visitors' messages is the user's to change (#1128), however a batch of the assistant's
       // gets there: it lands only with the user's say for exactly the changes it makes, given when the app asked them
       // (agent/orchestrator.ts), at the revision it was asked at (#1129). Asked last, so the user is never asked about a
-      // batch that could not land anyway.
+      // batch that could not land anyway. So is the site's head code, which runs in every visitor's browser (#2048):
+      // the same review asks about both, so one answer allows the whole batch.
       if (ai) {
         const routing = formRoutingChanges(this.state, next);
-        if (!admits(routingGrant, this.revision, run, fingerprint, routing)) {
-          const review: FormRoutingReview = this.routingGrants.review(this.revision, run, fingerprint, routing, { base: this.state, state: next, results });
-          return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: formRoutingRefusal(routing), recoverable: true, details: { formRouting: review } } };
+        const head = headCodeChange(this.state, next);
+        if (!admits(routingGrant, this.revision, run, fingerprint, routing, head)) {
+          const review: FormRoutingReview = this.routingGrants.review(this.revision, run, fingerprint, routing, head, { base: this.state, state: next, results });
+          return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: formRoutingRefusal(routing, head), recoverable: true, details: { formRouting: review } } };
         }
       }
       // A theme switch restyles the whole site: the site as it is first goes to Saved versions (#1156), or one there

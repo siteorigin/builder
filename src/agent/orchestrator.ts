@@ -2497,17 +2497,22 @@ export class Orchestrator {
         this.emitMessage(msg, runId);
       });
     /**
-     * A batch the session refused because it changes where a contact form sends (engine/form-routing), sent again
-     * once the user allows exactly those changes when the app asks, in its own words. The model never asks for it,
-     * words it, or answers it: only this question's Allow (or a typed yes to it) grants the batch it names.
+     * A batch the session refused because it changes where a contact form sends (engine/form-routing), or the site's
+     * head code (engine/head-code-review, #2048), sent again once the user allows exactly those changes when the app
+     * asks, in its own words. The model never asks for it, words it, or answers it: only this question's Allow (or a
+     * typed yes to it) grants the batch it names.
      */
     const approveRouting = async (review: FormRoutingReview, send: (grant: FormRoutingGrant) => ReturnType<RunSession['apply']>) => {
-      const { text, choices, allow } = formRoutingQuestion(review.changes);
-      // The editor shows it in its own dialog, each form's destination before and after (#1130).
-      const answer = await askUser(text, choices, false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, formRoutingPrompt(review.changes));
+      const { text, choices, allow } = formRoutingQuestion(review.changes, review.headCode);
+      // The editor shows it in its own dialog, each form's destination before and after (#1130), and the head code
+      // whole on each side.
+      const answer = await askUser(text, choices, false, undefined, run.status === 'awaiting-input' ? 'running' : run.status, formRoutingPrompt(review.changes, review.headCode));
       if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
-      if (answer !== allow && !TYPED_YES.test(answer))
-        return refused('SCOPE_MISMATCH', `The user kept where the contact form sends its messages. Nothing in this batch was applied: send the rest of it again without changing a form's ${FORM_ROUTING_PROPS.join(', ')}, or the design or code that decides them.`, true);
+      if (answer !== allow && !TYPED_YES.test(answer)) {
+        const kept = [review.changes.length ? 'where the contact form sends its messages' : '', review.headCode ? 'the site’s head code as it is' : ''].filter(Boolean).join(' and ');
+        const without = [review.changes.length ? `a form's ${FORM_ROUTING_PROPS.join(', ')}, or the design or code that decides them` : '', review.headCode ? 'the site’s headCode' : ''].filter(Boolean).join(', or ');
+        return refused('SCOPE_MISMATCH', `The user kept ${kept}. Nothing in this batch was applied: send the rest of it again without changing ${without}.`, true);
+      }
       // Only the session gives a grant, for the review it filed, while the project is as the user saw it.
       const grant = session.grantFormRouting(review.id);
       if (!grant) return refused('STALE_REVISION', 'The project changed while the user was asked, so their answer no longer covers this batch. Nothing in it was applied: read the latest state and send it again.', true);
@@ -2746,8 +2751,8 @@ export class Orchestrator {
           // a guest: where a form sends is the host's alone, and a guest's batch that changes it is refused as it is.
           const review = res.ok || delegation ? null : formRoutingReview(res.error);
           if (review) res = await approveRouting(review, send);
-          // Refused again: the model hears why, never the session's review of it.
-          if (review && formRoutingReview(res.error)) res = { ...res, error: { code: res.error!.code, message: res.error!.message, recoverable: res.error!.recoverable } };
+          // Refused again, or a guest's batch refused: the model hears why, never the session's review of it.
+          if (formRoutingReview(res.error)) res = { ...res, error: { code: res.error!.code, message: res.error!.message, recoverable: res.error!.recoverable } };
         } catch (e) {
           // A save that failed part way may have published the source before it threw: the run is undone, so it is kept.
           await keepDrafts(operations, { ok: true });
