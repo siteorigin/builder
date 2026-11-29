@@ -28,7 +28,7 @@ import { activeWorkspace } from '../lib/workspace';
 import { seoDocument } from '../lib/seo-view';
 import { compactSidePanels } from '../lib/layout';
 import { saveOpenPost } from '../lib/post-draft';
-import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, resumableId, storedLocations, retryableId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
+import { answerOnly, canOpen, changeTarget, changeText, checksOf, continueContext, locationTarget, ownChanges as turnOwnChanges, resumableId, storedLocations, retryableId, reviewEntryId, reviewNote, saysUnchanged, standingNote, undoableId as undoableTurn } from '../lib/result';
 import { summaryNow, turnState } from '@shared/turns';
 import { SAYS_DEVELOPER_MODE } from '@engine/developer-mode';
 import { chatBusy, clearRefusal, composerAction, imageLabels, isClearCommand, isPaused, offeredImages, questionHint, shownQuestions, waitingQuestion, type WaitingQuestion } from '../lib/chatQuestions';
@@ -3326,6 +3326,8 @@ function ResultCard({
   const failedOrStopped = r.status === 'failed' || r.status === 'cancelled';
   // A turn undone from project history keeps its record, with its changes listed as undone.
   const undone = failedOrStopped || reverted;
+  /** The turn's own changes: a History step it took for the author (#2012) stays in History when they are undone. */
+  const ownChanges = turnOwnChanges(r.changes);
   // Results saved before `repair` existed name a rejected key only in their wording.
   // Only the latest turn asks for a repair: once a later request has gone through, the setup it named works again.
   const repair = latest ? (r.repair ?? (r.error && /API key/i.test(r.summary) ? 'key' : undefined)) : undefined;
@@ -3408,11 +3410,11 @@ function ResultCard({
             success or warning is never read as describing the site now. */}
         {reverted && (
           <>
-            {r.changes.length > 0 && (
+            {ownChanges.length > 0 && (
               <div className="result-section">
                 <span className="result-label">Reverted</span>
                 <ul aria-label="Changes that were reverted">
-                  {r.changes.map((c, i) => (
+                  {ownChanges.map((c, i) => (
                     <li key={i} className="faint">
                       {changeText(c).label}
                     </li>
@@ -3462,11 +3464,11 @@ function ResultCard({
         )}
         {r.changes.length > 0 &&
           !reverted &&
-          (undone ? (
+          (undone && ownChanges.length > 0 ? (
             <div className="result-section">
               <span className="result-label">Undone</span>
               <ul aria-label="Changes that were undone">
-                {r.changes.map((c, i) => (
+                {ownChanges.map((c, i) => (
                   <li key={i} className="faint">
                     {changeText(c).label}
                   </li>

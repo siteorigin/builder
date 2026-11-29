@@ -4,7 +4,7 @@ import { projectFontFamilies } from '@shared/fonts';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
-import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
+import { answeredImage, CHAT_EDIT_SCOPES, codeModeOff, turnQuestions, TYPED_YES, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult, type AiEvent, type ChatActivity, type ChatChange, type ChatCheck, type ChatContext, type ChatImageRef, type ChatMessage, type ChatTextFile, type ChatMode, type ChatReviewEdition, type Conversation, type EditorOpening, type ConversationState, type ConversationSummary, type FieldLocation, type FormRoutingPrompt, type InspectLayoutOptions, type ProviderId, type RunStatus, type SourceDraft, type TokenUsage } from '@shared/api';
 import type { EditOperation, ToolError, ToolErrorCode } from '@shared/ops';
 import type { CollectionWriteGrant, LayoutOwner } from '@shared/collection-grant';
 import { isArchiveTaxonomy, type ArchiveTerm } from '@shared/archives';
@@ -177,7 +177,7 @@ export interface RunSession {
   undoGroup(runId: string): Promise<{ ok: boolean; error?: { message: string } }>;
   /**
    * Undo or redo `steps` History entries for the run, which the author asked for (#1405): the toolbar's step, the
-   * author's own. Only a run that has changed nothing can; afterwards it holds nothing and may change nothing more.
+   * author's own. Only a run that has changed nothing can, once; the run goes on from where the step leaves the project (#2012).
    */
   stepHistoryForRun?(runId: string, direction: 'undo' | 'redo', steps: number): Promise<{ ok: boolean; revision: number; label?: string; error?: ToolError }>;
   /** Save a named version for the run, which the author asked for (#1406): only while the run has changed nothing. */
@@ -1982,7 +1982,8 @@ export class Orchestrator {
       await finish('failed', `${gone} ${UNCHANGED}`, { error: layoutGone ? 'layout removed' : 'page removed' });
       return;
     }
-    const startState = structuredClone(session.state);
+    // Moved to where a History step leaves the project (#2012): what the run changes is measured from there.
+    let startState = structuredClone(session.state);
     // A question reads the site as it was asked about, even while the author goes on editing it.
     const startRevision = session.revision;
     // Problems the project already had (including components that already fail to build) are not the run's. Each is
@@ -1990,7 +1991,7 @@ export class Orchestrator {
     // message somewhere new is a new problem. Read with the state a question answers about, before anything is awaited.
     // A collaborator's request hears nothing of the project's external sources, whose problems name them.
     const projectDiagnostics = (): Diagnostic[] => (run.delegation ? session.diagnostics().filter((d) => !d.code?.startsWith('SOURCE_') && d.owner?.kind !== 'source') : session.diagnostics());
-    const startDiagnostics: Diagnostic[] = projectDiagnostics();
+    let startDiagnostics: Diagnostic[] = projectDiagnostics();
     /** History as the request starts: whether each earlier turn's change is in the site it reads. */
     const steps = session.historyInfo();
     /** The project the run reads: as asked about for a question, as it is now for an edit. */
@@ -2070,7 +2071,11 @@ export class Orchestrator {
     // Stopped meanwhile, the run ends without waiting for the build (it goes on in its workers, its result unused).
     const startBuild: Diagnostic[] = ask ? [] : await untilStopped(this.deps.compileAll(), signal).catch(() => []);
     const baseline = new Map<string, number>();
-    if (!ask) for (const d of [...startDiagnostics, ...startBuild]) if (d.severity === 'error') baseline.set(diagnosticKey(d), (baseline.get(diagnosticKey(d)) ?? 0) + 1);
+    const countBaseline = (diags: Diagnostic[]) => {
+      baseline.clear();
+      for (const d of diags) if (d.severity === 'error') baseline.set(diagnosticKey(d), (baseline.get(diagnosticKey(d)) ?? 0) + 1);
+    };
+    if (!ask) countBaseline([...startDiagnostics, ...startBuild]);
     /** The errors among `diags` the run introduced, and those it found already there (each one matched once). */
     const sortErrors = (diags: Diagnostic[]) => {
       const left = new Map(baseline);
@@ -2112,7 +2117,8 @@ export class Orchestrator {
       const label = briefOnly(executedOps) ? BRIEF_RUN_LABEL : named;
       if (delegation) return session.completeRun(guestRunLabel(label, delegation.guestName), delegation.guestName, () => !run.abort.signal.aborted && !delegation.check());
       // A request with a review edition to capture (#1984) is stopped, and undone, up to the moment its changes are kept.
-      return reviewQueued ? session.completeRun(label, undefined, () => !run.abort.signal.aborted) : session.completeRun(label);
+      // So is one that stepped History (#2012): kept after a Stop, its changes would take away the step's Redo.
+      return reviewQueued || stepped ? session.completeRun(label, undefined, () => !run.abort.signal.aborted) : session.completeRun(label);
     };
     const selected = selectionTarget(userMsg.context?.selection);
     if (selected && partTexts) selected.texts = partTexts;
@@ -2127,15 +2133,26 @@ export class Orchestrator {
     /** Cleared on the first turn, before any call, when the request fits the model's window only without the brief. */
     // The brief is the author's own, kept from guests (shared/live/snapshot.ts): a collaborator's request never reads it.
     let briefShown = !delegation;
-    /** The History step this request took, when the author asked it to undo or redo (#1405): its one change. */
+    /**
+     * The History step this request took, when the author asked it to undo or redo (#1405): the author's own step, which
+     * stays however the run ends. The run goes on from where it leaves the project (#2012), so a change asked for after
+     * it is the run's own, undone with the run.
+     */
     let stepped: { direction: 'undo' | 'redo'; steps: number; label?: string } | null = null;
+    /** After the step, the last change the run tried was refused and none landed after it: the request is not finished. */
+    let followUpRefused = false;
+    /** A change landed after the step, whether or not the session still holds it as the run's (a commit that failed part way). */
+    let landedAfterStep = false;
+    /** The step as the card lists it: a change already in History, never one this turn's Undo takes back. */
+    const stepChanges = (): ChatChange[] => (stepped ? [{ label: steppedText(stepped), historyStep: stepped.direction }] : []);
     /**
      * The editor's own controls (#1405), for the author's own requests: a guest's request never moves the host's view
      * or History. Undo and Redo only for a request that may change the site, from a session that can run them.
      */
     const editor: EditorTools = delegation
       ? {}
-      : { preview: !!this.deps.controlPreview, history: !ask && !!session.stepHistoryForRun, asked: { preview: asksForPreview(userMsg.text), history: asksForHistory(userMsg.text) } };
+      : // A "continue" carries on a request that may have stepped History already: it never steps it again.
+        { preview: !!this.deps.controlPreview, history: !ask && !!session.stepHistoryForRun && !CONTINUE.test(userMsg.text), asked: { preview: asksForPreview(userMsg.text), history: asksForHistory(userMsg.text) } };
     /** What Undo and Redo would step now, read as each step's tools are chosen. */
     const historyNext = () => {
       const h = session.historyInfo();
@@ -2374,9 +2391,28 @@ export class Orchestrator {
     const executedOps: EditOperation[] = [];
     const opResults: unknown[] = [];
     /** The latest layout and image check of each page at each width. */
-    const inspections = new InspectionLog();
+    let inspections = new InspectionLog();
     /** What the run changed of what pages show, for the preview check it passes before it finishes (#742). */
-    const preview = new PreviewCheck(startState, requestText, ctx?.viewport);
+    let preview = new PreviewCheck(startState, requestText, ctx?.viewport);
+    /**
+     * The History step landed (#2012): the run goes on from the project it leaves, as if it had started there. What the
+     * step brought back (a problem an undone fix had solved, say) is the author's, never the run's to repair, and a page
+     * measured before it says nothing of the page now.
+     */
+    const startFromStep = async () => {
+      startState = structuredClone(session.state);
+      startDiagnostics = projectDiagnostics();
+      const build = await untilStopped(this.deps.compileAll(), signal).catch(() => []);
+      countBaseline([...startDiagnostics, ...build]);
+      inspections = new InspectionLog();
+      preview = new PreviewCheck(startState, requestText, ctx?.viewport);
+      executedOps.length = 0;
+      opResults.length = 0;
+      // A page draft rejected before the step names sections as they were then: never repaired onto the page now.
+      for (const route of macros.drafts.keys()) (macros.outdated ??= new Set()).add(route);
+      // Nor does a change that failed before it count against the same change sent after it.
+      failures.clear();
+    };
     /**
      * The final checks: each page check's latest result, then `unchecked` (changed pages the preview check left out),
      * then validation and the build, from `diags`.
@@ -2469,6 +2505,9 @@ export class Orchestrator {
     const resultItem = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => {
       // (#1984) Every change to the site the model sends ends here, refused before it ran or not; only one that lands clears it.
       if (MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief') editRefused = outcome.ok ? editRefused && !outcome.mutated : true;
+      // A change after the History step (#2012): one refused and never made leaves the request partly done. A second
+      // step, refused, is not one of them.
+      if (stepped && MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief' && call.name !== 'step_history') followUpRefused = outcome.ok ? followUpRefused && !outcome.mutated : true;
       return resultItemOf(call, outcome);
     };
     const resultItemOf = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({ kind: 'tool_result', callId: call.id, name: call.name, content: serializeResult(outcome.content, call.name, outcome.ok && mutatingCall(call)), isError: !outcome.ok });
@@ -2501,8 +2540,7 @@ export class Orchestrator {
         const id = newId('q');
         run.pendingQuestion = {
           id,
-          // Once the run let go of the project for a History step, there is no run for a held edit to be saved into.
-          saveable: !routing && !stepped,
+          saveable: !routing,
           saving: new Set(),
           edits: [],
           resolve: (a) => {
@@ -2557,7 +2595,6 @@ export class Orchestrator {
      */
     const landSaved = async (saved: { id: string; digest: string }, place: SavedInsertPlace, revision: number): Promise<Inserted> => {
       if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
-      if (stepped) return refused('CONFLICT', `This request ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}, so it can change nothing more. Tell the user what was done; they can ask for more changes in a new message.`, false);
       if (authority.kind !== 'site') {
         const widen = current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification (widenScope: true)';
         return refused('SCOPE_MISMATCH', `A saved component comes into the project with its design, the components it needs, its site styles and images, which this request may not change. Nothing was inserted. Ask the user with ${widen} before inserting it.`, true, 'This would change more than the assistant set out to change, so nothing was changed.');
@@ -2664,9 +2701,12 @@ export class Orchestrator {
         ? {
             stepHistory: async (direction: 'undo' | 'redo', count: number) => {
               if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
-              if (stepped) return refused('CONFLICT', `This request already ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}, its one change. For another step, the author can ask again or use the toolbar.`, false);
+              if (stepped) return refused('CONFLICT', `This request already ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}: one History step per request. For another, the author can ask again or use the toolbar.`, false);
               const r = await session.stepHistoryForRun!(runId, direction, count);
-              if (r.ok) stepped = { direction, steps: count, ...(r.label ? { label: r.label } : {}) };
+              if (r.ok) {
+                stepped = { direction, steps: count, ...(r.label ? { label: r.label } : {}) };
+                await startFromStep();
+              }
               return r;
             }
           }
@@ -2679,8 +2719,6 @@ export class Orchestrator {
         // Nothing in this run can get past these: no corrected call would be applied.
         if (ask) return refused('SCOPE_MISMATCH', READ_ONLY_REFUSAL, false);
         if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
-        // A request that stepped History has let go of the project: that step was its change (#1405).
-        if (stepped) return refused('CONFLICT', `This request ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}, so it can change nothing more. Tell the user what was done; they can ask for more changes in a new message.`, false);
         // Asset records are created only by the verified importer, never by the model.
         if (operations.some((o) => o.type === 'asset.add' || o.type === 'asset.relink')) return refused('SCOPE_MISMATCH', 'The assistant cannot add images. Ask the user to import them, then use search_assets.', false);
         if (operations.some((o) => o.type === 'asset.edit')) return refused('SCOPE_MISMATCH', 'The assistant cannot crop or turn images. Ask the user to do it in Assets, with Crop and rotate.', false);
@@ -2852,7 +2890,6 @@ export class Orchestrator {
       return out;
     };
     const notCreated = (w: MissingPage) => `The page ${describePage(w)} was not created.`;
-    /** After a History step, the pages the request also asked for that it could not make: the step was its one change. */
     /**
      * Capture the client review edition this request queued (#1984), now that its changes are kept: never for a request
      * left unfinished, whose edition would show pages it never made, nor once it was stopped. What came of it is said
@@ -2902,11 +2939,33 @@ export class Orchestrator {
         await finish(status, summary, { error, usage, repair });
         return;
       }
-      // A History step the run took stays, however the run ends after it (#1405): it is the change the card reports,
-      // never one undone with the run, and the request is not one to send again.
+      // A History step the run took stays, however the run ends after it (#1405): it is the author's, never undone with
+      // the run. What the run changed after it is (#2012), back to where the step left the project.
       if (stepped) {
         const said = steppedText(stepped);
-        await finish('completed', `${said}. ${summary}`, { error, usage, changes: [{ label: said }], ...(notMade().length ? { checks: notMade() } : {}) });
+        const after = session.runChanged() || landedAfterStep;
+        let r: Awaited<ReturnType<typeof session.abortRun>>;
+        if (after) drafts.reverted = true;
+        try {
+          r = await session.abortRun();
+        } catch (e) {
+          const why = (e as Error).message;
+          await finish('failed', `${said}. ${summary} The changes made after it could not all be undone (${why}). Check the project before going on.`, { error: why, usage, changes: stepChanges() });
+          return;
+        }
+        if (r.conflict) {
+          await finish('conflicted', `${said}. ${summary} A file was changed outside the app, so the AI changes made after it were kept for you to review.`, { error, usage, changes: [...stepChanges(), ...describeOps(executedOps, startState, session.state, opResults)] });
+          return;
+        }
+        // Changes after the step that could not be confirmed undone (the project taken over, a save left unsettled):
+        // reopening settles them, and the card never says they are gone.
+        if (after && !r.restored) {
+          await finish('failed', `${said}. ${summary} The changes made after it could not be confirmed undone. Reopen the project and check it before going on.`, { error, usage, changes: stepChanges() });
+          return;
+        }
+        // The step stays, and the request ended before it finished: partly done, whatever came after the step.
+        const left = [...evidence, ...notMade()];
+        await finish('partial', `${said}. ${summary}${after ? ' The changes made after it were undone.' : ''}`, { error, usage, changes: stepChanges(), ...(left.length ? { checks: left } : {}) });
         return;
       }
       let r: Awaited<ReturnType<typeof session.abortRun>>;
@@ -3019,11 +3078,12 @@ export class Orchestrator {
       msg.text = '';
       // Connecting links can take the project back to how it was: then nothing is kept, and nothing is partial.
       if (!committed) {
-        await finish('failed', `Stopped after ${what} without making any changes.`, { error, usage, checks: [{ status: 'issue', text: `Stopped at ${what} before the request was finished.` }] });
+        if (stepped) await finish('partial', `${steppedText(stepped)}. Stopped after ${what} without making any other changes.`, { error, usage, changes: stepChanges(), checks: [{ status: 'issue', text: `Stopped at ${what} before the request was finished.` }] });
+        else await finish('failed', `Stopped after ${what} without making any changes.`, { error, usage, checks: [{ status: 'issue', text: `Stopped at ${what} before the request was finished.` }] });
         return;
       }
       await finish('partial', `I reached ${what} before finishing, so I stopped here. The changes so far are checked and kept, and you can undo them in one step. Reply "continue" to carry on.`, {
-        changes,
+        changes: [...stepChanges(), ...changes],
         checks: [
           ...buildChecks(diags, unresolved),
           ...links.missing.map((r): ChatCheck => ({ status: 'issue', text: `Links to ${r} do not go anywhere yet.` })),
@@ -3441,7 +3501,7 @@ export class Orchestrator {
           const waiting = carried?.missing ?? [];
           if (signal.aborted) throw new Error('Canceled');
           // A page that was rejected or skipped and never retried counts even if nothing else changed.
-          if (!stepped && !session.runChanged() && (macros.drafts.size || missing().length || waiting.length) && !nudged) {
+          if (!session.runChanged() && (macros.drafts.size || missing().length || waiting.length) && !nudged) {
             resumeForNudge(completenessNudge([], waiting, current.tools.some((t) => t.name === 'upsert_page_with_sections'), [...macros.drafts.keys()], missing(), authority.kind === 'page' ? authority.label : undefined));
             continue outer;
           }
@@ -3535,21 +3595,28 @@ export class Orchestrator {
             const kept = unfinished.length ? (committed ? `The changes made so far are checked and kept.${again}` : `Nothing was changed.${again ? ' Press Continue, or reply "continue", to try again.' : ''}`) : '';
             const summary = unfinished.length ? `This request is not finished yet. ${unfinished.join(' ')} ${kept}` : finalText || 'Done.';
             const left = needs(finalText, !committed);
+            // After a History step, a change the run tried and never made leaves the request partly done (#2012).
+            const refusedAfterStep = !unfinished.length && followUpRefused;
             // Changes kept beside what the answer says still needs Developer mode are part of the request, not all of it
             // (#2049). It is not left unfinished for Continue: what is left waits on the setting, not on another pass.
-            const status = unfinished.length ? (committed ? 'partial' : 'no-changes') : committed && left.needs ? 'partial' : 'completed';
+            const status = unfinished.length ? (committed ? 'partial' : 'no-changes') : (committed && left.needs) || refusedAfterStep ? 'partial' : 'completed';
             // A request left partly for Developer mode is not finished either: no client review edition of it.
-            const review = await captureReview(unfinished.length > 0 || !!left.needs);
+            const review = await captureReview(unfinished.length > 0 || !!left.needs || refusedAfterStep);
+            const notDone: ChatCheck[] = refusedAfterStep ? [{ status: 'issue', text: FOLLOW_UP_REFUSED }] : [];
             // An unfinished request already says so; its check says why no edition was captured.
-            await finish(status, `${summary}${unfinished.length ? '' : reviewSaid(review)}`, { changes: unfinished.length && !committed ? [] : changes, ...reviewFields(review, checks), canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...left });
+            await finish(status, `${summary}${unfinished.length ? '' : reviewSaid(review)}`, { changes: [...stepChanges(), ...(unfinished.length && !committed ? [] : changes)], ...reviewFields(review, [...checks, ...notDone]), canUndo: committed, usage, ...(unfinished.length ? { incomplete: true, unfinished: unfinishedPages(), pendingLinks: macros.pendingLinks } : {}), ...left });
           } else if (stepped) {
             // The request's change was the History step it took (#1405): the author's own step, which Undo and Redo
-            // in the toolbar take back, never this turn's. The run already let go of the project for it.
+            // in the toolbar take back, never this turn's. The run lets go of the project, having changed nothing after it.
+            await completeRun('AI (no changes)');
             msg.text = finalText;
             const said = steppedText(stepped);
-            const left = notMade();
-            const review = await captureReview(left.length > 0);
-            await finish('completed', `${finalText || `${said}.`}${reviewSaid(review)}`, { usage, changes: [{ label: said }], ...reviewFields(review, left) });
+            // A change it tried after the step and never made, a page it did not build, or what it says waits on Developer
+            // mode (#2049), leaves it partly done (#2012).
+            const left = [...notMade(), ...(followUpRefused ? [{ status: 'issue', text: FOLLOW_UP_REFUSED } satisfies ChatCheck] : [])];
+            const dev = needs(finalText, true);
+            const review = await captureReview(left.length > 0 || !!dev.needs);
+            await finish(left.length || dev.needs ? 'partial' : 'completed', `${finalText || `${said}.`}${reviewSaid(review)}`, { usage, changes: stepChanges(), ...reviewFields(review, left), ...dev });
           } else {
             await completeRun('AI (no changes)');
             msg.text = finalText;
@@ -3575,6 +3642,8 @@ export class Orchestrator {
         // Calls are reported in order, and reads that come one after another run together. Only the first change of
         // a turn is applied: each change moves the revision, so later ones in the same turn were planned against stale state.
         let mutationTried = false;
+        /** The History step landed in this response: every change after it here was planned before it (#2012). */
+        let steppedNow = false;
         // An answer that says the author saved edits of their own while it waited (#1281): every change after it in this
         // response was planned before the model knew of them.
         let authorEdited = false;
@@ -3636,11 +3705,20 @@ export class Orchestrator {
             for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, planned) : []) rememberPage(wanted, { ...p, reason: 'skipped' });
             continue;
           }
-          // After a History step, a change is refused for good, never sent again (see host.apply).
-          if (revisionBound && stepped && tools.some((t) => t.name === call.name)) {
-            // A page it would have made is still owed: the card names it.
-            if (call.name === 'apply_operations') for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'rejected' });
-            items.push(resultItem(call, stamp(toolError('CONFLICT', `Not applied: this request ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)}, its one change, so it can change nothing more. Tell the user what was done; they can ask for more changes in a new message.`, { recoverable: false }), readRevision())));
+          // A change sent beside the History step in the same response was planned against the project before it (#2012):
+          // it is sent back, to be made in the next step against what the step left.
+          if (mutating && stepped && steppedNow && call.name !== 'step_history' && tools.some((t) => t.name === call.name)) {
+            const skipped = stamp(
+              toolError(
+                'STALE_REVISION',
+                `Skipped, not applied: step_history ${stepped.direction === 'undo' ? 'undid' : 'redid'} ${steppedName(stepped)} earlier in this response, so this change was planned against the project before that. Read again whatever it changes, then send it in your next step, against the current revision (${readRevision()}).`
+              ),
+              readRevision()
+            );
+            learnResult(call, skipped);
+            items.push(resultItem(call, skipped));
+            // Which pages it would create is read from the project the step left, as its retry will be.
+            for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, readState()) : []) rememberPage(wanted, { ...p, reason: 'skipped' });
             continue;
           }
           if (revisionBound && mutationTried) {
@@ -3694,6 +3772,8 @@ export class Orchestrator {
           if (outcome.ok && outcome.mutated) {
             // Whatever comes later in this turn was planned against the revision this just moved.
             mutationTried = true;
+            if (call.name === 'step_history') steppedNow = true;
+            else if (stepped) landedAfterStep = true;
             mutated = true;
             executedOps.push(...(outcome.ops ?? []));
             opResults.push(...(outcome.results ?? (outcome.ops ?? []).map(() => ({}))));
@@ -3731,8 +3811,8 @@ export class Orchestrator {
             // Only a change that keeps failing ends the run; a read or check that fails (a preview that is
             // not running) costs a step but never throws away the work.
             // A tool this step did not offer never ran, so it says nothing about the change itself.
-            // After a History step every change is refused for good: that is no failure of the change itself.
-            const counts = mutating && offered && !stepped;
+            // A second History step, refused, is no failure of the change: it never ends the run and its work.
+            const counts = mutating && offered && !(stepped && call.name === 'step_history');
             // A rejected batch is all or nothing: the pages it would have created are still owed.
             if (mutating && offered && call.name === 'apply_operations') for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'rejected' });
             const n = counts ? (failures.get(key) ?? 0) + 1 : 0;
@@ -3793,6 +3873,8 @@ async function withCodePartTexts(session: RunSession, authority: Authority): Pro
 }
 
 /** How a History step a request took is named: its entry's label, or how many it took. */
+/** What the card says of a change a request tried after its History step and never made (#2012). */
+const FOLLOW_UP_REFUSED = 'A change this request tried after that step was not made. Ask for it again in a new message.';
 const steppedName = (s: { steps: number; label?: string }) => (s.label ? `"${s.label}"` : `${s.steps} changes`);
 /** The step, said on the result card (#1405). */
 const steppedText = (s: { direction: 'undo' | 'redo'; steps: number; label?: string }) => `${s.direction === 'undo' ? 'Undid' : 'Redid'} ${steppedName(s)}`;
