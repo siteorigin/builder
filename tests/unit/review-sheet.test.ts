@@ -7,19 +7,19 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { REVIEW_SHEET_NOTE, reviewSheet } from '../../src/main/review-sheet';
-import type { ReviewEditionManifest } from '../../src/shared/review-edition';
+import type { ReviewCopy, ReviewEditionManifest } from '../../src/shared/review-edition';
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 const png = (what: string) => Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.from(what)]);
 
-/** The whole sheet of an edition whose pictures are `images`, by file. */
-async function reviewSheetHtml({ manifest, images }: { manifest: ReviewEditionManifest; images: Map<string, Buffer> }): Promise<string> {
+/** The whole sheet of an edition whose pictures are `images`, and whose pictures' text is `copies`, by file. */
+async function reviewSheetHtml({ manifest, images, copies = new Map() }: { manifest: ReviewEditionManifest; images: Map<string, Buffer>; copies?: Map<string, ReviewCopy> }): Promise<string> {
   let html = '';
-  for await (const chunk of reviewSheet(manifest, async (c) => images.get(c.file)!)) html += chunk;
+  for await (const chunk of reviewSheet(manifest, async (c) => images.get(c.file)!, async (c) => (c.copy ? copies.get(c.copy.file)! : null))) html += chunk;
   return html;
 }
 
-function edition(): { manifest: ReviewEditionManifest; images: Map<string, Buffer> } {
+function edition(): { manifest: ReviewEditionManifest; images: Map<string, Buffer>; copies: Map<string, ReviewCopy> } {
   const a = png('home desktop');
   const b = png('home tablet');
   const manifest: ReviewEditionManifest = {
@@ -37,26 +37,8 @@ function edition(): { manifest: ReviewEditionManifest; images: Map<string, Buffe
       { label: 'Tablet', width: 768 }
     ],
     captures: [
-      {
-        route: '/',
-        width: 1440,
-        status: 'captured',
-        file: 'images/001-1440.png',
-        height: 900,
-        sha256: sha(a),
-        copy: {
-          blocks: [
-            { type: 'heading', level: 1, text: 'Follow the covered route' },
-            { type: 'text', text: 'Take the <b>lift</b> to level 2 & follow the signs.' },
-            { type: 'item', text: 'Step-free entrance' },
-            { type: 'item', text: 'Ramp at the back' },
-            { type: 'heading', level: 4, text: 'Opening hours' },
-            { type: 'text', text: 'Every day, 9 to 5.' }
-          ],
-          complete: true
-        }
-      },
-      { route: '/', width: 768, status: 'captured', file: 'images/001-768.png', height: 1400, sha256: sha(b), copy: { blocks: [{ type: 'text', text: 'Tablet words' }], complete: true } },
+      { route: '/', width: 1440, status: 'captured', file: 'images/001-1440.png', height: 900, sha256: sha(a), copy: { file: 'text/001-1440.json', sha256: 'c'.repeat(64) } },
+      { route: '/', width: 768, status: 'captured', file: 'images/001-768.png', height: 1400, sha256: sha(b), copy: { file: 'text/001-768.json', sha256: 'd'.repeat(64) } },
       { route: '/a/<script>alert(1)</script>/', width: 1440, status: 'unavailable', reason: 'assets', detail: 'GET https://cdn.example/x.css 404' },
       { route: '/a/<script>alert(1)</script>/', width: 768, status: 'unavailable', reason: 'timeout', detail: 'The page took too long.' }
     ],
@@ -68,6 +50,26 @@ function edition(): { manifest: ReviewEditionManifest; images: Map<string, Buffe
     images: new Map([
       ['images/001-1440.png', a],
       ['images/001-768.png', b]
+    ]),
+    copies: new Map<string, ReviewCopy>([
+      [
+        'text/001-1440.json',
+        {
+          blocks: [
+            { type: 'heading', level: 1, text: 'Follow the covered route' },
+            { type: 'text', text: 'Take the <b>lift</b> to level 2 & follow the signs.' },
+            { type: 'item', list: 0, ordered: false, text: 'Step-free entrance' },
+            { type: 'item', list: 0, ordered: false, text: 'Ramp at the back' },
+            { type: 'item', list: 1, ordered: true, text: 'Take the lift' },
+            { type: 'item', list: 1, ordered: true, text: 'Turn left' },
+            { type: 'heading', level: 4, text: 'Opening hours' },
+            { type: 'text', text: 'Every day, 9 to 5.' },
+            { type: 'item', list: 2, ordered: false, text: 'Last item' }
+          ],
+          complete: true
+        }
+      ],
+      ['text/001-768.json', { blocks: [{ type: 'text', text: 'Tablet words' }], complete: true }]
     ])
   };
 }
@@ -124,9 +126,10 @@ describe('the offline review sheet', () => {
     // After the pictures, labelled with the page and the width the text was read at.
     expect(page1.indexOf('<div class="copy" role="region" aria-labelledby="copy-1">')).toBeGreaterThan(page1.lastIndexOf('<figure'));
     expect(page1).toContain('<strong id="copy-1">Text of Home &#34;first&#34;</strong>, as shown at Wide &#60;desk&#62; · 1440 px:</p>');
-    // The page's headings under the page's own title (an h2): its h1 an h3, its h4 an h6.
+    // The page's headings under the page's own title (an h2): its h1 an h3, its h4 an h6. Each list its own, numbered
+    // or not, closed at the end of the text too.
     expect(page1).toContain(
-      '<h3>Follow the covered route</h3><p>Take the &#60;b&#62;lift&#60;/b&#62; to level 2 &#38; follow the signs.</p><ul><li>Step-free entrance</li><li>Ramp at the back</li></ul><h6>Opening hours</h6><p>Every day, 9 to 5.</p></div>'
+      '<h3>Follow the covered route</h3><p>Take the &#60;b&#62;lift&#60;/b&#62; to level 2 &#38; follow the signs.</p><ul><li>Step-free entrance</li><li>Ramp at the back</li></ul><ol><li>Take the lift</li><li>Turn left</li></ol><h6>Opening hours</h6><p>Every day, 9 to 5.</p><ul><li>Last item</li></ul></div>'
     );
     // One text per page: not the tablet's as well.
     expect(page1).not.toContain('Tablet words');
@@ -135,18 +138,31 @@ describe('the offline review sheet', () => {
     expect(page2).toContain('Text of &#60;img src=x onerror=alert(1)&#62;</strong>: not recorded, as no picture of this page could be taken.');
   });
 
-  it('takes the text from the next width when the first is not pictured, and says when a page has none, it could not be read, or is cut short', async () => {
-    const { manifest, images } = edition();
+  it('takes the text from the next width when the first has none, and says when a page has none, it could not be read, or is cut short', async () => {
+    const { manifest, images, copies } = edition();
     const [desk, tablet] = manifest.captures as Array<Extract<ReviewEditionManifest['captures'][number], { status: 'captured' }>>;
     const unavailable = { route: '/', width: 1440, status: 'unavailable' as const, reason: 'fonts' as const, detail: 'x' };
-    const sheet = (captures: ReviewEditionManifest['captures']) => reviewSheetHtml({ manifest: { ...manifest, routes: manifest.routes.slice(0, 1), captures }, images });
+    const empty = { file: 'text/empty.json', sha256: 'e'.repeat(64) };
+    const cut = { file: 'text/cut.json', sha256: 'f'.repeat(64) };
+    copies.set(empty.file, { blocks: [], complete: true });
+    copies.set(cut.file, { blocks: [{ type: 'heading', level: 1, text: 'Follow the covered route' }], complete: false });
+    const sheet = (captures: ReviewEditionManifest['captures']) => reviewSheetHtml({ manifest: { ...manifest, routes: manifest.routes.slice(0, 1), captures }, images, copies });
     expect(await sheet([unavailable, tablet])).toContain('Text of Home &#34;first&#34;</strong>, as shown at Tablet · 768 px:</p><p>Tablet words</p>');
-    // The first width with any text read, past one that read none.
+    // The first width with any text read, past one whose text could not be read, or that read none.
     expect(await sheet([{ ...desk, copy: null }, tablet])).toContain('as shown at Tablet · 768 px:</p><p>Tablet words</p>');
-    expect(await sheet([{ ...desk, copy: { blocks: [], complete: true } }, { ...tablet, copy: { blocks: [], complete: true } }])).toContain('</strong>: the page shows no text at Wide &#60;desk&#62; · 1440 px.</p>');
+    expect(await sheet([{ ...desk, copy: empty }, tablet])).toContain('as shown at Tablet · 768 px:</p><p>Tablet words</p>');
+    expect(await sheet([{ ...desk, copy: empty }, { ...tablet, copy: empty }])).toContain('</strong>: no text was found in the page’s main content at Wide &#60;desk&#62; · 1440 px.</p>');
     expect(await sheet([{ ...desk, copy: null }, { ...tablet, copy: null }])).toContain('</strong>: its text could not be read at Wide &#60;desk&#62; · 1440 px. The picture shows it.</p>');
-    const cut = await sheet([{ ...desk, copy: { blocks: desk.copy!.blocks.slice(0, 1), complete: false } }, tablet]);
-    expect(cut).toContain('<h3>Follow the covered route</h3><p class="copy-from">The page has more text than this edition keeps. The picture shows all of it.</p></div>');
+    expect(await sheet([{ ...desk, copy: cut }, tablet])).toContain('<h3>Follow the covered route</h3><p class="copy-from">The page has more text than this edition keeps. The picture shows all of it.</p></div>');
+  });
+
+  it('reads each width’s text only until one has any', async () => {
+    const { manifest, images, copies } = edition();
+    const read: string[] = [];
+    let html = '';
+    for await (const chunk of reviewSheet(manifest, async (c) => images.get(c.file)!, async (c) => (read.push(c.copy!.file), copies.get(c.copy!.file)!))) html += chunk;
+    expect(html).toContain('Follow the covered route');
+    expect(read).toEqual(['text/001-1440.json']);
   });
 
   it('lists no pages for a single page, and names a site without a name as a website', async () => {
@@ -161,11 +177,15 @@ describe('the offline review sheet', () => {
   it('reads each picture only when its place comes, and stops at one that fails its check', async () => {
     const { manifest, images } = edition();
     const read: string[] = [];
-    const chunks = reviewSheet(manifest, async (c) => {
-      read.push(c.file);
-      if (c.file === 'images/001-768.png') throw new Error('changed');
-      return images.get(c.file)!;
-    });
+    const chunks = reviewSheet(
+      manifest,
+      async (c) => {
+        read.push(c.file);
+        if (c.file === 'images/001-768.png') throw new Error('changed');
+        return images.get(c.file)!;
+      },
+      async () => null
+    );
     expect((await chunks.next()).value).toContain('<h1>');
     expect(read).toEqual([]);
     await expect((async () => { for await (const _ of chunks) void _; })()).rejects.toThrow('changed');

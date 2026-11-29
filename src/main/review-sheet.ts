@@ -13,7 +13,7 @@ import { promises as fs } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { escapeHtml } from '@shared/status-page';
 import { renameReplacing, syncDir } from './project/fsutil';
-import { REVIEW_REASON_WORDS, type ReviewCapture, type ReviewEditionManifest, type ReviewWidth } from '@shared/review-edition';
+import { REVIEW_REASON_WORDS, type ReviewCapture, type ReviewCopy, type ReviewEditionManifest, type ReviewWidth } from '@shared/review-edition';
 
 /** A captured picture of the edition. */
 type Captured = Extract<ReviewCapture, { status: 'captured' }>;
@@ -79,37 +79,50 @@ const sheetLevel = (level: number) => Math.min(6, level + 2);
 /**
  * The text a page shows (#1863), as headings, paragraphs and lists a reader can select, search and hear, after its
  * pictures: as laid out at the first width it was pictured at with any text read (a page can show other words at
- * another width, so the width is named), since that is the picture it stands beside first.
+ * another width, so the width is named), since that is the picture it stands beside first. Each width's text is read
+ * (`readCopy`) only when it is needed.
  */
-function pageCopy(i: number, title: string, captures: ReviewCapture[], widths: ReviewWidth[]): string {
-  const taken = captures.flatMap((c, j) => (c.status === 'captured' ? [j] : []));
-  const at = taken.find((j) => !!(captures[j] as Captured).copy?.blocks.length) ?? taken[0] ?? -1;
+async function pageCopy(i: number, title: string, captures: ReviewCapture[], widths: ReviewWidth[], readCopy: (c: Captured) => Promise<ReviewCopy | null>): Promise<string> {
   const open = `<div class="copy" role="region" aria-labelledby="copy-${i}">`;
   const label = `<strong id="copy-${i}">Text of ${escapeHtml(title)}</strong>`;
-  if (at < 0) return `${open}<p class="copy-from">${label}: not recorded, as no picture of this page could be taken.</p></div>`;
-  const copy = (captures[at] as Captured).copy;
-  const width = `${escapeHtml(widths[at].label)} · ${widths[at].width} px`;
+  // Each width's text is read only until one has any; the first width pictured stands in when none has.
+  let chosen: { at: number; copy: ReviewCopy | null } | null = null;
+  for (const [j, c] of captures.entries()) {
+    if (c.status !== 'captured') continue;
+    const copy = await readCopy(c);
+    if (!chosen || (copy?.blocks.length && !chosen.copy?.blocks.length)) chosen = { at: j, copy };
+    if (copy?.blocks.length) break;
+  }
+  if (!chosen) return `${open}<p class="copy-from">${label}: not recorded, as no picture of this page could be taken.</p></div>`;
+  const { copy } = chosen;
+  const width = `${escapeHtml(widths[chosen.at].label)} · ${widths[chosen.at].width} px`;
   if (!copy) return `${open}<p class="copy-from">${label}: its text could not be read at ${width}. The picture shows it.</p></div>`;
-  const blocks = copy.blocks;
-  if (!blocks.length && copy.complete) return `${open}<p class="copy-from">${label}: the page shows no text at ${width}.</p></div>`;
+  if (!copy.blocks.length && copy.complete) return `${open}<p class="copy-from">${label}: no text was found in the page’s main content at ${width}.</p></div>`;
   let out = `${open}<p class="copy-from">${label}, as shown at ${width}:</p>`;
-  let list = false;
-  for (const b of blocks) {
-    if (list && b.type !== 'item') out += '</ul>';
-    if (!list && b.type === 'item') out += '<ul>';
-    list = b.type === 'item';
+  /** The list open, by its count on the page and its tag. */
+  let list: { at: number; tag: 'ol' | 'ul' } | null = null;
+  for (const b of copy.blocks) {
+    if (list && (b.type !== 'item' || b.list !== list.at)) {
+      out += `</${list.tag}>`;
+      list = null;
+    }
+    if (b.type === 'item' && !list) {
+      list = { at: b.list, tag: b.ordered ? 'ol' : 'ul' };
+      out += `<${list.tag}>`;
+    }
     const text = escapeHtml(b.text);
     if (b.type === 'heading') out += `<h${sheetLevel(b.level)}>${text}</h${sheetLevel(b.level)}>`;
     else out += b.type === 'item' ? `<li>${text}</li>` : `<p>${text}</p>`;
   }
-  return `${out}${list ? '</ul>' : ''}${copy.complete ? '' : '<p class="copy-from">The page has more text than this edition keeps. The picture shows all of it.</p>'}</div>`;
+  return `${out}${list ? `</${list.tag}>` : ''}${copy.complete ? '' : '<p class="copy-from">The page has more text than this edition keeps. The picture shows all of it.</p>'}</div>`;
 }
 
 /**
  * The sheet's HTML, in pieces to write one after another, titled with the site's name when the edition was made:
- * each captured picture is read (`picture`) only when its place comes, so no more than one is held at a time.
+ * each captured picture, and its text, is read (`picture`, `readCopy`) only when its place comes, so no more than one
+ * picture is held at a time.
  */
-export async function* reviewSheet(m: ReviewEditionManifest, picture: (c: Captured) => Promise<Buffer>): AsyncGenerator<string> {
+export async function* reviewSheet(m: ReviewEditionManifest, picture: (c: Captured) => Promise<Buffer>, readCopy: (c: Captured) => Promise<ReviewCopy | null>): AsyncGenerator<string> {
   const name = m.siteName.trim() || 'Website';
   const shots = m.captures.filter((c) => c.status === 'captured').length;
   const toc = m.routes.length > 1 ? `<nav aria-label="Pages"><ol>${m.routes.map((p, i) => `<li><a href="#page-${i + 1}">${escapeHtml(p.title || p.route)}</a></li>`).join('')}</ol></nav>` : '';
@@ -137,7 +150,7 @@ export async function* reviewSheet(m: ReviewEditionManifest, picture: (c: Captur
     const title = p.title || p.route;
     yield `\n<section class="page" id="page-${i + 1}"><div class="page-head"><h2>${escapeHtml(title)}</h2><span class="route">${escapeHtml(p.route)}</span></div><div class="shots">`;
     for (const [j, w] of m.widths.entries()) yield await figure(m.captures[i * n + j], w.label, title, picture);
-    yield `</div>${pageCopy(i + 1, title, m.captures.slice(i * n, i * n + n), m.widths)}</section>\n`;
+    yield `</div>${await pageCopy(i + 1, title, m.captures.slice(i * n, i * n + n), m.widths, readCopy)}</section>\n`;
   }
   yield [
     `<p class="ident">Edition <code>${escapeHtml(m.editionId)}</code> · revision ${m.revision} · content digest <code>${escapeHtml(m.contentDigest)}</code>. Quote the edition ID when you reply, so your notes are matched to exactly these pictures.</p>`,

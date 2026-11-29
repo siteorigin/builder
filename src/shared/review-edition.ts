@@ -50,40 +50,53 @@ export type ReviewCaptureReason = 'navigation' | 'fonts' | 'assets' | 'too-tall'
 
 /**
  * One block of a pictured page's readable text (#1863), in the page's order: a heading at its level, an item of a
- * list, or any other run of text the page shows. What the offline sheet gives a reader who cannot, or would rather
+ * list (numbered or not, with the list it belongs to counted in the page's order, so two lists side by side stay
+ * two), or any other run of text the page shows. What the offline sheet gives a reader who cannot, or would rather
  * not, read the picture.
  */
-export type ReviewCopyBlock = { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; text: string } | { type: 'item' | 'text'; text: string };
+export type ReviewCopyBlock = { type: 'heading'; level: 1 | 2 | 3 | 4 | 5 | 6; text: string } | { type: 'item'; list: number; ordered: boolean; text: string } | { type: 'text'; text: string };
 
 /**
- * A picture's readable text: its blocks, and whether they are all of it (a page past the limits below, or an edition
- * past its own, keeps only its first blocks). Null when the page's text could not be read: the picture is kept.
+ * A picture's readable text, kept in a file of its own beside the picture (so an edition's manifest stays small
+ * however much a page says): its blocks, and whether they are all of it (a page past the limits below keeps only its
+ * first blocks).
  */
-export type ReviewCopy = { blocks: ReviewCopyBlock[]; complete: boolean } | null;
+export interface ReviewCopy {
+  blocks: ReviewCopyBlock[];
+  complete: boolean;
+}
 
 /** The most blocks of text kept of one picture, and the most characters: far past a brochure page's copy. */
 export const MAX_REVIEW_COPY_BLOCKS = 2000;
 export const MAX_REVIEW_COPY_CHARS = 50_000;
-/** The most characters of text one edition keeps in all, so its manifest stays far inside what is read of one. */
-export const MAX_EDITION_COPY_CHARS = 2_000_000;
 
-/** Whether `v` is a picture's readable text as an edition records it. */
+const keysAre = (o: object, keys: string[]) => Object.keys(o).length === keys.length && keys.every((k) => Object.hasOwn(o, k));
+
+/** Whether `v` is a picture's readable text as an edition records it, with nothing else in it. */
 export function isReviewCopy(v: unknown): v is ReviewCopy {
-  if (v === null) return true;
-  const o = v as { blocks?: unknown; complete?: unknown } | undefined;
-  if (!o || typeof o !== 'object' || typeof o.complete !== 'boolean' || !Array.isArray(o.blocks) || o.blocks.length > MAX_REVIEW_COPY_BLOCKS) return false;
+  const o = v as { blocks?: unknown; complete?: unknown } | null;
+  if (!o || typeof o !== 'object' || !keysAre(o, ['blocks', 'complete']) || typeof o.complete !== 'boolean' || !Array.isArray(o.blocks) || o.blocks.length > MAX_REVIEW_COPY_BLOCKS) return false;
   let chars = 0;
-  for (const b of o.blocks as Array<Partial<{ type: string; level: number; text: string }> | null>) {
-    if (!b || typeof b.text !== 'string' || !b.text) return false;
+  for (const b of o.blocks as Array<Record<string, unknown> | null>) {
+    if (!b || typeof b !== 'object' || typeof b.text !== 'string' || !b.text) return false;
     chars += b.text.length;
-    if (b.type === 'heading' ? !(Number.isInteger(b.level) && b.level! >= 1 && b.level! <= 6) : b.type !== 'item' && b.type !== 'text') return false;
+    const ok =
+      b.type === 'heading'
+        ? keysAre(b, ['type', 'level', 'text']) && Number.isInteger(b.level) && (b.level as number) >= 1 && (b.level as number) <= 6
+        : b.type === 'item'
+          ? keysAre(b, ['type', 'list', 'ordered', 'text']) && Number.isInteger(b.list) && (b.list as number) >= 0 && typeof b.ordered === 'boolean'
+          : b.type === 'text' && keysAre(b, ['type', 'text']);
+    if (!ok) return false;
   }
   return chars <= MAX_REVIEW_COPY_CHARS;
 }
 
-/** One page at one width: its picture in the edition's folder with the text it shows, or why there is none. */
+/**
+ * One page at one width: its picture in the edition's folder, and the file of the text it shows (null when the page's
+ * text could not be read: the picture is kept all the same), or why there is none.
+ */
 export type ReviewCapture =
-  | { route: string; width: number; status: 'captured'; file: string; height: number; sha256: string; copy: ReviewCopy }
+  | { route: string; width: number; status: 'captured'; file: string; height: number; sha256: string; copy: { file: string; sha256: string } | null }
   | { route: string; width: number; status: 'unavailable'; reason: ReviewCaptureReason; detail: string };
 
 /** What an edition's manifest.json says. */
@@ -229,7 +242,7 @@ export function reviewDigestInput(m: Pick<ReviewEditionManifest, 'siteName' | 's
     m.basePath,
     m.routes.map((p) => [p.route, p.title]),
     m.widths.map((w) => [w.width, w.label]),
-    m.captures.map((c) => (c.status === 'captured' ? [c.route, c.width, c.status, c.height, c.file, c.sha256, c.copy && [c.copy.complete, c.copy.blocks.map((b) => (b.type === 'heading' ? [b.type, b.level, b.text] : [b.type, b.text]))]] : [c.route, c.width, c.status, c.reason]))
+    m.captures.map((c) => (c.status === 'captured' ? [c.route, c.width, c.status, c.height, c.file, c.sha256, c.copy && [c.copy.file, c.copy.sha256]] : [c.route, c.width, c.status, c.reason]))
   ]);
 }
 

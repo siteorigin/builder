@@ -60,7 +60,7 @@ const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@engine/apply');
 const { withPublished } = await import('@shared/published');
 const { REVIEWS_DIR, reviewDigestInput, isReviewEditionId } = await import('@shared/review-edition');
-const { copyAllowance, listReviewEditions, reviewSiteDigest, writeReviewEdition } = await import('../../src/main/review-edition');
+const { listReviewEditions, reviewSiteDigest, writeReviewEdition } = await import('../../src/main/review-edition');
 const { writeReviewSheet } = await import('../../src/main/review-sheet');
 const { StaticPreviews } = await import('../../src/main/static-preview');
 type ReviewShot = import('../../src/main/review-shot').ReviewShot;
@@ -104,7 +104,7 @@ function fakePng(width: number, height: number, what: string): Buffer {
  * The hidden window's stand-in: reads the page it is sent to over HTTP and pictures what it served (a picture of the
  * page's own HTML), or reports the page unavailable at the widths `unavailable` names for its address.
  */
-function fakeShooter(opts: { unavailable?: Record<string, number[]>; throws?: Record<string, number[]>; hold?: Promise<void>; holdAt?: number; mark?: string; words?: string } = {}) {
+function fakeShooter(opts: { unavailable?: Record<string, number[]>; throws?: Record<string, number[]>; hold?: Promise<void>; holdAt?: number; mark?: string; words?: string; complete?: boolean } = {}) {
   const seen: Array<{ url: string; width: number; status: number; body: string }> = [];
   /** Every picture asked for, whether or not its page could be read. */
   const asked: string[] = [];
@@ -118,7 +118,7 @@ function fakeShooter(opts: { unavailable?: Record<string, number[]>; throws?: Re
     if (opts.unavailable?.[path]?.includes(width)) return { ok: false, reason: 'fonts', detail: 'Some fonts failed to load: Brand Sans.' };
     if (opts.throws?.[path]?.includes(width)) throw new Error('the window went away');
     // The page's words as read where it was pictured: its address as a heading, and a line of its own.
-    const copy = { blocks: [{ type: 'heading' as const, level: 1 as const, text: `Page ${decodeURI(path)}` }, { type: 'text' as const, text: `${opts.words ?? 'Words'} at ${width}` }], complete: true };
+    const copy = { blocks: [{ type: 'heading' as const, level: 1 as const, text: `Page ${decodeURI(path)}` }, { type: 'text' as const, text: `${opts.words ?? 'Words'} at ${width}` }], complete: opts.complete ?? true };
     return { ok: true, png: fakePng(width, 1000, `${width}:${body}${opts.mark ?? ''}`), height: 1000, copy };
   };
   return { shoot, seen, asked };
@@ -207,14 +207,15 @@ describe('capturing a review edition', () => {
       expect(x.sha256).toBe(sha(bytes));
       expect(bytes.subarray(24).toString()).toBe(`${x.width}:${seen.find((s) => new URL(s.url).pathname === `/client${x.route}` && s.width === x.width)!.body}`);
     }
-    expect(filesIn(r.path)).toEqual(['images/001-1440.png', 'images/001-390.png', 'images/002-1440.png', 'images/002-390.png', 'manifest.json']);
-    // Each picture keeps the words its page showed at its width (#1863).
-    expect(m.captures.map((x) => x.status === 'captured' && x.copy?.blocks.map((b) => b.text))).toEqual([
-      ['Page /client/', 'Words at 1440'],
-      ['Page /client/', 'Words at 390'],
-      ['Page /client/about/', 'Words at 1440'],
-      ['Page /client/about/', 'Words at 390']
-    ]);
+    expect(filesIn(r.path)).toEqual(['images/001-1440.png', 'images/001-390.png', 'images/002-1440.png', 'images/002-390.png', 'manifest.json', 'text/001-1440.json', 'text/001-390.json', 'text/002-1440.json', 'text/002-390.json']);
+    // Each picture keeps the words its page showed at its width in a file of their own, with its digest (#1863).
+    for (const x of m.captures) {
+      if (x.status !== 'captured') continue;
+      expect(x.copy?.file).toBe(x.file.replace(/^images\/(.*)\.png$/, 'text/$1.json'));
+      const bytes = readFileSync(join(r.path, x.copy!.file));
+      expect(x.copy!.sha256).toBe(sha(bytes));
+      expect(JSON.parse(bytes.toString())).toEqual({ blocks: [{ type: 'heading', level: 1, text: `Page /client${x.route}` }, { type: 'text', text: `Words at ${x.width}` }], complete: true });
+    }
     expect(JSON.parse(readFileSync(join(r.path, 'manifest.json'), 'utf8'))).toEqual(m);
     expect(m.contentDigest).toBe(sha(reviewDigestInput(m)));
     expect(m.siteDigest).toMatch(/^[0-9a-f]{64}$/);
@@ -236,7 +237,7 @@ describe('capturing a review edition', () => {
     if (!r.ok) return;
     expect(r.edition.captures[1]).toEqual({ route: '/', width: 390, status: 'unavailable', reason: 'failed', detail: 'The page could not be captured: the window went away' });
     expect(r.edition.captures[3]).toEqual({ route: '/about/', width: 390, status: 'unavailable', reason: 'fonts', detail: 'Some fonts failed to load: Brand Sans.' });
-    expect(filesIn(r.path)).toEqual(['images/001-1440.png', 'images/002-1440.png', 'manifest.json']);
+    expect(filesIn(r.path)).toEqual(['images/001-1440.png', 'images/002-1440.png', 'manifest.json', 'text/001-1440.json', 'text/002-1440.json']);
     expect(r.edition.basePath).toBe('');
     expect(r.path.startsWith(join(dir, REVIEWS_DIR))).toBe(true);
   });
@@ -557,25 +558,19 @@ describe('writing a review edition', () => {
       // The same pictures with other words read from them (#1863): another edition.
       const w = await write(s, project, new Date('2026-11-27T12:45:00.000Z'), { shoot: fakeShooter({ words: 'Other words' }).shoot });
       expect(w.manifest.contentDigest).not.toBe(c.manifest.contentDigest);
+      const cut = await write(s, project, new Date('2026-11-27T12:50:00.000Z'), { shoot: fakeShooter({ complete: false }).shoot });
+      expect(cut.manifest.contentDigest).not.toBe(c.manifest.contentDigest);
+      // A page whose text could not be read keeps its picture, with no text file.
+      const unread = await write(s, project, new Date('2026-11-27T12:55:00.000Z'), { shoot: async (url, width) => ({ ...((await fakeShooter().shoot(url, width)) as Extract<ReviewShot, { ok: true }>), copy: null }) });
+      expect(unread.manifest.captures.map((x) => x.status === 'captured' && x.copy)).toEqual([null, null]);
+      expect(filesIn(unread.dir)).toEqual(['images/001-1440.png', 'images/002-1440.png', 'manifest.json']);
+      expect(unread.manifest.contentDigest).not.toBe(c.manifest.contentDigest);
       // A title changed, with the same pictures: another edition.
       const d = await write(s, project, new Date('2026-11-27T13:00:00.000Z'), { pages: [{ route: '/', title: 'Start' }, { route: '/über/', title: 'Über uns' }] });
       expect(d.manifest.contentDigest).not.toBe(c.manifest.contentDigest);
     } finally {
       s.stop();
     }
-  });
-
-  it('keeps each picture’s words while the edition’s allowance lasts, then the first blocks that fit, marked as cut short (#1863)', () => {
-    const keep = copyAllowance(10);
-    const text = (t: string) => ({ type: 'text' as const, text: t });
-    expect(keep({ blocks: [text('abcd')], complete: true })).toEqual({ blocks: [text('abcd')], complete: true });
-    expect(keep({ blocks: [text('efg'), text('hijk')], complete: true })).toEqual({ blocks: [text('efg')], complete: false });
-    // Spent: later pictures keep none of their words, and say so; one whose words could not be read stays so.
-    expect(keep({ blocks: [text('xyz')], complete: true })).toEqual({ blocks: [text('xyz')], complete: true });
-    expect(keep({ blocks: [text('l')], complete: true })).toEqual({ blocks: [], complete: false });
-    expect(keep(null)).toBeNull();
-    // A page that was already cut short stays marked so.
-    expect(copyAllowance(10)({ blocks: [text('a')], complete: false })).toEqual({ blocks: [text('a')], complete: false });
   });
 
   it('puts nothing in place when it is called off at the last moment, and lists only whole editions', async () => {
@@ -762,15 +757,29 @@ describe('saving a review edition as its offline sheet (#1134)', () => {
     expect(await c.exportReviewSheet(edition.editionId, dest)).toEqual(changed);
     writeFileSync(manifest, whole.replace('"siteName": "Bookshop"', '"siteName": "Bookshop Ltd"'));
     expect(await c.exportReviewSheet(edition.editionId, dest)).toEqual(changed);
-    // Only the words read from a page changed (#1863): the sheet would put other text beside the pictures.
-    expect(whole).toContain('"text": "Words at 1440"');
-    writeFileSync(manifest, whole.replace('"text": "Words at 1440"', '"text": "Other words at 1440"'));
+    writeFileSync(manifest, whole);
+    // Only the words read from a page changed, or gone (#1863): the sheet would put other text beside the pictures.
+    const words = join(path, (edition.captures.filter((x) => x.status === 'captured').at(-1) as { copy: { file: string } }).copy.file);
+    const wordsBytes = readFileSync(words);
+    writeFileSync(words, wordsBytes.toString().replace('Words at 1440', 'Other words at 1440'));
     expect(await c.exportReviewSheet(edition.editionId, dest)).toEqual(changed);
+    rmSync(words);
+    expect(await c.exportReviewSheet(edition.editionId, dest)).toEqual(changed);
+    writeFileSync(words, wordsBytes);
     // Two pictures given one file, with a digest made to match: not an edition at all.
     const m = JSON.parse(whole) as Manifest;
     const twice = { ...m, captures: m.captures.map((x) => (x.status === 'captured' ? { ...x, file: (m.captures[0] as { file: string }).file, sha256: (m.captures[0] as { sha256: string }).sha256 } : x)) };
     writeFileSync(manifest, JSON.stringify({ ...twice, contentDigest: sha(reviewDigestInput(twice)) }));
     expect(await c.exportReviewSheet(edition.editionId, dest)).toEqual({ ok: false, message: 'That review edition is no longer in this project.' });
+    writeFileSync(manifest, whole);
+    // Words of the right digest that are not text an edition keeps.
+    const odd = { ...m, captures: m.captures.map((x) => (x.status === 'captured' && x.copy ? { ...x, copy: { ...x.copy, sha256: sha(Buffer.from('{"blocks":[{"type":"text","text":"x","extra":1}],"complete":true}')) } } : x)) };
+    const oddWords = join(path, (m.captures.find((x) => x.status === 'captured') as { copy: { file: string } }).copy.file);
+    const oddBytes = readFileSync(oddWords);
+    writeFileSync(oddWords, '{"blocks":[{"type":"text","text":"x","extra":1}],"complete":true}');
+    writeFileSync(manifest, JSON.stringify({ ...odd, contentDigest: sha(reviewDigestInput(odd)) }));
+    expect(await c.exportReviewSheet(edition.editionId, dest)).toEqual(changed);
+    writeFileSync(oddWords, oddBytes);
     writeFileSync(manifest, whole);
     expect(readFileSync(dest, 'utf8')).toBe('the earlier sheet');
     // Put back as it was, it saves.

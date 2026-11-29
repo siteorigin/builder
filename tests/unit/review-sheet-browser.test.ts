@@ -58,7 +58,7 @@ describe.runIf(browserInstalled)('the offline review sheet in a browser', () => 
       shoot: async (url, width) => {
         const key = `${new URL(url).pathname} ${width}`;
         if (!pictures[key]) return { ok: false, reason: 'fonts', detail: 'Brand Sans failed.' };
-        const copy = key === '/ 1440' ? { blocks: [{ type: 'heading' as const, level: 1 as const, text: 'Follow the covered route' }, { type: 'text' as const, text: 'Enter by the north gate and keep left under the canopy.' }], complete: true } : { blocks: [{ type: 'text' as const, text: `Words of ${key}` }], complete: true };
+        const copy = key === '/ 1440' ? { blocks: [{ type: 'heading' as const, level: 1 as const, text: 'Follow the covered route' }, { type: 'text' as const, text: 'Enter by the north gate and keep left under the canopy.' }, { type: 'item' as const, list: 0, ordered: true, text: 'Through the gate' }], complete: true } : { blocks: [{ type: 'text' as const, text: `Words of ${key}` }], complete: true };
         return { ok: true, png: pictures[key], height: (await sharp(pictures[key]).metadata()).height!, copy };
       },
       work: temp('work')
@@ -68,7 +68,7 @@ describe.runIf(browserInstalled)('the offline review sheet in a browser', () => 
     // The file alone, as it arrives in a client's Downloads.
     const downloads = temp('downloads');
     const file = join(downloads, 'review.html');
-    expect(await writeReviewSheet(file, reviewSheet(opened.manifest, opened.picture), { fresh: true, stillOpen: () => true })).toBe('written');
+    expect(await writeReviewSheet(file, reviewSheet(opened.manifest, opened.picture, opened.copy), { fresh: true, stillOpen: () => true })).toBe('written');
     expect(readdirSync(downloads)).toEqual(['review.html']);
 
     const context = await browser.newContext({ offline: true, viewport: { width: 1600, height: 1000 } });
@@ -109,6 +109,9 @@ describe.runIf(browserInstalled)('the offline review sheet in a browser', () => 
       const tree = await page.locator('main').ariaSnapshot();
       expect(tree).toContain('heading "Follow the covered route" [level=3]');
       expect(tree).toContain('Enter by the north gate and keep left under the canopy.');
+      expect(await home.getByRole('list').getByRole('listitem').allInnerTexts()).toEqual(['Through the gate']);
+      // Text a reader can select, as any page's.
+      expect(await home.evaluate('(el) => getComputedStyle(el).userSelect')).not.toBe('none');
       // The list of pages leads to each one on the sheet itself.
       await page.getByRole('link', { name: 'About us' }).click();
       expect(page.url()).toBe(`${pathToFileURL(file).href}#page-2`);

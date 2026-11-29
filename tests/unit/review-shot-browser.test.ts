@@ -67,24 +67,31 @@ beforeAll(async () => {
     'copy/index.html',
     page(
       'Copy',
-      '.desk{display:block}.phone{display:none}@media (max-width: 600px){.desk{display:none}.phone{display:block}}.badge{display:inline-block;padding:0 4px}.btn{display:inline-block}',
+      '.desk{display:block}.phone{display:none}@media (max-width: 600px){.desk{display:none}.phone{display:block}}.badge{display:inline-block;padding:0 4px}.btn{display:inline-block}.flex{display:inline-flex}',
       `<header><nav><a href="/">Site menu</a></nav></header>
       <main id="main">
         <h1>Follow the <span class="badge">covered</span> route</h1>
-        <p>Take the <em>covered</em> <strong>route</strong> from the car park,<br>then the lift to level 2.</p>
-        <ul><li>Step-free entrance</li><li><p>Ramp at the back</p></li></ul>
+        <p>Take the <em>covered</em> <strong>route</strong> from the car park,<br>then the lift to <a class="flex" href="#"><span>level 2</span></a>.</p>
+        <ul><li>Step-free entrance</li><li><p>Ramp at the back</p><p>with a rail</p></li></ul>
+        <ul><li>Second list</li></ul>
+        <ol><li>Take the lift</li><li>Turn left</li></ol>
+        <h2>First<span style="display:block">Second</span>Third</h2>
         <div><span style="display:contents"><span>Shown through a wrapper</span></span></div>
-        <div>Call us <a class="btn" href="#">Book now</a> today</div>
+        <div>Call us<a class="btn" href="#">Book now</a>today</div>
+        <div>Before a box<div style="height:1em"></div>after it</div>
+        <details><summary>More</summary>Folded words</details>
         <p class="desk">Wide directions</p><p class="phone">Phone directions</p>
         <p hidden>Hidden words</p><p style="opacity:0">Faded words</p><p aria-hidden="true">Decorative words</p>
-        <p style="visibility:hidden">Invisible <span style="visibility:visible">but this</span></p>
-        <h2>Opening   hours</h2>
+        <div style="visibility:hidden">Invisible <span style="visibility:visible">but this</span></div>
+        <h3>Opening   hours</h3>
         <script>window.secret = "Script words";</script>
         <select><option>Option words</option></select>
       </main>
       <footer><p>Footer words</p></footer>`
     )
   );
+  put('plain-main/index.html', page('Plain main', '', '<p>Outside</p><main><p>Inside</p></main>'));
+  put('hidden-main/index.html', page('Hidden main', '', '<main aria-hidden="true">Kept from readers<p>and this</p></main>'));
   put('lazy/index.html', page('Lazy', '', `${tall(3000)}<img id="late" loading="lazy" src="/client/blue.png" width="40" height="40" style="display:block">`));
   server = await previews.serve(root, '/client');
   if (browserInstalled) browser = await chromium.launch();
@@ -154,26 +161,32 @@ describe.skipIf(!browserInstalled)('a review page pictured in Chromium', () => {
     const desk = await shoot('copy/', 1440);
     expect(desk.ok).toBe(true);
     if (!desk.ok) return;
-    expect(desk.copy).toEqual({
-      complete: true,
-      blocks: [
-        { type: 'heading', level: 1, text: 'Follow the covered route' },
-        { type: 'text', text: 'Take the covered route from the car park, then the lift to level 2.' },
-        { type: 'item', text: 'Step-free entrance' },
-        { type: 'item', text: 'Ramp at the back' },
-        { type: 'text', text: 'Shown through a wrapper' },
-        { type: 'text', text: 'Call us Book now today' },
-        { type: 'text', text: 'Wide directions' },
-        { type: 'text', text: 'but this' },
-        { type: 'heading', level: 2, text: 'Opening hours' }
-      ]
-    });
+    const blocks = [
+      { type: 'heading', level: 1, text: 'Follow the covered route' },
+      { type: 'text', text: 'Take the covered route from the car park, then the lift to level 2.' },
+      { type: 'item', list: 0, ordered: false, text: 'Step-free entrance' },
+      { type: 'item', list: 0, ordered: false, text: 'Ramp at the back with a rail' },
+      { type: 'item', list: 1, ordered: false, text: 'Second list' },
+      { type: 'item', list: 2, ordered: true, text: 'Take the lift' },
+      { type: 'item', list: 2, ordered: true, text: 'Turn left' },
+      { type: 'heading', level: 2, text: 'First Second Third' },
+      { type: 'text', text: 'Shown through a wrapper' },
+      { type: 'text', text: 'Call us Book now today' },
+      { type: 'text', text: 'Before a box' },
+      { type: 'text', text: 'after it' },
+      { type: 'text', text: 'More' },
+      { type: 'text', text: 'Wide directions' },
+      { type: 'text', text: 'but this' },
+      { type: 'heading', level: 3, text: 'Opening hours' }
+    ];
+    expect(desk.copy).toEqual({ complete: true, blocks });
+    // At a phone width, the phone's words in place of the desktop's, and the rest as they were.
     const phone = await shoot('copy/', 390);
-    expect(phone.ok && phone.copy?.blocks.map((b) => b.text)).toContain('Phone directions');
-    expect(phone.ok && phone.copy?.blocks.map((b) => b.text)).not.toContain('Wide directions');
-    // A page without a main landmark gives its whole body.
-    const bare = await shoot('über/', 800);
-    expect(bare.ok && bare.copy).toEqual({ complete: true, blocks: [{ type: 'text', text: 'Über uns' }] });
+    expect(phone.ok && phone.copy).toEqual({ complete: true, blocks: blocks.map((b) => (b.text === 'Wide directions' ? { ...b, text: 'Phone directions' } : b)) });
+    // A main landmark without the generator's id, else the whole body; a main kept from assistive technology gives none.
+    expect(await shoot('plain-main/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [{ type: 'text', text: 'Inside' }] } });
+    expect(await shoot('über/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [{ type: 'text', text: 'Über uns' }] } });
+    expect(await shoot('hidden-main/', 800)).toMatchObject({ ok: true, copy: { complete: true, blocks: [] } });
   });
 
   it('lays the page out at a phone width', async () => {

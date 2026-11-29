@@ -17,7 +17,7 @@ export interface CdpPage {
   listen(listener: (method: string, params: Record<string, unknown>) => void): () => void;
 }
 
-export type ReviewShot = { ok: true; png: Buffer; height: number; copy: ReviewCopy } | { ok: false; reason: ReviewCaptureReason; detail: string };
+export type ReviewShot = { ok: true; png: Buffer; height: number; copy: ReviewCopy | null } | { ok: false; reason: ReviewCaptureReason; detail: string };
 
 export interface ShotOptions {
   /** Ends the photograph under way (the project closed). */
@@ -114,18 +114,22 @@ const CHECK = `(async () => {
 })()`;
 
 /**
- * Run in the page once it has been pictured (#1863): the text it shows, in its order, as blocks a reader can take in
- * without the picture. It reads the page's main landmark (every page of a generated site has one; the whole body when
- * a page has none), and only what is drawn: nothing hidden or transparent, nothing marked hidden from assistive
- * technology, no script, style or form control's options. Text is grouped by the block it sits in, so a link or a
- * bold word stays in its sentence, and a heading stays one heading whatever boxes it holds; a heading's block is a
- * heading at its level, a list item's an item. Past the limits it keeps the first blocks and says it stopped.
+ * Run in the page as soon as it has been pictured (#1863): the text it shows, in its order, as blocks a reader can
+ * take in without the picture. It reads the page's main landmark (every page of a generated site has one; the whole
+ * body when a page has none), and only what is laid out: nothing hidden or transparent, nothing marked hidden from
+ * assistive technology, no script, style or form control's options. A heading, paragraph, list item or other block
+ * of text the page marks as one is read as the browser renders it (innerText: its line breaks, and the words of its
+ * links, buttons and boxes as they sit in it); any other run of text is grouped by the box it sits in. Past the
+ * limits it keeps the first blocks and says it stopped.
  */
 const COPY = `(() => {
   const root = document.querySelector('main#main') || document.querySelector('main') || document.body;
-  if (!root) return { blocks: [], complete: true };
+  const none = { blocks: [], complete: true };
+  if (!root) return none;
+  for (let el = root; el; el = el.parentElement) if (el.getAttribute('aria-hidden') === 'true') return none;
+  if (root.checkVisibility && !root.checkVisibility({ opacityProperty: true })) return none;
   const SKIP = new Set(['script', 'style', 'noscript', 'template', 'svg', 'canvas', 'iframe', 'object', 'embed', 'select', 'textarea', 'datalist', 'option', 'audio', 'video', 'math']);
-  const HEADING = 'h1, h2, h3, h4, h5, h6';
+  const TEXT = new Set(['p', 'blockquote', 'pre', 'dt', 'dd', 'figcaption', 'caption', 'th', 'td', 'address', 'summary', 'legend']);
   const styles = new Map();
   const style = (el) => {
     let s = styles.get(el);
@@ -137,59 +141,82 @@ const COPY = `(() => {
     const d = style(el).display;
     return d.startsWith('inline') || d === 'contents' || d.startsWith('ruby');
   };
-  const inside = (el, sel) => {
-    const at = el.closest(sel);
-    return at && root.contains(at) ? at : null;
-  };
+  const lists = new Map();
   const blocks = [];
   let chars = 0;
   let complete = true;
-  let cur = null;
-  const flush = () => {
-    if (!cur) return;
-    const text = cur.parts.join('').replace(/\\s+/g, ' ').trim();
-    const el = cur.block;
-    cur = null;
+  const add = (block, raw) => {
+    // A box inside a line (a flex link) is set apart from the stop after it by a line break, which is no space.
+    const text = raw.replace(/\\s+/g, ' ').replace(/ ([.,;:!?])/g, '$1').trim();
     if (!text || !complete) return;
     if (blocks.length >= ${MAX_REVIEW_COPY_BLOCKS} || chars + text.length > ${MAX_REVIEW_COPY_CHARS}) return void (complete = false);
     chars += text.length;
-    const h = inside(el, HEADING);
-    if (h) blocks.push({ type: 'heading', level: Number(h.localName[1]), text });
-    else blocks.push({ type: inside(el, 'li') ? 'item' : 'text', text });
+    blocks.push({ ...block, text });
   };
+  let run = null;
+  const flush = () => {
+    if (run) add({ type: 'text' }, run.parts.join(''));
+    run = null;
+  };
+  const range = document.createRange();
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode(n) {
       if (n.nodeType === Node.TEXT_NODE) return NodeFilter.FILTER_ACCEPT;
       if (SKIP.has(n.localName) || n.getAttribute('aria-hidden') === 'true') return NodeFilter.FILTER_REJECT;
       // A box-less wrapper's children are laid out as its parent's.
       if (style(n).display === 'contents') return NodeFilter.FILTER_SKIP;
-      // Not laid out at all (display: none, a closed details) or see-through: nothing of it is in the picture.
+      // Not laid out at all (display: none, content-visibility: hidden) or see-through: nothing of it is in the picture.
       if (n.checkVisibility && !n.checkVisibility({ opacityProperty: true })) return NodeFilter.FILTER_REJECT;
       return NodeFilter.FILTER_ACCEPT;
     }
   });
-  for (let n = walker.nextNode(); n && complete; n = walker.nextNode()) {
-    if (n.nodeType !== Node.TEXT_NODE) {
-      if (n.localName === 'br' && cur) cur.parts.push(' ');
+  /** On past everything inside the node the walker is at. */
+  const past = () => {
+    for (;;) {
+      const next = walker.nextSibling();
+      if (next) return next;
+      if (!walker.parentNode()) return null;
+    }
+  };
+  for (let n = walker.nextNode(); n && complete; ) {
+    if (n.nodeType === Node.ELEMENT_NODE) {
+      const tag = n.localName;
+      const heading = /^h[1-6]$/.test(tag);
+      if (heading || tag === 'li' || TEXT.has(tag)) {
+        flush();
+        if (heading) add({ type: 'heading', level: Number(tag[1]) }, n.innerText);
+        else if (tag === 'li') {
+          const list = n.parentElement && /^(ol|ul|menu)$/.test(n.parentElement.localName) ? n.parentElement : n;
+          if (!lists.has(list)) lists.set(list, lists.size);
+          add({ type: 'item', list: lists.get(list), ordered: list.localName === 'ol' }, n.innerText);
+        } else add({ type: 'text' }, n.innerText);
+        n = past();
+        continue;
+      }
+      // A box of its own ends the run of text before it; a line break inside a run is a space.
+      if (!inline(n)) flush();
+      else if (tag === 'br' && run) run.parts.push(' ');
+      n = walker.nextNode();
       continue;
     }
     const parent = n.parentElement;
-    // Visibility is inherited and can be undone below, so it is asked of each piece of text.
-    if (!parent || style(parent).visibility !== 'visible') continue;
-    // The block it sits in (a heading, whatever boxes are inside it), and the innermost box of its own inside that
-    // block (a button, a badge), if any, which is set apart from the words beside it.
-    let block = inside(parent, HEADING);
-    if (!block) for (block = parent; block !== root && inline(block); block = block.parentElement);
-    let atom = null;
-    for (let el = parent; el !== block && !atom; el = el.parentElement) if (style(el).display.startsWith('inline-')) atom = el;
-    if (cur && cur.block !== block) flush();
-    // Space between words is kept until the block is put together, so two inline words stay two words.
-    if (!cur) {
-      if (!n.data.trim()) continue;
-      cur = { block, atom, parts: [] };
-    } else if (cur.atom !== atom) cur.parts.push(' ');
-    cur.atom = atom;
-    cur.parts.push(n.data);
+    // Visibility is inherited and can be undone below, so it is asked of each piece of text; text that is laid out
+    // nowhere has no boxes, and a closed details shows only its summary.
+    range.selectNodeContents(n);
+    const shown = parent && style(parent).visibility === 'visible' && !(parent.localName === 'details' && !parent.open);
+    if (shown && (run || n.data.trim()) && range.getClientRects().length) {
+      // The box it sits in, and the innermost box of its own inside that (a button, a badge), set apart from the words beside it.
+      let block = parent;
+      while (block !== root && inline(block)) block = block.parentElement;
+      let atom = null;
+      for (let el = parent; el !== block && !atom; el = el.parentElement) if (style(el).display.startsWith('inline-')) atom = el;
+      if (run && run.block !== block) flush();
+      if (!run) run = { block, atom, parts: [] };
+      else if (run.atom !== atom) run.parts.push(' ');
+      run.atom = atom;
+      run.parts.push(n.data);
+    }
+    n = walker.nextNode();
   }
   flush();
   return { blocks, complete };
@@ -371,6 +398,15 @@ export async function shootReviewPage(page: CdpPage, url: string, width: number,
     const png = Buffer.from(shot.data, 'base64');
     const size = pngSize(png);
     if (!size || size.width !== width || size.height !== height) throw new Stop('failed', `The picture came out ${size ? `${size.width} × ${size.height}` : 'unreadable'} instead of ${width} × ${height}.`);
+    // The words the picture shows, as text, read straight after it as it was laid out; a page whose text cannot be
+    // read keeps its picture all the same (unless the capture was stopped).
+    let copy: ReviewCopy | null = null;
+    try {
+      const read = await evaluate<unknown>(COPY);
+      if (isReviewCopy(read)) copy = read;
+    } catch (e) {
+      if (opts.signal?.aborted) throw e;
+    }
     // A request of the page's own that failed while the picture was being taken is missing from it, and so is an
     // image the page put in place meanwhile (a timer of its own) that cannot be drawn.
     assetsOk();
@@ -378,15 +414,7 @@ export async function shootReviewPage(page: CdpPage, url: string, width: number,
     assetsOk();
     // Something the page asked for before the picture and is still waiting for may be missing from it.
     if (pending.size) throw new Stop('assets', `The page was still loading: ${[...pending.values()].slice(0, 5).map((u) => shortUrl(u, origin)).join(', ')}.`);
-    // The words the picture shows, as text, laid out as it was pictured; a page whose text cannot be read keeps its
-    // picture all the same (unless the capture was stopped).
-    let copy: ReviewCopy = null;
-    try {
-      const read = await evaluate<unknown>(COPY);
-      if (isReviewCopy(read)) copy = read;
-    } catch (e) {
-      if (opts.signal?.aborted) throw e;
-    }
+    if (opts.signal?.aborted) throw new Stop('failed', 'The capture was stopped.');
     return { ok: true, png, height, copy };
   } catch (e) {
     if (e instanceof Stop) return { ok: false, reason: e.reason, detail: e.message };
