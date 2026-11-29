@@ -137,7 +137,7 @@ describe('a generated file’s name, content and record', () => {
 
   it('is offered when a request asks for a file to save, and not otherwise', () => {
     for (const t of ['Give me a launch readiness checklist I can download', 'Export all pages and their search titles and descriptions as a CSV', 'Generate a Markdown copy deck of every page on the site', 'Export the Team collection records as JSON', 'Save it as a text file', 'Attach a launch checklist to your reply', 'Give me a file I can send to the client']) expect(asksForDownload(t), t).toBe(true);
-    for (const t of ['Make the hero heading bigger', 'What are the studio hours?', 'Add a contact page']) expect(asksForDownload(t), t).toBe(false);
+    for (const t of ['Make the hero heading bigger', 'What are the studio hours?', 'Add a contact page', 'Proofread this post and file it under Events too.']) expect(asksForDownload(t), t).toBe(false);
     const caps = { toolCalling: 'native', streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
     const state = createStarterState('business', 'Test', false);
     const names = (o: Partial<Parameters<typeof toolsForRun>[0]>) => toolsForRun({ state, selection: null, capabilities: caps, codeEnabled: false, definitionOps: false, ...o }).tools.map((t) => t.name);
