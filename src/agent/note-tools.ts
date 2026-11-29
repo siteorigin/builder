@@ -170,7 +170,9 @@ export function noteToolHost(opts: { read: () => Promise<LiveNote[] | null>; mak
             const wanted = [...new Set(ids)];
             const unknown = wanted.filter((id) => !notes.some((n) => n.id === id));
             if (unknown.length) return { ok: false as const, message: `No note has the ID ${unknown.map((id) => `"${id}"`).join(', ')}: it may have been deleted. Nothing was resolved. Use the IDs list_notes gives.` };
-            const only = opts.only?.length ? opts.only : null;
+            // Only IDs of notes there are: "note explaining…" names none.
+            const named = (opts.only ?? []).filter((id) => notes.some((n) => n.id === id));
+            const only = named.length ? named : null;
             const outside = only ? wanted.filter((id) => !only.includes(id)) : [];
             if (outside.length) return { ok: false as const, message: `The author's request names only the note ${only!.map((id) => `"${id}"`).join(', ')}, so no other note may be resolved. Nothing was resolved.` };
             const resolved: string[] = [];

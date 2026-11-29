@@ -11,7 +11,8 @@ import { isRemoteShell } from '../lib/remote-session';
 import { refLabel } from '../lib/model';
 import { refreshNotes } from '../lib/notes-feed';
 import { registerUnsent } from '../lib/pending';
-import { addNote, deleteNote, jumpToNote, noteAge, noteHandoff, notePlaceLabel, notePlaceNow, noteRights, openNotes, resolveNote } from '../lib/notes';
+import { addNote, deleteNote, jumpToNote, noteAge, notePlaceLabel, notePlaceNow, noteRights, openNotes, resolveNote } from '../lib/notes';
+import { noteHandoff } from '../lib/noteHandoff';
 import { AiHandoffButton } from '../components/AiHandoff';
 
 /**
