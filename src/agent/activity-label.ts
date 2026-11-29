@@ -190,6 +190,17 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     }
     return `Adding ${quoted(text(a.title) || undefined, 'an entry')}${collection ? ` to ${collection}` : ''}`;
   },
+  reorder_collection_entries: (a, { state }) => {
+    const name = collectionName(state, a.collectionId);
+    if (a.entryIds === null) return `Sorting ${name ? `the ${name} entries` : 'entries'} newest first`;
+    return `Reordering ${name ? `the ${name} entries` : 'entries'}`;
+  },
+  update_collection_term: (a, { state }) => {
+    const c = typeof a.collectionId === 'string' && Object.hasOwn(state.collections ?? {}, a.collectionId) ? state.collections[a.collectionId] : undefined;
+    const taxonomy = typeof a.taxonomyId === 'string' && c && Object.hasOwn(c.settings.taxonomies ?? {}, a.taxonomyId) ? c.settings.taxonomies[a.taxonomyId] : undefined;
+    const term = typeof a.termId === 'string' && taxonomy?.terms && Object.hasOwn(taxonomy.terms, a.termId) ? taxonomy.terms[a.termId].label : undefined;
+    return a.action === 'remove' ? `Removing ${quoted(term, 'a term')}` : `Renaming ${quoted(term, 'a term')}`;
+  },
   define_collection: (a, { state }) => {
     const name = text(a.name, 60) || collectionName(state, a.collectionId);
     const verb = a.action === 'update' ? 'Changing' : 'Adding';

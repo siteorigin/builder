@@ -9,17 +9,17 @@
 import { z } from 'zod';
 import { MAX_BROWSE_KEYS } from '@shared/collection-browse';
 import type { Collection, CollectionFieldSchema, CollectionFieldValue, EntryDoc, ProjectState } from '@shared/types';
-import { COLLECTION_FIELD_TYPES, MAX_GALLERY_PHOTOS } from '@shared/types';
+import { COLLECTION_FIELD_TYPES, LINK_RELS, MAX_GALLERY_PHOTOS, type LinkValue } from '@shared/types';
 import { GALLERY_CAPTION_MAX, galleryRows } from '@shared/gallery-field';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import type { EditOperation } from '@shared/ops';
 import { assignedTermIds, collectionKind, entryRoute, hasDetailPages, inSiteFeed, isCollectionId, isSyncedCollection, orderedEntries, termIdFor } from '@shared/collections';
 import { syncedRefusal } from '@shared/collection-grant';
-import { ENTRY_LINK_PREFIX, entryTarget, isImageBlock, richTextToMarkdown, type RichBlock, type RichText } from '@shared/richtext';
+import { COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, isImageBlock, richTextToMarkdown, type RichBlock, type RichText } from '@shared/richtext';
 import { sha256Hex } from '@shared/sha256';
 import { libraryAlt } from '@shared/asset-alt';
-import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeRichText } from '@engine/values';
+import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeLink, normalizeRichText } from '@engine/values';
 import { fieldError, type FieldIssue } from './macros';
 import type { JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
@@ -50,9 +50,18 @@ const GALLERY_PHOTO = z
   })
   .strict();
 type GalleryPhoto = z.infer<typeof GALLERY_PHOTO>;
-const FIELD_VALUE = z.union([z.string().max(MAX_ENTRY_CHARS), z.number(), z.boolean(), z.array(z.string().max(MAX_ENTRY_CHARS)).max(50), z.array(GALLERY_PHOTO).max(MAX_GALLERY_PHOTOS), z.null()]);
+/** A link field's value with how it opens (#1953): its address as a plain link value is written, a new tab, and what it says of a web address. */
+const LINK_OPTIONS = z
+  .object({
+    link: z.string().min(1).max(MAX_ENTRY_CHARS).describe('The address, as a plain link value: "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" or "document:<assetId>".'),
+    newTab: z.boolean().optional().describe('true opens it in a new tab. Not for a document, which downloads.'),
+    rel: z.array(z.enum(LINK_RELS)).max(LINK_RELS.length).optional().describe('A web address only: nofollow, sponsored (a paid placement) or ugc (posted by visitors).')
+  })
+  .strict();
+type LinkOptions = z.infer<typeof LINK_OPTIONS>;
+const FIELD_VALUE = z.union([z.string().max(MAX_ENTRY_CHARS), z.number(), z.boolean(), z.array(z.string().max(MAX_ENTRY_CHARS)).max(50), z.array(GALLERY_PHOTO).max(MAX_GALLERY_PHOTOS), LINK_OPTIONS, z.null()]);
 const VALUE_FORMAT =
-  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…" or "entry:en_…"; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none). null goes back to the field\'s default.';
+  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" (its index) or "document:<assetId>" (a download), or { link, newTab?, rel? } to open it in a new tab or say what a web address is (rel: nofollow, sponsored, ugc); richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none). null goes back to the field\'s default.';
 const entryId = z.string().min(1).max(40).describe('en_… from list_collection_entries.');
 const offset = z.number().int().min(0).optional().describe('Go on from the next a previous call returned.');
 
@@ -77,7 +86,7 @@ export const UPSERT_ENTRY_ARGS = z
       .optional()
       .describe('Terms of its other groupings, by name: each grouping given replaces its terms, names: [] removes them; others stay. A name the grouping lacks is added.'),
     featuredImage: z.string().min(1).max(80).nullable().optional().describe('A library image\'s assetId (an image attached to the request, or from search_assets); null removes it.'),
-    featuredImageAlt: z.string().max(TEXT_LIMITS.imageAlt).optional().describe('What the featured image shows, for people who cannot see it, on one line. "" goes back to the library\'s suggested alt text for the picture.'),
+    featuredImageAlt: z.string().max(TEXT_LIMITS.imageAlt).nullable().optional().describe('What the featured image shows, for people who cannot see it, on one line. "" or null goes back to the library\'s suggested alt text for the picture; a new featuredImage sent without it starts with that.'),
     slug: z.string().min(1).max(400).optional().describe('The last part of its address: lowercase letters, numbers and hyphens ("spring-sale"). A published entry\'s old address keeps working.'),
     seoTitle: z.string().max(TEXT_LIMITS.seoTitle).optional().describe('The browser and link-preview title, used as written. "" goes back to its title and the site name.'),
     description: z.string().max(TEXT_LIMITS.pageDescription).optional().describe('What search results and link previews show. "" goes back to the excerpt, else the site description.'),
@@ -127,7 +136,6 @@ export const UPSERT_ENTRY_DESCRIPTION = `Create a draft entry of a collection (a
 export const UPSERT_ENTRY_BRIEF = `Only the fields given change. categories and terms by name; values for custom fields. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone. Never for a readOnly collection.`;
 /** The same tool in a run limited to one post, which may not create an entry or add a category (scope.ts). */
 const PINNED_CATEGORIES = 'Category names the collection already has; replaces its categories, [] removes them. A new category is more than this request may change: ask to widen the scope first.';
-const PINNED_SLUG = 'A new address changes the site\'s addresses, more than this request may change: ask to widen the scope first.';
 const PINNED_TERMS = 'Terms its other groupings already have, by name: each grouping given replaces its terms. A new term is more than this request may change: ask to widen the scope first.';
 export const UPSERT_PINNED_ENTRY_DESCRIPTION = `Change this post: only the fields given change, the rest stays as it is. categories files it under categories its collection already has, by name. ${BODY_FORMAT} Send body only to rewrite the whole text, after reading all of it. ${BLOCK_EDIT_FORMAT}`;
 export const UPSERT_PINNED_ENTRY_BRIEF = `Only the fields given change; categories only by names the collection has. ${BODY_FORMAT} Send body only after reading all the text; blockEdit (block, hash, revision, text) changes one block alone.`;
@@ -175,20 +183,32 @@ function valueText(schema: CollectionFieldSchema, v: CollectionFieldValue, pages
 }
 
 /**
- * A link as values writes it back: a page by its route (with its section), an entry as "entry:en_…", an address as
- * itself. Null for one the tool cannot write as it is (a document, one opening in a new tab, a sponsored link): the
- * author sets those in the editor.
+ * A link as values writes it back: a page by its route (with its section), an entry as "entry:en_…", a collection's
+ * index as "collection:<ID>", a document as "document:<assetId>", an address as itself; one opening in a new tab, or a
+ * web address with a rel, as { link, newTab?, rel? } (#1953). Null for one the tool cannot write as it is (an entry
+ * link with a section, which no write makes): the author sets those in the editor.
  */
-function linkShown(v: CollectionFieldValue, pages: ProjectState['pages']): string | null {
+function linkShown(v: CollectionFieldValue, pages: ProjectState['pages']): string | LinkOptions | null {
   const l = v && typeof v === 'object' && 'type' in v ? v : null;
   if (!l || l.type === 'none') return '';
-  if (l.newTab || l.rel?.length || l.type === 'document') return null;
+  const link = linkAddress(l, pages);
+  if (link === null) return null;
+  const rel = l.type === 'url' && Array.isArray(l.rel) && l.rel.length ? l.rel : undefined;
+  return l.newTab || rel ? { link, ...(l.newTab ? { newTab: true } : {}), ...(rel ? { rel: [...rel] } : {}) } : link;
+}
+
+/** A link's address as a plain link value writes it, or null for one no write makes. */
+function linkAddress(l: LinkValue, pages: ProjectState['pages']): string | null {
   const anchor = l.anchor ? `#${l.anchor}` : '';
   switch (l.type) {
     case 'page':
       return `${Object.hasOwn(pages, l.target) ? pages[l.target].route : l.target}${anchor}`;
     case 'entry':
       return anchor ? null : `${ENTRY_LINK_PREFIX}${l.target}${l.query ?? ''}`;
+    case 'collection':
+      return `${COLLECTION_LINK_PREFIX}${l.target}`;
+    case 'document':
+      return `${DOCUMENT_LINK_PREFIX}${l.target}`;
     case 'email':
       return `mailto:${l.target}`;
     case 'tel':
@@ -554,8 +574,11 @@ function termsValue(collection: Collection, categories: string[] | undefined, te
  * One custom field's value as the operation takes it, read as the field's type takes it: the engine checks the rest
  * (an enum's options, a reference's entries, an image in the library). Null goes back to the field's default.
  */
-function entryValue(field: string, schema: CollectionFieldSchema, v: string | number | boolean | string[] | GalleryPhoto[] | null, issues: FieldIssue[], at: string, stored?: CollectionFieldValue, library?: ProjectState['assets']['assets']): unknown {
+function entryValue(field: string, schema: CollectionFieldSchema, v: string | number | boolean | string[] | GalleryPhoto[] | LinkOptions | null, issues: FieldIssue[], at: string, stored?: CollectionFieldValue, state?: ProjectState): unknown {
   if (v === null) return null;
+  const library = state?.assets.assets;
+  // Only a link field takes a link's options.
+  if (schema.type !== 'link' && v && typeof v === 'object' && !Array.isArray(v)) return (issues.push({ field: at, message: `“${field}” is a ${schema.type} field: { link, newTab?, rel? } is a link field's value` }), undefined);
   const wrong = (wants: string) => (issues.push({ field: at, message: `“${field}” is a ${schema.type} field: ${wants}` }), undefined);
   switch (schema.type) {
     case 'number':
@@ -582,9 +605,12 @@ function entryValue(field: string, schema: CollectionFieldSchema, v: string | nu
       // Markdown as read: one string, which the field reads as its text is written (a hard break stays in its block),
       // or one block per line.
       return typeof v === 'string' || (Array.isArray(v) && v.every((line) => typeof line === 'string')) ? v : wrong('send its text as Markdown');
-    case 'link':
-      if (typeof v !== 'string') return wrong('send an address: "https://…", a page route, "mailto:…", "tel:…" or "entry:en_…"');
-      return v.trim().startsWith(ENTRY_LINK_PREFIX) ? { type: 'entry', ...entryTarget(v.trim().slice(ENTRY_LINK_PREFIX.length)) } : v.trim();
+    case 'link': {
+      const plain = (s: string) => (s.trim().startsWith(ENTRY_LINK_PREFIX) ? { type: 'entry', ...entryTarget(s.trim().slice(ENTRY_LINK_PREFIX.length)) } : s.trim());
+      if (typeof v === 'string') return plain(v);
+      if (!v || typeof v !== 'object' || Array.isArray(v)) return wrong('send an address: "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" or "document:<assetId>", or { link, newTab?, rel? }');
+      return linkWithOptions(field, v as LinkOptions, plain, issues, at, state);
+    }
     case 'image': {
       if (typeof v !== 'string') return wrong("send a library image's assetId (\"\" for none)");
       const id = v.trim();
@@ -599,8 +625,29 @@ function entryValue(field: string, schema: CollectionFieldSchema, v: string | nu
   }
 }
 
+/**
+ * A link sent with its options (#1953) as the operation takes it: its address read as a plain value is, then a new tab
+ * and its rel. The engine checks the address; a document opens no tab, and only a web address has a rel.
+ */
+function linkWithOptions(field: string, v: LinkOptions, plain: (s: string) => unknown, issues: FieldIssue[], at: string, state?: ProjectState): unknown {
+  const base = plain(v.link);
+  let link: Partial<LinkValue> | null = base && typeof base === 'object' ? (base as Partial<LinkValue>) : null;
+  if (!link) {
+    if (!state) return base;
+    try {
+      link = normalizeLink(base, state, `“${field}”`);
+    } catch (e) {
+      issues.push({ field: `${at}.link`, message: (e as Error).message.replace(/\.$/, '') });
+      return undefined;
+    }
+  }
+  if (v.newTab && link.type === 'document') issues.push({ field: `${at}.newTab`, message: 'a document downloads, so it opens no tab: leave newTab out' });
+  if (v.rel?.length && link.type !== 'url') issues.push({ field: `${at}.rel`, message: 'only a web address (https://…) says what it is with rel' });
+  return { ...link, ...(v.newTab ? { newTab: true } : {}), ...(v.rel?.length ? { rel: [...new Set(v.rel)] } : {}) };
+}
+
 /** The custom field values a call sends, by field name, as entry.create and entry.update take them. */
-function valuesOf(collection: Collection, values: NonNullable<UpsertEntryArgs['values']>, issues: FieldIssue[], entry?: EntryDoc, library?: ProjectState['assets']['assets']): Record<string, unknown> {
+function valuesOf(collection: Collection, values: NonNullable<UpsertEntryArgs['values']>, issues: FieldIssue[], entry?: EntryDoc, state?: ProjectState): Record<string, unknown> {
   const fields = collection.settings.fields ?? {};
   const out: Record<string, unknown> = {};
   for (const [i, { field, value }] of values.entries()) {
@@ -615,7 +662,7 @@ function valuesOf(collection: Collection, values: NonNullable<UpsertEntryArgs['v
       continue;
     }
     const stored = entry?.values && Object.hasOwn(entry.values, field) ? entry.values[field] : undefined;
-    const v = entryValue(field, fields[field], value, issues, `${at}.value`, stored, library);
+    const v = entryValue(field, fields[field], value, issues, `${at}.value`, stored, state);
     if (v !== undefined) out[field] = v;
   }
   return out;
@@ -673,7 +720,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   if (fields.slug !== undefined) fields.slug = String(fields.slug).trim();
   const terms = termsValue(collection, categories, groupings, issues);
   if (terms) fields.terms = terms.terms;
-  if (values?.length) fields.values = valuesOf(collection, values, issues, entry, state.assets.assets);
+  if (values?.length) fields.values = valuesOf(collection, values, issues, entry, state);
   if (body) fields.body = bodyValue(body, Array.isArray(entry?.body) ? entry.body : [], state, issues);
   if (edited) fields.body = edited;
   if (entry && !Object.keys(fields).length) issues.push({ field: 'arguments', message: 'send at least one field to change' });
@@ -700,6 +747,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
       revision: res.revision,
       collectionId: collection.settings.id,
       entryId: written.entryId ?? entry?.id,
+      ...(written.slug ? { slug: written.slug } : {}),
       ...(written.route ? { route: written.route } : {}),
       ...(added('categories').length ? { addedCategories: added('categories') } : {}),
       ...(Object.keys(addedTerms).length ? { addedTerms } : {}),
@@ -748,7 +796,8 @@ export function collectionToolSchemas(state: ProjectState, pin?: { collectionId:
     upsert.required = [...new Set([...(upsert.required ?? []), 'entryId'])];
     upsert.properties.categories = { ...(upsert.properties.categories as object), description: PINNED_CATEGORIES };
     upsert.properties.terms = { ...(upsert.properties.terms as object), description: PINNED_TERMS };
-    upsert.properties.slug = { ...(upsert.properties.slug as object), description: PINNED_SLUG };
+    // A new address reaches the site's addresses: more than the post, so the pinned write has none to send.
+    delete upsert.properties.slug;
   }
   return { list, read, upsert };
 }
@@ -800,15 +849,31 @@ export const DEFINE_COLLECTION_ARGS = z
       .optional()
       .describe(
         'Search, filters and sorting visitors get on every page of its index (a real estate or directory index), over every published entry, with the ready-made cards or in its own design\'s loops over the page\'s entries; and in each list connect_collection_list gives browse, over that list\'s entries only. read_project shows the current setting as browse. search: its titles, excerpts and categories, and the options of its choice filters. filters: terms.<grouping ID>, or field.<name> of an enum (pick options), boolean (yes or no) or number field (a range). sort: title, publishedAt, or field.<name> of a string, number or date field. Replaces the whole setting; null removes it.'
+      ),
+    description: z.string().max(TEXT_LIMITS.pageDescription).optional().describe('What its index tells search results and link previews. "" removes it: the index then uses the site\'s description, else a sentence naming the collection.'),
+    pageSize: z.number().int().min(1).max(100).optional().describe('How many entries each page of its index and category archives lists (later ones at page/2/, page/3/…). Default 10.'),
+    termArchives: z.boolean().optional().describe('Whether each category and tag with a published entry gets an archive page under its address (category/<term ID>/, tag/<term ID>/). Default true.'),
+    termDescriptions: z
+      .array(
+        z
+          .object({
+            taxonomyId: z.string().min(1).max(60).describe('The grouping ("categories", "tags").'),
+            termId: z.string().min(1).max(60).describe('A term it has, from read_project collections taxonomies.'),
+            description: z.string().max(TEXT_LIMITS.pageDescription).describe('What the term\'s archive tells search results and link previews. "" removes it.')
+          })
+          .strict()
       )
+      .max(50)
+      .optional()
+      .describe('update: each term\'s own description, by grouping and term ID; every term left out keeps the one it has. Terms are renamed or removed with update_collection_term.')
   })
   .strict();
 export type DefineCollectionArgs = z.infer<typeof DEFINE_COLLECTION_ARGS>;
 
 export const DEFINE_COLLECTION_DESCRIPTION =
-  'Create a collection (a Team, Projects or Events: entries kept apart from the pages), or change one. A blog is the ready-made collection "posts": create it with only collectionId "posts", which brings its index at /blog/, categories, tags and the RSS feed. A change sets its name, what one entry is called, its kind, pages and address, and its custom fields and groupings. An update only adds and relabels: every field, option, grouping and term the collection has stays, with every entry\'s values. Then write its entries with upsert_collection_entry (custom fields as values), show them on a page with connect_collection_list, or in a section placed by upsert_page_with_sections. A collection synced from an external source (readOnly) cannot be changed.';
+  'Create a collection (a Team, Projects or Events: entries kept apart from the pages), or change one. A blog is the ready-made collection "posts": create it with only collectionId "posts", which brings its index at /blog/, categories, tags and the RSS feed. A change sets its name, what one entry is called, its kind, pages and address, its custom fields and groupings, its index\'s description and page size, whether its categories and tags get archive pages, and each term\'s description (termDescriptions). An update only adds and relabels: every field, option, grouping and term the collection has stays, with every entry\'s values. Then write its entries with upsert_collection_entry (custom fields as values), show them on a page with connect_collection_list, or in a section placed by upsert_page_with_sections. A collection synced from an external source (readOnly) cannot be changed.';
 export const DEFINE_COLLECTION_BRIEF =
-  'Create a collection, or update one. A blog is the ready-made "posts" (create with only that collectionId). An update only adds or relabels fields and groupings, keeping every one it has. browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. Then its entries with upsert_collection_entry. Never a readOnly one.';
+  'Create a collection, or update one. A blog is the ready-made "posts" (create with only that collectionId). An update only adds or relabels fields and groupings, keeping every one it has; termDescriptions sets terms\' descriptions. browse gives its index visitor search, filters (terms.<grouping ID> or field.<name>) and sorts (title, publishedAt, field.<name>), replacing the setting read_project shows; null removes it. Then its entries with upsert_collection_entry. Never a readOnly one.';
 
 /** A field row as collection.create and collection.update take it: the new field, or the field it has with what the row adds. */
 function fieldSchema(row: z.infer<typeof FIELD_ROW>, was: CollectionFieldSchema | undefined, issues: FieldIssue[], at: string): Record<string, unknown> | null {
@@ -854,7 +919,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
   if (collection && isSyncedCollection(collection.settings)) return toolError('SCOPE_MISMATCH', `${syncedRefusal(collection.settings.name)} Nothing was applied.`, { details: { collectionId: id, sourceId: collection.settings.sourceId } });
 
   const issues: FieldIssue[] = [];
-  const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, browse: args.browse });
+  const settings: Record<string, unknown> = given({ name: args.name?.trim(), kind: args.kind, hasBody: args.hasBody, pages: args.pages, route: args.route?.trim(), rss: args.rss, browse: args.browse, description: args.description, pageSize: args.pageSize, termArchives: args.termArchives });
   if (args.singularName !== undefined) settings.singularName = args.singularName.trim() || (collection ? null : undefined);
   if (settings.singularName === undefined) delete settings.singularName;
   if (args.fields) {
@@ -875,13 +940,42 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
   }
   if (args.taxonomies) {
     const have = collection?.settings.taxonomies ?? {};
-    const taxonomies: Record<string, { label: string; terms: Record<string, { label: string }> }> = structuredClone(have);
+    const taxonomies: Record<string, { label: string; terms: Record<string, { label: string; description?: string }> }> = structuredClone(have);
     const named = new Set<string>();
     for (const [i, t] of args.taxonomies.entries()) {
       const tid = t.id.trim();
       if (named.has(tid)) issues.push({ field: `taxonomies[${i}].id`, message: `“${tid}” is listed twice` });
       named.add(tid);
       taxonomies[tid] = { label: t.label.trim(), terms: Object.hasOwn(have, tid) ? structuredClone(have[tid].terms ?? {}) : {} };
+    }
+    settings.taxonomies = taxonomies;
+  }
+  if (args.termDescriptions?.length) {
+    // Each description on the term it names, in the whole set of groupings sent: those this call adds or relabels, else
+    // the ones the collection has. A term given "" lets its description go; one left out keeps its own.
+    const taxonomies = (settings.taxonomies ?? structuredClone(collection?.settings.taxonomies ?? {})) as Record<string, { label: string; terms?: Record<string, { label: string; description?: string }> }>;
+    const named = new Set<string>();
+    for (const [i, row] of args.termDescriptions.entries()) {
+      const tid = row.taxonomyId.trim();
+      const term = row.termId.trim();
+      const at = `termDescriptions[${i}]`;
+      const grouping = Object.hasOwn(taxonomies, tid) ? taxonomies[tid] : undefined;
+      if (!grouping) {
+        const ids = Object.keys(taxonomies);
+        issues.push({ field: `${at}.taxonomyId`, message: `${collection ? `the ${collection.settings.name} collection` : 'a new collection'} has no grouping "${tid}"${ids.length ? `. Its groupings: ${ids.join(', ')}` : ''}` });
+        continue;
+      }
+      if (!grouping.terms || !Object.hasOwn(grouping.terms, term)) {
+        const ids = Object.keys(grouping.terms ?? {});
+        issues.push({ field: `${at}.termId`, message: `“${grouping.label}” has no term "${term}"${ids.length ? `. Its terms: ${ids.slice(0, 40).join(', ')}` : ': add terms with upsert_collection_entry'}` });
+        continue;
+      }
+      if (named.has(`${tid}\n${term}`)) {
+        issues.push({ field: at, message: `“${term}” of “${tid}” is given twice` });
+        continue;
+      }
+      named.add(`${tid}\n${term}`);
+      grouping.terms[term] = { ...grouping.terms[term], description: row.description };
     }
     settings.taxonomies = taxonomies;
   }
@@ -921,4 +1015,131 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
 /** define_collection's schema for one run. */
 export function defineCollectionSchema(): JsonSchema {
   return schemaOf(DEFINE_COLLECTION_ARGS);
+}
+
+// ---------------------------------------------------------------------------
+// reorder_collection_entries and update_collection_term (#1953): a collection's editorial order, and one term renamed
+// or removed, each in one call bound to its own grant
+// ---------------------------------------------------------------------------
+
+/** The most entries one reorder names first: the rest keep their order after them. */
+const MAX_REORDERED = 200;
+
+export const REORDER_ENTRIES_ARGS = z
+  .object({
+    collectionId,
+    entryIds: z
+      .array(z.string().min(1).max(40))
+      .min(1)
+      .max(MAX_REORDERED)
+      .nullable()
+      .describe('The entries to put first, in this order (en_… from list_collection_entries); every other entry keeps its order after them. null goes back to newest first.')
+  })
+  .strict();
+export type ReorderEntriesArgs = z.infer<typeof REORDER_ENTRIES_ARGS>;
+
+export const REORDER_ENTRIES_DESCRIPTION =
+  "Set the order of a collection's entries (its editorial order: the order its index, lists sorted by entryOrder and list_collection_entries show), drafts included. entryIds go first, in the order given, and every other entry keeps its order after them, so \"put Mara first\" sends her ID alone. null goes back to newest first. A collection synced from an external source (readOnly) cannot be reordered.";
+export const REORDER_ENTRIES_BRIEF = 'entryIds go first, in order; the rest keep their order after them. null: newest first. Never a readOnly one.';
+
+export const UPDATE_TERM_ARGS = z
+  .object({
+    collectionId,
+    taxonomyId: z.string().min(1).max(60).describe('The grouping, from read_project collections taxonomies ("categories", "tags").'),
+    termId: z.string().min(1).max(60).describe('The term\'s ID, from read_project collections taxonomies.'),
+    action: z.enum(['rename', 'remove']).describe('rename gives it a new name (its ID, and so its archive\'s address, stay); remove deletes it and takes it off every entry filed under it.'),
+    label: z.string().min(1).max(80).optional().describe('rename only: its new name.')
+  })
+  .strict();
+export type UpdateTermArgs = z.infer<typeof UPDATE_TERM_ARGS>;
+
+export const UPDATE_TERM_DESCRIPTION =
+  "Rename or remove one term (a category, a tag, or a term of another grouping) of a collection. rename changes its name everywhere it shows; its ID and its archive's address stay, and every entry filed under it stays filed under it. remove deletes it from its grouping and from every entry filed under it; it is refused while a list of entries chooses entries by it. A term's description is set with define_collection termDescriptions. A collection synced from an external source (readOnly) cannot be changed.";
+export const UPDATE_TERM_BRIEF = 'rename (label; its ID and address stay) or remove (off every entry; refused while a list chooses by it). Never a readOnly one.';
+
+/** The collection a write names, refused when it is synced: the same for every collection write. */
+function writableCollection(state: ProjectState, id: string): { collection: Collection } | { outcome: ToolOutcome } {
+  const found = collectionFor(state, id);
+  if ('error' in found) return { outcome: fieldError([found.error], 'Nothing was applied.') };
+  const { collection } = found;
+  if (isSyncedCollection(collection.settings)) return { outcome: toolError('SCOPE_MISMATCH', `${syncedRefusal(collection.settings.name)} Nothing was applied.`, { details: { collectionId: collection.settings.id, sourceId: collection.settings.sourceId } }) };
+  return { collection };
+}
+
+export async function runReorderEntries(args: ReorderEntriesArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  // The order is planned from the state the revision names: an entry added since is a stale revision, never left out.
+  const state = host.state();
+  const revision = host.revision();
+  const found = writableCollection(state, args.collectionId.trim());
+  if ('outcome' in found) return found.outcome;
+  const { collection } = found;
+  const id = collection.settings.id;
+  const issues: FieldIssue[] = [];
+  let entryIds: string[] | null = null;
+  if (args.entryIds !== null) {
+    const first: string[] = [];
+    for (const [i, raw] of args.entryIds.entries()) {
+      const e = raw.trim();
+      if (!Object.hasOwn(collection.entries, e)) issues.push({ field: `entryIds[${i}]`, message: `the ${collection.settings.name} collection has no entry "${e}". Use an entryId list_collection_entries returns` });
+      else if (first.includes(e)) issues.push({ field: `entryIds[${i}]`, message: `"${e}" is given twice` });
+      else first.push(e);
+    }
+    const rest = orderedEntries(collection).filter((e) => !!e && typeof e === 'object' && !first.includes(e.id)).map((e) => e.id);
+    entryIds = [...first, ...rest];
+  }
+  if (issues.length) return fieldError(issues, 'Nothing was applied.');
+  const ops: EditOperation[] = [{ type: 'entry.reorder', collectionId: id, entryIds }];
+  const label = entryIds ? `Reorder ${collection.settings.name}` : `Sort ${collection.settings.name} newest first`;
+  const res = await host.apply(ops, revision, label.slice(0, 120), callId, { collectionWrite: { kind: 'order', collectionId: id } });
+  if (!res.ok) return applyFailure(res);
+  const now = host.state().collections?.[id];
+  const shown = now ? orderedEntries(now).slice(0, ENTRY_LIST_PAGE).map((e) => ({ entryId: e.id, title: e.title })) : [];
+  return { ok: true, mutated: true, ops, results: res.results, content: { ok: true, revision: res.revision, collectionId: id, order: entryIds ? 'manual' : 'newest first', first: shown } };
+}
+
+export async function runUpdateTerm(args: UpdateTermArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  const state = host.state();
+  const revision = host.revision();
+  const found = writableCollection(state, args.collectionId.trim());
+  if ('outcome' in found) return found.outcome;
+  const { collection } = found;
+  const id = collection.settings.id;
+  const taxonomyId = args.taxonomyId.trim();
+  const termId = args.termId.trim();
+  const groupings = collection.settings.taxonomies ?? {};
+  const taxonomy = Object.hasOwn(groupings, taxonomyId) ? groupings[taxonomyId] : undefined;
+  if (!taxonomy) {
+    const ids = Object.keys(groupings);
+    return fieldError([{ field: 'taxonomyId', message: `the ${collection.settings.name} collection has no grouping "${taxonomyId}"${ids.length ? `. Its groupings: ${ids.join(', ')}` : ''}` }], 'Nothing was applied.');
+  }
+  const terms = taxonomy.terms ?? {};
+  if (!Object.hasOwn(terms, termId)) {
+    const listed = Object.entries(terms).map(([t, v]) => `${t} (${v.label})`);
+    return fieldError([{ field: 'termId', message: `“${taxonomy.label}” has no term "${termId}"${listed.length ? `. Its terms: ${listed.slice(0, 40).join(', ')}` : ''}` }], 'Nothing was applied.');
+  }
+  const was = terms[termId].label;
+  const label = args.label?.trim();
+  if (args.action === 'rename' && !label) return fieldError([{ field: 'label', message: 'a rename needs the new name' }], 'Nothing was applied.');
+  if (args.action === 'remove' && args.label !== undefined) return fieldError([{ field: 'label', message: 'a removal takes no name: leave label out' }], 'Nothing was applied.');
+  if (args.action === 'rename' && label === was) return { ok: true, content: { ok: true, revision, note: `Nothing to change: the term is already called “${was}”.` } };
+  // A rename keeps the term's ID, so its archive keeps its address and every link to it.
+  const ops: EditOperation[] = [
+    args.action === 'rename'
+      ? { type: 'collection.renameTerm', collectionId: id, taxonomyId, termId, label: label!, newTermId: termId }
+      : { type: 'collection.removeTerm', collectionId: id, taxonomyId, termId }
+  ];
+  const what = args.action === 'rename' ? `Rename “${was.slice(0, 50)}” to “${label!.slice(0, 50)}”` : `Remove “${was.slice(0, 60)}”`;
+  const res = await host.apply(ops, revision, what, callId, { collectionWrite: { kind: 'term', collectionId: id, taxonomyId, termId, action: args.action } });
+  if (!res.ok) return applyFailure(res);
+  return { ok: true, mutated: true, ops, results: res.results, content: { ok: true, revision: res.revision, collectionId: id, taxonomyId, termId, ...(args.action === 'rename' ? { label } : { removed: true }) } };
+}
+
+/** The two companions' schemas for one run: the collection a closed choice, or open in a run offered define_collection (#1952). */
+export function collectionCompanionSchemas(state: ProjectState, open = false): { reorder: JsonSchema; term: JsonSchema } {
+  const reorder = schemaOf(REORDER_ENTRIES_ARGS);
+  const term = schemaOf(UPDATE_TERM_ARGS);
+  const choice = collectionChoice(state, undefined, open);
+  reorder.properties.collectionId = choice;
+  term.properties.collectionId = choice;
+  return { reorder, term };
 }

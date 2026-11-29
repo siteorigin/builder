@@ -25,7 +25,7 @@ import { BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, brandToolSchema, runBrand }
 import { ARCHIVE_SEO_ARGS, ARCHIVE_SEO_BRIEF, ARCHIVE_SEO_DESCRIPTION, archiveSeoToolSchema, PAGE_SEO_ARGS, PAGE_SEO_BRIEF, PAGE_SEO_DESCRIPTION, pageSeoToolSchema, runArchiveSeo, runPageSeo, runSiteSeo, SITE_SEO_ARGS, SITE_SEO_BRIEF, SITE_SEO_DESCRIPTION, siteSeoToolSchema } from './seo-tools';
 import { CONNECT_LIST_ARGS, CONNECT_LIST_BRIEF, CONNECT_LIST_DESCRIPTION, connectListSchema, runConnectList } from './collection-lists';
 import { hasSources, INSPECT_SOURCE_ARGS, INSPECT_SOURCE_BRIEF, INSPECT_SOURCE_DESCRIPTION, runInspectSource, runWriteSource, WRITE_SOURCE_ARGS, WRITE_SOURCE_BRIEF, WRITE_SOURCE_DESCRIPTION, type SourceToolHost } from './source-tools';
-import { collectionToolSchemas, OPEN_COLLECTION_ID, DEFINE_COLLECTION_ARGS, DEFINE_COLLECTION_BRIEF, DEFINE_COLLECTION_DESCRIPTION, defineCollectionSchema, runDefineCollection, UPSERT_PINNED_ENTRY_BRIEF, UPSERT_PINNED_ENTRY_DESCRIPTION, LIST_ENTRIES_ARGS, LIST_ENTRIES_BRIEF, LIST_ENTRIES_DESCRIPTION, READ_ENTRY_ARGS, READ_ENTRY_BRIEF, READ_ENTRY_DESCRIPTION, runListEntries, runReadEntry, runUpsertEntry, UPSERT_ENTRY_ARGS, UPSERT_ENTRY_BRIEF, UPSERT_ENTRY_DESCRIPTION } from './collection-tools';
+import { collectionCompanionSchemas, collectionToolSchemas, OPEN_COLLECTION_ID, REORDER_ENTRIES_ARGS, REORDER_ENTRIES_BRIEF, REORDER_ENTRIES_DESCRIPTION, runReorderEntries, runUpdateTerm, UPDATE_TERM_ARGS, UPDATE_TERM_BRIEF, UPDATE_TERM_DESCRIPTION, DEFINE_COLLECTION_ARGS, DEFINE_COLLECTION_BRIEF, DEFINE_COLLECTION_DESCRIPTION, defineCollectionSchema, runDefineCollection, UPSERT_PINNED_ENTRY_BRIEF, UPSERT_PINNED_ENTRY_DESCRIPTION, LIST_ENTRIES_ARGS, LIST_ENTRIES_BRIEF, LIST_ENTRIES_DESCRIPTION, READ_ENTRY_ARGS, READ_ENTRY_BRIEF, READ_ENTRY_DESCRIPTION, runListEntries, runReadEntry, runUpsertEntry, UPSERT_ENTRY_ARGS, UPSERT_ENTRY_BRIEF, UPSERT_ENTRY_DESCRIPTION } from './collection-tools';
 import { PROJECT_SECTIONS } from './budget';
 import { hasCode } from '@shared/site-code';
 import { hasCollections } from '@shared/entry-feed';
@@ -165,6 +165,8 @@ export const TOOL_ARGS = {
   list_collection_entries: LIST_ENTRIES_ARGS,
   read_collection_entry: READ_ENTRY_ARGS,
   upsert_collection_entry: UPSERT_ENTRY_ARGS,
+  reorder_collection_entries: REORDER_ENTRIES_ARGS,
+  update_collection_term: UPDATE_TERM_ARGS,
   define_collection: DEFINE_COLLECTION_ARGS,
   connect_collection_list: CONNECT_LIST_ARGS,
   inspect_source_sample: INSPECT_SOURCE_ARGS,
@@ -241,6 +243,8 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   list_collection_entries: LIST_ENTRIES_DESCRIPTION,
   read_collection_entry: READ_ENTRY_DESCRIPTION,
   upsert_collection_entry: UPSERT_ENTRY_DESCRIPTION,
+  reorder_collection_entries: REORDER_ENTRIES_DESCRIPTION,
+  update_collection_term: UPDATE_TERM_DESCRIPTION,
   define_collection: DEFINE_COLLECTION_DESCRIPTION,
   connect_collection_list: CONNECT_LIST_DESCRIPTION,
   inspect_source_sample: INSPECT_SOURCE_DESCRIPTION,
@@ -291,6 +295,8 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   list_collection_entries: LIST_ENTRIES_BRIEF,
   read_collection_entry: READ_ENTRY_BRIEF,
   upsert_collection_entry: UPSERT_ENTRY_BRIEF,
+  reorder_collection_entries: REORDER_ENTRIES_BRIEF,
+  update_collection_term: UPDATE_TERM_BRIEF,
   define_collection: DEFINE_COLLECTION_BRIEF,
   connect_collection_list: CONNECT_LIST_BRIEF,
   inspect_source_sample: INSPECT_SOURCE_BRIEF,
@@ -530,7 +536,7 @@ export function toolDefinitions(opts: { codeEnabled?: boolean; definitionOps?: b
 
 /** Tools that take a revision or hash the model read earlier: only one of these can run per turn. */
 export const REVISION_BOUND_TOOLS = new Set<ToolName>(['apply_operations', 'apply_source_patch', 'edit_collection_layout']);
-const MACRO_TOOLS: ToolName[] = ['upsert_page_with_sections', 'update_site_brand', 'update_page_seo', 'update_site_seo', 'update_archive_seo', 'upsert_managed_component', 'upsert_collection_entry', 'define_collection', 'connect_collection_list'];
+const MACRO_TOOLS: ToolName[] = ['upsert_page_with_sections', 'update_site_brand', 'update_page_seo', 'update_site_seo', 'update_archive_seo', 'upsert_managed_component', 'upsert_collection_entry', 'reorder_collection_entries', 'update_collection_term', 'define_collection', 'connect_collection_list'];
 /** Reads of a collection's entries, offered with the tools of a run that has collections to read. */
 const ENTRY_READS: ToolName[] = ['list_collection_entries', 'read_collection_entry'];
 const SELECTION_TOOLS = Object.keys(SELECTION_ARGS) as ToolName[];
@@ -713,10 +719,17 @@ function siteLayoutTools(state: ProjectState, focused: boolean, open = false): T
   ];
 }
 
-/** The tool that writes a post, while the project has a collection to write one in, or `open` (#1952): in a run offered
- *  define_collection, from its first step, naming any collection. */
+/** The tools that write a post, order a collection's entries and rename or remove a term (#1953), while the project has
+ *  a collection to write in, or `open` (#1952): in a run offered define_collection, from its first step, naming any
+ *  collection. */
 function entryWrite(state: ProjectState, open = false): ToolDefinition[] {
-  return open || hasCollections(state) ? [{ name: 'upsert_collection_entry', ...describe('upsert_collection_entry'), parameters: collectionToolSchemas(state, undefined, open).upsert }] : [];
+  if (!open && !hasCollections(state)) return [];
+  const companions = collectionCompanionSchemas(state, open);
+  return [
+    { name: 'upsert_collection_entry', ...describe('upsert_collection_entry'), parameters: collectionToolSchemas(state, undefined, open).upsert },
+    { name: 'reorder_collection_entries', ...describe('reorder_collection_entries'), parameters: companions.reorder },
+    { name: 'update_collection_term', ...describe('update_collection_term'), parameters: companions.term }
+  ];
 }
 
 /**
@@ -1840,6 +1853,10 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       return runReadEntry(args as z.infer<typeof READ_ENTRY_ARGS>, host);
     case 'upsert_collection_entry':
       return runUpsertEntry(args as z.infer<typeof UPSERT_ENTRY_ARGS>, host, callId);
+    case 'reorder_collection_entries':
+      return runReorderEntries(args as z.infer<typeof REORDER_ENTRIES_ARGS>, host, callId);
+    case 'update_collection_term':
+      return runUpdateTerm(args as z.infer<typeof UPDATE_TERM_ARGS>, host, callId);
     case 'define_collection':
       return runDefineCollection(args as z.infer<typeof DEFINE_COLLECTION_ARGS>, host, callId);
     case 'connect_collection_list': {

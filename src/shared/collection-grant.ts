@@ -11,6 +11,8 @@
  *   the one `collection.update` that says so, and nothing else, while the collection has an index and no layout yet.
  * - archive: its archive tool (update_archive_seo, #1962): a collection's index (its description and the collection's
  *   name) or one category's or tag's archive (a category's description, and the term's name with its address kept).
+ * - order: its reorder tool (reorder_collection_entries, #1953): one collection's editorial order.
+ * - term: its term tool (update_collection_term, #1953): one term renamed with its ID kept, or removed.
  * The model never sets a grant: only the tool's own call, or the run's own authority, does, so a raw batch of
  * operations reaches no collection.
  */
@@ -35,7 +37,9 @@ export type CollectionWriteGrant =
   | { kind: 'schema'; collectionId: string; action: 'create' | 'update' }
   | { kind: 'layout'; owner: LayoutOwner }
   | { kind: 'indexLayout'; collectionId: string }
-  | { kind: 'archive'; collectionId: string; term?: { taxonomy: 'categories' | 'tags'; id: string } };
+  | { kind: 'archive'; collectionId: string; term?: { taxonomy: 'categories' | 'tags'; id: string } }
+  | { kind: 'order'; collectionId: string }
+  | { kind: 'term'; collectionId: string; taxonomyId: string; termId: string; action: 'rename' | 'remove' };
 
 /**
  * Fields the entry tool never sends: an old address kept working for a new entry reaches the site's addresses, and a new
@@ -212,6 +216,30 @@ function archiveRefusal(ops: readonly EditOperation[], grant: Extract<Collection
   return null;
 }
 
+/** The one `entry.reorder` of the collection the reorder tool was asked about, and nothing else. */
+function orderRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'order' }>, collections: Collections): string | null {
+  const [op, ...rest] = ops;
+  if (!op || rest.length || op.type !== 'entry.reorder' || op.collectionId !== grant.collectionId) return 'The reorder tool may change only the order of the one collection it was asked about.';
+  const c = collectionIn(collections, grant.collectionId);
+  if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
+  return null;
+}
+
+/**
+ * The one term the term tool was asked about: renamed with its ID kept (so its archive keeps its address), or removed.
+ * Nothing else of the collection, its other terms or its entries.
+ */
+function termRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'term' }>, collections: Collections): string | null {
+  const [op, ...rest] = ops;
+  const refused = 'The term tool may change only the one term it was asked about, as it was asked to.';
+  if (!op || rest.length || (op as { collectionId?: unknown }).collectionId !== grant.collectionId) return refused;
+  if (grant.action === 'rename' ? op.type !== 'collection.renameTerm' || op.newTermId !== grant.termId : op.type !== 'collection.removeTerm') return refused;
+  if (op.taxonomyId !== grant.taxonomyId || op.termId !== grant.termId) return refused;
+  const c = collectionIn(collections, grant.collectionId);
+  if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
+  return null;
+}
+
 /**
  * Why a batch is not what the grant allows, or null when it is. `collections`: the project's collections as the batch
  * finds them, which an entry or schema grant is checked against (a synced collection's are read-only, and an update
@@ -229,5 +257,9 @@ export function collectionGrantRefusal(ops: readonly EditOperation[], grant: Col
       return indexLayoutRefusal(ops, grant, collections);
     case 'archive':
       return archiveRefusal(ops, grant, collections);
+    case 'order':
+      return orderRefusal(ops, grant, collections);
+    case 'term':
+      return termRefusal(ops, grant, collections);
   }
 }
