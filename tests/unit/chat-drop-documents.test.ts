@@ -8,7 +8,9 @@ const h = vi.hoisted(() => ({
   state: { snapshot: { workspaceKey: 'w1', state: { assets: { assets: {} } } }, chatImages: {} as Record<string, string[]> } as Record<string, unknown>,
   imports: [] as Array<{ paths: string[]; kind: string | undefined }>,
   reviews: [] as Array<{ paths: string[]; kind: string | undefined }>,
-  toasts: [] as Array<{ text: string; tone: string }>
+  toasts: [] as Array<{ text: string; tone: string }>,
+  /** Run once an import has been made: another project opening meanwhile, say. */
+  after: undefined as (() => void) | undefined
 }));
 
 vi.mock('../../src/renderer/src/store', () => ({
@@ -16,11 +18,12 @@ vi.mock('../../src/renderer/src/store', () => ({
     project: {
       importAssets: async (paths: string[], kind: string | undefined) => {
         h.imports.push({ paths, kind });
+        h.after?.();
         return { ok: true, assetIds: paths.map((p) => `a_${p.split('/').pop()!.replace(/\W/g, '')}`) };
       },
       snapshot: async () => null
     },
-    pathForFile: () => ''
+    pathForFile: (f: { path?: string }) => f.path ?? ''
   },
   getState: () => h.state,
   setState: (patch: Record<string, unknown>) => Object.assign(h.state, patch),
@@ -34,10 +37,15 @@ vi.mock('../../src/renderer/src/lib/import-review', () => ({
   assetArrived: async () => true
 }));
 
-const { importIntoChat } = await import('../../src/renderer/src/lib/chat-drop');
+// Imported by a path held in a variable: the Node type-check project does not take in the renderer's store.
+const CHAT_DROP_PATH = '../../src/renderer/src/lib/chat-drop';
+type Attached = Promise<{ ids: string[]; to: string | null }>;
+const { importIntoChat, importPastedIntoChat } = (await import(/* @vite-ignore */ CHAT_DROP_PATH)) as { importIntoChat(paths: string[], conversationId: string): Attached; importPastedIntoChat(files: Array<{ type: string }>, conversationId: string): Attached };
 
 describe('documents dropped on the composer (#1924)', () => {
   beforeEach(() => {
+    h.state.snapshot = { workspaceKey: 'w1', state: { assets: { assets: {} } } };
+    h.after = undefined;
     h.state.chatImages = {};
     h.imports.length = 0;
     h.reviews.length = 0;
@@ -67,5 +75,18 @@ describe('documents dropped on the composer (#1924)', () => {
     await importIntoChat(['/d/hero.png'], 'c_home');
     expect(h.imports).toEqual([{ paths: ['/d/hero.png'], kind: 'image' }]);
     expect(h.toasts).toEqual([{ text: 'Attached 1 image to your message. It is in Assets too.', tone: 'info' }]);
+  });
+
+  it('imports none of the rest of a drop once another project has opened', async () => {
+    h.after = () => (h.state.snapshot = { workspaceKey: 'w2', state: { assets: { assets: {} } } });
+    const r = await importIntoChat(['/d/hero.png', '/d/Guide.pdf'], 'c_home');
+    expect(h.imports).toEqual([{ paths: ['/d/hero.png'], kind: 'image' }]);
+    expect(r.ids).toEqual([]);
+    expect(h.state.chatImages).toEqual({});
+  });
+
+  it('imports a paste as pictures only, whatever its file is called', async () => {
+    await importPastedIntoChat([{ type: 'image/png', path: '/d/scan.pdf' } as { type: string }], 'c_home');
+    expect(h.imports).toEqual([{ paths: ['/d/scan.pdf'], kind: 'image' }]);
   });
 });

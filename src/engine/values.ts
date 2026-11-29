@@ -175,6 +175,8 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
   let indexes: Record<string, string> | undefined;
   const link = (target: string, newTab: boolean, rel: LinkRel[] = []): LinkValue | null => {
     const t = target.trim();
+    // A download as a link field writes it (#1924): text cannot keep one, and it never stays behind as plain text.
+    if (t.startsWith(DOCUMENT_LINK_PREFIX)) fail(`${label}: a link in text cannot go to a document yet. Use a button for the download.`);
     // An entry by its ID, refused where entry links are not kept, so it never stays behind as plain text.
     if (t.startsWith(ENTRY_LINK_PREFIX)) return normalizeLink({ type: 'entry', ...entryTarget(t.slice(ENTRY_LINK_PREFIX.length)), newTab }, state, label, scope);
     // Or by its address (a path of this site, never a //host one), while no page has it.

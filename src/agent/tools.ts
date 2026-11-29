@@ -571,10 +571,10 @@ export interface RunTools {
  * Whether a selection's tool takes an asset: an image by its assetId, or, while the library holds a downloadable
  * document, a link that can go to one (#1924).
  */
-const usesAsset = (state: ProjectState, tools: ToolDefinition[]) => {
-  const schema = JSON.stringify(tools[0].parameters);
-  return schema.includes('"assetId"') || (schema.includes(LINK_HELP_MARK) && Object.values(state.assets.assets).some((a) => a?.kind === 'document'));
-};
+const usesAsset = (state: ProjectState, tools: ToolDefinition[]) =>
+  JSON.stringify(tools[0].parameters).includes('"assetId"') ||
+  // Any of its content tools (a list item's link too), while there is a document to link to.
+  (Object.values(state.assets.assets).some((a) => a?.kind === 'document') && tools.some((t) => JSON.stringify(t.parameters).includes(LINK_HELP_MARK)));
 
 /** The tools of a read-only question: the same small set for every model, with or without a selection. A project with
  *  collections can also have its posts read. */
@@ -1331,24 +1331,24 @@ export function fitInspection<R>(envelope: Record<string, unknown>, report: R): 
   return r as R;
 }
 
+type AssetSummary = ReturnType<typeof assetSummary>;
+
 /**
- * Assets found by search_assets, cut when they must be to fit one result, so every one keeps what tells it apart (its
- * kind, ID, name, file name, and an image's size or a document's format): descriptions and alt suggestions are
- * shortened first, then left out.
+ * Assets found by search_assets, cut when they must be to fit one result, so every one listed keeps what tells it
+ * apart (its kind, ID, name, file name, and an image's size or a document's format): descriptions and alt suggestions
+ * are shortened first, then left out, and only then are assets left off the end (`omitted` says how many).
  */
-function fitAssets(list: Array<ReturnType<typeof assetSummary>>): Array<Partial<ReturnType<typeof assetSummary>>> {
-  const room = MAX_RESULT_CHARS - 400;
+function fitAssets(list: AssetSummary[]): { assets: AssetSummary[]; omitted: number } {
+  const room = MAX_RESULT_CHARS - 1000;
   const fits = (l: unknown[]) => JSON.stringify(l).length <= room;
-  if (fits(list)) return list;
+  if (fits(list)) return { assets: list, omitted: 0 };
   const cut = (t: string | undefined) => (t && t.length > 80 ? `${t.slice(0, 80)}…` : t);
-  const short = list.map((x) => (x.kind === 'document' ? { ...x, description: cut(x.description) } : { ...x, description: cut(x.description), altSuggestion: cut(x.altSuggestion) }));
-  if (fits(short)) return short;
-  return list.map((x) => {
-    const { description: _d, ...kept } = x;
-    if (kept.kind === 'document') return kept;
-    const { altSuggestion: _a, ...image } = kept;
-    return image;
-  });
+  const short = list.map((x): AssetSummary => (x.kind === 'document' ? { ...x, description: cut(x.description) } : { ...x, description: cut(x.description), altSuggestion: cut(x.altSuggestion) }));
+  if (fits(short)) return { assets: short, omitted: 0 };
+  const bare = list.map((x): AssetSummary => ({ ...x, description: undefined, ...(x.kind === 'image' ? { altSuggestion: undefined } : {}) }));
+  let n = bare.length;
+  while (n > 0 && !fits(bare.slice(0, n))) n--;
+  return { assets: bare.slice(0, n), omitted: bare.length - n };
 }
 
 /** What search_assets says beside images whose descriptions it had to shorten or leave out. */
@@ -1562,9 +1562,10 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         .map(assetSummary)
         .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' ? x.format : x.altSuggestion].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q))
         .slice(0, a.limit ?? 20);
-      const assets = fitAssets(list);
+      const { assets, omitted } = fitAssets(list);
       const documents = list.some((x) => x.kind === 'document') ? ' A document is a file visitors download: link a button, a menu item or another link field to it with { type: "document", target: assetId } (written as text: "document:<assetId>"). Text links cannot go to a document.' : '';
-      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${assets !== list ? SHORTENED_ASSETS : ''}` } };
+      const left = omitted ? ` ${omitted} more matched but did not fit: search with narrower words, or a lower limit.` : '';
+      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${assets !== list ? SHORTENED_ASSETS : ''}${left}` } };
     }
     case 'apply_operations': {
       const a = args as z.infer<(typeof TOOL_ARGS)['apply_operations']>;

@@ -72,7 +72,8 @@ export async function importPastedIntoChat(files: File[], conversationId: string
     // In the order pasted: each copied file where it is, each picture where it was written.
     let next = 0;
     const paths = found.map((p) => p ?? staged[next++]).filter((p): p is string => !!p);
-    const ids = await attachDropped(paths, () => drop.to);
+    // A paste is a picture: only images are imported from one.
+    const ids = await attachDropped(paths, () => drop.to, false);
     return { ids, to: drop.to };
   } catch (e) {
     toast(`The pasted image couldn’t be added: ${e instanceof Error ? e.message : String(e)}`, 'error');
@@ -92,15 +93,18 @@ async function importDropped(paths: string[], kind: 'image' | 'document'): Promi
   return { opening: plan.choices.opening, assetIds: r.assetIds, message: r.message, note: r.note };
 }
 
-async function attachDropped(paths: string[], target: () => string | null): Promise<string[]> {
+async function attachDropped(paths: string[], target: () => string | null, takesDocuments = true): Promise<string[]> {
   if (!paths.length) return [];
   // Downloadable documents (a PDF, a spreadsheet) are imported as documents (#1924); everything else as images, which
   // says why a file that is neither can't be added.
-  const documents = paths.filter(isDroppedDocument);
-  const pictures = paths.filter((p) => !isDroppedDocument(p));
+  const documents = takesDocuments ? paths.filter(isDroppedDocument) : [];
+  const pictures = paths.filter((p) => !documents.includes(p));
+  const started = getState().snapshot?.workspaceKey;
   const results = [];
   for (const [kind, list] of [['image', pictures], ['document', documents]] as const) {
     if (!list.length) continue;
+    // Another project opened while the first kind was imported: the rest of the drop was for this one, never that one.
+    if (!started || getState().snapshot?.workspaceKey !== started) return [];
     const r = await importDropped(list, kind);
     if (r) results.push(r);
   }

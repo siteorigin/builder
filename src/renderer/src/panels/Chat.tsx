@@ -1396,7 +1396,7 @@ export function Chat() {
         ...(unsent.length
           ? [
               { heading: 'Not sent yet' },
-              ...unsent.map((d) => ({ label: d.text.trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 image' : `${d.images} images`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 image' : `${d.images} images`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id) })) }))
+              ...unsent.map((d) => ({ label: d.text.trim().split('\n')[0].slice(0, 60) || `Message with ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}`, hint: d.images ? `Draft · ${d.images === 1 ? '1 attachment' : `${d.images} attachments`}` : 'Draft', onSelect: () => show(api.ai.newConversation(), (c) => (moveWidened(d.id, c.id), { chatDrafts: moveDraft(getState().chatDrafts, d.id, c.id), chatImages: moveImages(getState().chatImages, d.id, c.id) })) }))
             ]
           : []),
         // Listed by their latest activity, so a conversation continued today is near the top.
@@ -2195,7 +2195,7 @@ const UserMessage = memo(function UserMessage({ m, previous }: { m: ChatMessage;
       {guest ? <span className="msg-guest">{guest} (guest)</span> : <span className="sr-only">You: </span>}
       {guest && <span className="sr-only">: </span>}
       {typeof m.text === 'string' ? m.text : ''}
-      {images.length > 0 && <ImageChips images={images} label="Attached images" />}
+      {images.length > 0 && <ImageChips images={images} label="Attached images and documents" />}
       {caption && <span className={repeated ? 'sr-only' : 'ctx'}>{repeated ? ` (${caption})` : caption}</span>}
     </div>
   );

@@ -1644,6 +1644,13 @@ describe('selection tools', () => {
     const plain = await setup([() => finish()], focused, 'blank', button);
     await plain.run('Change this', { owner: { kind: 'page', id: plain.session.state.site.homePageId }, instancePath: [], nodeId: 'n_btn' });
     expect(plain.adapter.requests[0].tools.map((t) => t.name)).not.toContain('search_assets');
+    // Nor does plain text with no link, even with a document in the library.
+    const text = await setup([() => finish()], focused, 'blank', (s) => {
+      inSection(s, { id: 'n_text', kind: 'text', tag: 'p', text: 'Opening soon' });
+      s.assets.assets[guide.id] = guide;
+    });
+    await text.run('Change this', { owner: { kind: 'page', id: text.session.state.site.homePageId }, instancePath: [], nodeId: 'n_text' });
+    expect(text.adapter.requests[0].tools.map((t) => t.name)).not.toContain('search_assets');
   });
 
   it('changes a selected heading’s level and a selected button’s style (#195)', async () => {
