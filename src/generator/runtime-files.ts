@@ -837,8 +837,9 @@ export const DRAFTS_JS = `/**
  * message that was sent never comes back. A form takes part with data-keep-draft on the <form>, data-draft-field
  * naming each answer's control (every radio button of one question, or a checkbox, carries its question's name, and
  * a radio button may name its choice with data-draft-choice), aria-busy="true" from the moment it submits (before
- * anything in its submit handler waits) until the reply, a reset once the message has been sent, and a
- * draftsendfailed event once it could not be. A form shows its own sending state, as though it had sent the message
+ * anything in its submit handler waits) until the reply, and three signals on the form: a draftsendstart event that
+ * bubbles once it has taken the answers and is about to send them (never for a send it refuses), a reset once the
+ * message has been sent, and a draftsendfailed event once it could not be. A form shows its own sending state, as though it had sent the message
  * itself, while a draftsendstate event's detail says 'sending', and its ordinary state again once it says 'idle'.
  *
  * A message stays the visitor's until its form resets to say it went, and a form still does that, or says its send
@@ -865,7 +866,7 @@ const settled = new WeakSet();
 // The message each form holds, as an opaque id, until the form resets to say it went. Every copy of a message, in
 // every entry, carries its id, so one that went never comes back.
 const messages = new WeakMap();
-// Messages on their way, by the form sending them. One that is no longer busy without the reset was not sent.
+// Messages on their way, by the form sending them, until the reset or draftsendfailed says how each went.
 const sending = new WeakMap();
 // The same messages by id, with the answers each went with, while the send can still answer in this tab.
 const pending = new Map();
@@ -1097,7 +1098,8 @@ function undelivered(form) {
 	if (!message) return;
 	sending.delete(form);
 	pending.delete(message);
-	if (call(form, 'getRootNode') !== document) failed.add(message);
+	// Kept even while the form is still on the page: an entry captured before it failed says so when it comes back.
+	failed.add(message);
 	for (const { form: other } of forms()) {
 		if (other === form || returned.get(other)?.message !== message) continue;
 		if (!unchanged(other)) {
@@ -1116,15 +1118,14 @@ function capture() {
 	const drafts = [];
 	for (const { form, key, n } of forms()) {
 		const busy = call(form, 'getAttribute', 'aria-busy') === 'true';
-		// Done without the reset that says it went (or never sent at all, its answers refused): it was not sent, and
-		// is a draft again.
-		if (!busy && sending.has(form)) {
-			pending.delete(sending.get(form));
-			sending.delete(form);
-		}
 		if (!unchanged(form)) moveOn(form);
+		// A form whose answers have changed since it sent (a script changed them) holds a message of its own.
+		const on = sending.get(form);
+		if (on && messages.get(form) === on && pending.get(on) !== valuesOf(form)) messages.set(form, newMessage());
+		// On its way, from this form or as a copy given back: kept, so Back says how it went.
+		const going = (on && messages.get(form) === on) || locked.has(form);
 		const values = answered(form).map((a) => [a.field, a.value]);
-		if (!values.some(([, value]) => value)) {
+		if (!going && !values.some(([, value]) => value)) {
 			// An empty form that says its message went: the entry keeps saying so, and holds no answers.
 			if (receipts.has(form)) drafts.push({ key, n, message: receipts.get(form), values: [], sending: true, receipt: true });
 			continue;
@@ -1132,7 +1133,7 @@ function capture() {
 		let message = messages.get(form);
 		if (!message) messages.set(form, (message = newMessage()));
 		// A message on its way, or given back since and still not known to have gone, is kept too: Back says how it went.
-		drafts.push(busy || returned.has(form) ? { key, n, message, values, sending: true } : { key, n, message, values });
+		drafts.push(going || (busy && !on) || returned.has(form) ? { key, n, message, values, sending: true } : { key, n, message, values });
 	}
 	// The page the drafts were typed on: an entry SvelteKit reuses for another page never hands them over.
 	return drafts.length ? { path: pagePath(), drafts } : null;
@@ -1216,10 +1217,14 @@ export function keepDrafts(text) {
 				event.stopPropagation();
 				return;
 			}
-			// A form already sending refuses another send itself: what it shows now is not what is on its way.
-			if (call(form, 'getAttribute', 'aria-busy') === 'true') return;
 			settled.add(form);
 			unnote(form);
+		};
+		// Only a send the form has taken on: one it refuses (its answers are wrong, or it is already sending) never
+		// stands for the message.
+		const started = (event) => {
+			const form = draftForm(event);
+			if (!form || locked.has(form)) return;
 			// Sending again a message given back, unchanged, keeps its id: whichever send goes, every copy is retired.
 			moveOn(form);
 			let message = messages.get(form);
@@ -1243,6 +1248,7 @@ export function keepDrafts(text) {
 		};
 		document.addEventListener('input', typed, true);
 		document.addEventListener('submit', submitted, true);
+		document.addEventListener('draftsendstart', started);
 		document.addEventListener('reset', reset);
 		announcer = document.createElement('p');
 		announcer.className = 'so-draft-announce';
@@ -1253,6 +1259,7 @@ export function keepDrafts(text) {
 			announcer = null;
 			document.removeEventListener('input', typed, true);
 			document.removeEventListener('submit', submitted, true);
+			document.removeEventListener('draftsendstart', started);
 			document.removeEventListener('reset', reset);
 		};
 	});

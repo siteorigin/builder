@@ -1142,9 +1142,12 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await page.getByLabel('Send me a copy').check();
         await button.click();
         const failing = await nextPost();
+        await page.evaluate(`document.querySelector('main form').addEventListener('draftsendfailed', () => (window.failedHeard = true))`);
         // The visitor follows a link while it is still sending, and the service refuses it once they have gone.
         const leftWhileSending = await leave();
         await failing.respond(503);
+        // The form that left the page says so before the visitor comes back.
+        await expect.poll(() => page.evaluate('window.failedHeard === true')).toBe(true);
         await arrive([CHOICES], leftWhileSending);
         expect(await values()).toEqual(ENQUIRY);
         expect(await ticked()).toEqual(['Lighting', 'yes']);
@@ -1230,7 +1233,10 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
           expect(await button.getAttribute('aria-disabled')).toBe('true');
           expect(await editable()).toEqual([false, false, false]);
           expect(await page.locator('.so-draft-note').count()).toBe(0);
+          // Refused before the form hears it, so even a form that ignored draftsendstate could not send it again.
+          await page.evaluate(`window.formHeard = 0; document.querySelector('main form').addEventListener('submit', () => window.formHeard++)`);
           await tryToSend(page, field, 'Name');
+          expect(await page.evaluate('window.formHeard')).toBe(0);
           expect(await fetches()).toBe(1);
           // Away and Back again while it still sends: still the same send.
           const leftAgain = await leave();
@@ -1262,6 +1268,12 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
           expect(await values()).toEqual(ENQUIRY);
           expect(await editable()).toEqual([true, true, true]);
           expect(await button.getAttribute('aria-disabled')).toBeNull();
+          // Away and Back again before sending it again: still the visitor's, and still said to have failed.
+          await arrive([PROPS], await leave());
+          expect(await values()).toEqual(ENQUIRY);
+          await expect.poll(() => page.locator('.so-draft-note').innerText()).toBe(FAILED);
+          expect(await editable()).toEqual([true, true, true]);
+          expect(await status()).not.toBe(SENDING);
           await button.click();
           const retried = await nextPost();
           expect(retried.body).toMatchObject({ name: 'Ada', email: 'ada@example.com', message: 'A question about materials' });
@@ -1292,10 +1304,13 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
           await restore(beforeSending);
           expect(await values()).toEqual(['Ada Lovelace', ...ENQUIRY.slice(1)]);
           expect(await editable()).toEqual([true, true, true]);
+          const firstMessage = kept(beforeSending)!.drafts[0].message;
+          expect(kept(await capture())!.drafts[0].message).not.toBe(firstMessage);
           await button.click();
           const own = await nextPost();
           expect(own.body).toMatchObject({ name: 'Ada Lovelace' });
           await first.respond(200);
+          await expect.poll(() => page.evaluate<string>('sessionStorage.getItem("siteorigin-drafts-sent") ?? ""')).toContain(firstMessage);
           await own.respond(200);
           await expect.poll(status).toBe(SENT);
           await leave();
@@ -1324,6 +1339,70 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
           expect(await values()).toEqual(changed);
           await arrive([PROPS], await leave());
           expect(await values()).toEqual(changed);
+          await leave();
+
+          // The same, with the first send going before the visitor comes back: the changed answers still come back.
+          await arrive([PROPS]);
+          await fillEnquiry(field);
+          await button.click();
+          const second = await nextPost();
+          await page.evaluate(`document.querySelector('main textarea').value = 'Something else'`);
+          const leftChanged = await leave();
+          await second.respond(200);
+          await expect.poll(() => page.evaluate<string>('sessionStorage.getItem("siteorigin-drafts-sent") ?? ""')).toMatch(/,/);
+          await arrive([PROPS], leftChanged);
+          expect(await values()).toEqual(changed);
+          expect(await page.locator('.so-draft-note').count()).toBe(0);
+        });
+      }, 20_000);
+
+      it('never takes a send the form refused for a message on its way', async () => {
+        await withForm(PROPS, async ({ page, field, button, values, editable, status, leave, arrive, nextPost, fetches }) => {
+          // Two required answers missing: the form says so and sends nothing.
+          await field('Name').fill('Ada');
+          await button.click();
+          expect(await fetches()).toBe(0);
+          await arrive([PROPS], await leave());
+          expect(await values()).toEqual(['Ada', '', '']);
+          expect(await editable()).toEqual([true, true, true]);
+          expect(await status()).not.toBe(SENDING);
+          await field('Email').fill('ada@example.com');
+          await field('Message').fill('A question about materials');
+          await button.click();
+          await (await nextPost()).respond(200);
+          await expect.poll(status).toBe(SENT);
+          expect(await fetches()).toBe(1);
+        });
+      }, 20_000);
+
+      it('keeps a send with every answer left blank, and shows it sending on Back', async () => {
+        const OPTIONAL = { ...PROPS, fields: FIELDS.map((f) => ({ ...f, required: false })) };
+        await withForm(OPTIONAL, async ({ page, field, button, status, leave, arrive, nextPost, fetches }) => {
+          await button.click();
+          const first = await nextPost();
+          await arrive([OPTIONAL], await leave());
+          await expect.poll(status).toBe(SENDING);
+          await tryToSend(page, field, 'Name');
+          expect(await fetches()).toBe(1);
+          await first.respond(200);
+          await expect.poll(() => page.locator('.so-draft-note').innerText()).toBe(SENT);
+          expect(await fetches()).toBe(1);
+        });
+      }, 20_000);
+
+      it('says the message failed when it fails after its entry was kept, before the form leaves the page', async () => {
+        await withForm(PROPS, async ({ page, field, button, alert, values, capture, arrive, nextPost }) => {
+          await fillEnquiry(field);
+          await button.click();
+          const failing = await nextPost();
+          // SvelteKit keeps the entry as Back begins, and the form stays on the page until the next page is ready.
+          const keptWhileSending = await capture();
+          await failing.respond(503);
+          await expect.poll(alert).toBe(FAILED);
+          await page.evaluate('window.unmountForms()');
+          await arrive([PROPS], keptWhileSending);
+          expect(await values()).toEqual(ENQUIRY);
+          await expect.poll(() => page.locator('.so-draft-note').innerText()).toBe(FAILED);
         });
       }, 20_000);
 
@@ -1339,6 +1418,9 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
           await expect.poll(() => page.locator('.so-draft-note').innerText()).toBe(UNCONFIRMED);
           expect(await status()).not.toBe(SENDING);
           expect(await editable()).toEqual([true, true, true]);
+          // As the note says, it can be sent again.
+          await button.click();
+          expect((await nextPost()).body).toMatchObject({ name: 'Ada', message: 'A question about materials' });
         });
       }, 20_000);
 
@@ -1358,7 +1440,25 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
             await first.respond(200);
             await expect.poll(() => field('Email').inputValue()).toBe('');
             await expect.poll(() => page.locator('.so-draft-note').innerText()).toBe(SENT);
+            expect(await status()).not.toBe(SENDING);
+            expect(await field('Email').isEditable()).toBe(true);
             expect(await fetches()).toBe(1);
+            await leave();
+
+            // A signup that fails once the visitor is back gives the address back to send again.
+            await arrive([SIGNUP_PROPS]);
+            await field('Email').fill('grace@example.com');
+            await page.locator('main form button[type="submit"]').click();
+            const failing = await nextPost();
+            await arrive([SIGNUP_PROPS], await leave());
+            await expect.poll(status).toBe(SENDING);
+            await failing.respond(503);
+            await expect.poll(() => page.locator('.so-draft-note').innerText()).toBe(FAILED);
+            expect(await field('Email').inputValue()).toBe('grace@example.com');
+            expect(await field('Email').isEditable()).toBe(true);
+            await page.locator('main form button[type="submit"]').click();
+            expect((await nextPost()).body).toMatchObject({ email: 'grace@example.com' });
+            expect(await fetches()).toBe(3);
           },
           signup
         );
@@ -1416,8 +1516,10 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
           await form.getByRole('button').click();
           posts.push(await nextPost());
         }
+        await page.evaluate(`window.failedHeard = 0; for (const f of document.querySelectorAll('main form')) f.addEventListener('draftsendfailed', () => window.failedHeard++)`);
         const left = await leave();
         for (const post of posts) await post.respond(503);
+        await expect.poll(() => page.evaluate('window.failedHeard')).toBe(2);
         await arrive([ENQUIRY_FORM, CALLBACK_FORM], left);
         await expect.poll(() => page.locator('.so-draft-note').allInnerTexts()).toEqual([FAILED, FAILED]);
         await expect.poll(() => page.locator('.so-draft-announce').textContent()).toBe(`Ask about a project: ${FAILED} Book a callback: ${FAILED}`);
