@@ -4907,7 +4907,7 @@ describe('values the assistant commonly gets wrong', () => {
     const { pageId, node } = featureCards(state);
     const item = (node.props.items as Array<{ id: string }>)[0];
     const op = (icon: string) => ({ type: 'instance.setProp' as const, owner: { kind: 'page' as const, id: pageId }, nodeId: node.id, prop: 'items', itemId: item.id, field: 'icon', value: icon });
-    expect(() => applyOperations(state, [op('flux-capacitor')])).toThrow(/not an available icon.*Icons include .*sparkles.*read_project/);
+    expect(() => applyOperations(state, [op('flux-capacitor')])).toThrow(/not an available icon.*Icons include .*sparkles.*read_project with sections \["icons"\] lists all \d+\.$/);
     expect(() => applyOperations(state, [op('leaf')])).not.toThrow();
   });
 

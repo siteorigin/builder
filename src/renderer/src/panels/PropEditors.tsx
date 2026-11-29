@@ -1659,7 +1659,13 @@ function IconPopover({ id, value, label, trigger, onPick, onClose }: { id: strin
     const below = !!l && l.scrollTop + l.clientHeight < l.scrollHeight - 2;
     setEdges((e) => (e.above === above && e.below === below ? e : { above, below }));
   };
-  useLayoutEffect(measure, [query]);
+  // A changed search starts at the top, where its first result (what Enter takes) is.
+  const lastQuery = useRef(query);
+  useLayoutEffect(() => {
+    if (lastQuery.current !== query && list.current) list.current.scrollTop = 0;
+    lastQuery.current = query;
+    measure();
+  }, [query]);
 
   const go = (tile: HTMLElement | null | undefined) => {
     if (!tile) return;

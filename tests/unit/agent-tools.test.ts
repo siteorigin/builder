@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest';
+import { ICONS } from '@shared/icons';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -1013,6 +1014,15 @@ describe('update_site_brand', () => {
     await run('Use my serif for headings and my mono for body text');
     expect(session.state.tokens.overrides['font.display']).toBe("'Source Serif 4', Georgia, 'Times New Roman', serif");
     expect(session.state.tokens.overrides['font.body']).toBe("'IBM Plex Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace");
+  });
+
+  it('lists every icon name in an icons section of its own, whole when read alone, and points the system prompt at it (#1915)', async () => {
+    const { adapter, run } = await setup([() => [call('p1', 'read_project', { sections: ['icons'] })], () => finish()], {}, 'business');
+    await run('Which icons can the feature cards use?');
+    const result = lastResult(adapter.requests[1]);
+    expect(result.icons).toEqual(Object.keys(ICONS));
+    expect(result.icons).toEqual(expect.arrayContaining(['tiktok', 'bluesky', 'whatsapp', 'rss']));
+    expect(adapter.requests[0].system).toContain('read_project with sections ["icons"]');
   });
 
   it('lists the uploaded font families with their faces and whether a style uses them, and names them in the system prompt (#2021)', async () => {

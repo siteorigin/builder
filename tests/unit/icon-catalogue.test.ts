@@ -10,7 +10,12 @@ const PLATFORMS = ['instagram', 'facebook', 'linkedin', 'youtube', 'github', 'x-
 
 describe('icon catalogue', () => {
   it('has a mark for every platform the issue names, and keeps X the brand apart from x the cross', () => {
-    for (const k of PLATFORMS) expect(Object.hasOwn(ICONS, k), k).toBe(true);
+    for (const k of PLATFORMS) {
+      expect(Object.hasOwn(ICONS, k), k).toBe(true);
+      expect(ICONS[k].length, k).toBeGreaterThan(0);
+    }
+    // Every mark is its own drawing, not another's copied under a new name.
+    expect(new Set(PLATFORMS.map((k) => JSON.stringify(ICONS[k]))).size).toBe(PLATFORMS.length);
     expect(ICONS.x).not.toEqual(ICONS['x-twitter']);
     expect(Object.keys(ICONS).length).toBeGreaterThan(250);
   });
@@ -29,7 +34,11 @@ describe('icon catalogue', () => {
     const drawn = new Set([...iconSvelte().matchAll(/tag === '([a-z]+)'/g)].map((m) => m[1]));
     const used = new Set(Object.values(ICONS).flatMap((nodes) => nodes.map(([tag]) => tag)));
     expect(used.has('polygon')).toBe(true);
-    for (const tag of used) expect(drawn.has(tag), tag).toBe(true);
+    for (const tag of used) {
+      expect(drawn.has(tag), tag).toBe(true);
+      // The branch draws the element with the drawing's own attributes, not an empty one.
+      expect(iconSvelte()).toMatch(new RegExp(`tag === '${tag}'\\}<${tag}\\s+\\{\\.\\.\\.attrs\\}`));
+    }
   });
 
   it('gives each drawing only the attributes an SVG shape takes, as plain values', () => {
@@ -39,6 +48,9 @@ describe('icon catalogue', () => {
           expect(name, k).toMatch(/^[a-z][a-z-]*[a-z0-9]?$/);
           expect(['string', 'number'], k).toContain(typeof v);
         }
+    // Each shape has the geometry it is drawn from.
+    const needs: Record<string, string[]> = { path: ['d'], polygon: ['points'], polyline: ['points'], circle: ['r'], ellipse: ['rx', 'ry'], line: ['x1', 'x2', 'y1', 'y2'], rect: ['width', 'height'] };
+    for (const [k, nodes] of Object.entries(ICONS)) for (const [tag, attrs] of nodes) for (const a of needs[tag] ?? []) expect(attrs[a], `${k} ${tag} ${a}`).toBeTruthy();
   });
 });
 
@@ -50,12 +62,14 @@ describe('icon picker search', () => {
   });
 
   it('gives no two icons the same name', () => {
-    const names = ICON_ORDER.map(iconName);
+    const names = ICON_ORDER.map((k) => iconName(k).toLowerCase());
     expect(names.filter((n, i) => names.indexOf(n) !== i)).toEqual([]);
   });
 
   it('finds a platform by its name first, with its proper spelling', () => {
     expect(searchIcons('tiktok')[0]).toBe('tiktok');
+    expect(searchIcons('map')[0]).toBe('map');
+    expect(searchIcons('arrow left')).toEqual(['arrow-left']);
     expect(searchIcons('Apple Podcasts')[0]).toBe('apple-podcasts');
     expect(searchIcons('whatsapp')[0]).toBe('whatsapp');
     expect(iconName('tiktok')).toBe('TikTok');
@@ -74,12 +88,15 @@ describe('icon picker search', () => {
     expect(searchIcons('$')).toEqual(['dollar-sign']);
     expect(searchIcons('£')).toEqual(['pound-sterling']);
     expect(searchIcons('?')).toEqual(['circle-question-mark']);
+    expect(searchIcons('@')[0]).toBe('at-sign');
+    expect(searchIcons('❤️')).toEqual(['heart']);
   });
 
   it('keeps a search by name narrow', () => {
     const arrows = searchIcons('arrow');
     expect(arrows.length).toBeGreaterThan(0);
     expect(arrows.length).toBeLessThan(10);
+    expect(arrows).toEqual(expect.arrayContaining(['arrow-right', 'arrow-left', 'arrow-up', 'arrow-down', 'arrow-up-right']));
   });
 });
 
@@ -87,13 +104,17 @@ describe('unknown icon refusal', () => {
   it('names close icons rather than the whole catalogue', () => {
     const msg = unknownIconMessage('phone-ringing');
     expect(msg).toMatch(/^"phone-ringing" is not an available icon\. Close names: phone/);
-    expect(msg).toContain('read_project with sections ["catalogue"]');
+    expect(msg).toContain('read_project with sections ["icons"]');
     expect(msg.length).toBeLessThan(300);
     expect(closeIcons('instagram-logo')).toContain('instagram');
+    expect(closeIcons('blue-sky')).toContain('bluesky');
+    // A short word counts only whole: "tv" finds the TV, and "set" is no reason to offer it Settings first.
+    expect(closeIcons('tv-set')[0]).toBe('tv');
   });
 
   it('falls back to common icons when nothing is close', () => {
     expect(unknownIconMessage('flux-capacitor')).toMatch(/Icons include sparkles/);
-    expect(unknownIconMessage(3)).toMatch(/^expected an icon name/);
+    expect(unknownIconMessage(3)).toMatch(/^expected an icon name, such as sparkles.*sections \["icons"\]/);
+    expect(unknownIconMessage('flux-capacitor').length).toBeLessThan(300);
   });
 });
