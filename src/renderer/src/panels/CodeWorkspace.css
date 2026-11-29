@@ -1,16 +1,21 @@
 @layer components {
   /* The code workspace (CodeWorkspace.tsx): the files on the left, the open file's editor in the middle, the preview
      on the right and the checks below, in one fixed frame where the editor takes the free room. Each side pane can be
-     put away from the header's toggles, so a narrow window keeps the editor and its Save. */
+     put away from the header's toggles, and a row too narrow for them puts them away itself, so a narrow window (or a
+     zoomed interface) keeps the editor and its Save. */
   .modal:has(> .modal-body > .code-workspace) { width: min(1480px, calc(100vw - 48px)); height: calc(92vh - 32px); }
   .modal:has(> .modal-body > .code-workspace) > .modal-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding-bottom: 14px; }
   .modal:has(> .modal-body > .code-workspace) > .modal-head { gap: 12px; padding-top: 14px; }
   .code-workspace { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 12px; }
   /* Where the open editor puts its heading, badge and footer: laid out as if they were the dialog's own. */
   .cw-slot { display: contents; }
-  .cw-main { flex: 1; min-height: 0; display: flex; gap: 12px; }
-  .cw-editor { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .cw-main { flex: 1; min-height: 0; display: flex; gap: 12px; container-type: inline-size; }
+  /* Beside a pane asked for where it doesn't fit (fitPanes) the pane narrows, to its own 160px floor, so the editor keeps
+     300px where the row has it and what is left where it doesn't. */
+  .cw-editor { flex: 1; min-width: max(0px, min(300px, 100% - 172px)); min-height: 0; display: flex; flex-direction: column; }
   .cw-editor > .code-dialog { flex: 1; min-height: 0; }
+  /* A tab bar reaches out across .modal-body's padding when it sits straight in the dialog; in a pane it keeps to it. */
+  .code-workspace .tabs { margin-inline: 0; }
   .cw-empty { color: var(--text-2); }
   .cw-read-failed { margin: 0; font-size: 12px; color: var(--text-2); }
 
@@ -21,7 +26,7 @@
   .cw-pane-toggle svg { width: 16px; height: 16px; }
 
   /* The files: code components first, then the project's own code by folder. */
-  .cw-files { width: 228px; flex: none; min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--panel-2); overflow: hidden; }
+  .cw-files { width: 228px; flex: 0 1 auto; min-width: 160px; min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--panel-2); overflow: hidden; }
   .cw-files-head { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--text-2); }
   .cw-files-head .icon-btn { width: 26px; height: 26px; }
   .cw-files-head .icon-btn svg { width: 14px; height: 14px; }
@@ -51,7 +56,7 @@
   .cw-group > .btn { margin: 0 6px; }
 
   /* The preview: an address (or what it shows) and Reload above a frame of the site. */
-  .cw-preview { width: clamp(320px, 34%, 560px); flex: none; min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--panel-2); overflow: hidden; }
+  .cw-preview { width: clamp(320px, 34%, 560px); flex: 0 1 auto; min-width: 160px; min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--panel-2); overflow: hidden; }
   .cw-preview-head { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 4px 0 6px; border-bottom: 1px solid var(--border); }
   .cw-preview-head .icon-btn { width: 26px; height: 26px; }
   .cw-preview-head .icon-btn svg { width: 14px; height: 14px; }
@@ -68,8 +73,10 @@
   .cw-preview-note.over { position: absolute; inset: auto 8px 8px; margin: 0; max-width: none; border-radius: var(--r-sm); background: var(--raised); box-shadow: var(--shadow-md); color: var(--text); }
 
   /* The checks: tabs over each check's result. */
-  .cw-checks { flex: none; height: clamp(170px, 28vh, 300px); min-height: 0; display: flex; flex-direction: column; }
-  .cw-checks-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: 8px; }
+  /* At most two fifths of the workspace, so a short window (or a zoomed interface) keeps the editor's rows above. */
+  .cw-checks { flex: none; height: clamp(170px, 28vh, 300px); max-height: 40%; min-height: 0; display: flex; flex-direction: column; }
+  /* In a short window the panel scrolls as a whole, so a result keeps a few readable lines rather than none. */
+  .cw-checks-panel { flex: 1; min-height: 0; display: flex; flex-direction: column; padding-top: 8px; overflow: auto; }
   .cw-checks-panel[hidden] { display: none; }
   .cw-checks .tabs .tab { padding-right: 18px; }
   .cw-checks .tab .spinner, .cw-checks .tab .cw-run-mark { position: absolute; top: 9px; right: 3px; width: 11px; height: 11px; }
@@ -88,20 +95,20 @@
   .cw-check-summary.failed svg, .cw-check-summary.timed-out svg { color: var(--red); }
   .cw-check-summary .spinner { width: 12px; height: 12px; border-top-color: var(--text-2); }
   .cw-check-when { color: var(--text-3); }
-  .cw-check-problems { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 0; list-style: none; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--raised); }
+  .cw-check-problems { flex: 1; min-height: 64px; overflow: auto; margin: 0; padding: 0; list-style: none; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--raised); }
   .cw-check-problems li + li { border-top: 1px solid var(--border); }
   .cw-problem { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 6px 10px; border: 0; background: none; color: var(--text); font-size: 12.5px; text-align: left; }
   button.cw-problem:hover { background: var(--hover); }
   .cw-problem-at { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-2); }
   button.cw-problem .cw-problem-at { color: var(--text); text-decoration: underline; text-underline-offset: 3px; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); }
   .cw-problem-text { min-width: 0; }
-  .cw-output { flex: 1; min-height: 0; overflow: auto; margin: 0; padding: 8px 10px; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--raised); font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); user-select: text; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
+  .cw-output { flex: 1; min-height: 64px; overflow: auto; margin: 0; padding: 8px 10px; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--raised); font-family: var(--mono); font-size: 12px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); user-select: text; scrollbar-width: thin; scrollbar-color: var(--border-control) transparent; }
   :where(:root[data-appearance='dark']) .cw-output, :where(:root[data-appearance='dark']) .cw-check-problems { background: var(--bg); }
   .cw-log-line.error { color: var(--red-ink); }
   .cw-log-line.warn { color: var(--amber); }
 
-  /* In a narrower window the side panes give the editor more of the room. */
-  @media (max-width: 1100px) {
+  /* In a narrower row the side panes give the editor more of the room (the widths fitPanes in lib/workspace-panes.ts counts). */
+  @container (max-width: 1000px) {
     .cw-files { width: 190px; }
     .cw-preview { width: clamp(260px, 36%, 420px); }
   }
