@@ -395,7 +395,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
       case 'token.create':
         return plain(op, `Added the site style ${quoted(op.label)}`, typeof res.tokenId === 'string' ? styleView(res.tokenId) : view({ kind: 'siteStyles', section: 'tok-custom' }));
       case 'token.rename':
-        return plain(op, `Renamed the site style ${quoted(declaredTokens(before).find((t) => t.id === op.tokenId)?.label ?? op.tokenId)} to ${quoted(op.label)}`, styleView(op.tokenId));
+        // A name is edited in the author's own styles, where only they are renamed.
+        return plain(op, `Renamed the site style ${quoted(declaredTokens(before).find((t) => t.id === op.tokenId)?.label ?? op.tokenId)} to ${quoted(op.label)}`, view({ kind: 'siteStyles', section: 'tok-custom', tokenId: op.tokenId }));
       case 'token.remove':
         // Only the author's own styles are removed: their list is where it went.
         return plain(op, `Removed the site style ${quoted(tokenLabel(op.tokenId))}`, view({ kind: 'siteStyles', section: 'tok-custom' }));

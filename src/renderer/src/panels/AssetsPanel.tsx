@@ -767,8 +767,18 @@ export function AssetsPanel({ narrow }: { narrow: boolean }) {
     let frame = 0;
     const show = ({ opening, assetId }: { opening?: string; assetId?: string }) => {
       const s = getState().snapshot;
-      const kind = assetId && s ? s.state.assets.assets[assetId]?.kind : undefined;
-      if (!assetId || !s || s.workspaceKey !== opening || (kind !== 'image' && kind !== 'document' && kind !== 'font')) return;
+      if (!s || s.workspaceKey !== opening) return;
+      // The library itself: whatever file's details were open close, so the library shows.
+      if (!assetId) {
+        replaceSession.current++;
+        setReplacing(false);
+        setSelected(null);
+        setShownDocument(null);
+        setShownFont(null);
+        return;
+      }
+      const kind = Object.hasOwn(s.state.assets.assets, assetId) ? s.state.assets.assets[assetId]?.kind : undefined;
+      if (kind !== 'image' && kind !== 'document' && kind !== 'font') return;
       replaceSession.current++;
       setReplacing(false);
       if (kind === 'font') {

@@ -141,7 +141,7 @@ describe('change descriptions', () => {
 
   it('links site styles, site settings, redirects, library files and the brief to where each is seen (#2046)', () => {
     const { state } = project();
-    const { changes } = run(state, [
+    const { changes, after } = run(state, [
       () => [
         { type: 'token.setColorScheme', mode: 'system' },
         { type: 'token.set', tokenId: 'color.brand', value: '#123456' },
@@ -153,13 +153,15 @@ describe('change descriptions', () => {
         { type: 'token.create', group: 'color', label: 'Sky', value: '#00aaff' },
         { type: 'token.create', group: 'space', label: 'Gap', value: '3rem' }
       ],
-      (_s, results) => {
+      (_s, results): EditOperation[] => {
         const [sky, gap] = results.slice(-2).map((r) => (r as { tokenId: string }).tokenId);
         return [
           { type: 'token.rename', tokenId: sky, label: 'Sea' },
           { type: 'token.remove', tokenId: gap },
-          { type: 'site.update', name: 'New name', language: 'en', llmsTxt: false, crawlerPolicy: 'block-ai', globalCss: 'body { margin: 0 }', headerMenuOrder: 'follow' },
+          { type: 'site.update', name: 'New name', language: 'en', llmsTxt: false, crawlerPolicy: { preset: 'block-ai-training' }, search: { scrollToText: false }, visitorText: { language: 'en', text: { notFoundHeading: 'Lost?' } }, globalCss: 'body { margin: 0 }', headerMenuOrder: 'follow' },
           { type: 'redirect.add', from: '/old/', to: '/' },
+          { type: 'redirect.remove', from: '/old/' },
+          { type: 'token.replace', tokenId: sky, withTokenId: 'color.accent' },
           { type: 'asset.update', assetId: 'as_office', name: 'Office' },
           { type: 'brief.update', description: 'A firm of architects' }
         ];
@@ -184,16 +186,22 @@ describe('change descriptions', () => {
     // A style made in the run is linked by the ID it was given; one removed since opens the author's own styles.
     const sky = viewOf(/^Added the site style “Sky”$/);
     expect(sky).toMatchObject({ kind: 'siteStyles', section: 'tok-color', tokenId: expect.any(String) });
-    expect(viewOf(/^Renamed the site style .+ to “Sea”$/)).toEqual(sky);
+    // A name is edited in the author's own styles.
+    expect(viewOf(/^Renamed the site style .+ to “Sea”$/)).toEqual({ ...sky, section: 'tok-custom' });
+    expect(viewOf(/^Replaced the site style .+ with “Accent”$/)).toEqual({ kind: 'siteStyles', section: 'tok-color', tokenId: 'color.accent' });
     expect(viewOf(/^Added the site style “Gap”$/)).toEqual({ kind: 'siteStyles', section: 'tok-custom', tokenId: expect.any(String) });
     expect(viewOf(/^Removed the site style /)).toEqual({ kind: 'siteStyles', section: 'tok-custom' });
     // Site settings are one entry for each section of Site styles they are in; the header menu order has none.
     expect(viewOf(/^Changed the site name and language$/)).toEqual({ kind: 'siteStyles', section: 'site-settings' });
     expect(viewOf(/^Changed the site llms\.txt$/)).toEqual({ kind: 'siteStyles', section: 'site-agents' });
+    expect(after.site.crawlerPolicy).toMatchObject({ preset: 'block-ai-training' });
     expect(viewOf(/^Changed the site crawler policy$/)).toEqual({ kind: 'siteStyles', section: 'site-crawlers' });
+    expect(viewOf(/^Changed the site search service$/)).toEqual({ kind: 'siteStyles', section: 'site-search' });
+    expect(viewOf(/^Changed the site visitor text$/)).toEqual({ kind: 'siteStyles', section: 'site-visitor-text' });
     expect(viewOf(/^Changed the site custom CSS$/)).toEqual({ kind: 'siteStyles', section: 'site-code' });
     expect(viewOf(/^Changed the site header menu order$/)).toBeUndefined();
     expect(viewOf(/^Added a redirect from \/old\/ to \/$/)).toEqual({ kind: 'siteStyles', section: 'site-redirects' });
+    expect(viewOf(/^Removed the redirect from \/old\/$/)).toEqual({ kind: 'siteStyles', section: 'site-redirects' });
     expect(viewOf(/^Changed the details of “Office” in the library$/)).toEqual({ kind: 'assets', assetId: 'as_office' });
     expect(viewOf(/^Changed the project brief$/)).toEqual({ kind: 'brief' });
   });

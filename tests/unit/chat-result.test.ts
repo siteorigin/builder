@@ -125,13 +125,19 @@ describe('AI result card', () => {
     // A style gone since opens the section it was in, and says so; never another style.
     expect(changeTarget(state, home, { label: 'x', view: { kind: 'siteStyles', section: 'tok-custom', tokenId: 'custom.gone' } })).toEqual({
       view: { kind: 'siteStyles', section: 'tok-custom' },
-      note: 'That style is no longer in the site. Showing its section of Site styles instead.'
+      note: 'That style is no longer in the site. Showing Site styles instead.'
     });
     // A dark palette turned off since opens the colour as it is now.
     const dark = { kind: 'siteStyles' as const, section: 'tok-color' as const, tokenId: 'color.background', scheme: 'dark' as const };
     expect(changeTarget(state, home, { label: 'x', view: dark })).toEqual({ view: { kind: 'siteStyles', section: 'tok-color', tokenId: 'color.background' }, note: 'The site no longer has a dark palette.' });
     const dual = applyOperations(state, [{ type: 'token.setColorScheme', mode: 'system' }]).state;
     expect(changeTarget(dual, home, { label: 'x', view: dark })).toEqual({ view: dark });
+    // A rename opens the author's own style at its name, while it is still theirs.
+    const own = applyOperations(state, [{ type: 'token.create', group: 'space', label: 'Gap', value: '3rem' }]);
+    const gap = (own.results[0] as { tokenId: string }).tokenId;
+    const rename = { kind: 'siteStyles' as const, section: 'tok-custom' as const, tokenId: gap };
+    expect(changeTarget(own.state, home, { label: 'x', view: rename })).toEqual({ view: rename });
+    expect(changeTarget(own.state, home, { label: 'x', view: { kind: 'siteStyles', section: 'tok-color', tokenId: gap } })).toEqual({ view: { kind: 'siteStyles', section: 'tok-layout', tokenId: gap } });
     // A file gone since opens the library.
     const removed = applyOperations(state, [{ type: 'asset.remove', assetId: 'as_office' }]).state;
     expect(changeTarget(removed, home, { label: 'x', view: { kind: 'assets', assetId: 'as_office' } })).toEqual({ view: { kind: 'assets' }, note: 'That file is no longer in Assets. Showing the library instead.' });

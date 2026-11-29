@@ -4,7 +4,7 @@ import { api, commitIfUnchanged, errorText, getState, setState, toast, useStore 
 import { trackApply, type ApplyOutcome } from './pending';
 import { reviewImport } from './import-review';
 
-/** Asks the Assets panel to open on one image or document. `detail`: { opening, assetId }. */
+/** Asks the Assets panel to open on one image or document, or (with no `assetId`) on its library. `detail`: { opening, assetId? }. */
 export const SHOW_ASSET_EVENT = 'builder-show-asset';
 
 /**
@@ -36,6 +36,16 @@ export function showAsset(opening: string, assetId: string): void {
   unshown = { opening, assetId };
   setState({ leftTab: 'assets' });
   window.dispatchEvent(new CustomEvent(SHOW_ASSET_EVENT, { detail: { opening, assetId } }));
+}
+
+/**
+ * Open the Assets panel on its library, closing any file's details it had open, in the opening of the project it was
+ * offered in.
+ */
+export function showLibrary(opening: string): void {
+  if (getState().snapshot?.workspaceKey !== opening) return;
+  setState({ leftTab: 'assets' });
+  window.dispatchEvent(new CustomEvent(SHOW_ASSET_EVENT, { detail: { opening } }));
 }
 
 /** none: no image arrived. placed: the image is in the field. kept: it is in Assets, and not in the field. */

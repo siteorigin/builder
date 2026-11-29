@@ -4,6 +4,8 @@ import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
 import { hasArchivePages, hasDetailPages } from '@shared/collections';
 import { isLocatedDestination, locate, locateField } from '@engine/locate';
 import { styleSection } from '@engine/tokens';
+import { buttonStyleIds } from '@shared/button-styles';
+import { getTheme } from '@catalogue/index';
 import { hasDarkPalette } from '@shared/color-scheme';
 import { refExists, resolveRef } from './model';
 import { pageShowing, partName } from '@shared/page-shell';
@@ -83,11 +85,16 @@ function viewTarget(state: ProjectState, v: ChatChangeView): ChangeTarget {
   }
   if (v.kind !== 'siteStyles') return { view: v };
   const notes: string[] = [];
-  const at = v.tokenId ? styleSection(state, v.tokenId) : null;
-  if (v.tokenId && !at) notes.push('That style is no longer in the site. Showing its section of Site styles instead.');
+  // A rename opens the author's own style at its name; any other style change, the section it is edited in now.
+  const own = v.section === 'tok-custom' && !!v.tokenId && state.tokens.custom.some((t) => t.id === v.tokenId);
+  const at = own ? 'tok-custom' : v.tokenId ? styleSection(state, v.tokenId) : null;
+  if (v.tokenId && !at) notes.push('That style is no longer in the site. Showing Site styles instead.');
+  // Buttons shows only while the theme has button styles: without them, the section is gone too.
+  const buttons = buttonStyleIds(getTheme(state.site.themeId).tokens);
+  const section = at ?? (v.section === 'tok-buttons' && !buttons.radius && !buttons.text ? 'tok-basics' : v.section);
   const dark = v.scheme === 'dark' && hasDarkPalette(state.tokens);
   if (v.scheme === 'dark' && !dark) notes.push('The site no longer has a dark palette.');
-  const view: ChatChangeView = { kind: 'siteStyles', section: at ?? v.section, ...(at ? { tokenId: v.tokenId } : {}), ...(dark ? { scheme: 'dark' as const } : {}) };
+  const view: ChatChangeView = { kind: 'siteStyles', section, ...(at ? { tokenId: v.tokenId } : {}), ...(dark ? { scheme: 'dark' as const } : {}) };
   return notes.length ? { view, note: notes.join(' ') } : { view };
 }
 
