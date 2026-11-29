@@ -75,16 +75,17 @@ describe('the deployment target', () => {
 
   it('answers each live old address on a Node.js server with a permanent redirect, keeping the mount, encoding and query', () => {
     let s = run(starter(), { type: 'site.update', baseUrl: 'https://example.org/venue' }, { type: 'page.create', pageId: 'pg_hours001', title: 'Hours', route: '/visit-hours/' }, { type: 'page.create', pageId: 'pg_news0001', title: 'News', route: '/お知らせ/' });
-    s = run(s, { type: 'redirect.add', from: '/開館時間/', to: '/visit-hours/' }, { type: 'redirect.add', from: '/shop/', to: 'https://shop.example/book?slot=1' }, { type: 'redirect.add', from: '/unterwegs/', to: '/開館時間/' }, { type: 'redirect.add', from: '/news/', to: '/お知らせ/' });
+    s = run(s, { type: 'redirect.add', from: '/開館時間/', to: '/visit-hours/' }, { type: 'redirect.add', from: '/shop/', to: 'https://shop.example:8443/book?slot=1' }, { type: 'redirect.add', from: '/members/', to: 'https://shop.example/club#join' }, { type: 'redirect.add', from: '/unterwegs/', to: '/開館時間/' }, { type: 'redirect.add', from: '/news/', to: '/お知らせ/' });
     const node = run(s, { type: 'site.update', deployTarget: 'node' });
     const files = generateProject(node);
     // What the module's load answers on the built server, and in the editor's preview or the running site.
     const answer = (file: string, query = '', env = { dev: false, browser: false }) => {
       const module = files.get(file);
       if (module === undefined) return undefined;
-      expect(module).toContain('export const prerender = false;');
-      expect(module).toContain("export const trailingSlash = 'ignore';");
       const body = module.replace(/^import .*$/gm, '').replace(/^export (const|function)/gm, '$1');
+      // Never prerendered, and answered with or without the trailing slash.
+      const options = new Function('redirect', 'dev', 'browser', `${body}\nreturn { prerender, trailingSlash };`)();
+      expect(options).toEqual({ prerender: false, trailingSlash: 'ignore' });
       // Throws what it answers, as SvelteKit's redirect() does.
       const redirect = (status: number, location: string, options?: unknown) => {
         throw { status, location, options };
@@ -100,15 +101,20 @@ describe('the deployment target', () => {
     // A chain goes straight to the end; a destination is escaped as a browser sends it.
     expect(answer('src/routes/unterwegs/+page.js')).toEqual({ status: 301, location: '/venue/visit-hours/', options: undefined });
     expect(answer('src/routes/news/+page.js')).toEqual({ status: 301, location: '/venue/%E3%81%8A%E7%9F%A5%E3%82%89%E3%81%9B/', options: undefined });
-    // Another site's address goes as it is, allowed by its origin, without this site's query.
-    expect(answer('src/routes/shop/+page.js', '?source=brochure')).toEqual({ status: 301, location: 'https://shop.example/book?slot=1', options: { external: ['https://shop.example'] } });
+    // Another site's address goes as written, allowed by its origin, without this site's query or the old link's
+    // section: it names an empty one unless it has its own.
+    expect(answer('src/routes/shop/+page.js', '?source=brochure')).toEqual({ status: 301, location: 'https://shop.example:8443/book?slot=1#', options: { external: ['https://shop.example:8443'] } });
+    expect(answer('src/routes/members/+page.js')).toEqual({ status: 301, location: 'https://shop.example/club#join', options: { external: ['https://shop.example'] } });
     // The preview and a link inside the running site show the page, which sends visitors on itself.
     expect(answer('src/routes/開館時間/+page.js', '', { dev: true, browser: false })).toBeUndefined();
     expect(answer('src/routes/開館時間/+page.js', '', { dev: false, browser: true })).toBeUndefined();
     expect(files.has('src/routes/開館時間/+page.svelte')).toBe(true);
     // A static website has none: its host's rules answer instead. A page given the address back takes it, with no
     // module left beside it.
-    expect([...generateProject(s).keys()].some((f) => /^src\/routes\/(開館時間|shop|unterwegs|news)\/\+page\.js$/.test(f))).toBe(false);
+    expect([...generateProject(s).keys()].some((f) => /^src\/routes\/(開館時間|shop|members|unterwegs|news)\/\+page\.js$/.test(f))).toBe(false);
+    // At the root of its domain, the address has no sub-path in front.
+    const rooted = generateProject(run(node, { type: 'site.update', baseUrl: 'https://example.org' })).get('src/routes/開館時間/+page.js');
+    expect(rooted).toContain('redirect(301, "/visit-hours/" + url.search);');
     const back = run(node, { type: 'page.update', pageId: 'pg_hours001', route: '/開館時間/' });
     expect(generateProject(back).has('src/routes/開館時間/+page.js')).toBe(false);
     expect(generateProject(back).has('src/routes/開館時間/+page.svelte')).toBe(true);

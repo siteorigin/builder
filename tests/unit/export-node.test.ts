@@ -11,7 +11,7 @@ import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { geotaggedJpeg } from './fixtures/photos';
 
-const env = vi.hoisted(() => ({ userData: '', served: [] as string[], unstartable: false, unredirected: false }));
+const env = vi.hoisted(() => ({ userData: '', served: [] as string[], unstartable: false, oldAddress: 'redirected' as 'redirected' | 'missing' | 'elsewhere' | 'queryless' | 'page' }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -85,9 +85,11 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
     for (const f of filesIn(join(dir, 'src/routes')).filter((f) => f.endsWith('+page.js'))) {
       const module = readFileSync(join(dir, 'src/routes', f), 'utf8');
       if (!module.includes('export const prerender = false;')) continue;
+      // Answered other than as the module says, for the export's check of the server to find.
+      if (env.oldAddress === 'page') continue;
       unprerendered.add(dirname(f));
       const [, location, rest] = /redirect\(301, ("(?:[^"\\]|\\.)*")(.*)\);/.exec(module)!;
-      if (!env.unredirected) redirects[`${paths.base}/${dirname(f)}`] = { location: JSON.parse(location), query: rest.includes('url.search') };
+      if (env.oldAddress !== 'missing') redirects[`${paths.base}/${dirname(f)}`] = { location: env.oldAddress === 'elsewhere' ? `${paths.base}/` : JSON.parse(location), query: rest.includes('url.search') && env.oldAddress !== 'queryless' };
     }
     for (const f of filesIn(join(dir, 'src/routes')).filter((f) => f.endsWith('+page.svelte'))) {
       if (unprerendered.has(dirname(f))) continue;
@@ -138,7 +140,7 @@ beforeEach(() => {
   env.userData = temp('userdata');
   env.served = [];
   env.unstartable = false;
-  env.unredirected = false;
+  env.oldAddress = 'redirected';
 });
 afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
@@ -299,11 +301,25 @@ describe('what a Node.js server must not answer', () => {
 
 describe('the old addresses a Node.js server keeps', () => {
   it('stops, delivering nothing, when the server answers one with anything but its permanent redirect', async () => {
+    const answers = { missing: 'HTTP 404', elsewhere: 'a redirect to /harbour/?siteorigin-check=1', queryless: 'a redirect to /harbour/contact/' } as const;
+    for (const [mode, answer] of Object.entries(answers) as Array<[keyof typeof answers, string]>) {
+      const { c } = await site('node', { base: '/harbour', vercel: true });
+      env.oldAddress = mode;
+      const dest = join(temp('out'), 'server');
+      const r = await c.buildStaticTo(dest);
+      expect(r, mode).toMatchObject({ ok: false, message: `The website’s Node.js server answers /old/, an old address, with ${answer} instead of a permanent redirect to /harbour/contact/. Move or remove what answers there (an API endpoint or a server hook of the project’s own), then export again.` });
+      expect(existsSync(dest)).toBe(false);
+      for (const ctl of controllers.splice(0)) await ctl.close();
+    }
+  });
+
+  it('stops for a page built at one, which the server would send in place of the redirect', async () => {
     const { c } = await site('node', { base: '/harbour', vercel: true });
-    env.unredirected = true;
+    env.oldAddress = 'page';
     const dest = join(temp('out'), 'server');
     const r = await c.buildStaticTo(dest);
-    expect(r).toMatchObject({ ok: false, message: 'The website’s Node.js server answers /old/, an old address, with HTTP 404 instead of a permanent redirect to /harbour/contact/. Move or remove what answers there (an API endpoint or a server hook of the project’s own), then export again.' });
+    expect(r).toMatchObject({ ok: false, message: 'The build has a page at /old/, an old address the Node.js server should answer with a permanent redirect. Remove what puts the page there, then export again.' });
+    expect(env.served).toEqual([]);
     expect(existsSync(dest)).toBe(false);
   });
 });

@@ -24,7 +24,7 @@ import { applyOperations, sourceHash } from '@engine/apply';
 import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/validate';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
-import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
+import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, nodeRedirectLocation, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
 import { laterWebsiteEdits } from './later-edits';
 import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
@@ -460,11 +460,13 @@ function spelledExactly(root: string, file: string): boolean {
  */
 export async function unredirectedAddress(live: ProjectState, origin: string, signal?: AbortSignal): Promise<{ from: string; to: string; answer: string } | null> {
   const mount = basePath(live);
+  // Asked with a query, which a move within the site keeps.
+  const query = '?siteorigin-check=1';
   for (const { from, to } of liveRedirects(live)) {
-    const expected = isExternalRedirect(to) ? to : mount + routeUrl(to);
+    const expected = nodeRedirectLocation(live, to) + (isExternalRedirect(to) ? '' : query);
     let answer: string;
     try {
-      const res = await fetch(origin + mount + routeUrl(from), { redirect: 'manual', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
+      const res = await fetch(origin + mount + routeUrl(from) + query, { redirect: 'manual', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
       await res.body?.cancel();
       const location = res.headers.get('location');
       if (res.status === 301 && location === expected) continue;
@@ -473,7 +475,7 @@ export async function unredirectedAddress(live: ProjectState, origin: string, si
       if (signal?.aborted) return null;
       answer = `no answer (${e instanceof Error ? e.message : String(e)})`;
     }
-    return { from, to: expected, answer };
+    return { from, to: nodeRedirectLocation(live, to), answer };
   }
   return null;
 }
