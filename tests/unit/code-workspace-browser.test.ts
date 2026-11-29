@@ -292,6 +292,13 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     await ask.getByRole('button', { name: 'Keep editing' }).click();
     expect(await page.locator('.code-title-name').textContent()).toBe('util.js');
     expect(await page.locator('.cm-content').textContent()).toContain('// mine');
+    // Saved meanwhile by the other window, and kept over by the edits: still asked about before they go.
+    await page.evaluate(`window.__files['src/lib/util.js'] = { text: 'export const theirs = true;\\n', hash: 'h-theirs' }`);
+    await page.evaluate(`window.dispatchEvent(new Event('focus'))`);
+    await page.getByRole('alert').filter({ hasText: 'This file changed on disk since you started editing it.' }).getByRole('button', { name: 'Keep my edits' }).click();
+    await page.locator('.cw-file', { hasText: '+server.js' }).click();
+    await ask.getByRole('button', { name: 'Keep editing' }).click();
+    expect(await page.locator('.cm-content').textContent()).toContain('// mine');
   });
 
   it('offers the newer version when the file changed on disk, with Undo back to the edits', async () => {

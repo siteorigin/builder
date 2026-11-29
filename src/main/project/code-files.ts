@@ -533,18 +533,10 @@ export async function renameCodeFile(dir: string, from: unknown, to: unknown, ex
         const folder = await folderFor(dir, dest, made);
         if (!folder.ok) return void (outcome = folder);
         const abs = join(folder.abs, dest.slice(dest.lastIndexOf('/') + 1));
+        let linked = false;
         try {
           await fs.link(read.abs, abs);
-          // A link names whatever file was at the old name just then. When that is no longer the one read, the name
-          // made names that other file (still at the old name too), which is the name to take away; when the new name
-          // names neither, something else took its place meanwhile, and it stays.
-          const st = await fs.lstat(abs, { bigint: true });
-          if (st.dev !== read.st.dev || st.ino !== read.st.ino) {
-            const old = await fs.lstat(read.abs, { bigint: true }).catch(() => null);
-            if (old && old.dev === st.dev && old.ino === st.ino) placed = { abs, dev: st.dev, ino: st.ino };
-            return void (outcome = changedSince(src));
-          }
-          placed = { abs, dev: read.st.dev, ino: read.st.ino };
+          linked = true;
         } catch (e) {
           const code = (e as NodeJS.ErrnoException).code ?? '';
           if (code === 'EEXIST') return void (outcome = taken(dest));
@@ -558,14 +550,35 @@ export async function renameCodeFile(dir: string, from: unknown, to: unknown, ex
           if (!copied) return void (outcome = taken(dest));
           placed = { abs, ...copied };
         }
+        if (linked) {
+          // Taken as the file read until shown otherwise, so a look that fails still leaves the name to take away.
+          placed = { abs, dev: read.st.dev, ino: read.st.ino };
+          // A link names whatever file was at the old name just then. When that is no longer the one read, the name
+          // made names that other file (still at the old name too), which is the name to take away; when the new name
+          // names neither, something else took its place meanwhile, and it stays.
+          const st = await fs.lstat(abs, { bigint: true });
+          if (st.dev !== read.st.dev || st.ino !== read.st.ino) {
+            const old = await fs.lstat(read.abs, { bigint: true }).catch(() => null);
+            placed = old && old.dev === st.dev && old.ino === st.ino ? { abs, dev: st.dev, ino: st.ino } : null;
+            return void (outcome = changedSince(src));
+          }
+        }
+        // Set by the link or the copy above, whichever made the new name.
+        const ours: { abs: string } & FileId = placed as unknown as { abs: string } & FileId;
         // The new name is on disk before the old one goes, so a power loss leaves the file at one name or both.
         await syncDir(folder.abs);
-        // Then, last before the old name goes: it still holds what was read (asked whether, not whether the app holds
-        // it now: with a server hook's new name in place, the old one, src/hooks.server.js, is the generated one's),
-        // and the new name still holds what this rename put there.
+        // Then, before the old name goes: the new name still holds what this rename put there, as it put it, and (last)
+        // the old one still holds what was read (asked whether, not whether the app holds it now: with a server hook's
+        // new name in place, the old one, src/hooks.server.js, is the generated one's).
+        const kept = (await stillThere(abs, ours)) ? await readChecked(dest, abs, await fs.lstat(abs, { bigint: true })) : null;
+        if (!kept?.ok || sha(kept.bytes) !== expectedHash) {
+          if (!kept) placed = null;
+          return void (outcome = refuse('changed', `${dest} changed while ${src} was being renamed to it, so ${src} was kept.`));
+        }
         const late = await read.still(false);
         if (late) return void (outcome = late);
-        if (!(await stillThere(abs, placed))) {
+        // And the new name once more, quickly, for anything put there while the old one was read.
+        if (!(await stillThere(abs, ours))) {
           placed = null;
           return void (outcome = refuse('changed', `${dest} changed while ${src} was being renamed to it, so ${src} was kept.`));
         }

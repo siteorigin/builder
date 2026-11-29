@@ -544,12 +544,10 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved }: { 
   useEffect(() => () => void (alive.current = false), []);
   const text = edit ?? file?.text ?? '';
   const dirty = !!file && edit !== null && edit !== file.text;
-  // Whether the file could be saved as it was read: what unsaved edits are kept and asked about by. The project as it
-  // is now (another window took it over, say) also takes away saving, renaming and deleting, but never the question
-  // before edits made meanwhile are left.
-  const fileReadOnly = file?.readOnly ?? null;
+  // The project as it is now (another window took it over, say) as well as the file as it was read takes away saving,
+  // renaming and deleting; never the question before unsaved edits on screen are left, which follows the edits alone.
   const projectReadOnly = useStore((st) => st.snapshot?.readOnly?.reason ?? null);
-  const readOnly = projectReadOnly ?? fileReadOnly;
+  const readOnly = projectReadOnly ?? file?.readOnly ?? null;
   const current = useRef({ dirty, file });
   current.current = { dirty, file };
 
@@ -591,13 +589,13 @@ function ProjectFileEditor({ opening, path, frame, leave, onSaved, onMoved }: { 
   }, [read]);
 
   useEffect(() => {
-    markDraft(CODE_DRAFT, dirty && !fileReadOnly);
+    markDraft(CODE_DRAFT, dirty);
     return () => markDraft(CODE_DRAFT, false);
-  }, [dirty, fileReadOnly]);
+  }, [dirty]);
 
   const leaveNow = (then: () => void, closing: boolean) => {
     if (saving || changing) return;
-    if (!dirty || fileReadOnly) return then();
+    if (!dirty) return then();
     void confirmDialog({
       title: 'Discard your changes?',
       body: closing ? 'The editor closes without saving your changes to this file.' : 'Your changes to this file are not saved.',
