@@ -446,6 +446,7 @@ export const BROWSE_SVELTE = String.raw`<script>
 	 */
 	import { tick } from 'svelte';
 	import { browse, isActive, sortChoices } from './collection-browse.js';
+	import { rememberSearch } from './search-history.js';
 	import { fill, visitorText } from './visitor-text.js';
 
 	let { controls, load, size = 10, name = '', results, children, content, frame } = $props();
@@ -484,6 +485,15 @@ export const BROWSE_SVELTE = String.raw`<script>
 			alive = false;
 		};
 	});
+
+	// Keep the controls and number of visible matches for Back and Forward. The index still loads on demand.
+	$effect(() => form && rememberSearch(form, {
+		capture: () => ({ criteria: $state.snapshot(criteria), morePages: more_pages }),
+		restore: (saved) => {
+			({ query, choices, yesno, min, max, sort } = saved.criteria);
+			more_pages = saved.morePages;
+		}
+	}));
 
 	// The index loads the first time a control is used. A load that failed is tried again by Try again, or once every
 	// control is cleared, by the next one used.

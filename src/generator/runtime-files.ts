@@ -1186,14 +1186,12 @@ export function keepDrafts(text) {
 `;
 
 /**
- * Brings each Site search back on Back and Forward as the visitor left it in that history entry (#1436). The root
- * layout hands keptSearches to SvelteKit's snapshot() once; each search on the page hands rememberSearch its box when
- * it mounts.
+ * Brings Site search and collection browsing controls back as the visitor left them in that history entry.
+ * The root layout registers the snapshot once; each set of controls adds itself while it is on the page.
  */
 export const SEARCH_HISTORY_JS = `/**
- * Back and Forward bring every search on the page back as the visitor left it there: the words in its box and the
- * results of its last search, ready to open another one. SvelteKit's snapshot() holds them for each history entry,
- * in memory and in the tab's session storage, never in the address: the root layout hands it keptSearches.
+ * Back and Forward bring the page's searches and filters back as the visitor left them, ready to open another
+ * result. SvelteKit's snapshot() holds them for each history entry, in memory and in the tab's session storage.
  *
  * One snapshot serves the whole site. Each search is known by where it is (the header, the footer, the page) and by
  * its name, and among searches alike by their order on the page, so a search in the header and one in the page each
@@ -1202,16 +1200,17 @@ export const SEARCH_HISTORY_JS = `/**
  * is here to restore. Nothing here imports SvelteKit, so a search shows wherever its component does.
  */
 
-// The searches on screen, by the box each one searches from.
+// The searches on screen, by their Site search input or their collection browsing region.
 const searches = new Map();
 
-/** Which search a box is, the same each time its entry is shown: where it is on the page, and its name. */
-function keyOf(box) {
-	const form = box.form;
+/** Which search this is, the same each time its entry is shown: where it is on the page, and its name. */
+function keyOf(control) {
+	const where = control.closest('header, footer, nav, aside, main')?.localName ?? '';
+	if (control.getAttribute('role') === 'search') return ['collection', where, control.getAttribute('aria-label') ?? ''].join('\\n');
+	const form = control.form;
 	const named = form?.getAttribute('aria-labelledby');
-	const name = (named && box.ownerDocument.getElementById(named)?.textContent) || form?.getAttribute('aria-label') || '';
-	const where = box.closest('header, footer, nav, aside, main')?.localName ?? '';
-	return [where, name.trim(), box.labels?.[0]?.textContent.trim() ?? ''].join('\\n');
+	const name = (named && control.ownerDocument.getElementById(named)?.textContent) || form?.getAttribute('aria-label') || '';
+	return [where, name.trim(), control.labels?.[0]?.textContent.trim() ?? ''].join('\\n');
 }
 
 /** The searches on screen, in their order on the page, each with its key. */
@@ -1236,11 +1235,11 @@ export const keptSearches = {
 	}
 };
 
-/** A search on screen, from its box: what it keeps for the entry, and how it takes that back. Returns its removal. */
-export function rememberSearch(box, search) {
-	searches.set(box, search);
+/** Register a search by its input or region. Returns the cleanup for when the control leaves the page. */
+export function rememberSearch(control, search) {
+	searches.set(control, search);
 	return () => {
-		if (searches.get(box) === search) searches.delete(box);
+		if (searches.get(control) === search) searches.delete(control);
 	};
 }
 `;

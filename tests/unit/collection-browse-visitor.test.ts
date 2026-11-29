@@ -81,7 +81,7 @@ async function serverRender(files: Map<string, string>): Promise<{ head: string;
 /** The page compiled for the browser, the browse index left in a chunk of its own as the static build leaves it. */
 async function bundle(files: Map<string, string>): Promise<Map<string, string>> {
   const all = new Map([...files, ['app/paths.js', 'export const resolve = (p) => p; export const asset = (p) => "/" + p; export const base = "";']]);
-  const entry = `import { hydrate } from 'svelte';\nimport Page from ${JSON.stringify(GEN + ROUTE)};\nwindow.site = hydrate(Page, { target: document.getElementById('app'), props: {} });`;
+  const entry = `import { hydrate } from 'svelte';\nimport Page from ${JSON.stringify(GEN + ROUTE)};\nimport { keptSearches } from ${JSON.stringify(GEN + RUNTIME_DIR + '/search-history.js')};\nwindow.browseHistory = keptSearches;\nwindow.site = hydrate(Page, { target: document.getElementById('app'), props: {} });`;
   const out = (await build({
     configFile: false,
     logLevel: 'silent',
@@ -278,6 +278,35 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       expect(problems).toEqual([]);
     } finally {
       await page.close();
+    }
+  });
+
+  it('restores the search, filter, sort and expanded results in a history entry', async () => {
+    const first = await open();
+    const second = await open();
+    try {
+      const controls = first.page.getByRole('search', { name: 'Browse Homes' });
+      await controls.getByRole('checkbox', { name: 'North Coast' }).check();
+      await controls.getByRole('searchbox', { name: 'Search' }).fill('North Coast');
+      await controls.getByRole('combobox', { name: 'Sort by' }).selectOption({ label: 'Price: Lowest first' });
+      await expect.poll(() => status(first.page).innerText()).toBe('4 matches');
+      await first.page.getByRole('button', { name: 'Show more' }).click();
+      const order = ['Cliff Cottage', 'Café Corner', 'Dune House', 'Reef View'];
+      await expect.poll(() => titles(first.page)).toEqual(order);
+      const captured = await first.page.evaluate<string>('JSON.stringify(window.browseHistory.capture())');
+
+      await second.page.evaluate<void>(`window.browseHistory.restore(JSON.parse(${JSON.stringify(captured)}))`);
+      await expect.poll(() => status(second.page).innerText()).toBe('4 matches');
+      await expect.poll(() => titles(second.page)).toEqual(order);
+      const restored = second.page.getByRole('search', { name: 'Browse Homes' });
+      expect(await restored.getByRole('searchbox', { name: 'Search' }).inputValue()).toBe('North Coast');
+      expect(await restored.getByRole('checkbox', { name: 'North Coast' }).isChecked()).toBe(true);
+      expect(await restored.getByRole('combobox', { name: 'Sort by' }).locator('option:checked').innerText()).toBe('Price: Lowest first');
+      expect(first.problems).toEqual([]);
+      expect(second.problems).toEqual([]);
+    } finally {
+      await first.page.close();
+      await second.page.close();
     }
   });
 
