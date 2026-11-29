@@ -243,9 +243,12 @@ const TABLE_SAFETY_CELLS = 200_000;
 
 /** A table's rows as it keeps them: every cell's run canonical, and every row as wide as the widest. Null when it holds no words. */
 function cleanTable(b: RichTableBlock): RichTableBlock | null {
-  const rows = (Array.isArray(b.rows) ? b.rows : []).map((r) => (Array.isArray(r) ? r : []).slice(0, TABLE_SAFETY_CELLS).map((c) => (Array.isArray(c) ? cleanSpans(c) : [])));
+  const all = (Array.isArray(b.rows) ? b.rows : []).map((r) => (Array.isArray(r) ? r : []).slice(0, TABLE_SAFETY_CELLS).map((c) => (Array.isArray(c) ? cleanSpans(c) : [])));
   // Empty rows at the end of a table show nothing; one between rows is a row.
-  while (rows.length && !rows[rows.length - 1].some((c) => c.length)) rows.pop();
+  while (all.length && !all[all.length - 1].some((c) => c.length)) all.pop();
+  // Columns past what a table holds that are empty in every row are no columns of it.
+  const used = Math.max(0, ...all.map((r) => r.reduce((n, c, i) => (c.length ? i + 1 : n), 0)));
+  const rows = all.map((r) => r.slice(0, Math.max(used, MAX_TABLE_COLUMNS)));
   const width = Math.max(0, ...rows.map((r) => r.length));
   if (!width || !rows.some((r) => r.some((c) => c.length))) return null;
   const kept = rows.slice(0, Math.max(1, Math.floor(TABLE_SAFETY_CELLS / width)));
@@ -668,24 +671,41 @@ const DELIMITER_RE = /^ {0,3}\|(?:\s*:?-+:?\s*\|)+\s*$/;
 /** Whether text starts with a table's line of dashes: a table without headings, as the text form writes one. */
 export const startsHeadlessTable = (text: string): boolean => DELIMITER_RE.test(text.split(/\r?\n/, 1)[0]);
 
-/** Whether text ends inside a fenced block of code that is still open. */
-export function endsInFence(text: string): boolean {
-  let open: string | null = null;
-  for (const line of text.split(/\r?\n/)) {
-    if (open) {
-      if (new RegExp(`^ {0,3}\`{${open.length},}\\s*$`).test(line)) open = null;
-    } else open = FENCE_RE.exec(line)?.[1] ?? null;
-  }
-  return open !== null;
+/**
+ * Where the article text form stands at the end of some lines, kept as lines are added so a long text is read once: the
+ * fence of a block of code still open, how many table lines end it, and whether its last line ends in a break.
+ */
+export interface ArticleLinesState {
+  fence: string | null;
+  tableLines: number;
+  lastIsDelimiter: boolean;
+  breaks: boolean;
 }
 
-/** Whether text ends in a table's one row so far, which a line of dashes next makes its row of headings. */
-export function headingRowEnds(text: string): boolean {
-  const lines = text.split(/\r?\n/);
-  let rows = 0;
-  for (let i = lines.length - 1; i >= 0 && TABLE_LINE_RE.test(lines[i]); i--) rows++;
-  return rows === 1 && !DELIMITER_RE.test(lines[lines.length - 1]);
+/** The state after `text`'s lines, read on from `from`. */
+export function articleLines(text: string, from: ArticleLinesState = { fence: null, tableLines: 0, lastIsDelimiter: false, breaks: false }): ArticleLinesState {
+  const out = { ...from };
+  for (const line of text.split(/\r?\n/)) {
+    if (out.fence) {
+      if (new RegExp(`^ {0,3}\`{${out.fence.length},}\\s*$`).test(line)) out.fence = null;
+      out.tableLines = 0;
+    } else {
+      out.fence = FENCE_RE.exec(line)?.[1] ?? null;
+      out.tableLines = !out.fence && TABLE_LINE_RE.test(line) ? out.tableLines + 1 : 0;
+    }
+    out.lastIsDelimiter = DELIMITER_RE.test(line);
+    out.breaks = endsWithBreak(line);
+  }
+  return out;
 }
+
+/**
+ * Whether the next string of an article's lines starts afresh, as it would on its own, rather than going on from these:
+ * after a line ending in a break (outside a table), or with a table's line of dashes that heads no row before it. Never
+ * inside a block of code.
+ */
+export const startsAfresh = (at: ArticleLinesState, next: string): boolean =>
+  !at.fence && ((at.breaks && !at.tableLines) || (startsHeadlessTable(next) && !(at.tableLines === 1 && !at.lastIsDelimiter)));
 
 /** One line of a table split into its cells' text, at each `|` not escaped. */
 function tableCells(line: string): string[] {

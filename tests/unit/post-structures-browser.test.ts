@@ -260,6 +260,9 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
       })()`);
     expect(await at(1, 0)).toBe('LI:0:inner');
     expect(await at(2, 1)).toBe('TD:1:outer');
+    // Nor is an empty item that holds only a list of empty items.
+    await writer({ html: '<ul><li><br><ul><li><br></li></ul></li><li>B</li></ul><p>Same</p><p>Same</p>' });
+    expect(await page.evaluate<number>(`(() => { const el = postDom.revealWords(document.getElementById('body'), { block: 2, start: 0, end: 4, words: 'Same' }); return [...el.parentElement.children].indexOf(el); })()`)).toBe(2);
     // A list of empty items is no block of the stored text.
     await writer({ html: '<ul><li>A<ul><li><br></li></ul></li></ul><h2>Same</h2><blockquote>Same</blockquote>' });
     expect(await page.evaluate<string>(`postDom.revealWords(document.getElementById('body'), { block: 2, start: 0, end: 4, words: 'Same' })?.tagName`)).toBe('BLOCKQUOTE');

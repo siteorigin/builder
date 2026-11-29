@@ -967,6 +967,9 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
   it('refuses a table larger than a table holds, counted with every row as wide as the widest', () => {
     const rows = [Array.from({ length: 30 }, () => [{ text: 'x' }]), ...Array.from({ length: 167 }, () => [[{ text: 'y' }]])];
     expect(() => normalizeRichText([{ type: 'table', rows }], s, 'Body', undefined, { article: true })).toThrow('a table has at most 30 columns and 5000 cells');
+    // Empty cells past what a table holds are no columns of it: the words in it stay.
+    const trailing = [Array.from({ length: 5001 }, () => []), ...Array.from({ length: 39 }, () => [[]]), [[{ text: 'kept' }]]];
+    expect(normalizeRichText([{ type: 'table', rows: trailing }], s, 'Body', undefined, { article: true })[0]).toMatchObject({ type: 'table', rows: expect.arrayContaining([expect.arrayContaining([[{ text: 'kept' }]])]) });
     const wide = [Array.from({ length: 31 }, (_, i) => [{ text: String(i) }])];
     expect(() => normalizeRichText([{ type: 'table', rows: wide }], s, 'Body', undefined, { article: true })).toThrow('a table has at most 30 columns');
   });
@@ -978,6 +981,12 @@ describe('an article\'s code, tables, rules and lists inside lists (#1880)', () 
     expect(body([headless, headless]).filter((b) => b.type === 'table')).toHaveLength(2);
     // Inside a fence, a line ending in a backslash or looking like a line of dashes is code like any other.
     expect(body(['```sh', 'echo a\\', '| --- |', '```'])).toEqual([{ type: 'pre', spans: [{ text: 'echo a\\\n| --- |' }] }]);
+    // A table row ending in a backslash is a row like any other.
+    expect(body(['| Header |', '| --- |', '| path\\', '| keep |']).filter((b) => b.type === 'table')).toHaveLength(1);
+    // A long block of code sent a line at a time is read once, not again for every line.
+    const started = performance.now();
+    expect(body(['```', ...Array.from({ length: 2000 }, (_, i) => `line ${i} ${'x'.repeat(40)}`), '```'])[0].type).toBe('pre');
+    expect(performance.now() - started).toBeLessThan(2000);
     expect(body(['- One', '  - Two'])).toEqual([{ type: 'ul', items: [[{ text: 'One' }]] }, { type: 'ul', depth: 1, items: [[{ text: 'Two' }]] }]);
   });
 

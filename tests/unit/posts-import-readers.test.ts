@@ -293,7 +293,7 @@ describe('formatting post text has no form for (#1506)', () => {
     // A table larger than a post's table can be keeps its words, a row a paragraph, and the review says so.
     const big = read(`<table><tr>${Array.from({ length: 31 }, (_, i) => `<td>c${i}</td>`).join('')}</tr></table>`);
     expect(big.blocks).toEqual([{ type: 'p', spans: [{ text: Array.from({ length: 31 }, (_, i) => `c${i}`).join(' · ') }] }]);
-    expect(big.notes).toEqual(['A table larger than a post’s table can be became plain lines of text.']);
+    expect(big.notes).toEqual(['A table too large for a post’s table became plain lines of text.']);
     expect(md('Above\n\n---\n\nBelow').blocks).toEqual([{ type: 'p', spans: [{ text: 'Above' }] }, { type: 'hr' }, { type: 'p', spans: [{ text: 'Below' }] }]);
   });
 });

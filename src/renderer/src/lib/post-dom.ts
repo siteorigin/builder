@@ -516,7 +516,8 @@ export function pasteArticle(root: HTMLElement, pasted: RichText, state: Project
   let leading = true;
   const middle = linesOf(pasted).map((l) => {
     if (l.kind !== 'li') leading = false;
-    return l.kind === 'li' && leading && base ? { ...l, depth: (l.depth ?? 0) + base } : l;
+    // No deeper than the text keeps lists.
+    return l.kind === 'li' && leading && base ? { ...l, depth: Math.min((l.depth ?? 0) + base, MAX_LIST_DEPTH) } : l;
   });
   let caret: { line: PasteLine; offset: number };
   if (middle[0].kind === 'p' && spansWords(before)) head.spans = [...head.spans, ...(middle.shift() as { spans: RichSpan[] }).spans];
@@ -714,13 +715,15 @@ function textRuns(root: HTMLElement): Array<{ block: number; item?: number; el: 
   let block = -1;
   const has = (el: Element) => !!wordsOf(el).trim();
   const ownWords = (li: Element) => [...li.childNodes].some((c) => !(c instanceof Element && listKind(c)) && !!(c.textContent ?? '').trim());
+  // A list the text keeps: one with an item that has words, or holds such a list.
+  const keeps = (l: Element): boolean => [...l.children].some((li) => li.tagName === 'LI' && (ownWords(li) || [...li.children].some((c) => !!listKind(c) && keeps(c))));
   const list = (el: Element) => {
     // A list block counts only once it keeps an item (a list of empty items is not kept).
     let opened = false;
     let item = 0;
     for (const li of el.children) {
       if (li.tagName !== 'LI') continue;
-      const inner = [...li.children].filter((c) => listKind(c));
+      const inner = [...li.children].filter((c) => listKind(c) && keeps(c));
       if (!ownWords(li) && !inner.length) continue;
       if (!opened) {
         block++;
