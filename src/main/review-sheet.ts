@@ -21,8 +21,8 @@ type Captured = Extract<ReviewCapture, { status: 'captured' }>;
 /** What the sheet says about pictures and live pages, at its top. */
 export const REVIEW_SHEET_NOTE = 'These are pictures of each page. Links, menus, forms and anything else that moves or responds only work in a live preview of the website.';
 
-/** What the sheet says beside a draft page (#1848): the client is shown a page the website does not have yet. */
-export const REVIEW_DRAFT_WORDS = 'Draft · not on the website yet';
+/** What the sheet says beside a draft page (#1848): the page was a draft when it was captured. */
+export const REVIEW_DRAFT_WORDS = 'Draft';
 
 /** When the edition was made, said the same way wherever the sheet is opened (UTC). */
 function madeAt(iso: string): string {

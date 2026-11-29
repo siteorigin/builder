@@ -3,7 +3,7 @@ import { Camera, ChevronRight, CircleAlert, CircleCheck, CircleStop, Info, Trian
 import type { ProjectState } from '@shared/types';
 import { DEFAULT_REVIEW_WIDTHS, missingPictureWords, reviewChoices, reviewMissingPictures, reviewState, type ReviewCaptureStep, type ReviewChoice, type ReviewEditionManifest, type ReviewMissingPicture } from '@shared/review-edition';
 import { publishedState } from '@generator/index';
-import { publicationPlan } from '@generator/checks';
+import { draftTarget, publicationPlan, type DraftLink } from '@generator/checks';
 import { api, getState } from '../store';
 import { Spinner } from '../components/ui';
 import { settleEdits } from '../lib/leave';
@@ -23,8 +23,8 @@ const choiceKey = (p: ReviewChoice): string => (p.pageId ? `draft:${p.pageId}` :
 /** The pages the author can choose in `state` (#1848): the published site's, and the drafts a review can show. */
 const choicesOf = (state: ProjectState): ReviewChoice[] => reviewChoices(state, publishedState(state));
 
-/** Whether the review of `state` showing the drafts `drafts` would link to a draft it leaves out, which stops its build as it stops the website's. */
-const linksToDraft = (state: ProjectState, drafts: readonly string[]): boolean => publicationPlan(reviewState(state, publishedState(state), drafts).state).draftLinks.length > 0;
+/** The first link of the review of `state` showing the drafts `drafts` to a draft it leaves out, which stops its build as it stops the website's; or null. */
+const linkToDraft = (state: ProjectState, drafts: readonly string[]): DraftLink | null => publicationPlan(reviewState(state, publishedState(state), drafts).state).draftLinks[0] ?? null;
 
 const WIDTHS_SAID = DEFAULT_REVIEW_WIDTHS.map((w) => `${w.label} · ${w.width} px`).join(' and ');
 
@@ -118,8 +118,11 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
   const pickedDrafts = pickedPages.flatMap((p) => (p.pageId ? [p.pageId] : []));
   const draftsKey = pickedDrafts.join(' ');
   // The review is built as the website is, with the chosen drafts published: a link to a draft left out stops it.
-  const draftLinked = useMemo(() => linksToDraft(state, pickedDrafts), [state, draftsKey]);
-  const cannot = blocked || draftLinked;
+  const draftLink = useMemo(() => linkToDraft(state, pickedDrafts), [state, draftsKey]);
+  const cannot = blocked || !!draftLink;
+  // What the hint says of it: the draft linked to, and whether it can be chosen here (a draft entry cannot).
+  const linked = draftLink && (draftTarget(state, draftLink)?.title || 'a draft');
+  const linkedChoosable = !!draftLink?.pageId && pages.some((p) => p.pageId === draftLink.pageId);
   useEffect(() => {
     if (picked.length !== chosen.length) setChosen(picked);
   }, [pages]);
@@ -268,8 +271,8 @@ export function ClientReview({ state, workspaceKey, blocked, otherBusy, busy, on
                   </>
                 ) : blocked ? (
                   'Capturing waits until the website can be exported. Earlier editions can still be saved.'
-                ) : draftLinked ? (
-                  'The website links to a draft that is not chosen. Choose that draft too, or change the link, to capture. Earlier editions can still be saved.'
+                ) : draftLink ? (
+                  linkedChoosable ? `The website links to ${linked}, a draft this review leaves out. Choose it too, or change the link, to capture. Earlier editions can still be saved.` : `The website links to ${linked}, a draft a review cannot show. Change the link or publish it to capture. Earlier editions can still be saved.`
                 ) : !picked.length ? (
                   'Choose at least one page.'
                 ) : (

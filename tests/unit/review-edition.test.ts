@@ -572,6 +572,29 @@ describe('capturing a draft page (#1848)', () => {
     expect(await c.reviewEditions()).toEqual([]);
   });
 
+  it('refuses two drafts that swapped addresses while the build is prepared, rather than capture each under the other', async () => {
+    const { c } = await bookshop();
+    c.reviewShoot = fakeShooter().shoot;
+    expect((await c.apply({ operations: [{ type: 'page.create', pageId: 'pg_other', title: 'Other plans' }, { type: 'page.update', pageId: 'pg_other', draft: true }] })).ok).toBe(true);
+    const ctl = c as unknown as { snapshotSource: (...args: unknown[]) => Promise<unknown> };
+    const sitting = ctl.snapshotSource.bind(c);
+    let once = true;
+    ctl.snapshotSource = async (...args: unknown[]) => {
+      if (once) {
+        once = false;
+        const ops = [
+          { type: 'page.update' as const, pageId: 'pg_draft', route: '/swap/' },
+          { type: 'page.update' as const, pageId: 'pg_other', route: '/secret-plans/' },
+          { type: 'page.update' as const, pageId: 'pg_draft', route: '/other-plans/' }
+        ];
+        for (const op of ops) expect((await c.apply({ operations: [op] })).ok).toBe(true);
+      }
+      return sitting(...args);
+    };
+    expect(await c.captureReviewEdition({ routes: ['/secret-plans/', '/other-plans/'], drafts: ['pg_draft', 'pg_other'] })).toEqual({ ok: false, message: 'The pages to capture changed. Check them, then capture again.' });
+    expect(await c.reviewEditions()).toEqual([]);
+  });
+
   it('builds the review with the links to a chosen draft leading there, and stops over a link to a draft not chosen', async () => {
     const { c } = await bookshop({ aboutDraft: true });
     c.reviewShoot = fakeShooter().shoot;

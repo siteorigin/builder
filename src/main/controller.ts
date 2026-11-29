@@ -175,8 +175,11 @@ interface SnapshotOptions {
   held?: Array<() => void>;
   /** The AI request a review edition is captured for (#1984): the snapshot does not wait for that request to finish (exportBlocked). */
   aiRun?: string;
-  /** The draft pages a review build shows, by ID (#1848): those a review can show as the snapshot is taken (reviewState). */
-  reviewDrafts?: readonly string[];
+  /**
+   * The draft pages a review build shows (#1848), by ID, each with the address it was asked for at: those still there
+   * and a review can show as the snapshot is taken (reviewState).
+   */
+  reviewDrafts?: ReadonlyMap<string, string>;
 }
 /**
  * A snapshot for the editable project carries `drafts`: the text the drafts add to its generated files (leaveOutDrafts).
@@ -6424,7 +6427,7 @@ export class Controller {
    * address to visitors, so the project's record of published addresses, its redirects, revision, saved versions and
    * History stay exactly as they were, and the folder is neither listed among the exports nor previewed.
    */
-  async stageReviewBuild(dest: string, signal?: AbortSignal, aiRun?: string, drafts?: readonly string[]): Promise<ExportResult> {
+  async stageReviewBuild(dest: string, signal?: AbortSignal, aiRun?: string, drafts?: ReadonlyMap<string, string>): Promise<ExportResult> {
     const blocked = this.exportBlocked(aiRun);
     if (blocked) return blocked;
     const s = this.session!;
@@ -6437,7 +6440,7 @@ export class Controller {
     if (signal?.aborted) return { ok: false, message: BUILD_CALLED_OFF, warnings: [] };
     // A review says no stages of its own here: its capture says them (review:progress).
     const job: SiteExportJob | undefined = signal && { signal, stage: () => undefined, commit: () => undefined };
-    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, 'folder', undefined, { review: true, ...(job ? { job } : {}), ...(aiRun ? { aiRun } : {}), ...(drafts?.length ? { reviewDrafts: drafts } : {}) }));
+    return this.withStaging((staging) => this.buildFromStaging(s, staging, dest, 'folder', undefined, { review: true, ...(job ? { job } : {}), ...(aiRun ? { aiRun } : {}), ...(drafts?.size ? { reviewDrafts: drafts } : {}) }));
   }
 
   /** Photographs one page of a served review build at one width; set by the app (main/review-capture). */
@@ -6487,6 +6490,9 @@ export class Controller {
     if (draftsStale) return { ok: false, message: draftsStale };
     const asked = pickReviewPages(reviewPages(publishedState(review.state), review.shown), routes);
     if ('error' in asked) return { ok: false, message: asked.error };
+    // Each draft is shown at the address it is asked for at now, and nowhere else: one moved by the time the snapshot is
+    // taken (two drafts that swapped addresses, say) is not shown, and its capture is refused after the build.
+    const draftRoutes = new Map([...review.shown].map((id) => [id, review.state.pages[id].route]));
     // One capture at a time; one called off (its project closed) is on its way out and holds nothing up. One the author
     // stopped (#1413) may still be building in this project, and holds the next until it has ended.
     if (this.reviewCapture?.signal.reason === STOPPED) return { ok: false, message: 'The review edition stopped a moment ago is still ending. Capture again in a moment.' };
@@ -6515,11 +6521,12 @@ export class Controller {
         if (gone()) return closed();
         progress({ phase: 'build' });
         const site = join(staging, 'site');
-        const built = await this.stageReviewBuild(site, job.signal, aiRun, drafts);
+        const built = await this.stageReviewBuild(site, job.signal, aiRun, draftRoutes);
         if (gone()) return closed();
         if (!built.ok) return { ok: false, message: built.message, ...(built.details ? { details: built.details } : {}) };
         const pages = pickReviewPages(built.pages ?? [], routes);
-        if ('error' in pages) return { ok: false, message: pages.error };
+        // A draft asked for and not shown (moved meanwhile) has no page in the build: said as the pages having changed.
+        if ('error' in pages) return { ok: false, message: draftRoutes.size ? REVIEW_DRAFTS_CHANGED : pages.error };
         // A page asked for as a draft is built as one, and a published page as published: a draft published, or a page
         // made a draft, while the build was being prepared is not captured as something it no longer is.
         if (pages.some((p, i) => !!p.draft !== !!asked[i].draft)) return { ok: false, message: REVIEW_DRAFTS_CHANGED };
@@ -7092,7 +7099,9 @@ export class Controller {
       // Both exports carry the published site's generated files; the drafts stay in the canonical documents. A review
       // build carries those of the site with the drafts it shows published (#1848), worked out from the state copied.
       const drafts = opts.forBuild ? undefined : new Map<string, string>();
-      const review = opts.reviewDrafts?.length ? reviewState(s.state, publishedState(s.state), opts.reviewDrafts) : null;
+      // A draft moved since it was asked for is not shown, and its capture is refused (captureReviewEdition).
+      const asked = opts.reviewDrafts ? [...opts.reviewDrafts].flatMap(([id, route]) => (s.state.pages[id]?.route === route ? [id] : [])) : [];
+      const review = asked.length ? reviewState(s.state, publishedState(s.state), asked) : null;
       const shows = review?.shown.size ? review : undefined;
       await timed('export.leaveOutDrafts', () => leaveOutDrafts(dest, s.state, shows && publishedState(shows.state), drafts))();
       // Not the files kept only for the project's undo and saved versions (#1391), as Duplicate project leaves them out
@@ -7135,7 +7144,7 @@ export class Controller {
     };
   }
 
-  private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; reviewDrafts?: readonly string[]; held?: Array<() => void>; job?: SiteExportJob; aiRun?: string } = {}): Promise<ExportResult> {
+  private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; reviewDrafts?: ReadonlyMap<string, string>; held?: Array<() => void>; job?: SiteExportJob; aiRun?: string } = {}): Promise<ExportResult> {
     const project = join(staging, 'project');
     const { job } = opts;
     // Called off (#1413, #1891): looked at between the stages, each of which stops at once or runs a moment at most.
@@ -7144,7 +7153,7 @@ export class Controller {
     // project's packages that lands from here on (#1480) calls the build off, as a reinstall does (`changed`).
     const begun = this.toolsWork.begun;
     // A review delivers nothing to visitors, so it saves no version either.
-    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && opts.reviewDrafts?.length ? { reviewDrafts: opts.reviewDrafts } : {}) });
+    const snap = await this.snapshotSource(s, project, { forBuild: true, ...(opts.review || !opts.held ? {} : { milestone: EXPORTED_SITE, held: opts.held }), ...(opts.review && opts.aiRun ? { aiRun: opts.aiRun } : {}), ...(opts.review && opts.reviewDrafts?.size ? { reviewDrafts: opts.reviewDrafts } : {}) });
     if (!snap.ok) return { ok: false, message: snap.message, warnings: [] };
     await settleServerHook(project);
     await settlePageModules(project);

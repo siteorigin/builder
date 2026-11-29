@@ -693,7 +693,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // Home and the post link to the draft: a review without it waits, as the website export does.
     const capture = page.locator('.client-review-actions button');
     expect(await capture.getAttribute('aria-disabled')).toBe('true');
-    expect(await page.locator('.client-review-hint').innerText()).toBe('The website links to a draft that is not chosen. Choose that draft too, or change the link, to capture. Earlier editions can still be saved.');
+    expect(await page.locator('.client-review-hint').innerText()).toBe('The website links to Internal bridge plan, a draft this review leaves out. Choose it too, or change the link, to capture. Earlier editions can still be saved.');
     await capture.click({ force: true });
     expect(await page.evaluate(`window.__calls`)).toEqual([]);
     // Ticked, the review shows it; the website export still waits on the links.

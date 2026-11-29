@@ -16,8 +16,14 @@ function site() {
     { type: 'page.create', pageId: 'pg_secret', title: 'Secret plans' },
     { type: 'page.update', pageId: 'pg_secret', draft: true },
     { type: 'collection.create', collectionId: 'posts' },
-    { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'Opening day', publishedAt: '2026-11-01', draft: false, body: ['Hello.'] }
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_one', title: 'Opening day', publishedAt: '2026-11-01', draft: false, body: ['Hello.'] },
+    { type: 'page.create', pageId: 'pg_other', title: 'Other plans' },
+    { type: 'page.update', pageId: 'pg_other', draft: true }
   ]).state;
+  // Secret plans stands among the published pages, not after them.
+  const order = state.site.pageOrder.filter((id) => id !== 'pg_secret');
+  order.splice(1, 0, 'pg_secret');
+  state.site.pageOrder = order;
   return state;
 }
 
@@ -30,7 +36,9 @@ describe('choosing pages for a review (#1848)', () => {
     // Every page the website has, in its order, and the draft where it stands among the site's pages.
     expect(choices.filter((c) => !c.draft)).toEqual(published);
     const at = state.site.pageOrder.indexOf('pg_secret');
+    expect(at).toBe(1);
     expect(choices[at]).toEqual({ route: '/secret-plans/', title: 'Secret plans', draft: true, pageId: 'pg_secret' });
+    expect(choices[at + 1]).toEqual(published[1]);
     // The entries and archives still come after the pages.
     expect(choices.slice(-2).map((c) => c.route)).toEqual(published.slice(-2).map((p) => p.route));
   });
@@ -42,6 +50,9 @@ describe('choosing pages for a review (#1848)', () => {
     const review = reviewState(state, live, ['pg_secret', home, 'pg_gone']);
     expect([...review.shown]).toEqual(['pg_secret']);
     expect(review.state.pages.pg_secret.draft).toBe(false);
+    // A draft not chosen stays one.
+    expect(review.state.pages.pg_other.draft).toBe(true);
+    expect(reviewPages(publishedState(review.state)).map((p) => p.route)).not.toContain('/other-plans/');
     // The project's own state is left as it was.
     expect(state.pages.pg_secret.draft).toBe(true);
     expect(reviewPages(publishedState(review.state), review.shown).find((p) => p.route === '/secret-plans/')).toEqual({ route: '/secret-plans/', title: 'Secret plans', draft: true });
@@ -52,7 +63,8 @@ describe('choosing pages for a review (#1848)', () => {
   it('does not offer a draft at the address of a collection’s archive, which the website shows there', () => {
     const state = site();
     const archive = reviewPages(publishedState(state)).at(-1)!.route;
-    state.pages.pg_secret = { ...state.pages.pg_secret, route: archive };
+    // Told apart from the archive's address however it is spelled.
+    state.pages.pg_secret = { ...state.pages.pg_secret, route: archive.toUpperCase() };
     const live = publishedState(state);
     expect(reviewChoices(state, live).filter((c) => c.route === archive)).toEqual([reviewPages(live).at(-1)]);
     expect(reviewState(state, live, ['pg_secret']).shown.size).toBe(0);

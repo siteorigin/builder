@@ -201,9 +201,15 @@ describe('a draft in the offline review sheet (#1848)', () => {
     const sections = html.split('<section class="page"').slice(1);
     expect(sections[0]).not.toContain('class="draft"');
     // Labelled even where its pictures could not be taken.
-    expect(sections[1]).toContain('<span class="draft">Draft · not on the website yet</span>');
+    expect(sections[1]).toContain('<h2>&#60;img src=x onerror=alert(1)&#62;</h2><span class="draft">Draft</span>');
     expect(html).toMatch(/<li><a href="#page-2">[^<]*<\/a><span class="draft">Draft<\/span><\/li>/);
     expect(html).toMatch(/<li><a href="#page-1">[^<]*<\/a><\/li>/);
     expect((await reviewSheetHtml(edition())).includes('class="draft"')).toBe(false);
+    // A draft whose pictures were taken is labelled as well.
+    const shown = edition();
+    shown.manifest.routes[0] = { ...shown.manifest.routes[0], draft: true };
+    const first = (await reviewSheetHtml(shown)).split('<section class="page"')[1];
+    expect(first).toContain('<span class="draft">Draft</span>');
+    expect(first).toContain('<img src="data:image/png;base64,');
   });
 });
