@@ -55,7 +55,8 @@ window.mountForm = (props) => {
     '../runtime/visitor-text.js': files.get(`${RUNTIME_DIR}/visitor-text.js`)!,
     '../runtime/util.js': files.get(`${RUNTIME_DIR}/util.js`)!,
     // The page the router is on, which a hidden field sends when it has no value of its own.
-    '$app/state': 'export const page = { get url() { return new URL(location.href); } };'
+    '$app/state': 'export const page = { get url() { return new URL(location.href); } };',
+    '$app/paths': 'export const resolve = (route) => route;'
   };
   const out = (await build({
     configFile: false,
@@ -149,10 +150,13 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     });
     await page.route(`${SITE}/**`, (route) => {
       const request = route.request();
-      // A POST to the site itself (Netlify Forms post to their own page) is a send too.
+      // A POST to the site itself (Netlify Forms post to their own page) is a send too. The site's own API endpoints
+      // answer as the service does.
       if (request.method() !== 'GET') {
         capture(request);
-        return route.fulfill({ status: 404, body: '' });
+        return new URL(request.url()).pathname.startsWith('/api/')
+          ? route.fulfill({ status: service.status, contentType: 'application/json', body: JSON.stringify({ ok: service.status < 400 }) })
+          : route.fulfill({ status: 404, body: '' });
       }
       const at = new URL(request.url()).pathname;
       if (at === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
@@ -340,6 +344,45 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
       ]);
       expect(await values()).toEqual(['', '', '']);
       expect(service.requests).toHaveLength(1);
+    });
+  }, 30_000);
+
+  it('practises a send to one of the site’s own API endpoints, and sends one confirmed live test to it (#1879)', async () => {
+    const own = `${SITE}/api/contact`;
+    await withPreview(
+      async ({ fill, field, service, status, results, toFrame, formId, forms, preview }) => {
+        await preview();
+        await expect.poll(forms).toEqual([{ id: expect.any(String), label: 'Send us a message', place: 'page', service: 'endpoint', destination: own, live: true }]);
+        await fill();
+        await field('Email').press('Enter');
+        await expect.poll(results, { timeout: 5000 }).toEqual([
+          { kind: 'practice', result: 'sending' },
+          { kind: 'practice', result: 'success' }
+        ]);
+        expect(service.requests).toHaveLength(0);
+        await fill();
+        service.status = 202;
+        await toFrame('formLiveTest', { id: await formId(), target: own, requestId: 'live-1' });
+        await expect.poll(() => service.requests.length).toBe(1);
+        expect(service.requests[0]).toMatchObject({ method: 'POST', url: own });
+        expect(service.requests[0].body).toContain('A rehearsal enquiry');
+        await expect.poll(status).toBe(SENT);
+        expect((await results()).slice(2)).toEqual([
+          { requestId: 'live-1', kind: 'live', result: 'sending', destination: own },
+          { requestId: 'live-1', kind: 'live', result: 'sent', status: 202, destination: own }
+        ]);
+      },
+      { endpoint: '/api/contact' }
+    );
+  }, 30_000);
+
+  it('offers no live test of a form of the page’s own code that posts to the site itself, an API endpoint included', async () => {
+    await withPreview(async ({ frame, forms }) => {
+      await frame.evaluate(
+        `document.getElementById('app').insertAdjacentHTML('beforeend', '<form method="post" action="/contact/" aria-label="Own page" data-project-endpoint></form><form method="post" action="/api/contact" aria-label="Own code"></form>')`
+      );
+      await expect.poll(async () => (await forms()).find((f) => f.label === 'Own page')).toMatchObject({ service: 'endpoint', destination: `${SITE}/contact/`, live: false });
+      expect((await forms()).find((f) => f.label === 'Own code')).toMatchObject({ service: 'endpoint', destination: `${SITE}/api/contact`, live: false });
     });
   }, 30_000);
 

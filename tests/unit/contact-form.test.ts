@@ -87,6 +87,12 @@ const STATE_STUB = `export const page = {
 };`;
 
 /**
+ * `$app/paths`: `resolve` puts the path the site is published under, which a test can set, in front of a route, as
+ * SvelteKit does for a site mounted below its host's root.
+ */
+const PATHS_STUB = `export const resolve = (route) => (window.siteBase ?? '') + route;`;
+
+/**
  * The component, the exported draft keeper and Svelte's browser runtime as one script. It mounts a stand-in for
  * the root layout, which runs the keeper for as long as the page is open, and defines `window.mountForm(props,
  * inShell)`, which adds a form to the page's <main> or to the header and footer around it, and
@@ -120,7 +126,8 @@ window.unmountForms = () => {
     '../runtime/visitor-text.js': files.get(`${RUNTIME_DIR}/visitor-text.js`)!,
     '../runtime/util.js': files.get(`${RUNTIME_DIR}/util.js`)!,
     '$app/navigation': NAVIGATION_STUB,
-    '$app/state': STATE_STUB
+    '$app/state': STATE_STUB,
+    '$app/paths': PATHS_STUB
   };
   const out = (await build({
     configFile: false,
@@ -298,6 +305,55 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       expect(await fetches()).toBe(1);
     });
   }, 20_000);
+
+  it('sends to one of the site’s own API endpoints, below the path the site is published under (#1879)', async () => {
+    const props = { provider: 'endpoint', endpoint: ' /api/contact ', fields: FIELDS };
+    for (const [base, path] of [
+      ['', '/api/contact'],
+      ['/studio', '/studio/api/contact']
+    ]) {
+      await withForm({}, async ({ page, field, status, nextPost, button, leave, arrive }) => {
+        // The form takes the site's path as it mounts.
+        await leave();
+        await page.evaluate(`window.siteBase = ${JSON.stringify(base)}`);
+        await arrive([props]);
+        expect(await button.isEnabled()).toBe(true);
+        await field('Name').fill('Ada');
+        await field('Email').fill('ada@example.com');
+        await field('Message').fill('Hello');
+        await button.click();
+        const post = await nextPost();
+        expect(post.path).toBe(path);
+        expect(post.body).toMatchObject({ name: 'Ada', email: 'ada@example.com', message: 'Hello', _gotcha: '' });
+        await post.respond(200);
+        await expect.poll(status).toBe(SENT);
+      });
+    }
+    // The signup form sends to one the same way.
+    const signup = await bundleForm('block.signup');
+    await withForm(
+      {},
+      async ({ page, nextPost, leave, arrive }) => {
+        await leave();
+        await page.evaluate(`window.siteBase = '/studio'`);
+        await arrive([{ provider: 'endpoint', endpoint: '/api/newsletter', fields: [FIELDS[1]] }]);
+        await page.locator('form').getByLabel('Email').fill('ada@example.com');
+        await page.locator('form button[type="submit"]').click();
+        const post = await nextPost();
+        expect(post.path).toBe('/studio/api/newsletter');
+        expect(post.body).toMatchObject({ email: 'ada@example.com' });
+        await post.respond(200);
+      },
+      signup
+    );
+    // A path that could leave the site, or one outside /api/, never connects the form.
+    for (const endpoint of ['//evil.example/api/contact', '/contact', '/api/../admin']) {
+      await withForm({ ...props, endpoint }, async ({ button, notice }) => {
+        expect(await button.isDisabled()).toBe(true);
+        expect(await notice()).not.toBe('');
+      });
+    }
+  }, 30_000);
 
   it('shows the sent message on the emptied form, and clears it as soon as the visitor starts the next enquiry', async () => {
     await withForm({ provider: 'netlify', formName: 'contact', fields: FIELDS }, async ({ field, button, status, nextPost, values, typeInto }) => {
@@ -672,7 +728,8 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       // The page the server renders, which a test can name for another page of the site.
       writeFileSync(join(dir, 'app-state.js'), "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/contact/', 'https://site.test/'); } };\n");
       const code = compile(exportedFormSource(), { filename: 'ContactForm.svelte', generate: 'server', runes: true }).js.code;
-      writeFileSync(join(dir, 'components', 'form.js'), code.replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))));
+      writeFileSync(join(dir, 'app-paths.js'), "export const resolve = (route) => (globalThis.soTestBase ?? '') + route;\n");
+      writeFileSync(join(dir, 'components', 'form.js'), code.replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
       serverForm = (await import(/* @vite-ignore */ join(dir, 'components', 'form.js'))).default;
     });
     afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -818,6 +875,38 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await context.close();
       }
     }, 20_000);
+
+    it('posts to one of the site’s own API endpoints without JavaScript, below the path the site is published under (#1879)', async () => {
+      (globalThis as { soTestBase?: string }).soTestBase = '/studio';
+      let html: string;
+      try {
+        html = render(serverForm, { props: { provider: 'endpoint', endpoint: '/api/contact', fields: FIELDS } }).body;
+      } finally {
+        delete (globalThis as { soTestBase?: string }).soTestBase;
+      }
+      const context = await browser.newContext({ javaScriptEnabled: false });
+      try {
+        const page = await context.newPage();
+        const posts: string[] = [];
+        await page.route(`${ORIGIN}/**`, async (route) => {
+          const request = route.request();
+          if (request.method() === 'GET') return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><html><head><meta charset="utf-8"></head><body><main>${html}</main></body></html>` });
+          posts.push(request.url());
+          return route.fulfill({ contentType: 'text/html; charset=utf-8', body: '<!doctype html><p>Received</p>' });
+        });
+        await page.goto(`${ORIGIN}/studio/contact/`);
+        for (const [label, value] of [
+          ['Name', 'Ada'],
+          ['Email', 'ada@example.com'],
+          ['Message', 'Hello']
+        ])
+          await page.locator('form').getByLabel(label).fill(value);
+        await Promise.all([page.waitForURL(`${ORIGIN}/studio/api/contact`), page.getByRole('button', { name: 'Send message' }).click()]);
+        expect(posts).toEqual([`${ORIGIN}/studio/api/contact`]);
+      } finally {
+        await context.close();
+      }
+    }, 20_000);
   });
 
   describe('dropdowns, dates, times and hidden fields (issue #1337)', () => {
@@ -852,7 +941,8 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       for (const file of ['visitor-text.js', 'util.js']) writeFileSync(join(dir, 'runtime', file), exportedSite().files.get(`${RUNTIME_DIR}/${file}`)!);
       writeFileSync(join(dir, 'app-state.js'), "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/contact/', 'https://site.test/'); } };\n");
       const code = compile(exportedFormSource(), { filename: 'ContactForm.svelte', generate: 'server', runes: true }).js.code;
-      writeFileSync(join(dir, 'components', 'form.js'), code.replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))));
+      writeFileSync(join(dir, 'app-paths.js'), "export const resolve = (route) => (globalThis.soTestBase ?? '') + route;\n");
+      writeFileSync(join(dir, 'components', 'form.js'), code.replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
       serverForm = (await import(/* @vite-ignore */ join(dir, 'components', 'form.js'))).default;
     });
     afterAll(() => rmSync(dir, { recursive: true, force: true }));
