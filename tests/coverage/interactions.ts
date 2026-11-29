@@ -2207,7 +2207,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'assistant',
     intent: 'Ask the assistant to change the element I have selected',
     start: 'Business site, the Split hero selected, a scripted model connected',
-    routes: ['chat:Message', 'command:ai', 'key:askAi', 'item:Canvas:Edit with AI…', 'item:Layers:Edit with AI…', 'item:Pages:Edit with AI…', 'item:Posts:Edit with AI…'],
+    routes: ['chat:Message', 'command:ai', 'key:askAi', 'item:Canvas:Edit with AI…', 'item:Layers:Edit with AI…'],
     outcome: 'The composer names the selection; the edit lands on the element that was selected when the message was sent, even if the selection changes mid-run, and is saved in the page document and shown in the preview',
     scenario: 'business-v1 · scripted',
     proof: [
@@ -2215,10 +2215,20 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/local.mjs', kind: 'e2e', step: 'a chat edit through the local model' },
       { test: 'tests/unit/agent.test.ts', kind: 'unit' },
       { test: 'tests/unit/chat-target.test.ts', kind: 'unit' },
-      { test: 'tests/unit/driver-assistant.test.ts', kind: 'unit' },
-      { test: 'tests/unit/edit-with-ai.test.ts', kind: 'unit' }
+      { test: 'tests/unit/driver-assistant.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'The configurable Edit with AI shortcut, Open AI chat in the command menu and Edit with AI… in the canvas, Layers, Pages and Posts menus are never chosen by an e2e script', owner: 'assistant' }]
+    gaps: [{ missing: 'The configurable Edit with AI shortcut, Open AI chat in the command menu and Edit with AI… in the canvas and Layers menus are never chosen by an e2e script', owner: 'assistant' }]
+  },
+  {
+    id: 'assistant.edit-page',
+    area: 'assistant',
+    intent: 'Ask the assistant to change one page or post, from its menu in Pages or Posts',
+    start: 'Business site with a published post, a model connected',
+    routes: ['item:Pages:Edit with AI…', 'item:Posts:Edit with AI…'],
+    outcome: 'The page opens and the chat becomes an edit of that page alone, nothing selected and the message box ready; from Posts the entry opens in the writer (the one being written saved first) and the chat becomes an edit of that entry',
+    scenario: 'unit fixtures · none',
+    proof: [{ test: 'tests/unit/edit-with-ai.test.ts', kind: 'unit', step: 'opens the page chosen from the pages list as an edit of that page, with nothing selected' }],
+    gaps: [{ missing: 'No test chooses Edit with AI… from the Pages or Posts menu, and nothing proves the Posts one hands the chat the entry it opened', owner: 'assistant' }]
   },
   {
     id: 'assistant.ask',
@@ -2576,7 +2586,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/record-file-controller.test.ts', kind: 'unit' },
       { test: 'tests/unit/record-import.test.ts', kind: 'unit' }
     ],
-    gaps: [{ missing: 'No e2e script imports or exports a spreadsheet from the Content panel', owner: 'posts' }]
+    gaps: [{ missing: 'No e2e script imports or exports a spreadsheet from the Content panel, and no test holds the import item disabled as Reading… while a file is read', owner: 'posts' }]
   },
   {
     id: 'posts.feed',
