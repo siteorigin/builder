@@ -833,7 +833,11 @@ export interface ChatChange {
   pageId?: string;
   nodeId?: string;
   definitionId?: string;
-  /** The document the element is in, so header, footer and component elements can be shown too. */
+  /** The collection the change was to: its settings, one of its layouts (with `owner`), or one of its entries (with `entryId`). */
+  collectionId?: string;
+  /** The entry the change was to, in `collectionId`: opened in the post writer. */
+  entryId?: string;
+  /** The document the element is in, so header, footer, layout and component elements can be shown too. */
   owner?: OwnerRef;
   /** The raw operation types behind this change: technical detail, shown only in Developer mode. */
   operations?: string[];

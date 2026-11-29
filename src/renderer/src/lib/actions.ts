@@ -1766,6 +1766,25 @@ function chatOpeningName(o: EditorOpening): string {
   return o.view === 'export' ? 'Export' : o.view === 'share' ? 'Share' : 'what Chat opened';
 }
 
+/** Choices made in Content (a collection, an entry, reselecting the one open): a change Chat is still opening gives way to one made since. */
+let contentChoices = 0;
+export const noteContentChoice = () => void ++contentChoices;
+export const contentChoiceCount = () => contentChoices;
+
+/**
+ * A collection's entries, listed in Content, as an AI result card's change to the collection opens them (#1963). The
+ * list shows the open entry's collection while one is open (lib/posts listedCollection), so that entry is saved and let
+ * go first, as choosing another collection in Content does; it stays when it could not be saved. `still` says whether
+ * the click is still the one to follow once that save is done.
+ */
+export async function openCollectionList(collectionId: string, still: () => boolean) {
+  const saved = !getState().post || (await saveOpenPost());
+  if (!still()) return;
+  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so its collection stays open. See the note beside it.', 'error');
+  if (!Object.hasOwn(getState().snapshot?.state.collections ?? {}, collectionId)) return toast('That collection is no longer in the site.', 'info');
+  setState({ leftTab: 'posts', contentCollection: collectionId, post: null, postView: 'write', postReveal: null });
+}
+
 /**
  * An entry Chat opens in Content's writer: as the Content panel opens one, everything the entry open now holds is
  * saved first (its fields as well as its text, #675), and it stays when something could not be. Asked for again once
@@ -1775,5 +1794,8 @@ async function openEntryFromChat(o: Extract<EditorOpening, { kind: 'entry' }>, s
   const saved = getState().post?.entryId === o.entryId || (await saveOpenPost());
   if (!still() || dialogInTheWay()) return;
   if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open another. See the note beside it.', 'error');
+  // Removed while the open one saved: nothing else is opened in its place.
+  const now = getState().snapshot?.state;
+  if (!now || !postAt(now, o)) return toast('That entry is no longer in the site.', 'info');
   setState({ leftTab: 'posts', post: { collectionId: o.collectionId, entryId: o.entryId }, postView: 'write', postReveal: null });
 }

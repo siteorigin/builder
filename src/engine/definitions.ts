@@ -976,7 +976,8 @@ function entrySetBinding(state: ProjectState, op: Op<'node.setBinding'>, at: { t
       if (literal === undefined) delete holder[key];
       else holder[key] = literal;
     }
-    return {};
+    // What the field read until now, so the run's report can say what it was disconnected from.
+    return isBindingRef(current) ? { cleared: clone(current) } : {};
   }
   const b = op.binding;
   if (at.read === '$entry' && !isEntryBinding(b)) fail(`A collection's layout shows the entry's fields: bind to { "$entry": field }. Properties, list items and UI state belong to components.`);
@@ -1054,7 +1055,7 @@ export function nodeSetBinding(state: ProjectState, op: Op<'node.setBinding'>): 
       if (literal === undefined) delete holder[key];
       else holder[key] = literal;
     }
-    return {};
+    return isBindingRef(current) ? { cleared: clone(current) } : {};
   }
   const b = op.binding;
   if ('$item' in b && field === 'list') fail('A repeat must use a list property ($prop), not a list item field.');

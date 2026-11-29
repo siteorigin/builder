@@ -1,6 +1,7 @@
 /** Read-only helpers for the AI result card: the status of each check, and where a change's link goes. */
 import type { ChatChange, ChatContext, ChatMessage, FieldLocation } from '@shared/api';
-import type { ElementRef, ProjectState } from '@shared/types';
+import type { ElementRef, OwnerRef, ProjectState } from '@shared/types';
+import { hasArchivePages, hasDetailPages } from '@shared/collections';
 import { locateField } from '@engine/locate';
 import { refExists, resolveRef } from './model';
 import { pageShowing, partName } from '@shared/page-shell';
@@ -42,17 +43,71 @@ export function answerOnly(r: NonNullable<ChatMessage['result']>, offers: boolea
   return !issues.length && !unverified.length;
 }
 
-/** A change can be shown when it names a page, or an element of the shared header or footer. */
-export const canOpen = (c: ChatChange) => !!c.pageId || (c.owner?.kind === 'shell' && !!c.nodeId);
+/** A layout owner: a collection's entry layout or its index layout. */
+const isLayout = (o: OwnerRef | undefined): o is OwnerRef & { kind: 'template' | 'archive' } => o?.kind === 'template' || o?.kind === 'archive';
 
-export type ChangeTarget = { error: string } | { pageId: string; selection: ElementRef | null; note?: string };
+/**
+ * A change can be shown when it names a page, an element of the shared header or footer, a collection's layout, a
+ * project component, an entry or a collection.
+ */
+export const canOpen = (c: ChatChange) =>
+  !!c.pageId || (c.owner?.kind === 'shell' && !!c.nodeId) || isLayout(c.owner) || (c.owner?.kind === 'component' && !!c.definitionId) || !!c.collectionId;
+
+export type ChangeTarget =
+  | { error: string }
+  /** A page, or the page showing the shared header or footer. */
+  | { pageId: string; selection: ElementRef | null; note?: string }
+  /** A collection's layout on the canvas, or a component in Component Studio, at the element when it is still there. */
+  | { owner: OwnerRef; selection: ElementRef | null; note?: string }
+  /** An entry, in the post writer. */
+  | { entry: { collectionId: string; entryId: string } }
+  /** A collection's entries, listed in Content. */
+  | { collectionId: string };
+
+/** The element a change names, when it is still in that tree; else a note that it has gone. */
+function elementIn(state: ProjectState, owner: OwnerRef, nodeId: string | undefined, where: string): { selection: ElementRef | null; note?: string } {
+  if (!nodeId) return { selection: null };
+  const ref: ElementRef = { owner, instancePath: [], nodeId };
+  let exists = false;
+  try {
+    exists = !!resolveRef(state, ref).node;
+  } catch {
+    exists = false;
+  }
+  return exists ? { selection: ref } : { selection: null, note: `That element is no longer in ${where}. Showing it instead.` };
+}
 
 /**
  * Where showing a change goes: its page (for the shared header or footer, the page on screen when it shows
- * it, or else the first page that does), and the element when it is still there. Null when there is nothing
- * to show.
+ * it, or else the first page that does), a collection's layout or a project component (at the element when it is
+ * still there), an entry, or a collection's list. Null when there is nothing to show. Each is checked against the
+ * site as it is now: one gone since is said, and never swapped for another.
  */
 export function changeTarget(state: ProjectState, currentPageId: string | null, c: ChatChange): ChangeTarget | null {
+  const collections = state.collections ?? {};
+  const collection = (id: string) => (Object.hasOwn(collections, id) ? collections[id] : undefined);
+  if (!c.pageId && isLayout(c.owner)) {
+    const owner = { kind: c.owner.kind, id: c.owner.id };
+    const settings = collection(owner.id)?.settings;
+    const name = `the “${settings?.name ?? owner.id}” ${owner.kind === 'archive' ? 'index layout' : 'entry layout'}`;
+    // A layout shows only while its collection has pages to show it on: an index for the index layout (see
+    // showArchiveLayout), entry pages for the entry layout (as Content's Edit layout).
+    const there = !!settings && (owner.kind === 'template' ? !!settings.template && hasDetailPages(settings) : !!settings.archiveTemplate && hasArchivePages(settings));
+    if (!there) return { error: settings ? `${name[0].toUpperCase()}${name.slice(1)} is no longer in the site.` : 'That collection is no longer in the site.' };
+    return { owner, ...elementIn(state, owner, c.nodeId, name) };
+  }
+  if (!c.pageId && c.owner?.kind === 'component' && c.definitionId) {
+    const def = Object.hasOwn(state.components, c.definitionId) ? state.components[c.definitionId] : undefined;
+    if (!def || def.owner !== 'project') return { error: 'That component can no longer be opened in Component Studio.' };
+    const owner = { kind: 'component' as const, id: c.definitionId };
+    return { owner, ...elementIn(state, owner, c.nodeId, `the “${def.name}” component`) };
+  }
+  if (!c.pageId && !c.owner && c.collectionId) {
+    if (!collection(c.collectionId)) return { error: 'That collection is no longer in the site.' };
+    if (!c.entryId) return { collectionId: c.collectionId };
+    if (!postAt(state, { collectionId: c.collectionId, entryId: c.entryId })) return { error: 'That entry is no longer in the site.' };
+    return { entry: { collectionId: c.collectionId, entryId: c.entryId } };
+  }
   const owner = c.pageId ? { kind: 'page' as const, id: c.pageId } : c.owner?.kind === 'shell' ? c.owner : null;
   if (!owner) return null;
   const pageId = owner.kind === 'page' ? (state.pages[owner.id] ? owner.id : undefined) : pageShowing(state, owner.id, currentPageId);
