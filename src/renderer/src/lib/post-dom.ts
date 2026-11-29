@@ -606,7 +606,8 @@ export function revealWords(root: HTMLElement, at: { block: number; item?: numbe
     return hinted;
   }
   if (!at.words) return null;
-  for (const b of Array.from(root.children)) {
+  // A picture's caption is not text Find reads, so it is never where the words went.
+  for (const b of Array.from(root.children).filter((b) => b.tagName !== 'FIGURE')) {
     for (const el of b.tagName === 'UL' || b.tagName === 'OL' ? Array.from(b.children) : [b]) {
       const i = wordsOf(el).indexOf(at.words);
       if (i < 0 || !(el instanceof HTMLElement)) continue;
@@ -615,6 +616,22 @@ export function revealWords(root: HTMLElement, at: { block: number; item?: numbe
     }
   }
   return null;
+}
+
+/**
+ * Bring the selection in `el` into view, centred in the box that scrolls it: in a paragraph taller than the view, the
+ * words themselves, not the paragraph's middle.
+ */
+export function scrollToSelection(el: HTMLElement): void {
+  el.scrollIntoView({ block: 'center' });
+  const sel = el.ownerDocument.getSelection();
+  if (!sel?.rangeCount) return;
+  const r = sel.getRangeAt(0).getBoundingClientRect();
+  let box = el.parentElement;
+  while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  if (!box || (!r.width && !r.height && !r.top)) return;
+  const b = box.getBoundingClientRect();
+  if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - (b.height - r.height) / 2;
 }
 
 /** The block of the writer's root the caret is in (a direct child of `root`), or null. */

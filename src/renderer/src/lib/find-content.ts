@@ -10,7 +10,7 @@ import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isListBlock, toR
 import { collectionIndexRoutes } from '@shared/archives';
 import { renderedContent, type ContentSource, type RenderedContent } from '@generator/checks';
 import { applyOperations } from '@engine/apply';
-import { normalizeLink } from '@engine/values';
+import { normalizeLink, normalizeRichText } from '@engine/values';
 import { childLists, displayName, itemLinkPairs } from '@engine/tree';
 import { partIdFor } from './model';
 import { pageShowing, pagesShowing } from '@shared/page-shell';
@@ -77,7 +77,11 @@ export interface ContentField {
   /** The field, as the inspector names it: "Heading", "Contact links › Email › Destination". */
   label: string;
   /** A collection entry's title, excerpt, text or search setting, changed with an entry edit (or, synced from a source, not here). */
-  entry?: { collectionId: string; entryId: string; field: EntryField; draft: boolean; synced: boolean; problem?: string };
+  /**
+   * `problem`: why an entry's text is found but never written back from here (see textProblem); `unreadable` when the
+   * writer cannot show it either, so it is read-only in the editor.
+   */
+  entry?: { collectionId: string; entryId: string; field: EntryField; draft: boolean; synced: boolean; problem?: string; unreadable?: boolean };
   /** A site or page setting, changed with a site or page edit, and where it is changed by hand. */
   setting?: ContentSetting;
   destination?: EditorDestination;
@@ -315,7 +319,7 @@ function entryFields(state: ProjectState): ContentField[] {
         // The text is rich, as a page's is: its words, formatting and links, read and changed block by block.
         const rich = field === 'body';
         if (rich ? !(Array.isArray(value) ? value.length : typeof value === 'string' && value.trim()) : typeof value !== 'string' || !value.trim()) continue;
-        const problem = rich ? textProblem(value) : null;
+        const held = rich ? textProblem(state, value) : null;
         out.push({
           key: JSON.stringify(['entry', c.settings.id, e.id, 'text', field]),
           owner: { kind: 'entry', id: e.id, collectionId: c.settings.id },
@@ -328,7 +332,7 @@ function entryFields(state: ProjectState): ContentField[] {
           where: e.title.trim() || 'Untitled entry',
           section: c.settings.name,
           label: ENTRY_LABELS[field],
-          entry: { collectionId: c.settings.id, entryId: e.id, field, draft: e.draft !== false, synced, ...(problem ? { problem } : {}) }
+          entry: { collectionId: c.settings.id, entryId: e.id, field, draft: e.draft !== false, synced, ...(held ? { problem: held.problem, ...(held.unreadable ? { unreadable: true } : {}) } : {}) }
         });
       }
     }
@@ -340,16 +344,19 @@ function entryFields(state: ProjectState): ContentField[] {
  * Why an entry's text is found but never written back from here: the writer cannot show it (damaged by a hand edit), or
  * reading it would tidy away part of it (an empty picture, say), so writing it back would change more than the match.
  */
-function textProblem(body: unknown): string | null {
+function textProblem(state: ProjectState, body: unknown): { problem: string; unreadable?: boolean } | null {
   const problem = articleProblem(body);
-  if (problem) return problem;
-  let read: RichText;
+  if (problem) return { problem, unreadable: true };
+  const changed = { problem: 'Replacing here would change more of this text than the match. Change it in the writer.' };
+  // Read as Find reads it, and as the entry edit would store it: either changing it means a write-back changes more
+  // than the match, and one the edit refuses (a picture no longer in the library) would fail the whole batch.
   try {
-    read = toRichText(body);
-  } catch {
-    read = [];
+    if (JSON.stringify(toRichText(body)) !== JSON.stringify(body)) return changed;
+    if (JSON.stringify(normalizeRichText(body, state, 'This text', undefined, { entries: true })) !== JSON.stringify(body)) return changed;
+  } catch (e) {
+    return { problem: `${plainError(e)} Change it in the writer.` };
   }
-  return JSON.stringify(read) === JSON.stringify(body) ? null : 'Replacing here would change more of this text than the match. Change it in the writer.';
+  return null;
 }
 
 /**
@@ -602,10 +609,11 @@ function matchAt(f: ContentField, part: Part, start: number, end: number, held?:
 
 /**
  * Where a match in an entry's text is in the writer: its own words, or for a destination the words it is linked from.
- * None for text the writer is not given as it is stored (see textProblem), which it could not count the same way.
+ * None for text the writer cannot show (see textProblem).
  */
 function writerAt(f: ContentField, part: Part, start: number, end: number): EntryTextAt | undefined {
-  if (f.entry?.field !== 'body' || f.entry.problem || part.block === undefined) return undefined;
+  // Held text the writer shows is read block for block (see looseText), so the writer draws it where Find counts it.
+  if (f.entry?.field !== 'body' || f.entry.unreadable || part.block === undefined) return undefined;
   const at = { block: part.block, ...(part.item !== undefined ? { item: part.item } : {}) };
   if (part.kind === 'text') return { ...at, start, end, words: part.text.slice(start, end) };
   if (!part.spans || part.span === undefined) return undefined;

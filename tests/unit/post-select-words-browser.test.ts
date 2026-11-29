@@ -64,5 +64,27 @@ describe.skipIf(!browserInstalled)('selecting a match in the post writer', () =>
     expect(await reveal(body, { block: 1, start: 4, end: 14, words: 'Driftglass' }, '<p>New words</p>')).toEqual([2, 'Driftglass']);
     // Words no longer in the text select nothing.
     expect((await reveal(body, { block: 1, start: 4, end: 14, words: 'Seaglass' }))[0]).toBe(-1);
+    // A picture's caption is not where the words went, though it holds them too.
+    const withPicture: RichText = [{ type: 'image', assetId: 'as_x', alt: 'A pier', caption: 'Driftglass' }, ...body];
+    expect(await reveal(withPicture, { block: 2, start: 4, end: 14, words: 'Driftglass' }, '<p>New words</p>')).toEqual([3, 'Driftglass']);
+  });
+
+  it('scrolls the selected words into view in a paragraph taller than the view', async () => {
+    const long = Array.from({ length: 300 }, (_, i) => `word${i}`).join(' ');
+    const body: RichText = [{ type: 'p', spans: [{ text: `${long} Driftglass end.` }] }];
+    const start = long.length + 1;
+    const shown = await inWriter<boolean>(
+      body,
+      `(root) => {
+        root.style.cssText = 'height: 80px; width: 200px; overflow: auto';
+        postDom.selectWords(root.children[0], ${start}, ${start + 10});
+        postDom.scrollToSelection(root.children[0]);
+        const r = getSelection().getRangeAt(0).getBoundingClientRect();
+        const b = root.getBoundingClientRect();
+        root.style.cssText = '';
+        return r.top >= b.top && r.bottom <= b.bottom;
+      }`
+    );
+    expect(shown).toBe(true);
   });
 });

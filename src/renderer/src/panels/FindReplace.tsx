@@ -84,8 +84,22 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
   );
 }
 
+/** A short fingerprint of text (53-bit cyrb53): equal text, equal fingerprint; different text, almost never. */
+function fingerprint(t: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${t.length}:${(4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)}`;
+}
+
 /** Whether an entry's match cannot be changed in the editor at all: it is synced from a source, or in text the writer cannot show. */
-const readOnlyEntry = (m: ContentMatch) => !!m.field.entry && (m.field.entry.synced || !!m.field.entry.problem);
+const readOnlyEntry = (m: ContentMatch) => !!m.field.entry && (m.field.entry.synced || !!m.field.entry.unreadable);
 
 /** Why a group's held matches are held: "2 read-only" (a synced entry, or text the writer cannot show), "1 needs the writer" or "3 need the inspector". */
 function lockedSay(g: { entry: boolean; matches: ContentMatch[] }, locked: number | 'all'): string {
@@ -373,9 +387,10 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   // A choice holds for one match as the author saw it: if its field or its reach changes, it has to be made again.
   const shownOn = useMemo(() => (state ? { header: pagesShowing(state, 'header').map((p) => p.id).join(), footer: pagesShowing(state, 'footer').map((p) => p.id).join() } : { header: '', footer: '' }), [state]);
   const choiceKeys = useMemo(() => {
-    // Each field's value written out once, however many matches it holds (a long post's text can hold many).
+    // Each field's value as a short fingerprint, worked out once however many matches it holds: a long post's text can
+    // hold thousands, and a key carrying the whole text for each would fill memory.
     const values = new Map<string, string>();
-    const valueOf = (f: ContentField) => values.get(f.key) ?? values.set(f.key, JSON.stringify(f.value)).get(f.key)!;
+    const valueOf = (f: ContentField) => values.get(f.key) ?? values.set(f.key, fingerprint(JSON.stringify(f.value))).get(f.key)!;
     return new Map(matches.map((m) => [m.id, `${m.id}\u0001${m.field.owner.kind !== 'shell' ? '' : m.field.owner.id === 'footer' ? shownOn.footer : shownOn.header}\u0001${valueOf(m.field)}`]));
   }, [matches, shownOn]);
   const keyOf = (m: ContentMatch) => choiceKeys.get(m.id) ?? m.id;

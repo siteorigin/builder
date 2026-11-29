@@ -1369,11 +1369,25 @@ describe('collection entries (#1121)', () => {
     ]);
     expect(planReplace(s, ms, 'Tide Log')).toMatchObject({ operations: [], skipped: 2 });
     expect(findContent(s, 'example.com/held').map((m) => [m.kind, !!m.blocked])).toEqual([['link', true]]);
-    // Neither opens at the words: the writer is not given that text as it is stored.
-    expect(ms.map((m) => entryTextAt(m))).toEqual([undefined, undefined]);
+    // The writer shows the first, so it opens at its words; it cannot show the second.
+    expect(ms.map((m) => entryTextAt(m))).toEqual([{ block: 0, start: 0, end: 19, words: 'Driftglass Register' }, undefined]);
+    expect(ms.map((m) => !!m.field.entry?.unreadable)).toEqual([false, true]);
     // A synced source says so first.
     s.collections.posts.settings.sourceId = 'airtable';
     expect(findContent(s, 'driftglass register').every((m) => /synced from an external source/.test(m.blocked ?? ''))).toBe(true);
+  });
+
+  it('holds text the entry edit would refuse, so the rest of the batch still replaces (#1850)', () => {
+    const s = structuredClone(applyOperations(withEntries(), [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_plans', body: 'Driftglass Register, fine.' }]).state);
+    // A picture no longer in the library: the edit refuses the whole text.
+    s.collections.posts.entries.en_launch.body = [{ type: 'p', spans: [{ text: 'Driftglass Register notes.' }] }, { type: 'image', assetId: 'as_gone', alt: 'Gone' }] as unknown as RichText;
+    const ms = findContent(s, 'driftglass register');
+    expect(ms.map((m) => m.field.where)).toEqual(['Launching Acme Kilns', 'Plans for Acme']);
+    expect(ms[0].blocked).toMatch(/Change it in the writer\.$/);
+    expect(ms[0].blocked).not.toMatch(/change more of this text/);
+    expect(ms[1].blocked).toBeUndefined();
+    const { plan } = apply(s, ms, 'Tide Log');
+    expect(plan).toMatchObject({ skipped: 1, operations: [{ type: 'entry.update', entryId: 'en_plans' }] });
   });
 
   it('opens a match in entry text at its words, by paragraph or list item (#1850)', () => {
@@ -1382,6 +1396,10 @@ describe('collection entries (#1121)', () => {
     expect(entryTextAt(words)).toEqual({ block: 1, item: 1, start: 4, end: 14, words: 'Driftglass' });
     // A destination opens at the words it is linked from.
     expect(entryTextAt(dest)).toEqual({ block: 1, item: 1, start: 15, end: 19, words: 'link' });
+    // A link over several formatted spans opens at all of its words.
+    const walk: LinkValue = { type: 'url', target: 'https://example.com/walk' };
+    const formatted = applyOperations(s, [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_launch', body: [{ type: 'p', spans: [{ text: 'Walk the ' }, { text: 'sea', link: walk }, { text: 'glass', strong: true, link: walk }, { text: ' path today.' }] }] }]).state;
+    expect(entryTextAt(findContent(formatted, 'example.com/walk')[0])).toEqual({ block: 0, start: 9, end: 17, words: 'seaglass' });
     // A title opens at the field, not at words.
     expect(entryTarget(s, findContent(s, 'launching')[0].field)).toMatchObject({ field: 'title' });
     expect(entryTextAt(findContent(s, 'launching')[0])).toBeUndefined();
