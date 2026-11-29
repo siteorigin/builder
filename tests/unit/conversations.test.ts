@@ -59,7 +59,7 @@ describe('conversation titles', () => {
 });
 
 describe('finding a conversation', () => {
-  const conv = (id: string, title: string, prompts: string[], updatedAt = '2026-11-20T09:00:00.000Z') => ({ id, title, createdAt: '2026-11-20T08:00:00.000Z', updatedAt, prompts });
+  const conv = (id: string, title: string, prompts: string[], updatedAt = '2026-11-20T09:00:00.000Z') => ({ id, title, createdAt: '2026-11-20T08:00:00.000Z', updatedAt, prompts, replies: [] as string[], changes: [] as string[] });
 
   it('matches every word in its title or in anything the author asked, ignoring case and accents', () => {
     const keeper = conv('c_a', 'Homepage brief', ['Design the homepage for Café Lumière', 'Make the hero photo warmer and add a terracotta accent']);
@@ -73,6 +73,41 @@ describe('finding a conversation', () => {
     expect(accented!.text.slice(accented!.start, accented!.end)).toBe('Café Lumière');
     expect(matchConversation(keeper, 'terracotta navy')).toBeNull();
     expect(matchConversation(keeper, '   ')).toBeNull();
+  });
+
+  it('finds a word in the assistant’s reply, its result summary or a change label, after the title and requests', () => {
+    const c = {
+      title: 'DNS help',
+      prompts: ['How do I point my domain?'],
+      replies: ['Add a CNAME record for www pointing at the host.'],
+      changes: ['Added the Pricing Table component']
+    };
+    const reply = matchConversation(c, 'cname')!;
+    expect(reply.in).toBe('reply');
+    expect(reply.text.slice(reply.start, reply.end)).toBe('CNAME');
+    const change = matchConversation(c, 'pricing TABLE')!;
+    expect(change.in).toBe('change');
+    expect(change.text.slice(change.start, change.end)).toBe('Pricing Table');
+    // The title or a request wins when it holds the phrase too.
+    expect(matchConversation(c, 'domain')!.in).toBe('prompt');
+    expect(matchConversation(c, 'dns')!.in).toBe('title');
+    // Words may be split across a request and a reply.
+    expect(matchConversation(c, 'domain cname')).not.toBeNull();
+    expect(matchConversation(c, 'nothing here')).toBeNull();
+    // Accents fold in a reply too.
+    expect(matchConversation({ title: 'x', prompts: [], replies: ['Un café chaud'], changes: [] }, 'cafe')!.in).toBe('reply');
+  });
+
+  it('summarizes the replies, result summaries and change labels of assistant messages only', () => {
+    const at = '2026-11-25T10:00:00.000Z';
+    const messages: ChatMessage[] = [
+      { id: '1', role: 'user', text: 'Make a hero', time: at },
+      { id: '2', role: 'assistant', text: 'Done, the hero is in.', time: at, result: { status: 'completed', summary: 'Built a hero', changes: [{ label: 'Added Hero section' }], validation: [], canUndo: true } as ChatMessage['result'] }
+    ];
+    const s = summarize({ id: 'a', title: 't', createdAt: at, messages } as unknown as Conversation);
+    expect(s.prompts).toEqual(['Make a hero']);
+    expect(s.replies).toEqual(['Done, the hero is in.', 'Built a hero']);
+    expect(s.changes).toEqual(['Added Hero section']);
   });
 
   it('marks a match as written: a decomposed accent, a ligature and a final sigma', () => {
@@ -89,7 +124,7 @@ describe('finding a conversation', () => {
     const ligAccent = matchConversation({ title: 'o\uFB03\u0301', prompts: [] }, 'f')!;
     expect('o\uFB03\u0301'.slice(ligAccent.start, ligAccent.end)).toBe('\uFB03\u0301');
     expect(matchConversation({ title: 'ΚΑΦΕΣ', prompts: [] }, 'καφες')).not.toBeNull();
-    // Only what the author asked is searched: a reply's words find nothing.
+    // Words found nowhere in the title, requests, replies or changes match nothing.
     expect(matchConversation({ title: 'Homepage', prompts: ['Write a brief'] }, 'terracotta')).toBeNull();
   });
 
@@ -115,7 +150,7 @@ describe('finding a conversation', () => {
         { id: 'm_6', role: 'assistant', text: 'Odd', time: 'yesterday-ish' }
       ]
     };
-    expect(summarize(c)).toEqual({ id: 'c_s', title: 'First', createdAt: c.createdAt, updatedAt: '2026-11-24T08:00:09.000Z', prompts: ['First', 'Second'] });
+    expect(summarize(c)).toEqual({ id: 'c_s', title: 'First', createdAt: c.createdAt, updatedAt: '2026-11-24T08:00:09.000Z', prompts: ['First', 'Second'], replies: ['Done', 'Done', 'Odd'], changes: [] });
   });
 });
 

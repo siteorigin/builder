@@ -122,7 +122,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
 
   // How many there are, said once typing pauses rather than on every key.
   const count = searching ? (rows.length ? `Showing ${rows.length} of ${plural(items.length, 'conversation', 'conversations')}` : '') : plural(items.length, 'conversation', 'conversations');
-  const spoken = searching && !rows.length ? `No conversation has “${query.trim()}” in its name or requests.` : count;
+  const spoken = searching && !rows.length ? `No conversation has “${query.trim()}” in its name, requests, replies or changes.` : count;
   const [said, setSaid] = useState(spoken);
   useEffect(() => {
     const t = setTimeout(() => setSaid(spoken), 450);
@@ -375,7 +375,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
           {items.length ? (
             <>
               <SearchX aria-hidden="true" />
-              <span>No conversation has “{query.trim()}” in its name or requests.</span>
+              <span>No conversation has “{query.trim()}” in its name, requests, replies or changes.</span>
               <button type="button" className="link-btn" onClick={clearSearch}>
                 Clear search
               </button>
@@ -402,9 +402,10 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
                   const editing = renaming?.id === c.id;
                   const current = c.id === openId;
                   const first = c.prompts[0] ?? '';
-                  // A search's match when it is in a request; otherwise the first request, when the title doesn't
+                  // A search's match when it is in a request, reply or change; otherwise the first request, when the title doesn't
                   // already say all of it. A title cut from that request gives way to the request itself.
-                  const shown = match?.in === 'prompt' ? matchExcerpt(match) : null;
+                  const shown = match && match.in !== 'title' ? matchExcerpt(match) : null;
+                  const shownKind = match?.in === 'reply' ? 'Reply' : match?.in === 'change' ? 'Change' : null;
                   const titleHit = match?.in === 'title' ? match : null;
                   const cutFrom = !shown && cutFromRequest(c);
                   const name = shownTitle(c);
@@ -460,6 +461,7 @@ export function ConversationsModal({ list, opening, onOpened, onClose }: { list:
                         <span id={about} className="conversation-about">
                           {shown ? (
                             <span className="conversation-prompt" data-testid="conversation-match">
+                              {shownKind && <span className="conversation-match-kind">{shownKind}: </span>}
                               {shown.before}
                               <mark>{shown.hit}</mark>
                               {shown.after}

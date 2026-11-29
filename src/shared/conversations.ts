@@ -1,7 +1,7 @@
 /**
  * AI conversations as the author finds them again (issue 235): the title each one goes by, what the list shows to
- * tell similar ones apart, the order it lists them in, and the search that finds one by its title or by anything
- * the author asked in it.
+ * tell similar ones apart, the order it lists them in, and the search that finds one by its title, by anything
+ * the author asked in it, or by what the assistant answered and changed.
  */
 import type { ChatMessage, Conversation, ConversationSummary } from './api';
 
@@ -53,6 +53,28 @@ export function promptsOf(messages: ChatMessage[]): string[] {
   return messages.filter((m) => m?.role === 'user' && typeof m.text === 'string' && m.text.trim()).map((m) => m.text);
 }
 
+/** What the assistant said in a conversation, in order: each reply and each run's result summary. */
+export function repliesOf(messages: ChatMessage[]): string[] {
+  const out: string[] = [];
+  for (const m of messages) {
+    if (m?.role !== 'assistant') continue;
+    if (typeof m.text === 'string' && m.text.trim()) out.push(m.text);
+    const summary = m.result?.summary;
+    if (typeof summary === 'string' && summary.trim() && summary !== m.text) out.push(summary);
+  }
+  return out;
+}
+
+/** The label of every change the assistant recorded in a conversation, in order. */
+export function changesOf(messages: ChatMessage[]): string[] {
+  const out: string[] = [];
+  for (const m of messages) {
+    if (m?.role !== 'assistant' || !Array.isArray(m.result?.changes)) continue;
+    for (const c of m.result.changes) if (typeof c?.label === 'string' && c.label.trim()) out.push(c.label);
+  }
+  return out;
+}
+
 /**
  * The title a stored conversation goes by. One the author named keeps that name. An unnamed one stored with the old
  * mid-word cut of its first request is shown with that request cut at a word instead, so every list reads the same.
@@ -76,7 +98,7 @@ export function lastActivity(c: Pick<Conversation, 'createdAt' | 'messages'>): s
 
 /** What the list shows of a stored conversation. */
 export function summarize(c: Conversation): ConversationSummary {
-  return { id: c.id, title: storedTitle(c), createdAt: c.createdAt, updatedAt: lastActivity(c), prompts: promptsOf(c.messages), ...(c.named ? { named: true } : {}) };
+  return { id: c.id, title: storedTitle(c), createdAt: c.createdAt, updatedAt: lastActivity(c), prompts: promptsOf(c.messages), replies: repliesOf(c.messages), changes: changesOf(c.messages), ...(c.named ? { named: true } : {}) };
 }
 
 /** Newest activity first; two with the same time, the one started later first. */
@@ -118,22 +140,23 @@ export function searchWords(query: string): string[] {
 
 /** Where a search matched: the text it matched in, and the span to mark, in that text's own characters. */
 export interface ConversationMatch {
-  /** 'title', or the request it matched in. */
-  in: 'title' | 'prompt';
+  /** 'title', or the request, reply or change label it matched in. */
+  in: 'title' | 'prompt' | 'reply' | 'change';
   text: string;
   start: number;
   end: number;
 }
 
 /**
- * Whether a conversation answers a search: every word is in its title or in something the author asked in it. The
- * match returned is the first text holding the whole phrase, else the first holding the first word, so the list can
- * show the request that was found when the title alone would not explain it.
+ * Whether a conversation answers a search: every word is in its title, in something the author asked in it, or
+ * in what the assistant answered or changed. The match returned is the first text holding the whole phrase, else the
+ * first holding the first word, titles and requests before replies and change labels, so the list can show where it
+ * was found when the title alone would not explain it.
  */
-export function matchConversation(c: Pick<ConversationSummary, 'title' | 'prompts'>, query: string): ConversationMatch | null {
+export function matchConversation(c: Pick<ConversationSummary, 'title' | 'prompts'> & Partial<Pick<ConversationSummary, 'replies' | 'changes'>>, query: string): ConversationMatch | null {
   const words = searchWords(query);
   if (!words.length) return null;
-  const texts: Array<{ in: ConversationMatch['in']; text: string; f: ReturnType<typeof fold> }> = [{ in: 'title', text: c.title, f: fold(c.title) }, ...c.prompts.map((p) => ({ in: 'prompt' as const, text: p, f: fold(p) }))];
+  const texts: Array<{ in: ConversationMatch['in']; text: string; f: ReturnType<typeof fold> }> = [{ in: 'title', text: c.title, f: fold(c.title) }, ...c.prompts.map((p) => ({ in: 'prompt' as const, text: p, f: fold(p) })), ...(c.replies ?? []).map((p) => ({ in: 'reply' as const, text: p, f: fold(p) })), ...(c.changes ?? []).map((p) => ({ in: 'change' as const, text: p, f: fold(p) }))];
   if (!words.every((w) => texts.some((t) => t.f.folded.includes(w)))) return null;
   const phrase = words.join(' ');
   const find = (needle: string) => {
