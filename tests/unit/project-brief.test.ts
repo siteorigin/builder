@@ -274,7 +274,7 @@ describe('copies of the project', () => {
     expect(existsSync(join(exported, 'siteorigin/site.json'))).toBe(true);
     expect(existsSync(join(exported, BRIEF_FILE))).toBe(false);
     const duplicate = join(temp('dup'), 'site');
-    await copyProjectSource(src, duplicate, { keepBrief: true });
+    await copyProjectSource(src, duplicate, { keepPrivate: true });
     expect(readFileSync(join(duplicate, BRIEF_FILE), 'utf8')).toBe(readFileSync(join(src, BRIEF_FILE), 'utf8'));
   });
 

@@ -1,6 +1,6 @@
 import type { Collection, ElementRef, EntryDoc, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { childLists, displayName } from '@engine/tree';
-import { entryRoute, findEntry } from '@shared/collections';
+import { entryRoute, findEntry, hasArchivePages, hasDetailPages } from '@shared/collections';
 import { pageShowing } from '@shared/page-shell';
 import { normalizeRoute } from '@shared/routes';
 
@@ -33,9 +33,20 @@ export function namedIn(text: string): (name: unknown) => boolean {
   };
 }
 
-/** The editor's views by the names the author calls them (the rail's, the toolbar's and the dialogs' own words). */
+/**
+ * The editor's views by the names the author calls them (the rail's, the toolbar's and the dialogs' own words), and
+ * the places #1937 added: the outline's headings, Find and replace, Insert, Redirects, Client review pages, the code
+ * workspace, Component Studio and a collection's layouts. Insert, find and layout alone are edits ("insert a hero",
+ * "find the phone number and replace it", "change the layout of the hero"), never a place.
+ */
 const VIEW_NAMES =
-  /\b(?:site\s+styles?|styles\s+panel|theme\s+settings|seo(?:\s+(?:view|panel|mode))?|search\s+(?:&|and)\s+sharing|content\s+(?:panel|tab|list)|pages\s+(?:panel|list|tab)|layers?(?:\s+panel)?|outline|assets?(?:\s+(?:panel|library))?|media\s+library|image\s+library|settings|preferences|project\s+health|health\s+check|history|versions?(?:\s+(?:list|panel|tab))?|saved\s+versions|project\s+brief|brief|export(?:\s+(?:dialog|panel|window))?|share(?:\s+(?:menu|popover|panel|button))?|live\s+session)\b/iu;
+  /\b(?:site\s+styles?|styles\s+panel|theme\s+settings|seo(?:\s+(?:view|panel|mode))?|search\s+(?:&|and)\s+sharing|content\s+(?:panel|tab|list)|pages\s+(?:panel|list|tab)|layers?(?:\s+panel)?|(?:page\s+)?outline|headings?(?:\s+(?:tab|view|list|outline))?|find\s+(?:&|and)\s+replace|insert\s+(?:panel|tab|sidebar|list)|redirects(?:\s+(?:panel|section|list|settings))?|redirect\s+(?:panel|section|list|settings)|client\s+review(?:\s+pages?)?|code\s+workspace|component\s+studio|(?:entry|entries|post|posts|detail|archive|index|collection|item)\s+layouts?|assets?(?:\s+(?:panel|library))?|media\s+library|image\s+library|settings|preferences|project\s+health|health\s+check|history|versions?(?:\s+(?:list|panel|tab))?|saved\s+versions|project\s+brief|brief|export(?:\s+(?:dialog|panel|window))?|share(?:\s+(?:menu|popover|panel|button))?|live\s+session)\b/iu;
+/** "Show the headings on About": a page's outline asked for with the page it is of (#1937). */
+const SHOW_OUTLINE = /\b(?:show|display|list)\s+(?:me\s+)?(?:the\s+)?(?:page(?:'s|’s)?\s+)?(?:outline|headings)\s+(?:on|for|of)\b/iu;
+/** "Open Insert": the panel, named alone right after opening it. */
+const OPEN_INSERT = /\b(?:open|show)\s+(?:me\s+)?(?:the\s+)?insert\s*(?:$|[.,!?;:])/iu;
+/** Words for one of the project's own components, named with them ("open the Pricing table component"). */
+const COMPONENT_WORDS = /\bcomponents?\b/iu;
 /** "Export my website" and "share this site" are asking for those dialogs, without a word for opening one. */
 const EXPORT_OR_SHARE = /\b(?:export|publish|download)\s+(?:my|the|this|our)\s+(?:web\s*)?site\b|\bshare\s+(?:my|the|this|our)\s+(?:web\s*)?(?:site|project)\b|\bstart\s+a\s+live\s+session\b/iu;
 /** A question about how to do something asks for directions, not to be taken there. */
@@ -72,6 +83,8 @@ export function asksToOpenInEditor(text: string, state?: ProjectState): boolean 
     if (named(c.settings.name) || named(c.settings.singularName)) return true;
     for (const e of Object.values(c.entries ?? {})) if (named(e?.title)) return true;
   }
+  // One of the project's own components, named as a component (#1937): it opens in Component Studio.
+  if (COMPONENT_WORDS.test(text)) for (const d of Object.values(state?.components ?? {})) if (d?.owner === 'project' && named(d.name)) return true;
   return false;
 }
 
@@ -84,7 +97,7 @@ const clausesOf = (text: string) =>
 
 /** Whether one clause of a request asks to open a view, a section, an entry by its ID, or Export or Share. */
 function clauseAsks(clause: string): boolean {
-  if (EXPORT_OR_SHARE.test(clause) || LEADING_NAV.test(clause) || SHOW_VIEW.test(clause)) return true;
+  if (EXPORT_OR_SHARE.test(clause) || LEADING_NAV.test(clause) || SHOW_VIEW.test(clause) || SHOW_OUTLINE.test(clause) || OPEN_INSERT.test(clause)) return true;
   const visitorEdit = EDIT_LEAD.test(clause) && VISITOR_BEHAVIOUR.test(clause);
   if (!visitorEdit && ((SECTION_VERBS.test(clause) && SECTION_WORDS.test(clause)) || /\b(?:scroll|jump)\s+(?:down\s+|up\s+|back\s+)?to\b/iu.test(clause))) return true;
   if (!GO_TO.test(clause)) return false;
@@ -97,6 +110,8 @@ function clauseAsks(clause: string): boolean {
  */
 export function asksToSaveVersion(text: string): boolean {
   if (HOW_TO.test(text)) return false;
+  // A client's sign-off snapshot is a review edition (#1984), never a version of the site.
+  text = text.replace(new RegExp(REVIEW_EDITION.source, 'giu'), ' ');
   // A snapshot is always the site's; a version is when it is saved or kept ("save a version"), or named as the site's
   // ("create a version of the website"). Making a version of something else ("a mobile version") is an edit.
   // "Of" something other than the site is a copy of that part ("a backup of the hero"), never a saved version.
@@ -106,6 +121,71 @@ export function asksToSaveVersion(text: string): boolean {
     new RegExp(String.raw`\b(?:save|keep|take)\b[^.?!\n]{0,40}?\bversions?\b` + site, 'iu').test(text) ||
     // Made, a version is the site's when nothing describes it ("create a version called Launch", never "a mobile version").
     new RegExp(String.raw`\b(?:create|make|add)\s+(?:(?:a|an|another|one)\s+)?(?:(?:new|named|saved|fresh|quick)\s+){0,2}versions?\b` + site, 'iu').test(text)
+  );
+}
+
+/** The library, as a request names it: "my library", "the component library", "my personal library". */
+const LIBRARY = String.raw`(?:the\s+|my\s+|our\s+|your\s+)?(?:(?:personal|own|component|components|saved)\s+){0,2}librar(?:y|ies)\b`;
+
+/**
+ * A client review edition named (#1984): "a review edition", "the client review snapshots", "sign-off screenshots",
+ * "screenshots for the client". Pictures of pages for a client to approve, kept in the project. The words naming it sit
+ * together, so a client named elsewhere in the sentence ("update the client logo, then save a snapshot") names none.
+ */
+const GAP_WORD = String.raw`\s+(?!(?:a|an|the|and|then|save|keep|take|make|capture|create|prepare)\b)[\p{L}\p{N}'’-]+`;
+const REVIEW_EDITION = new RegExp(
+  String.raw`\breview\s+(?:editions?|sheets?|snapshots?|screenshots?)\b|\b(?:client|sign[\s-]?off|approval)(?:${GAP_WORD}){0,2}?\s+(?:review\s+)?(?:editions?|snapshots?|screenshots?|captures?)\b|\b(?:snapshots?|screenshots?)(?:[\s,]+[\p{L}\p{N}'’-]+){0,8}?[\s,]+(?:for|to)\s+(?:the\s+|my\s+|our\s+|a\s+)?client\b`,
+  'iu'
+);
+/** A request to make one, before the edition it names: capture, take, prepare or save it. */
+const MAKE_EDITION = /\b(?:capture|take|make|create|prepare|produce|generate|shoot|snap|photograph|save|keep)\b/iu;
+/** Words that ask for it not to be made ("don't capture a new one"). */
+const NOT_MADE = /\b(?:don['’]?t|do\s+not|never|no\s+need|without)\b/iu;
+
+/**
+ * Whether a request asks about the project's client review editions (#1984): to list those it has ("which review
+ * editions do I have?") or to capture one (asksToCaptureReviewEdition). Asking how to make one is a question, answered
+ * in words.
+ */
+export function asksForReviewEdition(text: string): boolean {
+  return !HOW_TO.test(text) && REVIEW_EDITION.test(text);
+}
+
+/**
+ * Whether a request asks to capture a client review edition (#1984): "capture a client review edition of Home at
+ * desktop and mobile", "prepare client sign-off snapshots". Only such a request may make one; asking which there are
+ * lists them.
+ */
+export function asksToCaptureReviewEdition(text: string): boolean {
+  if (!asksForReviewEdition(text)) return false;
+  // Clause by clause, the making word before the edition it names: "list the editions, then take me to About" makes none.
+  return text.split(/[.?!\n;]+|\bthen\b/iu).some((clause) => {
+    const named = clause.search(REVIEW_EDITION);
+    const made = clause.search(MAKE_EDITION);
+    return named >= 0 && made >= 0 && made < named + 40 && !NOT_MADE.test(clause.slice(0, Math.max(named, made)));
+  });
+}
+
+/**
+ * Whether a request asks to save a component to the author's personal component library (#1970), kept on this computer
+ * for every project: "save it to my library for other projects", "add the pricing card to my component library". Only
+ * then is the tool that writes to it offered.
+ */
+export function asksToSaveToLibrary(text: string): boolean {
+  // Asking how to save one is a question, never a request to save it.
+  if (HOW_TO.test(text)) return false;
+  return new RegExp(String.raw`\b(?:save|add|put|keep|store|copy)\b[^.?!\n]{0,60}?\b(?:to|in|into)\s+` + LIBRARY, 'iu').test(text);
+}
+
+/**
+ * Whether a request is about using a component from the author's personal library (#1970): "insert the estimator from
+ * my component library", "my saved pricing card", "the components I saved". Only then is the tool that inserts one
+ * offered; any request's component search lists what the library holds.
+ */
+export function asksToUseLibrary(text: string): boolean {
+  return (
+    /\b(?:my|personal|component|components)\s+librar(?:y|ies)\b|\bsaved\s+components?\b|\b(?:my|our)\s+saved\s+(?!versions?\b|snapshots?\b)\w|\bcomponents?\s+(?:i|we)(?:'ve|\s+have)?\s+saved\b/iu.test(text) ||
+    new RegExp(String.raw`\b(?:from|in)\s+` + LIBRARY, 'iu').test(text)
   );
 }
 
@@ -160,6 +240,46 @@ export function findEntryToOpen(state: ProjectState, ref: string, collection?: s
   if (hit) return hit;
   const where = collection ? `in ${within.map((c) => c.settings.name).join(', ')}` : 'in any collection';
   return { ok: false, message: `No entry ${where} has the ID, address, title or slug "${ref.trim()}". Nothing was opened. Tell the author so; list_collection_entries lists what each collection has.` };
+}
+
+/**
+ * The collection whose layout the author named to open (#1937), by its ID, its name or what one entry is called: its
+ * entry layout while its entries have pages, its index layout only while it has one of its own and an index to show it
+ * on. Opening one never starts a layout.
+ */
+export function findLayoutToOpen(state: ProjectState, ref: string, archive: boolean): Found<{ collectionId: string }> {
+  const collections = Object.values(state.collections ?? {}).filter((c) => !!c?.settings);
+  if (!collections.length) return { ok: false, message: 'This site has no collections, so it has no layouts to open. Nothing was opened: tell the author so.' };
+  const hits = collectionsNamed(state, ref);
+  if (!hits.length) return { ok: false, message: `No collection is called "${ref.trim()}". The site's collections are ${list(collections, (c) => `"${c.settings.name}" (${c.settings.id})`)}. Nothing was opened.` };
+  if (hits.length > 1) return { ok: false, message: `More than one collection fits "${ref.trim()}": ${list(hits, (c) => `"${c.settings.name}" (${c.settings.id})`)}. Nothing was opened. Ask the author which one they meant, then open it by its ID.` };
+  const settings = hits[0].settings;
+  if (!hasDetailPages(settings)) return { ok: false, message: `${settings.name}'s entries have no pages, so it has no ${archive ? 'index' : 'entry'} layout to open. Nothing was opened: tell the author they can turn its pages on in its collection settings.` };
+  if (archive && !hasArchivePages(settings)) return { ok: false, message: `${settings.name} has no index page, so it has no index layout to open. Nothing was opened: tell the author they can turn its index on in its collection settings.` };
+  if (archive && !settings.archiveTemplate) return { ok: false, message: `${settings.name}'s index still shows the ready-made cards: it has no index layout of its own to open. Nothing was opened. Tell the author they can design one from its index in the editor; never start one for them from here.` };
+  return { ok: true, value: { collectionId: settings.id } };
+}
+
+/**
+ * The project's own component the author named to open in Component Studio (#1937): by its ID, else by its name
+ * (ignoring case, "the" and a trailing "component"). A code component opens only with Developer mode on (`code`), as
+ * the command menu lists them; a built-in component has no Studio of its own here.
+ */
+export function findComponentToOpen(state: ProjectState, ref: string, code: boolean): Found<{ definitionId: string }> {
+  const own = Object.values(state.components ?? {}).filter((d) => !!d && d.owner === 'project');
+  const open = own.filter((d) => code || d.kind !== 'code');
+  // Its whole name first ("Pricing component" is a name too), then without "the" and a trailing "component".
+  const whole = fold(ref).replace(/^the\s+/, '');
+  const bare = whole.replace(/\s+component$/, '');
+  const byId = own.find((d) => d.id === ref.trim());
+  const named = (n: string) => own.filter((d) => fold(d.name) === n);
+  const hits = byId ? [byId] : named(whole).length ? named(whole) : named(bare);
+  const names = () => list(open, (d) => `"${d.name}" (${d.id})`) || 'none';
+  if (!hits.length) return { ok: false, message: `No component of the project's own is called "${ref.trim()}". Those Component Studio opens are ${names()}. Nothing was opened.` };
+  const allowed = hits.filter((d) => code || d.kind !== 'code');
+  if (!allowed.length) return { ok: false, message: `"${hits[0].name}" is a code component, which opens in Component Studio only with Developer mode on. Nothing was opened: tell the author they can turn it on in Settings > General (you cannot).` };
+  if (allowed.length > 1) return { ok: false, message: `More than one component is called "${ref.trim()}": ${list(allowed, (d) => `"${d.name}" (${d.id})`)}. Nothing was opened. Ask the author which one they meant, then open it by its ID.` };
+  return { ok: true, value: { definitionId: allowed[0].id } };
 }
 
 interface PlacedSection {

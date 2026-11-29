@@ -61,6 +61,26 @@ describe('endpoint files', () => {
     expect(endpointStarter('/api/search', 'ts')).toContain("import type { RequestHandler } from './$types';");
     expect(endpointStarter('/api/search', 'js')).not.toContain('RequestHandler');
   });
+
+  it('take a form’s answers as well as JSON, so a contact or signup form can send to a new one (#1879)', async () => {
+    const source = endpointStarter('/api/contact', 'js');
+    const at = "import { json } from '@sveltejs/kit';";
+    expect(source).toContain(at);
+    // SvelteKit's json(), as the starter uses it.
+    const json = 'const json = (data, init) => new Response(JSON.stringify(data), { status: init?.status ?? 200, headers: { "content-type": "application/json" } });';
+    const { POST } = (await import(/* @vite-ignore */ `data:text/javascript,${encodeURIComponent(source.replace(at, json))}`)) as { POST: (e: { request: Request }) => Promise<Response> };
+    const sent = async (request: Request) => {
+      const r = await POST({ request });
+      return [r.status, await r.json()];
+    };
+    const answers = new FormData();
+    answers.set('name', 'Ada');
+    answers.set('email', 'ada@example.com');
+    expect(await sent(new Request('http://site.test/api/contact', { method: 'POST', body: answers }))).toEqual([201, { received: { name: 'Ada', email: 'ada@example.com' } }]);
+    expect(await sent(new Request('http://site.test/api/contact', { method: 'POST', body: new URLSearchParams({ name: 'Ada' }) }))).toEqual([201, { received: { name: 'Ada' } }]);
+    expect(await sent(new Request('http://site.test/api/contact', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"a":1}' }))).toEqual([201, { received: { a: 1 } }]);
+    expect((await sent(new Request('http://site.test/api/contact', { method: 'POST', body: 'not json' })))[0]).toBe(400);
+  });
 });
 
 describe('which addresses an endpoint answers', () => {

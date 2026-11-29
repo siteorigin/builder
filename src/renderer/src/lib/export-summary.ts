@@ -1,6 +1,6 @@
 import { hasArchivePages, type SiteEntry } from '@shared/collections';
 import type { SeoFinding } from '@shared/seo';
-import type { Diagnostic, ExportLayoutTarget } from '@shared/api';
+import type { Diagnostic, ExportBrowserCheck, ExportFormat, ExportLayoutTarget } from '@shared/api';
 import type { PageDoc, ProjectState } from '@shared/types';
 import { sampleEntries } from './template-view';
 import { diagnosticKey } from '@engine/validate';
@@ -211,9 +211,52 @@ export function exportedCounts(pages: number, entries: SiteEntry[]): string {
   return `${pages} page${pages === 1 ? '' : 's'}${entries.length ? ` and ${entryCounts(entries, 'entry')}` : ''}`;
 }
 
-/** Whether an export's result may say "Nothing to fix.": it finished with no notes, and the dialog listed nothing to fix. */
-export function nothingToFix(result: { ok: boolean; warnings: string[]; fixesListed?: readonly unknown[] }): boolean {
-  return result.ok && !result.warnings.length && !result.fixesListed?.length;
+/**
+ * Whether an export's result may say "Nothing to fix.": it finished with no notes, the dialog listed nothing to fix, no
+ * edit saved while it was built is missing from it (#1892), and its browser check left no page unchecked or showing an
+ * error page (#1890).
+ */
+export function nothingToFix(result: { ok: boolean; warnings: string[]; fixesListed?: readonly unknown[]; laterEdits?: true; browserCheck?: ExportBrowserCheck }): boolean {
+  return result.ok && !result.warnings.length && !result.fixesListed?.length && !result.laterEdits && !browserCheckOpen(result.browserCheck);
+}
+
+/** Whether a delivered website's browser check still has pages to check or fix. */
+export function browserCheckOpen(check: ExportBrowserCheck | undefined): boolean {
+  return !!check && (check.unchecked.length > 0 || check.failed.length > 0);
+}
+
+const pagesCount = (n: number) => `${n} page${n === 1 ? '' : 's'}`;
+
+/**
+ * What an export's result says of its browser check, apart from what it delivered (#1890): how many of the website's
+ * pages were not opened in a browser, those that showed an error page when checked again, or that every page is now
+ * checked.
+ */
+export function browserCheckHeadline(check: ExportBrowserCheck): string {
+  const { unchecked, failed, total } = check;
+  if (failed.length) {
+    const shows = `${failed.length === 1 ? '1 page shows' : `${failed.length} pages show`} an error page in a browser, so visitors would see it. Fix ${failed.length === 1 ? 'it' : 'them'}, then export again.`;
+    return unchecked.length ? `${shows} ${pagesCount(unchecked.length)} still ${unchecked.length === 1 ? 'hasn’t' : 'haven’t'} been checked.` : shows;
+  }
+  if (!unchecked.length) return total === 1 ? 'The page has now been checked in a browser.' : `All ${total} pages have now been checked in a browser.`;
+  if (total === 1) return 'Browser check incomplete: the page wasn’t confirmed to show its content in a browser. The files were delivered.';
+  return `Browser check incomplete: ${unchecked.length} of ${pagesCount(total)} ${unchecked.length === 1 ? 'wasn’t' : 'weren’t'} confirmed to show ${unchecked.length === 1 ? 'its' : 'their'} content in a browser. The files were delivered.`;
+}
+
+/** The paths of the pages a browser check left unchecked, on the website as served (under its base path), one a line. */
+export function uncheckedAddresses(check: ExportBrowserCheck): string {
+  return check.unchecked.map((p) => `${check.basePath}${p.route}`).join('\n');
+}
+
+/**
+ * How to check the pages left unchecked by hand, when the export has no preview to check them from: a ZIP file, a
+ * Node.js server (which only starting it serves), or a folder whose preview didn't start.
+ */
+export function browserCheckByHand(check: ExportBrowserCheck, format: ExportFormat): string {
+  const zip = format === 'zip';
+  const steps = [...(zip ? ['unzip the file'] : []), check.nodeServer ? 'start the server as its README.md says' : `serve the ${zip ? 'unzipped ' : ''}folder from a web server${check.basePath ? ` at ${check.basePath}/` : ''}`].join(', ');
+  const open = check.unchecked.length === 1 ? 'open the page’s path after the server’s address in a browser to check that it shows its content' : 'open each page’s path after the server’s address in a browser to check that it shows its content';
+  return `${steps.charAt(0).toUpperCase()}${steps.slice(1)}, then ${open}.`;
 }
 
 /**

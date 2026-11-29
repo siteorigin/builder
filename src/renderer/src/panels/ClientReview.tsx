@@ -30,7 +30,7 @@ function madeAt(iso: string): string {
  * The pictures done count every one tried, taken or not: one a page could not give is said in the outcome.
  */
 export function captureStatus(p: ReviewCaptureStep | null, stopping: boolean): string {
-  if (stopping) return p?.phase === 'build' ? 'Stopping once the website is built…' : 'Stopping the capture…';
+  if (stopping) return 'Stopping the capture…';
   if (!p || p.phase === 'build') return 'Building the website…';
   if (p.phase === 'saving') return `Keeping the edition of ${p.total} ${p.total === 1 ? 'picture' : 'pictures'}…`;
   return `Picturing ${p.title || p.route} at ${p.label} · ${p.done} of ${p.total} done`;

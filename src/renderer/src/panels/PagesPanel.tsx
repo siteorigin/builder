@@ -16,7 +16,7 @@ import { DraftInput, Field, SwitchRow, keepRefusedText, openSection, rovingKeys,
 import { isImeComposing } from '../lib/ime';
 import { goToShellPart, openArchiveLayout, openLayout, selectPage, setMode } from '../lib/actions';
 import { visitAddress } from './Canvas';
-import { headerMenu as findHeaderMenu, headerMenuRoom, headerMenuSlotUnder } from '@engine/tree';
+import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder } from '@engine/tree';
 import { isDraftPage } from '@generator/index';
 import { isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
 import { catalogueComponent } from '@catalogue/index';
@@ -514,11 +514,20 @@ export function PagesPanel() {
   // A page inside another joins the menu under that page's link, when the menu groups links and has one.
   const menuItems = (menuOf?.node.props.links ?? menuOf?.schema.default ?? []) as Array<Record<string, unknown>>;
   const slotUnder = parent && menuOf ? headerMenuSlotUnder(st, menuItems, parent.id) : null;
-  const navNote = parent && slotUnder?.sub ? (slotUnder.under ? `under ${slotUnder.under}` : `in the submenu of ${parent.title}’s link`) : null;
-  // A menu holding as many links as it takes has no room for the new page: shown before it is added, not after.
+  const navNote = parent && slotUnder?.sub ? (slotUnder.under ? `under ${slotUnder.under}` : slotUnder.deep ? 'in its section’s submenu' : `in the submenu of ${parent.title}’s link`) : null;
+  // A page deeper than a submenu goes in the submenu its section is in: the form says so (#1931).
+  const deepNote = parent && slotUnder?.deep ? `Header submenus are one level deep, so a link to a page inside ${parent.title} goes in ${slotUnder.under ? `the ${slotUnder.under} submenu` : 'its section’s submenu'}.` : null;
+  // A menu with no room where the new page's link would go: shown before it is added, not after. The top level and
+  // the submenus have room of their own, so a full bar still takes a page inside another (#1931).
   const room = headerMenuRoom(st);
-  const menuMax = room?.max;
-  const menuFull = !!room?.full;
+  const menuFull = !!room && !(slotUnder?.sub ? room.sub : room.top);
+  const fullNote = !room || !menuFull ? null : room.max !== undefined && room.count >= room.max ? `The header menu is full: it holds ${room.max} links.` : `The header menu’s top level is full: it shows ${room.maxTopLevel} links.`;
+  // A page at the top level joins the footer's links too, while they have room (#1882); one inside another doesn't.
+  const footerRoom = parent ? null : footerMenuRoom(st);
+  // A menu filled from somewhere else (a connected list) has no room: the engine adds no link to it.
+  const toHeader = !!room && !menuFull;
+  const toFooter = !!footerRoom?.top;
+  const navLabel = toHeader ? `Add to header menu${toFooter ? ' and footer links' : ''}${navNote ? `, ${navNote}` : ''}` : toFooter || !headerMenu ? 'Add to footer links' : 'Add to header menu';
   /** Select the shared header and land on its navigation list, ready to edit. */
   const editMenu = () => {
     if (!headerMenu) return;
@@ -538,7 +547,7 @@ export function PagesPanel() {
     const t = title.trim();
     if (!t || creating || dateMissing || titleOver) return;
     setCreating(true);
-    const nav = addToNav && !!headerMenu && !menuFull;
+    const nav = addToNav && (toHeader || toFooter);
     // Sent against the snapshot the address was previewed on: a project that changed meanwhile previews again
     // rather than taking an address it no longer has free.
     const kind = asArticle ? { starter, articleDate } : { starter };
@@ -551,7 +560,10 @@ export function PagesPanel() {
     setCreating(false);
     const id = r?.[0]?.pageId as string | undefined;
     if (!id) return addInput.current?.focus();
-    if (nav && r?.[0]?.addedToNavigation === false) toast(`Added ${t}. The header menu is full, so it isn’t in the menu yet.`, 'info', { label: 'Edit menu', run: editMenu });
+    // A menu offered that didn't take the link (its rows can't hold the title, say) is named, so the page is not
+    // taken to be in it.
+    const missed = [nav && toHeader && r?.[0]?.addedToNavigation === false && 'header menu', nav && toFooter && r?.[0]?.addedToFooter === false && 'footer links'].filter(Boolean);
+    if (missed.length) toast(`Added ${t}. Its link couldn’t join the ${missed.join(' or the ')}, so it isn’t there yet.`, 'info', missed.includes('header menu') ? { label: 'Edit menu', run: editMenu } : undefined);
     closeForm();
     setQuery('');
     selectPage(id);
@@ -917,24 +929,29 @@ export function PagesPanel() {
                 </span>
               </div>
             )}
-            {headerMenu && (
+            {(headerMenu || footerRoom) && (
               <div className="pages-add-field stack">
                 <label className="pages-add-check">
                   <input
                     type="checkbox"
-                    checked={addToNav && !menuFull}
-                    disabled={creating || menuFull}
-                    aria-describedby={menuFull ? 'pages-add-menu-full' : undefined}
+                    checked={addToNav && (toHeader || toFooter)}
+                    disabled={creating || !(toHeader || toFooter)}
+                    aria-describedby={menuFull ? 'pages-add-menu-full' : toHeader && deepNote ? 'pages-add-menu-deep' : undefined}
                     onChange={(e) => {
                       navChosen.current = true;
                       setAddToNav(e.target.checked);
                     }}
                   />
-                  {navNote ? `Add to header menu, ${navNote}` : 'Add to header menu'}
+                  {navLabel}
                 </label>
+                {toHeader && deepNote && (
+                  <span className="note" id="pages-add-menu-deep">
+                    {deepNote}
+                  </span>
+                )}
                 {menuFull && (
                   <span className="note" id="pages-add-menu-full">
-                    The header menu is full: it holds {menuMax} links.{' '}
+                    {fullNote}{' '}
                     <button type="button" className="link-btn" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={editMenu}>
                       Edit menu
                     </button>{' '}

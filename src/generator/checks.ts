@@ -5,7 +5,8 @@ import { hasBackgroundImage } from '@shared/background-image';
 import type { Binding, Collection, ComponentDefinition, EntryDoc, GraphNode, ImageValue, InstanceNode, LinkValue, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles } from '@shared/types';
 import { propBindingSchema, propBindingValue } from '@shared/bindings';
 import { repeatProp, CONTAINER_SCOPES, TEXT_TAGS, conditionHolds, conditionRef, isBinding, isComparison, isEntryBinding, isStateRef, slotChildren, slotFallback, stateInitial, type Condition } from '@shared/types';
-import { isImageBlock, isListBlock, isRichBlock, richTextToPlain, sameRichText, spanRuns, toRichText, type RichSpan, type RichText } from '@shared/richtext';
+import { isRichBlock, isTextBlock, richTextToPlain, sameRichText, spanRuns, toRichText, type RichSpan, type RichText } from '@shared/richtext';
+import { cellSpans } from '@shared/table-cells';
 import type { EditOperation } from '@shared/ops';
 import { slugify } from '@shared/routes';
 import { displayWinner, rangeDisplay } from '@shared/styles';
@@ -646,8 +647,8 @@ export function codePartsHidden(def: ComponentDefinition, inst: InstanceNode, ar
 }
 
 /**
- * The images the first section of a page (or an entry's page, `entry`) renders where its markup loads them eagerly, in
- * the order the page renders them, until `each` returns true. Left out: images authored inside a list, which load
+ * The images the first section of a page (or an entry's page, `entry`), or the section `root`, renders where its markup
+ * loads them eagerly, in the order the page renders them, until `each` returns true. Left out: images authored inside a list, which load
  * lazily (an image the page supplies to a slot a design shows inside its list is not one of those), images inside a
  * code component, whose markup is its own, whatever a component's starting state does not render, and images hidden
  * at every size by themselves or what is around them. `def` is the design the image belongs to (none for the page's).
@@ -659,9 +660,10 @@ export function firstSectionImages(
   tree: NodeTree,
   entry: { collectionId: string; entryId: string } | undefined,
   each: (n: GraphNode & { kind: 'image' }, scope: Scope, def: ComponentDefinition | undefined) => boolean,
-  code?: (def: ComponentDefinition, props: Record<string, unknown>, scope: Scope) => boolean
+  code?: (def: ComponentDefinition, props: Record<string, unknown>, scope: Scope) => boolean,
+  root: string | undefined = tree.rootIds[0]
 ): void {
-  const first = tree.rootIds[0];
+  const first = root;
   if (!first) return;
   let done = false;
   // The sizes each node on the way down hides what renders inside it at, as the page renders it (a design that shows
@@ -719,13 +721,6 @@ export function firstSectionImages(
 }
 
 /**
- * What a page shows that search engines read as structured data: each question and answer of its FAQ sections, in
- * order, and the email addresses, telephone numbers and addresses of each contact section, in its own content and in
- * the shared header and footer it shows. Read as the page renders them (conditions, list items, slot content and the
- * placement's values), from the theme's FAQ and Contact details and project copies of them whose design still has
- * those nodes; what is hidden at every size is left out, as visitors never see it.
- */
-/**
  * What the shared header and footer show as structured data, each worked out by a function of its own: one made inside
  * structuredContent would share its scope (the state and the page it was asked about), which the cache keeps.
  */
@@ -734,15 +729,32 @@ const SHELL_STRUCTURED: Record<ShellPart, (state: ProjectState) => StructuredCon
   footer: (s) => structuredIn(s, [s.site.shell.footer])
 };
 
-export function structuredContent(state: ProjectState, page: PageDoc): StructuredContent {
-  // The shared header and footer are read once per run, and a page depends on what they show, not on every edit to them.
-  const shell = (part: ShellPart): StructuredContent => (showsPart(page, part) ? derived(state, `structured:${part}`, SHELL_STRUCTURED[part]) : { faq: [], businesses: [] });
-  const parts = [shell('header'), structuredIn(state, [page]), shell('footer')];
+/**
+ * What a page shows that search engines read as structured data: each question and answer of its FAQ sections, in
+ * order, and the email addresses, telephone numbers and addresses of each contact section, in its own content and in
+ * the shared header and footer it shows. Read as the page renders them (conditions, list items, slot content and the
+ * placement's values), from the theme's FAQ and Contact details and project copies of them whose design still has
+ * those nodes; what is hidden at every size is left out, as visitors never see it.
+ *
+ * `tree` is a page, an entry's page as its collection's layout shows it (`entryArticle`), or a collection's archive
+ * layout (`archiveLayout`); `shows` says which shared parts it shows, every one for a collection's pages.
+ */
+export function structuredContent(state: ProjectState, tree: NodeTree, shows: (part: ShellPart) => boolean = () => true, shellOf: (part: ShellPart) => StructuredContent = (part) => shellStructuredContent(state, part)): StructuredContent {
+  const shell = (part: ShellPart): StructuredContent => (shows(part) ? shellOf(part) : { faq: [], businesses: [] });
+  const parts = [shell('header'), structuredIn(state, [tree]), shell('footer')];
   return { faq: parts.flatMap((p) => p.faq), businesses: parts.flatMap((p) => p.businesses) };
 }
 
+/**
+ * What the shared header or footer shows as structured data. In a cached run it is read once per state, and a page
+ * depends on what they show, not on every edit to them; `structuredContent`'s caller may keep it for a run too.
+ */
+export function shellStructuredContent(state: ProjectState, part: ShellPart): StructuredContent {
+  return derived(state, `structured:${part}`, SHELL_STRUCTURED[part]);
+}
+
 /** What `structuredContent` reads from page or shell trees, in their order. */
-interface StructuredContent {
+export interface StructuredContent {
   faq: FaqEntry[];
   businesses: BusinessFacts[];
 }
@@ -948,12 +960,18 @@ export function siteShowsCode(state: ProjectState, test: (def: ComponentDefiniti
  */
 export function shownArchiveLayouts(state: ProjectState, archives = archivePages(state)): Array<{ collectionId: string; tree: NodeTree }> {
   return [...new Set(archives.map((p) => p.collectionId))].flatMap((collectionId) => {
-    const settings = state.collections[collectionId]?.settings;
-    if (!settings || !hasArchiveLayout(settings)) return [];
-    const tree = settings.archiveTemplate!;
-    if (!archiveTrees.has(tree)) archiveTrees.set(tree, { collectionId });
-    return [{ collectionId, tree }];
+    const tree = archiveLayout(state, collectionId);
+    return tree ? [{ collectionId, tree }] : [];
   });
+}
+
+/** A collection's archive layout, when its archive pages show one in place of the ready-made cards, read as its own. */
+export function archiveLayout(state: ProjectState, collectionId: string): NodeTree | undefined {
+  const settings = state.collections[collectionId]?.settings;
+  if (!settings || !hasArchiveLayout(settings)) return undefined;
+  const tree = settings.archiveTemplate!;
+  if (!archiveTrees.has(tree)) archiveTrees.set(tree, { collectionId });
+  return tree;
 }
 
 /** The collection whose archive pages each archive layout read by these checks is, so its lists read it as theirs. */
@@ -1547,7 +1565,13 @@ export function unlinkedMenuLinks(state: ProjectState, tree: NodeTree): Unlinked
 }
 
 /** Where a piece of shown content is stored: a field of the page or shell node itself, or a field of its placement. */
-export type ContentSource = { kind: 'node'; field: 'text' | 'label' | 'link' } | ({ kind: 'prop' } & PlacementField);
+export type ContentSource =
+  | { kind: 'node'; field: 'text' | 'label' | 'link' }
+  | ({ kind: 'prop' } & PlacementField)
+  /** A column's name in the placement's table property `prop`, by the column's ID. */
+  | { kind: 'tableColumn'; prop: string; columnId: string }
+  /** One cell of the placement's table property `prop`, by its row's and column's IDs. */
+  | { kind: 'tableCell'; prop: string; rowId: string; columnId: string };
 
 /** Visible words or a link destination a page or shell tree renders, and the field that holds it. */
 export interface RenderedContent {
@@ -1569,6 +1593,8 @@ export interface RenderedContent {
   itemPath?: string[];
   /** Shown by a component placed directly at `nodeId` (not one inside its design or a code component). */
   direct?: boolean;
+  /** A column name or cell of the theme's table, shown as part of the table rather than as a field of its own. */
+  inTable?: boolean;
   /** Stored as rich text (blocks of spans), and whether the links inside it render as links. */
   rich?: boolean;
   richLinks?: boolean;
@@ -1752,7 +1778,13 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
   const known = new Set<RenderedContent>();
   const guarded = new Set<string>();
   const keyOf = (c: RenderedContent) =>
-    JSON.stringify([c.kind, c.nodeId, c.source ? [c.source.kind, 'field' in c.source ? c.source.field : null, 'prop' in c.source ? c.source.prop : null, 'itemId' in c.source ? (c.source.itemId ?? null) : null] : [c.at ?? null]]);
+    JSON.stringify([
+      c.kind,
+      c.nodeId,
+      c.source
+        ? [c.source.kind, 'field' in c.source ? c.source.field : null, 'prop' in c.source ? c.source.prop : null, 'itemId' in c.source ? (c.source.itemId ?? null) : null, 'rowId' in c.source ? c.source.rowId : null, 'columnId' in c.source ? c.source.columnId : null]
+        : [c.at ?? null]
+    ]);
   const seen = new Map<string, RenderedContent>();
   const push = (c: RenderedContent) => {
     const k = keyOf(c);
@@ -1867,8 +1899,34 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
         if (!shows && schemas[labelKey]?.type === 'string' && !String(named ?? '').trim()) return;
         add('link', v, source, schema, at, custom, computed);
       };
+      /**
+       * The theme's Table shows its table: each column's name, then each row's cells, each a line of rich text whose
+       * links are links. Each is the placement's own when its table is (directly, or handed on whole by a design).
+       */
+      const table = (key: string, field: PlacementField | undefined) => {
+        const v = props[key];
+        const t = v && typeof v === 'object' && !Array.isArray(v) ? (v as { columns?: unknown; rows?: unknown }) : {};
+        const entry = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+        const columns = (Array.isArray(t.columns) ? t.columns : []).filter((c): c is Record<string, unknown> & { id: string } => entry(c) && typeof c.id === 'string');
+        const whole = !fromRows(key) && field && field.itemId === undefined && field.field === undefined ? field.prop : undefined;
+        const at = (...parts: string[]) => [placement, key, ...parts].join('|');
+        const common = { nodeId: reportId, kind: 'text' as const, inTable: true, ...(inDef ? { direct: false } : {}) };
+        for (const c of columns) push({ ...common, value: typeof c.label === 'string' ? c.label : '', ...(whole ? { source: { kind: 'tableColumn', prop: whole, columnId: c.id } } : { at: at('column', c.id) }) });
+        for (const r of Array.isArray(t.rows) ? t.rows : []) {
+          if (!entry(r) || typeof r.id !== 'string') continue;
+          for (const c of columns) {
+            const spans = cellSpans(entry(r.cells) && Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : []);
+            if (!spans.length) continue;
+            push({ ...common, value: [{ type: 'p', spans }], rich: true, richLinks: true, ...(whole ? { source: { kind: 'tableCell', prop: whole, rowId: r.id, columnId: c.id } } : { at: at('cell', r.id, c.id) }) });
+          }
+        }
+      };
       for (const [key, schema] of Object.entries(def.properties)) {
         const field = fieldOf(key);
+        if (schema.type === 'table' && which === 'data.table' && key === 'table') {
+          table(key, field);
+          continue;
+        }
         if (schema.type === 'object') {
           // Each field of an object, as a field of the placement's object: directly, or through a design handing on the
           // whole object (not one of its fields, nor a list item's).
@@ -1917,8 +1975,13 @@ export function renderedContentKnown(state: ProjectState, tree: NodeTree): { con
       }
     }
   });
-  // A field any custom code or setting reads stays out of reach, however else it is shown.
-  for (const c of out) if (c.source?.kind === 'prop' && guarded.has(JSON.stringify([c.nodeId, c.source.prop, c.source.itemId ?? null, c.source.field ?? null]))) c.custom = true;
+  // A field any custom code or setting reads stays out of reach, however else it is shown: a table's cells and column
+  // names with the table.
+  for (const c of out) {
+    const s = c.source;
+    if (s?.kind === 'prop' && guarded.has(JSON.stringify([c.nodeId, s.prop, s.itemId ?? null, s.field ?? null]))) c.custom = true;
+    if ((s?.kind === 'tableColumn' || s?.kind === 'tableCell') && guarded.has(JSON.stringify([c.nodeId, s.prop, null, null]))) c.custom = true;
+  }
   return { content: out, known };
 }
 
@@ -1932,8 +1995,7 @@ function drawsTable(state: ProjectState, def: ComponentDefinition): boolean {
 /**
  * The tables a page or shell tree renders, each once, by the placement's own table property that holds it: the theme's
  * Table (or a copy of it), whose markup shows its table, placed in the tree or handed a placement's table by the design
- * it is placed in. Its words are cells, which renderedContent does not list. Any other code's markup decides what it
- * shows of a table it is given.
+ * it is placed in. Any other code's markup decides what it shows of a table it is given.
  */
 export function renderedTables(state: ProjectState, tree: NodeTree): Array<{ nodeId: string; prop: string }> {
   const out: Array<{ nodeId: string; prop: string }> = [];
@@ -2925,12 +2987,26 @@ export const labelKeyFor = (key: string) => (key.endsWith('Link') ? `${key.slice
  * link paired with a label property is taken to show only when the label does, as the shipped header does. The
  * shipped header (`which`) shows its notice's link only beside the notice's words, which a label alone does not show.
  */
+/** The linked spans of a table's cells, row by row in its columns' order, each with its row and column. */
+function tableLinks(v: unknown): Array<{ span: RichSpan; rowId: string; columnId: string }> {
+  const t = v && typeof v === 'object' && !Array.isArray(v) ? (v as { columns?: unknown; rows?: unknown }) : {};
+  const entry = (x: unknown): x is Record<string, unknown> => !!x && typeof x === 'object' && !Array.isArray(x);
+  const columns = (Array.isArray(t.columns) ? t.columns : []).filter((c): c is { id: string } => entry(c) && typeof c.id === 'string');
+  const out: Array<{ span: RichSpan; rowId: string; columnId: string }> = [];
+  for (const r of Array.isArray(t.rows) ? t.rows : [])
+    if (entry(r) && typeof r.id === 'string')
+      for (const c of columns) for (const span of cellSpans(entry(r.cells) && Object.hasOwn(r.cells, c.id) ? r.cells[c.id] : [])) if (span.link && isLinkValue(span.link)) out.push({ span, rowId: r.id as string, columnId: c.id });
+  return out;
+}
+
 function codeLinks(def: ComponentDefinition, props: Record<string, unknown>, reportId: string, placement: string, out: RenderedLink[], which?: string) {
   const take = (schemas: Record<string, PropSchema>, values: Record<string, unknown>, key: string, fallback: { text: string; shown: boolean }, at: string, inObject = false) => {
     const schema = schemas[key];
     // A list item without the field shows the field's default, as the site does.
     const v = Object.hasOwn(values, key) ? values[key] : (schema as { default?: unknown } | undefined)?.default;
     if (codeTakesBlocks(schema)) richLinks(v).forEach((sp, i) => out.push({ link: sp.link!, label: sp.text.trim(), reportId, key: `${at}:${i}`, inText: true }));
+    // The theme's Table shows its cells' links, each named by its words and changed in the cell's text.
+    if (schema?.type === 'table' && which === 'data.table' && key === 'table') tableLinks(v).forEach(({ span, rowId, columnId }, i) => out.push({ link: span.link!, label: span.text.trim(), reportId, key: `${at}:${rowId}:${columnId}:${i}`, inText: true }));
     if (schema?.type !== 'link' || !isLinkValue(v)) return;
     const labelKey = labelKeyFor(key);
     const paired = schemas[labelKey]?.type === 'string';
@@ -3903,7 +3979,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
           const store = richTextStore(state, tree, n, scope, reportId, inDef, blocks);
           blocks.forEach((block, i) => {
             const level = levelOf(block.type);
-            if (!level || isListBlock(block) || isImageBlock(block)) return;
+            if (!level || !isTextBlock(block)) return;
             // Text keeps only Heading 3 and 4 on a page, so those are the levels one can be changed between.
             const source = store && (level === 3 || level === 4) ? { textSource: { ...store, blocks, block: i }, levels: [3, 4] } : {};
             add({ level, text: block.spans.map((s) => s.text).join('').replace(/\s+/g, ' ').trim(), ...where, rich: true, ...source }, scope);

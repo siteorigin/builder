@@ -55,6 +55,49 @@ export function loopText(cycle: string[], from: string): string {
  * may be deeper than a page can be, since a category archive's later pages are (/blog/category/news/page/2/).
  */
 export function redirectTargetProblem(to: string): string | null {
+  if (isExternalRedirect(to)) return externalRedirectProblem(to);
+  return routeTargetProblem(to);
+}
+
+/** The longest external address a redirect may send visitors to, as kept: short enough for a host's rule (Cloudflare Pages ignores a line over 1000 characters). */
+export const MAX_EXTERNAL_BYTES = 450;
+
+/** Whether `to` names another site (an `https://` address) rather than an address of this one. */
+export const isExternalRedirect = (to: string): boolean => /^https:\/\//i.test(to);
+
+/**
+ * Why `to` cannot be another site's address a redirect sends visitors to, or null: a plain `https://` address with a
+ * host, no sign-in details, no spaces or control characters, short enough, and nothing a host would read as part of a
+ * rule (`:name`, `*`, `(`, `)`, `$`).
+ */
+export function externalRedirectProblem(to: string): string | null {
+  const reason = 'Another site’s address must be a full https:// address, such as https://shop.example.com/.';
+  if (/[\s\u0000-\u001f\u007f\\<>"'`]/.test(to)) return reason;
+  let url: URL;
+  try {
+    url = new URL(to);
+  } catch {
+    return reason;
+  }
+  if (url.protocol !== 'https:' || !url.hostname || url.username || url.password || /(^|\.)\.|\.\./.test(url.hostname)) return reason;
+  if (new TextEncoder().encode(url.href).length > MAX_EXTERNAL_BYTES) return 'That address is too long. Choose a shorter one.';
+  const rest = url.pathname + url.search + url.hash;
+  // Read as typed and as decoded, since a host decodes before it looks for placeholders.
+  let decoded = rest;
+  try {
+    decoded = decodeURIComponent(rest);
+  } catch {
+    // An address that does not decode is left to the host as it is.
+  }
+  if (/[:*()$]/.test(rest + decoded)) return 'That address cannot hold ":", "*", "(", ")" or "$" after the site name, which the website’s host reads as part of a rule. Choose another.';
+  return null;
+}
+
+/** An external address as it is kept: as the browser reads it ("https://Shop.Example.com" is "https://shop.example.com/"). */
+export const normalizeExternalRedirect = (to: string): string => new URL(to).href;
+
+/** Why `to` cannot be an address of this site a redirect sends visitors to, or null. */
+function routeTargetProblem(to: string): string | null {
   if (to === '/') return null;
   if (!to.startsWith('/') || !to.endsWith('/')) return validateRoute(to);
   const segments = to.slice(1, -1).split('/');
@@ -72,7 +115,7 @@ export function redirectSourceProblem(from: string): string | null {
   if (from.slice(1, -1).split('/').length > MAX_SOURCE_DEPTH) return `An old address can be at most ${MAX_SOURCE_DEPTH} levels deep.`;
   // Nor longer than a page's address can be, so its folder fits where file systems allow.
   if (new TextEncoder().encode(from).length > MAX_SOURCE_BYTES) return 'An old address is too long. Choose a shorter one.';
-  return redirectTargetProblem(from);
+  return routeTargetProblem(from);
 }
 
 /** The most parts an old address has: a collection's at its deepest (three) and a category archive's later page under it (four more). */
@@ -165,6 +208,8 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
     }
     const to = r.to!;
     if (redirectTargetProblem(to)) return { ok: false, kind: 'invalid' };
+    // Another site's address is the end: nothing here can lead on from it.
+    if (isExternalRedirect(to)) return { ok: true, to, title: to, via: [], hops: 0 };
     const at = to.toLowerCase();
     if (at === key) return { ok: false, kind: 'self' };
     const page = pageAt.get(at);

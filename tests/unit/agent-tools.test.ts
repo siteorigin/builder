@@ -9,6 +9,7 @@ import { catalogueComponent, getTheme, listThemes } from '@catalogue/index';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolDefinition } from '@agent/types';
 import { executeTool, FOCUSED_PAGE_OPERATIONS, PAGE_OPERATIONS, toolsForRun } from '@agent/tools';
+import { ASK_TOOLS } from '@agent/tools';
 import { inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget } from '@agent/component-inspection';
 import { InspectionLog } from '@agent/report';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
@@ -16,9 +17,10 @@ import { checkProps, connectPendingLinks, newMacroMemory, runUpsert, upsertToolS
 import { checkAuthority, type Authority } from '@agent/scope';
 import type { ToolHost } from '@agent/tools';
 import { applyOperations } from '@engine/apply';
+import { VISITOR_TEXT_KEYS } from '@shared/visitor-text';
 import type { EditOperation } from '@shared/ops';
 import { compactPropsSchema, hasOpenSchema, propsJsonSchema } from '@agent/propschema';
-import { propSchemaSummary } from '@agent/context';
+import { pageDetail, projectSummary, propSchemaSummary } from '@agent/context';
 import { P, item, prop } from '@catalogue/dsl';
 import { foundationDesign, projectDesign, type DesignSpec } from './fixtures/packs';
 import { registerSecondTheme } from './second-theme';
@@ -239,6 +241,31 @@ describe('upsert_page_with_sections', () => {
     expect(((header.nodes[header.rootIds[0]] as InstanceNode).props.links as Array<{ link: { target?: string } }>)[2].link.target).toBe(team.id);
     expect(((footer.nodes[footer.rootIds[0]] as InstanceNode).props.links as Array<{ sub?: boolean; link: { target?: string } }>)[3]).toMatchObject({ link: { target: team.id } });
     expect(((footer.nodes[footer.rootIds[0]] as InstanceNode).props.links as Array<{ sub?: boolean }>)[3]).not.toHaveProperty('sub');
+  });
+
+  it('puts a child page’s header link in a submenu of a full top level, and leaves a top-level page out (#1931)', async () => {
+    // Ten links at the top level: About and Contact, and eight more.
+    const fill = (s: ProjectState) => {
+      const node = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
+      const links = node.props.links as Array<Record<string, unknown>>;
+      node.props.links = [...links, ...Array.from({ length: 7 }, (_, i) => ({ id: `x${i}`, label: `X${i}`, link: { type: 'url', target: 'https://example.com' } }))];
+    };
+    const { session, run } = await setup(
+      [
+        () => [call('c1', 'upsert_page_with_sections', { slug: '/about/team/', title: 'Team', addToHeaderNav: true, sections: [{ componentId: 'intro.page', props: { heading: 'Our team' } }] })],
+        () => [call('c2', 'upsert_page_with_sections', { slug: '/careers/', title: 'Careers', addToHeaderNav: true, sections: [{ componentId: 'intro.page', props: { heading: 'Careers' } }] })],
+        () => finish()
+      ],
+      {},
+      'business',
+      fill
+    );
+    await run('Add a Team page under About and a Careers page, in the header menu');
+    const header = session.state.site.shell.header;
+    const rows = ((header.nodes[header.rootIds[0]] as InstanceNode).props.links as Array<{ label: string; sub?: boolean }>).map((i) => `${i.sub ? '  ' : ''}${i.label}`);
+    expect(rows.slice(0, 4)).toEqual(['Home', 'About', '  Team', 'Contact']);
+    expect(rows).not.toContain('Careers');
+    expect(pageAt(session.state, '/careers/')).toBeDefined();
   });
 
   it('writes a page in another language as a translation of an existing one, and unlinks it when asked', async () => {
@@ -855,6 +882,72 @@ describe('update_site_brand', () => {
     expect(await compileProject(s)).toEqual([]);
   });
 
+  it('keeps a tagline asked for in the same call as a new description the tagline followed (#1882)', async () => {
+    const start = createStarterState('business', 'Test Studio', false);
+    const was = start.site.description;
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Fast, honest repairs across the harbour.', tagline: was })], () => finish()]);
+    await run('New description, same tagline');
+    expect(session.state.site.description).toBe('Fast, honest repairs across the harbour.');
+    expect(shellProps(session.state, 'footer').tagline).toBe(was);
+  });
+
+  it('keeps the mark on a tagline of the author’s own that a new description comes to match (#1882)', async () => {
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Baked here.', tagline: 'Baked here.' })], () => finish()], {}, 'business', (s) => {
+      (s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode).props.tagline = 'Baked here.';
+    });
+    await run('Use the tagline as the description');
+    expect(session.state.site.description).toBe('Baked here.');
+    const after = applyOperations(session.state, [{ type: 'site.update', description: 'Bread and pastries.' }]).state;
+    expect(shellProps(after, 'footer').tagline).toBe('Baked here.');
+  });
+
+  it('takes a description too long for the tagline when a tagline of its own comes with it (#1882)', async () => {
+    const long = 'Fast, honest plumbing repairs across the whole harbour, day and night.';
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: long, tagline: 'Fast, honest repairs.' })], () => finish()], {}, 'business', (s) => {
+      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+      (s.components[footer.definitionId].properties.tagline as { maxLength?: number }).maxLength = 40;
+    });
+    await run('New description and tagline');
+    expect(session.state.site.description).toBe(long);
+    expect(shellProps(session.state, 'footer').tagline).toBe('Fast, honest repairs.');
+  });
+
+  it('sets the tagline asked for in every footer, a required one too, when a long description comes with it (#1882)', async () => {
+    const long = 'Fast, honest plumbing repairs across the whole harbour, day and night.';
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: long, tagline: 'Fast, honest repairs.' })], () => finish()], {}, 'business', (s) => {
+      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+      Object.assign(s.components[footer.definitionId].properties.tagline, { maxLength: 40, required: true });
+      // A second placement of the footer, its tagline following the description too.
+      const second = { ...structuredClone(footer), id: 'n_footer_two' };
+      s.site.shell.footer.nodes[second.id] = second;
+      s.site.shell.footer.rootIds.push(second.id);
+    });
+    await run('New description and tagline');
+    expect(session.state.site.description).toBe(long);
+    const footers = session.state.site.shell.footer.rootIds.map((id) => (session.state.site.shell.footer.nodes[id] as InstanceNode).props.tagline);
+    expect(footers).toEqual(['Fast, honest repairs.', 'Fast, honest repairs.']);
+  });
+
+  it('keeps the mark on a tagline the footer shows from its design when the description comes to match it (#1882)', async () => {
+    let shown = '';
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Thoughtful design for homes and small workplaces.', tagline: 'Thoughtful design for homes and small workplaces.' })], () => finish()], {}, 'business', (s) => {
+      const footer = s.site.shell.footer.nodes[s.site.shell.footer.rootIds[0]] as InstanceNode;
+      delete footer.props.tagline;
+      shown = String(s.components[footer.definitionId].properties.tagline.default);
+    });
+    expect(shown).toBe('Thoughtful design for homes and small workplaces.');
+    await run('Use the footer’s words as the description');
+    expect(session.state.site.description).toBe(shown);
+    const after = applyOperations(session.state, [{ type: 'site.update', description: 'Bread and pastries.' }]).state;
+    expect((after.site.shell.footer.nodes[after.site.shell.footer.rootIds[0]] as InstanceNode).props.tagline ?? shown).toBe(shown);
+  });
+
+  it('carries a new description into the footer’s tagline that showed the old one (#1882)', async () => {
+    const { session, run } = await setup([() => [call('b1', 'update_site_brand', { description: 'Fast, honest repairs across the harbour.' })], () => finish()]);
+    await run('New description');
+    expect(shellProps(session.state, 'footer').tagline).toBe('Fast, honest repairs across the harbour.');
+  });
+
   it('refuses a font that is not installed, naming the field, and changes nothing', async () => {
     const { session, adapter, run } = await setup([() => [call('f1', 'update_site_brand', { siteName: 'Nope', headingFont: 'Comic Sans', brandColor: 'blue' })], () => finish()]);
     await run('Rebrand');
@@ -1440,8 +1533,9 @@ describe('selection tools', () => {
     expect(added).toMatch(/^row_/);
     expect(t.columns.map((c) => c.id)).toEqual(['col_time', 'col_day', 'col_workshop']);
     expect(t.rows.map((r) => r.id)).toEqual(['row_1', 'row_2', 'row_3', added]);
-    expect(t.rows[1].cells).toEqual({ col_day: 'Wednesday', col_workshop: 'Hand building', col_time: '19:00' });
-    expect(t.rows[3].cells).toEqual({ col_day: 'Friday', col_workshop: 'Raku', col_time: '17:00' });
+    // Each cell is stored as its words' spans.
+    expect(t.rows[1].cells).toEqual({ col_day: [{ text: 'Wednesday' }], col_workshop: [{ text: 'Hand building' }], col_time: [{ text: '19:00' }] });
+    expect(t.rows[3].cells).toEqual({ col_day: [{ text: 'Friday' }], col_workshop: [{ text: 'Raku' }], col_time: [{ text: '17:00' }] });
     // A step naming a row the table does not have is refused with the reason, and changes nothing.
     expect(JSON.stringify(lastResult(adapter.requests[4]))).toContain('no row has the ID \\"row_gone\\"');
   });
@@ -1624,7 +1718,7 @@ describe('selection tools', () => {
         },
         (req) => {
           const found = lastResult(req).assets;
-          expect(found).toEqual([{ kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF' }]);
+          expect(found).toEqual([{ kind: 'document', assetId: guide.id, name: 'Exhibitor guide', originalName: 'Guide 2026.pdf', format: 'PDF', uses: 0 }]);
           return [call('p1', 'update_selected_props', { props: { link: `document:${found[0].assetId}` } })];
         },
         () => finish()
@@ -1925,6 +2019,46 @@ describe('context budget', () => {
       // A later read of the code replaces an earlier one.
       expect(at(items, 'c1')).toContain('[Superseded read_project');
       expect(at(items, 'c2')).toBe(at(kept, 'c2'));
+    });
+
+    it('keeps a read of one language’s visitor wording apart from other languages’ and from the summary', () => {
+      const wording = (language: string) => JSON.stringify({ revision: 3, visitorText: { languages: [{ language, custom: {}, defaults: { menu: pad } }] } });
+      const items: CanonicalItem[] = [
+        ...read('p1', {}, project(), 'read_project'),
+        ...read('v1', { sections: ['visitorText'], language: 'fr' }, wording('fr'), 'read_project'),
+        ...read('v2', { sections: ['visitorText'], language: 'ja' }, wording('ja'), 'read_project'),
+        ...read('v3', { sections: ['visitorText'], language: 'FR' }, wording('fr'), 'read_project'),
+        ...filler('f1'),
+        ...filler('f2')
+      ];
+      const kept = structuredClone(items);
+      applyContextBudget(items, optsWith(5000));
+      expect(at(items, 'p1')).toBe(at(kept, 'p1'));
+      expect(at(items, 'v2')).toBe(at(kept, 'v2'));
+      expect(at(items, 'v3')).toBe(at(kept, 'v3'));
+      expect(at(items, 'v1')).toContain('[Superseded read_project');
+    });
+
+    it('never lets a visitor-wording read that names what it left out replace one that has everything, nor one of other pieces', () => {
+      const whole = JSON.stringify({ revision: 3, visitorText: { languages: [{ language: 'en', custom: {}, defaults: { menu: pad } }] } });
+      const cut = JSON.stringify({ revision: 3, visitorText: { languages: [{ language: 'en', custom: {}, defaults: { menu: pad } }], notShown: ['fr'] } });
+      const moreKeys = JSON.stringify({ revision: 3, visitorText: { languages: [{ language: 'ja', custom: {}, defaults: { menu: pad }, moreKeys: ['home'] }] } });
+      const items: CanonicalItem[] = [
+        ...read('w1', { sections: ['visitorText'] }, whole, 'read_project'),
+        ...read('w2', { sections: ['visitorText'] }, cut, 'read_project'),
+        ...read('k1', { sections: ['visitorText'], keys: ['menu'] }, whole, 'read_project'),
+        ...read('k2', { sections: ['visitorText'], keys: ['home'] }, whole, 'read_project'),
+        ...read('k3', { sections: ['visitorText'], keys: ['menu', 'menu'] }, whole, 'read_project'),
+        ...read('m1', { sections: ['visitorText'], language: 'ja' }, whole, 'read_project'),
+        ...read('m2', { sections: ['visitorText'], language: 'ja' }, moreKeys, 'read_project'),
+        ...filler('f1'),
+        ...filler('f2')
+      ];
+      const kept = structuredClone(items);
+      applyContextBudget(items, optsWith(5000));
+      // k1 and k3 ask for the same pieces, so the later replaces the earlier; nothing else is replaced.
+      for (const id of ['w1', 'w2', 'k2', 'k3', 'm1', 'm2']) expect(at(items, id), id).toBe(at(kept, id));
+      expect(at(items, 'k1')).toContain('[Superseded read_project');
     });
 
     it('never lets a read cut short by the size limit replace a complete one', () => {
@@ -3355,6 +3489,42 @@ describe('a run limited to one page (#513)', () => {
     return { host, state: () => state, applied };
   };
 
+  it('sets, changes and clears structured data through update_page_seo and upsert_page_with_sections, and reads it back (#1938)', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const about = pageAt(state, '/about/')!;
+    const { host, state: now } = hostFor(state, { kind: 'site' });
+    const seo = await executeTool('update_page_seo', JSON.stringify({ pageId: about.id, structuredData: { type: 'Event', startDate: '2027-03-04T18:00', venue: 'Town Hall' } }), host, 'c1');
+    expect(seo.ok).toBe(true);
+    expect(pageAt(now(), '/about/')!.seo.structuredData).toEqual({ type: 'Event', startDate: '2027-03-04T18:00', venue: 'Town Hall' });
+    // read_page and the page list say what the page is.
+    expect(pageDetail(now(), about.id)).toMatchObject({ structuredData: { type: 'Event', facts: { venue: 'Town Hall' } } });
+    // Shown once, as the website reads it, so a long how-to does not crowd the page's sections out of the read.
+    expect(pageDetail(now(), about.id)!.seo).not.toHaveProperty('structuredData');
+    expect((projectSummary(now(), 1).pages as Array<{ id: string; seo?: Record<string, unknown> }>).find((p) => p.id === about.id)?.seo).toMatchObject({ structuredData: 'Event' });
+    const up = await runUpsert({ slug: '/about/', structuredData: { price: '12.50' } }, host, 'c2', newMacroMemory());
+    expect(up.ok).toBe(false);
+    const made = await runUpsert({ slug: 'launch', sections: [{ componentId: 'intro.page', props: { heading: 'Launch' } }], structuredData: { type: 'Product', price: '129.50', currency: 'ZAR' } }, host, 'c3', newMacroMemory());
+    expect(made.ok).toBe(true);
+    expect(pageAt(now(), '/launch/')!.seo.structuredData).toEqual({ type: 'Product', price: '129.50', currency: 'ZAR' });
+    await executeTool('update_page_seo', JSON.stringify({ pageId: about.id, structuredData: { type: 'WebPage' } }), host, 'c4');
+    expect(pageAt(now(), '/about/')!.seo.structuredData).toBeUndefined();
+  });
+
+  it('offers structuredData to page and site runs, full and focused, on every tool that sets a page (#1938)', () => {
+    const state = createStarterState('business', 'Test', false);
+    const props = (t: ToolDefinition | undefined) => (t?.parameters as { properties: Record<string, unknown> }).properties;
+    const cloud = { toolCalling: 'native' as const, contextWindowTokens: 400000 };
+    const local = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32000, maxOutputTokens: 2000 };
+    for (const capabilities of [cloud, local]) {
+      for (const page of [undefined, { route: '/about/' }]) {
+        const tools = toolsForRun({ state, selection: null, codeEnabled: false, definitionOps: false, capabilities, ...(page ? { page } : {}) }).tools;
+        expect(props(tools.find((t) => t.name === 'update_page_seo'))).toHaveProperty('structuredData');
+        expect(props(tools.find((t) => t.name === 'upsert_page_with_sections'))).toHaveProperty('structuredData');
+        if (capabilities === cloud) expect(JSON.stringify(tools.find((t) => t.name === 'apply_operations')?.parameters)).toContain('"structuredData"');
+      }
+    }
+  });
+
   it('keeps the theme’s blocks out of a page’s sections, and says where they go instead (#664)', async () => {
     const state = createStarterState('business', 'Test', false);
     const listed = ((upsertToolSchema(state) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] } } }> } } } }).properties.sections.items.oneOf).map((o) => o.properties.componentId.enum[0]);
@@ -3698,5 +3868,129 @@ describe('search settings on the page and brand tools (#598)', () => {
         expect(req.system, label).toContain('update_page_seo');
         expect(req.system.includes('update_site_seo'), label).toBe(scope === 'site');
       }
+  });
+});
+
+
+describe('read_project visitorText section', () => {
+  type Entry = { language: string; builtIn: string | null; custom: Record<string, string>; defaults: Record<string, string>; moreKeys?: string[] };
+  type Out = { revision?: number; pages?: unknown; error?: { code: string; message: string }; visitorText?: { builtInLanguages: string[]; languages: Entry[]; notShown?: string[]; notShownMore?: number; note?: string } };
+  const read = async (state: ProjectState, args: Record<string, unknown>) => {
+    const host = { state: () => state, revision: () => 7 } as unknown as ToolHost;
+    return (await executeTool('read_project', JSON.stringify(args), host, 'c1')).content as Out;
+  };
+  const stateIn = (language: string, ...ops: EditOperation[]) => applyOperations(createStarterState('business', 'Test', false), [{ type: 'site.update', language }, ...ops]).state;
+  const keyCount = VISITOR_TEXT_KEYS.length;
+
+  it('is offered in Ask and Edit, and comes alone, without the project summary', async () => {
+    expect(ASK_TOOLS).toContain('read_project');
+    const out = await read(stateIn('en'), { sections: ['visitorText'] });
+    expect(out.revision).toBe(7);
+    expect(out.pages).toBeUndefined();
+    expect(out.visitorText).toBeDefined();
+  });
+
+  it('gives the author’s own wording and what clearing it restores, for every piece of the site’s language', async () => {
+    const state = stateIn('fr-CA', { type: 'site.update', visitorText: { language: 'fr-CA', text: { menu: 'Ouvrir', skipLink: 'Passer' } } }, { type: 'site.update', visitorText: { language: 'fr', text: { mainNav: 'Navigation', menu: 'Menu FR' } } });
+    const out = await read(state, { sections: ['visitorText'] });
+    expect(out.visitorText!.builtInLanguages).toContain('fr');
+    const [fr] = out.visitorText!.languages;
+    expect(fr).toMatchObject({ language: 'fr-CA', builtIn: 'fr', custom: { menu: 'Ouvrir', skipLink: 'Passer' } });
+    expect(Object.keys(fr.defaults)).toHaveLength(keyCount);
+    // Without its own wording, a piece shows the primary language's wording, then the built-in: "menu" would fall back to "Menu FR".
+    expect(fr.defaults.menu).toBe('Menu FR');
+    expect(fr.defaults.mainNav).toBe('Navigation');
+    expect(fr.defaults.skipLink).toBe('Aller au contenu');
+    expect(fr.defaults.home).toBe('Accueil');
+    // Wording kept by hand under another case is the same language: it is custom, and clearing it removes it too.
+    const hand = structuredClone(state);
+    hand.site.visitorText = { 'FR-ca': { menu: 'Main' }, fr: { menu: 'Menu FR' } } as never;
+    const handFr = (await read(hand, { sections: ['visitorText'], language: 'fr-CA' })).visitorText!.languages[0];
+    expect(handFr).toMatchObject({ custom: { menu: 'Main' } });
+    expect(handFr.defaults.menu).toBe('Menu FR');
+    // The primary language's own read says what it holds under its own code.
+    const primary = (await read(state, { sections: ['visitorText'], language: 'fr' })).visitorText!.languages[0];
+    expect(primary.custom).toEqual({ mainNav: 'Navigation', menu: 'Menu FR' });
+    expect(primary.defaults.menu).toBe('Menu');
+  });
+
+  it('lists every language the site uses or has wording for once, whatever the case, and says where English is the default', async () => {
+    let state = stateIn('en', { type: 'site.update', visitorText: { language: 'sv', text: { menu: 'Meny' } } }, { type: 'site.update', visitorText: { language: 'es', text: { menu: 'Menú nuevo' } } });
+    const about = Object.values(state.pages).find((p) => p.title === 'About')!;
+    const contact = Object.values(state.pages).find((p) => p.title === 'Contact')!;
+    state = applyOperations(state, [
+      { type: 'page.update', pageId: about.id, language: 'ES' },
+      { type: 'page.update', pageId: contact.id, language: 'en-GB' }
+    ]).state;
+    // Hand-edited entries that say nothing are no language here, and neither is a code too long to ask for.
+    state.site.visitorText = { ...state.site.visitorText, de: [], ja: { menu: 7 }, [`x${'a'.repeat(120)}`]: { menu: 'x' } } as never;
+    const langs = (await read(state, { sections: ['visitorText'] })).visitorText!.languages;
+    expect(langs.map((l) => [l.language, l.builtIn])).toEqual([['en', 'en'], ['ES', 'es'], ['en-GB', 'en'], ['sv', null]]);
+    expect(langs.find((l) => l.language === 'sv')).toMatchObject({ custom: { menu: 'Meny' }, defaults: { skipLink: 'Skip to content' } });
+    expect(langs.find((l) => l.language === 'ES')).toMatchObject({ custom: { menu: 'Menú nuevo' }, defaults: { menu: 'Menú' } });
+  });
+
+  it('reads one language on request, even one no page uses, and refuses a bad code or a mix with other sections', async () => {
+    const state = stateIn('en');
+    const ja = await read(state, { sections: ['visitorText'], language: 'ja' });
+    expect(ja.visitorText!.languages).toHaveLength(1);
+    expect(ja.visitorText!.languages[0]).toMatchObject({ language: 'ja', builtIn: 'ja', custom: {} });
+    expect(ja.visitorText!.languages[0].defaults.menu).toBe('メニュー');
+    expect((await read(state, { sections: ['visitorText'], language: '__proto__' })).error?.code).toBe('INVALID_ARGUMENT');
+    expect((await read(state, { sections: ['visitorText', 'tokens'] })).error?.code).toBe('INVALID_ARGUMENT');
+    expect((await read(state, { sections: ['visitorText'], keys: ['nonsense'] })).error?.code).toBe('INVALID_ARGUMENT');
+    // The summary itself names the keys, not the words.
+    expect((await read(state, {})).visitorText).toBeUndefined();
+    // A long regional code a hand edit allows is still readable by itself.
+    const long = await read(state, { sections: ['visitorText'], language: 'sl-Latn-SI-rozaj-biske' });
+    expect(long.visitorText!.languages[0].language).toBe('sl-Latn-SI-rozaj-biske');
+  });
+
+  it('keeps one result within the size limit by leaving later languages to a read of their own', async () => {
+    const long = Object.fromEntries(VISITOR_TEXT_KEYS.map((k) => [k, 'x'.repeat(300)]));
+    let state = stateIn('en');
+    for (const language of ['ar', 'he', 'fr', 'de']) state = applyOperations(state, [{ type: 'site.update', visitorText: { language, text: long } }]).state;
+    const result = await executeTool('read_project', JSON.stringify({ sections: ['visitorText'] }), { state: () => state, revision: () => 7 } as unknown as ToolHost, 'c1');
+    const out = result.content as Out;
+    expect(out.visitorText!.languages[0].language).toBe('en');
+    expect(out.visitorText!.notShown?.length).toBeGreaterThan(0);
+    expect(out.visitorText!.note).toContain('notShown');
+    const shown = out.visitorText!.languages.map((l) => l.language);
+    expect([...shown, ...out.visitorText!.notShown!].sort()).toEqual(['ar', 'de', 'en', 'fr', 'he']);
+    // The result is whole once serialized as the model gets it.
+    expect(JSON.stringify(result.content).length).toBeLessThan(24000);
+    // A left-out language is read next.
+    const next = (await read(state, { sections: ['visitorText'], language: out.visitorText!.notShown![0] })).visitorText!.languages[0];
+    expect(next.moreKeys?.length).toBeGreaterThan(0);
+  });
+
+  it('names every language it leaves out, however many', async () => {
+    let state = stateIn('en');
+    for (let i = 0; i < 60; i++) state = applyOperations(state, [{ type: 'site.update', visitorText: { language: `fr-a${i}`, text: { menu: 'x' } } }]).state;
+    const out = (await read(state, { sections: ['visitorText'] })).visitorText!;
+    expect(out.notShownMore).toBeUndefined();
+    expect(out.languages.length + out.notShown!.length).toBe(61);
+    expect(new Set([...out.languages.map((l) => l.language), ...out.notShown!]).size).toBe(61);
+  });
+
+  it('pages one language that is too long for a result by its pieces, so every piece can be read', async () => {
+    const long = Object.fromEntries(VISITOR_TEXT_KEYS.map((k) => [k, 'ü'.repeat(300)]));
+    const state = stateIn('en', { type: 'site.update', visitorText: { language: 'en', text: long } });
+    const seen = new Set<string>();
+    let keys: string[] | undefined;
+    for (let round = 0; round < 8; round++) {
+      const out = await read(state, { sections: ['visitorText'], language: 'en', ...(keys ? { keys } : {}) });
+      const entry = out.visitorText!.languages[0];
+      expect(out.error).toBeUndefined();
+      expect(JSON.stringify(out).length).toBeLessThan(24000);
+      expect(Object.keys(entry.defaults).sort()).toEqual(Object.keys(entry.custom).sort());
+      for (const k of Object.keys(entry.custom)) {
+        expect(entry.custom[k]).toBe('ü'.repeat(300));
+        seen.add(k);
+      }
+      if (!entry.moreKeys) break;
+      keys = entry.moreKeys;
+    }
+    expect(seen.size).toBe(keyCount);
   });
 });

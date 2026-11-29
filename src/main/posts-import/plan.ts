@@ -11,7 +11,7 @@ import { archivePathTail, archiveRoute } from '@shared/archives';
 import { hasTerm, publishedEntries } from '@shared/entry-feed';
 import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { addressSlug, normalizeRoute, numberedSlug, slugify, validateRoute, validateSegment } from '@shared/routes';
-import { cleanBlocks, isImageBlock, isListBlock, spanRuns } from '@shared/richtext';
+import { cleanBlocks, isImageBlock, isListBlock, mapRuns, spanRuns } from '@shared/richtext';
 import { newId } from '@shared/ids';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { applyOperations } from '@engine/apply';
@@ -846,8 +846,7 @@ function planBody(p: SourcePost, media: Map<string, SourceMedia>, missing: PostI
       const alt = clip(b.alt, TEXT_LIMITS.imageAlt);
       if (caption?.cut || alt.cut) shortened++;
       out.push({ type: 'image', assetId: m.key, alt: alt.text, ...(caption?.text ? { caption: caption.text } : {}) });
-    } else if (isListBlock(b)) out.push({ type: b.type, items: b.items.map(relink) });
-    else out.push({ type: b.type, spans: relink(b.spans) });
+    } else out.push(mapRuns(b, relink));
   }
   if (shortened) notes.push(`${shortened === 1 ? 'A picture’s description or caption was' : `${shortened} pictures’ descriptions or captions were`} shortened to ${MAX_CAPTION} characters.`);
   if (lost) notes.push(`${lost === 1 ? 'A picture it shows was' : `${lost} pictures it shows were`} not found in the chosen folder, so ${lost === 1 ? 'it was' : 'they were'} left out.`);

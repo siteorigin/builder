@@ -446,6 +446,39 @@ export function termFeedUses(state: ProjectState, collectionId: string, taxonomy
   return [...out].map((where) => ({ where }));
 }
 
+/**
+ * The places a grouping's removal would change (#1909): those that list entries by any of its terms, or read it from
+ * each entry, and its own collection's layout lists that follow each entry's own terms of it (related posts), which
+ * with the grouping gone would list every entry instead. A grouping with no terms chooses nothing anywhere. One scan.
+ */
+export function taxonomyFeedUses(state: ProjectState, collectionId: string, taxonomyId: string): Array<{ where: string }> {
+  const c = own(state.collections, collectionId);
+  const taxonomy = c ? own(c.settings.taxonomies ?? {}, taxonomyId) : undefined;
+  const terms = new Set(Object.keys(taxonomy?.terms ?? {}));
+  if (!c || !terms.size) return [];
+  const out = new Set<string>();
+  for (const u of feedUses(state)) {
+    if (u.blocks?.(collectionId, taxonomyId)) out.add(u.where);
+    for (const r of u.readings()) if (r.collectionId === collectionId && r.taxonomyId === taxonomyId && r.words.trim() && termsNamed(c, taxonomyId, r.words).some((t) => terms.has(t))) out.add(u.where);
+  }
+  // A list following each entry's own terms lists the same with the grouping gone while no entry is filed under it.
+  const filed = Object.values(c.entries ?? {}).some((e) => (e?.terms?.[taxonomyId]?.length ?? 0) > 0);
+  for (const { owner, tree, label } of filed ? allTrees(state) : []) {
+    if (owner.kind !== 'template' || owner.id !== collectionId) continue;
+    for (const n of Object.values(tree.nodes ?? {})) {
+      const def = n?.kind === 'instance' ? own(state.components, n.definitionId) : undefined;
+      if (!def || !listsEntries(def)) continue;
+      const props = (n as InstanceNode).props ?? {};
+      const follows = FEED_PROP_NAMES.some((prop) => {
+        const v = own(props, prop);
+        return FEED_PROPS[prop] === taxonomyId && isEntryBinding(v) && termField(v.$entry) === taxonomyId;
+      });
+      if (follows) out.add(`“${displayName(state, n as InstanceNode)}” in ${label}`);
+    }
+  }
+  return [...out].map((where) => ({ where }));
+}
+
 /** A list of places as a sentence: “A”, “A and B”, “A, B and 3 more”. */
 function places(names: string[]): string {
   if (names.length <= 2) return names.join(' and ');

@@ -575,9 +575,11 @@ export function digestComponentInspection(target: InspectTarget, cases: InspectC
     return w && w.size < VIEWPORTS.length ? [`"${c.label}" was measured at ${[...w].join(' and ')} width only.`] : [];
   });
 
+  // On a site with a dark palette, the palette the previews showed (#2001): the batch shows them all in one.
+  const scheme = results.map((r) => (r?.report as { scheme?: unknown } | undefined)?.scheme).find((s): s is 'light' | 'dark' => s === 'light' || s === 'dark');
   const parts: string[] = [];
   const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
-  const widths = `phone (${INSPECT_WIDTHS.phone}px) and desktop (${INSPECT_WIDTHS.desktop}px) width`;
+  const widths = `phone (${INSPECT_WIDTHS.phone}px) and desktop (${INSPECT_WIDTHS.desktop}px) width${scheme ? ` in ${scheme} mode` : ''}`;
   const problems = all.length + errors.length;
   const clean = !problems && !failed.length && !unchecked.length && !totals.incomplete;
   parts.push(`${def.name}: ${clean ? 'no problems found' : `${plural(problems, 'problem')} found`} in ${plural(done.length, 'case')} at ${widths}.`);
@@ -586,11 +588,12 @@ export function digestComponentInspection(target: InspectTarget, cases: InspectC
   if (unchecked.length) parts.push(`The spacing with content left empty could not be fully compared at ${[...new Set(unchecked)].join(' and ')} width.`);
   if (totals.unverified) parts.push(`${plural(totals.unverified, 'text contrast check')} could not be measured without pixels.`);
   if (totals.incomplete) parts.push('Some checks ran out of time, so they are incomplete.');
-  if (remaining > 0) parts.push(`${plural(remaining, 'more case')} to measure: call again with offset ${nextOffset}.`);
+  if (remaining > 0) parts.push(`${plural(remaining, 'more case')} to measure: call again with offset ${nextOffset}${scheme ? ` and scheme "${scheme}"` : ''}.`);
 
   const content: Record<string, unknown> = {
     definitionId: def.id,
     name: def.name,
+    ...(scheme ? { scheme } : {}),
     ...(target.placement ? { placement: target.placement } : {}),
     ...(window.offset ? { offset: window.offset } : {}),
     cases: done,

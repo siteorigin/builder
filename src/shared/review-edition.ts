@@ -12,6 +12,8 @@ import { siteEntries } from './collections';
 
 /** Where a project keeps its review editions, relative to its folder: private, never exported or built. */
 export const REVIEWS_DIR = '.siteorigin/reviews';
+/** The step an AI request shows while it captures the client review edition it asked for (#1984): Stop then stops the capture, and undoes nothing. */
+export const REVIEW_CAPTURE_STEP = 'review_capture';
 /** Each edition's manifest, inside its folder. */
 export const REVIEW_MANIFEST = 'manifest.json';
 

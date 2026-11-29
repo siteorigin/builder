@@ -22,6 +22,7 @@ import {
   isEntryPath,
   isSyncedCollection,
   isTermId,
+  keptPublishedAddresses,
   pagesPrefix,
   routeOwners,
   underArchiveFolder,
@@ -31,9 +32,10 @@ import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { archivePages, archivePathTail, archiveRoute, type ArchivePage } from '@shared/archives';
 import { customFieldName, entryFieldLabel, entryFieldSchema } from '@shared/entry-fields';
 import { browseFilterKind, browseProblem, browseSortKind, storedBrowse } from '@shared/collection-browse';
+import { checkCollectionStructuredData, isEntryStructuredType, prunedStructuredData } from '@shared/entry-structured-data';
 import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { addressSlug, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
-import { isImageBlock, isRichBlock } from '@shared/richtext';
+import { articleOnly, isImageBlock, isRichBlock } from '@shared/richtext';
 import { newId } from '@shared/ids';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { EngineError, allTrees, fail } from './tree';
@@ -199,6 +201,26 @@ export interface EntryAddress {
 }
 
 /**
+ * Removed entries' addresses an export delivered are dropped for them (SiteDoc.droppedAddresses, #1888): an entry made
+ * again under one of their IDs (a source that reuses one, say) is another entry, and never inherits them. Undo, or a
+ * version from before the removal, puts back the site settings without the drop.
+ */
+function retireDeliveredAddresses(state: ProjectState, ids: ReadonlySet<string>) {
+  const recorded = state.published?.entries;
+  if (!recorded || typeof recorded !== 'object') return;
+  const list: unknown = state.site.droppedAddresses;
+  const dropped = Array.isArray(list) ? [...list] : [];
+  const has = (from: string, entryId: string) => dropped.some((d) => d?.from === from && d.entryId === entryId);
+  let changed = false;
+  for (const [from, entryId] of Object.entries(recorded))
+    if (typeof entryId === 'string' && ids.has(entryId) && !has(from, entryId)) {
+      dropped.push({ from, entryId });
+      changed = true;
+    }
+  if (changed) state.site.droppedAddresses = dropped;
+}
+
+/**
  * The addresses visitors reached each entry at, lowercased: every published entry's own, and the old addresses kept
  * working for an entry. Taken when a batch begins: an address an entry only passed through during the batch, or had
  * while it was a draft, is one no visitor has, so nothing is kept at it.
@@ -210,7 +232,8 @@ export function entryAddressesInUse(state: ProjectState): Map<string, EntryAddre
       const route = e?.draft === false && typeof e.slug === 'string' ? entryRoute(c, e) : undefined;
       if (route !== undefined) out.set(route.toLowerCase(), { entryId: e.id, old: false });
     }
-  for (const r of keptAddresses(state)) if (typeof r?.from === 'string' && typeof r.entryId === 'string') out.set(r.from.toLowerCase(), { entryId: r.entryId, old: true });
+  // With the addresses an export delivered for an entry that has left them since, which the site keeps working (#1888).
+  for (const r of [...keptAddresses(state), ...keptPublishedAddresses(state)]) if (typeof r?.from === 'string' && typeof r.entryId === 'string') out.set(r.from.toLowerCase(), { entryId: r.entryId, old: true });
   return out;
 }
 
@@ -227,8 +250,13 @@ function claimOwnAddresses(state: ProjectState, routes: ReadonlyMap<string, stri
  * entry's draft flag says in between. Without a batch to go by, an address the entry had while published. Never one
  * an address cannot be, or one anything else holds now.
  */
-function keepsAddress(entryId: string, from: string, published: boolean, atStart: ReadonlyMap<string, EntryAddress> | undefined, holder: ReturnType<typeof routeIndex>): boolean {
-  if (from === '/' || validateRoute(from) || holder(from)) return false;
+function keepsAddress(state: ProjectState, entryId: string, from: string, published: boolean, atStart: ReadonlyMap<string, EntryAddress> | undefined, holder: ReturnType<typeof routeIndex>): boolean {
+  if (from === '/' || validateRoute(from)) return false;
+  // An address an export delivered for the entry is kept working for it already once it leaves (#1888): kept as a
+  // redirect of the site's own too, as a move's are. One the site keeps already stops it, whoever it is for.
+  const held = holder(from);
+  const delivered = held?.kind === 'redirect' && held.entryId === entryId && !keptAddresses(state).some((r) => typeof r?.from === 'string' && r.from.toLowerCase() === from.toLowerCase());
+  if (held && !delivered) return false;
   return atStart ? atStart.get(from.toLowerCase())?.entryId === entryId : published;
 }
 
@@ -582,6 +610,14 @@ function browseOf(settings: CollectionDoc, input: CollectionBrowse): CollectionB
   return storedBrowse({ ...settings, browse: input });
 }
 
+/** Sets or removes what a collection's entries are for search engines (shared/entry-structured-data.ts), checked against its fields. */
+function setStructuredData(settings: CollectionDoc, input: unknown) {
+  const c = checkCollectionStructuredData(input, settings.fields);
+  if (!c.ok) fail(`${settings.name}: ${c.message}`);
+  else if (c.value) settings.structuredData = c.value;
+  else delete settings.structuredData;
+}
+
 /** Sets or removes a collection's browsing (see browseOf). */
 function setBrowse(settings: CollectionDoc, browse: CollectionBrowse | undefined) {
   if (browse) settings.browse = browse;
@@ -621,6 +657,7 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   if (op.termArchives !== undefined) settings.termArchives = op.termArchives;
   if (typeof op.rss === 'boolean') settings.rss = op.rss;
   if (op.browse) setBrowse(settings, browseOf(settings, op.browse));
+  if (op.structuredData) setStructuredData(settings, op.structuredData);
   state.collections[op.collectionId] = { settings, entries: {} };
   if (op.archiveTemplate) setArchiveLayout(state, state.collections[op.collectionId], op.archiveTemplate);
   return { collectionId: op.collectionId, ...(route !== undefined ? { route } : {}) };
@@ -691,7 +728,7 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     const holder = routeIndex(state);
     // Never one another collection's archive pages have by now (one turned on in the same batch).
     const kept = left
-      .filter(({ e, from }) => keepsAddress(e.id, from, e.draft === false, atStart, holder) && !archiveRouteOwner(state, from, c.settings.id))
+      .filter(({ e, from }) => keepsAddress(state, e.id, from, e.draft === false, atStart, holder) && !archiveRouteOwner(state, from, c.settings.id))
       .map(({ e, from }): SiteRedirect => ({ from, entryId: e.id }));
     // An address kept working is never in the archive folders the move gives the collection: it would stop its index there.
     const stranded = pages.archive ? kept.find((k) => underArchiveFolder(prefix, k.from)) : undefined;
@@ -754,7 +791,15 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     c.settings.fields = fields;
     // A filter or sort whose field has gone, or no longer gives that control, goes with it.
     if (op.browse === undefined && c.settings.browse !== undefined) setBrowse(c.settings, storedBrowse(c.settings));
+    // So does a fact read from such a field: it is read from nothing, and the type stays.
+    if (op.structuredData === undefined && c.settings.structuredData !== undefined) {
+      const kept = prunedStructuredData(c.settings.structuredData, fields);
+      if (kept) c.settings.structuredData = kept;
+      else delete c.settings.structuredData;
+    }
   }
+  if (op.structuredData === null) delete c.settings.structuredData;
+  else if (op.structuredData !== undefined) setStructuredData(c.settings, op.structuredData);
   // Once its fields and groupings are what the change makes them.
   if (op.browse === null) delete c.settings.browse;
   else if (op.browse !== undefined) setBrowse(c.settings, browseOf(c.settings, op.browse));
@@ -809,6 +854,7 @@ export function collectionRemove(state: ProjectState, op: Op<'collection.remove'
     throw new EngineError('VALIDATION_FAILED', `${n} link${n === 1 ? '' : 's'} outside the ${c.settings.name} collection point to ${toIndex.length ? 'its list or its entries' : 'its entries'} (in ${[...new Set(outside.map((u) => u.where))].slice(0, 3).join(', ')}). Point them elsewhere first.`, { references: n });
   }
   delete state.collections[c.settings.id];
+  retireDeliveredAddresses(state, members);
   // Their old addresses go with them: nothing is left there to send visitors on to.
   const kept = keptAddresses(state);
   const rest = kept.filter((r) => !(typeof r?.entryId === 'string' && members.has(r.entryId)) && r?.archiveOf !== c.settings.id);
@@ -941,7 +987,10 @@ export function entryReferenceUses(state: ProjectState, entryIds: string | Reado
 }
 
 type EntryFields = Partial<
-  Pick<Op<'entry.update'>, 'title' | 'slug' | 'publishedAt' | 'updatedAt' | 'draft' | 'author' | 'excerpt' | 'featuredImage' | 'featuredImageAlt' | 'terms' | 'values' | 'body' | 'seoTitle' | 'description' | 'socialImage' | 'canonical' | 'noindex' | 'searchHidden'>
+  Pick<
+    Op<'entry.update'>,
+    'title' | 'slug' | 'publishedAt' | 'updatedAt' | 'draft' | 'author' | 'excerpt' | 'featuredImage' | 'featuredImageAlt' | 'terms' | 'values' | 'body' | 'seoTitle' | 'description' | 'socialImage' | 'canonical' | 'noindex' | 'searchHidden' | 'structuredType'
+  >
 >;
 
 function date(v: string, what: string): string {
@@ -1009,7 +1058,7 @@ function applyEntryFields(state: ProjectState, c: Collection, entry: EntryDoc, o
       const to = entryRoute(c, entry);
       if (from !== undefined && to !== undefined) {
         claimOwnAddresses(state, new Map([[to.toLowerCase(), entry.id]]));
-        if (keepsAddress(entry.id, from, wasPublished, atStart, routeIndex(state))) setKeptAddresses(state, [...keptAddresses(state), { from, entryId: entry.id }]);
+        if (keepsAddress(state, entry.id, from, wasPublished, atStart, routeIndex(state))) setKeptAddresses(state, [...keptAddresses(state), { from, entryId: entry.id }]);
       }
     }
   }
@@ -1037,7 +1086,7 @@ function applyEntryFields(state: ProjectState, c: Collection, entry: EntryDoc, o
  * with none keeps no settings object at all, as entries stored before they existed have none.
  */
 function applyEntrySeo(state: ProjectState, entry: EntryDoc, op: EntryFields, label: string) {
-  if (op.seoTitle === undefined && op.description === undefined && op.socialImage === undefined && op.canonical === undefined && op.noindex === undefined && op.searchHidden === undefined) return;
+  if (op.seoTitle === undefined && op.description === undefined && op.socialImage === undefined && op.canonical === undefined && op.noindex === undefined && op.searchHidden === undefined && op.structuredType === undefined) return;
   const seo: EntrySeo = entry.seo && typeof entry.seo === 'object' ? { ...entry.seo } : {};
   const text = (k: 'title' | 'description', v: string | undefined) => {
     if (v === undefined) return;
@@ -1063,6 +1112,9 @@ function applyEntrySeo(state: ProjectState, entry: EntryDoc, op: EntryFields, la
     if (op[k] === true) seo[k] = true;
     else if (op[k] === false) delete seo[k];
   }
+  // Its own type, or back to its collection's.
+  if (op.structuredType === null) delete seo.structuredType;
+  else if (op.structuredType !== undefined) seo.structuredType = op.structuredType;
   if (Object.keys(seo).length) entry.seo = seo;
   else delete entry.seo;
 }
@@ -1102,8 +1154,10 @@ export function entryCreate(state: ProjectState, op: Op<'entry.create'>, sync?: 
   // Added, with its address, before anything else, so its own text can link to it.
   c.entries[id] = entry;
   if (op.slug !== undefined) {
-    entry.slug = explicitSlug(op.slug);
-    refuseSlugTaken(state, c, entry.slug, id);
+    // Checked before the entry takes it: holding it, the entry would hide an old address kept working there (#1888).
+    const slug = explicitSlug(op.slug);
+    refuseSlugTaken(state, c, slug, id);
+    entry.slug = slug;
   } else entry.slug = autoSlug(state, c, title, id);
   // An old address kept for this ID (a document edited by hand) is the entry's own again.
   const route = entryRoute(c, entry);
@@ -1184,6 +1238,11 @@ export function entryRemove(state: ProjectState, op: Op<'entry.remove'>, atStart
   const start = current !== undefined ? atStart?.get(current.toLowerCase()) : undefined;
   const reclaimed = start?.entryId === entry.id && start.old;
   const handed = keptAddresses(state).filter((r) => r?.entryId === entry.id && typeof r.from === 'string').map((r) => r.from);
+  // And those an export delivered for it that it has left since (#1888), which go on to the replacement as these do.
+  const delivered = keptPublishedAddresses(state)
+    .filter((r) => r.entryId === entry.id)
+    .map((r) => r.from);
+  handed.push(...delivered);
   if (replacement && (uses.length || handed.length || reclaimed) && !canReplaceEntry(c, replacement, refs.length > 0))
     fail(`“${replacement.entry.title}” has no page of its own, so links and old addresses can’t send visitors to it. Choose a page, or an entry with a page of its own.`);
   for (const { link } of uses) {
@@ -1200,12 +1259,14 @@ export function entryRemove(state: ProjectState, op: Op<'entry.remove'>, atStart
     else holder.values[field] = op.replacementEntryId!;
   }
   delete c.entries[entry.id];
+  retireDeliveredAddresses(state, new Set([entry.id]));
   if (Array.isArray(c.settings.entryOrder)) c.settings.entryOrder = c.settings.entryOrder.filter((id) => id !== entry.id);
   // Its old addresses send visitors to the replacement the links now go to, or go with it when there is none.
   const heir: { entryId: string } | { pageId: string } | null = op.replacementEntryId !== undefined ? { entryId: op.replacementEntryId } : op.replacementPageId !== undefined ? { pageId: op.replacementPageId } : null;
   const kept = keptAddresses(state);
   if (handed.length || (reclaimed && heir)) {
     const rest = kept.flatMap((r): SiteRedirect[] => (r?.entryId !== entry.id ? [r] : heir ? [{ from: r.from, ...(r.custom ? { custom: true as const } : {}), ...heir }] : []));
+    if (heir) for (const from of delivered) rest.push({ from, ...heir });
     if (reclaimed && heir) {
       rest.push({ from: current!, ...heir });
       handed.push(current!);
@@ -1279,6 +1340,11 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
     else if (routed && hasArchivePages(s)) claim(s.route!, `the ${s.name} collection`, owner);
     const settingProblem = collectionSettingProblem(s);
     if (settingProblem) out.push({ severity: 'error', code: 'COLLECTION_INVALID', message: `${name}: ${settingProblem}`, owner, site: 'settings' });
+    // The website reads what it can of a hand-edited one (a fact read from a field that has gone is read from nothing).
+    if (s.structuredData !== undefined) {
+      const sd = checkCollectionStructuredData(s.structuredData, s.fields && typeof s.fields === 'object' ? s.fields : {});
+      if (!sd.ok) out.push({ severity: 'warning', code: 'STRUCTURED_DATA_INVALID', message: `${name}: what its entries are for search engines can’t all be used. ${sd.message}`, owner, site: 'structuredData' });
+    }
     const taxonomies = s.taxonomies && typeof s.taxonomies === 'object' ? s.taxonomies : {};
     const fields = s.fields && typeof s.fields === 'object' ? s.fields : {};
     if (taxonomies !== s.taxonomies || Object.entries(taxonomies).some(([id, t]) => !isTermId(id) || typeof t?.label !== 'string' || !t.terms || typeof t.terms !== 'object'))
@@ -1339,6 +1405,8 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
       }
       if (seo?.canonical !== undefined && !storedCanonical(seo.canonical))
         out.push({ severity: 'warning', code: 'CANONICAL_INVALID', message: `${what}: its canonical URL is not a full http(s) address, so its own public URL is used.`, owner: eo, site: 'canonical' });
+      if (seo?.structuredType !== undefined && !isEntryStructuredType(seo.structuredType))
+        out.push({ severity: 'warning', code: 'STRUCTURED_DATA_INVALID', message: `${what}: “${String(seo.structuredType).slice(0, 40)}” is not a type its page can be, so it is what its collection’s entries are.`, owner: eo, site: 'structuredType' });
       for (const [tax, ids] of Object.entries(e.terms && typeof e.terms === 'object' ? e.terms : {})) {
         const t = own(taxonomies, tax);
         const unknown = Array.isArray(ids) ? ids.filter((id) => !t || !Object.hasOwn(t.terms ?? {}, id)) : [String(ids)];
@@ -1523,7 +1591,8 @@ function referenceProblems(state: ProjectState, f: ReferenceFieldSchema, v: unkn
 }
 
 /** A block only an entry's own text (an article) has: a section heading or a picture. */
-const isArticleBlock = (b: unknown) => !!b && typeof b === 'object' && ((b as { type?: unknown }).type === 'h2' || isImageBlock(b as RichText[number]));
+/** A block only an article's text keeps (a section heading, a picture, code, a table, a rule, a list inside a list). */
+const isArticleBlock = (b: unknown) => !!b && typeof b === 'object' && ((b as { type?: unknown }).type === 'h2' || isImageBlock(b as RichText[number]) || (isRichBlock(b) && articleOnly(b) !== null));
 
 /** What is wrong with where a synced entry came from, as a hand edit leaves it, or null. */
 /** Whether a stored or given WordPress origin is not a site's address and a post ID. */

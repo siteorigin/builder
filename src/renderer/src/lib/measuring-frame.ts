@@ -1,3 +1,5 @@
+import type { PaletteScheme } from '@shared/color-scheme';
+
 /**
  * Where the editor's measuring frames sit (lib/inspect.ts): in the window, transparent and behind the editor, rather
  * than outside it or `visibility: hidden`. Chromium does not render a frame of another origin that is either (the
@@ -10,6 +12,36 @@
  */
 export const MEASURING_SESSION_PREFIX = 'so-measure-';
 
-export function measuringFrameStyle(width: number): Record<string, string> {
-  return { position: 'fixed', left: '0', top: '0', width: `${width}px`, height: '900px', border: '0', opacity: '0', zIndex: '-1', pointerEvents: 'none' };
+/**
+ * `scheme`: on a site with a dark palette, the palette the page shows. The frame's own color scheme is what the page's
+ * prefers-color-scheme reads, as on the canvas (Canvas.tsx), whatever this computer's setting.
+ */
+export function measuringFrameStyle(width: number, scheme?: PaletteScheme): Record<string, string> {
+  return { position: 'fixed', left: '0', top: '0', width: `${width}px`, height: '900px', border: '0', opacity: '0', zIndex: '-1', pointerEvents: 'none', ...(scheme ? { colorScheme: scheme } : {}) };
+}
+
+/**
+ * The palette a measurement shows (#2001): the one asked for; else none to choose on a site with one palette, or the
+ * one the canvas previews, or, while the canvas follows the device, the device's (`deviceDark`). One asked for is
+ * kept whatever this editor knows of the palettes yet, so a check is never filed under the other one.
+ */
+export function measuringScheme(requested: unknown, darkPalette: boolean, preview: 'system' | PaletteScheme, deviceDark: boolean): PaletteScheme | undefined {
+  if (requested === 'light' || requested === 'dark') return requested;
+  if (!darkPalette) return undefined;
+  return preview === 'light' || preview === 'dark' ? preview : deviceDark ? 'dark' : 'light';
+}
+
+/**
+ * A report as the AI is given it, saying the palette it was measured in (`scheme`): the one the page itself read
+ * (the bridge's `colorScheme`) must be the one asked for, or the check measured colours it was not about and could not
+ * run. Without a palette to choose, it says none.
+ */
+export function withMeasuredScheme(report: unknown, scheme: PaletteScheme | undefined): unknown {
+  if (!report || typeof report !== 'object' || Array.isArray(report)) return report;
+  // A check that could not run still names the palette it was for, so it is never filed under the other one.
+  if ((report as { error?: unknown }).error) return scheme ? { ...report, scheme } : report;
+  const { colorScheme, ...rest } = report as Record<string, unknown>;
+  if (!scheme) return rest;
+  if (colorScheme !== scheme) return { error: `The preview did not show the page in its ${scheme} colors.`, scheme };
+  return { ...rest, scheme };
 }

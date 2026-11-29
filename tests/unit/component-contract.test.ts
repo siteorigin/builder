@@ -361,7 +361,7 @@ describe('the component’s properties', () => {
     expect(placementOrder(hero.def(apply(s, [op])))).toEqual([shown[1], shown[0], ...shown.slice(2)]);
   });
 
-  it('keeps the order through save, undo and reopen, and is the editor’s alone', async () => {
+  it('keeps the order through save, undo and reopen, from the editor or a run (#1980)', async () => {
     const hero = forked('hero.split');
     const keys = Object.keys(hero.def(hero.s).properties);
     const reversed = [...keys].reverse();
@@ -370,7 +370,10 @@ describe('the component’s properties', () => {
     const op: EditOperation = { type: 'component.orderProperties', definitionId: hero.defId, order: reversed };
     let session = await ProjectSession.create(dir, hero.s);
     try {
-      expect((await session.apply({ operations: [op] }, { label: 'Reorder', source: 'ai' })).ok).toBe(false);
+      expect((await session.apply({ operations: [op] }, { label: 'Reorder', source: 'ai' })).ok).toBe(true);
+      expect(Object.keys(session.state.components[hero.defId].properties)).toEqual(reversed);
+      await session.undo();
+      expect(Object.keys(session.state.components[hero.defId].properties)).toEqual(keys);
       expect((await session.apply({ operations: [op] }, { label: 'Reorder', source: 'user' })).ok).toBe(true);
       await session.undo();
       expect(Object.keys(session.state.components[hero.defId].properties)).toEqual(keys);
