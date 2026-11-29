@@ -1,13 +1,13 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, PanelBottom, PanelTop, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
-import { codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
+import { answeredImage, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel } from '../lib/model';
 import { api, getState, refreshProviders, saveLocal, saveSettings, sendPicksAhead, setState, shownRun, toast, useStore, confirmDialog, selectChatDraft, selectChatImages, setChatDraft, inspectorFocusRequest, openThread, openRunThread, replaceThread } from '../store';
 import { afterSendMessage, attachableRef, attachImage, draftFor, imagesFor, MAX_CHAT_IMAGES, lastSentText, moveDraft, moveImages, unsentDrafts, withDraft, withImages } from '../lib/chatDrafts';
-import { importIntoChat, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
+import { importAnswerImage, importIntoChat, importPastedAnswerImage, importPastedIntoChat, isFileDrag, pastedImageFiles, retargetDrops } from '../lib/chat-drop';
 import { modelLines, nextRecipient, recipientText, sameRecipient, switchNotice, switchNoticeText, turnRecipient } from '../lib/chatRecipient';
 import { PROVIDER_LABELS, turnModelText, type TurnModel } from '@shared/turn-model';
 import { modelPickerRows, type LocalListing, type ModelPickerRow } from '../lib/modelPicker';
@@ -952,6 +952,44 @@ export function Chat() {
         { label: 'Browse in Assets…', onSelect: () => setState({ leftTab: 'assets' }) }
       ],
       'Images and documents',
+      { focusLast, above: true }
+    );
+  };
+  /** Whether `q` can be answered with a picture: any question but one about scope or where forms send (#1968). */
+  const takesImage = (q: WaitingQuestion | null): q is WaitingQuestion => !!q && !q.question.widen && !q.question.formRouting;
+  /** Whether `q` is still the question the AI waits on, in the conversation and project it was asked in. */
+  const stillAsked = (q: WaitingQuestion, opening: string | undefined, conversationId: string | undefined) => () => {
+    const s = getState();
+    const now = waitingQuestion(s.conversation, s.activeRunId, s.runStatus);
+    return !!opening && s.snapshot?.workspaceKey === opening && s.conversation?.id === conversationId && now?.runId === q.runId && now.question.id === q.question.id;
+  };
+  /**
+   * Answer `q` with an image added just now (#1968): dropped, pasted or chosen with the app's chooser, imported into
+   * Assets beside the request that waits, then given as the answer while that question still waits.
+   */
+  const answerWithNewImage = (q: WaitingQuestion, add: (target: { runId: string; questionId: string }, still: () => boolean) => Promise<string | null>) => {
+    const still = stillAsked(q, getState().snapshot?.workspaceKey, getState().conversation?.id);
+    setDroppingCount((n) => n + 1);
+    void add({ runId: q.runId, questionId: q.question.id }, still)
+      .then((id) => {
+        if (!id || !still()) return;
+        void answer(q, { assetId: id, name: '' }, false);
+        if (document.activeElement === document.body || document.activeElement === taRef.current) focusComposer();
+      })
+      .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
+  };
+  /** The image menu while a question waits: a library image answers it in one click, or one added from the computer. */
+  const answerImages = (el: HTMLElement, q: WaitingQuestion, focusLast = false) => {
+    const library = imageLabels(attachable.filter((i) => i.kind !== 'document'));
+    attachMenu.openAt(
+      el,
+      [
+        { heading: 'Answer with an image' },
+        ...library.map((i) => ({ label: i.label, onSelect: () => void answer(q, i, false) })),
+        ...(library.length ? [{ separator: true as const }] : []),
+        { label: 'Add an image from your computer…', onSelect: () => answerWithNewImage(q, (target, still) => importAnswerImage(undefined, target, still)) }
+      ],
+      'Answer with an image',
       { focusLast, above: true }
     );
   };
@@ -1928,7 +1966,8 @@ export function Chat() {
           className={`composer${asking ? ' answering' : ''}${fileOver ? ' file-over' : ''}`}
           // Image files dropped here are imported into Assets and attached to this conversation's next message.
           onDragEnter={(e) => {
-            if (!isFileDrag([...e.dataTransfer.types]) || !conversation || asking) return;
+            // While a question waits, one image dropped here is its answer (#1968); a question about scope takes words.
+            if (!isFileDrag([...e.dataTransfer.types]) || !conversation || (asking && !takesImage(asking))) return;
             e.preventDefault();
             fileDepth.current++;
             setFileOver(true);
@@ -1936,9 +1975,10 @@ export function Chat() {
           onDragOver={(e) => {
             if (!isFileDrag([...e.dataTransfer.types]) || !conversation) return;
             e.preventDefault();
-            // The answer box takes words only: images go with the next message, once the question is answered.
-            e.dataTransfer.dropEffect = asking ? 'none' : 'copy';
-            if (!fileOver && !asking) setFileOver(true);
+            // A question about scope or where forms send takes words only: images go with the next message.
+            const refuses = !!asking && !takesImage(asking);
+            e.dataTransfer.dropEffect = refuses ? 'none' : 'copy';
+            if (!fileOver && !refuses) setFileOver(true);
           }}
           onDragLeave={(e) => {
             // Leaving the composer itself, whatever the drag carries, always ends its highlight.
@@ -1956,9 +1996,10 @@ export function Chat() {
             fileDepth.current = 0;
             setFileOver(false);
             if (!conversation) return;
-            if (asking) return void toast('Answer the question first. Images can go with your next message.', 'info');
+            if (asking && !takesImage(asking)) return void toast('Answer the question first. Images can go with your next message.', 'info');
             const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
             if (!paths.length) return;
+            if (asking) return answerWithNewImage(asking, (target, still) => importAnswerImage(paths, target, still));
             setDroppingCount((n) => n + 1);
             void importIntoChat(paths, conversation.id)
               // The composer is focused for the images only while it shows their message, and nothing else has focus.
@@ -2004,7 +2045,8 @@ export function Chat() {
               const files = pastedImageFiles(e.clipboardData);
               if (!files.length || !conversation) return;
               e.preventDefault();
-              if (asking) return void toast('Answer the question first. Images can go with your next message.', 'info');
+              if (asking && !takesImage(asking)) return void toast('Answer the question first. Images can go with your next message.', 'info');
+              if (asking) return answerWithNewImage(asking, (target, still) => importPastedAnswerImage(files, target, still));
               setDroppingCount((n) => n + 1);
               void importPastedIntoChat(files, conversation.id)
                 .then(({ ids, to }) => ids.length && to === getState().conversation?.id && (document.activeElement === document.body || document.activeElement === taRef.current) && focusComposer())
@@ -2115,6 +2157,19 @@ export function Chat() {
             )}
             {!asking && modelButton}
             <span className="grow" />
+            {takesImage(asking) && (
+              // While a question waits, an image answers it (#1968): one from the library, or one added from the computer.
+              <button type="button" className="icon-btn sm composer-attach" title="Answer with an image" aria-label="Answer with an image" {...attachMenu.triggerProps()}
+                onClick={(e) => answerImages(e.currentTarget, asking)}
+                onKeyDown={(e) => {
+                  if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+                  e.preventDefault();
+                  answerImages(e.currentTarget, asking, e.key === 'ArrowUp');
+                }}
+              >
+                <ImagePlus />
+              </button>
+            )}
             {!asking && attachable.length > 0 && (
               // Library images and documents join the message in one click, by name and ID; Assets is a click further for browsing.
               <button type="button" className="icon-btn sm composer-attach" title="Add images or documents from Assets" aria-label="Add images or documents from Assets" {...attachMenu.triggerProps()}
@@ -2424,9 +2479,10 @@ const AssistantMessage = memo(function AssistantMessage({
   // A live turn lists the steps already taken; the step under way is named once, in the run strip.
   const taken = live ? activities.filter((a) => a.status !== 'running') : activities;
   const answers = questions.map((q) => {
-    // A picture chosen from the offer is shown with its name, told apart from any other offered with the same one.
+    // A picture chosen from the offer, or the author's own (#1968), is shown with its name, told apart from any other
+    // offered with the same one.
     const offered = offeredImages(q);
-    const picked = q.answeredAssetId ? offered.find((i) => i.assetId === q.answeredAssetId) : undefined;
+    const picked = answeredImage(q, offered);
     return (
       <div key={q.key} className={`answered${q.answered === undefined ? ' unanswered' : ''}`}>
         <span className="answered-q">{q.text}</span>

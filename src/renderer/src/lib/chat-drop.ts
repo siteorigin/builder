@@ -50,6 +50,21 @@ export async function importIntoChat(paths: string[], conversationId: string): P
 export async function importPastedIntoChat(files: File[], conversationId: string): Promise<{ ids: string[]; to: string | null }> {
   const drop = { to: conversationId as string | null };
   pending.add(drop);
+  try {
+    // A paste is a picture: only images are imported from one.
+    const ids = (await withPastedPaths(files, (paths) => attachDropped(paths, () => drop.to, false))) ?? [];
+    return { ids, to: drop.to };
+  } finally {
+    pending.delete(drop);
+  }
+}
+
+/**
+ * The pasted pictures as files the importer can read, for `use`: a copied file where it is, a picture with no file of
+ * its own written where the importer reads it first, and removed once `use` is done. Null, said, when they could not
+ * be read or written, or the project was closed or opened again meanwhile.
+ */
+async function withPastedPaths<T>(files: File[], use: (paths: string[]) => Promise<T>): Promise<T | null> {
   const opening = getState().snapshot?.workspaceKey;
   const here = () => !!opening && getState().snapshot?.workspaceKey === opening;
   let batch: string | null = null;
@@ -59,29 +74,87 @@ export async function importPastedIntoChat(files: File[], conversationId: string
     let staged: string[] = [];
     if (pathless.length) {
       const pictures = await Promise.all(pathless.map(async (f) => ({ type: f.type, bytes: new Uint8Array(await f.arrayBuffer()) })));
-      if (!here()) return { ids: [], to: drop.to };
+      if (!here()) return null;
       const r = await api.project.stagePastedImages(pictures).catch((e: Error) => ({ ok: false as const, message: `The pasted image couldn’t be added: ${e.message}` }));
       if (!r.ok) {
         if (here()) toast(r.message, 'error');
-        return { ids: [], to: drop.to };
+        return null;
       }
       batch = r.batch;
       staged = r.paths;
     }
-    if (!here()) return { ids: [], to: drop.to };
+    if (!here()) return null;
     // In the order pasted: each copied file where it is, each picture where it was written.
     let next = 0;
-    const paths = found.map((p) => p ?? staged[next++]).filter((p): p is string => !!p);
-    // A paste is a picture: only images are imported from one.
-    const ids = await attachDropped(paths, () => drop.to, false);
-    return { ids, to: drop.to };
+    return await use(found.map((p) => p ?? staged[next++]).filter((p): p is string => !!p));
   } catch (e) {
     toast(`The pasted image couldn’t be added: ${e instanceof Error ? e.message : String(e)}`, 'error');
-    return { ids: [], to: drop.to };
+    return null;
   } finally {
-    pending.delete(drop);
     if (batch) void api.project.releasePastedImages(batch).catch(() => undefined);
   }
+}
+
+/** The question an image is given as the answer to: AI request `runId`'s question `questionId`. */
+export interface AnsweredQuestion {
+  runId: string;
+  questionId: string;
+}
+
+/** Whether `q` is still the question the AI waits on, in the project it was asked in. */
+type StillAsked = () => boolean;
+
+/**
+ * One image file dropped on the composer, or chosen with the app's chooser (no `paths`), as the answer to a waiting
+ * question (#1968): imported into Assets as an image, with the import review first, beside the request that waits.
+ * Returns its asset ID once this window lists it, or null when nothing was imported, the project changed, or the
+ * question no longer waits (said, and an image that arrived anyway stays in Assets). One image answers a question:
+ * more than one chosen or dropped adds none.
+ */
+export async function importAnswerImage(paths: string[] | undefined, q: AnsweredQuestion, stillAsked: StillAsked): Promise<string | null> {
+  if (paths && paths.length !== 1) return oneImage();
+  const plan = await reviewImport(paths, 'image', stillAsked).catch((e: Error) => (toast(`The image couldn’t be added: ${e.message}`, 'error'), null));
+  if (!plan) return null;
+  if (plan.chosen !== 1) return oneImage();
+  if (!plan.paths.length) return null;
+  const { opening } = plan.choices;
+  const here = () => getState().snapshot?.workspaceKey === opening;
+  if (!stillAsked()) return answered(false);
+  const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project
+    .importAssets(plan.paths, 'image', { ...plan.choices, answering: q })
+    .catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The image couldn’t be added: ${e.message}` }));
+  if (!here()) return null;
+  const id = r.assetIds[0];
+  if (!id) {
+    if (r.message || r.note) toast([r.note, r.message].filter(Boolean).join(' '), r.message ? 'error' : 'info');
+    return null;
+  }
+  // The new record reaches this window with the next snapshot; one that has not by then is looked for in the project.
+  if (!(await assetArrived(id, opening))) {
+    const snap = await api.project.snapshot().catch(() => null);
+    if (snap?.workspaceKey !== opening || !Object.hasOwn(snap.state.assets.assets, id)) return null;
+  }
+  if (!here()) return null;
+  if (!stillAsked()) return answered(true);
+  if (r.note) toast(r.note, 'info');
+  return id;
+}
+
+/** A pasted picture as the answer to a waiting question (#1968), as importAnswerImage takes a dropped one. */
+export async function importPastedAnswerImage(files: File[], q: AnsweredQuestion, stillAsked: StillAsked): Promise<string | null> {
+  if (files.length !== 1) return oneImage();
+  return withPastedPaths(files, (paths) => importAnswerImage(paths, q, stillAsked));
+}
+
+function oneImage(): null {
+  toast('One image answers the question. Add just one.', 'info');
+  return null;
+}
+
+/** The question was answered, or the request ended, while the image was on its way. */
+function answered(added: boolean): null {
+  toast(added ? 'The image is in Assets, but the AI is no longer waiting for that answer.' : 'The AI is no longer waiting for that answer, so the image was not added.', 'info');
+  return null;
 }
 
 /** One kind of dropped file imported through the verified importer, after its review: null when nothing was imported. */

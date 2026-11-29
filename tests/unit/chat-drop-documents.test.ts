@@ -6,22 +6,25 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const h = vi.hoisted(() => ({
   state: { snapshot: { workspaceKey: 'w1', state: { assets: { assets: {} } } }, chatImages: {} as Record<string, string[]> } as Record<string, unknown>,
-  imports: [] as Array<{ paths: string[]; kind: string | undefined }>,
+  imports: [] as Array<{ paths: string[]; kind: string | undefined; answering?: unknown }>,
   reviews: [] as Array<{ paths: string[]; kind: string | undefined }>,
   toasts: [] as Array<{ text: string; tone: string }>,
   /** Run once an import has been made: another project opening meanwhile, say. */
-  after: undefined as (() => void) | undefined
+  after: undefined as (() => void) | undefined,
+  released: [] as string[]
 }));
 
 vi.mock('../../src/renderer/src/store', () => ({
   api: {
     project: {
-      importAssets: async (paths: string[], kind: string | undefined) => {
-        h.imports.push({ paths, kind });
+      importAssets: async (paths: string[], kind: string | undefined, choices?: { answering?: unknown }) => {
+        h.imports.push({ paths, kind, ...(choices?.answering ? { answering: choices.answering } : {}) });
         h.after?.();
         return { ok: true, assetIds: paths.map((p) => `a_${p.split('/').pop()!.replace(/\W/g, '')}`) };
       },
-      snapshot: async () => null
+      snapshot: async () => null,
+      stagePastedImages: async () => ({ ok: true, batch: 'b1', paths: ['/tmp/paste/Pasted image.png'] }),
+      releasePastedImages: async (batch: string) => void h.released.push(batch)
     },
     pathForFile: (f: { path?: string }) => f.path ?? ''
   },
@@ -40,7 +43,13 @@ vi.mock('../../src/renderer/src/lib/import-review', () => ({
 // Imported by a path held in a variable: the Node type-check project does not take in the renderer's store.
 const CHAT_DROP_PATH = '../../src/renderer/src/lib/chat-drop';
 type Attached = Promise<{ ids: string[]; to: string | null }>;
-const { importIntoChat, importPastedIntoChat } = (await import(/* @vite-ignore */ CHAT_DROP_PATH)) as { importIntoChat(paths: string[], conversationId: string): Attached; importPastedIntoChat(files: Array<{ type: string }>, conversationId: string): Attached };
+type Answering = { runId: string; questionId: string };
+const { importIntoChat, importPastedIntoChat, importAnswerImage, importPastedAnswerImage } = (await import(/* @vite-ignore */ CHAT_DROP_PATH)) as {
+  importIntoChat(paths: string[], conversationId: string): Attached;
+  importPastedIntoChat(files: Array<{ type: string }>, conversationId: string): Attached;
+  importAnswerImage(paths: string[] | undefined, q: Answering, stillAsked: () => boolean): Promise<string | null>;
+  importPastedAnswerImage(files: Array<{ type: string; arrayBuffer?: () => Promise<ArrayBuffer> }>, q: Answering, stillAsked: () => boolean): Promise<string | null>;
+};
 
 describe('documents dropped on the composer (#1924)', () => {
   beforeEach(() => {
@@ -88,5 +97,57 @@ describe('documents dropped on the composer (#1924)', () => {
   it('imports a paste as pictures only, whatever its file is called', async () => {
     await importPastedIntoChat([{ type: 'image/png', path: '/d/scan.pdf' } as { type: string }], 'c_home');
     expect(h.imports).toEqual([{ paths: ['/d/scan.pdf'], kind: 'image' }]);
+  });
+});
+
+describe('an image added as the answer to a waiting question (#1968)', () => {
+  const q = { runId: 'run_1', questionId: 'q1' };
+  beforeEach(() => {
+    h.state.snapshot = { workspaceKey: 'w1', state: { assets: { assets: {} } } };
+    h.after = undefined;
+    h.state.chatImages = {};
+    h.imports.length = 0;
+    h.reviews.length = 0;
+    h.toasts.length = 0;
+    h.released.length = 0;
+  });
+
+  it('imports one dropped image for the question, and never attaches it to the unsent message', async () => {
+    expect(await importAnswerImage(['/d/mateo.jpg'], q, () => true)).toBe('a_mateojpg');
+    expect(h.reviews).toEqual([{ paths: ['/d/mateo.jpg'], kind: 'image' }]);
+    expect(h.imports).toEqual([{ paths: ['/d/mateo.jpg'], kind: 'image', answering: q }]);
+    expect(h.state.chatImages).toEqual({});
+    expect(h.toasts).toEqual([]);
+  });
+
+  it('adds nothing for more than one image, which cannot all answer', async () => {
+    expect(await importAnswerImage(['/d/a.jpg', '/d/b.jpg'], q, () => true)).toBeNull();
+    expect(await importPastedAnswerImage([{ type: 'image/png' }, { type: 'image/png' }], q, () => true)).toBeNull();
+    expect(h.reviews).toEqual([]);
+    expect(h.imports).toEqual([]);
+    expect(h.toasts.map((t) => t.text)).toEqual(['One image answers the question. Add just one.', 'One image answers the question. Add just one.']);
+  });
+
+  it('adds nothing once the question no longer waits, and says an image that arrived anyway is in Assets', async () => {
+    expect(await importAnswerImage(['/d/mateo.jpg'], q, () => false)).toBeNull();
+    expect(h.imports).toEqual([]);
+    let waiting = true;
+    h.after = () => (waiting = false);
+    expect(await importAnswerImage(['/d/late.jpg'], q, () => waiting)).toBeNull();
+    expect(h.imports).toHaveLength(1);
+    expect(h.toasts.at(-1)?.text).toBe('The image is in Assets, but the AI is no longer waiting for that answer.');
+  });
+
+  it('says nothing about a project closed or opened again while the image was added', async () => {
+    h.after = () => (h.state.snapshot = { workspaceKey: 'w2', state: { assets: { assets: {} } } });
+    expect(await importAnswerImage(['/d/mateo.jpg'], q, () => true)).toBeNull();
+    expect(h.toasts).toEqual([]);
+  });
+
+  it('imports a pasted screenshot for the question, and removes the file written for it', async () => {
+    const shot = { type: 'image/png', arrayBuffer: async () => new ArrayBuffer(4) };
+    expect(await importPastedAnswerImage([shot], q, () => true)).toBe('a_Pastedimagepng');
+    expect(h.imports).toEqual([{ paths: ['/tmp/paste/Pasted image.png'], kind: 'image', answering: q }]);
+    expect(h.released).toEqual(['b1']);
   });
 });
