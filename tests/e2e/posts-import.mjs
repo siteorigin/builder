@@ -55,9 +55,12 @@ async function chooseImport(item, answer) {
 step('the review says what the WordPress export would bring, and Cancel brings nothing');
 const before = (await snapshot()).revision;
 await chooseImport(/WordPress export/, { dialog: 'open', paths: [join(wp, 'export.xml')] });
-await modal.getByRole('heading', { name: 'Import 3 posts' }).waitFor({ timeout: 30000 });
+// The export's page comes with its posts (#1847): the starter's About page has its old address, so it goes beside it.
+await modal.getByRole('heading', { name: 'Import 3 posts and 1 page' }).waitFor({ timeout: 30000 });
 const summary = await modal.locator('.import-summary').innerText();
-for (const fact of [/Posts\s+2 published · 1 draft/, /Pictures\s+3 found · 1 missing/, /Into\s+Posts, a new collection at \/blog\//, /From\s+export\.xml \(https:\/\/riverside\.example\)/, /Old addresses\s+5 keep working/, /Categories: News, Workshops · Tag: Bread/, /1 page \(“About us”\): only posts are imported\./]) assert.match(summary, fact, summary);
+for (const fact of [/Posts\s+2 published · 1 draft/, /Pictures\s+3 found · 1 missing/, /Into\s+Posts, a new collection at \/blog\//, /From\s+export\.xml \(https:\/\/riverside\.example\)/, /Old addresses\s+5 keep working · 1 can’t/, /Categories: News, Workshops · Tag: Bread/, /Pages\s+1 published/]) assert.match(summary, fact, summary);
+assert.doesNotMatch(summary, /only posts are imported/, summary);
+assert.match(await modal.getByTestId('post-import-page-row').innerText(), /About us[^]*\/about-2\/[^]*Its old address \(\/about\/\) can’t keep working, because it is the address of the page “[^”]+”\./);
 assert.equal(await modal.getByTestId('post-import-row').count(), 3);
 const winterRow = await modal.getByTestId('post-import-row').first().innerText();
 assert.match(winterRow, /was \/2019\/03\/winter-workshop\//, winterRow);
@@ -102,10 +105,12 @@ assert.deepEqual(s1.state.site.redirects, [
 ]);
 assert.ok(JSON.stringify(spring.body).includes(`"target":"${winter.id}"`), 'a link between imported posts goes to the entry');
 const applied = s1.history.entries.filter((e) => e.applied).map((e) => e.label);
-assert.equal(applied.at(-1), 'Import 3 posts', `one change in History: ${applied}`);
+assert.equal(applied.at(-1), 'Import 3 posts and a page', `one change in History: ${applied}`);
+const aboutPage = Object.values(s1.state.pages).find((p) => p.route === '/about-2/');
+assert.equal(aboutPage?.title, 'About us', 'the export’s page is a page of the site beside the address it had');
 await win.locator('.post-body').waitFor();
 assert.match(await win.locator('.post-body').innerText(), /Join us for a bread-making workshop/, 'the first post opens in the writer');
-assert.match(await win.locator('.toast').filter({ hasText: 'Imported 3 posts' }).innerText(), /Imported 3 posts/);
+assert.match(await win.locator('.toast').filter({ hasText: 'Imported 3 posts' }).innerText(), /Imported 3 posts and 1 page/);
 
 step('Undo takes the whole import back, and Redo brings it again');
 const undo = await win.evaluate(() => window.builder.project.undo());

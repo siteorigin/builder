@@ -1,6 +1,7 @@
 /**
  * Importing a WordPress export again through the controller (#1519): the review counts the posts already in the
  * project, skipping them changes nothing, and the author's choice to update them reaches the import, as one change.
+ * An import into Posts brings the export's pages too (#1847).
  */
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -8,7 +9,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PostImportPreview } from '@shared/api';
 
-const env = vi.hoisted(() => ({ userData: '' }));
+const env = vi.hoisted(() => ({ userData: '', withPages: [] as boolean[] }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -20,7 +21,11 @@ vi.mock('electron', () => ({
 // The import reader, read here rather than in its own process, with what the controller hands it.
 vi.mock('../../src/main/posts-import/process', async () => {
   const { readWordPress } = await import('../../src/main/posts-import/wxr');
-  return { postReader: { read: (_kind: string, file: string, pages: never, known: never) => readWordPress(file, pages, undefined, known), stop: () => undefined }, stopPostReads: () => undefined };
+  const read = (_kind: string, file: string, pages: never, known: never, withPages?: boolean) => {
+    env.withPages.push(!!withPages);
+    return readWordPress(file, pages, undefined, known, withPages);
+  };
+  return { postReader: { read, stop: () => undefined }, stopPostReads: () => undefined };
 });
 
 const { Controller } = await import('../../src/main/controller');
@@ -38,6 +43,7 @@ const temp = (name: string) => {
 };
 beforeEach(() => {
   env.userData = temp('userdata');
+  env.withPages = [];
 });
 afterEach(async () => {
   for (const c of controllers.splice(0)) await c.close();
@@ -92,7 +98,7 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     // The same export again: every post is known, and skipping them is no change at all.
     const again = await review(c, file);
     expect(again).toMatchObject({ existing: 3, pictures: 0, problems: [], update: { posts: 3, problems: [] } });
-    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toEqual({ ok: true, imported: 0, updated: 0 });
+    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toEqual({ ok: true, imported: 0, updated: 0, importedPages: 0 });
     expect(c.snapshot()!.revision).toBe(revision);
     expect(posts(c)).toEqual(before);
 
@@ -142,5 +148,33 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     expect(await c.commitPostImport(again.id, key(), false, 'skip')).toMatchObject({ ok: true, imported: 1, updated: 0 });
     expect(posts(c).map((e) => e.title)).toContain('Autumn');
     expect(Object.keys(c.snapshot()!.state.collections.posts.settings.taxonomies.tags.terms)).toEqual(['bread']);
+  });
+
+  it('brings the export’s pages with an import into Posts, in the same change, and none into another collection (#1847)', async () => {
+    const c = await open();
+    const file = join(await exportFolder(), 'export.xml');
+    const key = () => c.snapshot()!.workspaceKey;
+    const pagesBefore = Object.keys(c.snapshot()!.state.pages);
+    const p = await review(c, file);
+    expect(env.withPages).toEqual([true]);
+    expect(p.pages.map((x) => [x.title, x.route, x.oldPath, !!x.existing])).toEqual([['About us', '/about/', '/about/', false]]);
+    expect(p.pageAddresses).toEqual({ kept: 1, pending: 0, lost: 0 });
+    expect(p.skipped).toEqual(['1 post (“Old post”) in the trash or never started.']);
+    const r = await c.commitPostImport(p.id, key(), false);
+    expect(r).toMatchObject({ ok: true, imported: 3, updated: 0, importedPages: 1 });
+    const about = Object.values(c.snapshot()!.state.pages).find((x) => x.route === '/about/')!;
+    expect(about.title).toBe('About us');
+    expect(c.snapshot()!.history.undoLabel).toBe('Import 3 posts and a page');
+    // One change: undoing it takes the page away with the posts.
+    expect((await c.stepHistory(r.entryId!, 'undo', { revision: r.revision }, key())).ok).toBe(true);
+    expect(Object.keys(c.snapshot()!.state.pages)).toEqual(pagesBefore);
+    // Into another collection, the export's posts alone come, and its pages are named as left out.
+    const notices = await c.apply({ operations: [{ type: 'collection.create', collectionId: 'notices', name: 'Notices', kind: 'editorial', route: '/notices/', pages: { detail: true, archive: true } }] });
+    expect(notices.ok).toBe(true);
+    const into = await c.reviewPostImport('wordpress', key(), 'notices', file);
+    if (!into.ok) throw new Error(into.message);
+    expect(env.withPages).toEqual([true, false]);
+    expect(into.preview.pages).toEqual([]);
+    expect(into.preview.skipped).toContain('1 page (“About us”): pages come in only when posts are imported into Posts.');
   });
 });

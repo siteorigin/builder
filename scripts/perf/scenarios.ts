@@ -7471,16 +7471,17 @@ async function choosePostsImport(ctx: ScenarioContext, file: string): Promise<vo
 /** The review of the export, open and saying what it would bring; the digest of what it shows. */
 async function checkPostsReview(ctx: ScenarioContext, created: boolean): Promise<number> {
   const modal = ctx.win.locator('.modal');
-  await modal.getByRole('heading', { name: `Import ${WP_POSTS.toLocaleString('en-US')} posts`, exact: true }).waitFor({ timeout: POSTS_REVIEW_MS });
+  // The export's pages come with its posts (#1847), each at its own old address.
+  await modal.getByRole('heading', { name: `Import ${WP_POSTS.toLocaleString('en-US')} posts and ${WP_PAGES} pages`, exact: true }).waitFor({ timeout: POSTS_REVIEW_MS });
   const summary = await modal.locator('.import-summary').innerText();
   const facts = [
     new RegExp(`Posts\\s+${(WP_POSTS - WP_DRAFTS).toLocaleString('en-US')} published · ${WP_DRAFTS} drafts`),
     new RegExp(`Pictures\\s+${WP_PICTURES} found`),
     created ? /Into\s+Posts, a new collection at \/blog\// : /Into\s+Posts at \/blog\//,
     /From\s+export\.xml \(https:\/\/harbour-notes\.example\)/,
-    new RegExp(`Old addresses\\s+${(WP_POSTS - WP_DRAFTS).toLocaleString('en-US')} keep working`),
-    new RegExp(`${WP_PAGES} pages \\(“About us”[^)]*\\): only posts are imported\\.`),
-    new RegExp(`${WP_MENU_ITEMS} menu items: only posts are imported\\.`)
+    new RegExp(`Pages\\s+${WP_PAGES} published`),
+    new RegExp(`Old addresses\\s+${(WP_POSTS - WP_DRAFTS + WP_PAGES).toLocaleString('en-US')} keep working`),
+    new RegExp(`${WP_MENU_ITEMS} menu items: only posts and pages are imported\\.`)
   ];
   for (const fact of facts) expect(fact.test(summary), `the review does not say ${fact.source}: ${summary.replace(/\s+/g, ' ').slice(0, 400)}`);
   expect(!summary.includes('missing'), 'the review says pictures are missing');
@@ -7566,7 +7567,7 @@ export const postsImport: Scenario = {
     const added = Object.values(after.state.collections.posts?.entries ?? {}).filter((e) => !before.state.collections.posts?.entries[e.id]);
     expect(added.length === WP_POSTS, `the import added ${added.length} posts, not ${WP_POSTS} (the collection had ${had})`);
     expect(after.revision === before.revision + 1, `the import moved the project ${after.revision - before.revision} revisions, not one`);
-    expect(after.history.entries.filter((e) => e.applied).at(-1)?.label === `Import ${WP_POSTS} posts`, 'the import is not the last step in History');
+    expect(after.history.entries.filter((e) => e.applied).at(-1)?.label === `Import ${WP_POSTS} posts and ${WP_PAGES} pages`, 'the import is not the last step in History');
     expect(added.filter((e) => e.draft).length === WP_DRAFTS, `the import added ${added.filter((e) => e.draft).length} drafts, not ${WP_DRAFTS}`);
     const pictures = Object.keys(after.state.assets.assets).length - Object.keys(before.state.assets.assets).length;
     expect(pictures === WP_PICTURES, `the import added ${pictures} pictures, not ${WP_PICTURES}`);

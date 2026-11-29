@@ -4917,9 +4917,9 @@ export class Controller {
         const updated = plan.posts.filter((p) => p.existing).length;
         const n = plan.posts.length - updated;
         // As the review's button says it: "Import 3 posts and update 2", "Update a post", "Import 2 posts and 3 pages".
-        const made = [n ? (n === 1 ? 'a post' : `${n} posts`) : '', newPages ? (newPages === 1 ? 'a page' : `${newPages} pages`) : ''].filter(Boolean).join(' and ');
+        const brings = [n ? (n === 1 ? 'a post' : `${n} posts`) : '', newPages ? (newPages === 1 ? 'a page' : `${newPages} pages`) : ''].filter(Boolean).join(' and ');
         const updates = updated === 1 ? 'a post' : `${updated} posts`;
-        const label = !updated ? `Import ${made}` : !made ? `Update ${updates}` : newPages ? `Import ${made}, and update ${updates}` : `Import ${made} and update ${updated}`;
+        const label = !updated ? `Import ${brings}` : !brings ? `Update ${updates}` : newPages ? `Import ${brings}, and update ${updates}` : `Import ${brings} and update ${updated}`;
         const operations = planOperations(plan, assetIds, added, { addToNavigation });
         const r = await s.apply({ operations, expectedRevision: pending.revision }, { label, source: 'user' });
         if (!r.ok) {
