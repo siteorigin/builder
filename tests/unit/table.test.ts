@@ -26,7 +26,7 @@ import { selectionTools } from '@agent/selection';
 import { agentProps, compactNode, catalogueIndex } from '@agent/context';
 import { OP_REACH } from '@agent/scope';
 import { checkHeld, fieldKey, readField, shownField, tableRowNameEdit, typedText } from '../../src/renderer/src/lib/held';
-import { addColumnNote, addRowNote, focusAfterRemove, readTable, removeColumnNote, rowTitle, tableCount, tableMoveAnnouncement, tableMoveFocus } from '../../src/renderer/src/lib/table-editor';
+import { ALIGN_OPTIONS, addColumnNote, addRowNote, cellSource, cellText, columnAlignment, focusAfterRemove, readTable, removeColumnNote, rowTitle, tableCount, tableMoveAnnouncement, tableMoveFocus } from '../../src/renderer/src/lib/table-editor';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -488,6 +488,19 @@ describe('the table editor’s wording and focus', () => {
     expect(rowTitle(TIMETABLE, { id: 'row_x', cells: spanned({}) }, 3)).toBe('Row 4');
     expect(tableCount(TIMETABLE)).toBe('3 columns · 3 rows');
     expect(tableCount({ columns: [TIMETABLE.columns[0]], rows: [TIMETABLE.rows[0]] })).toBe('1 column · 1 row');
+  });
+
+  it('shows a cell’s words in the grid and its text form in its field, and each column’s alignment (issue #1901)', () => {
+    const pages = { pg_visit: { id: 'pg_visit', route: '/visit/' } };
+    const row = { id: 'row_1', cells: { col_a: [{ text: 'Book', strong: true, link: { type: 'page' as const, target: 'pg_visit' } }, { text: ' or *call*' }] } };
+    expect(cellText(row, 'col_a')).toBe('Book or *call*');
+    expect(cellSource(row, 'col_a', pages)).toBe('[**Book**](/visit/) or \\*call\\*');
+    expect(cellSource(row, 'col_missing', pages)).toBe('');
+    expect(ALIGN_OPTIONS.map((o) => o.value)).toEqual(['start', 'center', 'end']);
+    expect(TIMETABLE.columns.map(columnAlignment)).toEqual(['start', 'start', 'start']);
+    expect(columnAlignment({ id: 'col_p', label: 'Price', align: 'end' })).toBe('end');
+    // A row is named by its cells' words, never their marks or destinations.
+    expect(rowTitle({ columns: [{ id: 'col_a', label: 'A' }], rows: [row] }, row, 0)).toBe('Book or *call*');
   });
 
   it('reads an odd value without failing', () => {
