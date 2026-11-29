@@ -17,6 +17,7 @@ import { assignedTermIds, collectionKind, entryRoute, hasDetailPages, inSiteFeed
 import { syncedRefusal } from '@shared/collection-grant';
 import { ENTRY_LINK_PREFIX, entryTarget, isImageBlock, richTextToMarkdown, type RichBlock, type RichText } from '@shared/richtext';
 import { sha256Hex } from '@shared/sha256';
+import { libraryAlt } from '@shared/asset-alt';
 import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeRichText } from '@engine/values';
 import { fieldError, type FieldIssue } from './macros';
 import type { JsonSchema } from './propschema';
@@ -106,7 +107,7 @@ export type UpsertEntryArgs = z.infer<typeof UPSERT_ENTRY_ARGS>;
 const BLOCK_EDIT_FORMAT =
   "To change one paragraph, heading, quote or list alone, send blockEdit: its block and hash from the read's blocks, that read's revision, and the whole block again as Markdown with the change made, once you have read it to its end. Every other block, pictures included, stays as it is, with its block and hash, at the revision the result gives; text after the block moves, so read again for any part not yet read. After STALE_REVISION, read that part again and use what it returns.";
 const BODY_FORMAT =
-  'Each line of body is a block: a paragraph, "## " or "### " a heading, "- " or "1. " a list item, "> " a quote, with **bold**, *italic* and [label](/route/, https://… or entry:en_…) links. A picture line (![…](asset:…)) is placed by the author: keep each one exactly as read (its alt text and caption cannot be changed here), on a line of its own, where it belongs.';
+  'Each line of body is a block: a paragraph, "## " or "### " a heading, "- " or "1. " a list item, "> " a quote, with **bold**, *italic* and [label](/route/, https://… or entry:en_…) links. A picture is a line of its own: keep each one already there exactly as read (its alt text and caption cannot be changed here); add a library image as ![alt](asset:<assetId>) or ![alt](asset:<assetId> "caption"), with an assetId from search_assets or an attached image.';
 
 export const LIST_ENTRIES_DESCRIPTION = `List a collection's entries (blog posts, projects), ${ENTRY_LIST_PAGE} at a time in the collection's order, drafts included: each entry's ID, title, date and whether it is a draft. Call again with offset set to next for more.`;
 export const LIST_ENTRIES_BRIEF = `${ENTRY_LIST_PAGE} entries at a time: ID, title, date, draft. More: offset=next.`;
@@ -384,33 +385,52 @@ function pictureIn(text: string): string | null {
   return m ? m[1] : null;
 }
 
+/** A picture the call adds: one whole line, its alt text escaped as a read writes it, then a caption if it has one. */
+const NEW_PICTURE = /^!\[((?:\\.|[^\\[\]\r\n])*)\]\(asset:([^\s()"'<>]+)(?: "([^"\r\n]*)")?\)$/;
+
 /**
  * The text a call sent, as the operation takes it: a picture line exactly as read from the entry becomes that picture
- * again (a picture is placed with the library picker, never typed), in the order the lines put them. Any other picture
- * line is refused: one altered would otherwise lose its change, or be written as text in the picture's place.
+ * again, in the order the lines put them, and a picture line naming a library image the entry has no picture of left to
+ * place adds that image (#1960). Any other picture line is refused: one altered would otherwise lose its change (a
+ * picture's words are the author's to change), or be written as text in the picture's place.
  */
-function bodyValue(lines: string[], current: RichText, pages: ProjectState['pages'], issues: FieldIssue[]): Array<string | RichBlock> {
+function bodyValue(lines: string[], current: RichText, state: ProjectState, issues: FieldIssue[]): Array<string | RichBlock> {
   const pictures = current.filter(isImageBlock);
   // Each picture as a read wrote it: the same image placed twice, with its own caption, is told apart by its line.
-  const read = pictures.map((p) => richTextToMarkdown([p], pages));
+  const read = pictures.map((p) => richTextToMarkdown([p], state.pages));
   const used = new Set<number>();
-  return lines.map((raw, i) => {
+  // Every line kept as read takes its picture first, so a new line before it is never read as that picture altered.
+  const kept = lines.map((raw) => {
     const line = raw.trim();
     const at = read.findIndex((r, j) => !used.has(j) && r === line);
-    if (at >= 0) {
-      used.add(at);
-      return structuredClone(pictures[at]);
-    }
-    // The whole element, however its lines fall: the engine would write any of it as text.
-    const assetId = pictureIn(raw);
+    if (at >= 0) used.add(at);
+    return at;
+  });
+  // The pictures placed so far, as a read would write each: a new one that reads the same is a repeat.
+  const placed = new Set(kept.filter((j) => j >= 0).map((j) => read[j]));
+  return lines.map((raw, i) => {
+    if (kept[i] >= 0) return structuredClone(pictures[kept[i]]);
+    // The whole element, however its lines fall: the engine would write any of it as text. A well-formed line names its
+    // picture itself: its alt text, escaped, could spell another.
+    const made = NEW_PICTURE.exec(raw.trim());
+    const assetId = made ? made[2] : pictureIn(raw);
     if (assetId === null) return raw;
-    issues.push({
-      field: `body[${i}]`,
-      message: pictures.some((p) => p.assetId === assetId)
-        ? "this picture line does not match a picture of the entry that is still to be placed. A picture's alt text and caption are changed by the author in the editor: send each picture line exactly as read, once, as a body line of its own, or leave it out to remove that picture"
-        : `the entry has no picture "${assetId}" to keep here. Pictures are added by the author; keep each picture line as read, or leave it out to remove that picture`
-    });
-    return raw;
+    const refuse = (message: string) => (issues.push({ field: `body[${i}]`, message }), raw);
+    // A picture still to be placed, or a line already placed as often as the entry has it: an altered or repeated one.
+    if (read.includes(raw.trim()) || pictures.some((p, j) => !used.has(j) && p.assetId === assetId))
+      return refuse("this picture line does not match a picture of the entry that is still to be placed. A picture's alt text and caption are changed by the author in the editor: send each picture line exactly as read, once, as a body line of its own, or leave it out to remove that picture");
+    if (!made) return refuse('write a picture as a body line of its own, with nothing around it: ![alt](asset:<assetId>) or ![alt](asset:<assetId> "caption"), a caption holding no double quote');
+    const [, written, id, caption] = made;
+    const asset = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id] : undefined;
+    if (asset?.kind !== 'image') return refuse(`no library image has the assetId "${id}". Use an assetId search_assets returns`);
+    // As the writer asks of a picture it places: described, by the call or by the library.
+    const alt = written.replace(/\\([\\*[\]])/g, '$1').trim() || libraryAlt(asset);
+    if (!alt) return refuse(`describe this picture in its brackets: the library suggests no alt text for "${asset.name}"`);
+    const picture: RichBlock = { type: 'image', assetId: id, alt, ...(caption?.trim() ? { caption: caption.trim() } : {}) };
+    const words = richTextToMarkdown([picture], state.pages);
+    if (placed.has(words)) return refuse('this picture is already in the text with the same words: send its line once');
+    placed.add(words);
+    return picture;
   });
 }
 
@@ -421,7 +441,7 @@ function bodyValue(lines: string[], current: RichText, pages: ProjectState['page
  */
 function blockEditValue(edit: NonNullable<UpsertEntryArgs['blockEdit']>, body: RichText, state: ProjectState, issues: FieldIssue[]): RichText | null {
   const issue = (message: string) => (issues.push({ field: 'blockEdit.text', message }), null);
-  if (pictureIn(edit.text) !== null) return issue('a picture is placed by the author, never typed: send the block of text alone, and leave the pictures to stay where they are');
+  if (pictureIn(edit.text) !== null) return issue('blockEdit changes text alone: send the block without a picture, and add a picture with body');
   const store = (v: unknown): RichText | string => {
     try {
       return normalizeRichText(v, state, 'the block', undefined, { entries: true });
@@ -627,7 +647,7 @@ export async function runUpsertEntry(args: UpsertEntryArgs, host: ToolHost, call
   const terms = termsValue(collection, categories, groupings, issues);
   if (terms) fields.terms = terms.terms;
   if (values?.length) fields.values = valuesOf(collection, values, issues, entry, state.assets.assets);
-  if (body) fields.body = bodyValue(body, Array.isArray(entry?.body) ? entry.body : [], state.pages, issues);
+  if (body) fields.body = bodyValue(body, Array.isArray(entry?.body) ? entry.body : [], state, issues);
   if (edited) fields.body = edited;
   if (entry && !Object.keys(fields).length) issues.push({ field: 'arguments', message: 'send at least one field to change' });
   if (issues.length) return fieldError(issues, 'Nothing was applied.');

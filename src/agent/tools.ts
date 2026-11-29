@@ -813,14 +813,16 @@ function runTools(opts: {
   if (opts.ask) return { tools: askTools(state, codeEnabled, opts.entry, opts.layout, !focused || !!opts.sourceRequest, focused), mode: 'ask', focused };
   // One collection layout, for every model: nothing else is in reach, and nothing widens it.
   if (opts.layout) return { tools: layoutTools(state, opts.layout.owner, focused), mode: 'layout', focused };
-  // One post, for every model: its text read a part at a time and written back, and the author to ask for more. Nothing
-  // names another entry, nor creates one.
+  // One post, for every model: its text read a part at a time and written back, the library's images, and the author to
+  // ask for more. Nothing names another entry, nor creates one.
   if (opts.entry) {
     const pinned = collectionToolSchemas(state, opts.entry);
     return {
       tools: [
         { name: 'read_collection_entry', ...describe('read_collection_entry'), parameters: pinned.read },
         { name: 'upsert_collection_entry', description: UPSERT_PINNED_ENTRY_DESCRIPTION, brief: UPSERT_PINNED_ENTRY_BRIEF, parameters: pinned.upsert },
+        // The post's pictures are library images, named by assetId (#1960).
+        plainTool('search_assets'),
         plainTool('request_clarification')
       ],
       mode: 'entry',
