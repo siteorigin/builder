@@ -5263,7 +5263,8 @@ export class Controller {
     const s = this.session;
     if (!s) throw new Error('No project is open.');
     if (kind === 'component') return this.readSource(id).source;
-    const page = kind === 'page' && typeof id === 'string' && Object.hasOwn(s.state.pages, id) ? s.state.pages[id] : undefined;
+    if (kind !== 'page') throw new Error('Unknown source kind.');
+    const page = typeof id === 'string' && Object.hasOwn(s.state.pages, id) ? s.state.pages[id] : undefined;
     if (!page) throw new Error('Unknown page.');
     return generatePage(s.state, page, {});
   }

@@ -14,11 +14,12 @@ vi.mock('electron', () => ({
 
 const { Controller } = await import('../../src/main/controller');
 
-/** A controller with a stand-in session that has no components or pages, and records each restore. */
+/** A controller with a stand-in session holding one code component, `hero`, and no pages, recording each restore. */
 function withSession() {
   const c = new Controller(() => null);
   const restored: string[] = [];
-  c.session = { state: { components: {}, pages: {} }, restoreGeneratedFile: async (p: string) => void restored.push(p) } as never;
+  const hero = { id: 'hero', kind: 'code', owner: 'project', source: '<h1>Hero</h1>\n' };
+  c.session = { state: { components: { hero }, pages: {} }, restoreGeneratedFile: async (p: string) => void restored.push(p) } as never;
   return { c, restored };
 }
 
@@ -43,7 +44,9 @@ describe('source requests from the renderer', () => {
 
   it('refuses a component id that is missing, not a string, or only on the prototype', async () => {
     const { c } = withSession();
-    for (const id of ['toString', '__proto__', 'constructor', 'hasOwnProperty', 'gone', undefined, 42, null, {}]) {
+    expect(c.readSource('hero').source).toBe('<h1>Hero</h1>\n');
+    expect(c.generatedSource('component', 'hero')).toBe('<h1>Hero</h1>\n');
+    for (const id of ['toString', '__proto__', 'constructor', 'hasOwnProperty', 'gone', undefined, 42, null, {}, ['hero']]) {
       await plainError(() => c.readSource(id), 'Unknown component.');
       await plainError(() => c.generatedSource('component', id), 'Unknown component.');
     }
@@ -51,12 +54,12 @@ describe('source requests from the renderer', () => {
 
   it('refuses a page id that is missing, not a string, or only on the prototype', async () => {
     const { c } = withSession();
-    for (const id of ['nonexistent_page_id', 'toString', '__proto__', 'valueOf', undefined, 7, null, []]) await plainError(() => c.generatedSource('page', id), 'Unknown page.');
+    for (const id of ['nonexistent_page_id', 'toString', '__proto__', 'valueOf', 'hero', undefined, 7, null, [], ['home']]) await plainError(() => c.generatedSource('page', id), 'Unknown page.');
   });
 
-  it('refuses a kind it does not know', async () => {
+  it('refuses a kind it does not know, even for an id that is a real component', async () => {
     const { c } = withSession();
-    for (const kind of ['section', undefined, 1, 'toString']) await plainError(() => c.generatedSource(kind, 'home'), 'Unknown page.');
+    for (const kind of ['section', undefined, 1, 'toString', ['component']]) await plainError(() => c.generatedSource(kind, 'hero'), 'Unknown source kind.');
   });
 
   it('refuses a generated file path that is not a string, and passes a string through', async () => {
