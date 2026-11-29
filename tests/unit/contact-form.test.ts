@@ -78,7 +78,17 @@ window.snapshotRegistrations = () => [...registrations].map((r) => ({ id: r.id, 
 window.captureSnapshots = () => Object.fromEntries([...registrations].map((r) => [r.id, JSON.stringify(r.capture() ?? null)]));
 window.restoreSnapshots = (values) => {
 	for (const r of registrations) if (values && Object.hasOwn(values, r.id)) r.restore(JSON.parse(values[r.id]));
-};`;
+};
+// SvelteKit's afterNavigate: on mounting, then after each navigation the router makes (window.navigated()).
+const arrivals = new Set();
+export function afterNavigate(callback) {
+	onMount(() => {
+		arrivals.add(callback);
+		callback();
+		return () => arrivals.delete(callback);
+	});
+}
+window.navigated = () => arrivals.forEach((callback) => callback());`;
 
 /** `$app/state`: the page the router is on, which a test can move to stand for another page of the site. */
 const STATE_STUB = `export const page = {
@@ -1216,7 +1226,7 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await post.respond(200);
         await expect.poll(status).toBe(SENT);
         expect(await page.locator('fieldset.so-form__choices input:checked').count()).toBe(0);
-        expect(await page.evaluate<number>(`document.querySelector('main form input[type="file"]').files.length`)).toBe(0);
+        expect(await page.evaluate<number>(`document.getElementById([...document.querySelectorAll('main form label')].find((l) => l.textContent.trim() === 'Floor plan').htmlFor).files.length`)).toBe(0);
       });
     }, 20_000);
 
@@ -1301,6 +1311,22 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
           expect(new URL(page.url()).pathname).toBe('/contact/');
         });
       }
+      // A form in the footer stays as the visitor moves on: away and back to the page it was sent on, its late reply takes
+      // them nowhere.
+      await withForm({}, async ({ page, nextPost, inShell }) => {
+        await inShell(props);
+        const footer = page.locator('#shell form');
+        await footer.getByLabel('Name').fill('Ada');
+        await footer.getByLabel('Email').fill('ada@example.com');
+        await footer.getByLabel('Message').fill('Hello');
+        await footer.locator('.so-form__send').click();
+        const post = await nextPost();
+        await page.evaluate('window.navigated(); window.navigated()');
+        await post.respond(200);
+        await expect.poll(() => page.locator('#shell .so-form__status[role="status"]').innerText()).toBe(SENT);
+        await page.waitForTimeout(250);
+        expect(new URL(page.url()).pathname).toBe('/contact/');
+      });
       // A visitor who left and came back to the same page has a new form: the old one's late reply takes them nowhere.
       await withForm(props, async ({ page, field, button, nextPost, leave, arrive }) => {
         await field('Name').fill('Ada');
@@ -1358,7 +1384,7 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await arrive([props], kept);
         expect(await field('Name').inputValue()).toBe('Ada');
         expect(await page.evaluate<string[]>(`[...document.querySelectorAll('fieldset.so-form__choices input:checked')].map((el) => el.value)`)).toEqual(['Kitchen', 'Garden']);
-        expect(await page.evaluate<number>(`document.querySelector('main form input[type="file"]').files.length`)).toBe(0);
+        expect(await page.evaluate<number>(`document.getElementById([...document.querySelectorAll('main form label')].find((l) => l.textContent.trim() === 'Floor plan').htmlFor).files.length`)).toBe(0);
         // A group the visitor has already answered on the page keeps their answer over the kept one.
         await leave();
         await arrive([props]);

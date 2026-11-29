@@ -190,17 +190,17 @@ export function adaptFormSource(source: string): string | null {
 \t// What the visitor and the agent filled in: a hidden field is the page's, and follows the visitor to another page. A
 \t// file chooser by the files it holds (another file of the same name is another answer).
 \tconst so_values = (form) => JSON.stringify(so_controls(form).filter((el) => el.type !== 'hidden').map((el) => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.type === 'file' ? [...(el.files ?? [])].map((f) => [f.name, f.size, f.type, f.lastModified]) : el.value)));
-\t// What follows the emptying of a sent message (the page after sending), held while the emptying waits.
+\t// What follows the emptying of a sent message (the page after sending), held with that send's emptying while it waits,
+\t// so a later send never takes it over.
 \tlet so_then = null;
-\tconst so_after = (next) => (so_told ? (so_then = next) : next());
+\tconst so_after = (next) => (so_told && so_then ? (so_then.next = next) : next());
 \tfunction so_reset(form) {
 \t\tconst expected = so_sent;
+\t\tconst held = (so_then = { next: null });
 \t\tconst reset = () => {
-\t\t\tconst then = so_then;
-\t\t\tso_then = null;
 \t\t\tif (expected === null || so_values(form) === expected) {
 \t\t\t\tHTMLFormElement.prototype.reset.call(form);
-\t\t\t\tthen?.();
+\t\t\t\theld.next?.();
 \t\t\t}
 \t\t\t// Kept as typed, the message sent is still done with: the page's draft keeper hears so, as from a reset. The
 \t\t\t// visitor stays with what they typed.
