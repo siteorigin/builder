@@ -1,6 +1,6 @@
 import type { ComponentDefinition, GraphNode, ResponsiveStyles, StyleScope, StyleValue, TokenDef, TokenGroup, TokenValue } from '@shared/types';
 import { isBinding, parseStyleScopeKey } from '@shared/types';
-import { STATE_WORDS, STYLE_PROP_MAP, followToken } from '@shared/styles';
+import { STATE_WORDS, STYLE_PROP_MAP, followToken, isStylePropRef } from '@shared/styles';
 import { parseColor } from '@shared/color';
 import { isNamedColor } from '@shared/color-names';
 import { richTextToPlain, toRichText } from '@shared/richtext';
@@ -70,9 +70,12 @@ function lengthPx(v: unknown): number | null {
 
 const sameLength = (a: string, b: unknown) => typeof b === 'string' && (a.trim().toLowerCase() === b.trim().toLowerCase() || (lengthPx(a) !== null && lengthPx(a) === lengthPx(b)));
 
-/** Whether a style value draws something: a literal other than a reset, or a site style. A binding is not a style. */
+/**
+ * Whether a style value draws something: a literal other than a reset, a site style, or a site style property each
+ * placement chooses (see isStylePropRef). A content binding is not a style.
+ */
 const sets = (v: unknown) =>
-  typeof v === 'string' ? !RESET_VALUES.has(v.trim().toLowerCase()) : typeof v === 'number' ? v !== 0 : !!v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string';
+  typeof v === 'string' ? !RESET_VALUES.has(v.trim().toLowerCase()) : typeof v === 'number' ? v !== 0 : isStylePropRef(v) || (!!v && typeof v === 'object' && typeof (v as { token?: unknown }).token === 'string');
 
 const quoted = (text: string) => `“${text.length > 50 ? `${text.slice(0, 47).trimEnd()}…` : text}”`;
 const layer = (n: GraphNode, fallback: string) => (typeof n.name === 'string' && n.name ? `“${n.name}”` : fallback);

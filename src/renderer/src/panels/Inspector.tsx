@@ -131,7 +131,7 @@ import { EntryBoundNote, EntryFieldsSection } from './EntryFields';
 import { ListSourceSwitch, LoopSourceControls } from './CollectionListControls';
 import { loopMembers } from '@engine/collection-sources';
 import { sampleEntries } from '../lib/template-view';
-import { isHeadingLevel, newStyleProperty, placementOrder, variantStylable, type StyleTarget } from '../lib/component-contract';
+import { MAX_PROPERTIES, isHeadingLevel, newStyleProperty, placementOrder, variantStylable, type StyleTarget } from '../lib/component-contract';
 import { useAskAiKeys } from '../lib/ask-ai-key';
 
 type Tokens = ReturnType<typeof effectiveTokens>;
@@ -2778,13 +2778,21 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
    * every placement starts on the site style the element shows now.
    */
   const followNew = (option?: { axis: string; variant: string }) => (property: string, start: StyleValue | undefined, inState?: StyleState) => {
-    const plan = newStyleProperty(state, def, node, property, start);
+    // Planned on the project as it is now, and applied only to that revision: a name taken meanwhile is never reused.
+    const snap = getState().snapshot;
+    const now = snap?.state.components[def.id];
+    const at = now?.tree?.nodes[node.id];
+    const plan = snap && now && at ? newStyleProperty(snap.state, now, at, property, start) : null;
     if (!plan) return;
     void applyOps(
       [plan.operation, { type: 'node.setStyle', owner, nodeId: node.id, ...(option ? { variant: option.variant, axis: option.axis } : {}), ...styleAt(scope, inState), property, value: { $prop: plan.prop } }],
-      `Let each placement choose ${styleWords(property)}${inState ? ` ${STATE_WORDS[inState]}` : ''} of ${subjectWords(state, refTo(owner, node.id))}`
+      `Let each placement choose ${styleWords(property)}${inState ? ` ${STATE_WORDS[inState]}` : ''} of ${subjectWords(state, refTo(owner, node.id))}`,
+      undefined,
+      snap!.revision
     );
   };
+  // At the most properties a component can have, no new one is offered.
+  const canAddProperty = Object.keys(def.properties).length < MAX_PROPERTIES;
   // The look the Style section styles: one option of a choice placements make, or the base design.
   const target = useVariantStyle(def);
   const lookable = variantStylable(def, node);
@@ -3051,7 +3059,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
               gridChild={gridChild}
               grouped={inGroupAt(state, owner, node.id)}
               properties={followable}
-              onNewProperty={followNew(look)}
+              onNewProperty={canAddProperty ? followNew(look) : undefined}
               onSet={(property, value, expectedRevision, inState) =>
                 commitOps(
                   [{ type: 'node.setStyle', owner, nodeId: node.id, variant: look.variant, axis: look.axis, ...styleAt(scope, inState), property, value }],
@@ -3099,7 +3107,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
           grouped={inGroupAt(state, owner, node.id)}
           image={defImage}
           properties={followable}
-          onNewProperty={followNew()}
+          onNewProperty={canAddProperty ? followNew() : undefined}
           onSet={(property, value, expectedRevision, inState) => {
             // Resetting a value restores the original design's value, when there is one.
             const restore = value === null ? original?.[styleScopeKey(scope, inState)]?.[property] : undefined;

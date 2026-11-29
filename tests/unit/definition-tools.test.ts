@@ -111,6 +111,20 @@ describe('choosing the definition tools', () => {
     expect(wire(focused.tools) * 3).toBeLessThan(wire(widened.tools));
   });
 
+  it('adds a site style property and makes a style follow it, which the style tool offers once it exists (#1801)', async () => {
+    const { session, id } = await hero();
+    const host = hostFor(session, authorityOf(session.state, id, null));
+    const followed = (state: ProjectState) =>
+      (prop(tool(definitionTools(state, { definitionId: id })!, 'style_definition_element'), 'styles').items!.properties!.value.anyOf ?? []).find((v) => v.properties?.$prop)?.properties!.$prop.enum;
+    const before = followed(session.state) ?? [];
+    expect(errorOf(await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'accent', label: 'Accent', type: 'token' } })).message).toMatch(/needs the tokenGroup/);
+    expect((await run(host, 'manage_component_prop', { change: { action: 'add', prop: 'accent', label: 'Accent', type: 'token', tokenGroup: 'color', default: 'color.accent' } })).ok).toBe(true);
+    expect(session.state.components[id].properties.accent).toMatchObject({ type: 'token', tokenGroup: 'color', default: { token: 'color.accent' } });
+    expect(followed(session.state)).toEqual([...before, 'accent']);
+    expect((await run(host, 'style_definition_element', { nodeId: 'heading', scope: 'base', styles: [{ property: 'color', value: { $prop: 'accent' } }] })).ok).toBe(true);
+    expect(session.state.components[id].tree!.nodes.heading.styles?.base?.color).toEqual({ $prop: 'accent' });
+  });
+
   it("builds each schema from the design's own nodes, properties, parts and variant axes", async () => {
     const { session, id, owner } = await hero();
     const state = session.state;

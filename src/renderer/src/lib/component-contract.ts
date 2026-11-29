@@ -137,27 +137,33 @@ export function bindNewProperty(state: ProjectState, def: ComponentDefinition, n
 }
 
 /**
- * A new site style property one style of a node can follow, so each placement chooses it: the group it picks from (the
- * site style the element uses now decides, where the style takes several) and the token it starts at, so every
- * placement keeps what it showed. Its label is "Heading text color", which Studio can rename. Null when the style takes
- * no site style a property could pick, or the component has no room for another property.
+ * The site style property a style of a node can start following, carrying over the site style it shows now so no
+ * placement changes: that link at full strength, of a group a property it follows can pick from (Side padding's page
+ * gutter cannot: a property could pick any page width). Null otherwise.
  */
-export function newStyleProperty(state: ProjectState, def: ComponentDefinition, node: GraphNode, styleProp: string, start: StyleValue | undefined): { prop: string; operation: EditOperation } | null {
-  if (Object.keys(def.properties).length >= MAX_PROPERTIES || !Object.hasOwn(STYLE_PROP_MAP, styleProp)) return null;
+export function carriedStyleToken(styleProp: string, start: StyleValue | undefined): { token: string; group: TokenGroup } | null {
+  if (!Object.hasOwn(STYLE_PROP_MAP, styleProp) || !start || typeof start !== 'object' || typeof start.token !== 'string' || Object.keys(start).some((k) => k !== 'token')) return null;
   const style = STYLE_PROP_MAP[styleProp];
   const groups: TokenGroup[] = style.tokenGroup === undefined ? [] : Array.isArray(style.tokenGroup) ? style.tokenGroup : [style.tokenGroup];
-  const fits = (g: TokenGroup) => !stylePropBindingError(styleProp, 'new', { type: 'token', tokenGroup: g });
-  const token = start && typeof start === 'object' && typeof start.token === 'string' ? start.token : undefined;
-  const own = groups.find((g) => token?.startsWith(`${g}.`) && fits(g));
-  const group = own ?? groups.find(fits);
-  if (!group) return null;
-  const words = `${nodeName(node)} ${style.label.toLowerCase()}`;
+  const token = start.token;
+  const group = groups.find((g) => token.startsWith(`${g}.`) && !stylePropBindingError(styleProp, 'new', { type: 'token', tokenGroup: g }));
+  return group ? { token, group } : null;
+}
+
+/**
+ * A new site style property one style of a node follows, so each placement chooses it, starting at the site style the
+ * element shows now (see carriedStyleToken). Its label is "Heading text color", which Studio can rename. Null when the
+ * style shows no site style to carry over, or the component has no room for another property.
+ */
+export function newStyleProperty(state: ProjectState, def: ComponentDefinition, node: GraphNode, styleProp: string, start: StyleValue | undefined): { prop: string; operation: EditOperation } | null {
+  const carried = carriedStyleToken(styleProp, start);
+  if (!carried || Object.keys(def.properties).length >= MAX_PROPERTIES) return null;
+  const words = `${nodeName(node)} ${STYLE_PROP_MAP[styleProp].label.toLowerCase()}`;
   const labels = new Set(Object.values(def.properties).map((p) => p.label.trim().toLowerCase()));
   let label = words;
   for (let n = 2; labels.has(label.toLowerCase()); n++) label = `${words} ${n}`;
-  const prop = freeName(toCodeName(label) ?? toCodeName(style.id) ?? 'style', takenPropNames(state, def), validPropName);
-  // Without a token of its group, the property starts on the group's first (see normalizePropSchema).
-  return { prop, operation: { type: 'component.setPropSchema', definitionId: def.id, prop, schema: { type: 'token', label, tokenGroup: group, ...(own ? { default: token } : {}) } } };
+  const prop = freeName(toCodeName(label) ?? toCodeName(styleProp) ?? 'style', takenPropNames(state, def), validPropName);
+  return { prop, operation: { type: 'component.setPropSchema', definitionId: def.id, prop, schema: { type: 'token', label, tokenGroup: carried.group, default: carried.token } } };
 }
 
 /** A property (or one field of an object property) that a node's field can show. */

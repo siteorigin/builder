@@ -4366,6 +4366,8 @@ function moveCodeReservedProps(def: ComponentDefinition, placed: InstanceNode) {
   tree.rootIds.forEach((r) => walk(r));
   // A node not attached to the tree still follows the renamed properties.
   for (const [id, n] of Object.entries(tree.nodes)) if (!seen.has(id)) tree.nodes[id] = rebind(n) as GraphNode;
+  // So does an option's rule that follows one (see isStylePropRef): it is kept with the option, not the node.
+  for (const a of Object.values(def.variantAxes ?? {})) for (const o of Object.values(a?.options ?? {})) if (o?.styles) o.styles = rebind(o.styles) as typeof o.styles;
 }
 
 function createCode(state: ProjectState, op: Op<'component.createCode'>, ctx: ApplyContext): OpResult {

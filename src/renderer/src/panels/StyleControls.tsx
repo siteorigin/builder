@@ -14,6 +14,7 @@ import { BackgroundImageControl, describeBackgroundImage } from './BackgroundIma
 import { DraftInput, InfoTip } from '../components/ui';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { selectedRatio, setState, setViewport, useOverlay, useStore } from '../store';
+import { carriedStyleToken } from '../lib/component-contract';
 import { allSizesReach, readStyleNumber, refinementShown, stateChangeCount, stateUnder, statesWithChanges, styleReached, styleUnder } from '../lib/style-source';
 import { STATE_LABEL, StatePicker } from './StatePicker';
 import { styleRowGroups, withGridChildProps } from '../lib/grid-child';
@@ -890,8 +891,11 @@ function Control({
   // A component property it follows, or may: only one whose every choice the style takes.
   const bound = isStylePropRef(value) ? value : undefined;
   const followable = Object.entries(properties ?? {}).filter(([name, schema]) => schema.type === 'token' && !stylePropBindingError(def.id, name, schema));
+  // A new property carries over the site style in effect (never one a property already paints), so no placement changes.
+  const shown = set ? value : under;
   const groups = def.tokenGroup === undefined ? [] : Array.isArray(def.tokenGroup) ? def.tokenGroup : [def.tokenGroup];
-  const creatable = !!onNewProperty && groups.some((g) => !stylePropBindingError(def.id, 'new', { type: 'token', tokenGroup: g }));
+  const creatable = !!onNewProperty && !isStylePropRef(shown) && groups.some((g) => !stylePropBindingError(def.id, 'new', { type: 'token', tokenGroup: g }));
+  const carried = creatable ? carriedStyleToken(def.id, shown) : null;
   const literal = set && !linked && !bound && !def.options?.some((o) => o.value === String(value));
   const selectValue = drafting || literal ? 'custom' : !set ? '' : linked ? `token:${value.token}` : bound ? `prop:${bound.$prop}` : String(value);
   const custom = selectValue === 'custom';
@@ -962,7 +966,7 @@ function Control({
             // Another site color keeps the strength the link in effect paints at.
             else if (v.startsWith('token:')) onSet(isToken(current) && partStrength(current) && def.kind === 'color' && !bound ? { token: v.slice(6), alpha: current.alpha } : { token: v.slice(6) });
             else if (v.startsWith('prop:')) onSet({ $prop: v.slice(5) });
-            else if (v === 'newprop') onNewProperty?.(current);
+            else if (v === 'newprop' && carried) onNewProperty?.(shown);
             else onSet(v);
           }}
         >
@@ -989,7 +993,11 @@ function Control({
                   {`${schema.label || name} (property)`}
                 </option>
               ))}
-              {creatable && <option value="newprop">Each placement chooses…</option>}
+              {creatable && (
+                <option value="newprop" disabled={!carried}>
+                  {carried ? 'Each placement chooses…' : 'Each placement chooses… (pick a full-strength site style first)'}
+                </option>
+              )}
             </optgroup>
           )}
           {bound && !followable.some(([name]) => name === bound.$prop) && <option value={`prop:${bound.$prop}`}>{describeStyleValue(def, bound, tokens, properties)}</option>}

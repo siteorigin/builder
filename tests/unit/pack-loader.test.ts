@@ -377,6 +377,10 @@ describe('loading a theme pack release', () => {
       (def.properties as Record<string, unknown>).action = { type: 'object', label: 'Action', fields: { label: { type: 'string', label: 'Label', default: '' } }, default: { label: '' } };
       def.tree!.nodes[root].when = { ref: { $prop: 'action', field: 'colour' }, eq: 'red' };
     }), /uses the field "colour" of "action"/],
+    ['a style that follows a property the design does not have (issue #1801)', (d) => edit(d, (m) => {
+      const def = m.components.find((c) => c.componentId === 'media.carousel')!;
+      (def.tree!.nodes.caption as { styles?: unknown }).styles = { base: { color: { $prop: 'missing' } } };
+    }), /node "caption" has a color style that follows "missing": The component has no property "missing"/],
     ['a carousel mark on a list that is no longer a plain list (issue #381)', (d) => edit(d, (m) => {
       const def = m.components.find((c) => c.componentId === 'media.carousel')!;
       (def.tree!.nodes.track as { tag: string }).tag = 'div';
