@@ -88,7 +88,7 @@ async function withPastedPaths<T>(files: File[], use: (paths: string[]) => Promi
     let next = 0;
     return await use(found.map((p) => p ?? staged[next++]).filter((p): p is string => !!p));
   } catch (e) {
-    toast(`The pasted image couldn’t be added: ${e instanceof Error ? e.message : String(e)}`, 'error');
+    if (here()) toast(`The pasted image couldn’t be added: ${e instanceof Error ? e.message : String(e)}`, 'error');
     return null;
   } finally {
     if (batch) void api.project.releasePastedImages(batch).catch(() => undefined);
@@ -113,7 +113,9 @@ type StillAsked = () => boolean;
  */
 export async function importAnswerImage(paths: string[] | undefined, q: AnsweredQuestion, stillAsked: StillAsked): Promise<string | null> {
   if (paths && paths.length !== 1) return oneImage();
-  const plan = await reviewImport(paths, 'image', stillAsked).catch((e: Error) => (toast(`The image couldn’t be added: ${e.message}`, 'error'), null));
+  const started = getState().snapshot?.workspaceKey;
+  // The chooser takes one file; a late failure is said only in the project it was for.
+  const plan = await reviewImport(paths, 'image', stillAsked, true).catch((e: Error) => (getState().snapshot?.workspaceKey === started && toast(`The image couldn’t be added: ${e.message}`, 'error'), null));
   if (!plan) return null;
   if (plan.chosen !== 1) return oneImage();
   if (!plan.paths.length) return null;

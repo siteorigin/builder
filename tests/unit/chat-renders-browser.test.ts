@@ -74,7 +74,8 @@ const ENTRY = [
   "  library: () => flushSync(() => {",
   "    const snap = useStore.getState().snapshot;",
   "    const photo = { id: 'a_photo1', name: 'Mateo portrait', file: 'static/assets/mateo-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, width: 64, height: 48, hash: 'h', kind: 'image', createdAt: time };",
-  "    useStore.setState({ snapshot: { ...snap, state: { ...snap.state, assets: { ...snap.state.assets, assets: { ...snap.state.assets.assets, a_photo1: photo } } } } });",
+  "    const added = { ...photo, id: 'a_new1', name: 'Pasted image', hash: 'h2' };",
+  "    useStore.setState({ snapshot: { ...snap, state: { ...snap.state, assets: { ...snap.state.assets, assets: { ...snap.state.assets.assets, a_photo1: photo, a_new1: added } } } } });",
   '  }),',
   "  chatImages: () => useStore.getState().chatImages,",
   "  modal: () => useStore.getState().modal,",
@@ -436,8 +437,10 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     await page.getByRole('menuitem', { name: 'Mateo portrait' }).click();
     await page.waitForFunction("so.calls('ai.answer').length === 1");
     expect(await page.evaluate("so.calls('ai.answer')")).toEqual([['run_live', 'q1', { assetId: 'a_photo1' }]]);
+    // A library choice puts the caret back in the answer box once the menu closes.
+    await page.waitForFunction("document.activeElement?.getAttribute('aria-label') === 'Your answer'");
     // A picture pasted into the answer box is imported for that question and answers it, never joining the next message.
-    await page.evaluate(`Object.assign(window.answers, { 'project.reviewImport': { paths: ['/tmp/paste/Pasted image.png'], rows: [] }, 'project.importAssets': { ok: true, assetIds: ['a_photo1'] } })`);
+    await page.evaluate(`Object.assign(window.answers, { 'project.reviewImport': { paths: ['/tmp/paste/Pasted image.png'], rows: [] }, 'project.importAssets': { ok: true, assetIds: ['a_new1'] } })`);
     const prevented = await page.evaluate<boolean>(`(() => {
       const data = new DataTransfer();
       data.items.add(new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47])], 'image.png', { type: 'image/png' }));
@@ -452,7 +455,8 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(imported[0][0]).toEqual(['/tmp/paste/Pasted image.png']);
     expect(imported[0][1]).toBe('image');
     expect(imported[0][2].answering).toEqual({ runId: 'run_live', questionId: 'q1' });
-    expect(await page.evaluate("so.calls('ai.answer')[1]")).toEqual(['run_live', 'q1', { assetId: 'a_photo1' }]);
+    // Answered with the image the import returned, never another in the library.
+    expect(await page.evaluate("so.calls('ai.answer')[1]")).toEqual(['run_live', 'q1', { assetId: 'a_new1' }]);
     expect(await page.evaluate('so.chatImages()')).toEqual({});
   });
 });

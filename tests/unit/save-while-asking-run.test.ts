@@ -104,7 +104,8 @@ async function setup(turns: Turn[]) {
   });
   c.aiBusy = () => orch.editing;
   c.aiRunId = () => (orch.editing ? orch.runId : null);
-  c.admitSave = (runId, questionId) => orch.admitSave(runId, questionId);
+  c.admitSave = (runId) => orch.admitSave(runId);
+  c.admitAnswerImage = (runId, questionId) => orch.admitAnswerImage(runId, questionId);
   const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 };
   const send = async (text: string, delegation?: Parameters<InstanceType<typeof Orchestrator>['send']>[4]) => {
     // A guest's request is limited to the page it was sent from, as a live session sends it.
@@ -338,12 +339,41 @@ describe('an image added as the answer while the AI waits (#1968)', () => {
     expect(env.lastStatus()).toMatchObject({ status: 'awaiting-input' });
     expect(env.orch.answer(runId, q.id!, { assetId: id })).toBe(true);
     await env.asked(2);
-    expect(told).toMatchObject({ ok: true, answer: `I chose the image "mateo" (assetId: ${id}). It is my own, not one you offered. It is 64×48 pixels.` });
+    // At the project's revision once the image landed, so the model's next change is not refused as stale.
+    expect(told).toMatchObject({ ok: true, revision: env.session.revision, answer: `I chose the image "mateo" (assetId: ${id}). It is my own, not one you offered. It is 64×48 pixels.` });
     expect(told).not.toHaveProperty('authorEdits');
     // Stopped: the AI's rename is rolled back, the author's photo stays.
     expect(await env.orch.stopRun(runId)).toMatchObject({ stopped: true, status: 'cancelled' });
     expect(env.session.state.site.name).toBe('Persist');
     expect(env.session.state.assets.assets[id]).toMatchObject({ kind: 'image' });
+  });
+
+  it('takes one image, for the waiting question only, and never a malformed or wrong question as an ordinary import', async () => {
+    const env: Awaited<ReturnType<typeof setup>> = await setup([...renameThenAsk(() => env.session), () => finish('Done.')]);
+    const runId = await env.send('Rename the site');
+    const q = await env.asked();
+    const opening = (env.c as unknown as { workspaceKey: string }).workspaceKey;
+    const before = imagesIn(env.session);
+    const [a, b] = [await photoFile('a.png'), await photoFile('b.png')];
+    expect(await env.c.importAssets([a, b], 'image', { opening, files: [], answering: { runId, questionId: q.id! } })).toMatchObject({ ok: false, message: expect.stringMatching(/One image/) });
+    expect(await env.c.importAssets([a], 'image', { opening, files: [], answering: { runId, questionId: 'q_other' } })).toMatchObject({ ok: false, message: expect.stringMatching(/no longer waiting/) });
+    expect(await env.c.importAssets([a], 'image', { opening, files: [], answering: { runId: 'run_other', questionId: q.id! } })).toMatchObject({ ok: false });
+    expect(imagesIn(env.session)).toEqual(before);
+    expect(env.lastStatus()).toMatchObject({ status: 'awaiting-input' });
+    await env.orch.stopRun(runId);
+  });
+
+  it('stops at once while an image for the answer is still being added', async () => {
+    const env: Awaited<ReturnType<typeof setup>> = await setup(renameThenAsk(() => env.session));
+    const runId = await env.send('Rename the site');
+    const q = await env.asked();
+    // Admitted and never done, as a slow import would be; the author answers, then stops.
+    const held = env.orch.admitAnswerImage(runId, q.id!);
+    expect(held).toMatchObject({ edit: true });
+    expect(env.orch.answer(runId, q.id!, 'Warm')).toBe(true);
+    const stopped = await Promise.race([env.orch.stopRun(runId), new Promise((r) => setTimeout(() => r('timed out'), 3000))]);
+    expect(stopped).toMatchObject({ stopped: true, status: 'cancelled' });
+    held!.done();
   });
 
   it('refuses once the question is answered, and for a live-session guest’s request', async () => {

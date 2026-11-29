@@ -1299,6 +1299,8 @@ describe('scope authority', () => {
     const image = Object.values(env.session.state.assets.assets).find((a) => a.kind === 'image');
     expect(image).toBeDefined();
     expect(orchRef.answer(runId, q.id!, { assetId: image!.id })).toBe(false);
+    // Nor is a picture admitted to be added for it.
+    expect(orchRef.admitAnswerImage(runId, q.id!)).toBeNull();
     expect(q.answered).toBeUndefined();
     expect(orchRef.answer(runId, q.id!, q.choices[0])).toBe(true);
     while (orchRef.busy) await new Promise((res) => setTimeout(res, 10));
@@ -2295,7 +2297,8 @@ describe('library images in the chat (#12)', () => {
     expect(answer(runIdOf(env), q.id!, first.id)).toBe(true);
     expect(answer(runIdOf(env), q.id!, { assetId: second.id })).toBe(false);
     await pending;
-    expect(toolResult(env.adapter.requests[1], 'q1')).toEqual({ ok: true, revision: 1, answer: first.id });
+    // At the revision the removal moved the project to while the question waited.
+    expect(toolResult(env.adapter.requests[1], 'q1')).toEqual({ ok: true, revision: 2, answer: first.id });
     const asked = env.orch.conversation!.messages.find((m) => m.role === 'assistant')!.questions![0];
     expect(asked).toMatchObject({ answered: first.id });
     expect(asked.answeredAssetId).toBeUndefined();

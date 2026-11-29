@@ -957,26 +957,33 @@ export function Chat() {
   };
   /** Whether `q` can be answered with a picture: any question but one about scope or where forms send (#1968). */
   const takesImage = (q: WaitingQuestion | null): q is WaitingQuestion => !!q && !q.question.widen && !q.question.formRouting;
-  /** Whether `q` is still the question the AI waits on, in the conversation and project it was asked in. */
-  const stillAsked = (q: WaitingQuestion, opening: string | undefined, conversationId: string | undefined) => () => {
+  /**
+   * Whether `q` can be answered with an image added now, from the computer: never a live-session guest's, whose request
+   * the host's own files never reach (Orchestrator.admitAnswerImage). A library image still answers it.
+   */
+  const takesNewImage = (q: WaitingQuestion | null): q is WaitingQuestion => takesImage(q) && !msgs.find((m) => m.id === q.messageId)?.guest;
+  /** Whether `q` is still the question the AI waits on, unanswered, in the project it was asked in. */
+  const stillAsked = (q: WaitingQuestion, opening: string | undefined) => () => {
     const s = getState();
-    const now = waitingQuestion(s.conversation, s.activeRunId, s.runStatus);
-    return !!opening && s.snapshot?.workspaceKey === opening && s.conversation?.id === conversationId && now?.runId === q.runId && now.question.id === q.question.id;
+    // An answer already on its way (typed, or a choice) wins: the image is no longer wanted.
+    if (answering.current === `${q.runId}:${q.question.id}`) return false;
+    if (!opening || s.snapshot?.workspaceKey !== opening || s.activeRunId !== q.runId || s.runStatus !== 'awaiting-input') return false;
+    // With its thread on screen, the question shown must be this one; with another thread open, main decides (it refuses
+    // an answer to any question but the one waiting), so a switch of thread never drops the image.
+    return s.conversation?.id !== s.runConversationId || waitingQuestion(s.conversation, s.activeRunId, s.runStatus)?.question.id === q.question.id;
   };
   /**
    * Answer `q` with an image added just now (#1968): dropped, pasted or chosen with the app's chooser, imported into
    * Assets beside the request that waits, then given as the answer while that question still waits.
    */
   const answerWithNewImage = (q: WaitingQuestion, add: (target: { runId: string; questionId: string }, still: () => boolean) => Promise<string | null>) => {
-    const still = stillAsked(q, getState().snapshot?.workspaceKey, getState().conversation?.id);
-    setDroppingCount((n) => n + 1);
-    void add({ runId: q.runId, questionId: q.question.id }, still)
-      .then((id) => {
-        if (!id || !still()) return;
-        void answer(q, { assetId: id, name: '' }, false);
-        if (document.activeElement === document.body || document.activeElement === taRef.current) focusComposer();
-      })
-      .finally(() => setDroppingCount((n) => Math.max(0, n - 1)));
+    const still = stillAsked(q, getState().snapshot?.workspaceKey);
+    // Never counted as a file being added to the next message: one abandoned for another answer holds nothing up.
+    void add({ runId: q.runId, questionId: q.question.id }, still).then((id) => {
+      if (!id || !still()) return;
+      void answer(q, { assetId: id, name: '' }, false);
+      if (document.activeElement === document.body || document.activeElement === taRef.current) focusComposer();
+    });
   };
   /** The image menu while a question waits: a library image answers it in one click, or one added from the computer. */
   const answerImages = (el: HTMLElement, q: WaitingQuestion, focusLast = false) => {
@@ -985,9 +992,15 @@ export function Chat() {
       el,
       [
         { heading: 'Answer with an image' },
-        ...library.map((i) => ({ label: i.label, onSelect: () => void answer(q, i, false) })),
-        ...(library.length ? [{ separator: true as const }] : []),
-        { label: 'Add an image from your computer…', onSelect: () => answerWithNewImage(q, (target, still) => importAnswerImage(undefined, target, still)) }
+        ...library.map((i) => ({
+          label: i.label,
+          onSelect: () => {
+            void answer(q, i, false);
+            focusComposer();
+          }
+        })),
+        ...(library.length && takesNewImage(q) ? [{ separator: true as const }] : []),
+        ...(takesNewImage(q) ? [{ label: 'Add an image from your computer…', onSelect: () => answerWithNewImage(q, (target, still) => importAnswerImage(undefined, target, still)) }] : [])
       ],
       'Answer with an image',
       { focusLast, above: true }
@@ -1967,7 +1980,7 @@ export function Chat() {
           // Image files dropped here are imported into Assets and attached to this conversation's next message.
           onDragEnter={(e) => {
             // While a question waits, one image dropped here is its answer (#1968); a question about scope takes words.
-            if (!isFileDrag([...e.dataTransfer.types]) || !conversation || (asking && !takesImage(asking))) return;
+            if (!isFileDrag([...e.dataTransfer.types]) || !conversation || (asking && !takesNewImage(asking))) return;
             e.preventDefault();
             fileDepth.current++;
             setFileOver(true);
@@ -1976,9 +1989,13 @@ export function Chat() {
             if (!isFileDrag([...e.dataTransfer.types]) || !conversation) return;
             e.preventDefault();
             // A question about scope or where forms send takes words only: images go with the next message.
-            const refuses = !!asking && !takesImage(asking);
+            const refuses = !!asking && !takesNewImage(asking);
             e.dataTransfer.dropEffect = refuses ? 'none' : 'copy';
-            if (!fileOver && !refuses) setFileOver(true);
+            // A question that changed under the drag to one that takes words only ends the highlight.
+            if (refuses && fileOver) {
+              fileDepth.current = 0;
+              setFileOver(false);
+            } else if (!fileOver && !refuses) setFileOver(true);
           }}
           onDragLeave={(e) => {
             // Leaving the composer itself, whatever the drag carries, always ends its highlight.
@@ -1996,7 +2013,7 @@ export function Chat() {
             fileDepth.current = 0;
             setFileOver(false);
             if (!conversation) return;
-            if (asking && !takesImage(asking)) return void toast('Answer the question first. Images can go with your next message.', 'info');
+            if (asking && !takesNewImage(asking)) return void toast(takesImage(asking) ? 'Answer with a library image or in words: an image from your computer can’t answer a collaborator’s question.' : 'Answer the question first. Images can go with your next message.', 'info');
             const paths = [...e.dataTransfer.files].map((f) => api.pathForFile(f)).filter(Boolean);
             if (!paths.length) return;
             if (asking) return answerWithNewImage(asking, (target, still) => importAnswerImage(paths, target, still));
@@ -2045,7 +2062,7 @@ export function Chat() {
               const files = pastedImageFiles(e.clipboardData);
               if (!files.length || !conversation) return;
               e.preventDefault();
-              if (asking && !takesImage(asking)) return void toast('Answer the question first. Images can go with your next message.', 'info');
+              if (asking && !takesNewImage(asking)) return void toast(takesImage(asking) ? 'Answer with a library image or in words: an image from your computer can’t answer a collaborator’s question.' : 'Answer the question first. Images can go with your next message.', 'info');
               if (asking) return answerWithNewImage(asking, (target, still) => importPastedAnswerImage(files, target, still));
               setDroppingCount((n) => n + 1);
               void importPastedIntoChat(files, conversation.id)

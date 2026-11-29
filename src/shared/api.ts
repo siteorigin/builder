@@ -1020,9 +1020,10 @@ export function grantsWider(q: Pick<ChatQuestion, 'widen' | 'choices'> | null | 
 export function answeredImage(q: Pick<ChatQuestion, 'answeredAssetId' | 'answeredImage'>, offered: readonly ChatImageRef[]): ChatImageRef | null {
   const id = q.answeredAssetId;
   if (typeof id !== 'string') return null;
+  const picked = offered.find((i) => i?.assetId === id);
+  if (picked) return picked;
   const own = q.answeredImage;
-  if (own && typeof own === 'object' && own.assetId === id && typeof own.name === 'string') return { assetId: id, name: own.name };
-  return offered.find((i) => i?.assetId === id) ?? null;
+  return own && typeof own === 'object' && own.assetId === id && typeof own.name === 'string' ? { assetId: id, name: own.name } : null;
 }
 
 /** A turn's questions in order, including one stored by an earlier version as `question`. */
@@ -1698,7 +1699,8 @@ export interface BuilderApi {
      * Choose files to import (the file chooser, unless `paths` are given) and say what importing each would produce,
      * without writing anything. Null when the chooser was closed or no project is open.
      */
-    reviewImport(paths?: string[], only?: 'image' | 'font' | 'document'): Promise<ImportReview | null>;
+    /** `single`: the chooser takes one file (an image answering the AI's question, #1968). */
+    reviewImport(paths?: string[], only?: 'image' | 'font' | 'document', single?: boolean): Promise<ImportReview | null>;
     /**
      * Import files (the file chooser, unless `paths` are given). `choices` carries what the author confirmed in a
      * review: which photos become web-sized copies, and the opening the review was made in. `note` says what was

@@ -198,6 +198,9 @@ describe('questions that offer library images (#12)', () => {
     expect(answeredImage({ answeredAssetId: 'a_2' }, offered)).toEqual({ assetId: 'a_2', name: 'hero' });
     expect(answeredImage({ answeredAssetId: 'a_9', answeredImage: { assetId: 'a_9', name: 'mateo' } }, offered)).toEqual({ assetId: 'a_9', name: 'mateo' });
     expect(answeredImage({}, offered)).toBeNull();
+    // An offered image is the answer as offered, whatever a stored own image under its ID says.
+    expect(answeredImage({ answeredAssetId: 'a_2', answeredImage: { assetId: 'a_2', name: 'other' } }, offered)).toEqual({ assetId: 'a_2', name: 'hero' });
+    expect(answeredImage({ answeredAssetId: 'a_9', answeredImage: { assetId: 'a_9', name: 7 } as never }, offered)).toBeNull();
     // A transcript read back from disk: an own image that names another ID, or no name, is not the answer.
     expect(answeredImage({ answeredAssetId: 'a_9', answeredImage: { assetId: 'a_8', name: 'mateo' } }, offered)).toBeNull();
     expect(answeredImage({ answeredAssetId: 'a_9', answeredImage: { assetId: 'a_9' } as never }, offered)).toBeNull();

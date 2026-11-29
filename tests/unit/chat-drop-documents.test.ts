@@ -11,7 +11,14 @@ const h = vi.hoisted(() => ({
   toasts: [] as Array<{ text: string; tone: string }>,
   /** Run once an import has been made: another project opening meanwhile, say. */
   after: undefined as (() => void) | undefined,
-  released: [] as string[]
+  released: [] as string[],
+  /** What the app's chooser picked, for a review with no paths. */
+  chosen: [] as string[],
+  /** Whether the new record reaches this window before the import's answer is used. */
+  arrives: true,
+  /** The project's records, as asking it directly finds them. */
+  listed: null as Record<string, unknown> | null,
+  singles: [] as boolean[]
 }));
 
 vi.mock('../../src/renderer/src/store', () => ({
@@ -22,7 +29,7 @@ vi.mock('../../src/renderer/src/store', () => ({
         h.after?.();
         return { ok: true, assetIds: paths.map((p) => `a_${p.split('/').pop()!.replace(/\W/g, '')}`) };
       },
-      snapshot: async () => null,
+      snapshot: async () => (h.listed ? { workspaceKey: 'w1', state: { assets: { assets: h.listed } } } : null),
       stagePastedImages: async () => ({ ok: true, batch: 'b1', paths: ['/tmp/paste/Pasted image.png'] }),
       releasePastedImages: async (batch: string) => void h.released.push(batch)
     },
@@ -33,11 +40,14 @@ vi.mock('../../src/renderer/src/store', () => ({
   toast: (text: string, tone: string) => h.toasts.push({ text, tone })
 }));
 vi.mock('../../src/renderer/src/lib/import-review', () => ({
-  reviewImport: async (paths: string[], kind: string | undefined) => {
-    h.reviews.push({ paths, kind });
-    return { paths, chosen: paths.length, choices: { opening: 'w1', files: [] }, reviewed: false };
+  reviewImport: async (paths: string[] | undefined, kind: string | undefined, _wanted?: () => boolean, single?: boolean) => {
+    const picked = paths ?? h.chosen;
+    h.reviews.push({ paths: picked, kind });
+    if (single !== undefined) h.singles.push(single);
+    // A file the review can't add is left out of `paths`, but was still chosen.
+    return { paths: picked.filter((p) => !p.endsWith('.bad')), chosen: picked.length, choices: { opening: 'w1', files: [] }, reviewed: false };
   },
-  assetArrived: async () => true
+  assetArrived: async () => h.arrives
 }));
 
 // Imported by a path held in a variable: the Node type-check project does not take in the renderer's store.
@@ -110,6 +120,28 @@ describe('an image added as the answer to a waiting question (#1968)', () => {
     h.reviews.length = 0;
     h.toasts.length = 0;
     h.released.length = 0;
+    h.chosen = [];
+    h.arrives = true;
+    h.listed = null;
+    h.singles.length = 0;
+  });
+
+  it('opens the chooser for one file, and adds none when more than one was chosen', async () => {
+    h.chosen = ['/d/mateo.jpg'];
+    expect(await importAnswerImage(undefined, q, () => true)).toBe('a_mateojpg');
+    expect(h.singles).toEqual([true]);
+    h.chosen = ['/d/mateo.jpg', '/d/broken.bad'];
+    expect(await importAnswerImage(undefined, q, () => true)).toBeNull();
+    expect(h.imports).toHaveLength(1);
+    expect(h.toasts.at(-1)?.text).toBe('One image answers the question. Add just one.');
+  });
+
+  it('finds an image that has not reached this window yet in the project, and none the project lacks', async () => {
+    h.arrives = false;
+    h.listed = { a_mateojpg: {} };
+    expect(await importAnswerImage(['/d/mateo.jpg'], q, () => true)).toBe('a_mateojpg');
+    h.listed = {};
+    expect(await importAnswerImage(['/d/mateo.jpg'], q, () => true)).toBeNull();
   });
 
   it('imports one dropped image for the question, and never attaches it to the unsent message', async () => {
@@ -144,10 +176,12 @@ describe('an image added as the answer to a waiting question (#1968)', () => {
     expect(h.toasts).toEqual([]);
   });
 
-  it('imports a pasted screenshot for the question, and removes the file written for it', async () => {
+  it('imports a pasted screenshot for the question, and removes the file written for it only once imported', async () => {
     const shot = { type: 'image/png', arrayBuffer: async () => new ArrayBuffer(4) };
+    h.after = () => expect(h.released).toEqual([]);
     expect(await importPastedAnswerImage([shot], q, () => true)).toBe('a_Pastedimagepng');
     expect(h.imports).toEqual([{ paths: ['/tmp/paste/Pasted image.png'], kind: 'image', answering: q }]);
+    await new Promise((r) => setTimeout(r, 0));
     expect(h.released).toEqual(['b1']);
   });
 });

@@ -920,10 +920,14 @@ export class Controller {
   private landingIdle: Array<() => void> = [];
   /**
    * Admits a save of the author's held edit while AI request `runId` waits for their answer (Orchestrator.admitSave):
-   * null when it does not, or (`questionId` given) waits on another question. `done` tells the request what was saved,
-   * or null for nothing.
+   * null when it does not. `done` tells the request what was saved, or null for nothing.
    */
-  admitSave = (_runId: string, _questionId?: string): { done: (edit: AuthorSave | null) => void } | null => null;
+  admitSave = (_runId: string): { done: (edit: AuthorSave | null) => void } | null => null;
+  /**
+   * Admits an image the author adds as their answer to question `questionId` of AI request `runId` (#1968,
+   * Orchestrator.admitAnswerImage): null when that question is not the one waiting. `edit`: the request holds the project.
+   */
+  admitAnswerImage = (_runId: string, _questionId: string): { edit: boolean; done: () => void } | null => null;
   /** The editor is sent each change against the copy it was sent before (#967), while it is the same page's. */
   private feed = new ProjectFeed();
   private feedTo: WebContents | null = null;
@@ -4005,11 +4009,11 @@ export class Controller {
   }
 
   /** The file chooser for importing: images (HEIC photos included), fonts, documents, or all of them. Null when it was closed. */
-  private async chooseImportFiles(only?: 'image' | 'font' | 'document'): Promise<string[] | null> {
+  private async chooseImportFiles(only?: 'image' | 'font' | 'document', single = false): Promise<string[] | null> {
     const groups = { image: { name: 'Images', extensions: IMPORT_IMAGE_EXTENSIONS }, font: { name: 'Fonts', extensions: FONT_EXTENSIONS }, document: { name: 'Documents', extensions: DOCUMENT_EXTENSIONS } };
     const r = await dialog.showOpenDialog(this.getWindow()!, {
       title: only === 'font' ? 'Import fonts' : only === 'image' ? 'Import images' : only === 'document' ? 'Import documents' : 'Import images, fonts or documents',
-      properties: ['openFile', 'multiSelections'],
+      properties: single ? ['openFile'] : ['openFile', 'multiSelections'],
       filters: only ? [groups[only]] : [{ name: 'Images, fonts and documents', extensions: [...IMPORT_IMAGE_EXTENSIONS, ...FONT_EXTENSIONS, ...DOCUMENT_EXTENSIONS] }, groups.image, groups.font, groups.document]
     });
     return r.canceled ? null : r.filePaths;
@@ -4154,16 +4158,16 @@ export class Controller {
    * Choose files to import (the chooser, unless `paths` are given) and say what each would become, writing nothing:
    * which HEIC photos are converted, which large photos could be added as web-sized copies, which can't be added.
    */
-  async reviewImport(paths?: string[], only?: 'image' | 'font' | 'document'): Promise<ImportReview | null> {
-    return timed('controller.reviewImport', () => this.reviewImportNow(paths, only), (r) => ({ rows: r?.rows.length ?? 0 }))();
+  async reviewImport(paths?: string[], only?: 'image' | 'font' | 'document', single = false): Promise<ImportReview | null> {
+    return timed('controller.reviewImport', () => this.reviewImportNow(paths, only, single), (r) => ({ rows: r?.rows.length ?? 0 }))();
   }
 
-  private async reviewImportNow(paths?: string[], only?: 'image' | 'font' | 'document'): Promise<ImportReview | null> {
+  private async reviewImportNow(paths?: string[], only?: 'image' | 'font' | 'document', single = false): Promise<ImportReview | null> {
     const s = this.session;
     if (!s) return null;
     // A read-only project imports nothing: the import that follows says why.
     if (s.readOnly) return { paths: paths ?? [], rows: [] };
-    const files = paths ?? (await this.chooseImportFiles(only));
+    const files = paths ?? (await this.chooseImportFiles(only, single));
     if (!files || this.session !== s) return null;
     const rows: ImportReviewRow[] = [];
     for (const f of files) {
@@ -4192,19 +4196,21 @@ export class Controller {
     const picked = only ? files.filter((f) => isAssetOfKind(f, only)) : files;
     const refused = files.length - picked.length;
     const reviewed = new Map((choices?.files ?? []).map((f) => [f.path, f]));
-    // An image given as the answer to the question an AI request waits on (#1968) is added beside that request, as an
-    // edit saved while it asks is (#1281): admitted now, so an answer given meanwhile waits for it, and refused once the
-    // request no longer waits. With no request holding the project (an Ask), it is an ordinary import.
+    // One image given as the answer to the question an AI request waits on (#1968): admitted now, so an answer given
+    // meanwhile waits for it, and refused unless that question still waits. An edit request holding the project has it
+    // saved beside it, as an edit saved while it asks is (#1281); otherwise (an Ask) it is an ordinary import.
     const answering = choices?.answering;
-    if (answering && only !== 'image') return { ok: false, assetIds: [], message: 'Only an image can answer the AI’s question.' };
-    const asking = answering && s.activeRun ? this.admitSave(answering.runId, answering.questionId) : null;
-    if (answering && s.activeRun && !asking) return { ok: false, assetIds: [], message: 'The AI is no longer waiting for your answer, so the image was not added.' };
-    try {
-      return await this.importAssetsNow(s, picked, refused, reviewed, only, asking && answering ? answering.runId : null);
-    } finally {
-      // The answer names the image, so the request is told nothing more about the import.
-      asking?.done(null);
+    if (answering) {
+      if (only !== 'image' || picked.length !== 1 || refused) return { ok: false, assetIds: [], message: 'One image answers the AI’s question. Add just one.' };
+      const admitted = this.admitAnswerImage(answering.runId, answering.questionId);
+      if (!admitted) return { ok: false, assetIds: [], message: 'The AI is no longer waiting for that answer, so the image was not added.' };
+      try {
+        return await this.importAssetsNow(s, picked, refused, reviewed, only, admitted.edit && s.activeRun?.id === answering.runId ? answering.runId : null);
+      } finally {
+        admitted.done();
+      }
     }
+    return this.importAssetsNow(s, picked, refused, reviewed, only, null);
   }
 
   private importAssetsNow(

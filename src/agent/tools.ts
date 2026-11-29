@@ -1830,7 +1830,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (missing.length) return toolError('INVALID_ARGUMENT', `No library image has the assetId ${missing.map((id) => `"${id}"`).join(', ')}. Use the assetIds search_assets returns.`);
       const images = ids.map((id) => imageRef(libraryImage(state, id)!));
       const answer = await host.ask(a.question, a.choices ?? [], a.widenScope, images.length ? images : undefined);
-      return { ok: true, content: answered(answer, host) };
+      // The project as it is once answered: an edit or image the author saved while it waited moved it on (#1281, #1968).
+      return { ok: true, content: { revision: host.revision(), ...answered(answer, host) } };
     }
     case 'upsert_page_with_sections':
       return runUpsert(args as z.infer<typeof UPSERT_ARGS>, host, callId, (host.macros ??= newMacroMemory()));

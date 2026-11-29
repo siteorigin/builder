@@ -589,7 +589,8 @@ aiJournal?.onSpent(() => {
 });
 controller.aiBusy = () => orchestrator.editing;
 controller.aiRunId = () => (orchestrator.editing ? orchestrator.runId : null);
-controller.admitSave = (runId, questionId) => orchestrator.admitSave(runId, questionId);
+controller.admitSave = (runId) => orchestrator.admitSave(runId);
+controller.admitAnswerImage = (runId, questionId) => orchestrator.admitAnswerImage(runId, questionId);
 controller.onSessionOpened = async (s) => {
   orchestrator.reset();
   // Another app took the project over: stop the assistant (the session already refuses its writes).
@@ -631,8 +632,10 @@ function importChoices(v: unknown): ImportChoices | undefined {
   const files = c.files.flatMap((f: { path?: unknown; fingerprint?: unknown; webCopy?: unknown }) =>
     f && typeof f.path === 'string' && typeof f.fingerprint === 'string' ? [{ path: f.path, fingerprint: f.fingerprint, webCopy: f.webCopy === true }] : []
   );
+  if (c.answering === undefined) return { opening: c.opening, files };
+  // A malformed one still names a question, which none matches: the image is never added as an ordinary import.
   const { runId, questionId } = c.answering && typeof c.answering === 'object' ? c.answering : {};
-  return { opening: c.opening, files, ...(typeof runId === 'string' && typeof questionId === 'string' ? { answering: { runId, questionId } } : {}) };
+  return { opening: c.opening, files, answering: typeof runId === 'string' && typeof questionId === 'string' ? { runId, questionId } : { runId: '', questionId: '' } };
 }
 // Let a running request finish reverting, and its turn be saved, before the project lock is released.
 controller.onSessionClosing = () => orchestrator.close();
@@ -928,7 +931,7 @@ function registerIpc() {
   );
   const kindOf = (only: unknown) => (only === 'image' || only === 'font' || only === 'document' ? only : undefined);
   const pathList = (paths: unknown) => (Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : undefined);
-  handle('project:reviewImport', (paths?: unknown, only?: unknown) => controller.reviewImport(pathList(paths), kindOf(only)));
+  handle('project:reviewImport', (paths?: unknown, only?: unknown, single?: unknown) => controller.reviewImport(pathList(paths), kindOf(only), single === true));
   handle('project:importAssets', (paths?: unknown, only?: unknown, choices?: unknown) => {
     const files = pathList(paths);
     // A pasted picture being imported stays on disk until the importer has read it, whatever happens to the editor.

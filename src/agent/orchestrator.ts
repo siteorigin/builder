@@ -1419,11 +1419,32 @@ export class Orchestrator {
    * not: it is working, stopping, or asking the app's own question about where forms send. The answer waits for every
    * save admitted before it, so the model hears of each: `done` says what one changed, or null when nothing was saved.
    */
-  admitSave(runId: string, questionId?: string): { done: (edit: AuthorSave | null) => void } | null {
+  admitSave(runId: string): { done: (edit: AuthorSave | null) => void } | null {
     const run = this.run;
     if (!run || run.id !== runId || !this.saveable(run)) return null;
-    // One meant for a question already answered is refused, even when the request asks another meanwhile (#1968).
-    if (questionId !== undefined && run.pendingQuestion!.id !== questionId) return null;
+    return this.admitted(run);
+  }
+
+  /**
+   * Admit an image the author is adding as their answer to question `questionId` of request `runId` (#1968), or null
+   * when that question is not the one waiting: answered, replaced by another, stopped, or one a picture never answers
+   * (about scope or where forms send). Never for a live-session guest's request, whose model the host's library would
+   * reach. `edit` says the request holds the project, so the image is saved beside it as a held edit is.
+   */
+  admitAnswerImage(runId: string, questionId: string): { edit: boolean; done: () => void } | null {
+    const run = this.run;
+    const pending = run && run.id === runId ? run.pendingQuestion : null;
+    if (!run || !pending || pending.id !== questionId || run.delegation || run.status !== 'awaiting-input' || run.abort.signal.aborted) return null;
+    const q = run.message.questions?.find((x) => x.id === questionId);
+    if (!q || q.widen || q.formRouting) return null;
+    // An edit request asking its own question about where forms send is never saved beside (saveable).
+    if (run.mode === 'edit' && !this.saveable(run)) return null;
+    const admitted = this.admitted(run);
+    return { edit: run.mode === 'edit', done: () => admitted.done(null) };
+  }
+
+  /** Hold the answer to `run`'s waiting question until the save admitted now is done. */
+  private admitted(run: ActiveRun): { done: (edit: AuthorSave | null) => void } {
     const pending = run.pendingQuestion!;
     let finish!: () => void;
     const finished = new Promise<void>((r) => (finish = r));
@@ -1704,7 +1725,10 @@ export class Orchestrator {
     };
     if (pending.saving.size) {
       this.setStatus(run.status);
-      void Promise.all(pending.saving).then(reply);
+      // A stop meanwhile ends the request at once rather than after a slow save (an image being imported, #1968): the
+      // session's own order decides whether that save lands before the rollback.
+      const stopped = new Promise<void>((r) => (run.abort.signal.aborted ? r() : run.abort.signal.addEventListener('abort', () => r(), { once: true })));
+      void Promise.race([Promise.all(pending.saving), stopped]).then(() => (run.abort.signal.aborted ? pending.resolve(STOPPED_ANSWER) : reply()));
     } else reply();
     return true;
   }
