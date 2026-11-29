@@ -12,7 +12,7 @@ import { FORM_SERVICES } from '@shared/form-contract';
 import { projectDesign } from './fixtures/packs';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
-import { formNameDiagnostics, validateState, websiteFormNotes, websiteFormProblems } from '@engine/validate';
+import { formNameDiagnostics, searchSocketNote, validateState, websiteFormNotes, websiteFormProblems } from '@engine/validate';
 import { generateProject } from '@generator/index';
 import { headingOutline } from '@generator/checks';
 import { publicUrlNote, publicUrlWarning } from '../../src/main/export';
@@ -167,6 +167,55 @@ describe('the public URL note', () => {
     );
     s.site.baseUrl = 'https://example.com';
     expect(publicUrlNote(s)).toBeNull();
+  });
+});
+
+describe('the SearchSocket note (#1903)', () => {
+  const ENDPOINT = 'https://search.example.com/api/search';
+  const withSearch = (s: ProjectState = fresh()) => apply(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'site.search' }]);
+  const socket = (s: ProjectState, search: Record<string, unknown> = {}) => apply(s, [{ type: 'site.update', search: { provider: 'searchsocket', ...search } } as Parameters<typeof applyOperations>[1][number]]);
+
+  it('names a published Site search asking SearchSocket with no address, leading to Site search', () => {
+    const s = socket(withSearch());
+    const note = searchSocketNote(s)!;
+    expect(note).toEqual({
+      message: 'Site search asks SearchSocket, but no Search address is set, so every search on the website fails. Set the Search address, or choose This site’s own index, in Site styles › Site search, then export again.',
+      destination: { kind: 'site', field: 'search' }
+    });
+    expect(destinationLabel(note.destination!)).toBe('Go to Site search');
+    expect(noteState(s, note, [])).toBe('open');
+    // An address that can't be used fixes nothing; one that works does, as does the site's own index.
+    const unusable = structuredClone(s);
+    unusable.site.search = { provider: 'searchsocket', endpoint: 'http://search.example.com/api/search' };
+    expect(noteState(unusable, note, [])).toBe('open');
+    expect(noteState(socket(s, { endpoint: ENDPOINT }), note, [])).toBe('fixed');
+    expect(noteState(apply(s, [{ type: 'site.update', search: { provider: 'builtin' } } as Parameters<typeof applyOperations>[1][number]]), note, [])).toBe('fixed');
+    // Gone once the website shows no Site search: its page made a draft, or the box removed.
+    const gone = structuredClone(s);
+    const home = gone.pages[gone.site.homePageId];
+    for (const id of Object.keys(home.nodes)) if (home.nodes[id].kind === 'instance' && (home.nodes[id] as InstanceNode).definitionId.includes('search')) delete home.nodes[id];
+    home.rootIds = home.rootIds.filter((id) => Object.hasOwn(home.nodes, id));
+    expect(noteState(gone, note, [])).toBe('gone');
+  });
+
+  it('names a saved address that can’t be used, and why', () => {
+    const s = withSearch();
+    s.site.search = { provider: 'searchsocket', endpoint: 'http://search.example.com/api/search' };
+    const note = searchSocketNote(s)!;
+    expect(note.message).toContain('at an address that can’t be used');
+    expect(note.message).not.toContain('search.example.com');
+    expect(note.message).toContain('must start with https://');
+    expect(noteState(s, note, [])).toBe('open');
+  });
+
+  it('says nothing while search works or the website shows no Site search', () => {
+    expect(searchSocketNote(socket(withSearch(), { endpoint: ENDPOINT }))).toBeNull();
+    expect(searchSocketNote(withSearch())).toBeNull();
+    // SearchSocket chosen, but no published page searches.
+    expect(searchSocketNote(socket(fresh()))).toBeNull();
+    const draft = socket(apply(fresh(), [{ type: 'page.create', pageId: 'pg_find', title: 'Find', route: '/find/', draft: true } as Parameters<typeof applyOperations>[1][number]]));
+    const onDraft = apply(draft, [{ type: 'node.insert', owner: { kind: 'page', id: 'pg_find' }, componentId: 'site.search' }]);
+    expect(searchSocketNote(onDraft)).toBeNull();
   });
 });
 

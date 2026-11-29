@@ -156,6 +156,31 @@ describe('exporting a project with a draft', () => {
     expect((c.snapshot()!.recentExports[0].notes ?? []).filter((n) => /404\.html/.test(n.message))).toEqual([]);
   });
 
+  it('#1903: a Site search asking SearchSocket with no address is named after the forms, leading to Site search, in both exports', async () => {
+    const dir = temp('project');
+    const clean = cleanSite();
+    const state = applyOperations(clean, [
+      { type: 'node.insert', owner: { kind: 'page', id: clean.site.homePageId }, componentId: 'site.search' },
+      // A contact form with no service chosen: its note leads, and the search's follows.
+      { type: 'node.insert', owner: { kind: 'page', id: clean.site.homePageId }, componentId: 'contact.form' },
+      { type: 'site.update', search: { provider: 'searchsocket' } } as Parameters<typeof applyOperations>[1][number]
+    ]).state;
+    await (await ProjectSession.create(dir, state)).close();
+    const c = await open(dir);
+    const search = { message: expect.stringMatching(/^Site search asks SearchSocket, but no Search address is set, so every search on the website fails\./), destination: { kind: 'site', field: 'search' } };
+    const r = await c.buildStaticTo(join(temp('out'), 'site'));
+    expect(r.ok).toBe(true);
+    expect(r.notes?.[0].destination?.kind).toBe('form');
+    expect(r.notes?.[1]).toEqual(search);
+    expect(r.warnings.slice(0, 2)).toEqual(r.notes!.slice(0, 2).map((n) => n.message));
+    expect(c.snapshot()!.recentExports[0].notes?.[1]).toEqual(search);
+    // The editable project stays available, and names it too.
+    const source = await c.exportSourceTo(join(temp('out'), 'handoff'));
+    expect(source.ok).toBe(true);
+    expect(source.notes?.map((n) => n.destination?.kind)).toEqual(['form', 'site']);
+    expect(source.notes?.[1]).toEqual(search);
+  });
+
   it('#884: the editable project’s export says private files were left out without counting it as a note', async () => {
     const dir = temp('project');
     const state = cleanSite();

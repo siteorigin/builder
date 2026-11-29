@@ -20,6 +20,8 @@ import { insertChoices, insertLanding } from '../lib/command-inserts';
 import { useAskAiKeys } from '../lib/ask-ai-key';
 import { LEFT_TABS } from './LeftTabs';
 import { perfMark, perfMarkAtCommit, perfOn, perfWork } from '../lib/perf';
+import { confirmLeaveLive, guestCommand, guestInsertsOn, guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
+import type { ContentField } from '../lib/find-content';
 
 interface Cmd {
   id: string;
@@ -162,6 +164,8 @@ export function CommandMenu() {
   const leftTab = useStore((s) => s.leftTab);
   const dev = useStore((s) => !!s.settings?.developerMode);
   const remote = useStore((s) => s.remote.phase !== 'idle');
+  // A guest in another computer's live session (#1853) is offered only what its role reaches there.
+  const role = useStore(shellRole);
   const getStartedHidden = useStore((s) => !!s.firstSteps?.hidden);
   // Where an insert lands follows the selection and what is being edited (see currentOwner).
   const selection = useStore((s) => s.selection);
@@ -181,7 +185,7 @@ export function CommandMenu() {
     if (!snap) return [];
     const st = snap.state;
     const owner = currentOwner();
-    return [
+    const all: Cmd[] = [
       ...pageChoices(st).map((p) => ({ id: `page:${p.id}`, verb: 'Go to ', label: `Go to ${p.title}`, detail: p.address, group: 'Page', icon: p.home ? <House /> : <FileText />, run: () => selectPage(p.id) })),
       // What the Insert panel offers, each saying where it would go (#174). Enter places it there again, as it is then.
       ...insertChoices(st, dev).map((e): Cmd => {
@@ -253,9 +257,13 @@ export function CommandMenu() {
       // Found by what it will do now, so "hide the sidebar" never offers to show it.
       { id: 'sidebar', kbd: '⌘\\', label: leftTab ? 'Hide the sidebar' : 'Show the sidebar', keywords: leftTab ? 'hide close left sidebar panels' : 'show open left sidebar panels', group: 'View', icon: <PanelLeft />, run: toggleSidebar },
       { id: 'dock', kbd: '⇧⌘\\', label: dockOpen ? 'Hide the right panel' : 'Show the right panel', keywords: 'show hide right panel inspector', group: 'View', icon: <PanelRight />, run: () => setState({ dockOpen: !useStore.getState().dockOpen }) },
-      { id: 'close', kbd: '⇧⌘W', label: 'Close project', group: 'Project', icon: <LogOut />, run: () => void closeProject() }
+      // Closing the host's project is leaving its live session, as the toolbar's project menu says it.
+      role
+        ? { id: 'close', kbd: '⇧⌘W', label: 'Leave live session…', keywords: 'close project exit', action: 'Leave the live session', group: 'Project', icon: <LogOut />, run: () => void confirmLeaveLive() }
+        : { id: 'close', kbd: '⇧⌘W', label: 'Close project', group: 'Project', icon: <LogOut />, run: () => void closeProject() }
     ];
-  }, [snap, mode, dockOpen, leftTab, dev, remote, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits]);
+    return role ? all.filter((c) => guestCommand(c.id, role, !snap.readOnly)) : all;
+  }, [snap, mode, dockOpen, leftTab, dev, remote, role, getStartedHidden, selection, slotTarget, pageId, definitionId, templateId, askKey, keyEdits]);
   // What is already on the site comes before what can be added: the sections placed on each page, and a few of the
   // words and destinations the search finds (the full list is in Find and replace).
   const sections = useMemo(() => (snap ? placedSections(snap.state) : []), [snap]);
@@ -274,10 +282,14 @@ export function CommandMenu() {
       return { head: where, address: owner.kind === 'page' ? clashing.get(owner.id) : undefined, tail: rest };
     };
     const lower = t.toLowerCase();
+    // A guest is shown only what it can be taken to: never a post (Content is the host's) or a part only a collection's
+    // layout shows, and a setting only where its role has that view. A copy editor's Inspector is its own, which these
+    // open at a field of the other's: it finds words in Find and replace.
+    const reachesField = (f: ContentField) => !role || (role !== 'copy-editor' && !f.entry && (f.destination ? guestReaches(f.destination, role, snap.state) : guestReachesOwner(snap.state, f.owner)));
     const whereOf = (x: (typeof sections)[number]) => (x.ref.owner.kind === 'page' ? (snap.state.pages[x.ref.owner.id]?.title ?? '') : x.ref.owner.id === 'header' ? 'Header' : 'Footer');
     // A section named for the search comes before one that only sits on a page of that name.
     const matching = sections
-      .filter((x) => sectionMatches(x, t))
+      .filter((x) => sectionMatches(x, t) && (!role || guestReachesOwner(snap.state, x.ref.owner)))
       .map((x) => {
         const where = whereOf(x);
         const name = x.label.slice(0, x.label.length - where.length - 3);
@@ -316,7 +328,10 @@ export function CommandMenu() {
     const showMore: Cmd[] = more > 0 ? [{ id: 'sec:more', label: `Show ${next} more ${next === 1 ? 'section' : 'sections'}`, onSite: true, stay: true, rank: 3, group: 'On the site', icon: <ChevronDown />, run: () => setSectionLimit((n) => n + 24) }] : [];
     // One preview per field: five hits in one paragraph would otherwise take every row and all open the same place.
     const seen = new Set<string>();
-    const all = t.length < 2 ? [] : findContent(snap.state, t, { limit: 400 }, fields);
+    // Only the fields a guest reaches are searched, so those it does not never take the places of those it does.
+    const all = t.length < 2 ? [] : findContent(snap.state, t, { limit: 400 }, role ? fields.filter(reachesField) : fields);
+    // What a guest is not shown here is still found in Find and replace, which the last row opens.
+    const elsewhere = !!role && t.length >= 2 && all.length === 0 && findContent(snap.state, t, { limit: 1 }, fields.filter((f) => !reachesField(f))).length > 0;
     const hits = all.filter((m) => (seen.has(m.field.key) ? false : (seen.add(m.field.key), true)));
     const words = hits.slice(0, 5).map((m) => {
       // Keeps the match near the start of the row, so a long run of words before it cannot push it out of view.
@@ -337,10 +352,10 @@ export function CommandMenu() {
     });
     // A search that looked through the content and found nothing has nothing more to show in Find and replace. The row
     // says whether Find and replace has more than these previews, or the same matches with room to change them.
-    const fewer = all.length > words.length || t.length < 2;
-    const searchAll: Cmd[] = words.length || t.length < 2 ? [{ id: 'find:all', label: fewer ? `Search all site content for “${t}”` : `Open “${t}” in Find and replace`, onSite: true, rank: 4, group: 'Edit', icon: <Search />, run: () => setState({ modal: { kind: 'find', query: t } }) }] : [];
+    const fewer = all.length > words.length || t.length < 2 || elsewhere;
+    const searchAll: Cmd[] = words.length || t.length < 2 || elsewhere ? [{ id: 'find:all', label: fewer ? `Search all site content for “${t}”` : `Open “${t}” in Find and replace`, onSite: true, rank: 4, group: 'Edit', icon: <Search />, run: () => setState({ modal: { kind: 'find', query: t } }) }] : [];
     return [...placed, ...showMore, ...words, ...searchAll];
-  }, [snap, q, sections, fields, clashing, sectionLimit]);
+  }, [snap, q, sections, fields, clashing, sectionLimit, role]);
   const typed = q.trim().toLowerCase();
   const history = snap?.history;
   // Copy and Paste act on the page being edited (Paste also inside a component edited everywhere), from what is
@@ -359,7 +374,7 @@ export function CommandMenu() {
     if (c.id === 'redo') return history?.canRedo ? undefined : 'Nothing to redo';
     if (workspace === 'seo' && (c.id === 'copy' || c.id === 'paste' || c.inserts || c.id === 'desktop' || c.id === 'tablet' || c.id === 'phone')) return 'Not in the SEO view';
     if (workspace && (c.id === 'copy' || c.id === 'paste' || c.inserts)) return workspace === 'write' ? 'Not while writing a post' : 'Not while previewing a post';
-    if (c.inserts) return readOnly ? 'Read-only' : c.refused;
+    if (c.inserts) return readOnly ? 'Read-only' : role && !guestInsertsOn(currentOwner()) ? 'Only on a page in a live session' : c.refused;
     if (c.id === `panel:${leftTab}`) return 'Already open';
     if (c.id === 'copy') return !editing ? 'Edit mode only' : copyable ? undefined : 'Nothing to copy';
     if (c.id === 'paste') return !editing ? 'Edit mode only' : !pasteable ? 'Nothing copied' : readOnly ? 'Read-only' : undefined;
@@ -399,7 +414,9 @@ export function CommandMenu() {
   const exactPage = matched.filter((c) => !!c.detail && c.detail.toLowerCase() === typed);
   const exactName = matched.filter((c) => !exactPage.includes(c) && !c.id.startsWith('page:') && !unavailable(c) && c.label.replace(/…$/, '').toLowerCase() === typed);
   // Too short a search to look through the content: the way to search it never sits ahead of a command that matched.
-  const onSite = found.filter((c) => c.id !== 'find:all' || found.length > 1 || !matched.length);
+  // A search long enough has the row only when the content holds it (for a guest, perhaps only where Find and replace
+  // reaches it), which is worth offering beside any command.
+  const onSite = found.filter((c) => c.id !== 'find:all' || found.length > 1 || !matched.length || q.trim().length >= 2);
   const ranked = exactPage.length ? exactPage : [...exactName, ...onSite, ...matched.filter((c) => !exactName.includes(c))];
   // Past the row cap, the weakest answers are the ones left out, wherever they would have been listed.
   const kept = ranked.length <= MAX_ROWS ? ranked : new Set(ranked.map((c, i) => ({ c, i, r: exactName.includes(c) ? -1 : rankOf(c) })).sort((a, b) => a.r - b.r || a.i - b.i).slice(0, MAX_ROWS).map((x) => x.c));
@@ -428,7 +445,8 @@ export function CommandMenu() {
   const shownCount = shown.length;
   // The keyboard walks the rows in the order they are shown, group by group.
   const filtered = groups.flatMap((g) => g.items);
-  const noMatches = !!typed && filtered.every((c) => c.id === 'find:all');
+  // The content search's row, for a search long enough, says the content holds it: never "No matches" above it.
+  const noMatches = !!typed && filtered.every((c) => c.id === 'find:all') && !(typed.length >= 2 && filtered.length > 0);
   // One character is too few to look through the words on the site, which is not the same as finding nothing: the
   // menu says so whenever it skipped them.
   const short = typed.length === 1;

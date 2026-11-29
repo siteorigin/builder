@@ -8,6 +8,10 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import type { EditOperation } from '@shared/ops';
+import type { ProjectState } from '@shared/types';
+import { publicationPlan } from '@generator/checks';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://export-modal.test';
@@ -32,7 +36,7 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(ExportModal)));",
   // What the dialog hands over to, for a test to read: the dialog itself stays drawn.
-  'useStore.subscribe((s) => void (window.__modal = s.modal));',
+  'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView })));',
   // What the main process reports later (the preview's state), for a test to send.
   'window.__setRuntime = (runtime) => flushSync(() => useStore.setState({ runtime }));'
 
@@ -141,7 +145,26 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
   const quietProject = JSON.stringify(createStarterState('blank', 'Test Studio', false)).replace(/</g, '\\u003c');
   const history = JSON.stringify(Array.from({ length: 6 }, (_, i) => ({ kind: 'source', format: 'folder', path: `/exports/test-studio-${i}`, exportedAt: '2026-01-01T00:00:00.000Z', revision: 1, notes: [] })));
 
-  const open = async (width: number, height: number, { quiet = false, bridge = BRIDGE } = {}) => {
+  /**
+   * A draft page Internal bridge plan, linked from Home and from the text of a published post (#1884): the website export
+   * waits on both links.
+   */
+  const draftLinked = (() => {
+    const start = createStarterState('blank', 'Test Studio', false);
+    const home = { kind: 'page' as const, id: start.site.homePageId };
+    const { state } = applyOperations(start, [
+      { type: 'page.create', pageId: 'pg_plan', title: 'Internal bridge plan', route: '/bridge-plan/' },
+      { type: 'page.update', pageId: 'pg_plan', draft: true },
+      { type: 'node.insert', newNodeId: 'n_plan', owner: home, parentId: null, componentId: 'cta.banner' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLabel', value: 'Bridge plan' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLink', value: { type: 'page', target: 'pg_plan' } },
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_notes', title: 'Riverside inspection notes', publishedAt: '2026-11-01', draft: false, body: ['Read [the bridge plan](/bridge-plan/) first.'] }
+    ]);
+    return state;
+  })();
+
+  const open = async (width: number, height: number, { quiet = false, bridge = BRIDGE, state }: { quiet?: boolean; bridge?: string; state?: ProjectState } = {}) => {
     page = await (await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -150,7 +173,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: (quiet ? quietBuilt : built).script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: (quiet ? quietBuilt : built).styles });
       if (path === '/ui-font.woff2') return route.fulfill({ contentType: 'font/woff2', body: UI_FONT });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css">${UI_FONT_CSS}<body><div id="root"></div><script>${bridge}window.__project = ${quiet ? quietProject : project}; window.__recent = ${quiet ? history : '[]'};</script><script src="/app.js"></script>` });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css">${UI_FONT_CSS}<body><div id="root"></div><script>${bridge}window.__project = ${state ? JSON.stringify(state).replace(/</g, '\\u003c') : quiet ? quietProject : project}; window.__recent = ${quiet ? history : '[]'};</script><script src="/app.js"></script>` });
     });
     await page.goto(`${SITE}/`);
     await page.locator('.export-card').first().waitFor();
@@ -275,6 +298,19 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
   });
 
+  it('names a Site search that asks SearchSocket with no address before the export, leading to Site search (#1903)', async () => {
+    const blank = createStarterState('blank', 'Test Studio', false);
+    const state = applyOperations(blank, [{ type: 'node.insert', owner: { kind: 'page', id: blank.site.homePageId }, componentId: 'site.search' }, { type: 'site.update', search: { provider: 'searchsocket' } } as EditOperation]).state;
+    await open(1480, 920, { quiet: true, state });
+    const box = page.getByTestId('export-visitor-review');
+    expect(await box.locator('.export-review-head').innerText()).toBe('Visitors can’t search the site yet');
+    const row = box.getByTestId('export-search-note');
+    expect(await row.locator('.export-review-what').innerText()).toMatch(/^Site search asks SearchSocket, but no Search address is set, so every search on the website fails\./);
+    expect(await row.getByRole('button', { name: 'Go to Site search' }).count()).toBe(1);
+    // Nothing stops the export.
+    expect(await inReach()).toEqual([true, true]);
+  });
+
   it('puts what keeps visitors away in one box, and the rest of Project health on one line (#1288)', async () => {
     await open(1480, 920);
     // Export is in view as the dialog opens, before anything is scrolled.
@@ -299,6 +335,23 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.getByRole('button', { name: /^Go to (Published by|sharing image)/ }).count()).toBe(0);
     await health.getByRole('button', { name: 'Review in Project health' }).click();
     await expect.poll(() => page.evaluate(`window.__modal`)).toEqual({ kind: 'health', section: 'seo' });
+  });
+
+  it('opens a published post that links to a draft in the writer, as Project health does, and the page link in the inspector (#1884)', async () => {
+    const links = publicationPlan(draftLinked).draftLinks;
+    // The case is the real one: the website waits on a link from Home and one in the post's text, to the same draft.
+    expect(links.map((l) => l.owner.kind).sort()).toEqual(['entry', 'page']);
+    await open(1480, 920, { quiet: true, state: draftLinked });
+    expect(await page.locator('.export-card:not(.secondary)').getAttribute('aria-disabled')).toBe('true');
+    const rows = page.locator('.export-draft-links > li');
+    expect(await rows.count()).toBe(2);
+    const post = rows.filter({ hasText: 'Riverside inspection notes' });
+    expect(await rows.filter({ hasText: /^Home\b/ }).getByRole('button', { name: /^Open .* in the inspector$/ }).count()).toBe(1);
+    const go = post.getByRole('button', { name: /^Open post: Riverside inspection notes/ });
+    expect(await go.innerText()).toBe('Open post');
+    await go.click();
+    await expect.poll(() => page.evaluate(`window.__post`)).toEqual({ collectionId: 'posts', entryId: 'en_notes', tab: 'posts', view: 'write' });
+    expect(await page.evaluate(`window.__modal`)).toBeNull();
   });
 
   it('moves focus to Review them again once the last sample detail is kept (#1288)', async () => {

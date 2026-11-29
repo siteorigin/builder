@@ -1762,8 +1762,9 @@ export class ProjectSession extends EventEmitter {
       if (this.migrationFailed) return { ok: false, message: 'This project could not be updated to the current format. Close and reopen it.' };
       if (this.unsettled) return { ok: false, message: UNSETTLED };
       const conflict = this.conflicts.find((c) => c.path === path);
-      // Nothing to convert is not a conversion made: only Keep and Restore find a settled file already settled.
-      if (!conflict) return choice === 'convert' || choice === 'remove' ? { ok: false, message: 'That file is no longer in conflict.' } : { ok: true };
+      // A file not in conflict (settled meanwhile, by a second click or a reload, or never listed) is refused, never
+      // reported as settled: the dialog says so rather than telling of a choice that was never made.
+      if (!conflict) return { ok: false, message: 'That file is no longer in conflict.' };
       if (choice === 'convert') return this.convertEditedLocked(conflict, opts);
       if (choice === 'remove') return this.removeDeletedCodeLocked(conflict);
       // A code component's file kept deleted would leave the component with no code (#1540): it is removed instead.
@@ -3812,7 +3813,13 @@ export class ProjectSession extends EventEmitter {
     return this.serialize(timed('session.apply', async (): Promise<ApplyResult> => {
       const refused = opts.guard?.(null);
       if (refused) return { ok: false, revision: this.revision, error: refused };
-      const fingerprint = sha(JSON.stringify(batch.operations));
+      // Operations that cannot be written as JSON (a cycle, a BigInt) could never be saved: refused before anything reads them.
+      let fingerprint: string;
+      try {
+        fingerprint = sha(JSON.stringify(batch.operations));
+      } catch {
+        return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'That change could not be read, so nothing was saved.', recoverable: false } };
+      }
       if (opts.idempotencyKey && this.idempotency.has(opts.idempotencyKey)) {
         const prior = this.idempotency.get(opts.idempotencyKey)!;
         if (prior.fingerprint === fingerprint) return prior.result;

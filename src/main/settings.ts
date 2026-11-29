@@ -160,7 +160,62 @@ export function saveSettings(): Promise<void> {
   return run;
 }
 
-export async function updateSettings(patch: SettingsPatch): Promise<AppSettings> {
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * A change to Settings as the editor window sent it, in the shape updateSettings reads (#1856). Only the settings this
+ * app has are kept, each only when it is a value of its own kind: anything else (a name it does not know, an object
+ * where text belongs, a number where an object does) is left out, keeping the value saved before, so a malformed change
+ * never throws, never reaches the file, and never stops work it does not really change (`allowRemote` must be a
+ * boolean to withdraw permission). The relay address, the context size, the shortcut and the editor are passed on as
+ * sent: updateSettings checks each of those itself.
+ */
+export function settingsPatch(raw: unknown): SettingsPatch {
+  if (!isRecord(raw)) return {};
+  const patch: Record<string, unknown> = {};
+  const take = (from: Record<string, unknown>, to: Record<string, unknown>, key: string, ok: (v: unknown) => boolean) => {
+    if (Object.hasOwn(from, key) && ok(from[key])) to[key] = from[key];
+  };
+  const bool = (v: unknown) => typeof v === 'boolean';
+  const text = (v: unknown) => typeof v === 'string';
+  const any = () => true;
+  take(raw, patch, 'appearance', (v) => v === 'system' || v === 'light' || v === 'dark');
+  take(raw, patch, 'developerMode', bool);
+  take(raw, patch, 'gitSnapshots', bool);
+  take(raw, patch, 'liveRelayUrl', any);
+  take(raw, patch, 'externalEditor', any);
+  if (isRecord(raw.shortcuts)) {
+    const shortcuts: Record<string, unknown> = {};
+    take(raw.shortcuts, shortcuts, 'askAi', any);
+    patch.shortcuts = shortcuts;
+  }
+  if (isRecord(raw.ai)) {
+    const ai: Record<string, unknown> = {};
+    take(raw.ai, ai, 'provider', (v) => v === null || isProviderId(v));
+    take(raw.ai, ai, 'sendOnEnter', bool);
+    take(raw.ai, ai, 'setupAcknowledged', bool);
+    if (isRecord(raw.ai.models)) {
+      const models: Record<string, unknown> = {};
+      for (const provider of PROVIDERS) take(raw.ai.models, models, provider, text);
+      ai.models = models;
+    }
+    if (isRecord(raw.ai.local)) {
+      const from = raw.ai.local;
+      const local: Record<string, unknown> = {};
+      take(from, local, 'baseURL', text);
+      take(from, local, 'allowRemote', bool);
+      take(from, local, 'toolMode', (v) => v === 'auto' || v === 'native' || v === 'constrained-json');
+      take(from, local, 'contextWindow', any);
+      if (isRecord(from.modelsByServer)) local.modelsByServer = Object.fromEntries(Object.entries(from.modelsByServer).filter(([, id]) => typeof id === 'string'));
+      ai.local = local;
+    }
+    patch.ai = ai;
+  }
+  return patch as SettingsPatch;
+}
+
+export async function updateSettings(raw: SettingsPatch): Promise<AppSettings> {
+  let patch = settingsPatch(raw);
   const s = await loadSettings();
   // A shortcut is checked before anything changes, so a refused one leaves every setting as it was.
   let shortcuts = s.settings.shortcuts;
@@ -536,12 +591,25 @@ const credFile = () => join(app.getPath('userData'), 'api-keys.json');
 // A cloud provider's key is never sent to a local server, so the local provider has no environment fallback.
 const ENV_KEYS: Partial<Record<ProviderId, string>> = { openai: 'OPENAI_API_KEY', anthropic: 'ANTHROPIC_API_KEY' };
 
+/** The providers a key can be saved for: any other name the editor window sends is refused, never stored. */
+const PROVIDERS: readonly ProviderId[] = ['openai', 'anthropic', 'local'];
+export const isProviderId = (v: unknown): v is ProviderId => typeof v === 'string' && (PROVIDERS as readonly string[]).includes(v);
+
+/** The saved key of each known provider: anything else in the file (another name, a value that is not a key) is left out. */
 async function readStoredKeys(): Promise<Partial<Record<ProviderId, string>>> {
+  let stored: unknown;
   try {
-    return JSON.parse(await fs.readFile(credFile(), 'utf8'));
+    stored = JSON.parse(await fs.readFile(credFile(), 'utf8'));
   } catch {
     return {};
   }
+  const keys: Partial<Record<ProviderId, string>> = {};
+  if (!isRecord(stored)) return keys;
+  for (const provider of PROVIDERS) {
+    const key = Object.hasOwn(stored, provider) ? stored[provider] : undefined;
+    if (typeof key === 'string' && key) keys[provider] = key;
+  }
+  return keys;
 }
 
 /**
@@ -570,12 +638,15 @@ export async function keyValues(): Promise<string[]> {
   return values;
 }
 
-export async function setKey(provider: ProviderId, key: string | null) {
+export async function setKey(provider: unknown, key: unknown) {
   // Checked before anything is read or written, so a refused key leaves the saved one as it was.
-  const problem = provider === 'local' && key ? localKeyProblem(key) : null;
+  if (!isProviderId(provider)) throw new Error('Unknown provider.');
+  if (key !== null && typeof key !== 'string') throw new Error('An API key is text, or nothing to remove the saved one.');
+  const trimmed = key?.trim() ?? '';
+  const problem = provider === 'local' && trimmed ? localKeyProblem(trimmed) : null;
   if (problem) throw new Error(problem);
   const keys = await readStoredKeys();
-  if (key) keys[provider] = key.trim();
+  if (trimmed) keys[provider] = trimmed;
   else delete keys[provider];
   // Created with 0600 before the rename, so the keys are never briefly readable by other accounts.
   await atomicWrite(credFile(), JSON.stringify(keys), { mode: 0o600 });

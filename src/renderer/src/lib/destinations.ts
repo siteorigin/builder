@@ -1,10 +1,12 @@
 import type { Diagnostic, EditorDestination, ExportNote } from '@shared/api';
 import type { ComponentDefinition, ListItem, OwnerRef, ProjectState } from '@shared/types';
 import { publicUrl } from '@shared/public-url';
+import { searchService } from '@shared/site-search';
 import { formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
 import { websiteTrees } from '@engine/validate';
 import { findEntry } from '@shared/collections';
 import { publishedState } from '@generator/index';
+import { showsSiteSearch } from '@generator/webmcp';
 import { treeFor } from './model';
 import { requiredSite } from '@engine/required';
 import { CONTRAST_CODE, contrastPlaceOf } from '@engine/accessibility';
@@ -52,10 +54,7 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
   // row shows the element itself.
   if ((d.code === 'LINK_TO_DRAFT' || d.code === 'IMAGE_UNFILLED') && d.owner) {
     const { kind, id } = d.owner;
-    if (kind === 'entry') {
-      const found = d.code === 'LINK_TO_DRAFT' ? findEntry(state, id) : undefined;
-      return found ? { kind: 'entry', collectionId: found.collection.settings.id, entryId: id, field: 'body' } : null;
-    }
+    if (kind === 'entry') return d.code === 'LINK_TO_DRAFT' ? entryTextDestination(state, id) : null;
     if ((kind === 'template' || kind === 'archive') && d.nodeId) {
       return { kind: 'element', owner: { kind, id }, nodeId: d.nodeId, ...(kind === 'template' && d.entryId ? { entryId: d.entryId } : {}) };
     }
@@ -68,6 +67,15 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
   const dest: EditorDestination = { kind: 'form', owner: d.owner as OwnerRef, nodeId: d.nodeId, setting, ...(row ? { itemId: row } : {}) };
   // A clash found at a placement whose design holds the form has no form settings there: it is shown on the page.
   return formDestinationField(state, dest) ? dest : null;
+}
+
+/**
+ * Where a link in a published entry's text is changed: the entry's body, in the writer. Project health's finding and the
+ * Export dialog's row for the same link to a draft both lead here (#1884). Null once the entry is gone.
+ */
+export function entryTextDestination(state: ProjectState, entryId: string): EditorDestination | null {
+  const found = findEntry(state, entryId);
+  return found ? { kind: 'entry', collectionId: found.collection.settings.id, entryId, field: 'body' } : null;
 }
 
 /** Where a sample finding (engine/sample-content.ts) is fixed. */
@@ -124,7 +132,7 @@ export function destinationLabel(dest: EditorDestination): string {
     case 'form':
       return 'Go to form';
     case 'site':
-      return { name: 'Go to Site name', description: 'Go to Default description', baseUrl: 'Go to Public URL', favicon: 'Go to site icon', socialImage: 'Go to sharing image', identity: 'Go to Published by', publisherUrl: 'Go to publisher’s web address', logo: 'Go to logo', sameAs: 'Go to profiles', llmsTxt: 'Go to AI agents', webmcp: 'Go to WebMCP', crawlerPolicy: 'Go to Crawlers', redirects: 'Go to Redirects' }[dest.field];
+      return { name: 'Go to Site name', description: 'Go to Default description', baseUrl: 'Go to Public URL', favicon: 'Go to site icon', socialImage: 'Go to sharing image', identity: 'Go to Published by', publisherUrl: 'Go to publisher’s web address', logo: 'Go to logo', sameAs: 'Go to profiles', llmsTxt: 'Go to AI agents', webmcp: 'Go to WebMCP', crawlerPolicy: 'Go to Crawlers', redirects: 'Go to Redirects', search: 'Go to Site search' }[dest.field];
     case 'pageSeo':
       return dest.field === 'structuredData' ? 'Go to Structured data' : dest.field === 'pageTitle' ? 'Go to page title' : dest.field === 'canonical' ? 'Go to canonical URL' : 'Go to Search & sharing';
     case 'entry':
@@ -140,7 +148,7 @@ export function destinationLabel(dest: EditorDestination): string {
 
 /**
  * Whether what an export note describes still holds in the project as it is now: `open` while it does, `fixed` once it
- * was put right after the export, `gone` when the form it names is no longer on the website (removed, or on a page
+ * was put right after the export, `gone` when the form it names (or the Site search) is no longer on the website (removed, or on a page
  * now kept as a draft). Null for a note with nothing to fix. `forms` are the notes for the website's forms visitors
  * cannot send now (websiteFormNotes), and `trees` what the website shows now (websiteTrees of the published state),
  * passed in when several notes are read against one project.
@@ -148,7 +156,11 @@ export function destinationLabel(dest: EditorDestination): string {
 export function noteState(state: ProjectState, note: ExportNote, forms: ExportNote[], trees?: ReturnType<typeof websiteTrees>): 'open' | 'fixed' | 'gone' | null {
   const dest = note.destination;
   if (!dest) return null;
-  if (dest.kind === 'site') return dest.field !== 'baseUrl' ? null : publicUrl(state.site) ? 'fixed' : 'open';
+  if (dest.kind === 'site') {
+    // Gone once the website shows no Site search; fixed by an address that works, or by the site's own index.
+    if (dest.field === 'search') return !showsSiteSearch(state) ? 'gone' : searchService(state.site)?.endpoint === null ? 'open' : 'fixed';
+    return dest.field !== 'baseUrl' ? null : publicUrl(state.site) ? 'fixed' : 'open';
+  }
   // Only an SEO finding leads to a page's settings, a post or an element; an export note never does.
   if (dest.kind !== 'form') return null;
   const { owner, nodeId } = dest;

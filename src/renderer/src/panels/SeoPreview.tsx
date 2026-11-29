@@ -20,6 +20,7 @@ import { openEditorDestination } from '../lib/open-destination';
 import type { GraphSection } from '../lib/structured-summary';
 import { AiHandoffButton } from '../components/AiHandoff';
 import { CopyText } from '../components/CopyText';
+import { aiHandoffOffered, isRemoteShell } from '../lib/remote-session';
 import { perfCount } from '../lib/perf';
 
 type PreviewTab = 'search' | 'link' | 'data';
@@ -443,8 +444,8 @@ function StructuredData({ structured, noAddress, onEditType }: { structured: Str
  * settings (the Inspector, the post writer), or in the SEO view on the document chosen there.
  */
 export function SeoAiAction({ subject, overlay, typed, from, hint = true }: { subject: SeoSubject; overlay: ProjectState; typed: TypedSeo; from: 'inline' | 'view'; hint?: boolean }) {
-  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
-  if (readOnly) return null;
+  const offered = useStore(aiHandoffOffered);
+  if (!offered) return null;
   return (
     <div className="seo-preview-ai">
       <AiHandoffButton
@@ -469,6 +470,8 @@ export function SeoAiAction({ subject, overlay, typed, from, hint = true }: { su
  */
 export function SeoInlineActions({ subject, overlay, typed }: { subject: SeoSubject; overlay: ProjectState; typed: TypedSeo }) {
   const ref = useRef<HTMLDivElement>(null);
+  // A live session's guest has no SEO view (#1854): its sidebar never shows one.
+  const remote = useStore(isRemoteShell);
   const open = () => {
     const settings = ref.current?.parentElement ?? null;
     const opened = openSeoViewFrom(subject, {
@@ -490,9 +493,11 @@ export function SeoInlineActions({ subject, overlay, typed }: { subject: SeoSubj
   };
   return (
     <div className="seo-inline-actions" ref={ref}>
-      <button type="button" className="btn btn-sm" onClick={open}>
-        <SearchCheck aria-hidden /> Open in SEO view
-      </button>
+      {!remote && (
+        <button type="button" className="btn btn-sm" onClick={open}>
+          <SearchCheck aria-hidden /> Open in SEO view
+        </button>
+      )}
       <SeoAiAction subject={subject} overlay={overlay} typed={typed} from="inline" />
     </div>
   );

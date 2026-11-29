@@ -16,6 +16,8 @@ const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://workspace.test';
 const PREVIEW = 'http://127.0.0.1:47123';
 const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+/** The app's own stylesheets, in its cascade order, for the tests that measure the layout. */
+const CSS = ['@layer tokens, reset, base, primitives, layout, components;', ...['styles/tokens.css', 'styles/reset.css', 'styles/primitives.css', 'styles/layout.css', 'panels/SourceModal.css', 'panels/CodeWorkspace.css'].map((f) => readFileSync(resolve('src/renderer/src', f), 'utf8'))].join('\n');
 
 const ENTRY = [
   "import { createElement as h, Fragment } from 'react';",
@@ -118,8 +120,8 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(errors).toEqual([]);
   });
 
-  const open = async (setup: { dev?: boolean; start?: unknown; files?: Record<string, { text: string; hash: string }>; styles?: boolean } = {}) => {
-    page = await (await browser.newContext({ viewport: { width: 1400, height: 900 }, reducedMotion: 'reduce' })).newPage();
+  const open = async (setup: { dev?: boolean; start?: unknown; files?: Record<string, { text: string; hash: string }>; styles?: boolean; viewport?: { width: number; height: number } } = {}) => {
+    page = await (await browser.newContext({ viewport: setup.viewport ?? { width: 1400, height: 900 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
     const files = setup.files ?? { 'src/lib/util.js': { text: 'export const a = 1;\n', hash: 'h-util' }, 'src/lib/Card.svelte': { text: '<p>card</p>\n', hash: 'h-card' }, 'src/routes/api/hello/+server.js': { text: 'export function GET() {}\n', hash: 'h-server' } };
@@ -130,7 +132,7 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     });
     await page.route(`${PREVIEW}/**`, (route) => route.fulfill({ contentType: 'text/html; charset=utf-8', body: PREVIEW_PAGE }));
     await page.goto(`${SITE}/`);
-    if (setup.styles) await page.addStyleTag({ content: readFileSync(resolve('src/renderer/src/panels/CodeWorkspace.css'), 'utf8') });
+    if (setup.styles) await page.addStyleTag({ content: CSS });
     if (setup.dev === false) await page.locator('.cm-content').waitFor();
     else await page.getByRole('navigation', { name: 'Project code' }).waitFor();
   };
@@ -329,5 +331,129 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect(await page.locator('span.cw-problem', { hasText: 'src/routes/+page.svelte' }).count()).toBe(1);
     await page.getByRole('button', { name: /src\/lib\/Card\.svelte:1/ }).click();
     await page.locator('.code-title-name', { hasText: 'Card.svelte' }).waitFor();
+  });
+  const box = async (selector: string) => (await page.locator(selector).first().boundingBox())!;
+
+  it('keeps the tab bars inside the editor’s and the checks’ panes (#1897)', async () => {
+    await open({ styles: true, viewport: { width: 1440, height: 900 }, start: { kind: 'component', definitionId: def.id } });
+    await page.locator('.cm-content').waitFor();
+    await page.getByRole('button', { name: 'Checks' }).click();
+    await page.locator('.cw-checks .tabs').waitFor();
+    for (const [tabs, pane] of [['.cw-editor .tabs', '.cw-editor'], ['.cw-checks .tabs', '.cw-checks']]) {
+      const t = await box(tabs);
+      const p = await box(pane);
+      expect(t.x).toBeGreaterThanOrEqual(p.x - 0.5);
+      expect(t.x + t.width).toBeLessThanOrEqual(p.x + p.width + 0.5);
+    }
+    // Nor past the files and the preview beside the editor.
+    const tabs = await box('.cw-editor .tabs');
+    const files = await box('.cw-files');
+    const preview = await box('.cw-preview');
+    expect(tabs.x).toBeGreaterThanOrEqual(files.x + files.width);
+    expect(tabs.x + tabs.width).toBeLessThanOrEqual(preview.x);
+  });
+
+  const shown = async (pane: 'Files' | 'Preview') => {
+    const on = await page.locator(pane === 'Files' ? '.cw-files' : '.cw-preview').isVisible();
+    // The toggle says what shows.
+    expect(await page.getByRole('button', { name: pane, exact: true }).getAttribute('aria-pressed')).toBe(String(on));
+    return on;
+  };
+  const resize = async (width: number, height: number) => {
+    await page.setViewportSize({ width, height });
+    await page.waitForFunction(`innerWidth === ${width}`);
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))');
+  };
+
+  it('puts the side panes away as the window narrows while it is open, and brings back only those (#1897)', async () => {
+    await open({ styles: true, viewport: { width: 1400, height: 900 }, start: { kind: 'component', definitionId: def.id } });
+    await page.locator('.cw-preview').waitFor();
+    expect([await shown('Files'), await shown('Preview')]).toEqual([true, true]);
+    // The preview goes first.
+    await resize(900, 800);
+    expect([await shown('Files'), await shown('Preview')]).toEqual([true, false]);
+    expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(360);
+    // The narrower files fitPanes counts are the ones drawn.
+    expect((await box('.cw-files')).width).toBe(190);
+    // Asked for, it takes the files' room; and the files take it back the same way.
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    expect([await shown('Files'), await shown('Preview')]).toEqual([false, true]);
+    expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(360);
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    expect([await shown('Files'), await shown('Preview')]).toEqual([true, false]);
+    // Wide again, both come back; one turned off stays off.
+    await resize(1400, 900);
+    expect([await shown('Files'), await shown('Preview')]).toEqual([true, true]);
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    await resize(900, 800);
+    await resize(1400, 900);
+    expect([await shown('Files'), await shown('Preview')]).toEqual([true, false]);
+  });
+
+  it('shows a pane asked for where it does not fit, narrowed so the editor keeps its floor (#1897)', async () => {
+    await open({ styles: true, viewport: { width: 1400, height: 900 }, start: { kind: 'component', definitionId: def.id } });
+    await page.locator('.cw-preview').waitFor();
+    // 1100 wide at 200%: a 550px viewport, too narrow for either pane beside the editor.
+    await resize(550, 800);
+    expect([await shown('Files'), await shown('Preview')]).toEqual([false, false]);
+    await page.getByRole('button', { name: 'Preview', exact: true }).click();
+    expect([await shown('Files'), await shown('Preview')]).toEqual([false, true]);
+    // The editor keeps 300px where the row has room for it beside the pane's own 160px, and what is left where not.
+    const floor = async () => Math.min(300, (await box('.cw-main')).width - 172) - 0.5;
+    const editor = await box('.cw-editor');
+    const preview = await box('.cw-preview');
+    expect(editor.width).toBeGreaterThanOrEqual(await floor());
+    expect(preview.width).toBeGreaterThanOrEqual(159.5);
+    expect(preview.x).toBeGreaterThanOrEqual(editor.x + editor.width);
+    expect(preview.x + preview.width).toBeLessThanOrEqual((await box('.cw-main')).x + (await box('.cw-main')).width + 0.5);
+    // The files still open from a list asked for here.
+    await page.getByRole('button', { name: 'Files', exact: true }).click();
+    expect([await shown('Files'), await shown('Preview')]).toEqual([true, false]);
+    expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(await floor());
+    await page.locator('.cw-file', { hasText: 'util.js' }).click();
+    await page.locator('.cw-file[aria-current="true"]', { hasText: 'util.js' }).waitFor();
+    // Narrower still (880 wide at 200%), the pane keeps a usable 160px and the editor what is left.
+    await resize(440, 800);
+    expect((await box('.cw-files')).width).toBeGreaterThanOrEqual(159.5);
+    expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(await floor());
+    const row = await box('.cw-main');
+    const files = await box('.cw-files');
+    const narrow = await box('.cw-editor');
+    expect(narrow.x + narrow.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
+    expect(files.x + files.width).toBeLessThanOrEqual(narrow.x);
+    await page.waitForFunction(`document.querySelector('.cm-content')?.textContent.includes('export const a')`);
+  });
+
+  it('keeps the editor usable at 200% on a 1280x800 window, with the checks below it (#1897)', async () => {
+    await open({ styles: true, viewport: { width: 1400, height: 900 }, start: { kind: 'component', definitionId: def.id } });
+    await page.locator('.cw-preview').waitFor();
+    // 1280x800 at 200%: a 640x400 viewport.
+    await resize(640, 400);
+    expect([await shown('Files'), await shown('Preview')]).toEqual([false, false]);
+    expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(360);
+    await page.getByRole('button', { name: 'Checks' }).click();
+    await page.locator('.cw-checks .tabs').waitFor();
+    const main = await box('.cw-main');
+    const checks = await box('.cw-checks');
+    // The checks share the height: the editor keeps most of it.
+    expect(main.height).toBeGreaterThan(checks.height);
+    // The editor's tabs stay above the checks' own.
+    const tabs = await box('.cw-editor .tabs');
+    expect(tabs.y + tabs.height).toBeLessThanOrEqual(checks.y);
+    // Nor do the tab bars reach out of their panes here.
+    const editor = await box('.cw-editor');
+    expect(tabs.x).toBeGreaterThanOrEqual(editor.x - 0.5);
+    expect(tabs.x + tabs.width).toBeLessThanOrEqual(editor.x + editor.width + 0.5);
+    // The checks' output keeps a few readable lines, scrolled to in its panel.
+    await page.getByRole('button', { name: 'Check Svelte files' }).click();
+    await page.waitForFunction(`window.__calls.some((c) => c[0] === 'run' && c[1] === 'svelte')`);
+    await page.evaluate(`window.__emit('project-check:update', { runId: 'r1', task: 'svelte', opening: 'w1', status: 'failed', lines: [], problems: [{ file: 'src/lib/Card.svelte', line: 1, message: 'Unexpected token' }], summary: '1 of 9 Svelte files did not compile.', startedAt: 1, endedAt: 2 })`);
+    await page.locator('.cw-check-problems').waitFor();
+    expect((await box('.cw-check-problems')).height).toBeGreaterThanOrEqual(64);
+    // Reached by scrolling the panel, inside the checks.
+    await page.evaluate(`(() => { const p = document.querySelector('.cw-checks-panel:not([hidden])'); p.scrollTop = p.scrollHeight; })()`);
+    const list = await box('.cw-check-problems');
+    const panel = await box('.cw-checks-panel:not([hidden])');
+    expect(list.y + list.height).toBeLessThanOrEqual(panel.y + panel.height + 0.5);
   });
 });

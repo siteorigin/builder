@@ -67,6 +67,7 @@ const PATHS = {
   transports: '../../src/renderer/src/lib/transport',
   liveHost: '../../src/renderer/src/lib/live-host',
   remoteChat: '../../src/renderer/src/panels/RemoteChat',
+  seoPreview: '../../src/renderer/src/panels/SeoPreview',
   notesFeed: '../../src/renderer/src/lib/notes-feed',
   pending: '../../src/renderer/src/lib/pending',
   actions: '../../src/renderer/src/lib/actions'
@@ -819,6 +820,65 @@ describe('the host’s AI (#769)', () => {
     expect([...session.remoteLeftTabs('viewer')].sort()).toEqual(['insert', 'layers', 'pages']);
   });
 
+  it('lets a guest open the Command Menu and Project health, and still none of the host’s own dialogs (#1853)', () => {
+    for (const kind of ['cmdk', 'health', 'settings', 'find']) expect(session.REMOTE_MODALS.has(kind), kind).toBe(true);
+    for (const kind of ['export', 'history', 'code-workspace', 'new-component', 'import-review', 'source', 'page-source', 'edit-definition', 'rename-component']) expect(session.REMOTE_MODALS.has(kind), kind).toBe(false);
+  });
+
+  it('offers each guest only the Command Menu’s commands its role reaches (#1853)', () => {
+    const offered = (role: string, writable: boolean, ids: string[]) => ids.filter((id) => session.guestCommand(id, role, writable));
+    const ALL = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close', 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert', 'panel:posts', 'panel:assets', 'panel:seo', 'undo', 'redo', 'copy', 'paste', 'export', 'history', 'save-version', 'brief', 'newcomponent', 'studio:c1', 'newproject', 'openproject', 'getstarted', 'code-workspace', 'client-review', 'share'];
+    const EVERY_GUEST = ['page:p_home', 'find', 'preview', 'edit', 'desktop', 'tablet', 'phone', 'outline', 'sidebar', 'dock', 'settings', 'health', 'close'];
+    expect(offered('collaborator', true, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'newpage', 'ins:e:heading', 'panel:pages', 'panel:layers', 'panel:insert']);
+    // Paused, a collaborator adds and inserts nothing, but keeps its views.
+    expect(offered('collaborator', false, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'ai', 'panel:pages', 'panel:layers', 'panel:insert']);
+    expect(offered('viewer', false, ALL)).toEqual([...EVERY_GUEST, 'styles', 'redirects', 'panel:pages', 'panel:layers', 'panel:insert']);
+    expect(offered('copy-editor', false, ALL)).toEqual([...EVERY_GUEST, 'panel:pages', 'panel:layers']);
+  });
+
+  it('takes a guest from Project health only where its role reaches (#1853)', () => {
+    const footer = { kind: 'shell', id: 'footer' };
+    const page = { kind: 'page', id: home };
+    const reaches = (dest: unknown, role = 'collaborator', st = state) => session.guestReaches(dest, role, st);
+    // Site styles: a collaborator and a viewer have it; a copy editor does not.
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'site', field: 'description' }, r))).toEqual([true, true, false]);
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'colors', scheme: 'light' }, r))).toEqual([true, true, false]);
+    // A page's Search & sharing settings are in the Inspector a copy editor's own does not have.
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'pageSeo', pageId: home, field: 'title' }, r))).toEqual([true, true, false]);
+    expect(reaches({ kind: 'pageSeo', pageId: 'p_gone', field: 'title' })).toBe(false);
+    // Posts are the host's (Content), as are components' and collections' layouts.
+    expect(reaches({ kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' })).toBe(false);
+    expect(reaches({ kind: 'element', owner: { kind: 'component', id: 'c1' }, nodeId: 'n1' })).toBe(false);
+    expect(reaches({ kind: 'element', owner: { kind: 'template', id: 'blog' }, nodeId: 'n1' })).toBe(false);
+    // An element on a page, or in a shared part a page shows, for every role; a field or form setting there is shown
+    // to a copy editor on the page instead.
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'element', owner: footer, nodeId: 'n1' }, r))).toEqual([true, true, true]);
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'prop', owner: page, nodeId: 'n1', prop: 'text' }, r))).toEqual([true, true, false]);
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'form', owner: page, nodeId: 'n1', setting: 'connection' }, r))).toEqual([true, true, false]);
+    // A footer no page shows only a collection's layout could show: never offered.
+    const noFooter = structuredClone(state);
+    for (const p of Object.values(noFooter.pages) as Array<{ showFooter?: boolean }>) p.showFooter = false;
+    expect(session.guestReachesOwner(noFooter, footer)).toBe(false);
+    expect(reaches({ kind: 'element', owner: footer, nodeId: 'n1' }, 'collaborator', noFooter)).toBe(false);
+    expect(session.guestReachesOwner(state, footer)).toBe(true);
+    expect(session.guestReachesOwner(state, page)).toBe(true);
+    expect(session.guestReachesOwner(state, { kind: 'page', id: 'p_gone' })).toBe(false);
+  });
+
+  it('knows the guest’s role only while the editor shows the host’s project', () => {
+    expect(session.shellRole({ remote: admitted({ role: 'viewer' }), snapshot: { workspaceKey: 'remote:join-1' } })).toBe('viewer');
+    expect(session.shellRole({ remote: admitted({ role: 'viewer' }), snapshot: { workspaceKey: 'w1' } })).toBeNull();
+    expect(session.shellRole({ remote: { phase: 'idle', ended: null }, snapshot: { workspaceKey: 'remote:join-1' } })).toBeNull();
+    // Another join's project, still shown as the next join is admitted, is not this join's.
+    expect(session.shellRole({ remote: admitted({ role: 'viewer' }), snapshot: { workspaceKey: 'remote:join-2' } })).toBeNull();
+  });
+
+  it('lets a guest insert only on a page, never on a collection’s layout (#1853)', () => {
+    expect(session.guestInsertsOn({ kind: 'page', id: home })).toBe(true);
+    for (const kind of ['template', 'archive', 'component']) expect(session.guestInsertsOn({ kind, id: 'x' }), kind).toBe(false);
+    expect(session.guestInsertsOn(null)).toBe(false);
+  });
+
   it('follows this join’s own AI requests, never another join’s, and lets them go when the join ends', async () => {
     await shown();
     offs.push(...session.followRemote());
@@ -856,6 +916,124 @@ describe('the host’s AI (#769)', () => {
     // Made a viewer: no AI view at all.
     session.applyRemoteState(admitted({ role: 'viewer' }));
     expect(render()).toBe('');
+  });
+
+  describe('Search & sharing in the Inspector (#1854)', () => {
+    const about = Object.keys(state.pages).find((id) => id !== home)!;
+    const toAbout = { mode: 'edit', scope: 'page', pageId: about, text: 'Improve the search title and meta description of the About page' };
+    const reset = () => store.setState({ remoteAiDraft: null, leftTab: 'pages', rightTab: 'inspect', modal: null, conversation: null, runStatus: null, toasts: [] });
+    const toasts = () => store.getState().toasts.map((t: { text: string }) => t.text);
+    const running = () => ai('join-1', { activeRunId: 'run-1', turns: [{ runId: 'run-1', request: 'Bigger', reply: '', status: 'running', activities: [], question: null, result: null }] });
+    afterEach(() => store.setState({ leftTab: 'pages', rightTab: 'inspect', remoteAiDraft: null }));
+
+    it('offers neither the SEO view nor Optimize with AI to a guest with no AI view, nor AI to a collaborator not allowed it', async () => {
+      const { SeoInlineActions } = await import(/* @vite-ignore */ PATHS.seoPreview);
+      const view = { getState: store.getState, getInitialState: store.getState, subscribe: store.useStore.subscribe };
+      const render = () => renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, createElement(SeoInlineActions, { subject: { kind: 'page', pageId: home }, overlay: state, typed: {} })));
+      for (const role of ['viewer', 'copy-editor'] as const) {
+        await shown({ role });
+        store.setState({ remoteAi: ai('join-1') });
+        expect(session.aiHandoffOffered(store.getState())).toBe(false);
+        expect(render()).not.toContain('Open in SEO view');
+        expect(render()).not.toContain('Optimize with AI');
+      }
+      await shown();
+      store.setState({ remoteAi: null });
+      expect(render()).not.toContain('Open in SEO view');
+      expect(render()).not.toContain('Optimize with AI');
+      store.setState({ remoteAi: ai('join-1', { access: { allowed: false, turnsLeft: null } }) });
+      expect(render()).not.toContain('Optimize with AI');
+      // Another join's allowance is not this one's.
+      store.setState({ remoteAi: ai('join-0') });
+      expect(render()).not.toContain('Optimize with AI');
+      store.setState({ remoteAi: ai('join-1') });
+      expect(render()).toMatch(/<button type="button" class="btn btn-sm" title="Open the AI panel[^"]*"><svg[\s\S]*?<\/svg> Optimize with AI/);
+      expect(render()).not.toContain('Open in SEO view');
+      // Its own request still running on the host, or none left, it waits, saying why.
+      store.setState({ remoteAi: running() });
+      expect(render()).toMatch(/disabled=""[^>]*title="Your request to the host’s AI is still running/);
+      store.setState({ remoteAi: ai('join-1', { access: { allowed: true, turnsLeft: 0 } }) });
+      expect(render()).toMatch(/disabled=""[^>]*title="You have used all the AI requests/);
+    });
+
+    it('never opens the SEO view in the remote shell', async () => {
+      const actions = await import(/* @vite-ignore */ PATHS.actions);
+      await shown();
+      reset();
+      expect(actions.openSeoView({ kind: 'page', pageId: home })).toBe(false);
+      let left = 0;
+      expect(actions.openSeoViewFrom({ kind: 'page', pageId: home }, { leave: () => void left++, refused: () => null })).toBe(false);
+      expect(left).toBe(0);
+      expect(store.getState().leftTab).toBe('pages');
+    });
+
+    it('writes the request into a collaborator’s request to the host’s AI, never this computer’s conversation', async () => {
+      const actions = await import(/* @vite-ignore */ PATHS.actions);
+      await shown();
+      reset();
+      const { RemoteChat } = await import(/* @vite-ignore */ PATHS.remoteChat);
+      const view = { getState: store.getState, getInitialState: store.getState, subscribe: store.useStore.subscribe };
+      const nodeId = Object.keys(state.pages[about].nodes)[0];
+      // From Preview, with a dialog open, the dock closed and an element of the About page selected when it was last shown.
+      store.setState({ remoteAi: ai('join-1'), mode: 'preview', modal: 'find', dockOpen: false, pagePlaces: { [about]: { owner: { kind: 'page', id: about }, instancePath: [], nodeId } } });
+      expect(await actions.openSeoChat(toAbout)).toBe(true);
+      expect(toasts()).toEqual([]);
+      expect(store.getState()).toMatchObject({ rightTab: 'chat', dockOpen: true, mode: 'edit', modal: null, pageId: about, selection: null });
+      // The guest's AI view shows it in its box, ready to send, about the About page.
+      const html = renderToStaticMarkup(createElement(store.StoreViewContext.Provider, { value: view }, createElement(RemoteChat)));
+      expect(html).toMatch(new RegExp(`<textarea[^>]*aria-label="Your request to the host’s AI"[^>]*>${toAbout.text}</textarea>`));
+      expect(html).not.toContain('You’ve moved');
+      expect(store.getState().remoteAiDraft).toEqual({ joinId: 'join-1', text: toAbout.text, mode: 'edit', pinned: { scope: 'page', pageId: about, selection: null, label: null, pageTitle: state.pages[about].title, where: null, shell: false } });
+      // A whole-site edit starts from the page shown; a question is about the page and changes nothing.
+      store.setState({ remoteAiDraft: null, pageId: home });
+      expect(await actions.openSeoChat({ mode: 'edit', scope: 'site', text: 'Fix the site' })).toBe(true);
+      expect(store.getState().remoteAiDraft).toMatchObject({ mode: 'edit', text: 'Fix the site', pinned: { scope: 'site', pageId: home } });
+      expect(store.getState().pageId).toBe(home);
+      store.setState({ remoteAiDraft: null });
+      expect(await actions.openSeoChat({ mode: 'ask', text: 'Suggest a title' })).toBe(true);
+      expect(store.getState().remoteAiDraft).toMatchObject({ mode: 'ask', text: 'Suggest a title', pinned: { scope: 'page', pageId: home } });
+      // Blank words, or a draft of an earlier join, are nothing being written here.
+      for (const draft of [{ joinId: 'join-1', text: '  ', pinned: null, mode: 'edit' }, { joinId: 'join-0', text: 'Old words', pinned: null, mode: 'edit' }]) {
+        store.setState({ remoteAiDraft: draft });
+        expect(await actions.openSeoChat({ mode: 'ask', text: 'Suggest a title' })).toBe(true);
+        expect(store.getState().remoteAiDraft).toMatchObject({ joinId: 'join-1', text: 'Suggest a title' });
+      }
+    });
+
+    it('refuses, saying why, over a request being written or sent, while its own runs, with none left, or without the host allowing AI', async () => {
+      const actions = await import(/* @vite-ignore */ PATHS.actions);
+      await shown();
+      reset();
+      store.setState({ remoteAi: ai('join-1'), remoteAiDraft: { joinId: 'join-1', text: 'My own words', pinned: null, mode: 'edit' } });
+      expect(await actions.openSeoChat(toAbout)).toBe(false);
+      expect(store.getState().remoteAiDraft.text).toBe('My own words');
+      expect(store.getState().pageId).toBe(home);
+      expect(toasts().at(-1)).toMatch(/Send or clear the request/);
+      const sending = { joinId: 'join-1', text: '', pinned: null, mode: 'edit', sending: 'Earlier' };
+      store.setState({ remoteAiDraft: sending, toasts: [] });
+      expect(await actions.openSeoChat(toAbout)).toBe(false);
+      expect(store.getState().remoteAiDraft).toEqual(sending);
+      expect(toasts()).toEqual(['Send or clear the request you are writing to the host’s AI first.']);
+      const refused = async (patch: object, said: RegExp) => {
+        store.setState({ remoteAiDraft: null, toasts: [], ...patch });
+        expect(await actions.openSeoChat(toAbout)).toBe(false);
+        expect(toasts()).toHaveLength(1);
+        expect(toasts()[0]).toMatch(said);
+        expect(store.getState()).toMatchObject({ remoteAiDraft: null, pageId: home, rightTab: 'inspect' });
+      };
+      await refused({ remoteAi: running() }, /still running/);
+      await refused({ remoteAi: ai('join-1', { access: { allowed: true, turnsLeft: 0 } }) }, /used all the AI requests/);
+      await refused({ remoteAi: ai('join-1', { access: { allowed: false, turnsLeft: null } }) }, /hasn’t allowed you to use AI/);
+      // A page the host has removed meanwhile.
+      store.setState({ remoteAi: ai('join-1'), remoteAiDraft: null, toasts: [] });
+      expect(await actions.openSeoChat({ ...toAbout, pageId: 'p_gone' })).toBe(false);
+      expect(toasts()).toEqual(['That page is no longer on the site.']);
+      expect(store.getState()).toMatchObject({ remoteAiDraft: null, pageId: home, rightTab: 'inspect' });
+      // Made a viewer, with the allowance it had as a collaborator still known.
+      session.applyRemoteState(admitted({ role: 'viewer' }));
+      await refused({ remoteAi: ai('join-1') }, /hasn’t allowed you to use AI/);
+      expect(toasts()).not.toContain('The AI conversation is still loading. Try again in a moment.');
+    });
   });
 
   it('never routes the host’s conversations or this computer’s AI runs to the host', async () => {
