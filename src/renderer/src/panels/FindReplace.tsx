@@ -2,10 +2,10 @@ import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type Inp
 import { ArrowRight, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleAlert, CircleCheck, FileText, Globe, Link2, ListChecks, ListX, Lock, Newspaper, PanelBottom, PanelRightOpen, PanelTop, Replace, Search, SearchX, Undo2 } from 'lucide-react';
 import { Modal, openSection } from '../components/ui';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
-import { api, commitOps, getState, setState, toast, trackHistory, undoAction, undoAvailable, useStore } from '../store';
+import { api, commitOps, getState, setState, toast, trackHistory, undoAction, undoAvailable, useStore, type PostTextAt } from '../store';
 import { pageOutOfSight, selectPage } from '../lib/actions';
 import { openEditorDestination, openEntryField } from '../lib/open-destination';
-import { contentFields, contentTarget, entryTarget, findContent, placeKey, placeQualifiers, planReplace, sampleContactMatches, type ContentChange, type ContentField, type ContentMatch } from '../lib/find-content';
+import { contentFields, contentTarget, entryTarget, entryTextAt, findContent, placeKey, placeQualifiers, planReplace, sampleContactMatches, type ContentChange, type ContentField, type ContentMatch } from '../lib/find-content';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { pagesShowing } from '@shared/page-shell';
 import { refKey, type ElementRef } from '@shared/types';
@@ -41,17 +41,18 @@ const anchor = (name: string) => `[data-field="${CSS.escape(name)}"]`;
 /**
  * Show where a match is: its page (for the shared header and footer, the page on screen when it shows them), the
  * element in the inspector with its Content open, and the field itself, focused. A list item's field the selection
- * alone does not show (a code component's) is opened in its list. An entry's title or excerpt opens in the writer,
- * once the post open there is saved: the promise says whether it did (the dialog stays open when it did not).
+ * alone does not show (a code component's) is opened in its list. An entry's title, excerpt or text opens in the writer,
+ * at the words when `text` names them, once the post open there is saved: the promise says whether it did (the dialog
+ * stays open when it did not).
  */
-export function openContentMatch(field: ContentField): Promise<boolean> | void {
+export function openContentMatch(field: ContentField, text?: PostTextAt): Promise<boolean> | void {
   const s = getState();
   const state = s.snapshot?.state;
   if (!state) return;
   if (field.entry) {
     const at = entryTarget(state, field);
     if (!at) return toast('That entry is no longer on the site.', 'error');
-    return openEntryField(at.collectionId, at.entryId, at.field);
+    return openEntryField(at.collectionId, at.entryId, at.field, undefined, text);
   }
   // The site's details open in Site styles, a page's search settings in its Search & sharing, each at the field.
   if (field.destination) return openEditorDestination(field.destination);
@@ -83,6 +84,30 @@ export function openContentMatch(field: ContentField): Promise<boolean> | void {
   );
 }
 
+/** A short fingerprint of text (53-bit cyrb53): equal text, equal fingerprint; different text, almost never. */
+function fingerprint(t: string): string {
+  let h1 = 0xdeadbeef;
+  let h2 = 0x41c6ce57;
+  for (let i = 0; i < t.length; i++) {
+    const c = t.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 2654435761);
+    h2 = Math.imul(h2 ^ c, 1597334677);
+  }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return `${t.length}:${(4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36)}`;
+}
+
+/** Whether an entry's match cannot be changed in the editor at all: it is synced from a source, or in text the writer cannot show. */
+const readOnlyEntry = (m: ContentMatch) => !!m.field.entry && (m.field.entry.synced || !!m.field.entry.unreadable);
+
+/** Why a group's held matches are held: "2 read-only" (a synced entry, or text the writer cannot show), "1 needs the writer" or "3 need the inspector". */
+function lockedSay(g: { entry: boolean; matches: ContentMatch[] }, locked: number | 'all'): string {
+  const held = g.matches.filter((m) => m.blocked);
+  if (g.entry && held.every(readOnlyEntry)) return `${locked} read-only`;
+  return `${locked} ${locked === 1 ? 'needs' : 'need'} the ${g.entry ? 'writer' : 'inspector'}`;
+}
+
 /** Where a field is shown: on its own page, on every page that shows the shared header or footer, or an entry's. */
 function reach(f: ContentField): string {
   if (f.entry) return `${f.section} entry${f.entry.draft ? ' · draft' : ''}${f.entry.synced ? ' · synced' : ''}`;
@@ -96,7 +121,7 @@ interface MatchGroup {
   where: string;
   reach: string;
   shared: boolean;
-  /** A collection entry's title and excerpt. */
+  /** A collection entry's title, excerpt and text. */
   entry: boolean;
   /** The site's name and default description. */
   site: boolean;
@@ -361,7 +386,13 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   const settled = searched === query;
   // A choice holds for one match as the author saw it: if its field or its reach changes, it has to be made again.
   const shownOn = useMemo(() => (state ? { header: pagesShowing(state, 'header').map((p) => p.id).join(), footer: pagesShowing(state, 'footer').map((p) => p.id).join() } : { header: '', footer: '' }), [state]);
-  const choiceKeys = useMemo(() => new Map(matches.map((m) => [m.id, `${m.id}\u0001${m.field.owner.kind !== 'shell' ? '' : m.field.owner.id === 'footer' ? shownOn.footer : shownOn.header}\u0001${JSON.stringify(m.field.value)}`])), [matches, shownOn]);
+  const choiceKeys = useMemo(() => {
+    // Each field's value as a short fingerprint, worked out once however many matches it holds: a long post's text can
+    // hold thousands, and a key carrying the whole text for each would fill memory.
+    const values = new Map<string, string>();
+    const valueOf = (f: ContentField) => values.get(f.key) ?? values.set(f.key, fingerprint(JSON.stringify(f.value))).get(f.key)!;
+    return new Map(matches.map((m) => [m.id, `${m.id}\u0001${m.field.owner.kind !== 'shell' ? '' : m.field.owner.id === 'footer' ? shownOn.footer : shownOn.header}\u0001${valueOf(m.field)}`]));
+  }, [matches, shownOn]);
   const keyOf = (m: ContentMatch) => choiceKeys.get(m.id) ?? m.id;
   const samePages = shownOn.header === shownOn.footer;
   const replaceableKeys = useMemo(() => matches.filter((m) => !m.blocked).map((m) => choiceKeys.get(m.id) ?? m.id), [matches, choiceKeys]);
@@ -376,9 +407,12 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   const refused = useMemo(() => (state && plan?.error && replacement === '' ? new Set(chosen.filter((m) => m.kind === 'link' && planReplace(state, [m], '').error).map((m) => m.id)) : new Set<string>()), [state, plan?.error, replacement, chosen]);
   const groups = groupsOf(matches);
   const replaceable = matches.filter((m) => !m.blocked).length;
-  // A synced entry's match is read-only: it changes at the source, not in the inspector.
-  const syncedOnly = matches.filter((m) => m.blocked && m.field.entry?.synced).length;
-  const needInspector = matches.length - replaceable - syncedOnly;
+  // A synced entry's match is read-only: it changes at the source, not in the inspector. So is one in text the writer
+  // cannot show.
+  const syncedOnly = matches.filter((m) => m.blocked && readOnlyEntry(m)).length;
+  // Any other entry's held match (part of it linked, say) is changed in the post writer.
+  const needWriter = matches.filter((m) => m.blocked && m.field.entry && !readOnlyEntry(m)).length;
+  const needInspector = matches.length - replaceable - syncedOnly - needWriter;
   const readOnly = !!snap?.readOnly;
   const aiBusy = !!snap?.aiBusy;
   // Read-only or the AI at work holds every replacement: said once, on its own row above the buttons.
@@ -390,7 +424,9 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
     const seen = new Map<string, string[]>();
     for (const m of matches) {
       const k = `${m.field.key}\u0000${m.part}`;
-      seen.set(k, [...(seen.get(k) ?? []), m.id]);
+      const ids = seen.get(k);
+      if (ids) ids.push(m.id);
+      else seen.set(k, [m.id]);
     }
     const out = new Map<string, string>();
     for (const ids of seen.values()) if (ids.length > 1) ids.forEach((id, i) => out.set(id, `${i + 1} of ${ids.length} in this field`));
@@ -479,7 +515,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   const openMatch = (m: ContentMatch) => {
     // While an entry waits for the open post to save, another Open would be overtaken when that save lands.
     if (entryOpening.current) return;
-    const opening = openContentMatch(m.field);
+    const opening = openContentMatch(m.field, entryTextAt(m));
     // An entry opens once the post open in the writer is saved; one that cannot be leaves the dialog as it is.
     if (opening) {
       entryOpening.current = true;
@@ -647,6 +683,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
         leftOut > 0 && chosen.length > 0 ? `${leftOut} left out` : '',
         already ? `${already} already ${already === 1 ? 'reads' : 'read'} this way` : '',
         needInspector ? `${needInspector} ${needInspector === 1 ? 'needs' : 'need'} the inspector` : '',
+        needWriter ? `${needWriter} ${needWriter === 1 ? 'needs' : 'need'} the writer` : '',
         syncedOnly ? `${syncedOnly} read-only` : '',
         refusedCount ? `${plural(refusedCount, 'link')} ${refusedCount === 1 ? 'needs' : 'need'} an address` : '',
         needAnotherLook ? `the site changed, so ${needAnotherLook === 1 ? '1 choice needs' : `${needAnotherLook} choices need`} another look` : ''
@@ -654,7 +691,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
     : [];
   const emptyHead = doneHere ? `No matches left for “${q}”.` : `Nothing on the site matches “${q}”.`;
   const summary = !q ? (
-    'Search the words on every page, the shared header and footer and each entry’s title and excerpt, and where their links go, with the site’s name and description and each page’s and post’s search title and description.'
+    'Search the words on every page, the shared header and footer and each entry’s title, excerpt and text, and where their links go, with the site’s name and description and each page’s and post’s search title and description.'
   ) : !settled ? (
     'Searching…'
   ) : !matches.length ? (
@@ -681,7 +718,15 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   const inspectorHint = (
     <span className="find-foot-note">
       <Lock aria-hidden />
-      {matches.every((m) => m.field.entry?.synced) ? 'These are synced from an external source. Change them there.' : inspectBlock ? 'Open each match to see it in the inspector.' : 'Open each match to change it in the inspector.'}
+      {matches.every((m) => m.field.entry?.synced)
+        ? 'These are synced from an external source. Change them there.'
+        : !needInspector && needWriter
+          ? 'Open each match to change it in the writer.'
+          : !needInspector
+            ? 'These can’t be changed here. Open each match to see why.'
+            : inspectBlock
+              ? 'Open each match to see it in the inspector.'
+              : 'Open each match to change it in the inspector.'}
     </span>
   );
   const footNote = !replacing ? (
@@ -914,7 +959,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
               const JumpIcon = allLocked ? Lock : g.entry ? Newspaper : !g.shared ? FileText : g.shell === 'footer' ? PanelBottom : PanelTop;
               const at = addresses.get(g.key);
               return (
-                <button key={g.key} className={`find-jump-item${g.shared ? ' shared' : ''}${at ? ' addressed' : ''}`} disabled={!settled} onClick={() => jumpTo(g.key)} title={placeName(g)} aria-label={`${placeName(g)}, ${matchCount(g.matches.length)}${allLocked ? ', all need the inspector' : ''}`}>
+                <button key={g.key} className={`find-jump-item${g.shared ? ' shared' : ''}${at ? ' addressed' : ''}`} disabled={!settled} onClick={() => jumpTo(g.key)} title={placeName(g)} aria-label={`${placeName(g)}, ${matchCount(g.matches.length)}${allLocked ? `, ${lockedSay(g, 'all')}` : ''}`}>
                   <JumpIcon aria-hidden />
                   <span className="find-jump-name">{g.where}</span>
                   {at && <span className="find-address">{at}</span>}
@@ -930,7 +975,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
               <div className="find-empty">
                 <Search aria-hidden />
                 <p className="find-empty-head">Search the whole site</p>
-                <p>Type words or an address to find them on every page, the shared header and footer and each entry’s title and excerpt, and where their links go.</p>
+                <p>Type words or an address to find them on every page, the shared header and footer and each entry’s title, excerpt and text, and where their links go.</p>
               </div>
             )}
             {empty && (
@@ -986,7 +1031,8 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
               const eligible = g.matches.filter((m) => !m.blocked);
               const on = eligible.filter((m) => ticked.has(keyOf(m))).length;
               const locked = g.matches.length - eligible.length;
-              const lockedText = g.entry ? `${locked} read-only` : `${locked} ${locked === 1 ? 'needs' : 'need'} the inspector`;
+              // A synced entry is read-only; another entry's held match is changed in the writer.
+              const lockedText = lockedSay(g, locked);
               const refusedIn = hasRefused ? g.matches.filter((m) => refused.has(m.id)).length : 0;
               const count = !replacing ? matchCount(g.matches.length) : !eligible.length ? lockedText : `${on} of ${eligible.length} chosen${locked ? ` · ${lockedText}` : ''}${refusedIn ? ` · ${refusedIn} ${refusedIn === 1 ? 'needs' : 'need'} an address` : ''}`;
               const at = addresses.get(g.key);

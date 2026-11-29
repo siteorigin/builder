@@ -1,6 +1,6 @@
 import type { EditorDestination } from '@shared/api';
 import type { ElementRef, ProjectState } from '@shared/types';
-import { getState, inspectorFocusRequest, setState, toast, type InspectorFocus } from '../store';
+import { getState, inspectorFocusRequest, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { openSection } from '../components/ui';
 import { pageShowing } from '@shared/page-shell';
 import { archivePages } from '@shared/archives';
@@ -115,12 +115,13 @@ export function openEditorDestination(dest: EditorDestination) {
 }
 
 /**
- * Open a post in the writer, at the picture when one is named; its title or excerpt is focused once it shows. False
- * when the post open now has text that could not be saved, which keeps it open (and the dialog that asked).
+ * Open a post in the writer, at the picture or the words of its text when one is named; its title or excerpt is
+ * focused once it shows. False when the post open now has text that could not be saved, which keeps it open (and the
+ * dialog that asked).
  */
-export async function openEntryField(collectionId: string, entryId: string, field: Extract<EditorDestination, { kind: 'entry' }>['field'], picture?: number): Promise<boolean> {
+export async function openEntryField(collectionId: string, entryId: string, field: Extract<EditorDestination, { kind: 'entry' }>['field'], picture?: number, text?: PostTextAt): Promise<boolean> {
   const writer = field !== 'body' && Object.hasOwn(POST_FIELDS, field) ? POST_FIELDS[field] : undefined;
-  const ok = await openPost(collectionId, entryId, field === 'body' ? picture : undefined);
+  const ok = await openPost(collectionId, entryId, field === 'body' ? picture : undefined, field === 'body' ? text : undefined);
   if (ok && writer && getState().post?.entryId === entryId) revealInWriter(writer);
   return ok;
 }

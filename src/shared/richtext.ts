@@ -595,3 +595,23 @@ export function richTextToMarkdown(blocks: RichText, pages: RichPages, plainAs?:
     })
     .join('\n\n');
 }
+
+/**
+ * Why the writer cannot edit a post's stored text in place, or null when it can: text damaged by a hand edit, or
+ * written by a newer version, which writing it back would lose.
+ */
+export function articleProblem(body: unknown): string | null {
+  // Not a download: post text cannot keep one yet, so the writer could not write it back.
+  const LINKS = ['page', 'entry', 'collection', 'url', 'email', 'tel', 'anchor'];
+  // A link the writer can show: one of the kinds it knows, with an address that is text.
+  const link = (l: unknown) => l === undefined || (!!l && typeof l === 'object' && LINKS.includes((l as LinkValue).type) && typeof (l as LinkValue).target === 'string' && ((l as LinkValue).anchor === undefined || typeof (l as LinkValue).anchor === 'string') && ((l as LinkValue).query === undefined || typeof (l as LinkValue).query === 'string'));
+  const spans = (v: unknown) => Array.isArray(v) && v.every((s) => !!s && typeof s === 'object' && typeof (s as { text?: unknown }).text === 'string' && link((s as { link?: unknown }).link));
+  const ok =
+    Array.isArray(body) &&
+    body.every((b) => {
+      if (!isRichBlock(b)) return false;
+      if (isImageBlock(b)) return true;
+      return isListBlock(b) ? b.items.every(spans) : spans(b.spans);
+    });
+  return ok ? null : 'This post’s text holds something the writer cannot show (a hand edit, or a newer version of SiteOrigin Builder), so it is not edited here. Project health says what.';
+}

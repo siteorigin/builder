@@ -28,7 +28,7 @@ import { assetArrived, reviewImport } from '../lib/import-review';
 import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../lib/pending';
 import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
 import { setTypedAheadField } from '../lib/typed-ahead';
-import { articleProblem, blockAtCaret, blockAtPoint, caretIn, figureElement, fillFigure, insertFigure, pastedArticle, pasteArticle, placeCaret, readArticle, renderArticle, setBlock, spaceShortcut, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
+import { articleProblem, blockAtCaret, blockAtPoint, caretIn, figureElement, fillFigure, insertFigure, pastedArticle, pasteArticle, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
 import { MAX_POST_TITLE, futureDateWarning, futurePublishChoice, futurePublishQuestion, listedCollection, postAt } from '../lib/posts';
 import { PostTermFields } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
@@ -505,9 +505,20 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   useEffect(() => {
     if (!aiBusy && draft.problem?.kind === 'busy') void draft.retry();
   }, [aiBusy]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Show in Assets: the picture asked for, in view.
+  // Show in Assets: the picture asked for, in view. A Find and Replace match: its words, selected and in view.
   useEffect(() => {
     if (!reveal || reveal.entryId !== post.entryId || hidden) return;
+    if (reveal.text) {
+      const el = root.current;
+      if (!el) return;
+      // Once: coming back to the writer later leaves the caret where the author put it.
+      setState({ postReveal: null });
+      el.focus({ preventScroll: true });
+      const at = revealWords(el, reveal.text);
+      if (at) scrollToSelection(at);
+      return;
+    }
+    if (!reveal.picture) return;
     const fig = root.current?.querySelectorAll<HTMLElement>('figure.post-figure')[reveal.picture - 1];
     if (!fig) return;
     fig.scrollIntoView({ block: 'center' });

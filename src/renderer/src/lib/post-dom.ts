@@ -5,7 +5,7 @@
  * around: they are chosen and described in a dialog, never typed into.
  */
 import type { LinkValue, ProjectState, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from '@shared/types';
-import { isImageBlock, isListBlock, isRichBlock, linkQuery, MAX_LINK_QUERY, linkToTarget } from '@shared/richtext';
+import { isImageBlock, isListBlock, linkQuery, MAX_LINK_QUERY, linkToTarget } from '@shared/richtext';
 import { linkRels, relsFromAttribute } from '@shared/link-rel';
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { collectionIndexRoutes } from '@shared/archives';
@@ -195,25 +195,7 @@ function readText(within: Node, dom: () => RichDomNode[], state: ProjectState): 
   return blocksFromDom(dom(), state.pages, links).blocks;
 }
 
-/**
- * Why the writer cannot edit a post's stored text in place, or null when it can: text damaged by a hand edit, or
- * written by a newer version, which writing it back would lose.
- */
-export function articleProblem(body: unknown): string | null {
-  // Not a download: post text cannot keep one yet, so the writer could not write it back.
-  const LINKS = ['page', 'entry', 'collection', 'url', 'email', 'tel', 'anchor'];
-  // A link the writer can show: one of the kinds it knows, with an address that is text.
-  const link = (l: unknown) => l === undefined || (!!l && typeof l === 'object' && LINKS.includes((l as LinkValue).type) && typeof (l as LinkValue).target === 'string' && ((l as LinkValue).anchor === undefined || typeof (l as LinkValue).anchor === 'string') && ((l as LinkValue).query === undefined || typeof (l as LinkValue).query === 'string'));
-  const spans = (v: unknown) => Array.isArray(v) && v.every((s) => !!s && typeof s === 'object' && typeof (s as { text?: unknown }).text === 'string' && link((s as { link?: unknown }).link));
-  const ok =
-    Array.isArray(body) &&
-    body.every((b) => {
-      if (!isRichBlock(b)) return false;
-      if (isImageBlock(b)) return true;
-      return isListBlock(b) ? b.items.every(spans) : spans(b.spans);
-    });
-  return ok ? null : 'This post’s text holds something the writer cannot show (a hand edit, or a newer version of SiteOrigin Builder), so it is not edited here. Project health says what.';
-}
+export { articleProblem } from '@shared/richtext';
 
 /** Pasted elements dropped with everything inside them: nothing active, and no pictures (they come from the library). */
 const PASTE_DROP = new Set(['head', 'title', 'meta', 'link', 'base', 'style', 'script', 'template', 'noscript', 'iframe', 'frame', 'frameset', 'object', 'embed', 'applet', 'svg', 'math', 'canvas', 'img', 'picture', 'video', 'audio', 'map', 'area', 'form', 'input', 'select', 'textarea', 'button', 'option', 'dialog']);
@@ -566,6 +548,90 @@ export function placeCaret(root: HTMLElement, at: ArticleCaret | null): void {
   if (!blocks.length) return;
   const top = blocks[Math.min(Math.max(at?.block ?? blocks.length - 1, 0), blocks.length - 1)];
   caretTo(top, at ? at.offset : Infinity);
+}
+
+/**
+ * Select the words from `start` to `end` of a paragraph or list item, counted as its text is (a line break is one
+ * character), as Find and Replace counts a match in it.
+ */
+export function selectWords(el: HTMLElement, start: number, end: number): void {
+  const doc = el.ownerDocument;
+  const sel = doc.getSelection();
+  if (!sel) return;
+  const range = doc.createRange();
+  range.setStart(el, 0);
+  range.collapse(true);
+  let pos = 0;
+  let started = false;
+  const walker = doc.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) {
+    if (n.nodeType !== Node.TEXT_NODE) {
+      if (n.nodeName === 'BR') pos += 1;
+      continue;
+    }
+    const t = n as Text;
+    // A start at a line break (the block opens with one) goes to the text after it.
+    if (!started && start <= pos + t.data.length) {
+      range.setStart(t, Math.max(start - pos, 0));
+      started = true;
+    }
+    if (started && end <= pos + t.data.length) {
+      range.setEnd(t, Math.max(end - pos, 0));
+      break;
+    }
+    pos += t.data.length;
+  }
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
+/** The words of a paragraph or list item as Find counts them: its text, a line break as one character. */
+function wordsOf(el: Element): string {
+  let out = '';
+  const walker = el.ownerDocument.createTreeWalker(el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
+  for (let n = walker.nextNode(); n; n = walker.nextNode()) out += n.nodeType === Node.TEXT_NODE ? (n as Text).data : n.nodeName === 'BR' ? '\n' : '';
+  return out;
+}
+
+/**
+ * Select words of the writer's text that Find and Replace found: where it found them when they are still there, else
+ * the first paragraph or list item that holds them (the text moved since it was saved: typed here, or a blank line
+ * the save left out). The paragraph or item selected in, or null when the words are no longer in the text.
+ */
+export function revealWords(root: HTMLElement, at: { block: number; item?: number; start: number; end: number; words: string }): HTMLElement | null {
+  const block = root.children[at.block];
+  const hinted = at.item === undefined ? block : block?.children[at.item];
+  if (hinted instanceof HTMLElement && wordsOf(hinted).slice(at.start, at.end) === at.words) {
+    selectWords(hinted, at.start, at.end);
+    return hinted;
+  }
+  if (!at.words) return null;
+  // A picture's caption is not text Find reads, so it is never where the words went.
+  for (const b of Array.from(root.children).filter((b) => b.tagName !== 'FIGURE')) {
+    for (const el of b.tagName === 'UL' || b.tagName === 'OL' ? Array.from(b.children) : [b]) {
+      const i = wordsOf(el).indexOf(at.words);
+      if (i < 0 || !(el instanceof HTMLElement)) continue;
+      selectWords(el, i, i + at.words.length);
+      return el;
+    }
+  }
+  return null;
+}
+
+/**
+ * Bring the selection in `el` into view, centred in the box that scrolls it: in a paragraph taller than the view, the
+ * words themselves, not the paragraph's middle.
+ */
+export function scrollToSelection(el: HTMLElement): void {
+  el.scrollIntoView({ block: 'center' });
+  const sel = el.ownerDocument.getSelection();
+  if (!sel?.rangeCount) return;
+  const r = sel.getRangeAt(0).getBoundingClientRect();
+  let box = el.parentElement;
+  while (box && !(box.scrollHeight > box.clientHeight && /auto|scroll/.test(getComputedStyle(box).overflowY))) box = box.parentElement;
+  if (!box || (!r.width && !r.height && !r.top)) return;
+  const b = box.getBoundingClientRect();
+  if (r.top < b.top || r.bottom > b.bottom) box.scrollTop += r.top - b.top - (b.height - r.height) / 2;
 }
 
 /** The block of the writer's root the caret is in (a direct child of `root`), or null. */

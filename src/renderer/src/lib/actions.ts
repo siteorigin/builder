@@ -12,7 +12,7 @@ import { pageShowing } from '@shared/page-shell';
 import { hasArchivePages } from '@shared/collections';
 import { applyOperations, ungroupRefusal } from '@engine/apply';
 import { missingSectionLinks } from '@generator/checks';
-import { api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type State } from '../store';
+import { api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type State } from '../store';
 import { activeWorkspace, canvasCovered, panelAfterSeo } from './workspace';
 import { focusInspector } from './inspector-focus';
 import { sameSubject, seoDocument } from './seo-view';
@@ -1636,17 +1636,17 @@ export function openSeoViewFrom(subject: SeoSubject, place: SeoSettingsPlace): b
 
 /**
  * Open a post in the writer: the Posts panel shows, with the post chosen. `picture` (counted from 1) asks the writer
- * to bring that picture of its text into view, as Show in Assets does. False when the post open now has text that
- * could not be saved, which keeps it open.
+ * to bring that picture of its text into view, as Show in Assets does, and `text` to select those words of it, as a
+ * Find and Replace match does. False when the post open now has text that could not be saved, which keeps it open.
  */
-export async function openPost(collectionId: string, entryId: string, picture?: number): Promise<boolean> {
+export async function openPost(collectionId: string, entryId: string, picture?: number, text?: PostTextAt): Promise<boolean> {
   const s = getState();
   // Never over text the open post could not save: it stays, with its note above the text.
   if (s.post?.entryId !== entryId && !(await flushOpenPost())) {
     toast('The post you are writing has text that is not saved yet. See the note above its text.', 'error');
     return false;
   }
-  setState({ modal: null, leftTab: 'posts', post: { collectionId, entryId }, postView: 'write', postReveal: picture ? { entryId, picture, seq: (getState().postReveal?.seq ?? 0) + 1 } : null });
+  setState({ modal: null, leftTab: 'posts', post: { collectionId, entryId }, postView: 'write', postReveal: picture || text ? { entryId, ...(picture ? { picture } : {}), ...(text ? { text } : {}), seq: (getState().postReveal?.seq ?? 0) + 1 } : null });
   return true;
 }
 

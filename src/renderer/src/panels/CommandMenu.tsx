@@ -15,7 +15,7 @@ import { pageChoices, matchesWords, commandText, exactDetailFirst } from '../lib
 import { VIEWPORT_PRESETS } from '@shared/styles';
 import { LucideIcon } from '../components/InsertIcon';
 import { openContentMatch } from './FindReplace';
-import { contentFields, findContent, placedSections, sectionMatches } from '../lib/find-content';
+import { contentFields, entryTextAt, findContent, placedSections, sectionMatches } from '../lib/find-content';
 import { insertChoices, insertLanding } from '../lib/command-inserts';
 import { useAskAiKeys } from '../lib/ask-ai-key';
 import { LEFT_TABS } from './LeftTabs';
@@ -332,7 +332,7 @@ export function CommandMenu() {
         onSite: true,
         group: m.field.where,
         icon: m.kind === 'link' ? <Link2 /> : <TextSearch />,
-        run: () => openContentMatch(m.field)
+        run: () => openContentMatch(m.field, entryTextAt(m))
       };
     });
     // A search that looked through the content and found nothing has nothing more to show in Find and replace. The row
