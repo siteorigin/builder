@@ -23,7 +23,7 @@ import { diagnosticKey, stopsExportOnly, type Diagnostic } from '@engine/validat
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelEvent, ToolCall, ToolDefinition } from './types';
 import { describeOps, InspectionLog, pagesTouched, type Viewport } from './report';
 import { narrowedInspection } from './layout-targets';
-import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, updateBriefTool, withoutBriefAsks } from './brief-tools';
+import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, readsBriefNotes, updateBriefTool, withoutBriefAsks } from './brief-tools';
 import type { BriefWriteGrant } from '@shared/brief';
 import { activityLabel } from './activity-label';
 import { asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
@@ -827,6 +827,17 @@ function entryGuidance(run: RunTools): string {
       ? ', and upsert_collection_entry drafts a post or changes the fields given of one: categories by name, its text as Markdown lines, or one block of its text alone with blockEdit. A new post stays a draft unless the user asks to publish it. action "delete" with its entryId deletes one'
       : '; writing one needs the user\'s approval via request_clarification with widenScope'
   }. A feed of posts on a page ("Latest news") is a section the page tool places, such as blog.grid with collection, category and count: it fills itself, so give it no items.${collections}`;
+}
+
+/** Whether a call can change the project: a mutating tool's, except update_project_brief only reading the notes (#1981). */
+function mutatingCall(call: { name: string; arguments: string }): boolean {
+  if (!MUTATING_TOOLS.has(call.name as never)) return false;
+  if (call.name !== 'update_project_brief') return true;
+  try {
+    return !readsBriefNotes(call.name, JSON.parse(call.arguments));
+  } catch {
+    return true;
+  }
 }
 
 /**
@@ -2395,7 +2406,7 @@ export class Orchestrator {
       if (MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief') editRefused = outcome.ok ? editRefused && !outcome.mutated : true;
       return resultItemOf(call, outcome);
     };
-    const resultItemOf = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({ kind: 'tool_result', callId: call.id, name: call.name, content: serializeResult(outcome.content, call.name, outcome.ok && MUTATING_TOOLS.has(call.name as never)), isError: !outcome.ok });
+    const resultItemOf = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({ kind: 'tool_result', callId: call.id, name: call.name, content: serializeResult(outcome.content, call.name, outcome.ok && mutatingCall(call)), isError: !outcome.ok });
     /**
      * A tool call's result for learning mode: the item the model is sent, and what it did beside that (the edits it
      * applied, or its error whole, which the item may shorten).
@@ -3531,7 +3542,7 @@ export class Orchestrator {
         for (const [index, call] of done.toolCalls.entries()) {
           if (signal.aborted) throw new Error('Canceled');
           if (QUESTION_TOOLS.has(call.name)) planned = readState();
-          const mutating = MUTATING_TOOLS.has(call.name as never);
+          const mutating = mutatingCall(call);
           // Page and selection tools work from the current project, so several can safely run in one turn.
           const revisionBound = REVISION_BOUND_TOOLS.has(call.name as never);
           if (mutating && authorEdited && tools.some((t) => t.name === call.name)) {
@@ -3672,7 +3683,7 @@ export class Orchestrator {
           }
           this.emitMessage(msg, runId);
           items.push(resultItem(call, outcome));
-          if (MUTATING_TOOLS.has(call.name as never)) msg.text = '';
+          if (mutatingCall(call)) msg.text = '';
         }
         endTurn();
       }
