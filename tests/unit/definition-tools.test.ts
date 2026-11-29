@@ -103,6 +103,10 @@ describe('choosing the definition tools', () => {
     const withEditor = names(toolsForRun({ ...base, selection: null, capabilities: local, definitionTarget: whole, editor }).tools);
     expect(withEditor).toContain('set_preview');
     expect(withEditor).not.toContain('step_history');
+    // So does a question about it, which reads and asks with no definition tools.
+    expect(names(toolsForRun({ ...base, selection: null, capabilities: local, definitionTarget: whole, ask: true, editor }).tools)).toContain('set_preview');
+    // A small model's page question still waits for the words.
+    expect(names(toolsForRun({ ...base, definition: false, selection: null, capabilities: local, ask: true, editor }).tools)).not.toContain('set_preview');
     // The read is of this design alone.
     expect(prop(tool(toolsForRun({ ...base, selection: null, capabilities: local, definitionTarget: whole }).tools, 'read_component'), 'definitionId').enum).toEqual([id]);
     // A model whose window cannot hold the general tools beside the request is narrowed to them too.

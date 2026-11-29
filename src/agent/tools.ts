@@ -751,7 +751,7 @@ function entryWrite(state: ProjectState, open = false): ToolDefinition[] {
  * has no room left for them).
  */
 export function toolsForRun(opts: Parameters<typeof runTools>[0] & { editor?: EditorTools; pageRequest?: boolean; openRequest?: boolean; versionRequest?: boolean }): RunTools {
-  const all = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask }), opts.editor, !!opts.ask);
+  const all = withEditorTools(withEditorNav(runTools(opts), { page: !!opts.pageRequest, open: !!opts.openRequest, version: !!opts.versionRequest && !opts.ask }), opts.editor, !!opts.ask, !!opts.definitionTarget);
   // The export's measurements are the author's: never a collaborator's to read. A small window keeps its room for the
   // edit itself unless the request is about speed (as Project health's Improve with AI is).
   const dropped = opts.delegated || (all.focused && all.mode !== 'ask' && !opts.performanceRequest);
@@ -780,10 +780,10 @@ export const asksForHistory = (text: string): boolean =>
   /\b(?:undo|undid|redo|redid|revert|roll\s?back|put (?:it |that |this )?back|take (?:it |that |this )?back|(?:go|step) back (?:a |one )?(?:step|change)|last (?:change|edit)s?|previous (?:change|edit|version))\b/i.test(text);
 
 /** The run's tools with the editor's controls after them, whatever task chose the rest. */
-function withEditorTools(run: RunTools, editor: EditorTools | undefined, ask: boolean): RunTools {
-  // A small model on a component's own design keeps the preview: Component Studio's bar shows it another way ("show the
-  // second tab", "the muted variant") in words no keyword list covers (#1980).
-  const design = run.mode === 'definition' || run.mode === 'source';
+function withEditorTools(run: RunTools, editor: EditorTools | undefined, ask: boolean, aboutDesign = false): RunTools {
+  // A small model on a component's own design, a question about it included, keeps the preview: Component Studio's bar
+  // shows it another way ("show the second tab", "the muted variant") in words no keyword list covers (#1980).
+  const design = aboutDesign || run.mode === 'definition' || run.mode === 'source';
   const wanted = (k: 'preview' | 'history') => !!editor?.[k] && (!run.focused || !!editor.asked?.[k] || (k === 'preview' && design));
   const extra = [...(wanted('preview') ? [plainTool('set_preview')] : []), ...(wanted('history') && !ask ? [plainTool('step_history')] : [])];
   return extra.length ? { ...run, tools: [...run.tools, ...extra] } : run;
