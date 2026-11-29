@@ -161,6 +161,47 @@ describe('a records layout', () => {
     expect(() => run(s, { type: 'collection.update', collectionId: 'properties', fields: withoutPrice as never })).toThrow(/Unbind it in the layout before removing it/);
   });
 
+  it('lists its groupings among the facts, after the custom fields, and keeps up with them (#1791)', () => {
+    let s = run(properties(), { type: 'collection.update', collectionId: 'properties', taxonomies: { region: { label: 'Cruising regions' } } });
+    s = run(
+      s,
+      { type: 'collection.createTerm', collectionId: 'properties', taxonomyId: 'region', label: 'Nordic & Arctic', termId: 'nordic' },
+      { type: 'entry.update', collectionId: 'properties', entryId: 'en_bastide', terms: { region: ['nordic'] } }
+    );
+    let t = s.collections.properties.settings.template;
+    const details = named(t, 'Details') as ElementNode;
+    expect(details.children.map((id) => t.nodes[id].name)).toEqual(['Guide price', 'Bedrooms', 'Availability', 'Cruising regions']);
+    const row = named(t, 'Cruising regions') as ElementNode;
+    expect(row).toMatchObject({ tag: 'div', when: { $entry: 'terms.region' } });
+    expect(t.nodes[row.children[0]]).toMatchObject({ tag: 'dt', text: 'Cruising regions' });
+    expect(t.nodes[row.children[1]]).toMatchObject({ tag: 'dd', text: { $entry: 'terms.region' } });
+    expect(isDefaultLayout(s, s.collections.properties.settings)).toBe(true);
+    expect(validateState(s).filter((d) => d.owner?.kind === 'template' && d.severity !== 'info')).toEqual([]);
+    const html = generateProject(publishedState(s)).get('src/routes/properties/bastide-de-lourmarin/+page.svelte')!;
+    expect(html).toContain('Cruising regions');
+    expect(html).toMatch(/Nordic (&amp;|&) Arctic/);
+    // The first category files a grouping the theme's article already shows over the title: it stays there, listed
+    // once, and the layout still follows the collection; tags, which it does not show, join the facts.
+    s = run(s, { type: 'collection.createTerm', collectionId: 'properties', taxonomyId: 'categories', label: 'Provence' }, { type: 'collection.createTerm', collectionId: 'properties', taxonomyId: 'tags', label: 'Vineyard' });
+    t = s.collections.properties.settings.template;
+    expect(isDefaultLayout(s, s.collections.properties.settings)).toBe(true);
+    expect((named(t, 'Details') as ElementNode).children.map((id) => t.nodes[id].name)).toEqual(['Guide price', 'Bedrooms', 'Availability', 'Cruising regions', 'Tags']);
+    expect([...JSON.stringify(t.nodes).matchAll(/"\$entry":"(categories|terms\.categories)"/g)].length).toBeGreaterThan(0);
+    expect(named(t, 'Categories')).toBeUndefined();
+    // A grouping renamed or removed follows too.
+    s = run(s, { type: 'collection.update', collectionId: 'properties', taxonomies: { ...structuredClone(s.collections.properties.settings.taxonomies), region: { ...structuredClone(s.collections.properties.settings.taxonomies.region), label: 'Waters' } } });
+    expect(named(s.collections.properties.settings.template, 'Waters')).toBeDefined();
+    expect(named(s.collections.properties.settings.template, 'Cruising regions')).toBeUndefined();
+  });
+
+  it('lists the groupings of a collection with no other facts, collapsing for a record in none of them', () => {
+    const s = run(site(), { type: 'collection.create', collectionId: 'vessels', kind: 'structured', hasBody: false, pages: { detail: true, archive: true }, route: '/vessels/', taxonomies: { region: { label: 'Cruising regions' } } });
+    const t = s.collections.vessels.settings.template;
+    const details = named(t, 'Details') as ElementNode;
+    expect(details).toMatchObject({ tag: 'dl', collapseEmpty: true });
+    expect(details.children.map((id) => t.nodes[id].name)).toEqual(['Cruising regions']);
+  });
+
   it('follows a change of theme while nobody has edited it', () => {
     let s = properties();
     s = run(s, { type: 'theme.apply', themeId: 'foundation-alt' });

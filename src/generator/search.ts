@@ -23,6 +23,7 @@ import { rendersAsShipped } from '@engine/shipped-copy';
 import { siteMount } from '@shared/crawler-policy';
 import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
+import { entryTermLabels } from '@shared/entry-fields';
 
 /** The search code, imported by the Site search component from the runtime folder. */
 export const SEARCH_HELPER_FILE = 'site-search.js';
@@ -273,6 +274,9 @@ export function entrySearchHidden(entry: EntryDoc): boolean {
  */
 const FOUND_OTHERWISE: ReadonlySet<string> = new Set(['title', 'excerpt', 'body', 'prevEntry', 'prevEntry.title', 'prevEntry.label', 'nextEntry', 'nextEntry.title', 'nextEntry.label', 'entryNavLabel']);
 
+/** Whether an entry field is the names of the entry's terms, which search reads from the entry, not its page. */
+const readsTerms = (field: string | undefined): boolean => field !== undefined && (field.startsWith('terms.') || field === 'categories' || field === 'categories.links' || field === 'tags.links');
+
 /** The entry field a piece of an entry's page reads, by the layout's own binding at the node that shows it. */
 function readsEntry(template: NodeTree | undefined, c: RenderedContent): string | undefined {
   const node = template?.nodes && Object.hasOwn(template.nodes, c.nodeId) ? (template.nodes[c.nodeId] as unknown as Record<string, unknown>) : undefined;
@@ -285,9 +289,9 @@ function readsEntry(template: NodeTree | undefined, c: RenderedContent): string 
 /**
  * The words of an entry search finds: its excerpt, and its text where its page shows it (a collection layout without
  * the entry's text leaves it off the website, as the Markdown copies do), one line per field that has any. A record
- * (an entry of a structured collection) is also found by everything else its page shows: its custom fields and
- * groupings as its layout places them (a price as the site writes it, a choice by its label, its categories' names),
- * and the layout's own words, less what a condition or a hide leaves off its page.
+ * (an entry of a structured collection) is also found by everything else its page shows: its custom fields as its
+ * layout places them (a price as the site writes it, a choice by its label), and the layout's own words, less what a
+ * condition or a hide leaves off its page. Every entry is found by the names of its terms, one line per grouping.
  */
 export function entryText(state: ProjectState, collection: Collection, entry: EntryDoc): string {
   // The page in full, its text included, so a section that shows something only beside the text shows it here too;
@@ -296,8 +300,11 @@ export function entryText(state: ProjectState, collection: Collection, entry: En
   const lines = [oneLine(entry.excerpt), showsBody(collection, article) ? oneLine(plain(entry.body)) : ''];
   if (collectionKind(collection.settings) === 'structured') {
     const template = collection.settings.template;
-    lines.push(treeText(state, article, (c) => FOUND_OTHERWISE.has(readsEntry(template, c) ?? '')));
+    lines.push(treeText(state, article, (c) => readsTerms(readsEntry(template, c)) || FOUND_OTHERWISE.has(readsEntry(template, c) ?? '')));
   }
+  // The names of its terms, in every grouping, whether or not its page shows them: visitors look for an entry by the
+  // category, tag or region it is filed under.
+  for (const taxonomy of Object.keys(collection.settings.taxonomies ?? {})) lines.push(oneLine(entryTermLabels(collection, entry, taxonomy).join(', ')));
   return lines.filter(Boolean).join('\n');
 }
 

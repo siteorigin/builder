@@ -128,7 +128,7 @@ function parentOf(tree: NodeTree, id: string): GraphNode | undefined {
  * shows only while its field holds something, and is named after the field, so an author finds, moves or removes it by
  * name.
  */
-function fieldBlocks(fields: Record<string, CollectionFieldSchema>, styles: (s: ResponsiveStyles) => ResponsiveStyles, gallery: ComponentDefinition | undefined) {
+function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: Array<[id: string, label: string]>, styles: (s: ResponsiveStyles) => ResponsiveStyles, gallery: ComponentDefinition | undefined) {
   const nodes: Record<string, GraphNode> = {};
   const add = (n: Record<string, unknown>) => {
     const id = newId('n');
@@ -145,16 +145,24 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, styles: (s: 
 
   // The facts: a description list as the theme's Key facts lays one out, each fact its label over its value under a
   // hairline, as many to a row as fit the column.
+  const fact = (name: string, bound: { $entry: string }, value: string) => {
+    const term = add({ kind: 'text', tag: 'dt', name: 'Label', text: name, styles: { base: { textStyle: { token: 'text.body' }, color: { token: 'color.muted' } } } });
+    return add({ kind: 'element', tag: 'div', name, children: [term, value], when: bound, styles: { base: { layout: 'stack', gap: { token: 'space.2xs' }, paddingBlock: { token: 'space.sm' }, borderBlockStart: HAIRLINE } } });
+  };
   const facts = of('fact').map(([name, f]) => {
     const bound = { $entry: `field.${name}` };
-    const term = add({ kind: 'text', tag: 'dt', name: 'Label', text: label(f), styles: { base: { textStyle: { token: 'text.body' }, color: { token: 'color.muted' } } } });
     // The entries a reference names are each a link to the page of its own one has (#1511), a description holding them.
     const value =
       f.type === 'reference'
         ? add({ kind: 'element', tag: 'dd', name: 'Value', children: [add({ kind: 'text', tag: 'div', name: 'Entries', text: { $entry: `field.${name}.links` }, rich: true })], styles: { base: { textStyle: { token: 'text.body' } } } })
         : add({ kind: 'text', tag: 'dd', name: 'Value', text: bound, ...(f.type === 'date' ? { datetime: bound } : {}), styles: { base: { textStyle: { token: 'text.body' } } } });
-    return add({ kind: 'element', tag: 'div', name: label(f), children: [term, value], when: bound, styles: { base: { layout: 'stack', gap: { token: 'space.2xs' }, paddingBlock: { token: 'space.sm' }, borderBlockStart: HAIRLINE } } });
+    return fact(label(f), bound, value);
   });
+  // Its groupings after them, each a fact of its own: the names of the record's terms in it, separated by commas.
+  for (const [id, name] of groupings) {
+    const bound = { $entry: `terms.${id}` };
+    facts.push(fact(name, bound, add({ kind: 'text', tag: 'dd', name: 'Value', text: bound, styles: { base: { textStyle: { token: 'text.body' } } } })));
+  }
   if (facts.length)
     lead.push(
       add({
@@ -212,13 +220,13 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, styles: (s: 
  * A record's layout: the theme's article page without its byline (and without the text, for records that have none),
  * with the collection's facts in the byline's place, its pictures with the featured one, and passages after its text.
  */
-export function recordTemplate(state: ProjectState, settings: Pick<CollectionDoc, 'fields' | 'hasBody'>): NodeTree {
+export function recordTemplate(state: ProjectState, settings: Pick<CollectionDoc, 'fields' | 'hasBody' | 'taxonomies'>): NodeTree {
   const tree = themeArticleTemplate(state);
   const hasBody = collectionHasBody(settings);
   const unwanted = new Set([...BYLINE, ...(hasBody ? [] : ['body'])]);
   removeNodes(tree, new Set(Object.values(tree.nodes).filter((n) => reads(n, unwanted)).map((n) => n.id)));
   const tokens = new Set(declaredTokens(state).map((t) => t.id));
-  const blocks = fieldBlocks(settings.fields ?? {}, (s) => keptStyles(s, tokens), themeGallery(state));
+  const blocks = fieldBlocks(settings.fields ?? {}, groupingsToShow(tree, settings.taxonomies), (s) => keptStyles(s, tokens), themeGallery(state));
   Object.assign(tree.nodes, blocks.nodes);
   const find = (field: string) => Object.values(tree.nodes).find((n) => reads(n, new Set([field])) && !Object.hasOwn(blocks.nodes, n.id));
   const insert = (ids: string[], at: { after: GraphNode }) => {
@@ -249,6 +257,19 @@ export function recordTemplate(state: ProjectState, settings: Pick<CollectionDoc
   // Each gallery is a band of its own after the page's content, as a Gallery placed on a page is.
   tree.rootIds.push(...blocks.galleries);
   return tree;
+}
+
+/** The bindings that show a grouping's terms: its own, and the built-in ones categories and tags have. */
+const groupingBindings = (id: string): ReadonlySet<string> => new Set([`terms.${id}`, ...(id === 'categories' ? ['categories', 'categories.links'] : id === 'tags' ? ['tags.links'] : [])]);
+
+/**
+ * The groupings a record's layout lists among its facts, by ID and name, in the collection's order: every one but
+ * those the theme's article already shows (its categories over the title, say), which a record shows where it does.
+ */
+function groupingsToShow(tree: NodeTree, taxonomies: CollectionDoc['taxonomies'] | undefined): Array<[string, string]> {
+  return Object.entries(taxonomies ?? {})
+    .filter(([id, t]) => t && typeof t === 'object' && !Object.values(tree.nodes).some((n) => reads(n, groupingBindings(id))))
+    .map(([id, t]) => [id, typeof t.label === 'string' && t.label.trim() ? t.label.trim() : id]);
 }
 
 /** The theme's Gallery, which a record's layout shows a gallery field with; undefined in a theme without one. */
@@ -286,7 +307,7 @@ function collapseWhenEmpty(tree: NodeTree) {
 }
 
 /** The layout a collection of these settings starts with: a record's for records, the theme's article for articles with text. */
-export function defaultLayout(state: ProjectState, settings: Pick<CollectionDoc, 'kind' | 'fields' | 'hasBody'>): NodeTree {
+export function defaultLayout(state: ProjectState, settings: Pick<CollectionDoc, 'kind' | 'fields' | 'hasBody' | 'taxonomies'>): NodeTree {
   if (collectionKind(settings) === 'structured') return recordTemplate(state, settings);
   return collectionHasBody(settings) ? themeArticleTemplate(state) : structuredClone(EMPTY);
 }
