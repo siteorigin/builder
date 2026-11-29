@@ -26,8 +26,8 @@ import { archiveMetadata, createSeoResolver, type SeoResolver } from './seo-meta
 import { siteArchives } from './archive';
 import type { ArchivePage } from '@shared/archives';
 import { publicUrl } from '@shared/public-url';
-import { codeReaches, structuredContent, walkRendered } from './checks';
-import { hiddenEverywhere, searchesFromAddress } from './search';
+import { codeReaches, structuredContent } from './checks';
+import { searchesFromAddress } from './search';
 import { inspectPageStructuredData } from '@shared/page-structured-data';
 
 /** One value, or several. */
@@ -188,21 +188,11 @@ function placesCode(
 }
 
 /**
- * Whether a tree shows a component that searches from its page's address where visitors see it: placed there
- * (placesCode, a cheap scan first), and rendered, which leaves out a branch its condition leaves out, a slot's fallback
- * while the slot is filled, and a layer hidden at every screen size (search.ts hiddenEverywhere).
+ * Whether a tree places a component that searches from its page's address (placesCode): in its content, a design
+ * inside it, or the code of a design converted to code.
  */
 function treeSearches(state: ProjectState, tree: NodeTree | undefined, reached = new Map<string, boolean>()): boolean {
-  if (!tree || !Array.isArray(tree.rootIds) || !tree.nodes || !placesCode(state, tree, (def) => searchesFromAddress(def), searchesFromAddress, reached)) return false;
-  let found = false;
-  walkRendered(state, tree, {
-    kept: true,
-    prune: (n) => found || (!!n && typeof n === 'object' && hiddenEverywhere(n.kind === 'instance' ? n.overrides?.root : n.styles)),
-    code: (def) => {
-      if (!found && (searchesFromAddress(def) || (def.kind === 'code' && codeReaches(state, def, searchesFromAddress, reached)))) found = true;
-    }
-  });
-  return found;
+  return placesCode(state, tree, (def) => searchesFromAddress(def), searchesFromAddress, reached);
 }
 
 /**

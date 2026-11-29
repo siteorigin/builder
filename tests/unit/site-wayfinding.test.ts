@@ -168,20 +168,4 @@ describe('the header’s search link', () => {
     expect(searchPageRoute(run(s, { type: 'page.update', pageId: 'pg_search', draft: true }))).toBe('/find/');
     expect(searchPageRoute(run(s, { type: 'page.update', pageId: 'pg_search', draft: true }, { type: 'page.update', pageId: 'pg_find', draft: true }))).toBeNull();
   });
-
-  it('passes over a search no visitor sees, hidden at every screen size, for one they can use', () => {
-    const { state } = nested();
-    const s = structuredClone(
-      run(
-        state,
-        { type: 'page.create', pageId: 'pg_find', title: 'Find', route: '/find/' },
-        { type: 'node.insert', owner: { kind: 'page', id: 'pg_find' }, componentId: 'site.search', index: 0 },
-        { type: 'page.create', pageId: 'pg_search', title: 'Search', route: '/search/' },
-        { type: 'node.insert', owner: { kind: 'page', id: 'pg_search' }, componentId: 'site.search', index: 0 }
-      )
-    );
-    expect(searchPageRoute(s)).toBe('/find/');
-    (s.pages.pg_find.nodes[s.pages.pg_find.rootIds[0]] as InstanceNode).overrides = { root: { base: { hidden: true } } } as never;
-    expect(searchPageRoute(s)).toBe('/search/');
-  });
 });
