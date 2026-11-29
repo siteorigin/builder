@@ -444,7 +444,8 @@ export function AudioEditor({ value, onChange, state, title, id, describedBy, in
   useEffect(() => {
     if (assetId || url) setTyping(false);
   }, [valueKey]); // eslint-disable-line react-hooks/exhaustive-deps
-  const mode = assetId ? 'asset' : url || typing ? 'url' : 'none';
+  // Choosing "Web address" keeps the recording until an address replaces it.
+  const mode = typing ? 'url' : assetId ? 'asset' : url ? 'url' : 'none';
   // What is wrong with an address typed here, shown beside the field, which keeps it unsent until it is corrected.
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => setProblem(null), [valueKey, mode]);
@@ -489,11 +490,11 @@ export function AudioEditor({ value, onChange, state, title, id, describedBy, in
           if (next === 'none') {
             setTyping(false);
             if (assetId || url) onChange({ url: '' });
-          } else if (next === 'url') {
-            // A library recording gives way to the address about to be typed.
-            setTyping(true);
-            if (assetId) onChange({ url: '' });
-          } else if (next !== 'missing') onChange({ assetId: next });
+          } else if (next === 'url') setTyping(true);
+          else if (next !== 'missing') {
+            setTyping(false);
+            if (next !== assetId) onChange({ assetId: next });
+          }
         }}
       >
         <option value="none">No recording</option>
@@ -513,7 +514,7 @@ export function AudioEditor({ value, onChange, state, title, id, describedBy, in
         )}
         <option value="url">Web address…</option>
       </select>
-      {chosen && <p className="insp-link-file">{audioFacts(chosen)}</p>}
+      {chosen && mode === 'asset' && <p className="insp-link-file">{audioFacts(chosen)}</p>}
       {mode === 'url' && (
         <DraftInput
           className="input sm"

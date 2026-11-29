@@ -198,6 +198,12 @@ describe('reading a recording’s bytes', () => {
     const tiny = Buffer.from(wav.subarray(0, data + 10));
     tiny.writeUInt32LE(2, data + 4);
     expect(audioInfo(tiny, 'wav')).toEqual({ ok: true });
+    // A sound chunk of no length with metadata after it holds no recording.
+    const silent = Buffer.concat([wav.subarray(0, data + 8), Buffer.from('JUNK'), Buffer.from([4, 0, 0, 0]), Buffer.alloc(4)]);
+    silent.writeUInt32LE(0, data + 4);
+    expect(audioInfo(silent, 'wav')).toMatchObject({ ok: false, problem: expect.stringMatching(/^the recording is empty/) });
+    // A complete recording with a stray byte after it is still the recording.
+    expect(audioInfo(Buffer.concat([fixture('tone-opus.ogg'), Buffer.from('O')]), 'ogg')).toEqual({ ok: true, duration: 1.5 });
   });
 
   it('keeps a recording whose headers don’t say how long it is, without a length', () => {
@@ -364,6 +370,8 @@ describe('an audio property', () => {
     expect(downloadName({ ...s.assets.assets.a_rec, originalName: 'interview-12345678.mp3 (edited).m4a' })).toBe('interview 12345678.mp3 (edited).m4a');
     // Stored names one inside another are each broken, the second as well as the first.
     expect(downloadName({ ...s.assets.assets.a_rec, originalName: 'mix-deadbeef-b42af92e.mp3 (edited).m4a' })).toBe('mix deadbeef b42af92e.mp3 (edited).m4a');
+    // Nor where a long name is cut: the cut end is checked as the rest is.
+    expect(downloadName({ ...s.assets.assets.a_rec, originalName: `${'a'.repeat(108)}pod-deadbeefX more.m4a` })).toBe(`${'a'.repeat(108)}pod deadbeef.m4a`);
     // The generated page names the recording's file, so the website export keeps it.
     const files = generateProject(s);
     expect([...files.values()].some((text) => text.includes('/assets/interview-1a2b3c4d.m4a'))).toBe(true);

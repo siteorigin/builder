@@ -246,7 +246,7 @@ function oggInfo(buf: Buffer): AudioInfo {
     if (!page) {
       // A page whose header the file ends inside was cut short; anything else is passed over to the next page.
       const rest = buf.toString('latin1', at, Math.min(at + 4, buf.length));
-      if ('OggS'.startsWith(rest) && buf.length - at < 27 + 255) return no(INCOMPLETE);
+      if (rest === 'OggS' && buf.length - at < 27 + 255) return no(INCOMPLETE);
       const next = buf.indexOf('OggS', at + 1);
       if (next < 0) break;
       at = next;
@@ -298,7 +298,9 @@ function wavInfo(buf: Buffer): AudioInfo {
       // more than the file holds was cut short.
       const left = buf.length - at - 8;
       if (size !== 0 && size !== 0xffffffff && size > left + 1) return no(INCOMPLETE);
-      data = size === 0 || size === 0xffffffff ? left : Math.min(size, left);
+      // A size of 0 followed by another chunk (metadata after it) is a chunk with no sound, not one still being written.
+      const chunkAfter = left >= 8 && /^[\x20-\x7e]{4}$/.test(buf.toString('latin1', at + 8, at + 12)) && buf.readUInt32LE(at + 12) <= left - 8;
+      data = size === 0xffffffff || (size === 0 && !chunkAfter) ? left : Math.min(size, left);
       break;
     }
     at += 8 + size + (size & 1);

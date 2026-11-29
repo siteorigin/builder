@@ -448,13 +448,14 @@ export function downloadName(doc: AssetRecord): string {
   const ext = /\.[a-z0-9]+$/i.exec(doc.file)?.[0] ?? '';
   const clean = (s: unknown) => (typeof s === 'string' ? s.replace(/[\u0000-\u001f\u007f<>:"/\\|?*]+/g, ' ').replace(/\s+/g, ' ').trim() : '');
   const noun = doc.kind === 'audio' ? 'recording' : 'document';
-  let base = clean(doc.originalName).replace(/\.[a-z0-9]+$/i, '') || clean(doc.name) || noun;
+  // Cut to length first, so the end of a cut name is checked as the rest is.
+  let base = (clean(doc.originalName).replace(/\.[a-z0-9]+$/i, '') || clean(doc.name) || noun).slice(0, 120);
   // A name shaped like a stored file's ("guide-1a2b3c4d") would make the website build keep that file for it.
   if (/^[a-z0-9-]*-[a-f0-9]{8}$/i.test(base)) base = base.replace(/-/g, ' ');
   // Nor may one hold a stored file's name inside it ("interview-1a2b3c4d.mp3 (edited)"): a page names its download
   // even where the download is not offered.
   base = base.replace(/(?<=[a-z0-9])-(?=[a-f0-9]{8}(?![a-z0-9]))/gi, ' ');
-  return `${base.slice(0, 120).replace(/[. ]+$/, '') || noun}${ext.toLowerCase()}`;
+  return `${base.replace(/[. ]+$/, '') || noun}${ext.toLowerCase()}`;
 }
 
 /** A WebP or AVIF set of a picture's copies, as a page's <picture> offers it before the picture's own format. */
