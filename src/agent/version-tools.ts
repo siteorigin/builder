@@ -89,7 +89,8 @@ function reviewLines(review: VersionReview): string[] {
   if (review.unchanged) return review.others.length ? othersOnly(review.others) : ['The site already matches this version: restoring it would change nothing.'];
   const lines = describeReview(review);
   // A change no line names (an external source's settings, say) is still a change the author is asked about.
-  if (!lines.length && review.documents) lines.push('Changes other project settings');
+  const named = [review.pages, review.entries, review.collections].some((g) => g.back.length + g.gone.length + g.changed.length > 0) || review.site || review.styles || review.components > 0 || review.library || review.tasks;
+  if (review.documents && !named) lines.unshift('Changes other project settings');
   if (review.missing.length) lines.push(`${review.missing.length} ${review.missing.length === 1 ? 'file it names was' : 'files it names were'} missing when it was saved, so restoring can’t bring ${review.missing.length === 1 ? 'it' : 'them'} back`);
   return lines;
 }

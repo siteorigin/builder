@@ -1563,6 +1563,8 @@ describe('saved versions from Chat: after the changes, listed, compared and rest
     expect(restoreQuestion(v, { ...base, documents: false, files: ['static/logo.svg'] })).toMatch(/puts back 1 file the site uses\. .*It puts back files only, so Undo can’t take it back\.$/);
     expect(restoreQuestion(v, { ...base, styles: true, files: ['static/logo.svg'], replaced: ['static/logo.svg'] })).toMatch(/Undo takes back its changes to pages and settings, but not the files it replaces\.$/);
     expect(restoreQuestion(v, base)).toMatch(/Restoring it changes other project settings\./);
+    // Named even beside the files a restore leaves alone, which say nothing of the settings it replaces.
+    expect(restoreQuestion(v, { ...base, others: ['src/routes/extra/+page.svelte'] })).toMatch(/^Restore “Launch” .*\? Restoring it changes other project settings; doesn’t copy 1 other file/);
   });
 
   it('lists the saved versions and says what changed since one, in a question (the issue\'s second request)', async () => {

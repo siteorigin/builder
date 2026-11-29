@@ -2347,7 +2347,7 @@ export class Orchestrator {
       const r = await session.completeRunWithVersions(label, versions, stillWanted, () => signal.aborted);
       if (!r.committed) versionsNotSaved('this request changed nothing in the end, so there was nothing new to save. Ask for it again to save the site as it is.');
       for (const v of r.versions) {
-        if (v.ok) savedVersions.set(`after:${versionNameKey(v.name)}`, v);
+        if (v.ok) savedVersions.set(`\u0000after:${versionNameKey(v.name)}`, v);
         else versionChecks.push({ status: 'issue', text: `The version "${v.name}" was not saved: ${v.message === 'Canceled' ? 'the request was stopped after its changes were kept.' : (v.message ?? 'it could not be saved.')}` });
       }
       versionsQueued.clear();
@@ -3925,11 +3925,13 @@ export class Orchestrator {
             const label = turnName(finalText, userMsg.text);
             // The versions asked for as the changes leave the site (#1947) are saved only from a finished request whose last
             // change was made: never one that left pages unbuilt or a change refused.
-            const versions = !unfinished.length && !editRefused ? [...versionsQueued.values()] : [];
+            // Nor one whose reply says part of it needs Developer mode: that part was never made.
+            const partly = !!needs(finalText).needs;
+            const versions = !unfinished.length && !editRefused && !partly ? [...versionsQueued.values()] : [];
             // An unfinished request is never labelled with the model's claim that it is done. Those it does not save are
             // said once it is decided: until then, a Stop still undoes it, as for any request with versions queued.
             const committed = await completeRun(unfinished.length ? `AI (partial): ${cutAtWord(plainText(requestText), 60)}` : `AI: ${label}`, versions);
-            if (versionsQueued.size) versionsNotSaved(unfinished.length ? 'this request is not finished. Ask for it again once the changes are made.' : 'a change this request tried was not made. Ask for it again once the changes are made.');
+            if (versionsQueued.size) versionsNotSaved(unfinished.length ? 'this request is not finished. Ask for it again once the changes are made.' : partly ? 'part of this request needs Developer mode. Ask for it again once the changes are made.' : 'a change this request tried was not made. Ask for it again once the changes are made.');
             msg.text = finalText;
             // The model's own summary may call the request done; what is missing is the project's to say.
             // Links left on other pages say how to connect them: Continue would send the same limited request again.

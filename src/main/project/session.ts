@@ -5697,6 +5697,8 @@ export class ProjectSession extends EventEmitter {
             const bytes = await this.versions.readFile(v, f.path, f.hash);
             const now = await fs.readFile(abs).then(sha, (e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
             if (now !== before || (await linkOnTheWay(this.dir, f.path))) throw new RestoreStopped(`${f.path} changed while the version was being restored, so nothing was restored.`);
+            // Stopped meanwhile: what was written goes back, and nothing more is.
+            if (stopped?.()) throw new RestoreStopped('Canceled');
             // Noted before writing: a write that lands but fails to report so is still undone.
             written.push({ path: f.path, hash: f.hash, prior: before });
             await atomicWrite(abs, bytes);
@@ -5704,6 +5706,7 @@ export class ProjectSession extends EventEmitter {
           }
           if (written.length) await this.refreshAssetFiles().catch(() => false);
           if (!(await this.stillOwner())) throw new RestoreStopped(this.readOnly?.reason ?? LOCK_UNCHECKED);
+          if (stopped?.()) throw new RestoreStopped('Canceled');
           // Read from the version's files, every document is a new object: those that read the same are the project's
           // own (shareUnchanged), so the editor is sent only the documents the restore changes (#967).
           return docsChange ? await this.persist(shareUnchanged(this.state, this.docs, plan.state, plan.docs), { label, source: 'user', restore: true }) : null;
@@ -5721,7 +5724,14 @@ export class ProjectSession extends EventEmitter {
         if (e instanceof DiskConflictError || e instanceof RestoreStopped) return { ok: false, message: e.message, backup: way };
         throw e;
       }
-      if (!ev) this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles: written.map((w) => w.path), label, source: 'user' } satisfies SessionEvent);
+      if (!ev) {
+        // The files are back: a listener that fails to hear of it is no failure of the restore, which has landed.
+        try {
+          this.emit('changed', { revision: this.revision, changedDocs: [], changedFiles: written.map((w) => w.path), label, source: 'user' } satisfies SessionEvent);
+        } catch {
+          /* reported as restored all the same */
+        }
+      }
       let notice: string | undefined;
       if (op) {
         // Everything is back: a stop from here is told as the version of it not saved, not as a restore that may have
