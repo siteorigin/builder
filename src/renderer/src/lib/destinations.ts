@@ -54,10 +54,7 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
   // row shows the element itself.
   if ((d.code === 'LINK_TO_DRAFT' || d.code === 'IMAGE_UNFILLED') && d.owner) {
     const { kind, id } = d.owner;
-    if (kind === 'entry') {
-      const found = d.code === 'LINK_TO_DRAFT' ? findEntry(state, id) : undefined;
-      return found ? { kind: 'entry', collectionId: found.collection.settings.id, entryId: id, field: 'body' } : null;
-    }
+    if (kind === 'entry') return d.code === 'LINK_TO_DRAFT' ? entryTextDestination(state, id) : null;
     if ((kind === 'template' || kind === 'archive') && d.nodeId) {
       return { kind: 'element', owner: { kind, id }, nodeId: d.nodeId, ...(kind === 'template' && d.entryId ? { entryId: d.entryId } : {}) };
     }
@@ -70,6 +67,15 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
   const dest: EditorDestination = { kind: 'form', owner: d.owner as OwnerRef, nodeId: d.nodeId, setting, ...(row ? { itemId: row } : {}) };
   // A clash found at a placement whose design holds the form has no form settings there: it is shown on the page.
   return formDestinationField(state, dest) ? dest : null;
+}
+
+/**
+ * Where a link in a published entry's text is changed: the entry's body, in the writer. Project health's finding and the
+ * Export dialog's row for the same link to a draft both lead here (#1884). Null once the entry is gone.
+ */
+export function entryTextDestination(state: ProjectState, entryId: string): EditorDestination | null {
+  const found = findEntry(state, entryId);
+  return found ? { kind: 'entry', collectionId: found.collection.settings.id, entryId, field: 'body' } : null;
 }
 
 /** Where a sample finding (engine/sample-content.ts) is fixed. */

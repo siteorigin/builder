@@ -11,6 +11,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
+import { publicationPlan } from '@generator/checks';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://export-modal.test';
@@ -35,7 +36,7 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(ExportModal)));",
   // What the dialog hands over to, for a test to read: the dialog itself stays drawn.
-  'useStore.subscribe((s) => void (window.__modal = s.modal));',
+  'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__post = s.post)));',
   // What the main process reports later (the preview's state), for a test to send.
   'window.__setRuntime = (runtime) => flushSync(() => useStore.setState({ runtime }));'
 
@@ -143,6 +144,25 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
 
   const quietProject = JSON.stringify(createStarterState('blank', 'Test Studio', false)).replace(/</g, '\\u003c');
   const history = JSON.stringify(Array.from({ length: 6 }, (_, i) => ({ kind: 'source', format: 'folder', path: `/exports/test-studio-${i}`, exportedAt: '2026-01-01T00:00:00.000Z', revision: 1, notes: [] })));
+
+  /**
+   * A draft page Internal bridge plan, linked from Home and from the text of a published post (#1884): the website export
+   * waits on both links.
+   */
+  const draftLinked = (() => {
+    const start = createStarterState('blank', 'Test Studio', false);
+    const home = { kind: 'page' as const, id: start.site.homePageId };
+    const { state } = applyOperations(start, [
+      { type: 'page.create', pageId: 'pg_plan', title: 'Internal bridge plan', route: '/bridge-plan/' },
+      { type: 'page.update', pageId: 'pg_plan', draft: true },
+      { type: 'node.insert', newNodeId: 'n_plan', owner: home, parentId: null, componentId: 'cta.banner' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLabel', value: 'Bridge plan' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLink', value: { type: 'page', target: 'pg_plan' } },
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_notes', title: 'Riverside inspection notes', publishedAt: '2026-11-01', draft: false, body: ['Read [the bridge plan](/bridge-plan/) first.'] }
+    ]);
+    return state;
+  })();
 
   const open = async (width: number, height: number, { quiet = false, bridge = BRIDGE, state }: { quiet?: boolean; bridge?: string; state?: ProjectState } = {}) => {
     page = await (await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' })).newPage();
@@ -315,6 +335,23 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.getByRole('button', { name: /^Go to (Published by|sharing image)/ }).count()).toBe(0);
     await health.getByRole('button', { name: 'Review in Project health' }).click();
     await expect.poll(() => page.evaluate(`window.__modal`)).toEqual({ kind: 'health', section: 'seo' });
+  });
+
+  it('opens a published post that links to a draft in the writer, as Project health does, and the page link in the inspector (#1884)', async () => {
+    const links = publicationPlan(draftLinked).draftLinks;
+    // The case is the real one: the website waits on a link from Home and one in the post's text, to the same draft.
+    expect(links.map((l) => l.owner.kind).sort()).toEqual(['entry', 'page']);
+    await open(1480, 920, { quiet: true, state: draftLinked });
+    expect(await page.locator('.export-card:not(.secondary)').getAttribute('aria-disabled')).toBe('true');
+    const rows = page.locator('.export-draft-links > li');
+    expect(await rows.count()).toBe(2);
+    const post = rows.filter({ hasText: 'Riverside inspection notes' });
+    expect(await rows.filter({ hasText: 'Home' }).getByRole('button', { name: /^Open .* in the inspector$/ }).count()).toBe(1);
+    const go = post.getByRole('button', { name: /^Open post: Riverside inspection notes/ });
+    expect(await go.innerText()).toBe('Open post');
+    await go.click();
+    await expect.poll(() => page.evaluate(`window.__post`)).toEqual({ collectionId: 'posts', entryId: 'en_notes' });
+    expect(await page.evaluate(`window.__modal`)).toBeNull();
   });
 
   it('moves focus to Review them again once the last sample detail is kept (#1288)', async () => {
