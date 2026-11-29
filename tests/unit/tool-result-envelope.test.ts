@@ -305,19 +305,20 @@ const CASES = {
   capture_review_edition: { where: 'site', request: 'Capture a client review edition of Home', ok: () => ({ routes: ['/'] }), fail: () => ({ routes: ['/nowhere/'] }), code: 'INVALID_ARGUMENT' },
   save_component_to_library: { where: 'site', request: 'Save the Split hero to my component library', ok: (_s, _r, ids) => ({ definitionId: ids.design }), fail: () => ({ definitionId: 'def_gone' }), code: 'INVALID_ARGUMENT' },
   insert_saved_component: { where: 'site', request: 'Insert the saved hero from my library on the home page', ok: (s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: s.site.homePageId }), fail: (_s, revision) => ({ savedId: 'saved_hero', digest: SAVED_DIGEST, expectedRevision: revision, pageId: 'page_gone' }), code: 'INVALID_ARGUMENT' },
-  // The site's own API endpoints (#1974), as a project with one answers them.
-  list_endpoints: { where: 'site', ok: () => ({}), fail: () => ({ file: SEARCH_ENDPOINT }), code: 'INVALID_ARGUMENT' },
-  read_endpoint: { where: 'site', ok: () => ({ file: SEARCH_ENDPOINT }), fail: () => ({ file: 'src/routes/api/nothing/+server.ts' }), code: 'INVALID_ARGUMENT' },
-  create_endpoint: { where: 'site', seed: siteRenamed, ok: () => ({ route: '/api/quote', language: 'ts' }), fail: () => ({ route: '/api/Not A Route', language: 'ts' }), code: 'INVALID_ARGUMENT' },
+  // The site's own API endpoints (#1974), as a project with one answers them, offered to a request about them.
+  list_endpoints: { where: 'site', request: 'Which API endpoints does the site have?', ok: () => ({}), fail: () => ({ file: SEARCH_ENDPOINT }), code: 'INVALID_ARGUMENT' },
+  read_endpoint: { where: 'site', request: 'Show me the /api/search endpoint', ok: () => ({ file: SEARCH_ENDPOINT }), fail: () => ({ file: 'src/routes/api/nothing/+server.ts' }), code: 'INVALID_ARGUMENT' },
+  create_endpoint: { where: 'site', seed: siteRenamed, request: 'Add a /api/quote endpoint', ok: () => ({ route: '/api/quote', language: 'ts' }), fail: () => ({ route: '/api/Not A Route', language: 'ts' }), code: 'INVALID_ARGUMENT' },
   update_endpoint: {
     where: 'site',
     seed: siteRenamed,
+    request: 'Make the /api/search endpoint answer with one result',
     ok: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE), edits: [{ find: '"[]"', replace: '"[1]"' }] }),
     fail: () => ({ file: SEARCH_ENDPOINT, expectedHash: hashOf(SEARCH_CODE), text: 'export const GET = () => new Response("late");' }),
     code: 'STALE_REVISION'
   },
-  declare_endpoint_variables: { where: 'site', seed: siteRenamed, ok: () => ({ names: ['SEARCH_KEY'] }), fail: () => ({ names: ['PUBLIC_KEY'] }), code: 'INVALID_ARGUMENT' },
-  test_endpoint: { where: 'site', ok: () => ({ method: 'GET', path: '/api/search?q=chairs' }), fail: () => ({ method: 'GET', path: '/api/nothing' }), code: 'VALIDATION_FAILED' }
+  declare_endpoint_variables: { where: 'site', seed: siteRenamed, request: 'Declare SEARCH_KEY for the /api/search endpoint', ok: () => ({ names: ['SEARCH_KEY'] }), fail: () => ({ names: ['PUBLIC_KEY'] }), code: 'INVALID_ARGUMENT' },
+  test_endpoint: { where: 'site', request: 'Test the /api/search endpoint', ok: () => ({ method: 'GET', path: '/api/search?q=chairs' }), fail: () => ({ method: 'GET', path: '/api/nothing' }), code: 'VALIDATION_FAILED' }
 } satisfies Record<ToolName, Case>;
 
 /** A document change first, so a file write that reports a revision of its own (none moves it) is told apart. */

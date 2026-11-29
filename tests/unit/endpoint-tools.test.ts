@@ -270,12 +270,12 @@ describe('code that does not parse', () => {
 });
 
 describe('what a model is offered', () => {
-  it('offers every endpoint tool to a whole-site run with Developer mode, the reads to a question, and none otherwise', async () => {
+  it('offers every endpoint tool to a whole-site run about endpoints with Developer mode, the reads to a question, and none otherwise', async () => {
     const { s } = await project();
     const caps = { toolCalling: 'native' as const, contextWindowTokens: 100000 };
     const small = { toolCalling: 'constrained-json' as const, contextWindowTokens: 8000 };
     const names = (r: { tools: Array<{ name: string }> }) => r.tools.map((t) => t.name).filter((n) => n.includes('endpoint'));
-    const base = { state: s.state, selection: null, capabilities: caps, codeEnabled: true, definitionOps: true, endpoints: true };
+    const base = { state: s.state, selection: null, capabilities: caps, codeEnabled: true, definitionOps: true, endpoints: true, endpointRequest: true };
     expect(names(toolsForRun(base))).toEqual(['list_endpoints', 'read_endpoint', 'create_endpoint', 'update_endpoint', 'declare_endpoint_variables', 'test_endpoint']);
     expect(names(toolsForRun({ ...base, ask: true }))).toEqual(['list_endpoints', 'read_endpoint']);
     // A question about one post, layout, selection or component reads that, never the server code.
@@ -288,9 +288,11 @@ describe('what a model is offered', () => {
     expect(names(toolsForRun({ ...base, delegated: true }))).toEqual([]);
     expect(names(toolsForRun({ ...base, page: { route: '/' } }))).toEqual([]);
     expect(names(toolsForRun({ ...base, task: 'component' }))).toEqual([]);
-    // A small model only when the request is about endpoints, with closed schemas and short briefs.
-    expect(names(toolsForRun({ ...base, capabilities: small }))).toEqual([]);
-    const asked = toolsForRun({ ...base, capabilities: small, endpointRequest: true });
+    // Only when the request is about endpoints, whatever the window, a small model's with closed schemas and short briefs.
+    expect(names(toolsForRun({ ...base, endpointRequest: false }))).toEqual([]);
+    expect(names(toolsForRun({ ...base, ask: true, endpointRequest: false }))).toEqual([]);
+    expect(names(toolsForRun({ ...base, capabilities: small, endpointRequest: false }))).toEqual([]);
+    const asked = toolsForRun({ ...base, capabilities: small });
     expect(names(asked)).toHaveLength(6);
     for (const t of asked.tools.filter((x) => x.name.includes('endpoint'))) {
       expect(findForbiddenShapes(toStrictSchema(t.parameters)), t.name).toEqual([]);

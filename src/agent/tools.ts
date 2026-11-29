@@ -764,7 +764,7 @@ const SOURCE_TOOLS: ToolName[] = ['inspect_source_sample', 'write_source_convert
 const SOURCE_CHANGE_TOOLS: ToolName[] = ['connect_external_source', 'sync_external_source', 'remove_external_source'];
 /**
  * The site's own API endpoints (#1974): offered by toolsForRun only with Developer mode and a host for them (never to a
- * live-session guest), the reads to a question too, never as part of the general set.
+ * live-session guest) to a request about endpoints, the reads to a question too, never as part of the general set.
  */
 const ENDPOINT_READS: ToolName[] = ['list_endpoints', 'read_endpoint'];
 const ENDPOINT_TOOLS: ToolName[] = [...ENDPOINT_READS, 'create_endpoint', 'update_endpoint', 'declare_endpoint_variables', 'test_endpoint'];
@@ -1036,7 +1036,7 @@ export function toolsForRun(
     downloadRequest?: boolean;
     /** The run has a host for the site's own API endpoints (#1974): Developer mode is on and it is the author's own. */
     endpoints?: boolean;
-    /** The request asks about endpoints (see asksForEndpoint): only then are their tools offered. */
+    /** The request asks about endpoints (see asksForEndpoint): only then are their tools offered, whatever the window. */
     endpointRequest?: boolean;
   }
 ): RunTools {
@@ -1059,13 +1059,14 @@ export function toolsForRun(
 /**
  * The site's own API endpoints beside a run's tools (#1974): every tool to a whole-site run, the reads to a question,
  * nothing to a run limited to less (it asks to widen first). Only with Developer mode and a host for them, never for a
- * live-session guest; a small model only when the request asks about endpoints.
+ * live-session guest, and only when the request asks about endpoints, as the source tools are, so every other request
+ * keeps its window.
  */
 function withEndpointTools(
   run: RunTools,
   opts: { endpoints?: boolean; endpointRequest?: boolean; codeEnabled: boolean; delegated?: boolean; selection?: unknown; entry?: unknown; layout?: unknown; definitionTarget?: unknown }
 ): RunTools {
-  if (!opts.endpoints || !opts.codeEnabled || opts.delegated || run.task || (run.focused && !opts.endpointRequest)) return run;
+  if (!opts.endpoints || !opts.codeEnabled || opts.delegated || run.task || !opts.endpointRequest) return run;
   // A question about a selection, a component, a post or a layout reads that, never the site's server code.
   const scoped = !!(opts.selection || opts.entry || opts.layout || opts.definitionTarget);
   const names = run.mode === 'site' ? ENDPOINT_TOOLS : run.mode === 'ask' && !scoped ? ENDPOINT_READS : [];
