@@ -3867,6 +3867,8 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
     }
   }
   if (op.integrations !== undefined) setIntegrations(s, op.integrations);
+  if (op.privacyConsent === true) s.privacyConsent = true;
+  else if (op.privacyConsent === false) delete s.privacyConsent;
   // The header menu keeps its own order unless it follows the pages (engine/header-order.ts): stored only then.
   if (op.headerMenuOrder !== undefined) {
     if (op.headerMenuOrder === 'follow') s.headerMenuOrder = 'follow';
@@ -3906,8 +3908,9 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
 
 /**
  * Adds, changes or removes the integrations given (shared/integrations.ts), leaving the others as they are. Of one
- * given, only the settings given change: a new one needs every setting it cannot work without, and an optional one
- * given as "" is left out. The integrations are stored only while one is added.
+ * given, only the settings given change, each checked: a new one needs every setting it cannot work without, and an
+ * optional one given as "" is left out. One a hand edit left unusable keeps its other settings as they are, so they
+ * can be corrected one at a time (the diagnostics say which). The integrations are stored only while one is added.
  */
 function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site.update'>['integrations']>): void {
   const next: Record<string, unknown> = site.integrations && typeof site.integrations === 'object' && !Array.isArray(site.integrations) ? { ...site.integrations } : {};
@@ -3919,12 +3922,17 @@ function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site
     }
     const { name, fields } = integration(id);
     const before = next[id] && typeof next[id] === 'object' && !Array.isArray(next[id]) ? (next[id] as Record<string, unknown>) : {};
-    const settings: Record<string, string> = {};
+    const settings: Record<string, unknown> = {};
     for (const field of fields) {
-      const value = Object.hasOwn(given, field.key) && given[field.key] !== undefined ? given[field.key] : before[field.key];
-      const problem = integrationFieldProblem(field, value);
+      if (given[field.key] === undefined) {
+        // Not given: kept as stored, or, for a new one, needed when it cannot work without it.
+        if (before[field.key] !== undefined) settings[field.key] = before[field.key];
+        else if (!field.optional) fail(`${name}: ${integrationFieldProblem(field, '')}`);
+        continue;
+      }
+      const problem = integrationFieldProblem(field, given[field.key]);
       if (problem) fail(`${name}: ${problem}`);
-      const kept = field.text(value);
+      const kept = field.text(given[field.key]);
       if (kept) settings[field.key] = kept;
     }
     next[id] = settings;

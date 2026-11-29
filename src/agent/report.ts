@@ -22,7 +22,7 @@ import { projectTasks } from '@shared/tasks';
 
 const PRIMITIVES: Record<string, string> = { richtext: 'rich text', repeat: 'repeated items', slot: 'content area' };
 const CONTENT_FIELDS: Record<string, string> = { text: 'text', link: 'link', label: 'button text', appearance: 'button style', icon: 'icon', tag: 'heading level', anchor: 'anchor', collapseEmpty: 'hiding when empty', interactionGroup: 'interaction group', appear: 'entrance', appearStagger: 'staggered entrances', webmcpToolName: 'agent tool name', webmcpToolDescription: 'agent tool description' };
-const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundSearch: 'not-found page search box', notFoundLinks: 'not-found page recovery links', notFoundLinkText: 'not-found page recovery link label', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', search: 'search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations' };
+const SITE_FIELDS: Record<string, string> = { name: 'name', language: 'language', direction: 'text direction', description: 'description', baseUrl: 'web address', favicon: 'favicon', socialImage: 'sharing image', notFoundSearch: 'not-found page search box', notFoundLinks: 'not-found page recovery links', notFoundLinkText: 'not-found page recovery link label', visitorText: 'visitor text', identity: 'publisher details', llmsTxt: 'llms.txt', llmsFull: 'llms-full.txt', markdownMirrors: 'Markdown copies', llmsSummary: 'llms.txt summary', webmcp: 'WebMCP tools', search: 'search service', crawlerPolicy: 'crawler policy', redirectHost: 'host for redirects', deployTarget: 'deployment target', headerMenuOrder: 'header menu order', headCode: 'head code', globalCss: 'custom CSS', integrations: 'integrations', privacyConsent: 'consent banner' };
 /** The section of Site styles each site field is edited in (see SiteStyles). The header menu order is set on the shared header, so it has none. */
 const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
   name: 'site-settings',
@@ -48,7 +48,8 @@ const SITE_SECTIONS: Partial<Record<string, SiteStylesSection>> = {
   deployTarget: 'site-deployment',
   headCode: 'site-code',
   globalCss: 'site-code',
-  integrations: 'site-integrations'
+  integrations: 'site-integrations',
+  privacyConsent: 'site-integrations'
 };
 const PAGE_FIELDS: Record<string, string> = { title: 'title', route: 'address', navLabel: 'menu label', seoTitle: 'search title', description: 'description', noindex: 'search visibility', searchHidden: 'site search visibility', draft: 'draft status', showHeader: 'shared header', showFooter: 'shared footer', preferStaticHtml: 'static HTML preference', socialImage: 'sharing image', canonical: 'canonical URL', updatedAt: 'revision date', language: 'language', linkTranslationTo: 'translations', articleDate: 'publication date', byline: 'byline', excerpt: 'excerpt', newsHidden: 'news list visibility', article: 'article status', structuredData: 'structured data' };
 

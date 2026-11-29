@@ -126,7 +126,12 @@ export const VISITOR_TEXT_KEYS = [
   'archiveTagDescription',
   'notFoundHeading',
   'notFoundMessage',
-  'notFoundLinkLabel'
+  'notFoundLinkLabel',
+  'consentTitle',
+  'consentMessage',
+  'consentAccept',
+  'consentReject',
+  'consentSettings'
 ] as const;
 
 export type VisitorTextKey = (typeof VISITOR_TEXT_KEYS)[number];
@@ -315,6 +320,16 @@ export const VISITOR_TEXT_GROUPS: Array<{ label: string; fields: VisitorTextFiel
       { key: 'browseMany', label: 'Several matches', hint: 'Announced when several entries match.', fills: ['count'] },
       { key: 'browseMore', label: 'Show more', hint: 'The button under the matches that shows the next ones.' }
     ]
+  },
+  {
+    label: 'Privacy',
+    fields: [
+      { key: 'consentTitle', label: 'Consent heading', hint: 'The heading of the banner that asks visitors before analytics and marketing load, on a site that asks (Site styles > Integrations).' },
+      { key: 'consentMessage', label: 'Consent question', hint: 'What the banner asks. Name the services and what they are for, and say where your privacy policy is.' },
+      { key: 'consentAccept', label: 'Accept', hint: 'The banner’s button that lets analytics and marketing load.' },
+      { key: 'consentReject', label: 'Reject', hint: 'The banner’s button that keeps them from loading. It looks the same as Accept.' },
+      { key: 'consentSettings', label: 'Privacy settings button', hint: 'The button after the footer that opens the banner again, to change the choice.' }
+    ]
   }
 ];
 
@@ -421,7 +436,12 @@ const EN: VisitorText = {
   archiveTagDescription: '{collection} tagged {tag}, from {site}.',
   notFoundHeading: 'Page not found',
   notFoundMessage: 'Sorry, there is no page at this address. It may have moved, or the address may be mistyped.',
-  notFoundLinkLabel: 'Go to the home page'
+  notFoundLinkLabel: 'Go to the home page',
+  consentTitle: 'Privacy choices',
+  consentMessage: 'May we use optional analytics and marketing tools, which may store cookies? You can change your choice at any time.',
+  consentAccept: 'Accept',
+  consentReject: 'Reject',
+  consentSettings: 'Privacy settings'
 };
 
 const AR: VisitorText = {
@@ -527,7 +547,12 @@ const AR: VisitorText = {
   archiveTagDescription: '{collection} بالوسم {tag}، من {site}.',
   notFoundHeading: 'الصفحة غير موجودة',
   notFoundMessage: 'عذرًا، لا توجد صفحة على هذا العنوان. ربما نُقلت، أو ربما كُتب العنوان بشكل خاطئ.',
-  notFoundLinkLabel: 'الانتقال إلى الصفحة الرئيسية'
+  notFoundLinkLabel: 'الانتقال إلى الصفحة الرئيسية',
+  consentTitle: 'خيارات الخصوصية',
+  consentMessage: 'هل تسمح لنا باستخدام أدوات اختيارية للتحليلات والتسويق قد تحفظ ملفات تعريف الارتباط؟ يمكنك تغيير اختيارك في أي وقت.',
+  consentAccept: 'قبول',
+  consentReject: 'رفض',
+  consentSettings: 'إعدادات الخصوصية'
 };
 
 const HE: VisitorText = {
@@ -633,7 +658,12 @@ const HE: VisitorText = {
   archiveTagDescription: '{collection} עם התגית {tag}, מאת {site}.',
   notFoundHeading: 'הדף לא נמצא',
   notFoundMessage: 'מצטערים, אין דף בכתובת הזו. ייתכן שהוא הועבר, או שהכתובת הוקלדה בטעות.',
-  notFoundLinkLabel: 'מעבר לדף הבית'
+  notFoundLinkLabel: 'מעבר לדף הבית',
+  consentTitle: 'אפשרויות פרטיות',
+  consentMessage: 'האם אפשר להשתמש בכלי ניתוח ושיווק אופציונליים, שעשויים לשמור קובצי Cookie? אפשר לשנות את הבחירה בכל עת.',
+  consentAccept: 'אישור',
+  consentReject: 'דחייה',
+  consentSettings: 'הגדרות פרטיות'
 };
 
 /** Built-in wording by language (built-in-language.ts says which a code reads). Hebrew is also known by its old code. */

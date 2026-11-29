@@ -1,0 +1,200 @@
+import type { ProjectState, SiteDoc } from '@shared/types';
+import { integrationHead } from '@shared/integrations';
+import { headCodeByConsent, headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
+import { sha256Hex } from '@shared/sha256';
+
+/**
+ * Asking visitors before analytics and marketing load (#1946), for a site that asks (SiteDoc.privacyConsent). The
+ * published website's head then holds what may load at once (verification tags, stylesheets, structured data), and,
+ * inert in a <template>, what waits: every integration's tags and the head code's scripts and early connections (see
+ * headCodeByConsent). A small classic script after it decides, as the head is read, whether the page shows the
+ * banner (no choice yet) or the Privacy settings button (a choice made), through one attribute on <html>, so neither
+ * shows before the page is drawn, and nothing shows without JavaScript (and nothing loads). Once the visitor accepts,
+ * and on every page they open while the choice holds, it adds fresh copies of what waits to the end of the head, after
+ * the page has been read, in order: a script that blocks the page in the original loads before the next one runs.
+ *
+ * The banner and the button are the layout's own markup, prerendered on every page in that page's language (visitor
+ * text), so a page served as plain HTML has them too; the script answers their clicks wherever they are. A choice is
+ * remembered for 180 days under the project's own key, with a fingerprint of what waits: adding an analytics service,
+ * or changing one, asks again. Withdrawing consent reloads the page, so what loaded stops. The editor's preview has
+ * none of it, as it has no integrations or head code.
+ */
+
+/** The <template> that holds what waits for consent. */
+export const CONSENT_TEMPLATE_ID = 'so-consent-tags';
+/** The attribute on <html> that says what the page shows: the banner ("choose") or the Privacy settings button ("saved"). */
+export const CONSENT_UI_ATTR = 'data-so-consent-ui';
+/** How long a choice is remembered, in days, from when it was made. */
+export const CONSENT_DAYS = 180;
+
+/** Whether the site asks visitors before analytics and marketing load: anything a hand edit left there but off asks too. */
+export const asksConsent = (site: Pick<SiteDoc, 'privacyConsent'>): boolean => site.privacyConsent !== undefined && (site.privacyConsent as unknown) !== false;
+
+/** Whether the published website shows the banner: the site asks, and something waits for the visitor's consent. */
+export const showsConsent = (site: SiteDoc): boolean => asksConsent(site) && publishedHeadParts(site).waits !== '';
+
+/** The visitor text only the banner and its button say. */
+export const CONSENT_KEYS = ['consentTitle', 'consentMessage', 'consentAccept', 'consentReject', 'consentSettings'];
+
+/** Where the browser remembers a visitor's choice: one key per project, as the Light/Dark switch's (themeStorageKey). */
+export const consentStorageKey = (state: ProjectState): string => `so-consent:${state.manifest.projectId}`;
+
+/**
+ * What the published website adds to every page's <head>: what loads at once, and what waits for the visitor's consent
+ * (nothing, for a site that does not ask). Head code that does not pass its check, or an integration whose settings
+ * cannot be used, is in neither.
+ */
+export function publishedHeadParts(site: SiteDoc): { now: string; waits: string } {
+  const integrations = integrationHead(site);
+  if (!asksConsent(site)) return { now: [integrations, headCodeWithoutComments(siteHeadCode(site))].filter(Boolean).join('\n'), waits: '' };
+  const code = headCodeByConsent(siteHeadCode(site));
+  return { now: code.now, waits: [integrations, code.waits].filter(Boolean).join('\n') };
+}
+
+/** A fingerprint of what waits, so a choice made for other services is asked again. */
+export const consentPolicy = (waits: string): string => sha256Hex(waits).slice(0, 16);
+
+/** A string literal that is safe inside an inline <script>, whatever it holds. */
+const scriptString = (s: string) => JSON.stringify(s).replace(/[<  ]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+
+/**
+ * The classic script that runs the choice, placed right after the <template> (see the file's comment). It listens
+ * for the page's whole life: clicks on the banner's and the button's controls, another tab changing the choice
+ * (storage), and a page coming back from the back-forward cache (pageshow), which a withdrawal made meanwhile reloads.
+ */
+export function consentScript(key: string, policy: string): string {
+  return `<script>(() => {
+	const d = document, root = d.documentElement, KEY = ${scriptString(key)}, POLICY = ${scriptString(policy)}, DAYS = ${CONSENT_DAYS};
+	const mark = Symbol.for('so-consent');
+	if (d[mark]) return;
+	d[mark] = true;
+	// The choice remembered for what waits now, or null: none, another's, past its time, or storage the browser refuses.
+	const read = () => {
+		try {
+			const r = JSON.parse(localStorage.getItem(KEY) || 'null');
+			if (r && r.policy === POLICY && r.expires > Date.now() && (r.choice === 'accept' || r.choice === 'reject')) return r.choice;
+		} catch {}
+		return null;
+	};
+	let storable = true;
+	try { localStorage.getItem(KEY); } catch { storable = false; }
+	let choice = read(), started = false, reopened = false;
+	const show = (ui) => root.setAttribute(${scriptString(CONSENT_UI_ATTR)}, ui);
+	show(choice ? 'saved' : 'choose');
+	// Adds what waits, in order, once the page has been read and while the visitor still accepts.
+	const start = async () => {
+		if (started || choice !== 'accept') return;
+		started = true;
+		const held = d.getElementById(${scriptString(CONSENT_TEMPLATE_ID)});
+		for (const source of held ? [...held.content.children] : []) {
+			if (choice !== 'accept') return;
+			const el = d.createElement(source.localName);
+			for (const a of source.attributes) el.setAttribute(a.name, a.value);
+			if (source.localName !== 'script') {
+				d.head.append(el);
+				continue;
+			}
+			el.textContent = source.textContent;
+			// A script that blocks the page where it is written runs before the next; one marked async or defer, or
+			// written in the script itself, does not hold the others up.
+			const blocks = source.hasAttribute('src') && !source.hasAttribute('async') && !source.hasAttribute('defer') && !source.hasAttribute('nomodule');
+			if (!blocks) {
+				d.head.append(el);
+				continue;
+			}
+			el.async = false;
+			await new Promise((done) => {
+				el.addEventListener('load', done, { once: true });
+				el.addEventListener('error', done, { once: true });
+				d.head.append(el);
+			});
+		}
+	};
+	const begin = () => (d.readyState === 'loading' ? d.addEventListener('DOMContentLoaded', start, { once: true }) : start());
+	const save = (value) => {
+		try {
+			localStorage.setItem(KEY, JSON.stringify({ choice: value, policy: POLICY, expires: Date.now() + DAYS * 864e5 }));
+		} catch {
+			// One that cannot be written is never left saying yes.
+			try { localStorage.removeItem(KEY); } catch {}
+		}
+	};
+	begin();
+	d.addEventListener('click', (e) => {
+		const control = e.target instanceof Element ? e.target.closest('[data-so-consent]') : null;
+		if (!control) return;
+		const value = control.getAttribute('data-so-consent');
+		if (value === 'settings') {
+			reopened = true;
+			show('choose');
+			d.getElementById('so-consent-title')?.focus();
+			return;
+		}
+		if (value !== 'accept' && value !== 'reject') return;
+		choice = value;
+		save(value);
+		// What has loaded keeps running until the page goes: reloading it stops it.
+		if (value === 'reject' && started) return location.reload();
+		show('saved');
+		begin();
+		// Focus goes on from where the banner was: back to the button that opened it, or to the page's content.
+		const next = reopened ? d.querySelector('[data-so-consent="settings"]') : d.getElementById('main');
+		if (next && !reopened && !next.hasAttribute('tabindex')) next.setAttribute('tabindex', '-1');
+		next?.focus();
+		reopened = false;
+	});
+	// A choice made in another tab, or while this page waited in the back-forward cache, holds here too.
+	const follow = () => {
+		if (!storable) return;
+		const now = read();
+		if (started && now !== 'accept') return location.reload();
+		if (!now || now === choice) return;
+		choice = now;
+		show('saved');
+		begin();
+	};
+	addEventListener('storage', (e) => (e.key === KEY || e.key === null) && follow());
+	addEventListener('pageshow', (e) => e.persisted && follow());
+})();</script>`;
+}
+
+/**
+ * The banner, first after the skip link and in the page's flow (never over its content), and the button that opens it
+ * again, after the footer: Svelte markup for the layout, in the page's language. Both stay hidden until the script says
+ * which shows (CONSENT_CSS).
+ */
+export const CONSENT_BANNER = `<section class="so-consent" aria-labelledby="so-consent-title" data-search-ignore>
+	<div class="so-consent__inner">
+		<h2 class="so-consent__title" id="so-consent-title" tabindex="-1" lang={textLang('consentTitle')}>{text().consentTitle}</h2>
+		<p class="so-consent__message" lang={textLang('consentMessage')}>{text().consentMessage}</p>
+		<div class="so-consent__actions">
+			<button type="button" class="so-consent__choice" data-so-consent="accept" lang={textLang('consentAccept')}>{text().consentAccept}</button>
+			<button type="button" class="so-consent__choice" data-so-consent="reject" lang={textLang('consentReject')}>{text().consentReject}</button>
+		</div>
+	</div>
+</section>`;
+export const CONSENT_SETTINGS = `<div class="so-consent-settings" data-search-ignore>
+	<button type="button" class="so-consent-settings__button" data-so-consent="settings" lang={textLang('consentSettings')}>{text().consentSettings}</button>
+</div>`;
+
+/**
+ * The banner's and the button's rules, appended to site.css on a site that asks. Accept and Reject look the same,
+ * with the site's buttons' colours; the theme's focus ring shows on both. Print leaves both out.
+ */
+export const CONSENT_CSS = `/* The consent banner and the Privacy settings button (Site styles > Integrations), shown as the head's script says. */
+.so-consent, .so-consent-settings { display: none; }
+html[${CONSENT_UI_ATTR}="choose"] .so-consent { display: block; }
+html[${CONSENT_UI_ATTR}="saved"] .so-consent-settings { display: block; }
+:where(.so-consent) { border-block-end: 1px solid var(--so-border-default, color-mix(in srgb, currentColor 20%, transparent)); background: var(--so-color-background, Canvas); color: var(--so-color-text, CanvasText); }
+:where(.so-consent__inner) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--so-space-sm, 0.75rem) var(--so-space-md, 1rem); max-width: 72rem; margin-inline: auto; padding: var(--so-space-md, 1rem); }
+:where(.so-consent__title) { flex: 1 0 100%; margin: 0; font-size: 1.0625rem; line-height: 1.3; }
+:where(.so-consent__title:focus) { outline: none; }
+:where(.so-consent__message) { flex: 1 1 28rem; margin: 0; max-width: 60ch; }
+:where(.so-consent__actions) { display: flex; flex-wrap: wrap; gap: var(--so-space-xs, 0.5rem); }
+:where(.so-consent__choice) { min-width: 8rem; min-height: 44px; padding: 0.5rem 1.25rem; border: 1px solid transparent; border-radius: var(--so-radius-md, 8px); background: var(--so-btn-bg, var(--so-color-text, CanvasText)); color: var(--so-btn-fg, var(--so-color-background, Canvas)); font: inherit; font-weight: 600; cursor: pointer; }
+:where(.so-consent__choice:hover) { background: var(--so-btn-bg-hover, var(--so-btn-bg, var(--so-color-text, CanvasText))); }
+:where(.so-consent__choice:focus-visible, .so-consent-settings__button:focus-visible) { outline: 2px solid var(--so-color-focus, Highlight); outline-offset: 2px; }
+:where(.so-consent-settings) { padding: var(--so-space-sm, 0.75rem) var(--so-space-md, 1rem); text-align: center; }
+:where(.so-consent-settings__button) { min-height: 44px; padding: 0.5rem 0.75rem; border: 0; background: none; color: inherit; font: inherit; font-size: 0.875rem; text-decoration: underline; text-underline-offset: 0.2em; cursor: pointer; }
+@media print { .so-consent, .so-consent-settings { display: none !important; } }
+`;

@@ -409,6 +409,8 @@ function siteCodeSummary(site: ProjectState['site']): { siteCode?: Record<string
   if (hasCode(site.globalCss)) out.globalCss = { characters: site.globalCss.length };
   const integrations = usableIntegrations(site);
   if (integrations.length) out.integrations = Object.fromEntries(integrations.map(({ integration, settings }) => [integration.id, settings]));
+  // Whether visitors are asked before the integrations and the head code's scripts load (site.update privacyConsent).
+  if (site.privacyConsent !== undefined) out.privacyConsent = true;
   return Object.keys(out).length ? { siteCode: out } : {};
 }
 

@@ -1,15 +1,26 @@
 import { useState, type FormEvent, type ReactNode } from 'react';
 import type { SiteDoc } from '@shared/types';
-import { GLOBAL_CSS_MAX, globalCssProblem, hasCode, HEAD_CODE_MAX, headCodeProblem, type CodeProblem } from '@shared/site-code';
-import { addedIntegrations, INTEGRATIONS, integrationFieldProblem, integrationSettings, type Integration, type IntegrationField } from '@shared/integrations';
-import { DraftInput, Field, openSection, type DraftProblem } from '../components/ui';
+import { GLOBAL_CSS_MAX, globalCssProblem, hasCode, HEAD_CODE_MAX, headCodeByConsent, headCodeProblem, siteHeadCode, type CodeProblem } from '@shared/site-code';
+import { addedIntegrations, INTEGRATIONS, integrationFieldProblem, integrationSettings, usableIntegrations, type Integration, type IntegrationField } from '@shared/integrations';
+import { DraftInput, Field, openSection, SwitchRow, type DraftProblem } from '../components/ui';
 import { openSiteStyles } from '../lib/actions';
 
-/** What the Integrations section's closed heading says: how many are added, or nothing while none is. */
+/** What the Integrations section's closed heading says: how many are added, and whether visitors are asked first. */
 export function integrationsScope(site: SiteDoc): string | undefined {
   const n = addedIntegrations(site).length;
-  return n ? `${n} added` : undefined;
+  return [n ? `${n} added` : '', asksForConsent(site) ? 'asks for consent' : ''].filter(Boolean).join(', ') || undefined;
 }
+
+/** Whether the site asks visitors before analytics and marketing load (a hand edit left on, whatever its value, asks). */
+const asksForConsent = (site: SiteDoc) => site.privacyConsent !== undefined && (site.privacyConsent as unknown) !== false;
+
+/** What waits for a visitor's consent on a site that asks: the integrations that run, then the head code's scripts. */
+function waitingFor(site: SiteDoc): string[] {
+  const names = usableIntegrations(site).map(({ integration }) => integration.name);
+  return headCodeByConsent(siteHeadCode(site)).waits ? [...names, 'the scripts in your head code'] : names;
+}
+
+const listed = (items: string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 
 /** What the Custom code section's closed heading says: which of the two the site has, or nothing while neither. */
 export function siteCodeScope(site: SiteDoc): string | undefined {
@@ -80,7 +91,7 @@ export function SiteCodeFields({ site, developer, onChange }: { site: SiteDoc; d
       <CodeField
         id="site-head-code"
         label="Head code"
-        info="Added to the <head> of every page of the published website: verification <meta> tags, <link> hints and stylesheets, and <script>s such as analytics. It never runs in the editor, so your own visits are never counted. For styles of your own, use Custom CSS, which loads after the site’s."
+        info="Added to the <head> of every page of the published website: verification <meta> tags, <link> hints and stylesheets, and <script>s such as analytics. It never runs in the editor, so your own visits are never counted. While the site asks visitors for consent (Integrations), its scripts wait until they accept. For styles of your own, use Custom CSS, which loads after the site’s."
         value={site.headCode}
         check={headCodeProblem}
         limit={HEAD_CODE_MAX}
@@ -146,8 +157,18 @@ export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange:
   // Refused text in an added integration's field, by `${id}.${key}`.
   const [problems, setProblems] = useState<Record<string, DraftProblem | null>>({});
   const stopAdding = () => (setAdding(null), setTyped({}), setAddProblem(null));
+  const asks = asksForConsent(site);
+  const waiting = waitingFor(site);
   return (
     <>
+      <SwitchRow
+        id="site-privacy-consent"
+        checked={asks}
+        onChange={(v) => onChange({ privacyConsent: v })}
+        label="Ask visitors for consent"
+        hint={asks ? (waiting.length ? `Waits until a visitor accepts: ${listed(waiting)}.` : 'Nothing here waits for consent yet, so visitors are not asked.') : undefined}
+        info="Shows a banner at the top of the published website asking each visitor before analytics and marketing load. Every integration and every script in the head code waits until they accept; with Reject, none loads. A Privacy settings button after the footer changes the choice. Change the banner’s words in Visitor text."
+      />
       {INTEGRATIONS.map((integration) => {
         const { id, name, summary, working: workingText, fields } = integration;
         const on = added.includes(id);
@@ -174,7 +195,10 @@ export function IntegrationFields({ site, onChange }: { site: SiteDoc; onChange:
             <div className="site-integration-head">
               <div className="site-integration-name">
                 <span id={`integration-${id}`}>{name}</span>
-                <span className="site-integration-summary">{working ? workingText : on ? `Added, but not counting visits until its ${broken ? settingName(broken) : 'settings'} ${broken ? 'is' : 'are'} corrected.` : summary}</span>
+                <span className="site-integration-summary">
+                  {working ? workingText : on ? `Added, but not counting visits until its ${broken ? settingName(broken) : 'settings'} ${broken ? 'is' : 'are'} corrected.` : summary}
+                  {on && integration.cookies && !asks && ' It sets cookies: where visitors must agree first, turn on Ask visitors for consent.'}
+                </span>
               </div>
               {on ? (
                 <button type="button" className="btn btn-sm" onClick={() => (setProblems({}), onChange({ integrations: { [id]: null } }))}>

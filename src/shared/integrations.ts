@@ -58,8 +58,10 @@ export interface Integration {
   cookies?: true;
   /** Its tags for the website's <head>, from settings `integrationSettings` found usable. */
   tags(settings: Readonly<Record<string, string>>): string;
-  /** Where its code is served from and reports to, with the settings it has (an own address adds that one). */
-  origins(settings: Readonly<Record<string, string>>): string[];
+  /** Where its code is served from and reports to, when it is the service's own (not the author's own address). */
+  origins: readonly string[];
+  /** Its script's and reports' addresses at the author's own address (a self-hosted one), without their queries. */
+  ownRequests?(settings: Readonly<Record<string, string>>): string[];
 }
 
 /** Text typed for a setting, without the space around it. */
@@ -77,32 +79,30 @@ const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](
 /** The longest own address kept. */
 const ADDRESS_MAX = 200;
 /**
- * An address a service is served from, as kept: https:// added when it was left out, without the trailing slash, so
- * the script's path follows it. What cannot be read is kept as typed, for its check to say why.
+ * The address a service of the author's own is served from, as kept: its origin alone (https:// added when it was left
+ * out, the trailing slash dropped), so the service's own paths follow it. Anything else (a path, a query, a user name,
+ * an address that cannot be read) is kept as typed, for its check to say why.
  */
 function addressText(v: unknown): string {
   const t = trimmed(v);
   if (!t) return '';
   try {
     const url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(t) ? t : `https://${t}`);
-    return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}${url.search}${url.hash}`;
+    return url.username || url.password || url.search || url.hash || url.pathname !== '/' ? t : url.origin;
   } catch {
     return t;
   }
 }
-/** An address it can use: https, a host and port, and a path of plain characters, which need no escaping in a tag. */
-const ADDRESS = /^https:\/\/[a-z0-9.-]+(?::\d{1,5})?(?:\/[A-Za-z0-9._~\-/]*)?$/;
+/** Why an own address cannot be used: it must be an https origin, which needs no escaping in a tag. */
 function addressProblem(v: string, service: string): string | null {
-  return ADDRESS.test(v) && HOST.test(new URL(v).hostname) ? null : `Enter the https:// address your ${service} is served from, such as https://${service.toLowerCase()}.example.com, or leave it empty.`;
-}
-/** The origin of an address, or null when it has none. */
-const originOf = (v: string): string | null => {
+  const problem = `Enter the https:// address your own ${service} is served from, such as https://${service.toLowerCase()}.example.com, without a path, or leave it empty.`;
   try {
-    return new URL(v).origin;
+    const url = new URL(v);
+    return url.protocol === 'https:' && url.origin === v && HOST.test(url.hostname) ? null : problem;
   } catch {
-    return null;
+    return problem;
   }
-};
+}
 
 /** Where Fathom's script is served from. */
 export const FATHOM_SCRIPT = 'https://cdn.usefathom.com/script.js';
@@ -119,6 +119,18 @@ const CLOUDFLARE_REPORTS = 'https://cloudflareinsights.com';
 /** gtag.js, and where Google Analytics reports visits. */
 export const GTAG_SCRIPT = 'https://www.googletagmanager.com/gtag/js';
 const GOOGLE_ANALYTICS_REPORTS = ['https://www.google-analytics.com', 'https://region1.google-analytics.com', 'https://analytics.google.com', 'https://region1.analytics.google.com', 'https://stats.g.doubleclick.net'];
+
+/** A Plausible script ID: its site's own script is …/js/pa-<id>.js. Opaque, so its case is kept. */
+const PLAUSIBLE_ID = /^pa-[A-Za-z0-9_-]{6,64}$/;
+/**
+ * What is typed for Plausible's site, as kept: a script ID as it is (one pasted as its script's address reduced to the
+ * ID), anything else a domain (hostText).
+ */
+function plausibleSiteText(v: unknown): string {
+  const t = trimmed(v);
+  const id = /(?:^|\/js\/)(pa-[A-Za-z0-9_-]+)(?:\.js)?(?:[?#].*)?$/.exec(t)?.[1];
+  return id && (t === id || /^https?:\/\//i.test(t)) ? id : hostText(t);
+}
 
 /** The integrations Builder offers, in the order Site settings lists them. */
 export const INTEGRATIONS: readonly Integration[] = [
@@ -141,7 +153,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     ],
     // The ID is letters and digits alone, so it needs no escaping.
     tags: (s) => `<script src="${FATHOM_SCRIPT}" data-site="${s.siteId}" data-spa="auto" defer></script>`,
-    origins: () => [new URL(FATHOM_SCRIPT).origin]
+    origins: [new URL(FATHOM_SCRIPT).origin]
   },
   {
     id: 'plausible',
@@ -150,14 +162,14 @@ export const INTEGRATIONS: readonly Integration[] = [
     working: 'Added. Counts visits to the published website, never the editor’s preview.',
     fields: [
       {
-        key: 'domain',
-        label: 'Domain',
-        info: 'The site’s domain as you added it in Plausible, such as example.com, also in its embed code as data-domain.',
+        key: 'site',
+        label: 'Domain or script ID',
+        info: 'The site’s domain as you added it in Plausible (example.com), or the script ID in its Site installation snippet (pa-…, from …/js/pa-….js).',
         placeholder: 'example.com',
         max: 253,
-        missing: 'Enter the site’s domain as you added it in Plausible.',
-        text: hostText,
-        problem: (v) => (HOST.test(v) && v.includes('.') ? null : 'Enter the domain as Plausible knows the site, such as example.com.')
+        missing: 'Enter the site’s domain as you added it in Plausible, or the script ID from its snippet.',
+        text: plausibleSiteText,
+        problem: (v) => (PLAUSIBLE_ID.test(v) || (HOST.test(v) && v.includes('.')) ? null : 'Enter the domain as Plausible knows the site (example.com), or the script ID from its snippet (pa-…).')
       },
       {
         key: 'host',
@@ -170,8 +182,16 @@ export const INTEGRATIONS: readonly Integration[] = [
         problem: (v) => addressProblem(v, 'Plausible')
       }
     ],
-    tags: (s) => `<script defer data-domain="${s.domain}" src="${s.host || PLAUSIBLE_HOST}/js/script.js"></script>`,
-    origins: (s) => [PLAUSIBLE_HOST, ...(s.host ? [originOf(s.host)!] : [])]
+    // A domain and a script ID are letters, digits, dots and dashes, and an address an origin: none needs escaping.
+    tags: (s) => {
+      const host = s.host || PLAUSIBLE_HOST;
+      if (!PLAUSIBLE_ID.test(s.site)) return `<script defer data-domain="${s.site}" src="${host}/js/script.js"></script>`;
+      // The site's own script, and the queue its snippet sets up, sending its events to the author's own address.
+      const options = s.host ? `{ endpoint: ${JSON.stringify(`${s.host}/api/event`)} }` : '';
+      return `<script async src="${host}/js/${s.site}.js"></script>\n<script>window.plausible = window.plausible || function () { (plausible.q = plausible.q || []).push(arguments); };\nplausible.init = plausible.init || function (i) { plausible.o = i || {}; };\nplausible.init(${options});</script>`;
+    },
+    origins: [PLAUSIBLE_HOST],
+    ownRequests: (s) => (s.host ? [`${s.host}/js/${PLAUSIBLE_ID.test(s.site) ? s.site : 'script'}.js`, `${s.host}/api/event`] : [])
   },
   {
     id: 'umami',
@@ -201,7 +221,8 @@ export const INTEGRATIONS: readonly Integration[] = [
       }
     ],
     tags: (s) => `<script defer src="${s.host || UMAMI_HOST}/script.js" data-website-id="${s.websiteId}"></script>`,
-    origins: (s) => (s.host ? [originOf(s.host)!] : [UMAMI_HOST, ...UMAMI_REPORTS])
+    origins: [UMAMI_HOST, ...UMAMI_REPORTS],
+    ownRequests: (s) => (s.host ? [`${s.host}/script.js`, `${s.host}/api/send`] : [])
   },
   {
     id: 'cloudflare',
@@ -222,7 +243,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     ],
     // The token is hex alone, so the attribute's JSON needs no escaping.
     tags: (s) => `<script defer src="${CLOUDFLARE_BEACON}" data-cf-beacon='{"token": "${s.token}"}'></script>`,
-    origins: () => [new URL(CLOUDFLARE_BEACON).origin, CLOUDFLARE_REPORTS]
+    origins: [new URL(CLOUDFLARE_BEACON).origin, CLOUDFLARE_REPORTS]
   },
   {
     id: 'googleAnalytics',
@@ -245,7 +266,7 @@ export const INTEGRATIONS: readonly Integration[] = [
     // The ID is G- and letters and digits alone, so it needs no escaping, in the address or the script.
     tags: (s) =>
       `<script async src="${GTAG_SCRIPT}?id=${s.measurementId}"></script>\n<script>window.dataLayer = window.dataLayer || [];\nfunction gtag() { dataLayer.push(arguments); }\ngtag('js', new Date());\ngtag('config', '${s.measurementId}');</script>`,
-    origins: () => [new URL(GTAG_SCRIPT).origin, ...GOOGLE_ANALYTICS_REPORTS]
+    origins: [new URL(GTAG_SCRIPT).origin, ...GOOGLE_ANALYTICS_REPORTS]
   }
 ];
 
@@ -318,22 +339,27 @@ export function usableIntegrations(site: Pick<SiteDoc, 'integrations'>): Array<{
   });
 }
 
-/** Where every integration's code is served from and reports to, whatever its settings: Builder's own services. */
-export const INTEGRATION_ORIGINS: readonly string[] = [...new Set(INTEGRATIONS.flatMap((i) => i.origins({})))];
+/** Where the services' own code is served from and reports to, whatever a site's settings. */
+export const INTEGRATION_ORIGINS: readonly string[] = [...new Set(INTEGRATIONS.flatMap((i) => i.origins))];
+
+/** The script and report addresses (origin and path) of the self-hosted integrations of every site built in this run. */
+const ownRequests = new Set<string>();
 
 /**
- * Where the site's integrations' code is served from beside Builder's own list: the authors' own addresses, of a
- * self-hosted Plausible or Umami.
+ * Remembers the addresses of a site's self-hosted integrations (a Plausible or Umami at the author's own address),
+ * so Builder's hidden windows send nothing to them either: called as a website is built to be opened there (an export
+ * checking its pages, a review edition). Kept for the run, so rechecking an earlier build of the site, made before its
+ * address changed, is quiet too. Only those exact addresses: anything else served from the same host still loads.
  */
-export function siteIntegrationOrigins(site: Pick<SiteDoc, 'integrations'>): string[] {
-  return [...new Set(usableIntegrations(site).flatMap(({ integration: i, settings }) => i.origins(settings)))].filter((o) => !INTEGRATION_ORIGINS.includes(o));
+export function rememberOwnIntegrations(site: Pick<SiteDoc, 'integrations'>): void {
+  for (const { integration: i, settings } of usableIntegrations(site)) for (const url of i.ownRequests?.(settings) ?? []) ownRequests.add(url);
 }
 
 /** Whether a request is for an integration's code or reports to one: none goes out from Builder's own hidden windows. */
-export function integrationRequest(url: string, also: readonly string[] = []): boolean {
+export function integrationRequest(url: string): boolean {
   try {
-    const origin = new URL(url).origin;
-    return INTEGRATION_ORIGINS.includes(origin) || also.includes(origin);
+    const at = new URL(url);
+    return INTEGRATION_ORIGINS.includes(at.origin) || ownRequests.has(`${at.origin}${at.pathname}`);
   } catch {
     return false;
   }
@@ -341,10 +367,9 @@ export function integrationRequest(url: string, also: readonly string[] = []): b
 
 /**
  * Whether one of Builder's hidden windows leaves a request out: an integration's, or a beacon (navigator.sendBeacon,
- * which analytics in the author's own head code report visits with), so checking a page is never a visit. `also` adds
- * the origins of the site's own (self-hosted) integrations (siteIntegrationOrigins).
+ * which analytics in the author's own head code report visits with), so checking a page is never a visit.
  */
-export const quietRequest = (url: string, resourceType: string, also: readonly string[] = []): boolean => resourceType === 'ping' || integrationRequest(url, also);
+export const quietRequest = (url: string, resourceType: string): boolean => resourceType === 'ping' || integrationRequest(url);
 
 /** What the integrations add to the published website's <head>, one tag per line. */
 export function integrationHead(site: Pick<SiteDoc, 'integrations'>): string {

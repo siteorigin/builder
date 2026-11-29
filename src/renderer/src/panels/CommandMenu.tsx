@@ -172,7 +172,7 @@ const PANEL_WORDS: Record<string, string> = {
 /** Site styles' site-level sections, each opened from the menu by its own name and the words people use for it (#1858). */
 const SITE_SECTIONS: { id: string; label: string; keywords: string; section: string; focus?: string; icon: ReactElement; gate?: 'deployment' | 'endpoints' }[] = [
   { id: 'site-languages', label: 'Languages', keywords: 'language multilingual rtl right to left direction locale site details', section: 'site-settings', focus: 'input.ss-lang', icon: <Languages /> },
-  { id: 'site-integrations', label: 'Integrations', keywords: 'analytics plausible umami fathom tracking stats scripts', section: 'site-integrations', icon: <PlugZap /> },
+  { id: 'site-integrations', label: 'Integrations', keywords: 'analytics plausible umami fathom cloudflare google analytics ga4 gtag tracking stats scripts cookie consent banner gdpr privacy', section: 'site-integrations', icon: <PlugZap /> },
   { id: 'site-code', label: 'Custom code', keywords: 'head html custom css snippet scripts embed', section: 'site-code', icon: <Code2 /> },
   { id: 'site-search', label: 'Site search', keywords: 'searchsocket search box find visitors', section: 'site-search', icon: <SearchCode /> },
   { id: 'site-agents', label: 'AI agents', keywords: 'llms.txt llms markdown mirrors webmcp bots ai crawlers', section: 'site-agents', icon: <Bot /> },

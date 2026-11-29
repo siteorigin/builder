@@ -830,7 +830,7 @@ export const OPERATION_SCHEMAS = {
       .object({
         fathom: integrationOp('fathom', { siteId: 'The site ID from Fathom\'s site settings, e.g. "ABCDEFGH".' }).describe('Fathom Analytics: counts visits to the published website, without cookies. null removes it.'),
         plausible: integrationOp('plausible', {
-          domain: 'The site\'s domain as added in Plausible, e.g. "example.com" (its embed code\'s data-domain). Needed to add it.',
+          site: 'The site\'s domain as added in Plausible, e.g. "example.com" (a data-domain snippet), or the script ID of its Site installation snippet, e.g. "pa-AbC123xyz" (from …/js/pa-AbC123xyz.js). Needed to add it.',
           host: 'Only for Plausible the author hosts (Community Edition) or serves from their own domain: the https:// address it is served from, e.g. "https://plausible.example.com". "" uses plausible.io.'
         }).describe('Plausible Analytics: counts visits, without cookies. Only the fields given change; null removes it.'),
         umami: integrationOp('umami', {
@@ -845,6 +845,10 @@ export const OPERATION_SCHEMAS = {
       .strict()
       .optional()
       .describe('Services the website works with, each added with its own settings. Only the integrations given change.'),
+    privacyConsent: z
+      .boolean()
+      .optional()
+      .describe('Ask visitors before loading analytics and marketing: true shows a consent banner (Accept / Reject) on the published website, and every integration and every script in the head code waits until the visitor accepts; a "Privacy settings" button after the footer changes the choice. Its wording is visitor text (consentTitle, consentMessage, consentAccept, consentReject, consentSettings). Default false.'),
     redirectHost: z
       .enum(['cloudflare', 'netlify', 'vercel'])
       .optional()

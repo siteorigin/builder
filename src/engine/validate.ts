@@ -335,6 +335,9 @@ function siteCodeDiagnostics(site: ProjectState['site']): Diagnostic[] {
       const problem = integrationProblem(site, id);
       if (problem) out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: `${name} has settings it cannot use, so the website is built without it. ${problem} Correct it in Site settings.`, site: `integrations.${id}` });
     }
+  // A consent setting a hand edit left as something other than true still asks: a typo never loads trackers unasked.
+  if (site.privacyConsent !== undefined && (site.privacyConsent as unknown) !== true)
+    out.push({ severity: 'warning', code: 'INTEGRATION_INVALID', message: 'The site’s consent setting is not on or off, so the website asks visitors for consent until it is set again in Site settings.', site: 'privacyConsent' });
   return out;
 }
 
