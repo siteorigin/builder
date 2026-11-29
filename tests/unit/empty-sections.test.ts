@@ -24,8 +24,8 @@ function blankWith(...componentIds: string[]) {
 
 /**
  * blankWith, with the Gallery, Carousel, News list and Page list drawn as managed designs (fixtures/empty-sections-
- * designs.ts), whose lists emptySections finds; the release's cannot be read (the Release gap test at the end). The
- * Video stays the release's, which emptySections reads by its contract.
+ * designs.ts), whose lists emptySections finds by their collapsing container; the release's are read through their
+ * shipped outlines (the #1780 tests below). The Video stays the release's, which emptySections reads by its contract.
  */
 function managedWith(...componentIds: string[]) {
   const made = blankWith(...componentIds);
@@ -149,5 +149,104 @@ describe('sections with no content (#881)', () => {
   it.each(['media.gallery', 'media.carousel', 'content.news', 'content.pages'])('reports the shipped theme’s %s inserted with its defaults', (componentId) => {
     const { s, placed } = blankWith(componentId);
     expect(emptySections(s, home(s)).map((e) => e.nodeId)).toEqual([placed[0].id]);
+  });
+});
+
+describe('shipped Foundation sections with an empty list (#1780)', () => {
+  /** The shipped section `componentId` placed on Home with its defaults, its list emptied. */
+  function emptied(componentId: string, list: string) {
+    const made = blankWith(componentId);
+    made.placed[0].props[list] = [];
+    return made;
+  }
+
+  it.each([
+    ['media.gallery', 'images', 'Home: the Gallery “Recent projects” has no images to show visitors. Choose its images from Assets, or remove the section.'],
+    ['media.carousel', 'slides', 'Home: the Carousel “Featured projects” has no slides to show visitors. Choose its slides from Assets, or remove the section.'],
+    ['logos.strip', 'logos', 'Home: the Logo strip “Cafés, clinics and homes we have designed for” has no logos to show visitors. Add its logos, or remove the section.'],
+    ['content.news', 'items', 'Home: the News list “Latest news” has no articles to show visitors. Publish a dated article that news lists show, or remove the section.'],
+    ['content.pages', 'items', 'Home: the Page list “Selected work” has no pages to show visitors. Choose the pages it links to, or remove the section.'],
+    ['blog.grid', 'items', 'Home: the Post grid “Latest articles” has no entries to show visitors. It fills itself from the site’s entries: add some, or remove the section.'],
+    ['blog.list', 'items', 'Home: the Post list “Recent posts” has no entries to show visitors. It fills itself from the site’s entries: add some, or remove the section.'],
+    ['features.grid', 'items', 'Home: the Services grid “Services shaped around your project” has no cards to show visitors. Add its cards, or remove the section.'],
+    ['features.alternating', 'items', 'Home: the Alternating features “From the first visit to the last cushion” has no rows to show visitors. Add its rows, or remove the section.'],
+    ['tabs.showcase', 'tabs', 'Home: the Tabbed showcase “From first sketch to finished room” has no tabs to show visitors. Add its tabs, or remove the section.'],
+    ['content.steps', 'steps', 'Home: the Process steps “What happens after you get in touch” has no steps to show visitors. Add its steps, or remove the section.'],
+    ['content.steps-media', 'steps', 'Home: the Steps with pictures “From first call to finished project” has no steps to show visitors. Add its steps, or remove the section.'],
+    ['testimonials.grid', 'items', 'Home: the Testimonials “What clients say once the builders have gone” has no testimonials to show visitors. Add its testimonials, or remove the section.'],
+    ['team.grid', 'people', 'Home: the Team “The people you will work with” has no people to show visitors. Add its people, or remove the section.'],
+    ['pricing.plans', 'plans', 'Home: the Pricing “Clear packages, fixed fees” has no plans to show visitors. Add its plans, or remove the section.'],
+    ['faq.list', 'items', 'Home: the FAQ “What clients ask before we start” has no questions to show visitors. Add its questions, or remove the section.']
+  ])('reports %s with no %s in Project health and the export notes', (componentId, list, message) => {
+    const { s, placed } = emptied(componentId, list);
+    expect(health(s).map((d) => [d.nodeId, d.message])).toEqual([[placed[0].id, message]]);
+    expect(emptySectionWarnings(s)).toHaveLength(2);
+  });
+
+  it('says nothing of a shipped list section inserted with its items', () => {
+    const { s } = blankWith('logos.strip', 'features.grid', 'features.alternating', 'tabs.showcase', 'content.steps-media', 'testimonials.grid', 'team.grid', 'pricing.plans', 'faq.list', 'contact.details');
+    expect(health(s)).toEqual([]);
+  });
+
+  it('counts a photo with no caption, and a logo with no name', () => {
+    const { s, placed } = blankWith('media.gallery', 'logos.strip');
+    const [gallery, logos] = placed;
+    gallery.props.images = [{ id: 'i1', image: { src: 'https://example.com/a.jpg', alt: 'A' }, caption: '', action: 'none', link: { type: 'none', target: '' } }];
+    logos.props.logos = [{ id: 'l1', name: '', logo: { src: 'https://example.com/logo.svg', alt: 'Acme' } }];
+    expect(health(s)).toEqual([]);
+  });
+
+  it('counts a call to action beside an empty list once it has words and somewhere to go', () => {
+    const { s, placed } = emptied('content.steps', 'steps');
+    expect(emptySections(s, home(s)).map((e) => e.nodeId)).toEqual([placed[0].id]);
+    placed[0].props.actionLink = { type: 'url', target: 'https://example.com/book' };
+    expect(emptySections(s, home(s))).toEqual([]);
+    placed[0].props.actionLabel = '';
+    expect(emptySections(s, home(s)).map((e) => e.nodeId)).toEqual([placed[0].id]);
+  });
+
+  it('reports a shipped Contact details with no methods and no button, and not one with its button', () => {
+    const { s, placed } = emptied('contact.details', 'items');
+    expect(emptySections(s, home(s))).toEqual([]);
+    placed[0].props.actionLink = { type: 'none', target: '' };
+    expect(emptySections(s, home(s)).map((e) => [e.nodeId, e.what])).toEqual([[placed[0].id, 'contact methods']]);
+  });
+
+  it('reports a shipped Page list whose card leads nowhere, and not one with a card for a page of the site', () => {
+    const { s, placed } = blankWith('content.pages');
+    const [list] = placed;
+    list.props.items = [{ id: 'c1', pageLink: { type: 'page', target: 'p_gone' }, title: 'Old project', description: '', group: '' }];
+    expect(emptySections(s, home(s)).map((e) => e.nodeId)).toEqual([list.id]);
+    list.props.items = [{ id: 'c1', pageLink: { type: 'page', target: addPage(s, 'About').id }, title: '', description: '', group: '' }];
+    expect(emptySections(s, home(s))).toEqual([]);
+  });
+
+  it('reports a shipped News list until an article shows in it', () => {
+    const { s, placed } = blankWith('content.news');
+    const story = addPage(s, 'Our new studio');
+    story.article = { date: '2026-11-01' };
+    story.draft = true;
+    expect(emptySections(s, home(s)).map((e) => e.nodeId)).toEqual([placed[0].id]);
+    delete story.draft;
+    expect(emptySections(s, home(s))).toEqual([]);
+  });
+
+  it('leaves out a shipped section visitors never see', () => {
+    const { s, placed } = emptied('team.grid', 'people');
+    placed[0].styles = { base: { hidden: true } };
+    expect(emptySections(s, home(s))).toEqual([]);
+  });
+
+  it('reads a shipped section changed from the release as its own code, which shows what it likes', () => {
+    const { s, placed } = emptied('media.gallery', 'images');
+    const def = s.components[placed[0].definitionId];
+    s.components[def.id] = { ...def, source: `${def.source ?? ''}\n<!-- changed -->` };
+    expect(emptySections(s, home(s))).toEqual([]);
+  });
+
+  it('leaves alone a shipped section with content of its own beside its list', () => {
+    const { s, placed } = blankWith('content.media', 'features.bento', 'pricing.toggle', 'stats.row');
+    for (const n of placed) for (const [k, p] of Object.entries(s.components[n.definitionId].properties)) if (p.type === 'list') n.props[k] = [];
+    expect(emptySections(s, home(s))).toEqual([]);
   });
 });

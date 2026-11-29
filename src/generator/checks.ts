@@ -1211,16 +1211,44 @@ function contentListOf(def: ComponentDefinition, outlined = false): { prop: stri
  * keeps (generator/shipped-outlines.ts), so the outline says whether they show visitors anything. A section with a
  * picture, body text, form or control of its own outside the list is left out: its outline cannot see those.
  */
-const LIST_SECTIONS: ReadonlySet<string> = new Set(['media.gallery', 'media.carousel', 'content.news', 'content.pages']);
+const LIST_SECTIONS: ReadonlySet<string> = new Set([
+  'media.gallery',
+  'media.carousel',
+  'logos.strip',
+  'content.news',
+  'content.pages',
+  'blog.featured',
+  'blog.grid',
+  'blog.list',
+  'features.grid',
+  'features.alternating',
+  'tabs.showcase',
+  'content.steps',
+  'content.steps-media',
+  'testimonials.grid',
+  'team.grid',
+  'pricing.plans',
+  'faq.list',
+  'contact.details'
+]);
+
+/** Of those, the ones whose list is of pictures chosen from Assets; another's pictures are part of an item (a person's portrait). */
+const PICTURE_SECTIONS: ReadonlySet<string> = new Set(['media.gallery', 'media.carousel']);
+
+/**
+ * A row an outline shows nothing of in words that still shows visitors something, by component ID: the row's node.
+ * A logo strip's logo is a picture, which its outline leaves out.
+ */
+const PICTURE_ROWS: Readonly<Record<string, string>> = { 'logos.strip': 'md-logo' };
 
 /** What fills a design's content list, for a finding about it being empty. */
-function listFix(n: GraphNode & { kind: 'instance' }, prop: string, schema: Extract<PropSchema, { type: 'list' }>): { what: string; fix: string } {
+function listFix(n: GraphNode & { kind: 'instance' }, prop: string, schema: Extract<PropSchema, { type: 'list' }>, pictures = true): { what: string; fix: string } {
   const what = ((typeof schema.label === 'string' && schema.label.trim()) || 'items').toLowerCase();
   if (n.listSources && Object.hasOwn(n.listSources, prop)) return { what: 'entries', fix: 'Add entries to the collection it shows, or show another one' };
   if (schema.feed === 'articles') return { what: 'articles', fix: 'Publish a dated article that news lists show' };
   if (schema.feed) return { what, fix: `It fills itself from the site’s ${what}: add some` };
   if (schema.pageTeaser) return { what, fix: 'Choose the pages it links to' };
-  if (Object.values(schema.fields).some((f) => f.type === 'image')) return { what, fix: `Choose its ${what} from Assets` };
+  if (pictures && Object.values(schema.fields).some((f) => f.type === 'image')) return { what, fix: `Choose its ${what} from Assets` };
   return { what, fix: `Add its ${what}` };
 }
 
@@ -1236,7 +1264,12 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
   const reported = new Set<string>();
   const lists = new Map<string, ReturnType<typeof contentListOf>>();
   // A shipped Foundation section that is its heading over one list is walked as the design its markup stands for.
-  const outline = (def: ComponentDefinition) => (LIST_SECTIONS.has(def.componentId) ? shippedOutline(state, def) : undefined);
+  const outlines = new Set<ComponentDefinition>();
+  const outline = (def: ComponentDefinition) => {
+    const o = LIST_SECTIONS.has(def.componentId) ? shippedOutline(state, def) : undefined;
+    if (o) outlines.add(o);
+    return o;
+  };
   const listOf = (def: ComponentDefinition) => {
     if (lists.has(def.id)) return lists.get(def.id)!;
     const outlined = def.kind === 'code' ? outline(def) : undefined;
@@ -1279,12 +1312,17 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
       // What is shown through a slot of the placement (from the page, or the design around it), a list's row whatever it
       // holds, and pictures and links wherever they are, are content. Text outside a list is the heading and introduction.
       const slotted = !!last && (scope.slots?.length ?? 0) > last.slots;
-      if (!code && (((slotted || scope.item) && n.kind !== 'element' && n.kind !== 'repeat' && n.kind !== 'slot') || n.kind === 'image' || n.kind === 'link')) filled();
+      // A section's markup read through its outline shows a link only with words and somewhere to go, and pictures the
+      // outline leaves out.
+      const outlined = !!def && outlines.has(def);
+      const link = n.kind === 'link' && (!outlined || (!!plainText(evaluate(n.label, scope)) && shown(evaluate(n.link, scope), state)));
+      const picture = outlined && !!scope.item && Object.hasOwn(PICTURE_ROWS, def.componentId) && PICTURE_ROWS[def.componentId] === n.id;
+      if (!code && (((slotted || scope.item) && n.kind !== 'element' && n.kind !== 'repeat' && n.kind !== 'slot') || n.kind === 'image' || link || picture)) filled();
       if (n.kind !== 'instance') return;
       const placed = state.components[n.definitionId];
       const list = placed ? listOf(placed) : null;
       if (!placed || !list || hidden()) return;
-      const { what, fix } = listFix(n, list.prop, list.schema);
+      const { what, fix } = listFix(n, list.prop, list.schema, placed.kind !== 'code' || PICTURE_SECTIONS.has(placed.componentId));
       const connected = n.listSources && Object.hasOwn(n.listSources, list.prop) ? list.prop : undefined;
       const connectedNeeds = connected === undefined ? undefined : list.schema.pageTeaser?.link;
       open.push({ found: { nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: '', what, fix }, filled: false, instance: n, read: false, connected, connectedNeeds, slots: scope.slots?.length ?? 0 });

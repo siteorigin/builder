@@ -228,8 +228,6 @@ describe('exporting a project with a draft', () => {
     expect(r.message).toMatch(/^Exported \d+ pages and 2 entries from Posts\.$/);
   });
 
-  // The section is the release's Video, which emptySections reads by its contract: an empty release Gallery goes
-  // unreported (the Release gap test in empty-sections.test.ts).
   it('#881: both exports name a section that has nothing to show, and a draft’s is left out', async () => {
     const dir = temp('project');
     let state = createStarterState('blank', 'Bookshop', false);
