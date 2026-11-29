@@ -1,6 +1,8 @@
 import type { ChatCheck } from '@shared/api';
 import { pageArticle } from '@shared/articles';
-import { pageDirection, siteDirection } from '@shared/languages';
+import { pageDirection, pageLanguage, siteDirection, siteLanguage } from '@shared/languages';
+import { pageShowing, showsPart } from '@shared/page-shell';
+import { shellLanguageMark, shellMarkFor } from '@shared/shell-languages';
 import type { EditOperation, OperationType } from '@shared/ops';
 import { scopeForWidth } from '@shared/styles';
 import type { ProjectState } from '@shared/types';
@@ -86,9 +88,9 @@ const LOOK: Record<OperationType, Look> = {
   'redirect.add': 'none',
   'redirect.update': 'none',
   'redirect.remove': 'none',
-  // What every page in a language shows around its content.
-  'shell.localize': 'shared',
-  'shell.unlocalize': 'shared',
+  // What every page in a language shows around its content: one of those pages is checked (fieldsReach).
+  'shell.localize': 'fields',
+  'shell.unlocalize': 'fields',
   'node.insert': 'owner',
   'node.remove': 'owner',
   'node.removeKeepContent': 'owner',
@@ -185,7 +187,7 @@ const PAGE_LISTED = new Set(['description', 'socialImage']);
 /** page.update fields other pages show too: navigation, links to the page and News lists. */
 const PAGE_ELSEWHERE = new Set(['title', 'route', 'navLabel', 'articleDate', 'byline', 'excerpt', 'article', 'newsHidden']);
 /** site.update fields every page shows: the site's name, what the site says itself (a language counts once it turns the text) and its own CSS. */
-const SITE_SHOWN = new Set(['name', 'visitorText', 'globalCss']);
+const SITE_SHOWN = new Set(['name', 'visitorText', 'globalCss', 'languageSwitcher']);
 /** site.update fields of the not-found page's ways on (its search box and recovery links), which no page check reaches. */
 const NOT_FOUND = new Set(['notFoundSearch', 'notFoundLinks', 'notFoundLinkText']);
 
@@ -284,6 +286,11 @@ export function visibleReach(ops: EditOperation[], before: ProjectState, after?:
         else if (owner?.kind === 'archive') reach.unreachable.add('index');
         else if (owner?.kind !== 'component' || placed(owner.id)) {
           if (owner?.kind === 'component') reach.components.add(owner.id);
+          // A language's own header or footer shows on that language's pages alone: one of them is checked too.
+          if (owner?.kind === 'shell' && 'nodeId' in op && typeof op.nodeId === 'string') {
+            const at = pageShowing(before, owner.id, null, op.nodeId);
+            if (at) reach.pages.add(at);
+          }
           reach.shared = true;
         }
         break;
@@ -347,6 +354,13 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
     if (op.description !== undefined && op.description !== before.site.description && taglinePlacements(before).some((p) => followsSiteDescription(before, p.node, TAGLINE_PROP))) reach.shared = true;
     if (wording.some(isNotFoundTextKey)) reach.unreachable.add('not-found');
     if (set(op).some((k) => NOT_FOUND.has(k))) reach.unreachable.add('not-found');
+  } else if (op.type === 'shell.localize' || op.type === 'shell.unlocalize') {
+    // What every page in that language shows: the first of them stands for the rest (shared/shell-languages.ts).
+    reach.shared = true;
+    const mark = shellLanguageMark(op.language);
+    const site = siteLanguage(before.site);
+    const page = before.site.pageOrder.find((id) => Object.hasOwn(before.pages, id) && showsPart(before.pages[id], op.part) && shellMarkFor([mark], pageLanguage(before.site, before.pages[id]), site) === mark);
+    if (page) reach.pages.add(page);
   } else if (op.type === 'collection.create') {
     // A collection made with links to its index shows in the shared menus; one made without them shows nowhere yet.
     if (op.addToNavigation) reach.shared = true;

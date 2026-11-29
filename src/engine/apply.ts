@@ -42,7 +42,7 @@ import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropR
 import { normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
 import { pageParents, planRouteMove, routeFolder, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
-import { LANGUAGE_CODE_ERROR, isLanguageCode, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
+import { LANGUAGE_CODE_ERROR, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
 import { englishLanguageName, isShellLanguageMark, shellLanguage, shellLanguageMark, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
@@ -86,7 +86,7 @@ import { pageLinkUses, type PageLinkUse } from './page-links';
 import { batchTagProblem, insertsInline, tagKindProblem } from './semantic-tags';
 import { dropHeaderLinks, dropOwnMenuLinks, followingSlot, followsPageOrder, keepHeaderOrder, menuBefore } from './header-order';
 import { collectionSourceProblems, instanceSetListSource, loopNode, nodeSetRepeatSource, showsCollection } from './collection-sources';
-import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
+import { EngineError, RESERVED_ANCHORS, anchorCapable, anchorsInUse, entranceCapable, childLists, codePlacesClass, displayName, enclosingRepeatProp, fail, findParent, getNode, getTree, headerMenuSlot, instancesOf, isSubItem, shellFor, shellMenu, shellMenuRoom, shellMenus, shellRootOf, itemLinkPairs, settledRoot, subtreeIds, allTrees, type MenuRoom, type ParentInfo } from './tree';
 import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
@@ -1290,6 +1290,10 @@ function pageCreate(state: ProjectState, op: Op<'page.create'>): OpResult {
   if (!op.draft) claimRoute(state, route);
   const id = op.pageId ?? newId('pg');
   const page: PageDoc = { schemaVersion: SCHEMA_VERSION, id, title: op.title.trim(), route, seo: {}, showHeader: true, showFooter: true, rootIds: [], nodes: {}, ...(op.draft ? { draft: true } : {}) };
+  // Its language comes first, so its menu links go to the header and footer pages in it show (shared/shell-languages.ts).
+  const language = op.language?.trim();
+  if (language && !isLanguageCode(language)) fail(LANGUAGE_CODE_ERROR);
+  if (language) page.language = language;
   // The starter's sections, from the components the theme has (see page-starters).
   if (op.starter) addPageStarter(state, page, op.starter);
   // An article is dated when it is made: the date given, or today for the article starter.
@@ -1367,7 +1371,7 @@ function addToHeaderNavigation(state: ProjectState, page: PageDoc): boolean {
   if (!menu) return false;
   const { node, schema, list, room } = menu;
   // A page inside another goes under the link to that page, when the menu has one and groups links.
-  const slot = headerMenuSlot(state, list, page.id);
+  const slot = headerMenuSlot(state, list, page.id, { node, schema });
   // The bar and its submenus have room of their own: a full bar still takes a link in a submenu (#1931).
   if (!(slot.sub ? room.sub : room.top)) return false;
   // A menu that follows the pages takes it at its place in their order, at that level.
@@ -1603,20 +1607,22 @@ function shellLocalize(state: ProjectState, op: Op<'shell.localize'>): OpResult 
   if (!isShellLanguageMark(language)) fail(LANGUAGE_CODE_ERROR);
   const what = op.part === 'header' ? 'header' : 'footer';
   const name = languageLabel(language);
-  if (shellMarkFor([language], siteLanguage(state.site)) === language)
+  if (languageKey(language) === languageKey(siteLanguage(state.site)))
     fail(`Pages in the site's language (${siteLanguage(state.site)}) show the ${what} every language without one of its own shows: change that one instead.`);
-  if (!Object.values(state.pages).some((p) => shellMarkFor([language], pageLanguage(state.site, p)) === language)) fail(`No page is in ${name} yet: set a page's language to it first (page.update language).`);
+  if (!Object.values(state.pages).some((p) => shellMarkFor([language], pageLanguage(state.site, p), siteLanguage(state.site)) === language)) fail(`No page is in ${name} yet: set a page's language to it first (page.update language).`);
   if (shellLanguages(tree).includes(language)) fail(`The ${what} already has a version of its own for ${name}. Edit that one.`);
-  const shown = shownShellRoots(tree, language);
+  const shown = shownShellRoots(tree, language, siteLanguage(state.site));
   if (!shown.length) fail(`The ${what} has nothing for ${name} pages to show yet.`);
   const groups = new Map<string, string>();
+  // Each node copied, by the ID it was copied from: the editor selects the copy of what was selected.
+  const copies = new Map<string, string>();
   const nodeIds = shown.map((id) => {
-    const copy = copySubtree(tree, tree, id, state, groups, true);
+    const copy = copySubtree(tree, tree, id, state, groups, true, copies);
     tree.nodes[copy].language = language;
     return copy;
   });
   tree.rootIds.push(...nodeIds);
-  return { nodeIds };
+  return { nodeIds, copies: Object.fromEntries(copies) };
 }
 
 /**
@@ -1639,6 +1645,13 @@ function shellUnlocalize(state: ProjectState, op: Op<'shell.unlocalize'>): OpRes
   const marked = tree.rootIds.filter((id) => shellLanguage(own(tree.nodes, id)) === language);
   if (!marked.length) fail(`The ${op.part} has no version of its own for ${languageLabel(language)}.`);
   for (const id of marked) removeNode(tree, id);
+  // Its pages show the shared version now, beside the other part they showed: an anchor in both would be one ID twice.
+  const site = siteLanguage(state.site);
+  for (const shown of new Set([site, ...Object.values(state.pages).map((p) => pageLanguage(state.site, p))])) {
+    const header = new Set(Object.values(shellFor(state.site.shell.header, shown, site).nodes).flatMap((n) => (n.anchor ? [n.anchor] : [])));
+    const twice = Object.values(shellFor(state.site.shell.footer, shown, site).nodes).find((n) => n.anchor && header.has(n.anchor));
+    if (twice) fail(`${englishLanguageName(shown)} pages would then show the anchor “${twice.anchor}” in both the header and the footer. Give one of them another anchor first.`);
+  }
   return { removed: marked };
 }
 
@@ -1649,9 +1662,10 @@ function languageLabel(code: string): string {
 }
 
 /** Copy a node subtree from one tree into another, allocating new IDs. Returns the new root ID. */
-function copySubtree(from: NodeTree, to: NodeTree, nodeId: string, state: ProjectState, groups = new Map<string, string>(), keepAnchors = false): string {
+function copySubtree(from: NodeTree, to: NodeTree, nodeId: string, state: ProjectState, groups = new Map<string, string>(), keepAnchors = false, copied?: Map<string, string>): string {
   const idMap = new Map<string, string>();
   for (const id of subtreeIds(from, nodeId)) idMap.set(id, newId('n'));
+  for (const [id, nid] of idMap) copied?.set(id, nid);
   // A copied detached gallery is a gallery of its own: its images move through the viewer together, apart. Copies made
   // together (a page's sections) share one map, so a gallery spread over them stays one.
   for (const [oldId, nid] of idMap) {

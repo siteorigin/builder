@@ -2412,7 +2412,7 @@ export function routeTrees(live: ProjectState, route: string): NodeTree[] {
   const page = live.site.pageOrder.map((id) => (Object.hasOwn(live.pages, id) ? live.pages[id] : undefined)).find((p) => p?.route === route);
   // The header and footer in the page's language; an entry's and an archive's in the site's (src/shared/shell-languages.ts).
   if (page) return [page, ...SHELL_PARTS.filter((part) => showsPart(page, part)).map((part) => pageShell(live, page, part))];
-  const shell = SHELL_PARTS.map((part) => shellFor(live.site.shell[part], siteLanguage(live.site)));
+  const shell = SHELL_PARTS.map((part) => shellFor(live.site.shell[part], siteLanguage(live.site), siteLanguage(live.site)));
   const entry = siteEntries(live).find((e) => e.route === route);
   if (entry) return [...templateTrees(live).filter((t) => t.owner.kind === 'template' && t.owner.id === entry.collection.settings.id).map((t) => t.tree), ...shell];
   const archive = archivePages(live).find((a) => a.route === route);

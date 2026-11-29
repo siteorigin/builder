@@ -17,6 +17,7 @@ import { isImeComposing } from '../lib/ime';
 import { goToShellPart, openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
 import { visitAddress } from './Canvas';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder } from '@engine/tree';
+import { pageLanguage } from '@shared/languages';
 import { isDraftPage } from '@generator/index';
 import { isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
 import { catalogueComponent } from '@catalogue/index';
@@ -508,32 +509,39 @@ export function PagesPanel() {
   })();
   // The sections a page can go inside: every page but Home, and not one already four levels down.
   const sections = order.filter((id) => id !== homeId && levels(st.pages[id].route) < MAX_DEPTH);
+  // A page added inside another in a language of its own is in that language too, and its link joins the menu of
+  // that language's own header (shared/shell-languages.ts).
+  const language = parent?.language ? pageLanguage(st.site, parent) : undefined;
   // The shared header's menu: its instance, when it has a navigation list a page link can join.
-  const menuOf = findHeaderMenu(st);
+  const menuOf = findHeaderMenu(st, language);
   const headerMenu = menuOf ? { id: menuOf.node.id } : null;
   // A page inside another joins the menu under that page's link, when the menu groups links and has one.
   const menuItems = (menuOf?.node.props.links ?? menuOf?.schema.default ?? []) as Array<Record<string, unknown>>;
-  const slotUnder = parent && menuOf ? headerMenuSlotUnder(st, menuItems, parent.id) : null;
+  const slotUnder = parent && menuOf ? headerMenuSlotUnder(st, menuItems, parent.id, menuOf) : null;
   const navNote = parent && slotUnder?.sub ? (slotUnder.under ? `under ${slotUnder.under}` : slotUnder.deep ? 'in its section’s submenu' : `in the submenu of ${parent.title}’s link`) : null;
   // A page deeper than a submenu goes in the submenu its section is in: the form says so (#1931).
   const deepNote = parent && slotUnder?.deep ? `Header submenus are one level deep, so a link to a page inside ${parent.title} goes in ${slotUnder.under ? `the ${slotUnder.under} submenu` : 'its section’s submenu'}.` : null;
   // A menu with no room where the new page's link would go: shown before it is added, not after. The top level and
   // the submenus have room of their own, so a full bar still takes a page inside another (#1931).
-  const room = headerMenuRoom(st);
+  const room = headerMenuRoom(st, language);
   const menuFull = !!room && !(slotUnder?.sub ? room.sub : room.top);
   const fullNote = !room || !menuFull ? null : room.max !== undefined && room.count >= room.max ? `The header menu is full: it holds ${room.max} links.` : `The header menu’s top level is full: it shows ${room.maxTopLevel} links.`;
   // A page at the top level joins the footer's links too, while they have room (#1882); one inside another doesn't.
-  const footerRoom = parent ? null : footerMenuRoom(st);
+  const footerRoom = parent ? null : footerMenuRoom(st, language);
   // A menu filled from somewhere else (a connected list) has no room: the engine adds no link to it.
   const toHeader = !!room && !menuFull;
   const toFooter = !!footerRoom?.top;
   const navLabel = toHeader ? `Add to header menu${toFooter ? ' and footer links' : ''}${navNote ? `, ${navNote}` : ''}` : toFooter || !headerMenu ? 'Add to footer links' : 'Add to header menu';
   /** Select the shared header and land on its navigation list, ready to edit. */
   const editMenu = () => {
-    if (!headerMenu) return;
+    // The menu of the header the page on screen shows, in its language (shared/shell-languages.ts).
+    const viewed = getState().pageId;
+    const on = viewed && Object.hasOwn(st.pages, viewed) ? st.pages[viewed] : undefined;
+    const menu = findHeaderMenu(st, on ? pageLanguage(st.site, on) : undefined) ?? menuOf;
+    if (!menu) return;
     // Its menu is edited on a page that shows the header.
-    if (!goToShellPart('header')) return toast('No page shows the shared header. Turn it on in a page’s settings to edit its menu.', 'info');
-    setState({ selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: headerMenu.id }, rightTab: 'inspect', dockOpen: true, definitionMode: null });
+    if (!goToShellPart('header', menu.node.id)) return toast('No page shows the shared header. Turn it on in a page’s settings to edit its menu.', 'info');
+    setState({ selection: { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: menu.node.id }, rightTab: 'inspect', dockOpen: true, definitionMode: null });
     setTimeout(() => {
       openSection('content');
       setTimeout(() => {
@@ -552,7 +560,7 @@ export function PagesPanel() {
     // rather than taking an address it no longer has free.
     const kind = asArticle ? { starter, articleDate } : { starter };
     const r = await applyOps(
-      [{ type: 'page.create', title: t, route: newRoute, ...kind, ...(placeAfter ? { afterPageId: placeAfter } : {}), addToNavigation: nav || undefined }],
+      [{ type: 'page.create', title: t, route: newRoute, ...kind, ...(placeAfter ? { afterPageId: placeAfter } : {}), ...(language ? { language } : {}), addToNavigation: nav || undefined }],
       asArticle ? `Add article ${t}` : `Add page ${t}`,
       undefined,
       snap?.revision

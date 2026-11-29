@@ -757,7 +757,7 @@ export function shellStructuredContent(state: ProjectState, part: ShellPart, lan
   // A part with versions of its own for some languages shows what the version for the page's language has, by default
   // the one pages in the site's language show (src/shared/shell-languages.ts).
   const tree = state.site.shell[part];
-  if (shellLanguages(tree).length) return structuredIn(state, [shellFor(tree, language ?? siteLanguage(state.site))]);
+  if (shellLanguages(tree).length) return structuredIn(state, [shellFor(tree, language ?? siteLanguage(state.site), siteLanguage(state.site))]);
   return derived(state, `structured:${part}`, SHELL_STRUCTURED[part]);
 }
 
@@ -942,7 +942,12 @@ export function siteShowsCode(state: ProjectState, test: (def: ComponentDefiniti
   const live = publishedState(state);
   const entries = siteEntries(live);
   const collectionPages = entries.length > 0 || archivePages(state).length > 0;
-  const shell = SHELL_PARTS.filter((part) => collectionPages || pages.some((p) => showsPart(p, part))).map((part) => state.site.shell[part]);
+  // Each version of its own a language has only where a published page shows it (src/shared/shell-languages.ts).
+  const shell = SHELL_PARTS.flatMap((part) =>
+    shellVersions(state, part, pages.filter((p) => showsPart(p, part)))
+      .filter((v, i) => v.pages.length > 0 || (i === 0 && collectionPages))
+      .map((v) => v.tree)
+  );
   const shows = (s: ProjectState, tree: NodeTree) => {
     let found = false;
     walkRendered(s, tree, {
@@ -2907,7 +2912,11 @@ export function pageIds(state: ProjectState, pageId: string, shell?: ShellIds, k
   const out = new Set(LAYOUT_IDS);
   const page = state.pages[pageId];
   if (!page) return out;
-  for (const part of partsShown(page)) for (const id of shell?.[part] ?? treeIds(state, [state.site.shell[part]], new Set(), kept)) out.add(id);
+  for (const part of partsShown(page)) {
+    // A part with a version of its own for some language renders the one in the page's language (src/shared/shell-languages.ts).
+    const ids = shellLanguages(state.site.shell[part]).length ? treeIds(state, [pageShell(state, page, part)], new Set(), kept) : (shell?.[part] ?? treeIds(state, [state.site.shell[part]], new Set(), kept));
+    for (const id of ids) out.add(id);
+  }
   return treeIds(state, [page], out, kept);
 }
 
@@ -3525,7 +3534,12 @@ export function publicationPlan(state: ProjectState, parts?: CheckParts): Public
   const sources: Array<{ owner: DraftLink['owner']; tree: () => NodeTree; shownOn?: string }> = [
     ...published.map((p) => ({ owner: { kind: 'page' as const, id: p.id }, tree: () => p as NodeTree })),
     // Each shared part, when a published page shows it: the header and footer can be on different pages.
-    ...SHELL_PARTS.filter((part) => entryShown || published.some((p) => showsPart(p, part))).map((part) => ({ owner: { kind: 'shell' as const, id: part }, tree: () => state.site.shell[part] })),
+    // Each version of its own a language has, where a published page in it shows it (src/shared/shell-languages.ts).
+    ...SHELL_PARTS.flatMap((part) =>
+      shellVersions(state, part, published.filter((p) => showsPart(p, part)))
+        .filter((v, i) => v.pages.length > 0 || (i === 0 && entryShown))
+        .map((v) => ({ owner: { kind: 'shell' as const, id: part }, tree: () => v.tree }))
+    ),
     // Each collection's layout, as each published entry shows it: its own words on the layout's buttons, and only the
     // elements that entry shows. Read only for a layout that links where a draft could be at all.
     ...entries

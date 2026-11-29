@@ -110,7 +110,7 @@ function openDraftLink(l: DraftLink) {
     return;
   }
   if (l.owner.kind === 'shell') {
-    if (!goToShellPart(l.owner.id)) return toast(`No page shows the shared ${l.owner.id}, so the link is not on any page.`, 'info');
+    if (!goToShellPart(l.owner.id, l.nodeId)) return toast(`No page shows the shared ${l.owner.id}, so the link is not on any page.`, 'info');
   } else if (pageOutOfSight(s, l.owner.id)) selectPage(l.owner.id);
   setState({ modal: null, mode: 'edit', selection: { owner, instancePath: [], nodeId: l.nodeId }, rightTab: 'inspect', dockOpen: true, definitionMode: null });
   setTimeout(() => openSection('content'), 50);

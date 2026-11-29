@@ -31,17 +31,22 @@ export function shellLanguages(tree: NodeTree): string[] {
 const primary = (code: string) => code.toLowerCase().split('-')[0];
 
 /**
- * Which of `marks` a page in `language` shows: the same code, else the same language under another code ("iw" for
- * "he"), else its primary language ("es" for a page in "es-MX"); '' for none, when it shows the unmarked nodes.
+ * Which of `marks` a page in `language` shows, on a site in the language `site`: the same code, else the same language
+ * under another code ("iw" for "he"), else its primary language ("es" for a page in "es-MX"); '' for none, when it
+ * shows the unmarked nodes. The site's own language shows the unmarked nodes unless one is marked with it: a site in
+ * "pt-BR" keeps its own header beside one for pages in "pt".
  */
-export function shellMarkFor(marks: readonly string[], language: string): string {
+export function shellMarkFor(marks: readonly string[], language: string, site: string): string {
   const code = language.toLowerCase();
-  return marks.find((m) => m === code) ?? marks.find((m) => languageKey(m) === languageKey(code)) ?? marks.find((m) => m === primary(code)) ?? '';
+  const same = marks.find((m) => m === code) ?? marks.find((m) => languageKey(m) === languageKey(code));
+  if (same) return same;
+  if (languageKey(code) === languageKey(site)) return '';
+  return marks.find((m) => m === primary(code)) ?? '';
 }
 
-/** The top-level nodes of a part that a page in `language` shows, in order. */
-export function shownShellRoots(tree: NodeTree, language: string): string[] {
-  const mark = shellMarkFor(shellLanguages(tree), language);
+/** The top-level nodes of a part that a page in `language` shows, on a site in the language `site`, in order. */
+export function shownShellRoots(tree: NodeTree, language: string, site: string): string[] {
+  const mark = shellMarkFor(shellLanguages(tree), language, site);
   return tree.rootIds.filter((id) => (shellLanguage(Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined) ?? '') === mark);
 }
 

@@ -432,7 +432,7 @@ function showElement(ref: ElementRef) {
   const s = getState();
   if (ref.owner.kind === 'page') {
     if (pageOutOfSight(s, ref.owner.id)) selectPage(ref.owner.id);
-  } else if (!goToShellPart(ref.owner.id)) {
+  } else if (!goToShellPart(ref.owner.id, ref.instancePath[0] ?? ref.nodeId)) {
     // Shown only on a post's page or a collection's index: opened there, as the export's notes open it.
     openEditorDestination({ kind: 'element', owner: ref.owner, nodeId: ref.nodeId });
     return;

@@ -3,7 +3,7 @@
  * can keep the footer's contact details without the header's menu.
  */
 import type { PageDoc, ProjectState } from './types';
-import { pageLanguage } from './languages';
+import { pageLanguage, siteLanguage } from './languages';
 import { shellLanguages, shellMarkFor, shellMarkOf } from './shell-languages';
 
 export type ShellPart = 'header' | 'footer';
@@ -33,7 +33,7 @@ export function pagesShowing(state: ProjectState, part: ShellPart, nodeId?: stri
   const mark = shellMarkOf(tree, nodeId);
   if (mark === undefined) return pages;
   const marks = shellLanguages(tree);
-  return pages.filter((p) => shellMarkFor(marks, pageLanguage(state.site, p)) === mark);
+  return pages.filter((p) => shellMarkFor(marks, pageLanguage(state.site, p), siteLanguage(state.site)) === mark);
 }
 
 /**

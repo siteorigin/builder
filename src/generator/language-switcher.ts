@@ -64,11 +64,14 @@ export function languageSwitch(state: ProjectState, archived: ReadonlySet<string
     if (!languages.has(languageKey(code))) languages.set(languageKey(code), code);
   }
   if (languages.size < 2) return null;
+  // Every destination is one of those pages: a version an archive page has the address of is not where it leads.
+  const live = new Set(pages.map((p) => p.id));
+  const versionsOf = (page: PageDoc) => translationVersions(state, page).filter((v) => live.has(v.pageId));
   // Each language's Home: the version of Home in it, else, for Home's own language, Home itself.
   const home = Object.hasOwn(state.pages, state.site.homePageId) ? state.pages[state.site.homePageId] : undefined;
   const homes = new Map<string, { route: string; language: string }>();
   if (home) {
-    const versions = translationVersions(state, home);
+    const versions = versionsOf(home);
     for (const v of versions.length ? versions : [{ route: home.route, language: pageLanguage(state.site, home) }]) if (!homes.has(languageKey(v.language))) homes.set(languageKey(v.language), v);
   }
   // A link's ID: the language's, kept apart from every link the header's menu has of its own.
@@ -99,7 +102,7 @@ export function languageSwitch(state: ProjectState, archived: ReadonlySet<string
   const codes = new Set([siteLanguage(state.site), ...Object.values(state.pages).map((p) => pageLanguage(state.site, p))].map(visitorTextLanguage));
   for (const code of [...codes].sort()) switch_.homes[code] = linksFrom(languageKey(code), new Map());
   for (const page of pages) {
-    const versions = translationVersions(state, page);
+    const versions = versionsOf(page);
     if (!versions.length) continue;
     const own = languageKey(pageLanguage(state.site, page));
     const direct = new Map(versions.filter((v) => v.pageId !== page.id).map((v) => [languageKey(v.language), v] as const));

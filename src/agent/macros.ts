@@ -474,7 +474,7 @@ function navOps(state: ProjectState, shell: 'header' | 'footer', pageId: string,
   if (!menu) return { ops: [], status: 'unavailable' };
   if (menu.items.some((i) => (i.link as LinkValue | undefined)?.type === 'page' && (i.link as LinkValue).target === pageId)) return { ops: [], status: 'present' };
   // In the header, a page inside another goes under that page's link, as Add page puts it (see headerMenuSlot).
-  const slot = shell === 'header' ? headerMenuSlot(state, menu.items, pageId) : { index: menu.items.length, sub: false };
+  const slot = shell === 'header' ? headerMenuSlot(state, menu.items, pageId, menu) : { index: menu.items.length, sub: false };
   // A full bar still takes a link in a submenu, and the other way round (#1931).
   const room = menuRoom(menu.schema, menu.items);
   if (!(slot.sub ? room.sub : room.top)) return { ops: [], status: 'full' };

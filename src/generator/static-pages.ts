@@ -15,7 +15,7 @@
 import type { ComponentDefinition, InstanceNode, NodeTree, PageDoc, ProjectState } from '@shared/types';
 import { isAppearPreset, isBinding, slotFallback } from '@shared/types';
 import { showsPart, type ShellPart } from '@shared/page-shell';
-import { pageLanguage } from '@shared/languages';
+import { pageLanguage, siteLanguage } from '@shared/languages';
 import { shellFor } from '@engine/tree';
 import { isFormDefinition } from '@shared/form-contract';
 import { sha256Hex } from '@shared/sha256';
@@ -261,7 +261,7 @@ class Checker {
     // In the order the page shows them: the header, the page's own content, the footer, each in the page's language
     // (src/shared/shell-languages.ts).
     const shell = state.site?.shell;
-    const shown = (tree: NodeTree | undefined) => (tree && typeof tree === 'object' && Array.isArray(tree.rootIds) && tree.nodes && typeof tree.nodes === 'object' ? shellFor(tree, pageLanguage(state.site, page)) : tree);
+    const shown = (tree: NodeTree | undefined) => (tree && typeof tree === 'object' && Array.isArray(tree.rootIds) && tree.nodes && typeof tree.nodes === 'object' ? shellFor(tree, pageLanguage(state.site, page), siteLanguage(state.site)) : tree);
     const trees: Array<[NodeTree | undefined, ShellPart | undefined]> = [
       [shown(shell?.header), 'header'],
       [page, undefined],

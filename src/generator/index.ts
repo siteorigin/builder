@@ -138,7 +138,7 @@ import { THEME_TOGGLE_CSS, THEME_TOGGLE_FILE, themeBootstrap, themeStorageKey, t
 import { HEADER_MENU_SCRIPT, HYDRATED_PAGE_JS, STATIC_HTML_DATA, STATIC_PAGE_JS, staticHeaderPageIds, staticPageIds, staticPageModule } from './static-pages';
 import { generateWebManifest, siteColors, HEAD_ASSET, HEAD_ASSET_SCRIPT, siteIconLinks, themeColorMeta } from './site-icons';
 import { WEB_MANIFEST } from '@shared/site-icons';
-import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, isEmptyLayout, shellMenus } from '@engine/tree';
+import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, isEmptyLayout, liveShell, shellMenus } from '@engine/tree';
 import { menuItems } from '@engine/header-order';
 import { shellLanguage, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { languageSwitch, type LanguageSwitch } from './language-switcher';
@@ -4833,12 +4833,12 @@ interface ShellSets {
 
 function shellSets(state: ProjectState, part: ShellPart, multilingual: boolean): ShellSets {
   const tree = state.site.shell[part];
-  if (!multilingual) return { sets: [{ mark: '', ids: shownShellRoots(tree, siteLanguage(state.site)) }], byLanguage: {} };
+  if (!multilingual) return { sets: [{ mark: '', ids: shownShellRoots(tree, siteLanguage(state.site), siteLanguage(state.site)) }], byLanguage: {} };
   const marks = shellLanguages(tree);
   const byLanguage: Record<string, string> = {};
   const codes = new Set([siteLanguage(state.site), ...languagesByRoute(state).map(([, language]) => language)].map((code) => code.toLowerCase()));
   for (const code of [...codes].sort()) {
-    const mark = shellMarkFor(marks, code);
+    const mark = shellMarkFor(marks, code, siteLanguage(state.site));
     if (mark) byLanguage[code] = mark;
   }
   const marked = (mark: string) => tree.rootIds.filter((id) => (shellLanguage(Object.hasOwn(tree.nodes, id) ? tree.nodes[id] : undefined) ?? '') === mark);
@@ -5656,13 +5656,15 @@ export function publishedState(state: ProjectState): ProjectState {
   const unpublished = (e: EntryDoc | undefined) => !e || typeof e !== 'object' || isDraftEntry(e);
   const entriesOf = (c: Collection | undefined) => (c?.entries && typeof c.entries === 'object' ? c.entries : {});
   const draftEntries = Object.values(state.collections ?? {}).some((c) => Object.values(entriesOf(c)).some(unpublished));
-  if (!drafts.size && !draftEntries) return state;
+  // A language's own header or footer that only drafts show (shared/shell-languages.ts) is left out with them.
+  const shell = liveShell(state, state.site.pageOrder.flatMap((id) => (Object.hasOwn(state.pages, id) && !drafts.has(id) ? [state.pages[id]] : [])));
+  if (!drafts.size && !draftEntries && !shell) return state;
   // Each followed to where it ends, so one leading to a draft through other old addresses is left out with it, and kept
   // as leading straight there: what is left of a chain still arrives.
   const redirects = resolveRedirects(state, 'website').live.flatMap((r): SiteRedirect[] =>
     r.page ? (drafts.has(r.page.id) ? [] : [{ from: r.from, pageId: r.page.id }]) : r.entry ? (unpublished(r.entry.entry) ? [] : [{ from: r.from, entryId: r.entry.entry.id }]) : [{ from: r.from, to: r.to, ...(r.rule.archiveOf !== undefined ? { archiveOf: r.rule.archiveOf } : {}) }]
   );
-  const site = { ...state.site, pageOrder: state.site.pageOrder.filter((id) => !drafts.has(id)) };
+  const site = { ...state.site, pageOrder: state.site.pageOrder.filter((id) => !drafts.has(id)), ...(shell ? { shell } : {}) };
   if (redirects.length) site.redirects = redirects;
   else delete site.redirects;
   const collections = !draftEntries

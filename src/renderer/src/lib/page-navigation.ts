@@ -110,22 +110,32 @@ export interface HeaderOrderPlan {
  * stays whole). Null when there is no menu to reorder or it already follows the pages.
  */
 export function headerOrderPlan(state: ProjectState): HeaderOrderPlan | null {
-  const order = headerOrder(state);
-  // A row without an ID (a document written by hand) cannot be moved, or moved around, by an edit.
-  if (!order || order.items.some((it) => typeof it?.id !== 'string') || !order.changed) return null;
-  const { items, desired, groups, wanted, node } = order;
-  // One move per link out of place, left to right: each puts the link that belongs there in its place.
-  const cur = [...items];
   const ops: EditOperation[] = [];
+  const before: string[] = [];
+  const after: string[] = [];
   const owner: OwnerRef = { kind: 'shell', id: 'header' };
-  desired.forEach((want, i) => {
-    if (cur[i] === want) return;
-    const from = cur.indexOf(want);
-    cur.splice(i, 0, cur.splice(from, 1)[0]);
-    ops.push({ type: 'instance.listMove', owner, nodeId: node.id, prop: 'links', itemId: want.id as string, index: i });
-  });
-  return { ops, before: menuList(groups), after: menuList(wanted) };
+  // Every language's own header too (shared/shell-languages.ts), its links named with the language.
+  for (const menu of shellMenus(state, 'header')) {
+    const order = headerOrder(state, menu);
+    // A row without an ID (a document written by hand) cannot be moved, or moved around, by an edit.
+    if (!order || order.items.some((it) => typeof it?.id !== 'string') || !order.changed) continue;
+    const { items, desired, groups, wanted, node } = order;
+    // One move per link out of place, left to right: each puts the link that belongs there in its place.
+    const cur = [...items];
+    desired.forEach((want, i) => {
+      if (cur[i] === want) return;
+      const from = cur.indexOf(want);
+      cur.splice(i, 0, cur.splice(from, 1)[0]);
+      ops.push({ type: 'instance.listMove', owner, nodeId: node.id, prop: 'links', itemId: want.id as string, index: i });
+    });
+    before.push(...inLanguage(menuList(groups), menu.language));
+    after.push(...inLanguage(menuList(wanted), menu.language));
+  }
+  return ops.length ? { ops, before, after } : null;
 }
+
+/** A language's own menu's labels, each saying the language: "Inicio (Spanish)". */
+const inLanguage = (labels: string[], language?: string) => (language ? labels.map((l) => `${l} (${englishLanguageName(language)})`) : labels);
 
 const menuLabel = (it: MenuItem) => (typeof it?.label === 'string' && it.label.trim() ? it.label.trim() : 'Link');
 /** The menu's labels, one per top-level link, a submenu named after its link: "Lookbook (Kitchens, Baths)". */
@@ -133,15 +143,22 @@ const menuList = (gs: MenuItem[][]) => gs.map((g) => (g.length > 1 ? `${menuLabe
 
 /** The header menu as it lists its links now, and as it would once it follows the pages; null without a menu. */
 export function headerOrderPreview(state: ProjectState): { before: string[]; after: string[]; changed: boolean } | null {
-  const order = headerOrder(state);
-  return order && { before: menuList(order.groups), after: menuList(order.wanted), changed: order.changed };
+  // Every language's own header too (shared/shell-languages.ts).
+  const orders = shellMenus(state, 'header').flatMap((menu) => {
+    const order = headerOrder(state, menu);
+    return order ? [{ order, language: menu.language }] : [];
+  });
+  if (!orders.length) return null;
+  return {
+    before: orders.flatMap(({ order, language }) => inLanguage(menuList(order.groups), language)),
+    after: orders.flatMap(({ order, language }) => inLanguage(menuList(order.wanted), language)),
+    changed: orders.some(({ order }) => order.changed)
+  };
 }
 
-/** Whether the shared header's menu links straight to the page. */
+/** Whether a shared header's menu, every language's own included, links straight to the page. */
 export function inHeaderMenu(state: ProjectState, pageId: string): boolean {
-  const menu = headerMenu(state);
-  const items = menu && menuItems(menu);
-  return !!items?.some((it) => pageLink(it?.link, pageId));
+  return shellMenus(state, 'header').some((menu) => !!menuItems(menu)?.some((it) => pageLink(it?.link, pageId)));
 }
 
 /** The footer's links made from the header menu's top-level links. */
@@ -187,9 +204,12 @@ const linkKey = (v: unknown, saved: boolean): string => {
  * submenu stays out, and a footer that holds fewer links than the header shows takes the first ones. Null when there
  * is no header menu with a top-level link, no footer menu, or either list comes from somewhere else.
  */
-export function footerCopyPlan(state: ProjectState): FooterCopyPlan | null {
-  const header = headerMenu(state);
-  const footer = shellMenu(state, 'footer');
+export function footerCopyPlan(state: ProjectState, footerId?: string): FooterCopyPlan | null {
+  // A language's own footer (shared/shell-languages.ts) takes the menu of the header its pages show beside it; the
+  // footer every other language shows, the menu of the header pages in the site's language show.
+  const footers = shellMenus(state, 'footer');
+  const footer = footerId === undefined ? shellMenu(state, 'footer') : (footers.find((m) => m.node.id === footerId) ?? null);
+  const header = headerMenu(state, footers.find((m) => m.node.id === footer?.node.id)?.language);
   const from = header && menuItems(header);
   const now = footer && menuItems(footer);
   if (!header || !footer || !from || !now) return null;

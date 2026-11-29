@@ -451,7 +451,7 @@ const revealUse = (owner: OwnerRef, nodeId: string, field?: UseField, label = 'T
   if (owner.kind === 'page') selectPage(owner.id);
   else if (owner.kind === 'template') openLayout(owner.id);
   else if (owner.kind === 'component' && !openComponentStudio(owner.id)) return toast(GONE, 'info');
-  else if (owner.kind === 'shell' && !goToShellPart(owner.id)) return toast(`No page shows the shared ${owner.id}.`, 'info');
+  else if (owner.kind === 'shell' && !goToShellPart(owner.id, nodeId)) return toast(`No page shows the shared ${owner.id}.`, 'info');
   const opening = getState().snapshot?.workspaceKey;
   setState({ selection: { owner, instancePath: [], nodeId }, rightTab: 'inspect', dockOpen: true, ...(field && opening ? { inspectorFocus: inspectorFocusRequest({ opening, owner, nodeId, ...field, label }) } : {}) });
 };

@@ -48,7 +48,7 @@ import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, parseStyleSc
 import { followNote } from '@shared/site-name';
 import { headerHiddenProps } from '@shared/header-logo';
 import { isShellPart, showsPart, type ShellPart } from '@shared/page-shell';
-import { englishLanguageName, shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf, shownShellRoots } from '@shared/shell-languages';
+import { englishLanguageName, shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf } from '@shared/shell-languages';
 import { pageParents, pageRows, pagesWithin, planRouteMove, routeLeaf } from '@shared/page-tree';
 import { validateRoute } from '@shared/routes';
 import { planPageAddress } from '@shared/page-address';
@@ -75,7 +75,7 @@ import { staticHtmlReason, staticHtmlVerdict, staticPageModule } from '@generato
 import type { UnlinkedButton } from '@generator/checks';
 import { catalogueComponent } from '@catalogue/index';
 import { formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
-import { anchorCapable, codeImportantProps, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, instancesOf, itemLinkPairs, shellMenu, shellMenus } from '@engine/tree';
+import { anchorCapable, codeImportantProps, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, instancesOf, itemLinkPairs, shellMenus } from '@engine/tree';
 import type { TableEdit } from '@engine/table';
 import { stateActionRuns } from '@engine/schema';
 import { inferredRole, placementRole, type InsertRole } from '@engine/insert-role';
@@ -202,8 +202,8 @@ const linkCount = (n: number) => `${n} link${n === 1 ? '' : 's'}`;
  * Under the shared footer's links: copy the header menu's top-level links into them, replacing the footer's own, as
  * one step with an Undo (#575). None when the header has no links to copy.
  */
-function footerCopyFill(state: ProjectState): ListFill | undefined {
-  const plan = footerCopyPlan(state);
+function footerCopyFill(state: ProjectState, footerId: string): ListFill | undefined {
+  const plan = footerCopyPlan(state, footerId);
   if (!plan || plan.op.type !== 'instance.setProp') return undefined;
   const replaces = plan.replaces === 1 ? 'Replaces the link here.' : plan.replaces ? `Replaces the ${plan.replaces} links here.` : null;
   const fits = plan.left ? `Only the first ${plan.count} fit.` : null;
@@ -212,7 +212,7 @@ function footerCopyFill(state: ProjectState): ListFill | undefined {
     label: 'Copy from header menu',
     note: [replaces, fits].filter(Boolean).join(' ') || null,
     blocked: plan.matches ? 'These links already match the header menu.' : null,
-    run: copyHeaderMenuToFooter
+    run: (refused) => copyHeaderMenuToFooter(refused, footerId)
   };
 }
 
@@ -228,16 +228,16 @@ const COPY_WAIT_MS = 5000;
  * the copy is then planned on the project as it is and applied only to it, and never to a project opened meanwhile.
  * A row's field that has refused its text by then keeps the rows as they are (see ListFill).
  */
-function copyHeaderMenuToFooter(refused: () => boolean): Promise<void> {
-  const key = getState().snapshot?.workspaceKey ?? '';
+function copyHeaderMenuToFooter(refused: () => boolean, footerId: string): Promise<void> {
+  const key = `${getState().snapshot?.workspaceKey ?? ''}|${footerId}`;
   if (copying?.key === key) return copying.run;
   const run: Promise<void> = (async () => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     await Promise.race([appliesLanded(), new Promise<void>((r) => (timer = setTimeout(r, COPY_WAIT_MS)))]);
     clearTimeout(timer);
     const now = getState().snapshot;
-    if (!now || now.workspaceKey !== key || refused()) return;
-    const plan = footerCopyPlan(now.state);
+    if (!now || `${now.workspaceKey}|${footerId}` !== key || refused()) return;
+    const plan = footerCopyPlan(now.state, footerId);
     if (!plan || plan.matches) return;
     const r = await commitOps([plan.op], COPY_HEADER_MENU, undefined, now.revision);
     if (!r || getState().snapshot?.workspaceKey !== r.workspaceKey) return;
@@ -965,38 +965,42 @@ function ShellLanguageAction({ state, part, nodeId, pageId }: { state: ProjectSt
   const tree = state.site.shell[part];
   const mark = shellMarkOf(tree, nodeId);
   if (mark === undefined) return null;
-  if (mark) {
-    const name = englishLanguageName(mark);
-    const label = `Use the shared ${part} on ${name} pages`;
-    return (
-      <div className="insp-scope-action">
-        <button type="button" className="btn btn-sm insp-inline-btn" title={`Removes this ${name} version: ${name} pages show the ${part} every other language shows.`} onClick={() => void applyOps([{ type: 'shell.unlocalize', part, language: mark }], label)}>
-          {label}
-        </button>
-      </div>
-    );
-  }
+  const site = siteLanguage(state.site);
   const page = pageId && Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
-  if (!page || !showsPart(page, part)) return null;
-  const language = pageLanguage(state.site, page);
-  // The site's own language shows the shared one; a page already showing a version of its language's is not here.
-  if (languageKey(language) === languageKey(siteLanguage(state.site)) || shellMarkFor(shellLanguages(tree), language) !== '') return null;
-  const name = englishLanguageName(language);
-  const label = `Give ${name} pages their own ${part}`;
-  const localize = async () => {
-    const shown = shownShellRoots(tree, language);
-    const results = await applyOps([{ type: 'shell.localize', part, language: shellLanguageMark(language) }], label);
-    const copies = Array.isArray(results) ? (results[0] as { nodeIds?: unknown } | undefined)?.nodeIds : undefined;
-    // The copy of what was selected, or of its top-level node, is selected in its place, ready to translate.
-    const at = shown.findIndex((id) => shellMarkOf({ rootIds: [id], nodes: tree.nodes }, nodeId) !== undefined);
-    const copy = Array.isArray(copies) && at >= 0 ? copies[at] : undefined;
-    if (typeof copy === 'string') setState({ selection: { owner: { kind: 'shell', id: part }, instancePath: [], nodeId: copy } });
+  const shown = page && showsPart(page, part) ? pageLanguage(state.site, page) : undefined;
+  // The page on screen shows this version in a language that can have one of its own: not the site's, which shows the
+  // shared one, nor the version's own (pages in "es-MX" showing the Spanish one can have one of their own).
+  const own = shown !== undefined && shellMarkFor(shellLanguages(tree), shown, site) === mark && languageKey(shown) !== languageKey(site) && (!mark || languageKey(mark) !== languageKey(shown)) ? shown : undefined;
+  const unlocalize = mark ? `Use the shared ${part} on ${englishLanguageName(mark)} pages` : null;
+  const localize = own ? `Give ${englishLanguageName(own)} pages their own ${part}` : null;
+  if (!unlocalize && !localize) return null;
+  const makeOwn = async () => {
+    const before = getState().selection;
+    const results = await applyOps([{ type: 'shell.localize', part, language: shellLanguageMark(own!) }], localize!);
+    const copies = Array.isArray(results) ? (results[0] as { copies?: unknown } | undefined)?.copies : undefined;
+    const now = getState().selection;
+    // The copy of what was selected is selected in its place, ready to translate: only while nothing else has been
+    // chosen since. Its list items have IDs of their own, so a single item is given up for the element holding it.
+    if (!copies || typeof copies !== 'object' || !now || JSON.stringify(now) !== JSON.stringify(before) || now.owner.kind !== 'shell' || now.owner.id !== part) return;
+    const map = copies as Record<string, string>;
+    const top = now.instancePath[0] ?? now.nodeId;
+    if (!Object.hasOwn(map, top)) return;
+    const { itemPath: _items, ...ref } = now;
+    void _items;
+    setState({ selection: now.instancePath.length ? { ...ref, instancePath: [map[top], ...now.instancePath.slice(1)] } : { ...ref, nodeId: map[top] } });
   };
   return (
     <div className="insp-scope-action">
-      <button type="button" className="btn btn-sm insp-inline-btn" title={`A copy of this ${part} that only ${name} pages show, to translate its links, action and words.`} onClick={() => void localize()}>
-        {label}
-      </button>
+      {localize && (
+        <button type="button" className="btn btn-sm insp-inline-btn" title={`A copy of this ${part} that only ${englishLanguageName(own!)} pages show, to translate its links, action and words.`} onClick={() => void makeOwn()}>
+          {localize}
+        </button>
+      )}
+      {unlocalize && (
+        <button type="button" className="btn btn-sm insp-inline-btn" title={`Removes this ${englishLanguageName(mark)} version: those pages show the ${part} every other language shows.`} onClick={() => void applyOps([{ type: 'shell.unlocalize', part, language: mark }], unlocalize)}>
+          {unlocalize}
+        </button>
+      )}
     </div>
   );
 }
@@ -1366,7 +1370,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const embed = isEmbedContract(def.componentId) && !bound('url') ? embedFieldNotes(node.props) : undefined;
   const mediaNotes = (video ?? map ?? embed) as Record<string, FieldNote | undefined> | undefined;
   // The shared footer's menu takes the header menu's links in one step (#575).
-  const footerMenuId = owner.kind === 'shell' && owner.id === 'footer' ? shellMenu(state, 'footer')?.node.id : undefined;
+  // Each language's own footer copies the menu of the header shown beside it (shared/shell-languages.ts).
+  const footerMenuId = owner.kind === 'shell' && owner.id === 'footer' ? shellMenus(state, 'footer').find((m) => m.node.id === node.id)?.node.id : undefined;
   // The shared header's menu chooses its order over its links: its own, or the Pages order (#749).
   // Each language's own header has a menu too (shared/shell-languages.ts), and the order applies to every one.
   const headerMenuId = owner.kind === 'shell' && owner.id === 'header' ? shellMenus(state, 'header').find((m) => m.node.id === node.id)?.node.id : undefined;
@@ -1490,7 +1495,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   action={hideAction(own)}
                   place={schema.type === 'list' ? { ref: selection, list: key } : undefined}
                   pickImages={pickImagesField(def, key, schema)}
-                  fill={key === 'links' && footerMenuId === node.id ? footerCopyFill(state) : undefined}
+                  fill={key === 'links' && footerMenuId === node.id ? footerCopyFill(state, node.id) : undefined}
                   order={key === 'links' && headerMenuId === node.id ? { control: <HeaderMenuOrderSelect state={state} />, locked: followsPageOrder(state) ? FOLLOWING_MOVE_NOTE : null } : undefined}
                 />
               );
