@@ -26,7 +26,7 @@ import { anchorsInUse, displayName, EngineError, instancesOf } from '@engine/tre
 import { madeRequiredBy } from '@engine/required';
 import { findRemoval, restoreRemoval } from '@engine/restore';
 import { pageLinkUses } from '@engine/page-links';
-import { foreignSyncedEntry, syncedEntryChange } from '@engine/collections';
+import { foreignSyncedEntry, strandedSyncedEntry, syncedEntryChange } from '@engine/collections';
 import { sourceIntegrityChange, sourceSyncRefusal, syncedDependencyLoss, type SourceSyncGrant } from '@engine/sources';
 import { formRoutingChanges, formRoutingRefusal, type FormRoutingGrant, type FormRoutingReview } from '@engine/form-routing';
 import { admits, FormRoutingGrants, reviewed } from './form-routing-grants';
@@ -5967,7 +5967,7 @@ export class ProjectSession extends EventEmitter {
     // leaves a collection synced from a source that is gone.
     // A collection left out must still hold only entries its source wrote: one synced since from another, say.
     const byRestore = restoredOnly(steps);
-    const synced = syncedEntryChange(this.state, next, byRestore) ?? foreignSyncedEntry(next, byRestore) ?? syncedDependencyLoss(this.state, next) ?? sourceIntegrityChange(this.state, next);
+    const synced = syncedEntryChange(this.state, next, byRestore) ?? foreignSyncedEntry(next, byRestore) ?? strandedSyncedEntry(this.state, next) ?? syncedDependencyLoss(this.state, next) ?? sourceIntegrityChange(this.state, next);
     if (synced) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: it ${synced}`, recoverable: false } };
     const pin = themePinProblem(next);
     if (pin) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: `Cannot ${direction} ${what}: ${pin}`, recoverable: false } };
@@ -6404,7 +6404,7 @@ export class ProjectSession extends EventEmitter {
     const problem = (why: string) => refuse(`Undoing it on its own would leave a problem: ${why}`);
     // What the turn's own sync wrote may go back to what was there before it (HistoryEntry.synced), as an Undo of it does.
     const ownSync = new Set(entry.synced ?? []);
-    const synced = syncedEntryChange(this.state, next, ownSync) ?? foreignSyncedEntry(next, ownSync) ?? syncedDependencyLoss(this.state, next) ?? sourceIntegrityChange(this.state, next);
+    const synced = syncedEntryChange(this.state, next, ownSync) ?? foreignSyncedEntry(next, ownSync) ?? strandedSyncedEntry(this.state, next) ?? syncedDependencyLoss(this.state, next) ?? sourceIntegrityChange(this.state, next);
     if (synced) return refuse(`Undoing it on its own ${synced}`);
     // Anything the project would newly fail, warnings aside: a broken link is as much a reason as a page left out of
     // the page order.

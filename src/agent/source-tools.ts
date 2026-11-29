@@ -93,8 +93,12 @@ export interface SourceConnectReview {
   /** Where it is read now (a source already saved), and where it would be. */
   before?: { host: string; where: string };
   after: { host: string; where: string };
-  /** The saved secrets it signs in with, by name. */
+  /** The secrets it signs in with, by name. */
   secrets: string[];
+  /** Those not saved on this computer yet: Connect external source opens for the author to enter them, once allowed. */
+  missing: string[];
+  /** For a source already saved: what changes in what it sends (sourceRequestChanges). */
+  changes: string[];
 }
 
 export type SourceConnectResult =
@@ -321,12 +325,12 @@ function mappingOf(sent: NonNullable<WriteSourceArgs['mapping']>, issues: Source
   const { values, ...details } = sent;
   const out: SourceMapping = { ...details };
   if (values?.length) {
-    const byField: Record<string, string> = {};
+    const seen = new Set<string>();
     for (const v of values) {
-      if (Object.hasOwn(byField, v.field)) issues.push({ stage: 'settings', message: `mapping.values names ${v.field} twice` });
-      byField[v.field] = v.path;
+      if (seen.has(v.field)) issues.push({ stage: 'settings', message: `mapping.values names ${v.field} twice` });
+      seen.add(v.field);
     }
-    out.values = byField;
+    out.values = Object.fromEntries(values.map((v) => [v.field, v.path]));
   }
   return out;
 }
@@ -382,15 +386,14 @@ export async function runWriteSource(args: WriteSourceArgs, host: ToolHost, call
 
 /** A source's headers or query parameters as it keeps them, from the list a call sends: each name once. */
 function pairsOf(list: Array<{ name: string; value: string }>, what: string, ignoreCase: boolean, issues: SourceToolIssue[]): Record<string, string> {
-  const out: Record<string, string> = {};
   const seen = new Set<string>();
-  for (const { name, value } of list) {
+  for (const { name } of list) {
     const key = ignoreCase ? name.toLowerCase() : name;
     if (seen.has(key)) issues.push({ stage: 'settings', message: `settings.${what} names ${name.slice(0, 60)} twice` });
     seen.add(key);
-    out[name] = value;
   }
-  return out;
+  // Each its own entry, whatever it is called ("__proto__" too), for the settings' checks to see.
+  return Object.fromEntries(list.map(({ name, value }) => [name, value]));
 }
 
 /** The settings a call sends, in the shape a source keeps them, or the issues with them. Nothing in them is echoed. */
@@ -426,14 +429,20 @@ function connectChange(args: ConnectSourceArgs, issues: SourceToolIssue[]): Sour
 
 /** The app's own question before a source is read somewhere new to the author (#1964), from what the main process found. */
 export function sourceConnectQuestion(r: SourceConnectReview): { text: string; choices: [string, string]; allow: string } {
-  const signs = r.secrets.length ? ` It signs in with your saved ${r.secrets.length === 1 ? 'secret' : 'secrets'} ${r.secrets.map((n) => `“${n}”`).join(', ')}, which ${r.secrets.length === 1 ? 'is' : 'are'} sent there.` : ' It signs in with no secret.';
+  const names = (list: string[]) => list.map((n) => `“${n}”`).join(', ');
+  const signs = r.secrets.length ? ` It signs in with your ${r.secrets.length === 1 ? 'secret' : 'secrets'} ${names(r.secrets)}, which ${r.secrets.length === 1 ? 'is' : 'are'} sent there.` : ' It signs in with no secret.';
+  const missing = r.missing.length ? ` ${names(r.missing)} ${r.missing.length === 1 ? 'is' : 'are'} not saved on this computer yet: Connect external source opens for you to enter ${r.missing.length === 1 ? 'it' : 'them'}, then test and save it.` : '';
   const changed = r.before && r.before.where !== r.after.where ? ` instead of ${r.before.where}` : '';
+  const changes = r.changes.length ? ` What it sends changes: ${r.changes.join('; ')}.` : '';
   const text = r.created
-    ? `Connect ${r.collection} to ${r.after.host}? The assistant set up a ${r.kind} source that reads its entries from ${r.after.where}.${signs} Nothing is read until you allow it.`
-    : `Let ${r.collection}'s source read from ${r.after.host}? The assistant changed it to read its entries from ${r.after.where}${changed}.${signs} Nothing is read until you allow it.`;
+    ? `Connect ${r.collection} to ${r.after.host}? The assistant set up a ${r.kind} source that reads its entries from ${r.after.where}.${signs}${missing} Nothing is read until you allow it.`
+    : `Let ${r.collection}'s source read from ${r.after.host}? The assistant changed it to read its entries from ${r.after.where}${changed}.${changes}${signs}${missing} Nothing is read until you allow it.`;
   const allow = r.created ? 'Connect' : 'Allow';
   return { text, choices: [allow, r.created ? 'Don’t connect' : 'Keep it as it is'], allow };
 }
+
+/** What the author declined in each run, by what they were asked: never asked again in that run. */
+const declinedIn = new WeakMap<ToolHost, Set<string>>();
 
 /** Each call's outcome by the run's host and its ID: a call delivered again is answered as it was, never asked or saved twice. */
 const byCall = new WeakMap<ToolHost, Map<string, { args: string; outcome: Promise<ToolOutcome> }>>();
@@ -474,14 +483,20 @@ async function connectSource(args: ConnectSourceArgs, host: ToolHost, callId: st
   if (issues.length) return toolError('VALIDATION_FAILED', `${issues.map((i) => i.message).join('; ')}. Nothing was saved.`, { details: { issues } });
   if (!host.confirm) return toolError('VALIDATION_FAILED', 'The author cannot be asked here, so no source is connected.', { recoverable: false });
   const ask = host.confirm;
+  const declined = declinedIn.get(host) ?? new Set<string>();
+  declinedIn.set(host, declined);
   const tested = await host.sources!.connect!(change, async (review) => {
     const q = sourceConnectQuestion(review);
+    // Declined once in this request: the same question is never put to the author again.
+    if (declined.has(q.text)) return false;
     const answer = await ask(q.text, q.choices);
-    return answer === q.allow || TYPED_YES.test(answer);
+    const allowed = answer === q.allow || TYPED_YES.test(answer);
+    if (!allowed) declined.add(q.text);
+    return allowed;
   });
   const collection = state.collections[args.collectionId].settings.name;
   if (!tested.ok) {
-    if (tested.code === 'missing-secrets') {
+    if ('draft' in tested) {
       const draft = tested.draft;
       // Opened for the author to finish: nothing is saved, read or asked until they enter each secret and save it there.
       return {
@@ -550,26 +565,34 @@ async function syncSourceNow(args: SyncSourceArgs, host: ToolHost): Promise<Tool
   const found = sourceFor(state, args.sourceId);
   if ('error' in found) return found.error;
   const { source } = found;
+  const before = host.revision();
   const r = await host.sources!.sync!(source.id);
   if (!r.ok) return toolError('VALIDATION_FAILED', r.message, { details: { sourceId: source.id, ...(r.code ? { code: r.code } : {}) }, recoverable: r.code === 'network' || r.code === 'timeout' || r.code === 'stale' });
   const collection = Object.hasOwn(host.state().collections ?? {}, source.collectionId) ? host.state().collections[source.collectionId].settings.name : source.collectionId;
+  // Named by its ID: settings edited outside the app can hold anything in a source's name.
+  const changed = r.revision !== before;
   return {
     ok: true,
-    mutated: true,
-    ops: [],
-    results: [],
+    ...(changed ? { mutated: true, ops: [], results: [] } : {}),
     content: {
       ok: true,
       revision: r.revision,
       sourceId: source.id,
       collectionId: source.collectionId,
       synced: syncCounts(r),
-      note: `Synced “${source.name}” into ${collection}. Tell the author how many entries were created, updated, unchanged and unpublished. It is part of this request's change, so Undo takes it back.`
+      note: changed
+        ? `Synced the source ${source.id} into ${collection}. Tell the author how many entries were created, updated, unchanged and unpublished. It is part of this request's change, so Undo takes it back.`
+        : `Synced the source ${source.id}: ${collection} was already up to date, so nothing changed. Tell the author so.`
     }
   };
 }
 
-export async function runRemoveSource(args: RemoveSourceArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+export function runRemoveSource(args: RemoveSourceArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
+  return once(host, callId, args, () => removeSource(args, host, callId));
+}
+
+/** Named by its ID throughout: settings edited outside the app can hold anything in a source's name. */
+async function removeSource(args: RemoveSourceArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
   if (host.siteWide && !host.siteWide()) return toolError('SCOPE_MISMATCH', 'Removing a source changes the whole site, which this request may not change. Nothing was changed.', { recoverable: false });
   const state = host.state();
   const revision = host.revision();
@@ -577,15 +600,15 @@ export async function runRemoveSource(args: RemoveSourceArgs, host: ToolHost, ca
   if ('error' in found) return found.error;
   const { source } = found;
   const attached = Object.values(state.collections ?? {}).find((c) => c.settings.sourceId === source.id);
-  if (attached) return toolError('VALIDATION_FAILED', `The ${attached.settings.name} collection is synced from “${source.name}”. The author detaches it first in Content (Source settings, Detach), keeping its entries as local ones. Nothing was removed.`, { recoverable: false });
+  if (attached) return toolError('VALIDATION_FAILED', `The ${attached.settings.name} collection is synced from the source ${source.id}. The author detaches it first in Content (Source settings, Detach), keeping its entries as local ones. Nothing was removed.`, { recoverable: false });
   const operation = { type: 'source.remove', sourceId: source.id } as EditOperation;
-  const res = await host.apply([operation], revision, `Remove “${source.name.slice(0, 60)}”`, callId, { sourceRemove: { sourceId: source.id, base: sourceFingerprint(source) } });
+  const res = await host.apply([operation], revision, `Remove the source ${source.id}`, callId, { sourceRemove: { sourceId: source.id, base: sourceFingerprint(source) } });
   if (!res.ok) return applyFailure(res);
   return {
     ok: true,
     mutated: true,
     ops: [operation],
     results: res.results,
-    content: { ok: true, revision: res.revision, removed: source.id, note: `Removed “${source.name}”. The secrets it named stay saved on this computer.` }
+    content: { ok: true, revision: res.revision, removed: source.id, note: `Removed the source ${source.id}. The secrets it named stay saved on this computer.` }
   };
 }

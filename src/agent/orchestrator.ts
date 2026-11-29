@@ -2453,7 +2453,7 @@ export class Orchestrator {
         ...(svelteAsked ? { svelteRequest: true } : {}),
         ...(collectionAsked || (authority.kind === 'site' && (!!shownLayout || !!userMsg.context?.post)) ? { collectionRequest: true } : {}),
         ...(sourceAsked ? { sourceRequest: true } : {}),
-        ...(sourceAsked && asksToRemoveSource(userMsg.text) ? { sourceRemoval: true } : {}),
+        ...(sourceAsked && asksToRemoveSource(userMsg.text, session.state) ? { sourceRemoval: true } : {}),
         ...(performanceAsked ? { performanceRequest: true } : {}),
         ...(contentAsked ? { contentRequest: true } : {}),
         ...(delegation ? { delegated: true } : {}),

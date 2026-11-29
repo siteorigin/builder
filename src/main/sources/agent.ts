@@ -9,7 +9,7 @@ import { randomUUID } from 'node:crypto';
 import type { ProjectState, SourceConfig, SourceDoc } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { SourceSettingsDraft, SourceSyncResult } from '@shared/api';
-import { freeSourceId, SOURCE_ADAPTERS, sourceConversionKey, sourceEndpoint, sourceFingerprint, sourceOfCollection, sourceSecretNames, sourceSendingKey } from '@shared/sources';
+import { freeSourceId, SOURCE_ADAPTERS, sourceConversionKey, sourceEndpoint, sourceFingerprint, sourceOfCollection, sourceRequestChanges, sourceSecretNames, sourceSendingKey } from '@shared/sources';
 import type { SourceConnectChange, SourceConnectResult, SourceConnectReview, SourceInspectResult, SourceToolHost, SourceToolIssue, SourceVerifyResult } from '@agent/source-tools';
 import { converterProblems, readsItsOwnWay } from './converter';
 import { holdsSecret, inspectSource, sampleSource, signInApproved, sourceDraftState, unapprovedMessage } from './sync';
@@ -37,6 +37,11 @@ export interface AgentSourceDeps {
    * but landing as one of the run's changes, and nothing once the run has ended.
    */
   sync?(project: AgentSourceProject, sourceId: string, runId: string, signal: AbortSignal): Promise<SourceSyncResult>;
+  /**
+   * Settings connect_external_source tested have landed as a change of run `runId` (#1964), over `was` (null for a new
+   * source): what Save in Connect external source does to the source's sync status, kept with the run.
+   */
+  landed?(project: AgentSourceProject, sourceId: string, was: SourceDoc | null, runId: string | undefined): void;
 }
 
 /** Whether a source is read where its own code says: its converter's fetchAll, or a converter that is missing. */
@@ -48,8 +53,8 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
    *  so a ticket never used keeps no closed project (#1039); one whose project has gone approves nothing. `approved`:
    *  the settings it was tested over were approved here, so the change may be too. */
   const tickets = new Map<string, { project: WeakRef<AgentSourceProject>; sourceId: string; candidate: string; approved: boolean }>();
-  /** Tested connections waiting to land (#1964), as tickets are: approved once landed exactly as tested. */
-  const connections = new Map<string, { project: WeakRef<AgentSourceProject>; sourceId: string; candidate: string }>();
+  /** Tested connections waiting to land (#1964), as tickets are: approved once landed exactly as tested, over `was`. */
+  const connections = new Map<string, { project: WeakRef<AgentSourceProject>; sourceId: string; candidate: string; was: SourceDoc | null }>();
 
   const linked = async <T>(signal: AbortSignal, fn: (signal: AbortSignal) => Promise<T>): Promise<T> => {
     const abort = new AbortController();
@@ -241,10 +246,10 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     }
     const named = sourceSecretNames(made.source);
     const missing = named.filter((n) => !saved.includes(n));
-    if (missing.length) return { ok: false, code: 'missing-secrets', message: `Not saved on this computer yet: ${missing.join(', ')}.`, draft, missing };
     const base = sourceFingerprint(existing ?? null);
     // Asked when it would be read somewhere the author has not allowed here: a new source, settings of one that send
-    // anything else (or another secret, or in another place), or settings no one approved on this computer.
+    // anything else (or another secret, or in another place), or settings no one approved on this computer. Asked too
+    // before Connect external source opens with them for a secret not saved yet: its Test would send them.
     const approved = !!existing && (await approvals.approved(projectId, existing).catch(() => false));
     const asked = !approved || sourceSendingKey(existing!) !== sourceSendingKey(made.source);
     if (asked) {
@@ -254,12 +259,15 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
         created: !existing,
         ...(existing ? { before: sourceEndpoint(existing) } : {}),
         after: sourceEndpoint(made.source),
-        secrets: named
+        secrets: named,
+        missing,
+        changes: existing ? sourceRequestChanges(existing, made.source) : []
       };
       const allowed = await confirm(review);
       if (signal.aborted) return fail('Canceled', false, { code: 'cancelled' });
       if (!allowed) return fail('The author chose not to connect it. Nothing was read or saved.', false, { code: 'declined' });
     }
+    if (missing.length) return { ok: false, code: 'missing-secrets', message: `Not saved on this computer yet: ${missing.join(', ')}.`, draft, missing };
     // Read only for the settings the author was asked about, in the project they were asked in.
     const now = deps.project();
     if (now !== project || sourceFingerprint(sourceOfCollection(now.state, change.collectionId) ?? null) !== base) return fail('The project changed while the author was asked. Nothing was read or saved: connect it again.', true, { code: 'stale' });
@@ -273,7 +281,7 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     }
     if (r.raw.length && !r.total) return fail(`Its mapping gives no entries for the ${r.raw.length === 1 ? 'record' : 'records'} it read, so it would sync none: map where each record keeps its ID and title.`, true, { issues: [{ stage: 'records', message: 'It gives no entries.' }] });
     const ticket = randomUUID();
-    connections.set(ticket, { project: new WeakRef(project), sourceId: draft.sourceId, candidate: sourceFingerprint(made.source) });
+    connections.set(ticket, { project: new WeakRef(project), sourceId: draft.sourceId, candidate: sourceFingerprint(made.source), was: existing ?? null });
     while (connections.size > 20) connections.delete(connections.keys().next().value!);
     return {
       ok: true,
@@ -299,13 +307,14 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
    * Once a tested connection has landed exactly as it was tested: its settings may be read, and sign in with the
    * secrets they name, on this computer. The author allowed them (or they send only what settings approved here did).
    */
-  const approveConnect = async (ticket: string): Promise<boolean> => {
+  const approveConnect = async (ticket: string, runId: string | undefined): Promise<boolean> => {
     const t = connections.get(ticket);
     connections.delete(ticket);
     const project = t?.project.deref();
     if (!t || !project || deps.project() !== project) return false;
     const now = Object.hasOwn(project.state.sources ?? {}, t.sourceId) ? project.state.sources![t.sourceId] : undefined;
     if (!now || sourceFingerprint(now) !== t.candidate) return false;
+    deps.landed?.(project, t.sourceId, t.was, runId);
     try {
       await deps.stores(project).approvals.approve(project.state.manifest.projectId, now);
       return true;
@@ -329,7 +338,13 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     if (leaked) return { ok: false, code: leaked.code, message: leaked.message };
     if (!(await deps.stores(project).approvals.approved(project.state.manifest.projectId, source).catch(() => false)))
       return { ok: false, code: 'unapproved', message: `“${source.name}”’s settings, as they are, were not saved or allowed on this computer, so the assistant does not sync it. Connect it again with connect_external_source (the author is asked first), or the author saves it in Connect external source.` };
-    return deps.sync(project, sourceId, runId, signal);
+    // Stopped while it waits its turn behind another import: the run hears so at once, and the sync, when its turn
+    // comes, lands nothing (its project's sync sees the run has ended).
+    const stopped = new Promise<SourceSyncResult>((resolve) => {
+      if (signal.aborted) resolve({ ok: false, message: 'Canceled' });
+      else signal.addEventListener('abort', () => resolve({ ok: false, message: 'Canceled' }), { once: true });
+    });
+    return Promise.race([deps.sync(project, sourceId, runId, signal), stopped]);
   };
 
   return (signal, runId) => ({
@@ -337,7 +352,7 @@ export function createAgentSources(deps: AgentSourceDeps): (signal: AbortSignal,
     verify: (sourceId, change) => linked(signal, (s) => verify(sourceId, change, s)),
     approve,
     connect: (change, confirm) => linked(signal, (s) => connect(change, confirm, s)),
-    approveConnect,
+    approveConnect: (ticket) => approveConnect(ticket, runId),
     sync: (sourceId) => linked(signal, (s) => sync(sourceId, runId, s))
   });
 }

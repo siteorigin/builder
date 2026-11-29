@@ -334,7 +334,7 @@ const sourcesOf = (session: ProjectSession, runId?: string): SourceToolHost => (
   approve: async () => true,
   connect: async (change, confirm) => {
     const draft = { sourceId: change.collectionId, name: change.name ?? 'Feed', adapter: change.adapter ?? 'rest', collectionId: change.collectionId, config: change.config ?? {} };
-    if (!(await confirm({ collection: change.collectionId, kind: 'REST / JSON API', created: true, after: { host: 'feed.example.test', where: String(draft.config.url) }, secrets: [] }))) return { ok: false, code: 'declined', message: 'Declined.', recoverable: false };
+    if (!(await confirm({ collection: change.collectionId, kind: 'REST / JSON API', created: true, after: { host: 'feed.example.test', where: String(draft.config.url) }, secrets: [], missing: [], changes: [] }))) return { ok: false, code: 'declined', message: 'Declined.', recoverable: false };
     const operation = { ...draft, type: 'source.upsert' } as EditOperation;
     return { ok: true, operation, grant: { sourceId: draft.sourceId, base: sourceFingerprint(null), candidate: sourceFingerprint(draft as never) }, ticket: 'c1', sourceId: draft.sourceId, isNew: true, asked: true, records: [], total: 1, created: 1, updated: 0, unchanged: 0, unpublished: 0, removed: 0, kept: 0 };
   },

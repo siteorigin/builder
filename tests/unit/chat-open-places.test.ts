@@ -141,7 +141,7 @@ describe('external sources and imported posts Chat opens (#1964)', () => {
 
   it("starts the import of posts as Content's Import posts does, and none for a request no longer followed", async () => {
     const asked: string[] = [];
-    const project = (window as unknown as { builder: { project: Record<string, unknown> } }).builder.project;
+    const project = (globalThis as unknown as { window: { builder: { project: Record<string, unknown> } } }).window.builder.project;
     project.reviewPostImport = async (kind: string) => (asked.push(kind), { ok: false });
     openFromChat({ kind: 'postImport', importKind: 'wordpress' }, () => true);
     await vi.waitFor(() => expect(asked).toEqual(['wordpress']));

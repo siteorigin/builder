@@ -1856,13 +1856,16 @@ function chatUnavailable(o: EditorOpening): string | null {
  * then the author chooses the WordPress export or the folder, and reviews what it would import before anything is.
  */
 async function importPostsFromChat(o: Extract<EditorOpening, { kind: 'postImport' }>, still: () => boolean) {
-  const saved = !getState().post || (await saveOpenPost());
-  if (!still() || dialogInTheWay()) return;
+  const open = getState().post;
+  const saved = !open || (await saveOpenPost());
+  // Asked again only after the save, as a layout is: before it, a dialog Chat itself just closed may still be on its way out.
+  if (!still() || (open && dialogInTheWay())) return;
   if (!saved) return toast('The entry you are writing has a change that is not saved yet, so Chat could not open the import. See the note beside it.', 'error');
-  // Loaded once asked for, so this module never loads the review's components.
+  // Loaded once asked for, so this module never loads the review's components. A dialog opened meanwhile is the store's,
+  // and the review, once read, gives way to it.
   const { reviewPostImport } = await import('../panels/PostImportReview');
   const opening = getState().snapshot?.workspaceKey;
-  if (!still() || dialogInTheWay() || !opening) return;
+  if (!still() || getState().modal || !opening) return;
   await reviewPostImport(o.importKind, o.collectionId ?? null, opening);
 }
 

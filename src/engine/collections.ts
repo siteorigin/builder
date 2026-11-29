@@ -926,6 +926,23 @@ function sameValue(a: unknown, b: unknown): boolean {
  * collection is refused on its own (see collectionRemove). `except` leaves out a collection, or several: the one a sync
  * writes, or those only restores of saved versions change (#1474). Worded to follow "This" or "it".
  */
+/**
+ * Why `after` leaves an entry that says a source wrote it in a collection that `before` had synced from that source and
+ * `after` no longer does (#1964), or null: an undo of a first sync, say, with an entry a later sync brought in. Detaching
+ * makes every entry local, so no collection holds such an entry; its next sync would refuse the collection. Worded to
+ * follow "it".
+ */
+export function strandedSyncedEntry(before: ProjectState, after: ProjectState): string | null {
+  for (const c of Object.values(after.collections ?? {})) {
+    if (!c?.settings || isSyncedCollection(c.settings)) continue;
+    const was = own(before.collections ?? {}, c.settings.id);
+    if (!was || !isSyncedCollection(was.settings)) continue;
+    const kept = Object.values(c.entries ?? {}).find((e) => e?.source);
+    if (kept) return `would leave “${kept.title}”, which a sync of its source brought in, in the ${c.settings.name} collection once it is no longer synced. Detach the collection from its source instead, keeping its entries.`;
+  }
+  return null;
+}
+
 /** Whether `after` is `before` with each entry given where it came from (`source`, from `sourceId`) and nothing else. */
 function sameEntriesBut(before: Record<string, EntryDoc>, after: Record<string, EntryDoc>, sourceId: string): boolean {
   const ids = Object.keys(after);

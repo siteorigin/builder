@@ -153,6 +153,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   const fields = req.fields ?? {};
   let records: NormalizedRecord[];
   let raw: unknown[] | undefined;
+  /** The records as the source sent them, as text, when only their own pictures' addresses may be fetched (imagesFromRecords). */
+  let sent: string | null = null;
   // The links in records' text that keep only their words, said beside the records (never in them: a record is what
   // its entry is, and what it is hashed by).
   const dropped: DroppedLinks = { count: 0, records: 0, first: [] };
@@ -243,6 +245,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       }
       records = shaped as NormalizedRecord[];
       if (req.mode === 'sample') raw = read.slice(0, SAMPLE_SIZE);
+      if (req.imagesFromRecords && typeof req.converter === 'string') sent = JSON.stringify(read);
     }
   } catch (e) {
     // What a reader throws is never passed on as it is: it may hold what the server echoed back.
@@ -299,6 +302,8 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   for (const [key, img] of wanted) {
     const refused = checkAddress(img.url);
     if (refused) return failed('image', refused);
+    if (sent !== null && !sent.includes(img.url) && !sent.includes(JSON.stringify(img.url).slice(1, -1)))
+      return failed('image', 'a picture’s address that no record holds, which its converter made: an AI request syncs only pictures the records name, and Sync now in Content syncs the rest');
     const max = Math.min(MAX_IMAGE_BYTES, MAX_IMAGES_BYTES - total);
     let got: Awaited<ReturnType<ImageFetcher>>;
     let file: FileHandle | null = null;

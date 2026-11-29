@@ -375,7 +375,9 @@ async function syncWithSpool(
   const { source, state, revision, secrets, values, closed, stale } = sync;
   let result;
   try {
-    result = await deps.runner.run(source.name, { ...sourceRequest(state, source), secrets, known: knownHashes(state, source), spool: spool.dir }, { signal: deps.signal });
+    // An AI run's sync (#1964) fetches only pictures the records name, never an address a converter made up.
+    const own = deps.runId && source.converter ? { imagesFromRecords: true } : {};
+    result = await deps.runner.run(source.name, { ...sourceRequest(state, source), ...own, secrets, known: knownHashes(state, source), spool: spool.dir }, { signal: deps.signal });
   } catch (e) {
     if (e instanceof SyncError) return { ok: false, code: e.code, message: redactSecrets(e.message, values) };
     return { ok: false, message: syncFailureMessage(source.name, 'failed') };

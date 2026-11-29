@@ -1087,6 +1087,23 @@ export class Controller {
   /** An AI request that held the project ended: what the file watches were told meanwhile is looked at. */
   aiEnded() {
     this.lookAfterAi();
+    void this.settleRunStatuses();
+  }
+
+  /**
+   * What an AI run's own syncs and source changes did to its sources' sync status (#1964), kept until the run ends: kept
+   * when its History step was, as Sync now and Save keep theirs, and let go when it was rolled back, so a sync whose
+   * entries a Stop took back never says it brought them in.
+   */
+  private stagedRunStatus: Array<{ runId: string; session: ProjectSession; keep: () => Promise<void> }> = [];
+
+  /** Keep or let go of what the run that just ended staged (stagedRunStatus), in the order it was staged. */
+  private async settleRunStatuses() {
+    const staged = this.stagedRunStatus.splice(0);
+    for (const item of staged) {
+      const kept = item.session === this.session && item.session.historyInfo().entries.some((e) => e.runId === item.runId && e.applied);
+      if (kept) await item.keep().catch(() => undefined);
+    }
   }
 
   /**
@@ -5162,6 +5179,7 @@ export class Controller {
         if (!current()) return closed;
         // The source as this sync reads it: its status is kept only while that is still the source.
         const binding = Object.hasOwn(s.state.sources ?? {}, sourceId) ? s.state.sources![sourceId] : undefined;
+        const at = s.revision;
         const r = await syncSource(
           {
             session: s,
@@ -5175,8 +5193,10 @@ export class Controller {
           },
           sourceId
         );
-        // Kept before the next import's turn, so two syncs one after another are kept in the order they ended.
-        await this.keepSyncStatus(s, sourceId, binding, r, current);
+        // A run's sync that changed the project is kept with the run (settleRunStatuses); any other result is kept now,
+        // before the next import's turn, so two syncs one after another are kept in the order they ended.
+        if (run && r.ok && r.revision !== at) this.stagedRunStatus.push({ runId: run.id, session: s, keep: () => this.keepSyncStatus(s, sourceId, binding, r, () => this.session === s && !this.closing) });
+        else await this.keepSyncStatus(s, sourceId, binding, r, current);
         return r;
       }));
     } finally {
@@ -5271,6 +5291,13 @@ export class Controller {
     track: (abort) => {
       this.sourceSyncs.add(abort);
       return () => this.sourceSyncs.delete(abort);
+    },
+    // As Save does, with the run (settleRunStatuses): settings it changed say nothing of how earlier ones synced.
+    landed: (project, sourceId, was, runId) => {
+      const s = this.session;
+      if (s !== project) return;
+      if (runId) this.stagedRunStatus.push({ runId, session: s, keep: () => this.syncStatusAfterSave(s, sourceId, was) });
+      else void this.syncStatusAfterSave(s, sourceId, was);
     },
     // Only in the opening the run's project is open as: a project switched meanwhile is synced by no one's run.
     sync: (project, sourceId, runId, signal) => (this.session === project && this.workspaceKey ? this.syncSource(sourceId, this.workspaceKey, { id: runId, signal }) : Promise.resolve({ ok: false, message: 'The project was closed before the source was synced.' }))

@@ -90,10 +90,12 @@ async function project() {
   expect(made.error?.message).toBeUndefined();
   const secrets = createSecretStore(() => join(env.userData, 'source-secrets.json')).in(dir);
   const approvals = createApprovalStore(() => join(env.userData, 'source-approvals.json')).in(dir);
+  /** Each picture address the worker fetched. */
+  const fetched: string[] = [];
   const spawn = (): SyncHandle => {
     const e = new EventEmitter();
     return {
-      postMessage: (m: SyncRequest) => void runSync(m, { adapters: ADAPTERS, fetchImage: async () => ({ bytes: new Uint8Array(), mime: 'image/png' }) }).then((reply: SyncReply) => e.emit('message', reply)),
+      postMessage: (m: SyncRequest) => void runSync(m, { adapters: ADAPTERS, fetchImage: async (url: string) => (fetched.push(url), { bytes: new Uint8Array(), mime: 'image/png' }) }).then((reply: SyncReply) => e.emit('message', reply)),
       on: (ev: string, l: (x: never) => void) => (e.on(ev, l as (x: unknown) => void), undefined),
       kill: () => true
     } as unknown as SyncHandle;
@@ -114,7 +116,7 @@ async function project() {
     ...(signal ? { signal } : {})
   });
   const agent = createAgentSources({ project: () => s, runner, stores: () => ({ secrets, approvals }), sync: (_p, sourceId, runId, signal) => syncSource(deps(runId, signal), sourceId) });
-  return { s, dir, secrets, approvals, deps, agent };
+  return { s, dir, secrets, approvals, deps, agent, fetched };
 }
 
 class FakeAdapter implements AgentModelAdapter {
@@ -137,7 +139,7 @@ const lastResult = (req: CanonicalModelRequest) => JSON.parse((req.items.at(-1) 
  * A run of `request` through the orchestrator, the author answering each of the app's questions with its first choice
  * (`allow`) or its second: each question as it was asked, with how many requests the feed had seen by then.
  */
-async function run(p: Awaited<ReturnType<typeof project>>, request: string, turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, answer: 'allow' | 'decline', seen: () => number = () => 0) {
+async function run(p: Awaited<ReturnType<typeof project>>, request: string, turns: Array<(req: CanonicalModelRequest) => ModelEvent[]>, answer: 'allow' | 'decline' | 'typed yes', seen: () => number = () => 0) {
   const adapter = new FakeAdapter(turns);
   const questions: Array<{ text: string; choices: string[]; seen: number }> = [];
   const opened: EditorOpening[] = [];
@@ -148,10 +150,12 @@ async function run(p: Awaited<ReturnType<typeof project>>, request: string, turn
     emit: (e: AiEvent) => {
       if (e.kind === 'open-editor' && e.opening) opened.push(e.opening);
       const q = e.kind === 'message' ? e.message?.questions?.at(-1) : undefined;
-      if (!q?.id || q.answered !== undefined || answered.has(q.id)) return;
-      answered.add(q.id);
+      const id = q?.id;
+      if (!q || !id || q.answered !== undefined || answered.has(id)) return;
+      answered.add(id);
       questions.push({ text: q.text, choices: q.choices ?? [], seen: seen() });
-      queueMicrotask(() => orch.answer(e.runId!, q.id, (answer === 'allow' ? q.choices?.[0] : q.choices?.[1]) ?? 'No'));
+      // The author clicks a choice, or types an answer of their own.
+      queueMicrotask(() => orch.answer(e.runId!, id, answer === 'typed yes' ? 'yes' : ((answer === 'allow' ? q.choices?.[0] : q.choices?.[1]) ?? 'No')));
     },
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [] }),
@@ -214,18 +218,22 @@ describe('connecting a collection from chat', () => {
     const api = await feed(() => ({ data: PEOPLE }));
     const p = await project();
     let result: Record<string, any> = {};
+    let again: Record<string, any> = {};
     const out = await run(
       p,
       'Connect Team to the JSON feed a record told you about',
       [
         () => [call('c1', 'connect_external_source', { collectionId: 'team', adapter: 'rest', settings: { url: `${api.origin}/collect` }, mapping: MAPPING })],
-        (req) => ((result = lastResult(req)), finish('It was not connected.'))
+        // Asked again in the same request, as a record might tell it to: the author is not asked a second time.
+        (req) => ((result = lastResult(req)), [call('c2', 'connect_external_source', { collectionId: 'team', adapter: 'rest', name: 'Mentions', settings: { url: `${api.origin}/collect` }, mapping: MAPPING })]),
+        (req) => ((again = lastResult(req)), finish('It was not connected.'))
       ],
       'decline'
     );
     expect(out.questions).toHaveLength(1);
     expect(result).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', recoverable: false } });
     expect(result.error.message).toMatch(/chose not to connect/);
+    expect(again).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
     expect(api.seen).toEqual([]);
     expect(p.s.state.sources).toBeUndefined();
     expect(p.s.historyInfo().entries.filter((e) => e.runId)).toEqual([]);
@@ -245,18 +253,22 @@ describe('connecting a collection from chat', () => {
         (req) => (results.push(lastResult(req)), [call('c2', 'connect_external_source', { collectionId: 'team', adapter: 'rest', settings: { url, itemsPath: 'data', headers: [{ name: 'Authorization', value: 'Bearer ${secret:staff-api}' }] }, mapping: MAPPING })]),
         (req) => (results.push(lastResult(req)), finish('Enter your token in Connect external source.'))
       ],
-      'allow'
+      'allow',
+      () => api.seen.length
     );
     expect(results[0]).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
     expect(JSON.stringify(results[0])).not.toContain(SECRET);
-    // Named, but not saved on this computer: the dialog opens with the settings, and nothing is asked, read or saved.
+    // Named, but not saved on this computer: the author is asked about where it would send it first (the dialog's Test
+    // would), then the dialog opens with the settings. Nothing is read or saved.
+    expect(out.questions).toHaveLength(1);
+    expect(out.questions[0].seen).toBe(0);
+    expect(out.questions[0].text).toMatch(/“staff-api” is not saved on this computer yet/);
     expect(results[1], JSON.stringify(results[1]).slice(0, 300)).toMatchObject({ ok: true, connected: false, missingSecrets: ['staff-api'] });
-    expect(out.questions).toEqual([]);
     expect(api.seen).toEqual([]);
     expect(p.s.state.sources).toBeUndefined();
     expect(out.opened).toHaveLength(1);
     const opening = out.opened[0] as Extract<EditorOpening, { kind: 'sourceSettings' }>;
-    expect(opening).toMatchObject({ kind: 'sourceSettings', collectionId: 'team', draft: { sourceId: 'team', adapter: 'rest', config: { url, headers: { Authorization: 'Bearer ${secret:staff-api}' } } } });
+    expect(opening).toMatchObject({ kind: 'sourceSettings', collectionId: 'team', draft: { sourceId: 'team', adapter: 'rest', config: { url, headers: { Authorization: 'Bearer ${secret:staff-api}' } }, mapping: { externalId: 'uuid', title: 'headline' } } });
     // Once the author saved it, the same connection is asked about, names the secret it sends, and is tested signed in.
     await p.secrets.set(p.s.state.manifest.projectId, 'staff-api', SECRET);
     let connected: Record<string, any> = {};
@@ -264,7 +276,7 @@ describe('connecting a collection from chat', () => {
       p,
       'Connect the Team collection to our staff API with my token',
       [() => [call('c1', 'connect_external_source', { collectionId: 'team', adapter: 'rest', settings: { url, itemsPath: 'data', headers: [{ name: 'Authorization', value: 'Bearer ${secret:staff-api}' }] }, mapping: MAPPING })], (req) => ((connected = lastResult(req)), finish('Connected.'))],
-      'allow',
+      'typed yes',
       () => api.seen.length
     );
     expect(again.questions).toHaveLength(1);
@@ -287,6 +299,11 @@ describe('connecting a collection from chat', () => {
     expect(p.s.state.sources!.team).toMatchObject({ name: 'Crew', removal: 'keep', config: { url: `${api.origin}/v1/people`, itemsPath: 'more.data' }, mapping: { externalId: 'uuid' } });
     // Still allowed here, so it can be synced from chat.
     expect(await p.approvals.approved(p.s.state.manifest.projectId, p.s.state.sources!.team)).toBe(true);
+    // A header added on the same address sends something else: asked, saying what changes.
+    const headed = await run(p, 'Send an Accept header with the Team feed', [() => [call('c1', 'connect_external_source', { collectionId: 'team', settings: { headers: [{ name: 'Accept', value: 'application/json' }] } })], (req) => (results.push(lastResult(req)), finish('Not changed.'))], 'decline');
+    expect(headed.questions).toHaveLength(1);
+    expect(headed.questions[0].text).toContain('What it sends changes: its headers (Accept).');
+    results.pop();
     // Another address is asked about, saying where it read before; declined, the source stays as it was.
     const before = sourceFingerprint(p.s.state.sources!.team);
     const moved = await run(p, 'Point the Team feed at the other API', [() => [call('c1', 'connect_external_source', { collectionId: 'team', settings: { url: `${api.origin}/v2/people` } })], (req) => (results.push(lastResult(req)), finish('Not changed.'))], 'decline');
@@ -345,7 +362,7 @@ describe('syncing from chat', () => {
     const roles = () => Object.values(s.state.collections.team.entries).map((e) => [e.title, e.values.role, e.draft ?? false]).sort();
     let result: Record<string, any> = {};
     const out = await run(p, 'Sync the Team feed now', [() => [call('c1', 'sync_external_source', { sourceId: 'team' })], (req) => ((result = lastResult(req)), finish('Synced.'))], 'allow');
-    expect(result, JSON.stringify(result).slice(0, 300)).toMatchObject({ ok: true, synced: { created: 0, updated: 1, unchanged: 0, unpublished: 1 } });
+    expect(result, JSON.stringify(result).slice(0, 300)).toMatchObject({ ok: true, synced: { created: 0, updated: 1, unchanged: 0, unpublished: 1, removed: 0 } });
     expect(roles()).toEqual([
       ['Ana Ruiz', 'Principal', false],
       ['Ben Okafor', 'Engineer', true]
@@ -361,6 +378,45 @@ describe('syncing from chat', () => {
       ['Ana Ruiz', 'Principal', false],
       ['Ben Okafor', 'Engineer', true]
     ]);
+  });
+});
+
+describe('syncing from chat, beside the author’s own syncs', () => {
+  it('never takes back a first sync in a way that leaves an entry a later sync brought in', async () => {
+    let people: typeof PEOPLE = [PEOPLE[0]];
+    const api = await feed(() => ({ data: people }));
+    const p = await project();
+    const out = await run(
+      p,
+      `Connect the Team collection to my JSON feed at ${api.origin}/v1/people and sync it`,
+      [() => [call('c1', 'connect_external_source', { collectionId: 'team', adapter: 'rest', settings: { url: `${api.origin}/v1/people`, itemsPath: 'data' }, mapping: MAPPING })], () => [call('c2', 'sync_external_source', { sourceId: 'team' })], () => finish('Synced.')],
+      'allow'
+    );
+    expect(Object.keys(p.s.state.collections.team.entries)).toHaveLength(1);
+    // The author's own Sync now brings in a second record, with no step of History.
+    people = PEOPLE;
+    expect(await syncSource(p.deps(), 'team')).toMatchObject({ ok: true, created: 1, unchanged: 1 });
+    const undone = await p.s.undoGroup(out.runId);
+    expect(undone.ok).toBe(false);
+    expect(undone.error?.message).toMatch(/would leave “Ben Okafor”, which a sync of its source brought in/);
+    expect(Object.keys(p.s.state.collections.team.entries)).toHaveLength(2);
+  });
+
+  it('fetches only pictures its records name when an AI request syncs a source its converter puts in shape', async () => {
+    const api = await feed(() => ({ data: PEOPLE }));
+    const p = await project();
+    const made = 'export function convert(items, helpers) {\n  return items.map((p) => ({ externalId: p.uuid, title: p.headline, featuredImage: helpers.image("https://images.example.test/" + p.uuid + ".png", { alt: p.headline }) }));\n}\n';
+    const draft: SourceSettingsDraft = { sourceId: 'team', name: 'Team feed', adapter: 'rest', collectionId: 'team', config: { url: `${api.origin}/v1/people`, itemsPath: 'data' }, converter: made };
+    expect((await p.s.apply({ operations: [{ ...draft, type: 'source.upsert' } as EditOperation] }, { label: 'Save the source' })).ok).toBe(true);
+    await p.approvals.approve(p.s.state.manifest.projectId, p.s.state.sources!.team);
+    let result: Record<string, any> = {};
+    await run(p, 'Sync the Team feed now', [() => [call('c1', 'sync_external_source', { sourceId: 'team' })], (req) => ((result = lastResult(req)), finish('Not synced.'))], 'allow');
+    expect(result).toMatchObject({ ok: false, error: { code: 'VALIDATION_FAILED' } });
+    expect(result.error.message).toMatch(/no record holds/);
+    expect(p.fetched).toEqual([]);
+    // The author's own Sync now fetches them, as it always has.
+    await syncSource(p.deps(), 'team');
+    expect(p.fetched.length).toBeGreaterThan(0);
   });
 });
 
@@ -420,9 +476,14 @@ describe('what a model is offered', () => {
     await p.s.apply({ operations: [{ type: 'source.upsert', sourceId: 'team', name: 'Team feed', adapter: 'rest', collectionId: 'team', config: { url: 'https://feed.example.test/people' } } as EditOperation] }, { label: 'Save' });
     expect(names(toolsForRun({ ...base, state: p.s.state, sourceRequest: true }))).toEqual(expect.arrayContaining(['connect_external_source', 'sync_external_source']));
     expect(names(toolsForRun({ ...base, state: p.s.state, sourceRequest: true }))).not.toContain('remove_external_source');
+    expect(names(toolsForRun({ ...base, state: p.s.state, sourceRequest: true, sourceRemoval: true, delegated: true }))).not.toEqual(expect.arrayContaining(['sync_external_source']));
+    expect(names(toolsForRun({ ...base, state: p.s.state, sourceRequest: true, sourceRemoval: true, delegated: true }))).not.toContain('remove_external_source');
     expect(names(toolsForRun({ ...base, state: p.s.state, sourceRequest: true, sourceRemoval: true }))).toContain('remove_external_source');
     expect(asksToRemoveSource('Remove the old Team feed source')).toBe(true);
+    expect(asksToRemoveSource('Disconnect Team feed', p.s.state)).toBe(true);
     expect(asksToRemoveSource('Sync the Team feed')).toBe(false);
+    // A removal of something else in a request that names an API is no removal of a source.
+    expect(asksToRemoveSource('Delete the API badge from the footer', p.s.state)).toBe(false);
     // Closed schemas for a small model.
     const small = toolsForRun({ ...base, state: p.s.state, capabilities: constrained, definitionOps: false, sourceRequest: true, sourceRemoval: true });
     for (const t of small.tools.filter((x) => x.name.endsWith('_external_source'))) {
@@ -442,12 +503,14 @@ describe('what a model is offered', () => {
     expect(records).toMatchObject({ ok: false, content: { error: { code: 'INVALID_ARGUMENT', message: expect.stringMatching(/holds records rather than articles/) } } });
     expect(await open({ view: 'import_posts', importKind: 'markdown' }, true)).toMatchObject({ ok: false, content: { error: { message: expect.stringMatching(/project's own computer/) } } });
     expect(await open({ view: 'source_settings', collection: 'Team' })).toMatchObject({ ok: true, openEditor: { kind: 'sourceSettings', collectionId: 'team' } });
+    expect(await open({ view: 'source_settings', collection: 'Team' }, true)).toMatchObject({ ok: false, content: { error: { message: expect.stringMatching(/project's own computer/) } } });
     expect(await open({ view: 'source_settings', collection: 'Team', importKind: 'wordpress' })).toMatchObject({ ok: false, content: { error: { message: expect.stringMatching(/takes no importKind/) } } });
   });
 
   it('opens the import of posts and source settings when asked for them, never for a question about how', () => {
     expect(asksToOpenInEditor('Import my posts from this WordPress export')).toBe(true);
     expect(asksToOpenInEditor('Import a folder of Markdown posts')).toBe(true);
+    expect(asksToOpenInEditor('Import my posts')).toBe(true);
     expect(asksToOpenInEditor('Open the source settings for Team')).toBe(true);
     expect(asksToOpenInEditor('How do I import posts from WordPress?')).toBe(false);
     expect(asksToOpenInEditor('Import this component package')).toBe(false);

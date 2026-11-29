@@ -824,8 +824,16 @@ function sourceChangeTools(state: ProjectState, removal?: boolean): ToolDefiniti
   return SOURCE_CHANGE_TOOLS.filter((n) => n === 'connect_external_source' || (has && (n === 'sync_external_source' || !!removal))).map(plainTool);
 }
 
-/** Whether a request asks to remove, delete or disconnect something (a source, with asksForSource): remove_external_source is offered (#1964). */
-export const asksToRemoveSource = (text: string): boolean => /\b(?:remove|delete|disconnect|unlink|get\s+rid\s+of|drop)\b/i.test(text);
+/**
+ * Whether a request asks to remove a source (#1964): remove_external_source is offered. A word for removing, in the same
+ * clause as a word for a source or one of the project's sources named ("Delete the API badge" removes no source).
+ */
+export function asksToRemoveSource(text: string, state?: ProjectState): boolean {
+  const names = Object.entries(state?.sources ?? {}).flatMap(([id, s]) => [id, s?.name].filter((n): n is string => typeof n === 'string' && n.trim().length > 1).map((n) => n.normalize('NFKC').toLowerCase().trim()));
+  return text
+    .split(/[,;.!?\n]+|\b(?:and\s+)?then\b/iu)
+    .some((clause) => /\b(?:remove|delete|disconnect|unlink|get\s+rid\s+of|drop)\b/i.test(clause) && (/\b(?:sources?|feeds?|connections?|integrations?)\b/i.test(clause) || names.some((n) => clause.normalize('NFKC').toLowerCase().includes(n))));
+}
 
 export function asksForSource(text: string, state?: ProjectState): boolean {
   if (/\b(?:sources?|converters?|mapping|map|api|cms|feed|json|payload|contentful|sanity|strapi|wordpress|graphql|rest|sync)\b/i.test(text)) return true;
