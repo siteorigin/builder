@@ -215,7 +215,7 @@ export function placementRenderer(state: ProjectState, place: RenderedPlacement,
   // State rules one element's own cannot reproduce: refused rather than detached into something that looks different.
   const states = (layers: StyleLayer[], link: boolean, beneath = 0): ResponsiveStyles =>
     flattenStates(layers, { beneath, link }) ??
-    fail(`“${label}” has hover, focus or pressed styles that its design, options and placement combine in a way one element’s styles cannot show exactly. Set each in one place (its design or this placement), as a whole property, first.`);
+    fail(`“${label}” has hover, selected, focus or pressed styles that its design, options and placement combine in a way one element’s styles cannot show exactly. Set each in one place (its design or this placement), as a whole property, first.`);
   /** The container ranges' rules the layers fold into, beside `rest` (what the other folds made): only where one element shows them as the layers did. */
   const containers = (layers: StyleLayer[], rest: ResponsiveStyles, beneath = 0): ResponsiveStyles => {
     const folded = flattenContainers(layers, { beneath });

@@ -112,12 +112,13 @@ describe('state rules in the style map', () => {
   it('change only how an element looks, and on hover or focus where it is drawn: layout, size, visibility and timing stay on the resting style', () => {
     expect(STATE_STYLE_PROPS).toEqual(['color', 'background', 'backgroundImage', 'border', 'borderBlockStart', 'borderBlockEnd', 'borderInlineStart', 'borderInlineEnd', 'radius', 'shadow', 'opacity', 'backdropBlur']);
     const s = withBoxes();
-    for (const state of ['hover', 'focus', 'active'])
+    for (const state of ['hover', 'selected', 'focus', 'active'])
       for (const property of ['paddingBlock', 'hidden', 'layout', 'transition', 'rotate', 'customCss'])
-        rejects(() => set(s, 'base', state, property, property === 'hidden' ? true : property === 'layout' ? 'row' : property === 'transition' ? 'colors' : property === 'customCss' ? 'filter: none' : property === 'rotate' ? 5 : '4px'), /cannot change on hover, focus or press/);
-    // A card lifts or a picture zooms on hover or keyboard focus (#2061); a press keeps to how it looks.
+        rejects(() => set(s, 'base', state, property, property === 'hidden' ? true : property === 'layout' ? 'row' : property === 'transition' ? 'colors' : property === 'customCss' ? 'filter: none' : property === 'rotate' ? 5 : '4px'), /cannot change on hover, focus, press or selection/);
+    // A card lifts or a picture zooms on hover or keyboard focus (#2061); a press or a selection keeps to how it looks.
     for (const state of ['hover', 'focus'] as const) expect(box(set(set(s, 'base', state, 'translateY', '-4px'), 'base', state, 'scale', 1.03)).styles?.[`base:${state}`]).toEqual({ translateY: '-4px', scale: 1.03 });
     for (const property of ['translateX', 'translateY', 'scale']) rejects(() => set(s, 'base', 'active', property, property === 'scale' ? 0.98 : '4px'), /cannot change while pressed/);
+    for (const property of ['translateX', 'translateY', 'scale']) rejects(() => set(s, 'base', 'selected', property, property === 'scale' ? 0.98 : '4px'), /cannot change while selected/);
     // A hand-edited value a state cannot hold can still be cleared.
     box(s).styles = { 'base:hover': { paddingBlock: '4px', color: '#000000' } };
     expect(box(set(s, 'base', 'hover', 'paddingBlock', null)).styles).toEqual({ 'base:hover': { color: '#000000' } });
@@ -537,7 +538,7 @@ describe('copying and detaching', () => {
       { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', scope: 'base', state: 'hover', property: 'border', value: '1px solid #0000ff' },
       { type: 'node.setStyle', owner: owner(s), nodeId: g.id, partId: 'card', itemId: gridCards(s)[1].id, scope: 'base', property: 'borderBlockStart', value: '3px solid #ff0000' }
     ]);
-    rejects(() => applyOperations(s, [{ type: 'component.detachInstance', owner: owner(s), nodeId: g.id } as EditOperation]), /hover, focus or pressed styles/);
+    rejects(() => applyOperations(s, [{ type: 'component.detachInstance', owner: owner(s), nodeId: g.id } as EditOperation]), /hover, selected, focus or pressed styles/);
     expect(cardGrid(s).id).toBe(g.id);
   });
 });

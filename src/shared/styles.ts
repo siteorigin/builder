@@ -207,7 +207,7 @@ export const STYLE_PROPS: StylePropDef[] = [
 export const STYLE_PROP_MAP: Record<string, StylePropDef> = Object.fromEntries(STYLE_PROPS.map((p) => [p.id, p]));
 
 /**
- * The style properties a rule for an interactive state (hover, focus, pressed) may set: how the element looks (its
+ * The style properties a rule for an interactive state (hover, focus, pressed, selected) may set: how the element looks (its
  * colors, background, borders, corners, shadow, opacity and backdrop blur), never its layout, size or visibility, which
  * would move what is around it, or the transition that animates the change (that belongs on its resting style).
  */
@@ -230,10 +230,10 @@ const HOVER_FOCUS_STYLE_PROP_SET = new Set(HOVER_FOCUS_STYLE_PROPS);
 const GROUP_STATE_STYLE_PROP_SET = new Set(GROUP_STATE_STYLE_PROPS);
 /** The properties a rule for `state` may set; with no state, those any state may (a group state's). */
 export const stateStyleProps = (state?: StyleState | null): readonly string[] =>
-  state === 'hover' || state === 'focus' ? HOVER_FOCUS_STYLE_PROPS : state === 'active' ? STATE_STYLE_PROPS : GROUP_STATE_STYLE_PROPS;
+  state === 'hover' || state === 'focus' ? HOVER_FOCUS_STYLE_PROPS : state === 'active' || state === 'selected' ? STATE_STYLE_PROPS : GROUP_STATE_STYLE_PROPS;
 /** Whether a rule for `state` may set `prop`. With no state: whether the element's own hover or focus may. */
 export const isStateStyleProp = (prop: string, state?: StyleState | null): boolean =>
-  (state === 'groupHover' || state === 'groupFocus' ? GROUP_STATE_STYLE_PROP_SET : state === 'active' ? STATE_STYLE_PROP_SET : HOVER_FOCUS_STYLE_PROP_SET).has(prop);
+  (state === 'groupHover' || state === 'groupFocus' ? GROUP_STATE_STYLE_PROP_SET : state === 'active' || state === 'selected' ? STATE_STYLE_PROP_SET : HOVER_FOCUS_STYLE_PROP_SET).has(prop);
 /** Why a rule for `state` cannot set `prop`, or null when it can. */
 export function stateStyleError(prop: string, state?: StyleState | null): string | null {
   if (isStateStyleProp(prop, state)) return null;
@@ -241,15 +241,15 @@ export function stateStyleError(prop: string, state?: StyleState | null): string
   const names = (ids: readonly string[]) => ids.map((p) => STYLE_PROP_MAP[p].label.toLowerCase()).join(', ');
   if (state === 'groupHover' || state === 'groupFocus')
     return `${label} cannot change ${STATE_WORDS[state]}: a group state changes only ${names(GROUP_STATE_STYLE_PROPS)}. Set it on the resting style.`;
-  // A turn is refused on the element's own state, and a shift or scale on its press, but its group's can take them.
+  // A turn is refused on the element's own state, and a shift or scale on its press or selection, but its group's can take them.
   const group = GROUP_STATE_STYLE_PROP_SET.has(prop) ? ' A group state (its card hovered or focused) can change it.' : '';
-  if (state === 'active' && HOVER_FOCUS_STYLE_PROP_SET.has(prop))
-    return `${label} cannot change while pressed: a press changes only ${names(STATE_STYLE_PROPS)}. Set it on hover or focus instead.${group}`;
-  return `${label} cannot change on hover, focus or press: hover and focus change only ${names(HOVER_FOCUS_STYLE_PROPS)}, a press only ${names(STATE_STYLE_PROPS)}. Set it on the resting style.${group}`;
+  if ((state === 'active' || state === 'selected') && HOVER_FOCUS_STYLE_PROP_SET.has(prop))
+    return `${label} cannot change ${STATE_WORDS[state]}: a press or selection changes only ${names(STATE_STYLE_PROPS)}. Set it on hover or focus instead.${group}`;
+  return `${label} cannot change on hover, focus, press or selection: hover and focus change only ${names(HOVER_FOCUS_STYLE_PROPS)}, a press or selection only ${names(STATE_STYLE_PROPS)}. Set it on the resting style.${group}`;
 }
 /** A list in words: "a, b and c". */
 const inWords = (items: readonly string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
-/** What an element's own hover, focus or press may style, in words for the agent's instructions. */
+/** What an element's own hover, focus, press or selection may style, in words for the agent's instructions. */
 export const STATE_STYLE_WORDS: string = `${inWords(STATE_STYLE_PROPS.map((p) => STYLE_PROP_MAP[p].label.toLowerCase()))}; hover and focus may also shift and scale it`;
 /** The values an enum style property takes, for the agent's instructions: "ease, ease-out ... or overshoot", or with `last` ", " a plain list. */
 export function styleOptionWords(id: string, last = ' or '): string {
@@ -261,6 +261,7 @@ export const STATE_WORDS: Record<StyleState, string> = {
   groupHover: 'while its group is hovered',
   groupFocus: 'while its group has focus',
   hover: 'on hover',
+  selected: 'while selected',
   focus: 'with keyboard focus',
   active: 'while pressed'
 };
@@ -1631,6 +1632,13 @@ export function styleDeclOrder(prop: string): number {
   return prop === 'textStyle' || prop === 'gap' ? 0 : prop === 'customCss' ? 2 : prop === 'hidden' ? 3 : 1;
 }
 
+/**
+ * How much stronger a layer's `selected` rules count than the layer's other rules: a chosen button's rule is written
+ * heavier than every layer's resting, hover, focus and pressed rules (see SELECTED_WEIGHT in the generator), so it
+ * wins over them whatever layer they are in, and layers keep their order among selected rules.
+ */
+export const SELECTED_STATE_BOOST = 100;
+
 type CascadeDecl = { prop: string; value: StyleValue; bucket: Bucket; strength: number; index: number; seq: number };
 
 /** Every declaration layers of rules write for one element, and how they rank, as the generated CSS cascades them. */
@@ -1931,7 +1939,7 @@ export function flattenStates(layers: StyleLayer[], opts: Pick<FlattenOptions, '
       for (const [prop, value] of Object.entries(props)) {
         // A state value no state can hold reaches no stylesheet.
         if (value === undefined || (at.state && !isStateStyleProp(prop, at.state))) continue;
-        decls.push({ prop, value, index, strength: layer.strength, scope: at.scope as ResponsiveScope, state: at.state, names: cssNames(prop, value) });
+        decls.push({ prop, value, index, strength: layer.strength + (at.state === 'selected' ? SELECTED_STATE_BOOST : 0), scope: at.scope as ResponsiveScope, state: at.state, names: cssNames(prop, value) });
       }
     }
   });
@@ -2048,7 +2056,7 @@ export function flattenContainers(layers: StyleLayer[], opts: Pick<FlattenOption
         // Where its rule sits in one stylesheet block: for all sizes, tablet and up (a value kept off phones), a size's
         // own block, then the container ranges'.
         const bucket = ranged ? 5 : at.scope === 'base' ? (!at.state && wideOnlyStyle(prop, value, layer.wideColumns) ? BUCKET_ORDER.wide : BUCKET_ORDER.base) : BUCKET_ORDER[at.scope as Size];
-        decls.push({ prop, value, index, strength: layer.strength, scope: at.scope, state: at.state, names: cssNames(prop, value), bucket });
+        decls.push({ prop, value, index, strength: layer.strength + (at.state === 'selected' ? SELECTED_STATE_BOOST : 0), scope: at.scope, state: at.state, names: cssNames(prop, value), bucket });
       }
     }
   });
