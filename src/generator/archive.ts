@@ -4,7 +4,8 @@
  * picture, categories, title, date, author and excerpt; the boxed card the Post grid section shows, each one link to
  * its entry through its title), and links to the pages before and after it in its series,
  * in its head (`<link rel="prev">`, `<link rel="next">`) and in a labelled list of page links. Everything shown is
- * written into the page when the site is generated: visitors' browsers look nothing up.
+ * written into the page when the site is generated: until a visitor uses an index's search, filters or sorting
+ * (generator/collection-browse.ts), their browser looks nothing up.
  */
 import type { ArchivePage } from '@shared/archives';
 import { archivePages, archiveTerms, archiveWords, fillWords as fill, sameTerm } from '@shared/archives';

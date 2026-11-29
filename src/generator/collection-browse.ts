@@ -1,6 +1,6 @@
 /**
  * Visitor browsing of a collection's index (#1402, see shared/collection-browse.ts), as the exported website runs it.
- * The first page of the index is written as ever, every card and page link in it, and above them the controls the
+ * Each page of the index is written as ever, every card and page link in it, and above them the controls the
  * collection offers: a search box, a group of checkboxes per grouping or choice field, a yes/no choice per yes/no
  * field, a minimum and a maximum per number field, and a sort list. The first time a visitor uses one, the page loads
  * the collection's browse index (`collections/<ID>.js` in the runtime folder), every published entry with what its
