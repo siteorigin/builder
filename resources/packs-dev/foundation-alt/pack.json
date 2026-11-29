@@ -4799,7 +4799,13 @@
 						"radius",
 						"shadow",
 						"paddingBlock",
-						"paddingInline"
+						"paddingInline",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					],
 					"list": "items"
 				},
@@ -5176,14 +5182,24 @@
 						"background",
 						"border",
 						"radius",
-						"shadow"
+						"shadow",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"featuredImage": {
 					"nodeId": "featuredImage",
 					"label": "Featured picture",
 					"styleControls": [
-						"objectPosition"
+						"objectPosition",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"card": {
@@ -5195,7 +5211,13 @@
 						"background",
 						"border",
 						"radius",
-						"shadow"
+						"shadow",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					],
 					"list": "items"
 				},
@@ -5213,7 +5235,11 @@
 					"label": "Card picture",
 					"styleControls": [
 						"aspectRatio",
-						"objectPosition"
+						"objectPosition",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					],
 					"list": "items"
 				}
@@ -7442,7 +7468,13 @@
 						"background",
 						"border",
 						"radius",
-						"shadow"
+						"shadow",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					],
 					"list": "items"
 				},
@@ -7462,7 +7494,13 @@
 						"background",
 						"border",
 						"radius",
-						"shadow"
+						"shadow",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					],
 					"list": "items"
 				},
@@ -7690,12 +7728,33 @@
 						"gap"
 					]
 				},
+				"card": {
+					"nodeId": "card",
+					"label": "Card",
+					"styleControls": [
+						"background",
+						"border",
+						"radius",
+						"shadow",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
+					],
+					"list": "people"
+				},
 				"portrait": {
 					"nodeId": "portrait",
 					"label": "Portrait",
 					"styleControls": [
 						"aspectRatio",
-						"radius"
+						"radius",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					],
 					"list": "people"
 				},
@@ -7730,7 +7789,7 @@
 			"id": "foundation-alt.team.grid",
 			"kind": "code",
 			"owner": "theme",
-			"source": "<script>\n\t/**\n\t * Team: the people a client will work with, each a tall portrait over a name (a link to their profile when they have one), a\n\t * role and a line about them, one to three across.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport SoImage from '../runtime/Image.svelte';\n\timport SoLink from '../runtime/Link.svelte';\n\n\tlet {\n\t\teyebrow = 'The team',\n\t\theading = 'The people you will work with',\n\t\theadingLevel = 'h2',\n\t\tlead = 'A small, experienced team who care about getting the details right.',\n\t\tpeople = [],\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_oi,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['team', 'so-section', `team--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"team__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"team__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"team__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['team__heading', so_o?.heading]}>{heading}</svelte:element>\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"team__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t{#if has(people)}\n\t\t\t<ul class={['team__grid', so_o?.grid]}>\n\t\t\t\t{#each people as person (person.id)}\n\t\t\t\t\t<li class=\"team__member\">\n\t\t\t\t\t\t{#if has(person.portrait)}\n\t\t\t\t\t\t\t<SoImage\n\t\t\t\t\t\t\t\timage={person.portrait}\n\t\t\t\t\t\t\t\tsizes=\"(min-width: 1024px) 400px, (min-width: 768px) 50vw, 100vw\"\n\t\t\t\t\t\t\t\tclass={['team__portrait', so_o?.portrait, so_oi?.[person.id]?.portrait]}\n\t\t\t\t\t\t\t/>\n\t\t\t\t\t\t{/if}\n\t\t\t\t\t\t<h3 class={['team__name', so_o?.name, so_oi?.[person.id]?.name]}>\n\t\t\t\t\t\t\t{#if has(person.link)}\n\t\t\t\t\t\t\t\t<SoLink data-so-text={so_text?.('people.name', person.id)} link={person.link} appearance=\"plain\" class=\"team__link\">{person.name}</SoLink>\n\t\t\t\t\t\t\t{:else}\n\t\t\t\t\t\t\t\t<span data-so-text={so_text?.('people.name', person.id)}>{person.name}</span>\n\t\t\t\t\t\t\t{/if}\n\t\t\t\t\t\t</h3>\n\t\t\t\t\t\t{#if has(person.role)}<p data-so-text={so_text?.('people.role', person.id)} class=\"team__role\">{person.role}</p>{/if}\n\t\t\t\t\t\t{#if has(person.bio)}<p data-so-text={so_text?.('people.bio', person.id)} class=\"team__bio\">{person.bio}</p>{/if}\n\t\t\t\t\t</li>\n\t\t\t\t{/each}\n\t\t\t</ul>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.team {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.team:where(.team--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.team:where(.team--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.team__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.team__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.team__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.team--tone-inverse) .team__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.team__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.team__lead {\n\t\tmargin-block-start: var(--so-space-xs);\n\t\tmax-width: 620px;\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.team--tone-inverse) .team__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t.team__grid {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: minmax(0, 1fr);\n\t\tgap: var(--so-space-xl);\n\t}\n\t.team__member {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t}\n\t:where(.team__member) :global(.team__portrait) {\n\t\taspect-ratio: 4 / 5;\n\t\tmargin-block-end: var(--so-space-sm);\n\t\tobject-fit: cover;\n\t\tborder-radius: var(--so-radius-lg);\n\t}\n\t.team__name {\n\t\tfont-family: var(--so-text-h3-family);\n\t\tfont-size: var(--so-text-h3-size);\n\t\tline-height: var(--so-text-h3-line-height);\n\t\tfont-weight: var(--so-text-h3-weight);\n\t\tletter-spacing: var(--so-text-h3-tracking);\n\t\ttext-transform: var(--so-text-h3-transform, none);\n\t}\n\t:where(.team__name) :global(.team__link) {\n\t\tdisplay: inline;\n\t\tmin-height: 0;\n\t\tpadding: 0;\n\t\tcolor: inherit;\n\t\tfont: inherit;\n\t\tletter-spacing: inherit;\n\t\ttext-decoration: none;\n\t}\n\t:where(.team__name) :global(.team__link:hover) {\n\t\ttext-decoration: underline;\n\t\ttext-underline-offset: 0.15em;\n\t}\n\t.team__role {\n\t\tfont-size: calc(var(--so-text-body-size) * 0.95);\n\t\tfont-weight: 500;\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.team--tone-inverse) .team__role {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\t.team__bio {\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.team--tone-inverse) .team__bio {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t@media (min-width: 768px) and (max-width: 1023.98px) {\n\t\t.team__grid {\n\t\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\t}\n\t}\n\n\t@media (min-width: 1024px) {\n\t\t.team__lead {\n\t\t\tmargin-block-start: var(--so-space-md);\n\t\t}\n\t\t.team__grid {\n\t\t\tgrid-template-columns: repeat(3, minmax(0, 1fr));\n\t\t}\n\t}\n</style>\n",
+			"source": "<script>\n\t/**\n\t * Team: the people a client will work with, each a tall portrait over a name (a link to their profile when they have one), a\n\t * role and a line about them, one to three across.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport SoImage from '../runtime/Image.svelte';\n\timport SoLink from '../runtime/Link.svelte';\n\n\tlet {\n\t\teyebrow = 'The team',\n\t\theading = 'The people you will work with',\n\t\theadingLevel = 'h2',\n\t\tlead = 'A small, experienced team who care about getting the details right.',\n\t\tpeople = [],\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_oi,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['team', 'so-section', `team--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"team__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"team__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"team__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['team__heading', so_o?.heading]}>{heading}</svelte:element>\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"team__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t{#if has(people)}\n\t\t\t<ul class={['team__grid', so_o?.grid]}>\n\t\t\t\t{#each people as person (person.id)}\n\t\t\t\t\t<li class={['team__member', so_o?.card, so_oi?.[person.id]?.card]}>\n\t\t\t\t\t\t{#if has(person.portrait)}\n\t\t\t\t\t\t\t<SoImage\n\t\t\t\t\t\t\t\timage={person.portrait}\n\t\t\t\t\t\t\t\tsizes=\"(min-width: 1024px) 400px, (min-width: 768px) 50vw, 100vw\"\n\t\t\t\t\t\t\t\tclass={['team__portrait', so_o?.portrait, so_oi?.[person.id]?.portrait]}\n\t\t\t\t\t\t\t/>\n\t\t\t\t\t\t{/if}\n\t\t\t\t\t\t<h3 class={['team__name', so_o?.name, so_oi?.[person.id]?.name]}>\n\t\t\t\t\t\t\t{#if has(person.link)}\n\t\t\t\t\t\t\t\t<SoLink data-so-text={so_text?.('people.name', person.id)} link={person.link} appearance=\"plain\" class=\"team__link\">{person.name}</SoLink>\n\t\t\t\t\t\t\t{:else}\n\t\t\t\t\t\t\t\t<span data-so-text={so_text?.('people.name', person.id)}>{person.name}</span>\n\t\t\t\t\t\t\t{/if}\n\t\t\t\t\t\t</h3>\n\t\t\t\t\t\t{#if has(person.role)}<p data-so-text={so_text?.('people.role', person.id)} class=\"team__role\">{person.role}</p>{/if}\n\t\t\t\t\t\t{#if has(person.bio)}<p data-so-text={so_text?.('people.bio', person.id)} class=\"team__bio\">{person.bio}</p>{/if}\n\t\t\t\t\t</li>\n\t\t\t\t{/each}\n\t\t\t</ul>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.team {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.team:where(.team--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.team:where(.team--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.team__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.team__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.team__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.team--tone-inverse) .team__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.team__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.team__lead {\n\t\tmargin-block-start: var(--so-space-xs);\n\t\tmax-width: 620px;\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.team--tone-inverse) .team__lead {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t.team__grid {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: minmax(0, 1fr);\n\t\tgap: var(--so-space-xl);\n\t}\n\t.team__member {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t}\n\t:where(.team__member) :global(.team__portrait) {\n\t\taspect-ratio: 4 / 5;\n\t\tmargin-block-end: var(--so-space-sm);\n\t\tobject-fit: cover;\n\t\tborder-radius: var(--so-radius-lg);\n\t}\n\t.team__name {\n\t\tfont-family: var(--so-text-h3-family);\n\t\tfont-size: var(--so-text-h3-size);\n\t\tline-height: var(--so-text-h3-line-height);\n\t\tfont-weight: var(--so-text-h3-weight);\n\t\tletter-spacing: var(--so-text-h3-tracking);\n\t\ttext-transform: var(--so-text-h3-transform, none);\n\t}\n\t:where(.team__name) :global(.team__link) {\n\t\tdisplay: inline;\n\t\tmin-height: 0;\n\t\tpadding: 0;\n\t\tcolor: inherit;\n\t\tfont: inherit;\n\t\tletter-spacing: inherit;\n\t\ttext-decoration: none;\n\t}\n\t:where(.team__name) :global(.team__link:hover) {\n\t\ttext-decoration: underline;\n\t\ttext-underline-offset: 0.15em;\n\t}\n\t.team__role {\n\t\tfont-size: calc(var(--so-text-body-size) * 0.95);\n\t\tfont-weight: 500;\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.team--tone-inverse) .team__role {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\t.team__bio {\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\tcolor: var(--so-color-muted);\n\t}\n\t:where(.team--tone-inverse) .team__bio {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t@media (min-width: 768px) and (max-width: 1023.98px) {\n\t\t.team__grid {\n\t\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\t}\n\t}\n\n\t@media (min-width: 1024px) {\n\t\t.team__lead {\n\t\t\tmargin-block-start: var(--so-space-md);\n\t\t}\n\t\t.team__grid {\n\t\t\tgrid-template-columns: repeat(3, minmax(0, 1fr));\n\t\t}\n\t}\n</style>\n",
 			"provenance": {
 				"pack": "foundation-alt",
 				"packVersion": "0.1.0",
@@ -8036,7 +8095,13 @@
 						"background",
 						"border",
 						"radius",
-						"shadow"
+						"shadow",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					],
 					"list": "plans"
 				},
@@ -8450,7 +8515,13 @@
 						"background",
 						"border",
 						"radius",
-						"shadow"
+						"shadow",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					],
 					"list": "plans"
 				}
@@ -9715,7 +9786,13 @@
 						"shadow",
 						"paddingBlock",
 						"paddingInline",
-						"gap"
+						"gap",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"cardImage": {
@@ -9723,7 +9800,11 @@
 					"label": "Card image",
 					"styleControls": [
 						"aspectRatio",
-						"radius"
+						"radius",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					],
 					"list": "items"
 				},
@@ -9941,7 +10022,13 @@
 						"shadow",
 						"paddingBlock",
 						"paddingInline",
-						"gap"
+						"gap",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"cardTitle": {
@@ -10198,7 +10285,13 @@
 						"shadow",
 						"paddingBlock",
 						"paddingInline",
-						"gap"
+						"gap",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"cardImage": {
@@ -10206,7 +10299,11 @@
 					"label": "Featured image",
 					"styleControls": [
 						"aspectRatio",
-						"radius"
+						"radius",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"cardCategory": {
@@ -10486,7 +10583,13 @@
 						"shadow",
 						"paddingBlock",
 						"paddingInline",
-						"gap"
+						"gap",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"cardImage": {
@@ -10494,7 +10597,11 @@
 					"label": "Card image",
 					"styleControls": [
 						"aspectRatio",
-						"radius"
+						"radius",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"cardCategory": {
@@ -10971,12 +11078,33 @@
 						"gap"
 					]
 				},
+				"item": {
+					"nodeId": "item",
+					"label": "Item",
+					"styleControls": [
+						"background",
+						"border",
+						"radius",
+						"shadow",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
+					],
+					"list": "images"
+				},
 				"image": {
 					"nodeId": "image",
 					"label": "Image",
 					"styleControls": [
 						"aspectRatio",
-						"radius"
+						"radius",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					],
 					"list": "images"
 				},
@@ -11010,7 +11138,7 @@
 			"id": "foundation-alt.media.gallery",
 			"kind": "code",
 			"owner": "theme",
-			"source": "<script>\n\t/**\n\t * Gallery: pictures in a grid, each with an optional caption. A picture can open full size in the page's image\n\t * viewer (one viewer for the whole gallery, stepping from picture to picture), follow a link, or do nothing.\n\t */\n\timport { has, thumbnail } from '../runtime/util.js';\n\timport SoAction from '../runtime/Action.svelte';\n\timport SoImage from '../runtime/Image.svelte';\n\n\tlet {\n\t\teyebrow = 'Selected work',\n\t\theading = 'Recent projects',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\timages = [],\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_oi,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst uid = $props.id();\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['gallery', 'so-section', `gallery--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"gallery__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"gallery__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"gallery__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class=\"gallery__heading\">{heading}</svelte:element>\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"gallery__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t{#if has(images)}\n\t\t\t<ul class={['gallery__grid', so_o?.grid]}>\n\t\t\t\t{#each images as item (item.id)}\n\t\t\t\t\t<li class=\"gallery__item\">\n\t\t\t\t\t\t<SoAction mode={item.action} link={item.link} image={item.image} group={[uid, 'photos']}>\n\t\t\t\t\t\t\t<figure class=\"gallery__figure\">\n\t\t\t\t\t\t\t\t<!-- A picture that opens full size shows a smaller copy here, so the full one loads only when opened. -->\n\t\t\t\t\t\t\t\t<SoImage\n\t\t\t\t\t\t\t\t\timage={item.action === 'image' ? thumbnail(item.image) : item.image}\n\t\t\t\t\t\t\t\t\tsizes=\"(min-width: 1024px) 400px, (min-width: 768px) 50vw, 100vw\"\n\t\t\t\t\t\t\t\t\tclass={['gallery__image', so_o?.image, so_oi?.[item.id]?.image]}\n\t\t\t\t\t\t\t\t/>\n\t\t\t\t\t\t\t\t{#if has(item.caption)}<figcaption data-so-text={so_text?.('images.caption', item.id)} class={['gallery__caption', so_o?.caption]}>{item.caption}</figcaption>{/if}\n\t\t\t\t\t\t\t</figure>\n\t\t\t\t\t\t</SoAction>\n\t\t\t\t\t</li>\n\t\t\t\t{/each}\n\t\t\t</ul>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.gallery {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.gallery:where(.gallery--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.gallery:where(.gallery--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.gallery__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.gallery__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.gallery__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.gallery--tone-inverse) .gallery__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.gallery__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.gallery__lead {\n\t\tmargin-block-start: var(--so-space-xs);\n\t\tmax-width: 620px;\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\ttext-transform: var(--so-text-lead-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\n\t/* One column on phones, two on tablets, three from desktop. */\n\t.gallery__grid {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: repeat(1, minmax(0, 1fr));\n\t\tgap: var(--so-space-lg);\n\t}\n\t.gallery__figure {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t}\n\t:where(.gallery__figure) :global(.gallery__image) {\n\t\taspect-ratio: 4/3;\n\t\tobject-fit: cover;\n\t\tborder-radius: var(--so-radius-md);\n\t}\n\t.gallery__caption {\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\n\t:where(.gallery--tone-inverse) .gallery__lead,\n\t:where(.gallery--tone-inverse) .gallery__caption {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t@media (min-width: 768px) {\n\t\t.gallery__grid {\n\t\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\t}\n\t}\n\t@media (min-width: 1024px) {\n\t\t.gallery__lead {\n\t\t\tmargin-block-start: var(--so-space-md);\n\t\t}\n\t\t.gallery__grid {\n\t\t\tgrid-template-columns: repeat(3, minmax(0, 1fr));\n\t\t}\n\t}\n</style>\n",
+			"source": "<script>\n\t/**\n\t * Gallery: pictures in a grid, each with an optional caption. A picture can open full size in the page's image\n\t * viewer (one viewer for the whole gallery, stepping from picture to picture), follow a link, or do nothing.\n\t */\n\timport { has, thumbnail } from '../runtime/util.js';\n\timport SoAction from '../runtime/Action.svelte';\n\timport SoImage from '../runtime/Image.svelte';\n\n\tlet {\n\t\teyebrow = 'Selected work',\n\t\theading = 'Recent projects',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\timages = [],\n\t\tvariant_tone = 'default',\n\t\tso_text,\n\t\tso_oi,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst uid = $props.id();\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['gallery', 'so-section', `gallery--tone-${variant_tone}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"gallery__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"gallery__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"gallery__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class=\"gallery__heading\">{heading}</svelte:element>\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"gallery__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t{#if has(images)}\n\t\t\t<ul class={['gallery__grid', so_o?.grid]}>\n\t\t\t\t{#each images as item (item.id)}\n\t\t\t\t\t<li class=\"gallery__item\">\n\t\t\t\t\t\t<SoAction mode={item.action} link={item.link} image={item.image} group={[uid, 'photos']}>\n\t\t\t\t\t\t\t<figure class={['gallery__figure', so_o?.item, so_oi?.[item.id]?.item]}>\n\t\t\t\t\t\t\t\t<!-- A picture that opens full size shows a smaller copy here, so the full one loads only when opened. -->\n\t\t\t\t\t\t\t\t<SoImage\n\t\t\t\t\t\t\t\t\timage={item.action === 'image' ? thumbnail(item.image) : item.image}\n\t\t\t\t\t\t\t\t\tsizes=\"(min-width: 1024px) 400px, (min-width: 768px) 50vw, 100vw\"\n\t\t\t\t\t\t\t\t\tclass={['gallery__image', so_o?.image, so_oi?.[item.id]?.image]}\n\t\t\t\t\t\t\t\t/>\n\t\t\t\t\t\t\t\t{#if has(item.caption)}<figcaption data-so-text={so_text?.('images.caption', item.id)} class={['gallery__caption', so_o?.caption]}>{item.caption}</figcaption>{/if}\n\t\t\t\t\t\t\t</figure>\n\t\t\t\t\t\t</SoAction>\n\t\t\t\t\t</li>\n\t\t\t\t{/each}\n\t\t\t</ul>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.gallery {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.gallery:where(.gallery--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.gallery:where(.gallery--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.gallery__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.gallery__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.gallery__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.gallery--tone-inverse) .gallery__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.gallery__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.gallery__lead {\n\t\tmargin-block-start: var(--so-space-xs);\n\t\tmax-width: 620px;\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\ttext-transform: var(--so-text-lead-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\n\t/* One column on phones, two on tablets, three from desktop. */\n\t.gallery__grid {\n\t\tdisplay: grid;\n\t\tgrid-template-columns: repeat(1, minmax(0, 1fr));\n\t\tgap: var(--so-space-lg);\n\t}\n\t.gallery__figure {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t}\n\t:where(.gallery__figure) :global(.gallery__image) {\n\t\taspect-ratio: 4/3;\n\t\tobject-fit: cover;\n\t\tborder-radius: var(--so-radius-md);\n\t}\n\t.gallery__caption {\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\n\t:where(.gallery--tone-inverse) .gallery__lead,\n\t:where(.gallery--tone-inverse) .gallery__caption {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t@media (min-width: 768px) {\n\t\t.gallery__grid {\n\t\t\tgrid-template-columns: repeat(2, minmax(0, 1fr));\n\t\t}\n\t}\n\t@media (min-width: 1024px) {\n\t\t.gallery__lead {\n\t\t\tmargin-block-start: var(--so-space-md);\n\t\t}\n\t\t.gallery__grid {\n\t\t\tgrid-template-columns: repeat(3, minmax(0, 1fr));\n\t\t}\n\t}\n</style>\n",
 			"provenance": {
 				"pack": "foundation-alt",
 				"packVersion": "0.1.0",
@@ -11147,7 +11275,13 @@
 						"radius",
 						"shadow",
 						"paddingBlock",
-						"paddingInline"
+						"paddingInline",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"image": {
@@ -11155,7 +11289,11 @@
 					"label": "Image",
 					"styleControls": [
 						"aspectRatio",
-						"radius"
+						"radius",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					],
 					"list": "slides"
 				},
@@ -11205,7 +11343,7 @@
 			"id": "foundation-alt.media.carousel",
 			"kind": "code",
 			"owner": "theme",
-			"source": "<script>\n\t/**\n\t * Carousel: a row of pictures that scrolls sideways, three, two or one at a time, each with an optional caption and\n\t * link. The site's carousel runtime does the scrolling, the Previous and Next buttons and the keyboard.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport SoCarousel from '../runtime/Carousel.svelte';\n\timport SoImage from '../runtime/Image.svelte';\n\timport SoLink from '../runtime/Link.svelte';\n\n\tlet {\n\t\teyebrow = '',\n\t\theading = 'Featured projects',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\tslides = [],\n\t\tvariant_tone = 'default',\n\t\tvariant_layout = 'default',\n\t\tso_text,\n\t\tso_oi,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['carousel', 'so-section', `carousel--tone-${variant_tone}`, `carousel--layout-${variant_layout}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"carousel__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"carousel__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"carousel__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['carousel__heading', so_o?.heading]}>{heading}</svelte:element>\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"carousel__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t{#if has(slides)}\n\t\t\t<SoCarousel class=\"carousel__track\" aria-label={has(heading) ? heading : undefined}>\n\t\t\t\t{#each slides as item (item.id)}\n\t\t\t\t\t<li class=\"carousel__slide\">\n\t\t\t\t\t\t<SoLink link={item.link} card=\"div\" class={['carousel__card', so_o?.slide]}>\n\t\t\t\t\t\t\t<figure class=\"carousel__figure\">\n\t\t\t\t\t\t\t\t<SoImage image={item.image} fallbackAlt=\"Slide\" sizes={variant_layout === 'one-column' ? '(min-width: 1280px) 1200px, (min-width: 768px) 93vw, 77vw' : variant_layout === 'two-columns' ? '(min-width: 1280px) 588px, (min-width: 768px) 45vw, 77vw' : '(min-width: 1280px) 384px, (min-width: 1024px) 30vw, (min-width: 768px) 45vw, 77vw'} class={['carousel__image', so_o?.image, so_oi?.[item.id]?.image]} />\n\t\t\t\t\t\t\t\t{#if has(item.caption)}<figcaption data-so-text={so_text?.('slides.caption', item.id)} class={['carousel__caption', so_o?.caption]}>{item.caption}</figcaption>{/if}\n\t\t\t\t\t\t\t</figure>\n\t\t\t\t\t\t</SoLink>\n\t\t\t\t\t</li>\n\t\t\t\t{/each}\n\t\t\t</SoCarousel>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.carousel {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.carousel:where(.carousel--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.carousel:where(.carousel--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.carousel__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.carousel__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.carousel__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.carousel--tone-inverse) .carousel__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.carousel__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.carousel__lead {\n\t\tmargin-block-start: var(--so-space-xs);\n\t\tmax-width: 620px;\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\ttext-transform: var(--so-text-lead-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\n\t/* Most of a slide on phones, with the next one peeking in; two on tablets; the layout's three, two or one from\n\t   desktop. */\n\t:where(.carousel__inner) :global(.carousel__track) {\n\t\tdisplay: flex;\n\t\tgap: var(--so-space-lg);\n\t}\n\t.carousel__slide {\n\t\twidth: 85%;\n\t}\n\t:where(.carousel__slide) :global(.carousel__card) {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t}\n\t.carousel__figure {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t}\n\t:where(.carousel__figure) :global(.carousel__image) {\n\t\taspect-ratio: 4/3;\n\t\tobject-fit: cover;\n\t\tborder-radius: var(--so-radius-md);\n\t}\n\t.carousel__caption {\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\n\t:where(.carousel--tone-inverse) .carousel__lead,\n\t:where(.carousel--tone-inverse) .carousel__caption {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t@media (min-width: 768px) {\n\t\t.carousel__slide {\n\t\t\twidth: calc((100% - var(--so-space-lg)) / 2);\n\t\t}\n\t}\n\t@media (min-width: 1024px) {\n\t\t.carousel__lead {\n\t\t\tmargin-block-start: var(--so-space-md);\n\t\t}\n\t\t.carousel__slide {\n\t\t\twidth: calc((100% - 2 * var(--so-space-lg)) / 3);\n\t\t}\n\t\t:where(.carousel--layout-two-columns) .carousel__slide {\n\t\t\twidth: calc((100% - var(--so-space-lg)) / 2);\n\t\t}\n\t}\n\t@media (min-width: 768px) {\n\t\t:where(.carousel--layout-one-column) .carousel__slide {\n\t\t\twidth: 100%;\n\t\t}\n\t}\n</style>\n",
+			"source": "<script>\n\t/**\n\t * Carousel: a row of pictures that scrolls sideways, three, two or one at a time, each with an optional caption and\n\t * link. The site's carousel runtime does the scrolling, the Previous and Next buttons and the keyboard.\n\t */\n\timport { has } from '../runtime/util.js';\n\timport SoCarousel from '../runtime/Carousel.svelte';\n\timport SoImage from '../runtime/Image.svelte';\n\timport SoLink from '../runtime/Link.svelte';\n\n\tlet {\n\t\teyebrow = '',\n\t\theading = 'Featured projects',\n\t\theadingLevel = 'h2',\n\t\tlead = '',\n\t\tslides = [],\n\t\tvariant_tone = 'default',\n\t\tvariant_layout = 'default',\n\t\tso_text,\n\t\tso_oi,\n\t\tso_o = undefined,\n\t\tso_id = undefined,\n\t\tso_appear = undefined,\n\t\tso_stagger = undefined,\n\t\tclass: className = ''\n\t} = $props();\n\n\tconst hasIntro = $derived(has(eyebrow) || has(heading) || has(lead));\n</script>\n\n<section class={['carousel', 'so-section', `carousel--tone-${variant_tone}`, `carousel--layout-${variant_layout}`, so_o?.root, className]} id={so_id} data-appear={so_appear} data-appear-stagger={so_stagger}>\n\t<div class=\"carousel__inner\">\n\t\t{#if hasIntro}\n\t\t\t<div class=\"carousel__intro\">\n\t\t\t\t{#if has(eyebrow)}<p data-so-text={so_text?.('eyebrow')} class=\"carousel__eyebrow\">{eyebrow}</p>{/if}\n\t\t\t\t{#if has(heading)}\n\t\t\t\t\t<svelte:element data-so-text={so_text?.('heading')} this={headingLevel} class={['carousel__heading', so_o?.heading]}>{heading}</svelte:element>\n\t\t\t\t{/if}\n\t\t\t\t{#if has(lead)}<p data-so-text={so_text?.('lead')} class=\"carousel__lead\">{lead}</p>{/if}\n\t\t\t</div>\n\t\t{/if}\n\t\t{#if has(slides)}\n\t\t\t<SoCarousel class=\"carousel__track\" aria-label={has(heading) ? heading : undefined}>\n\t\t\t\t{#each slides as item (item.id)}\n\t\t\t\t\t<li class=\"carousel__slide\">\n\t\t\t\t\t\t<SoLink link={item.link} card=\"div\" class={['carousel__card', so_o?.slide]}>\n\t\t\t\t\t\t\t<figure class=\"carousel__figure\">\n\t\t\t\t\t\t\t\t<SoImage image={item.image} fallbackAlt=\"Slide\" sizes={variant_layout === 'one-column' ? '(min-width: 1280px) 1200px, (min-width: 768px) 93vw, 77vw' : variant_layout === 'two-columns' ? '(min-width: 1280px) 588px, (min-width: 768px) 45vw, 77vw' : '(min-width: 1280px) 384px, (min-width: 1024px) 30vw, (min-width: 768px) 45vw, 77vw'} class={['carousel__image', so_o?.image, so_oi?.[item.id]?.image]} />\n\t\t\t\t\t\t\t\t{#if has(item.caption)}<figcaption data-so-text={so_text?.('slides.caption', item.id)} class={['carousel__caption', so_o?.caption]}>{item.caption}</figcaption>{/if}\n\t\t\t\t\t\t\t</figure>\n\t\t\t\t\t\t</SoLink>\n\t\t\t\t\t</li>\n\t\t\t\t{/each}\n\t\t\t</SoCarousel>\n\t\t{/if}\n\t</div>\n</section>\n\n<style>\n\t.carousel {\n\t\tpadding-block: var(--so-space-section);\n\t\tpadding-inline: var(--so-container-gutter);\n\t\tbackground: var(--so-color-background);\n\t\tcolor: var(--so-color-text);\n\t}\n\t.carousel:where(.carousel--tone-muted) {\n\t\tbackground: var(--so-color-surface-alt);\n\t}\n\t.carousel:where(.carousel--tone-inverse) {\n\t\tbackground: var(--so-color-inverse);\n\t\tcolor: var(--so-color-on-inverse);\n\t}\n\n\t.carousel__inner {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-2xl);\n\t\twidth: 100%;\n\t\tmax-width: var(--so-container-content);\n\t\tmargin-inline: auto;\n\t}\n\n\t.carousel__intro {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-xs);\n\t\tmax-width: 760px;\n\t}\n\t.carousel__eyebrow {\n\t\tfont-family: var(--so-text-eyebrow-family);\n\t\tfont-size: var(--so-text-eyebrow-size);\n\t\tline-height: var(--so-text-eyebrow-line-height);\n\t\tfont-weight: var(--so-text-eyebrow-weight);\n\t\tletter-spacing: var(--so-text-eyebrow-tracking);\n\t\ttext-transform: var(--so-text-eyebrow-transform, none);\n\t\tcolor: var(--so-color-brand);\n\t}\n\t:where(.carousel--tone-inverse) .carousel__eyebrow {\n\t\tcolor: var(--so-color-accent);\n\t}\n\t.carousel__heading {\n\t\tfont-family: var(--so-text-h2-family);\n\t\tfont-size: var(--so-text-h2-size);\n\t\tline-height: var(--so-text-h2-line-height);\n\t\tfont-weight: var(--so-text-h2-weight);\n\t\tletter-spacing: var(--so-text-h2-tracking);\n\t\ttext-transform: var(--so-text-h2-transform, none);\n\t}\n\t.carousel__lead {\n\t\tmargin-block-start: var(--so-space-xs);\n\t\tmax-width: 620px;\n\t\tfont-family: var(--so-text-lead-family);\n\t\tfont-size: var(--so-text-lead-size);\n\t\tline-height: var(--so-text-lead-line-height);\n\t\tfont-weight: var(--so-text-lead-weight);\n\t\tletter-spacing: var(--so-text-lead-tracking);\n\t\ttext-transform: var(--so-text-lead-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\n\t/* Most of a slide on phones, with the next one peeking in; two on tablets; the layout's three, two or one from\n\t   desktop. */\n\t/* The track clips what rises above or drops below it, so it keeps a little room there for a slide lifted on hover\n\t   and its shadow, taken back by its margin so the section's spacing stays the same. */\n\t:where(.carousel__inner) :global(.carousel__track) {\n\t\tdisplay: flex;\n\t\tgap: var(--so-space-lg);\n\t\tpadding-block: var(--so-space-sm);\n\t\tmargin-block: calc(-1 * var(--so-space-sm));\n\t}\n\t.carousel__slide {\n\t\twidth: 85%;\n\t}\n\t:where(.carousel__slide) :global(.carousel__card) {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t}\n\t.carousel__figure {\n\t\tdisplay: flex;\n\t\tflex-direction: column;\n\t\tgap: var(--so-space-sm);\n\t}\n\t:where(.carousel__figure) :global(.carousel__image) {\n\t\taspect-ratio: 4/3;\n\t\tobject-fit: cover;\n\t\tborder-radius: var(--so-radius-md);\n\t}\n\t.carousel__caption {\n\t\tfont-family: var(--so-text-small-family);\n\t\tfont-size: var(--so-text-small-size);\n\t\tline-height: var(--so-text-small-line-height);\n\t\tfont-weight: var(--so-text-small-weight);\n\t\tletter-spacing: var(--so-text-small-tracking);\n\t\ttext-transform: var(--so-text-small-transform, none);\n\t\tcolor: var(--so-color-muted);\n\t}\n\n\t:where(.carousel--tone-inverse) .carousel__lead,\n\t:where(.carousel--tone-inverse) .carousel__caption {\n\t\tcolor: var(--so-color-on-inverse);\n\t\topacity: 0.78;\n\t}\n\n\t@media (min-width: 768px) {\n\t\t.carousel__slide {\n\t\t\twidth: calc((100% - var(--so-space-lg)) / 2);\n\t\t}\n\t}\n\t@media (min-width: 1024px) {\n\t\t.carousel__lead {\n\t\t\tmargin-block-start: var(--so-space-md);\n\t\t}\n\t\t.carousel__slide {\n\t\t\twidth: calc((100% - 2 * var(--so-space-lg)) / 3);\n\t\t}\n\t\t:where(.carousel--layout-two-columns) .carousel__slide {\n\t\t\twidth: calc((100% - var(--so-space-lg)) / 2);\n\t\t}\n\t}\n\t@media (min-width: 768px) {\n\t\t:where(.carousel--layout-one-column) .carousel__slide {\n\t\t\twidth: 100%;\n\t\t}\n\t}\n</style>\n",
 			"provenance": {
 				"pack": "foundation-alt",
 				"packVersion": "0.1.0",
@@ -12637,7 +12775,13 @@
 						"radius",
 						"shadow",
 						"paddingBlock",
-						"paddingInline"
+						"paddingInline",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"icon": {
@@ -12652,7 +12796,11 @@
 					"label": "Picture",
 					"styleControls": [
 						"aspectRatio",
-						"objectPosition"
+						"objectPosition",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"title": {
@@ -12783,7 +12931,13 @@
 						"radius",
 						"shadow",
 						"paddingBlock",
-						"paddingInline"
+						"paddingInline",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"value": {
@@ -12945,7 +13099,13 @@
 						"radius",
 						"shadow",
 						"paddingBlock",
-						"paddingInline"
+						"paddingInline",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"quote": {
@@ -12968,7 +13128,11 @@
 					"label": "Portrait",
 					"styleControls": [
 						"width",
-						"radius"
+						"radius",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"source": {
@@ -13130,7 +13294,13 @@
 						"radius",
 						"shadow",
 						"paddingBlock",
-						"paddingInline"
+						"paddingInline",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"icon": {
@@ -13352,7 +13522,13 @@
 						"radius",
 						"shadow",
 						"paddingBlock",
-						"paddingInline"
+						"paddingInline",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"heading": {
@@ -13376,7 +13552,14 @@
 					"styleControls": [
 						"background",
 						"border",
-						"radius"
+						"radius",
+						"shadow",
+						"translateX",
+						"translateY",
+						"scale",
+						"transition",
+						"transitionDuration",
+						"transitionEasing"
 					]
 				},
 				"title": {

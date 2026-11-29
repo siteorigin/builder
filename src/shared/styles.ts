@@ -208,10 +208,15 @@ export const STYLE_PROP_MAP: Record<string, StylePropDef> = Object.fromEntries(S
 
 /**
  * The style properties a rule for an interactive state (hover, focus, pressed) may set: how the element looks (its
- * colors, background, borders, corners, shadow, opacity and backdrop blur), never its layout, size, visibility or motion, which
+ * colors, background, borders, corners, shadow, opacity and backdrop blur), never its layout, size or visibility, which
  * would move what is around it, or the transition that animates the change (that belongs on its resting style).
  */
 export const STATE_STYLE_PROPS: readonly string[] = STYLE_PROPS.filter((p) => p.group === 'appearance').map((p) => p.id);
+/**
+ * What an element's own hover and keyboard focus may set besides: a shift or scale, which moves the element as drawn
+ * and nothing around it (a card lifted on hover, a picture zoomed). A press keeps to how it looks.
+ */
+export const OWN_STATE_MOTION_PROPS: readonly string[] = ['translateX', 'translateY', 'scale'];
 /**
  * What a group state (the group around it hovered or focused) may set besides: a shift, scale or turn, which moves the
  * element as drawn and nothing around it (a card's arrow nudged along). Where it turns and scales from, and how the
@@ -219,12 +224,16 @@ export const STATE_STYLE_PROPS: readonly string[] = STYLE_PROPS.filter((p) => p.
  */
 export const GROUP_STATE_EXTRA_PROPS: readonly string[] = ['translateX', 'translateY', 'scale', 'rotate'];
 export const GROUP_STATE_STYLE_PROPS: readonly string[] = [...STATE_STYLE_PROPS, ...GROUP_STATE_EXTRA_PROPS];
+const HOVER_FOCUS_STYLE_PROPS: readonly string[] = [...STATE_STYLE_PROPS, ...OWN_STATE_MOTION_PROPS];
 const STATE_STYLE_PROP_SET = new Set(STATE_STYLE_PROPS);
+const HOVER_FOCUS_STYLE_PROP_SET = new Set(HOVER_FOCUS_STYLE_PROPS);
 const GROUP_STATE_STYLE_PROP_SET = new Set(GROUP_STATE_STYLE_PROPS);
 /** The properties a rule for `state` may set; with no state, those any state may (a group state's). */
-export const stateStyleProps = (state?: StyleState | null): readonly string[] => (state === 'hover' || state === 'focus' || state === 'active' ? STATE_STYLE_PROPS : GROUP_STATE_STYLE_PROPS);
-/** Whether a rule for `state` may set `prop`. With no state: whether the element's own hover, focus or press may. */
-export const isStateStyleProp = (prop: string, state?: StyleState | null): boolean => (state === 'groupHover' || state === 'groupFocus' ? GROUP_STATE_STYLE_PROP_SET : STATE_STYLE_PROP_SET).has(prop);
+export const stateStyleProps = (state?: StyleState | null): readonly string[] =>
+  state === 'hover' || state === 'focus' ? HOVER_FOCUS_STYLE_PROPS : state === 'active' ? STATE_STYLE_PROPS : GROUP_STATE_STYLE_PROPS;
+/** Whether a rule for `state` may set `prop`. With no state: whether the element's own hover or focus may. */
+export const isStateStyleProp = (prop: string, state?: StyleState | null): boolean =>
+  (state === 'groupHover' || state === 'groupFocus' ? GROUP_STATE_STYLE_PROP_SET : state === 'active' ? STATE_STYLE_PROP_SET : HOVER_FOCUS_STYLE_PROP_SET).has(prop);
 /** Why a rule for `state` cannot set `prop`, or null when it can. */
 export function stateStyleError(prop: string, state?: StyleState | null): string | null {
   if (isStateStyleProp(prop, state)) return null;
@@ -232,14 +241,16 @@ export function stateStyleError(prop: string, state?: StyleState | null): string
   const names = (ids: readonly string[]) => ids.map((p) => STYLE_PROP_MAP[p].label.toLowerCase()).join(', ');
   if (state === 'groupHover' || state === 'groupFocus')
     return `${label} cannot change ${STATE_WORDS[state]}: a group state changes only ${names(GROUP_STATE_STYLE_PROPS)}. Set it on the resting style.`;
-  // A shift, scale or turn is refused on the element's own state, but its group's can take it.
+  // A turn is refused on the element's own state, and a shift or scale on its press, but its group's can take them.
   const group = GROUP_STATE_STYLE_PROP_SET.has(prop) ? ' A group state (its card hovered or focused) can change it.' : '';
-  return `${label} cannot change on hover, focus or press: a state changes only ${names(STATE_STYLE_PROPS)}. Set it on the resting style.${group}`;
+  if (state === 'active' && HOVER_FOCUS_STYLE_PROP_SET.has(prop))
+    return `${label} cannot change while pressed: a press changes only ${names(STATE_STYLE_PROPS)}. Set it on hover or focus instead.${group}`;
+  return `${label} cannot change on hover, focus or press: hover and focus change only ${names(HOVER_FOCUS_STYLE_PROPS)}, a press only ${names(STATE_STYLE_PROPS)}. Set it on the resting style.${group}`;
 }
 /** A list in words: "a, b and c". */
 const inWords = (items: readonly string[]): string => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
-/** What an element's own hover, focus or press may style, in words for the agent's instructions, from STATE_STYLE_PROPS. */
-export const STATE_STYLE_WORDS: string = inWords(STATE_STYLE_PROPS.map((p) => STYLE_PROP_MAP[p].label.toLowerCase()));
+/** What an element's own hover, focus or press may style, in words for the agent's instructions. */
+export const STATE_STYLE_WORDS: string = `${inWords(STATE_STYLE_PROPS.map((p) => STYLE_PROP_MAP[p].label.toLowerCase()))}; hover and focus may also shift and scale it`;
 /** The values an enum style property takes, for the agent's instructions: "ease, ease-out ... or overshoot", or with `last` ", " a plain list. */
 export function styleOptionWords(id: string, last = ' or '): string {
   const values = (STYLE_PROP_MAP[id]?.options ?? []).map((o) => o.value);

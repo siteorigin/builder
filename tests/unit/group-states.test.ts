@@ -74,16 +74,20 @@ describe('group states in the style map', () => {
     expect(parseStyleScopeKey('base:group')).toBeNull();
   });
 
-  it('may also shift, scale and turn the element, which its own states may not', () => {
+  it('may also shift, scale and turn the element; its own hover and focus only shift and scale it, and a press neither', () => {
     for (const p of ['translateX', 'translateY', 'scale', 'rotate']) {
       expect(isStateStyleProp(p, 'groupHover'), p).toBe(true);
       expect(isStateStyleProp(p, 'groupFocus'), p).toBe(true);
-      expect(isStateStyleProp(p, 'hover'), p).toBe(false);
-      expect(isStateStyleProp(p), p).toBe(false);
+      expect(isStateStyleProp(p, 'hover'), p).toBe(p !== 'rotate');
+      expect(isStateStyleProp(p, 'focus'), p).toBe(p !== 'rotate');
+      expect(isStateStyleProp(p), p).toBe(p !== 'rotate');
+      expect(isStateStyleProp(p, 'active'), p).toBe(false);
     }
     for (const p of STATE_STYLE_PROPS) expect(isStateStyleProp(p, 'groupHover'), p).toBe(true);
     for (const p of ['paddingBlock', 'transition', 'transformOrigin', 'hidden', 'customCss']) expect(isStateStyleProp(p, 'groupHover'), p).toBe(false);
-    expect(stateStyleError('translateX', 'hover')).toMatch(/group state .* can change it/);
+    expect(stateStyleError('translateX', 'hover')).toBeNull();
+    expect(stateStyleError('rotate', 'hover')).toMatch(/cannot change on hover, focus or press.*group state .* can change it/);
+    expect(stateStyleError('translateX', 'active')).toMatch(/cannot change while pressed.*group state .* can change it/);
     expect(stateStyleError('paddingBlock', 'groupFocus')).toMatch(/cannot change while its group has focus/);
   });
 });
@@ -114,8 +118,9 @@ describe('marking a group and styling what is inside it', () => {
     // A reset of one state clears it at every size, and leaves the others.
     s = apply(s, [{ type: 'node.resetStyles', owner: owner(s), nodeId: 'n_arrow', state: 'groupHover' }]);
     expect(node(s, 'n_arrow').styles).toEqual({ 'base:groupFocus': { color: '#0000ff' }, 'base:hover': { color: '#ff0000' } });
-    // The element's own hover still refuses a shift; a group state refuses layout.
-    rejects(() => style(s, 'n_arrow', 'base', 'hover', 'translateX', '4px'), /cannot change on hover/);
+    // The element's own hover still refuses a turn, and its press a shift; a group state refuses layout.
+    rejects(() => style(s, 'n_arrow', 'base', 'hover', 'rotate', 5), /cannot change on hover/);
+    rejects(() => style(s, 'n_arrow', 'base', 'active', 'translateX', '4px'), /cannot change while pressed/);
     rejects(() => style(s, 'n_arrow', 'base', 'groupHover', 'paddingBlock', '4px'), /cannot change while its group is hovered/);
   });
 
