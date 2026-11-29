@@ -26,6 +26,7 @@ import {
   entryNoun,
   entryNounLower,
   fieldNameFor,
+  inSentence,
   freeCollectionId,
   newFieldSchema,
   retypeField,
@@ -486,6 +487,24 @@ describe('what a collection’s entries are called in a sentence', () => {
     expect(entryNounLower(named('R&D project'))).toBe('R&D project');
     expect(entryNounLower(named('FAQ'))).toBe('FAQ');
     expect(entryNounLower(named('Essay'))).toBe('essay');
+  });
+
+  it('lowers every Title-Case word of a name inside a sentence, keeping acronyms and names (#1795)', () => {
+    const named = (singularName: string, name = 'C') => ({ settings: { id: 'c', name, singularName }, entries: {} }) as unknown as Parameters<typeof nothingOpenNote>[0];
+    expect(entryNounLower(named('Case Study'))).toBe('case study');
+    expect(entryNounLower(named('Team Member'))).toBe('team member');
+    expect(entryNounLower(named('Follow-Up Note'))).toBe('follow-up note');
+    expect(entryNounLower(named('FAQ Item'))).toBe('FAQ item');
+    expect(entryNounLower(named('R&D Project'))).toBe('R&D project');
+    expect(entryNounLower(named('McKinsey Report'))).toBe('McKinsey report');
+    expect(entryNounLower(named('iPhone Review'))).toBe('iPhone review');
+    expect(entryNounLower(named('Plan B Option'))).toBe('plan B option');
+    expect(inSentence('Bench Notes')).toBe('bench notes');
+    expect(inSentence('Case Studies')).toBe('case studies');
+    expect(inSentence('FAQs')).toBe('FAQs');
+    expect(inSentence('Posts')).toBe('posts');
+    expect(inSentence('Études Récentes')).toBe('études récentes');
+    expect(nothingOpenNote(named('Case Study', 'Case Studies'))).toBe('Nothing in Case Studies yet. Add the first case study from the sidebar.');
   });
 
   it('says a count with the noun’s own plural', () => {

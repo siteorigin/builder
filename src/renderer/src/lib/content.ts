@@ -275,13 +275,18 @@ export function pluralNoun(noun: string): string {
 /** Whether a collection holds dated articles (the blog, or another editorial one): drawn with a newspaper wherever it is shown, and anything else as a page of its own. */
 export const isArticleCollection = (collection: Pick<Collection, 'settings'> | undefined) => !!collection && (collection.settings.id === POSTS_COLLECTION_ID || collectionKind(collection.settings) === 'editorial');
 
+/**
+ * A name a person typed, as it reads inside a sentence ("Case Studies" → "case studies", "Follow-Up Note" →
+ * "follow-up note"): each word that is only Title Case is lowered, while an acronym, a name with a capital past its
+ * first letter ("FAQ", "R&D", "McKinsey", "iPhone") and a lone letter ("Plan B") keep their capitals.
+ */
+export function inSentence(name: string): string {
+  return name.replace(/[^\s-]+/g, (word) => (/^\p{Lu}\p{Ll}\P{Lu}*$/u.test(word) ? word[0].toLowerCase() + word.slice(1) : word));
+}
+
 /** The same, as it reads inside a sentence ("Delete this team member?"). */
 export function entryNounLower(collection: Pick<Collection, 'settings'> | undefined): string {
-  const n = entryNoun(collection);
-  // An acronym or a name whose first word has a capital past its first letter ("FAQ", "R&D", "McKinsey report") keeps
-  // its capitals; otherwise only the first letter is lowered ("Case Study" → "case Study", kept as typed past it).
-  const first = n.split(/\s/)[0];
-  return first.length > 1 && /[A-Z]/.test(first.slice(1)) ? n : n[0].toLowerCase() + n.slice(1);
+  return inSentence(entryNoun(collection));
 }
 
 /**
