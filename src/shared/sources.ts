@@ -529,7 +529,7 @@ export function sourceSendingKey(doc: Pick<SourceDoc, 'adapter' | 'config'> & { 
 }
 
 /** Text from a source's settings as a question shows it: one line, nothing a terminal acts on, cut at a character. */
-function shown(v: unknown, max = 70_000): string {
+function shown(v: unknown, max = 2600): string {
   const chars = Array.from(String(v ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]+/g, ' ').trim());
   return chars.length > max ? `${chars.slice(0, max - 1).join('')}…` : chars.join('');
 }

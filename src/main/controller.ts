@@ -5313,7 +5313,9 @@ export class Controller {
     landed: (project, sourceId, was, runId) => {
       const s = this.session;
       if (s !== project) return;
-      if (runId) this.stagedRunStatus.push({ runId, session: s, landed: true, failed: false, keep: () => this.syncStatusAfterSave(s, sourceId, was) });
+      // The same settings saved again change nothing a rollback could take back.
+      const same = !!was && sourceFingerprint(was) === sourceFingerprint(s.state.sources?.[sourceId] ?? null);
+      if (runId) this.stagedRunStatus.push({ runId, session: s, landed: !same, failed: false, keep: () => this.syncStatusAfterSave(s, sourceId, was) });
       else void this.syncStatusAfterSave(s, sourceId, was);
     },
     // Only in the opening the run's project is open as: a project switched meanwhile is synced by no one's run.
