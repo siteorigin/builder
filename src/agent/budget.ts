@@ -304,6 +304,8 @@ export function applyContextBudget(
     const changes: Array<{ index: number; text: string }> = [];
     /** Each post a write landed on, as its result names it: never words in a post that happen to name another. */
     const entryWrites: Array<{ index: number; collectionId: string; entryId: string }> = [];
+    /** Each collection whose order, or one of whose terms, a change set (#1953), as its result names it. */
+    const collectionWrites: Array<{ index: number; collectionId: string; kind: 'order' | 'term' }> = [];
     items.forEach((it, i) => {
       if (it.kind !== 'tool_result') return;
       if (!it.isError && opts.isMutation(it.name)) {
@@ -311,6 +313,9 @@ export function applyContextBudget(
         changes.push({ index: i, text: `${JSON.stringify(argsByCall.get(it.callId) ?? {})} ${it.content}` });
         const written = it.name === 'upsert_collection_entry' ? parse(it.content) : null;
         if (written?.ok === true && typeof written.collectionId === 'string' && typeof written.entryId === 'string') entryWrites.push({ index: i, collectionId: written.collectionId, entryId: written.entryId });
+        const kind = it.name === 'reorder_collection_entries' ? 'order' : it.name === 'update_collection_term' ? 'term' : null;
+        const changed = kind ? parse(it.content) : null;
+        if (kind && changed?.ok === true && typeof changed.collectionId === 'string') collectionWrites.push({ index: i, collectionId: changed.collectionId, kind });
       }
       const read = describeRead(it, i, argsByCall.get(it.callId) ?? {});
       if (read) reads.push(read);
@@ -338,8 +343,11 @@ export function applyContextBudget(
       const changedAfter = (id: string) => changes.some((c) => c.index > r.index && c.text.includes(id));
       if (r.name === 'read_page') return changedAfter(r.pageId!);
       // A post goes out of date when a later write lands on it, and a list of a collection when one lands on any of its posts.
-      if (r.name === 'read_collection_entry') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.entryId === r.entryId);
-      if (r.name === 'list_collection_entries') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId);
+      // So does a post's read when one of its collection's terms is renamed or removed (it names its terms), and a list
+      // when its collection is reordered.
+      const collectionChanged = (kind: 'order' | 'term') => collectionWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.kind === kind);
+      if (r.name === 'read_collection_entry') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId && w.entryId === r.entryId) || collectionChanged('term');
+      if (r.name === 'list_collection_entries') return entryWrites.some((w) => w.index > r.index && w.collectionId === r.collectionId) || collectionChanged('order');
       // A patch names its component; a later read with another hash shows a change made some other way.
       if (r.name === 'read_source') return changedAfter(r.definitionId!) || (!!r.hash && reads.some((n) => n.index > r.index && n.target === r.target && !!n.hash && n.hash !== r.hash));
       // A measurement, an element's props, an audit and the project summary all describe the revision they were read at:

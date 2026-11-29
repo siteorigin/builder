@@ -199,7 +199,8 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     const c = typeof a.collectionId === 'string' && Object.hasOwn(state.collections ?? {}, a.collectionId) ? state.collections[a.collectionId] : undefined;
     const taxonomy = typeof a.taxonomyId === 'string' && c && Object.hasOwn(c.settings.taxonomies ?? {}, a.taxonomyId) ? c.settings.taxonomies[a.taxonomyId] : undefined;
     const term = typeof a.termId === 'string' && taxonomy?.terms && Object.hasOwn(taxonomy.terms, a.termId) ? taxonomy.terms[a.termId].label : undefined;
-    return a.action === 'remove' ? `Removing ${quoted(term, 'a term')}` : `Renaming ${quoted(term, 'a term')}`;
+    const where = taxonomy ? ` in ${taxonomy.label}` : '';
+    return a.action === 'remove' ? `Removing ${quoted(term, 'a term')}${where}` : `Renaming ${quoted(term, 'a term')}${where}`;
   },
   define_collection: (a, { state }) => {
     const name = text(a.name, 60) || collectionName(state, a.collectionId);

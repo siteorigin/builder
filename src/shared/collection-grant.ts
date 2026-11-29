@@ -38,8 +38,8 @@ export type CollectionWriteGrant =
   | { kind: 'layout'; owner: LayoutOwner }
   | { kind: 'indexLayout'; collectionId: string }
   | { kind: 'archive'; collectionId: string; term?: { taxonomy: 'categories' | 'tags'; id: string } }
-  | { kind: 'order'; collectionId: string }
-  | { kind: 'term'; collectionId: string; taxonomyId: string; termId: string; action: 'rename' | 'remove' };
+  | { kind: 'order'; collectionId: string; /** The whole order the tool planned, or null for newest first. */ entryIds: string[] | null }
+  | { kind: 'term'; collectionId: string; taxonomyId: string; termId: string; action: 'rename' | 'remove'; /** A rename's new name. */ label?: string };
 
 /**
  * Fields the entry tool never sends: an old address kept working for a new entry reaches the site's addresses, and a new
@@ -220,6 +220,7 @@ function archiveRefusal(ops: readonly EditOperation[], grant: Extract<Collection
 function orderRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWriteGrant, { kind: 'order' }>, collections: Collections): string | null {
   const [op, ...rest] = ops;
   if (!op || rest.length || op.type !== 'entry.reorder' || op.collectionId !== grant.collectionId) return 'The reorder tool may change only the order of the one collection it was asked about.';
+  if (op.entryIds === null ? grant.entryIds !== null : grant.entryIds === null || op.entryIds.length !== grant.entryIds.length || op.entryIds.some((id, i) => id !== grant.entryIds![i])) return 'The reorder tool may set only the order it planned.';
   const c = collectionIn(collections, grant.collectionId);
   if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
   return null;
@@ -235,6 +236,7 @@ function termRefusal(ops: readonly EditOperation[], grant: Extract<CollectionWri
   if (!op || rest.length || (op as { collectionId?: unknown }).collectionId !== grant.collectionId) return refused;
   if (grant.action === 'rename' ? op.type !== 'collection.renameTerm' || op.newTermId !== grant.termId : op.type !== 'collection.removeTerm') return refused;
   if (op.taxonomyId !== grant.taxonomyId || op.termId !== grant.termId) return refused;
+  if (op.type === 'collection.renameTerm' && op.label !== grant.label) return refused;
   const c = collectionIn(collections, grant.collectionId);
   if (c && isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
   return null;

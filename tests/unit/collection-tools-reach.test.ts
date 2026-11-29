@@ -15,6 +15,12 @@ import { orderedEntries } from '@shared/collections';
 import { collectionsSummary } from '@agent/context';
 import { collectionGrantRefusal } from '@shared/collection-grant';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
+import { asksForCollection } from '@agent/tools';
+import { applyContextBudget } from '@agent/budget';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { ProjectSession } from '../../src/main/project/session';
 
 const PHOTO: AssetRecord = { id: 'a_kiln', name: 'Kiln', file: 'static/assets/kiln-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, width: 1200, height: 800, hash: 'h', kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' };
 const SHARE: AssetRecord = { ...PHOTO, id: 'a_share', name: 'Share', file: 'static/assets/share-1a2b3c4d.jpg', hash: 'h2' };
@@ -100,12 +106,19 @@ describe('upsert_collection_entry writes an entry’s address, search settings a
     const again = (await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content;
     for (const k of ['featuredImageAlt', 'seoTitle', 'description', 'socialImage', 'canonical', 'noindex', 'searchHidden']) expect(again, k).not.toHaveProperty(k);
     expect(again.slug).toBe('spring-studio');
+    // Each switch on its own.
+    expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', searchHidden: true })).ok).toBe(true);
+    expect(now().collections.posts.entries.en_spring.seo).toEqual({ searchHidden: true });
+    const one = (await tool(h, 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' })).content;
+    expect(one.searchHidden).toBe(true);
+    expect(one).not.toHaveProperty('noindex');
   });
 
   it('refuses an address another entry has, and a new post can be given its own', async () => {
     const { h, now } = host(site());
     const taken = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', slug: 'winter-hours' });
     expect(taken.ok).toBe(false);
+    expect(taken.content.error?.message).toMatch(/winter-hours/);
     expect(now().collections.posts.entries.en_spring.slug).toBe('spring-open-studio');
     const made = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', title: 'Autumn kiln opening', slug: 'autumn', seoTitle: 'Autumn kiln opening at Riverside' });
     expect(made.ok, JSON.stringify(made.content)).toBe(true);
@@ -119,6 +132,7 @@ describe('upsert_collection_entry writes an entry’s address, search settings a
     expect(upsert.properties).not.toHaveProperty('slug');
     expect(upsert.properties).toHaveProperty('seoTitle');
     expect(pinned.tools.map((t) => t.name)).not.toContain('reorder_collection_entries');
+    expect(pinned.tools.map((t) => t.name)).not.toContain('update_collection_term');
     const { h, now } = host(state, { kind: 'entry', collectionId: 'posts', entryId: 'en_spring', label: 'the post “Spring open studio”' });
     expect((await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', description: 'Twenty makers.' })).ok).toBe(true);
     const moved = await tool(h, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', slug: 'elsewhere' });
@@ -138,7 +152,8 @@ describe('link fields with every option a link has', () => {
       [{ link: 'https://example.org/', newTab: true, rel: ['nofollow', 'ugc'] }, { type: 'url', target: 'https://example.org/', newTab: true, rel: ['nofollow', 'ugc'] }, { link: 'https://example.org/', newTab: true, rel: ['nofollow', 'ugc'] }],
       [{ link: 'entry:en_spring?mode=briefing', newTab: true }, { type: 'entry', target: 'en_spring', query: '?mode=briefing', newTab: true }, { link: 'entry:en_spring?mode=briefing', newTab: true }],
       [{ link: 'collection:posts', newTab: true }, { type: 'collection', target: 'posts', newTab: true }, { link: 'collection:posts', newTab: true }],
-      [{ link: 'https://example.org/plain' }, { type: 'url', target: 'https://example.org/plain' }, 'https://example.org/plain']
+      [{ link: 'https://example.org/plain' }, { type: 'url', target: 'https://example.org/plain' }, 'https://example.org/plain'],
+      [{ link: 'https://example.org/paid', rel: ['sponsored'] }, { type: 'url', target: 'https://example.org/paid', rel: ['sponsored'] }, { link: 'https://example.org/paid', rel: ['sponsored'] }]
     ];
     for (const [sent, stored, shown] of cases) {
       const { h, now } = host(site());
@@ -163,7 +178,9 @@ describe('link fields with every option a link has', () => {
   });
 
   it('refuses options a link cannot have, and a link’s options on another kind of field', async () => {
-    const { h, now } = host(site());
+    const start = site();
+    start.collections.team.entries.en_member01.values.site = { type: 'url', target: 'https://example.org/kept' };
+    const { h, now } = host(start);
     const before = now();
     const bad = async (value: unknown, message: RegExp) => {
       const r = await tool(h, 'upsert_collection_entry', { collectionId: 'team', entryId: 'en_member01', values: [{ field: value && typeof value === 'object' && 'role' in value ? 'role' : 'site', value }] });
@@ -173,6 +190,8 @@ describe('link fields with every option a link has', () => {
     await bad({ link: 'document:a_menu', newTab: true }, /opens no tab/);
     await bad({ link: 'mailto:ana@example.org', rel: ['sponsored'] }, /only a web address/);
     await bad({ link: 'document:a_nothing' }, /not in the library/);
+    await bad({ link: 'document:a_menu', rel: ['nofollow'] }, /only a web address/);
+    await bad({ link: '   ', newTab: true }, /send an address/);
     const asRole = await tool(h, 'upsert_collection_entry', { collectionId: 'team', entryId: 'en_member01', values: [{ field: 'role', value: { link: 'https://example.org/' } }] });
     expect(asRole.content.error?.message).toMatch(/“role” is a string field/);
     expect(now()).toBe(before);
@@ -189,7 +208,8 @@ describe('reorder_collection_entries', () => {
     const r = await tool(h, 'reorder_collection_entries', { collectionId: 'team', entryIds: ['en_member03'] });
     expect(r.ok, JSON.stringify(r.content)).toBe(true);
     expect(order(now())).toEqual(['en_member03', ...start.filter((id) => id !== 'en_member03')]);
-    expect(batches.at(-1)!.grant).toEqual({ collectionWrite: { kind: 'order', collectionId: 'team' } });
+    expect(batches.at(-1)!.grant).toEqual({ collectionWrite: { kind: 'order', collectionId: 'team', entryIds: order(now()) } });
+    expect(r.content.order).toBe('manual');
     expect((r.content.first as Array<{ entryId: string }>)[0].entryId).toBe('en_member03');
     expect(collectionsSummary(now()).find((c) => c.id === 'team')).toMatchObject({ order: 'manual' });
     // Two more, first in the order given, ahead of the order it has now.
@@ -197,7 +217,9 @@ describe('reorder_collection_entries', () => {
     expect((await tool(h, 'reorder_collection_entries', { collectionId: 'team', entryIds: ['en_member12', 'en_member01'] })).ok).toBe(true);
     expect(order(now())).toEqual(['en_member12', 'en_member01', ...was.filter((id) => id !== 'en_member12' && id !== 'en_member01')]);
     // null goes back to newest first, and keeps no order of its own.
-    expect((await tool(h, 'reorder_collection_entries', { collectionId: 'team', entryIds: null })).ok).toBe(true);
+    const reset = await tool(h, 'reorder_collection_entries', { collectionId: 'team', entryIds: null });
+    expect(reset.content.order).toBe('newest first');
+    expect(batches.at(-1)!.grant).toEqual({ collectionWrite: { kind: 'order', collectionId: 'team', entryIds: null } });
     expect(now().collections.team.settings.entryOrder).toBeUndefined();
     expect(order(now())).toEqual(start);
   });
@@ -215,6 +237,8 @@ describe('reorder_collection_entries', () => {
     expect(now().collections.team.settings.entryOrder).toBeUndefined();
     const synced = host(s);
     expect((await tool(synced.h, 'reorder_collection_entries', { collectionId: 'team', entryIds: ['en_member01'] })).content.error?.code).toBe('SCOPE_MISMATCH');
+    // Refused before any batch is sent.
+    expect(synced.batches).toHaveLength(0);
     expect(synced.now().collections.team.settings.entryOrder).toBeUndefined();
   });
 
@@ -234,9 +258,16 @@ describe('reorder_collection_entries', () => {
   it('its grant lets only that one reorder through', () => {
     const s = site();
     const ids = Object.keys(s.collections.team.entries);
-    const grant = { kind: 'order' as const, collectionId: 'team' };
+    const grant = { kind: 'order' as const, collectionId: 'team', entryIds: ids };
     const reorder = { type: 'entry.reorder', collectionId: 'team', entryIds: ids } as EditOperation;
     expect(collectionGrantRefusal([reorder], grant, s.collections)).toBeNull();
+    // Another order of the same entries, or newest first, is not the one planned.
+    expect(collectionGrantRefusal([{ ...reorder, entryIds: [...ids].reverse() } as EditOperation], grant, s.collections)).toMatch(/only the order it planned/);
+    expect(collectionGrantRefusal([{ ...reorder, entryIds: null } as EditOperation], grant, s.collections)).toMatch(/only the order it planned/);
+    expect(collectionGrantRefusal([{ ...reorder, entryIds: null } as EditOperation], { ...grant, entryIds: null }, s.collections)).toBeNull();
+    const synced = structuredClone(s);
+    synced.collections.team.settings.sourceId = 'team-api';
+    expect(collectionGrantRefusal([reorder], grant, synced.collections)).toMatch(/synced/);
     expect(collectionGrantRefusal([reorder, reorder], grant, s.collections)).toMatch(/only the order/);
     expect(collectionGrantRefusal([{ type: 'entry.reorder', collectionId: 'posts', entryIds: ['en_spring', 'en_winter'] } as EditOperation], grant, s.collections)).toMatch(/only the order/);
     expect(collectionGrantRefusal([{ type: 'entry.update', collectionId: 'team', entryId: 'en_member01', title: 'X' } as EditOperation], grant, s.collections)).toMatch(/only the order/);
@@ -251,7 +282,7 @@ describe('update_collection_term', () => {
     expect(now().collections.posts.settings.taxonomies.categories.terms.news.label).toBe('Studio news');
     // The tag with the same ID is another term, and keeps its name.
     expect(now().collections.posts.settings.taxonomies.tags.terms.news.label).toBe('News');
-    expect(batches.at(-1)!.grant).toEqual({ collectionWrite: { kind: 'term', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename' } });
+    expect(batches.at(-1)!.grant).toEqual({ collectionWrite: { kind: 'term', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', label: 'Studio news' } });
     const gone = await tool(h, 'update_collection_term', { collectionId: 'posts', taxonomyId: 'categories', termId: 'events', action: 'remove' });
     expect(gone.ok, JSON.stringify(gone.content)).toBe(true);
     expect(now().collections.posts.settings.taxonomies.categories.terms).not.toHaveProperty('events');
@@ -269,22 +300,26 @@ describe('update_collection_term', () => {
     await bad({ taxonomyId: 'skills', label: 'X' }, /no grouping "skills"\. Its groupings: categories, tags/);
     await bad({ termId: 'gone', label: 'X' }, /no term "gone"\. Its terms: news \(News\), events \(Events\)/);
     await bad({}, /needs the new name/);
+    await bad({ label: '   ' }, /needs the new name/);
     await bad({ action: 'remove', label: 'X' }, /takes no name/);
     expect(now()).toBe(before);
   });
 
   it('its grant lets only that one term change through, as asked', () => {
     const s = site();
-    const rename = { kind: 'term' as const, collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename' as const };
+    const rename = { kind: 'term' as const, collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename' as const, label: 'Studio news' };
     const op = { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news', newTermId: 'news' } as EditOperation;
     expect(collectionGrantRefusal([op], rename, s.collections)).toBeNull();
     // A new ID would move the archive's address; another term, grouping or action is not the one asked about.
     expect(collectionGrantRefusal([{ ...op, newTermId: 'studio-news' } as EditOperation], rename, s.collections)).toMatch(/only the one term/);
     expect(collectionGrantRefusal([{ ...op, newTermId: undefined } as EditOperation], rename, s.collections)).toMatch(/only the one term/);
     expect(collectionGrantRefusal([{ ...op, taxonomyId: 'tags' } as EditOperation], rename, s.collections)).toMatch(/only the one term/);
+    expect(collectionGrantRefusal([{ ...op, termId: 'events', newTermId: 'news' } as EditOperation], rename, s.collections)).toMatch(/only the one term/);
+    expect(collectionGrantRefusal([{ ...op, collectionId: 'team' } as EditOperation], rename, s.collections)).toMatch(/only the one term/);
+    expect(collectionGrantRefusal([{ ...op, label: 'Other news' } as EditOperation], rename, s.collections)).toMatch(/only the one term/);
     expect(collectionGrantRefusal([{ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news' } as EditOperation], rename, s.collections)).toMatch(/only the one term/);
     expect(collectionGrantRefusal([op, op], rename, s.collections)).toMatch(/only the one term/);
-    expect(collectionGrantRefusal([{ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news' } as EditOperation], { ...rename, action: 'remove' }, s.collections)).toBeNull();
+    expect(collectionGrantRefusal([{ type: 'collection.removeTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news' } as EditOperation], { kind: 'term', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'remove' }, s.collections)).toBeNull();
   });
 });
 
@@ -298,34 +333,37 @@ describe('define_collection sets a collection’s index and its terms’ descrip
     expect(collectionsSummary(now()).find((c) => c.id === 'projects')).toMatchObject({ description: 'Kilns we have built.', pageSize: 6, termArchives: false });
     expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'projects', description: '', pageSize: 100, termArchives: true })).ok).toBe(true);
     expect(now().collections.projects.settings).toMatchObject({ pageSize: 100, termArchives: true });
+    expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'projects', termArchives: false })).ok).toBe(true);
+    expect(now().collections.projects.settings).toMatchObject({ pageSize: 100, termArchives: false });
     expect(now().collections.projects.settings.description ?? '').toBe('');
     for (const pageSize of [0, 101]) expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'projects', pageSize })).ok, String(pageSize)).toBe(false);
   });
 
-  it('sets and clears one term’s description, keeping every other term’s and the term with the same ID in another grouping', async () => {
-    const { h, now } = host(site());
-    const set = await tool(h, 'define_collection', { action: 'update', collectionId: 'posts', termDescriptions: [{ taxonomyId: 'categories', termId: 'news', description: 'Studio news.' }, { taxonomyId: 'categories', termId: 'events', description: 'What is on.' }] });
+  it('sets and clears one category’s description, keeping every other category’s and the tag with the same ID', async () => {
+    const start = site();
+    start.collections.posts.settings.taxonomies.tags.terms.news = { label: 'News', description: 'Imported tag words.' };
+    const { h, now } = host(start);
+    const set = await tool(h, 'define_collection', { action: 'update', collectionId: 'posts', categoryDescriptions: [{ termId: 'news', description: 'Studio news.' }, { termId: 'events', description: 'What is on.' }] });
     expect(set.ok, JSON.stringify(set.content)).toBe(true);
     const terms = () => now().collections.posts.settings.taxonomies;
     expect(terms().categories.terms).toEqual({ news: { label: 'News', description: 'Studio news.' }, events: { label: 'Events', description: 'What is on.' } });
-    expect(terms().tags.terms.news).toEqual({ label: 'News' });
+    expect(terms().tags.terms.news).toEqual({ label: 'News', description: 'Imported tag words.' });
     // One cleared with "", the other kept; a grouping relabelled in the same call keeps its terms.
-    expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'posts', taxonomies: [{ id: 'categories', label: 'Topics' }], termDescriptions: [{ taxonomyId: 'categories', termId: 'news', description: '' }] })).ok).toBe(true);
+    expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'posts', taxonomies: [{ id: 'categories', label: 'Topics' }], categoryDescriptions: [{ termId: 'news', description: '' }] })).ok).toBe(true);
     expect(terms().categories).toEqual({ label: 'Topics', terms: { news: { label: 'News' }, events: { label: 'Events', description: 'What is on.' } } });
     expect(now().collections.posts.entries.en_spring.terms).toEqual({ categories: ['news', 'events'], tags: ['news'] });
   });
 
-  it('refuses a term or grouping the collection lacks, and one named twice', async () => {
+  it('refuses a category the collection lacks (a tag included), and one named twice', async () => {
     const { h, now } = host(site());
     const before = now();
     const bad = async (rows: unknown[], message: RegExp) => {
-      const r = await tool(h, 'define_collection', { action: 'update', collectionId: 'posts', termDescriptions: rows });
+      const r = await tool(h, 'define_collection', { action: 'update', collectionId: 'posts', categoryDescriptions: rows });
       expect(r.ok, JSON.stringify(rows)).toBe(false);
       expect(r.content.error?.message, JSON.stringify(rows)).toMatch(message);
     };
-    await bad([{ taxonomyId: 'categories', termId: 'gone', description: 'X' }], /no term "gone"/);
-    await bad([{ taxonomyId: 'skills', termId: 'news', description: 'X' }], /no grouping "skills"/);
-    await bad([{ taxonomyId: 'tags', termId: 'news', description: 'X' }, { taxonomyId: 'tags', termId: 'news', description: 'Y' }], /given twice/);
+    await bad([{ termId: 'gone', description: 'X' }], /no category "gone"\. Its categories: news, events/);
+    await bad([{ termId: 'news', description: 'X' }, { termId: 'news', description: 'Y' }], /given twice/);
     expect(now()).toBe(before);
   });
 });
@@ -346,5 +384,101 @@ describe('where the new tools are offered', () => {
     const ask = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false, ask: true });
     for (const run of [page, ask]) expect(run.tools.map((t) => t.name)).not.toContain('reorder_collection_entries');
     for (const run of [page, ask]) expect(run.tools.map((t) => t.name)).not.toContain('update_collection_term');
+  });
+});
+
+describe('reads the new tools make out of date, in the context budget', () => {
+  const user = (text: string): import('@agent/types').CanonicalItem => ({ kind: 'user', text });
+  const asks = (id: string, name: string, args: unknown): import('@agent/types').CanonicalItem => ({ kind: 'assistant', text: '', toolCalls: [{ id, name, arguments: JSON.stringify(args) }] });
+  const answer = (id: string, name: string, content: unknown): import('@agent/types').CanonicalItem => ({ kind: 'tool_result', callId: id, name, content: JSON.stringify(content) });
+  const list = (collectionId: string) => ({ revision: 1, collectionId, total: 12, offset: 0, next: 10, entries: [{ entryId: 'en_member01', title: 'x'.repeat(6000) }] });
+  const read = (collectionId: string, entryId: string) => ({ revision: 1, collectionId, entryId, title: 'T', categories: ['News'], format: 'markdown', length: 3000, offset: 0, next: null, text: 'y'.repeat(6000) });
+  const superseded = (item: unknown) => typeof (JSON.parse((item as { content: string }).content) as { superseded?: unknown }).superseded === 'string';
+
+  it('gives up a list of a collection once it is reordered, and a post’s read once one of its terms is renamed, keeping the others', () => {
+    const items = [
+      user('Put Member 3 first in Team, and rename News'),
+      asks('a', 'list_collection_entries', { collectionId: 'team' }),
+      answer('a', 'list_collection_entries', list('team')),
+      asks('b', 'list_collection_entries', { collectionId: 'posts' }),
+      answer('b', 'list_collection_entries', list('posts')),
+      asks('c', 'read_collection_entry', { collectionId: 'posts', entryId: 'en_spring' }),
+      answer('c', 'read_collection_entry', read('posts', 'en_spring')),
+      asks('d', 'read_collection_entry', { collectionId: 'team', entryId: 'en_member01' }),
+      answer('d', 'read_collection_entry', read('team', 'en_member01')),
+      asks('e', 'reorder_collection_entries', { collectionId: 'team', entryIds: ['en_member03'] }),
+      answer('e', 'reorder_collection_entries', { ok: true, revision: 2, collectionId: 'team', order: 'manual', first: [] }),
+      asks('f', 'update_collection_term', { collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', label: 'Studio news' }),
+      answer('f', 'update_collection_term', { ok: true, revision: 3, collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news' }),
+      asks('g', 'read_project', {}),
+      answer('g', 'read_project', { revision: 3, ok: true }),
+      asks('h', 'read_project', {}),
+      answer('h', 'read_project', { revision: 3, ok: true })
+    ];
+    applyContextBudget(items, { system: 'system', tools: [], capabilities: { contextWindowTokens: 4000, maxOutputTokens: 500 }, isMutation: (n) => n === 'reorder_collection_entries' || n === 'update_collection_term', revision: 3 });
+    expect(superseded(items[2])).toBe(true); // the Team list, reordered since
+    expect(superseded(items[4])).toBe(false); // the Posts list: its order stayed
+    expect(superseded(items[6])).toBe(true); // a post's read naming a renamed term
+    expect(superseded(items[8])).toBe(false); // a Team member's read: Team's terms stayed
+  });
+});
+
+describe('the project checks the new grants itself', () => {
+  it('refuses a reorder or a term change without its grant, with another one, or beside anything else, applying nothing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-reach-'));
+    try {
+      const s = await ProjectSession.create(dir, site());
+      const ai = { label: 'AI', source: 'ai' as const };
+      const ids = orderedEntries(s.state.collections.team).map((e) => e.id).reverse();
+      const reorder = { type: 'entry.reorder', collectionId: 'team', entryIds: ids } as EditOperation;
+      const rename = { type: 'collection.renameTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', label: 'Studio news', newTermId: 'news' } as EditOperation;
+      const before = structuredClone(s.state.collections);
+      const revision = s.revision;
+      const refused = async (ops: EditOperation[], collectionWrite?: Parameters<typeof collectionGrantRefusal>[1]) => {
+        const r = await s.apply({ operations: ops }, { ...ai, ...(collectionWrite ? { collectionWrite } : {}) });
+        expect(r, JSON.stringify(ops)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH' } });
+      };
+      await refused([reorder]);
+      await refused([rename]);
+      await refused([reorder], { kind: 'term', collectionId: 'team', taxonomyId: 'categories', termId: 'news', action: 'rename', label: 'Studio news' });
+      await refused([rename], { kind: 'order', collectionId: 'posts', entryIds: null });
+      await refused([reorder, rename], { kind: 'order', collectionId: 'team', entryIds: ids });
+      await refused([rename], { kind: 'term', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'remove' });
+      expect(s.state.collections).toEqual(before);
+      expect(s.revision).toBe(revision);
+      // Each tool's own batch lands.
+      expect((await s.apply({ operations: [reorder] }, { ...ai, collectionWrite: { kind: 'order', collectionId: 'team', entryIds: ids } })).error).toBeUndefined();
+      expect(s.state.collections.team.settings.entryOrder).toEqual(ids);
+      expect((await s.apply({ operations: [rename] }, { ...ai, collectionWrite: { kind: 'term', collectionId: 'posts', taxonomyId: 'categories', termId: 'news', action: 'rename', label: 'Studio news' } })).error).toBeUndefined();
+      expect(s.state.collections.posts.settings.taxonomies.categories.terms.news.label).toBe('Studio news');
+      await s.close();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('a small model’s request about a collection’s index or terms', () => {
+  it('counts as a collection request in a project with one, so define_collection is offered', () => {
+    const state = site();
+    for (const text of ['Disable tag archives', 'Show six items per archive page', 'Rename the News category', 'Remove the unused tags']) expect(asksForCollection(text, state), text).toBe(true);
+    // A project without a collection has no index or terms to change.
+    const plain = createStarterState('business', 'Riverside Studio', false);
+    expect(asksForCollection('Disable tag archives', plain)).toBe(false);
+    expect(asksForCollection('Make the hero teal', state)).toBe(false);
+  });
+
+  it('a run that can make a collection gets the order and term tools only once the project has one', () => {
+    const plain = createStarterState('business', 'Riverside Studio', false);
+    const native = { toolCalling: 'native' as const, contextWindowTokens: 200000 };
+    const empty = toolsForRun({ state: plain, selection: null, capabilities: native, codeEnabled: false, definitionOps: false }).tools.map((t) => t.name);
+    expect(empty).toContain('upsert_collection_entry');
+    expect(empty).not.toContain('reorder_collection_entries');
+    expect(empty).not.toContain('update_collection_term');
+    const open = toolsForRun({ state: site(), selection: null, capabilities: native, codeEnabled: false, definitionOps: false }).tools;
+    const reorder = open.find((t) => t.name === 'reorder_collection_entries')!.parameters as { properties: Record<string, { enum?: string[]; type?: string }> };
+    // Offered define_collection, it names any collection, the one the run makes included (#1952).
+    expect(reorder.properties.collectionId.enum).toBeUndefined();
+    expect(open.map((t) => t.name)).toContain('update_collection_term');
   });
 });

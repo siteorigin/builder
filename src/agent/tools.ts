@@ -638,6 +638,8 @@ export function asksForSource(text: string, state?: ProjectState): boolean {
 export function asksForCollection(text: string, state?: ProjectState): boolean {
   if (/\b(?:collections?|entries|entry|team members?|staff|directory|records?|loop|blogs?|blogging)\b/i.test(text)) return true;
   if (/\b(?:write|draft|publish)\s+(?:\S+\s+){0,3}?posts?\b/i.test(text)) return true;
+  // A collection's index settings and terms (#1953), in a project that has one to change.
+  if (Object.keys(state?.collections ?? {}).length && /\b(?:archives?|categor(?:y|ies)|tags?|pagination|per page|page size)\b/i.test(text)) return true;
   const fold = (s: string) => s.normalize('NFKC').toLowerCase();
   const words = fold(text);
   const named = (n: unknown) => {
@@ -719,17 +721,16 @@ function siteLayoutTools(state: ProjectState, focused: boolean, open = false): T
   ];
 }
 
-/** The tools that write a post, order a collection's entries and rename or remove a term (#1953), while the project has
- *  a collection to write in, or `open` (#1952): in a run offered define_collection, from its first step, naming any
- *  collection. */
+/** The tool that writes a post, while the project has a collection to write one in, or `open` (#1952): in a run offered
+ *  define_collection, from its first step, naming any collection. Beside it, while the project has a collection whose
+ *  entries and terms already exist, the tools that order its entries and rename or remove a term (#1953): a run that only
+ *  makes a collection never needs them, and their schemas stay out of its window. */
 function entryWrite(state: ProjectState, open = false): ToolDefinition[] {
   if (!open && !hasCollections(state)) return [];
+  const upsert: ToolDefinition = { name: 'upsert_collection_entry', ...describe('upsert_collection_entry'), parameters: collectionToolSchemas(state, undefined, open).upsert };
+  if (!hasCollections(state)) return [upsert];
   const companions = collectionCompanionSchemas(state, open);
-  return [
-    { name: 'upsert_collection_entry', ...describe('upsert_collection_entry'), parameters: collectionToolSchemas(state, undefined, open).upsert },
-    { name: 'reorder_collection_entries', ...describe('reorder_collection_entries'), parameters: companions.reorder },
-    { name: 'update_collection_term', ...describe('update_collection_term'), parameters: companions.term }
-  ];
+  return [upsert, { name: 'reorder_collection_entries', ...describe('reorder_collection_entries'), parameters: companions.reorder }, { name: 'update_collection_term', ...describe('update_collection_term'), parameters: companions.term }];
 }
 
 /**
