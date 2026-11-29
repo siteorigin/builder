@@ -7,7 +7,7 @@
  */
 import { z } from 'zod';
 import { DIVIDER_SHAPES, STYLE_SCOPES, STYLE_STATES, isBinding, type ComponentDefinition, type GraphNode, type NodeTree, type ProjectState, type PropSchema, type StateAction } from '@shared/types';
-import { BACKGROUND_IMAGE, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
+import { BACKGROUND_IMAGE, STYLE_PROP_REF, STYLE_TOKEN_REF, type EditOperation } from '@shared/ops';
 import { CONTAINER_SCOPE_HELP, STATE_STYLE_WORDS, STYLE_PROPS, isStateStyleProp, stateStyleError } from '@shared/styles';
 import { axesOf } from '@shared/variants';
 import { bindingSlots, declaredState, enclosingList, normalizePropSchema } from '@engine/schema';
@@ -122,7 +122,7 @@ export const DEFINITION_ARGS = {
       scope: z.enum(STYLE_SCOPES),
       state: z.enum(STYLE_STATES).optional(),
       styles: z
-        .array(z.object({ property: z.string(), value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, z.null()]) }).strict())
+        .array(z.object({ property: z.string(), value: z.union([z.string(), z.number(), z.boolean(), STYLE_TOKEN_REF, BACKGROUND_IMAGE, STYLE_PROP_REF, z.null()]) }).strict())
         .min(1)
         .max(12)
     })
@@ -153,7 +153,7 @@ export const DEFINITION_DESCRIPTIONS: Record<DefinitionToolName, string> = {
   manage_component_state:
     'Change the component\'s UI state, which each placement holds and visitors change with its buttons (tabs, a toggle, a dialog, steps): add a variable (a camelCase name; type "boolean" for yes/no, "enum" with its option values, or "item" with the list property whose active item it holds), remove one nothing uses, or set what clicking a button does (on_click: op "set" with a value, "toggle" a yes/no state, "next" or "prev" through a choice\'s options or a list\'s items, "select" for a button in a repeat of an item state\'s list to make its own item active, "none" to clear). Then show each panel only for one value with bind_definition_field: field "when", binding {"$state": name} and eq the value; for an item state, content in any repeat of its list with binding {"$state": name} and no eq shows only for the active item.',
   style_definition_element:
-    'Style a node of the design, by nodeId or by one of its parts. Without variant this is the base style every placement starts from; with variant { axis, option } it is that option\'s rule, which applies only to placements that choose it. scope "phone", "tablet" or "desktop" styles one screen size, "base" all; state "hover", "focus" or "active" styles that state only (' + STATE_STYLE_WORDS + '); "groupHover" or "groupFocus" while the nearest interaction group around it (edit_definition_node content interactionGroup) is hovered or holds focus, and may also shift, scale and rotate it. Prefer token values such as {"token":"space.lg"}; null clears a value.',
+    'Style a node of the design, by nodeId or by one of its parts. Without variant this is the base style every placement starts from; with variant { axis, option } it is that option\'s rule, which applies only to placements that choose it. scope "phone", "tablet" or "desktop" styles one screen size, "base" all; state "hover", "focus" or "active" styles that state only (' + STATE_STYLE_WORDS + '); "groupHover" or "groupFocus" while the nearest interaction group around it (edit_definition_node content interactionGroup) is hovered or holds focus, and may also shift, scale and rotate it. Prefer token values such as {"token":"space.lg"}; an element\'s style can instead follow one of the component\'s site style properties (type token), {"$prop": name}, so each placement\'s choice paints it; null clears a value.',
   add_definition_variant: 'Add a variant option that placements can choose, on an axis such as tone or layout. Then style it with style_definition_element and its variant.',
   insert_definition_node:
     "Add an element to the design inside one of its containers (at index among its children, by default the end): a heading, paragraph, button, image, icon, divider (a plain line, or a decorative angle, wave or icon band), badge (a pill label with an optional leading icon), figure (an image with a caption) or a layout container. The result names the new node's nodeId, to bind, style or expose in the next step.",
@@ -167,7 +167,7 @@ export const DEFINITION_BRIEFS: Record<DefinitionToolName, string> = {
   manage_component_prop: 'add a property (camelCase name), set an existing default, or remove one.',
   manage_component_state: 'add UI state (boolean, enum with options, or item with a list), remove one, or on_click: what a button does (set a value, toggle, next, prev, select its item, none). Show panels with bind_definition_field when {"$state": name} eq a value (an item state: no eq, in a repeat of its list).',
   style_definition_element:
-    'Without variant: the base style; with variant: that option\'s rule. scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; null clears.',
+    'Without variant: the base style; with variant: that option\'s rule. scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}, or {"$prop":name} to follow a token property; null clears.',
   add_definition_variant: 'A new option placements can choose; style it next with style_definition_element.',
   insert_definition_node: 'A new element inside a container (index: its position, default the end). The result names its nodeId.',
   remove_definition_node: 'Removes it and what is inside it from every placement.'
@@ -374,6 +374,11 @@ export function definitionTools(state: ProjectState, target: DefinitionTarget): 
   const parts = Object.keys(def.parts).filter((p) => styled.includes(def.parts[p].nodeId));
   const axes = axesOf(def);
   const fallback = styleDefault(s, target);
+  // An element's own and option rules may follow one of the component's site style properties.
+  const tokenProps = Object.keys(def.properties).filter((k) => def.properties[k].type === 'token');
+  const followed: JsonSchema = closed({ $prop: { type: 'string', enum: tokenProps, description: "One of the component's site style properties, of a group the style takes: each placement's choice paints it." } }, ['$prop']);
+  const values = STYLE_VALUE.anyOf as JsonSchema[];
+  const nodeStyles = tokenProps.length ? { ...styleProps, styles: { ...styleProps.styles, items: closed({ property: { type: 'string', enum: STYLE_PROPS.map((p) => p.id) }, value: { anyOf: [...values.slice(0, -1), followed, values[values.length - 1]] } }, ['property', 'value']) } } : styleProps;
   if (styled.length)
     tools.push({
       ...describe('style_definition_element'),
@@ -384,7 +389,7 @@ export function definitionTools(state: ProjectState, target: DefinitionTarget): 
           ...(axes.length
             ? { variant: { ...oneOf(axes.map(([axis, a]) => closed({ axis: { type: 'string', enum: [axis] }, option: { type: 'string', enum: Object.keys(a.options) } }, ['axis', 'option']))), description: "A variant option's rule instead of the base style." } }
             : {}),
-          ...styleProps
+          ...nodeStyles
         },
         ['scope', 'styles']
       )

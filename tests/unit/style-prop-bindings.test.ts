@@ -85,7 +85,12 @@ describe('managed design styles that follow site style properties (#1801)', () =
 
   it('paints each placement with its own choice: the rule reads a variable each bound element sets from the property', async () => {
     const { s, defId, owner, heading, button } = badge();
-    const styled = applyOperations(s, [style(owner, heading, 'color', { $prop: 'accent' }), style(owner, button, 'background', { $prop: 'accent' }, { state: 'hover', variant: 'loud', axis: 'tone' })]).state;
+    const styled = applyOperations(s, [
+      style(owner, heading, 'color', { $prop: 'accent' }),
+      style(owner, button, 'background', { $prop: 'accent' }, { state: 'hover', variant: 'loud', axis: 'tone' }),
+      // A button with nowhere to go shows visitors nothing.
+      { type: 'node.setContent', owner, nodeId: button, field: 'link', value: { type: 'url', target: 'https://example.com/' } }
+    ]).state;
     const r = applyOperations(styled, [
       { type: 'node.insert', owner: home(styled), definitionId: defId },
       { type: 'node.insert', owner: home(styled), definitionId: defId, props: { accent: { token: 'color.accent' } } }

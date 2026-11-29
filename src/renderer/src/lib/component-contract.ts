@@ -6,7 +6,8 @@
 import type { ComponentDefinition, GraphNode, PartDef, ProjectState, PropSchema, ScalarPropSchema, VariantAxis } from '@shared/types';
 import { isBinding } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { acceptedTypes, bindingProblem, bindingSites, isProtoKey, type BindField } from '@engine/schema';
+import { acceptedTypes, bindingProblem, bindingSites, isProtoKey, styleBindingSites, type BindField } from '@engine/schema';
+import { STYLE_PROP_MAP } from '@shared/styles';
 import { instancesOf } from '@engine/tree';
 import { richTextToPlain, toRichText } from '@shared/richtext';
 import { fieldsOf, optionalSchema } from '@shared/required';
@@ -193,6 +194,12 @@ export function propertyUses(def: ComponentDefinition, prop: string): string[] {
     if (!('$prop' in site.binding) || site.binding.$prop !== prop) continue;
     const what = site.field === 'prop' ? `“${site.prop}” input` : (USE_WORDS[site.field] ?? site.field);
     const text = `${nodeName(site.node)} ${what}`;
+    if (!out.includes(text)) out.push(text);
+  }
+  // A style that follows it: "Heading text color", "Button background".
+  for (const site of styleBindingSites(def)) {
+    if (site.prop !== prop || !site.node) continue;
+    const text = `${nodeName(site.node)} ${Object.hasOwn(STYLE_PROP_MAP, site.property) ? STYLE_PROP_MAP[site.property].label.toLowerCase() : site.property}`;
     if (!out.includes(text)) out.push(text);
   }
   return out;
