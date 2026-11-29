@@ -2052,7 +2052,7 @@ export class Orchestrator {
     const collectionAsked = !ask && (asksForCollection(userMsg.text, session.state) || (CONTINUE.test(userMsg.text) && !!request && asksForCollection(request, session.state)));
     const sourceAsked = asksForSource(userMsg.text, session.state) || (CONTINUE.test(userMsg.text) && !!request && asksForSource(request, session.state));
     const performanceAsked = asksForPerformance(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksForPerformance(request));
-    /** The author asks to find words, or change them wherever they are (#1948): a small run is then offered the site-wide search and replace. */
+    /** The author asks to find words, or change them wherever they are (#1948): only then is a run that may change the site offered the site-wide search and replace. */
     const contentAsked = asksToFindText(userMsg.text) || (CONTINUE.test(userMsg.text) && !!request && asksToFindText(request));
     /** The author asks to go to a page (#1357): only then is the run offered open_page. A collaborator's request never moves the host's editor. */
     const pageAsked = !run.delegation && asksToOpenPage(userMsg.text, session.state);

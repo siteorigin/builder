@@ -8438,8 +8438,7 @@ describe('a theme component’s code changed on a project copy (#1078)', () => {
         return [call('p1', 'apply_source_patch', patch(fork, read, { source: `${sourceOf(session.state, fork)}\n<!-- tidied -->\n` }))];
       },
       () => finish('Done.')
-      // Two reads of the long header source beside the whole tool set.
-    ], { prepare: headerWithOwnNames, capabilities: { contextWindowTokens: 110_000 } });
+    ], { prepare: headerWithOwnNames });
     session = env.session;
     const { result } = await env.run('Tidy the header code');
     expect(resultOf(env.adapter.requests[1])).toMatchObject({ ok: true, results: [{ definitionId: fork, moved: 1, of: 1 }] });

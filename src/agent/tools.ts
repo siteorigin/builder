@@ -668,8 +668,8 @@ const CONTENT_TOOLS: ToolName[] = ['search_site_content', 'replace_site_text'];
 const contentTools = (): ToolDefinition[] => CONTENT_TOOLS.map(plainTool);
 
 /**
- * Whether a request typed into the chat asks to find words or change them wherever they are (#1948): a small model is
- * offered search_site_content and replace_site_text only then, keeping its window for the rest otherwise.
+ * Whether a request typed into the chat asks to find words or change them wherever they are (#1948): a run that may
+ * change the site is offered search_site_content and replace_site_text only then, keeping its window for the rest otherwise.
  */
 export const asksToFindText = (text: string): boolean =>
   /\b(?:find|search|look(?:ing)? for|occurrences?|instances?|mentions?|mentioned|appears?|appearing|replace[sd]?|replacing|rename[sd]?|renaming|swap|everywhere|throughout|wherever|(?:across|on) (?:the (?:whole |entire )?(?:site|website)|all pages|every page)|every (?:page|mention|place|time)|all (?:pages|mentions|places|instances|occurrences)|(?:change|update|correct|fix) (?:all|every)|now (?:called|named|known as))\b/i.test(text) ||
@@ -963,8 +963,8 @@ function runTools(opts: {
   performanceRequest?: boolean;
   /** The run is a live-session collaborator's (#769): it reads nothing of the author's own exports. */
   delegated?: boolean;
-  /** The request asks to find words or change them wherever they are (see asksToFindText): a small run that may change
-   *  the site is offered the site-wide search and replace, which it otherwise leaves out to keep its window. A question
+  /** The request asks to find words or change them wherever they are (see asksToFindText): a run that may change the
+   *  site is offered the site-wide search and replace, which it otherwise leaves out to keep its window. A question
    *  always has the search. */
   contentRequest?: boolean;
 }): RunTools {
@@ -1013,8 +1013,8 @@ function runTools(opts: {
     return { tools: [...micro, definitionRead(opts.definitionTarget.definitionId), ...reads, plainTool('search_assets'), plainTool('request_clarification')], mode: 'definition', focused };
   }
   const general = toolDefinitions({ codeEnabled, definitionOps });
-  // Words found and replaced across the site: a small model gets them only when the request asks.
-  const content = !focused || opts.contentRequest ? contentTools() : [];
+  // Words found and replaced across the site: a run gets them only when the request asks, whatever its window.
+  const content = opts.contentRequest ? contentTools() : [];
   // An installed theme component the run needs a newer version of is updated first: offered while there is one this run
   // may update and then change with the tools it has.
   const update = (reach: UpdateReach) => themeUpdateTools(state, reach);
@@ -1026,7 +1026,7 @@ function runTools(opts: {
     // A whole placement's list, or a loop in it, is connected to a collection with its own tool (the raw operations are never offered).
     const lists = whole ? connectListTools(state, selection.owner) : [];
     // A selection inside a component's design changes no site content Find reads.
-    if (!micro) return { tools: [...mine(false), ...general, ...(selection.owner.kind === 'component' ? [] : contentTools()), ...lists], mode: 'general', focused: false };
+    if (!micro) return { tools: [...mine(false), ...general, ...(selection.owner.kind === 'component' ? [] : content), ...lists], mode: 'general', focused: false };
     // An image can only be chosen by its asset ID, so a selection with one (a background image included), or a request that attached images, can
     // also look them up and ask the user to choose between them by sight.
     const assets = usesAsset(state, micro) || selectionTakesBackground(state, selection) || opts.attachedImages ? general.filter((t) => t.name === 'search_assets' || t.name === 'request_clarification') : [];

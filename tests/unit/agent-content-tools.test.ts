@@ -314,16 +314,16 @@ describe('which runs are offered the tools', () => {
   const names = (opts: Partial<Parameters<typeof toolsForRun>[0]>, small = false) =>
     toolsForRun({ state, selection: null, capabilities: small ? { toolCalling: 'constrained-json', contextWindowTokens: 32_000 } : { toolCalling: 'native', contextWindowTokens: 400_000 }, codeEnabled: false, definitionOps: false, ...opts }).tools.map((t) => t.name);
 
-  it('a question searches and never replaces; an edit of the site, a page or a selection does both', () => {
+  it('a question searches and never replaces; an edit of the site, a page or a selection that asks for them does both', () => {
     const selection = selectionTarget({ owner: { kind: 'page', id: state.site.homePageId }, instancePath: [], nodeId: state.pages[state.site.homePageId].rootIds[0] });
     for (const small of [false, true]) {
-      // A small model's window keeps them for a request that asks to find or replace words.
-      const asked = small ? { contentRequest: true } : {};
+      // Every model's window keeps them for a request that asks to find or replace words.
+      const asked = { contentRequest: true };
       expect(names({ ask: true }, small)).toContain('search_site_content');
       expect(names({ ask: true, ...asked }, small)).not.toContain('replace_site_text');
       for (const opts of [{}, { page: { route: '/' } }, { selection }]) {
         expect(names({ ...opts, ...asked }, small)).toEqual(expect.arrayContaining(['search_site_content', 'replace_site_text']));
-        if (small) expect(names(opts, small)).not.toContain('search_site_content');
+        expect(names(opts, small)).not.toContain('search_site_content');
       }
     }
   });
