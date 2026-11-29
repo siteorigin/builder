@@ -6,7 +6,7 @@ import type { PerformanceStatus } from './performance';
 import type { RecordTable } from './record-table';
 import type { ReviewCaptureProgress, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
-import type { AltReview, ElementRef, OwnerRef, ProjectState } from './types';
+import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
@@ -1998,13 +1998,13 @@ export interface BuilderApi {
      * without writing anything. Null when the chooser was closed or no project is open.
      */
     /** `single`: the chooser takes one file (an image answering the AI's question, #1968). */
-    reviewImport(paths?: string[], only?: 'image' | 'font' | 'document', single?: boolean): Promise<ImportReview | null>;
+    reviewImport(paths?: string[], only?: AssetRecord['kind'], single?: boolean): Promise<ImportReview | null>;
     /**
      * Import files (the file chooser, unless `paths` are given). `choices` carries what the author confirmed in a
      * review: which photos become web-sized copies, and the opening the review was made in. `note` says what was
      * done differently from what was asked (a copy that would be no smaller), without anything having failed.
      */
-    importAssets(paths?: string[], only?: 'image' | 'font' | 'document', choices?: ImportChoices): Promise<{ ok: boolean; assetIds: string[]; /** Fonts already in the library whose missing file the import put back (#1425). */ restoredAssetIds?: string[]; message?: string; note?: string }>;
+    importAssets(paths?: string[], only?: AssetRecord['kind'], choices?: ImportChoices): Promise<{ ok: boolean; assetIds: string[]; /** Fonts already in the library whose missing file the import put back (#1425). */ restoredAssetIds?: string[]; message?: string; note?: string }>;
     /**
      * Write images pasted with no file of their own (a screenshot on the clipboard) where importAssets can read them
      * (#1410): PNG, JPEG, GIF, WebP or AVIF, at most four. Release the batch once the import is done with its paths.

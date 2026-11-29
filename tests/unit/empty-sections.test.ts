@@ -58,7 +58,7 @@ describe('sections with no content (#881)', () => {
     expect(found.map((d) => d.message)).toEqual([
       'Home: the Gallery “Recent projects” has no images to show visitors. Choose its images from Assets, or remove the section.',
       'Home: the Carousel “Featured projects” has no slides to show visitors. Choose its slides from Assets, or remove the section.',
-      'Home: the Video “Take a look around” has no video to show visitors. Paste the address of a YouTube or Vimeo video, or remove the section.',
+      'Home: the Video “Take a look around” has no video to show visitors. Choose a video from Assets, or paste the address of one, or remove the section.',
       'Home: the News list “Latest news” has no articles to show visitors. Publish a dated article that news lists show, or remove the section.',
       'Home: the Page list “Selected work” has no pages to show visitors. Choose the pages it links to, or remove the section.'
     ]);
@@ -84,7 +84,7 @@ describe('sections with no content (#881)', () => {
     const { s, placed } = managedWith('media.gallery', 'media.video');
     const [gallery, video] = placed;
     gallery.props.images = [{ id: 'i1', image: { src: 'https://example.com/a.jpg', alt: 'A' }, caption: '', action: 'none', link: { type: 'none', target: '' } }];
-    video.props.url = 'https://www.youtube.com/watch?v=dQw4w9WgXcQ';
+    video.props.url = { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' };
     expect(emptySections(s, home(s))).toEqual([]);
     expect(health(s)).toEqual([]);
     expect(emptySectionWarnings(s)).toEqual([]);
@@ -92,8 +92,20 @@ describe('sections with no content (#881)', () => {
 
   it('reports a Video whose address is not one its player can play', () => {
     const { s, placed } = managedWith('media.video');
-    placed[0].props.url = 'https://example.com/our-tour.mp4';
+    placed[0].props.url = { url: 'https://example.com/our-tour.html' };
     expect(emptySections(s, home(s)).map((e) => [e.nodeId, e.what])).toEqual([[placed[0].id, 'video']]);
+    // Nor a library video that is no longer in Assets (#1899).
+    placed[0].props.url = { assetId: 'a_gone' };
+    expect(emptySections(s, home(s)).map((e) => [e.nodeId, e.what])).toEqual([[placed[0].id, 'video']]);
+  });
+
+  it('says nothing of a Video playing a video file, from the web or from Assets (#1899)', () => {
+    const { s, placed } = managedWith('media.video');
+    placed[0].props.url = { url: 'https://media.example.com/our-tour.mp4' };
+    expect(emptySections(s, home(s))).toEqual([]);
+    s.assets.assets.a_tour = { id: 'a_tour', name: 'Our tour', file: 'static/assets/our-tour-1a2b3c4d.webm', mime: 'video/webm', bytes: 1000, hash: 'h', kind: 'video', createdAt: '2026-11-29T00:00:00Z' };
+    placed[0].props.url = { assetId: 'a_tour' };
+    expect(emptySections(s, home(s))).toEqual([]);
   });
 
   it('reports a page list whose cards all lead nowhere, and not one with a card for a page of the site', () => {

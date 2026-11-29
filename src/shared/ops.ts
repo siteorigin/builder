@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { FONT_FAMILY_RE, FONT_WEIGHT_RE } from './fonts';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS } from './document-files';
+import { VIDEO_EXTENSIONS, VIDEO_FORMATS } from './video-files';
 import { sha256Hex } from './sha256';
 import { COMPONENT_CATEGORIES, DIVIDER_SHAPES, LINK_RELS, OVERLAY_MODES, SLOT_PRIMITIVES, STYLE_SCOPES, STYLE_STATES } from './types';
 import { CONTAINER_SCOPE_HELP } from './styles';
@@ -256,9 +257,9 @@ const DESIGN_NODE = z.discriminatedUnion('kind', [
 ]);
 
 /** Only files written by the importer, inside static/assets/. */
-const ASSET_FILE = z.string().regex(new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|webp|gif|avif|svg|woff2?|${DOCUMENT_EXTENSIONS.join('|')})$`));
-/** A library file's new type: a picture, or one of the document formats. */
-const RELINK_MIME = z.string().regex(new RegExp(`^(image/[a-z0-9.+-]+|${Object.values(DOCUMENT_FORMATS).map((f) => f.mime.replace(/[.+]/g, '\\$&')).join('|')})$`));
+const ASSET_FILE = z.string().regex(new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|webp|gif|avif|svg|woff2?|${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS].join('|')})$`));
+/** A library file's new type: a picture, one of the document formats, or a video format. */
+const RELINK_MIME = z.string().regex(new RegExp(`^(image/[a-z0-9.+-]+|${[...Object.values(DOCUMENT_FORMATS), ...Object.values(VIDEO_FORMATS)].map((f) => f.mime.replace(/[.+]/g, '\\$&')).join('|')})$`));
 /** A picture's responsive copies: each a width and an importer-named file, whose extension says its format. */
 const ASSET_VARIANTS = z.array(z.object({ width: z.number().int().positive(), file: z.string().regex(/^static\/assets\/[a-z0-9][a-z0-9-]*\.(jpg|png|webp|avif)$/) }));
 /** A crop and turn of a library image (shared/image-edit.ts): a quarter turn clockwise, then a crop of whole pixels. */
@@ -1105,7 +1106,7 @@ export const OPERATION_SCHEMAS = {
       .record(z.string(), z.unknown())
       .optional()
       .describe(
-        'Property schema: { propName: { type, label, default } }. Types: string, richtext, number, boolean, enum (options), link, image, icon, choices, list (itemLabel, fields), table (default { columns, rows }). required: true marks a value the component cannot render without: neither its default nor any placement may leave it empty. A richtext property or list field reaches the code as one string per paragraph or list item with **bold** and *italic*, unless it declares codeForm: "blocks", which passes structured blocks to render with <RichText value={...} /> imported from "../runtime/RichText.svelte" (links, lists and headings included).'
+        'Property schema: { propName: { type, label, default } }. Types: string, richtext, number, boolean, enum (options), link, image, video, icon, choices, list (itemLabel, fields), table (default { columns, rows }). required: true marks a value the component cannot render without: neither its default nor any placement may leave it empty. A richtext property or list field reaches the code as one string per paragraph or list item with **bold** and *italic*, unless it declares codeForm: "blocks", which passes structured blocks to render with <RichText value={...} /> imported from "../runtime/RichText.svelte" (links, lists and headings included).'
       )
   }),
   'component.updateSource': z.object({
@@ -1316,7 +1317,7 @@ export const OPERATION_SCHEMAS = {
     asset: z.object({
       id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/), name: z.string().max(200),
       file: ASSET_FILE, mime: z.string(), bytes: z.number(), width: z.number().optional(), height: z.number().optional(),
-      hash: z.string(), kind: z.enum(['image', 'font', 'document']), createdAt: z.string(), variants: ASSET_VARIANTS.optional(), copiesPending: z.literal(true).optional(), description: z.string().optional(), altSuggestion: z.string().optional(),
+      hash: z.string(), kind: z.enum(['image', 'font', 'document', 'video']), createdAt: z.string(), variants: ASSET_VARIANTS.optional(), copiesPending: z.literal(true).optional(), description: z.string().optional(), altSuggestion: z.string().optional(),
       font: FONT_FACE.optional(), originalName: z.string().max(255).optional()
     })
   }),

@@ -15,7 +15,7 @@ import { normalizeProp } from './values';
 import { declaredTokens } from './tokens';
 import { ICONS } from '@shared/icons';
 
-const PROP_TYPES = ['string', 'richtext', 'number', 'boolean', 'enum', 'link', 'image', 'icon', 'choices', 'token', 'list', 'table', 'object'] as const;
+const PROP_TYPES = ['string', 'richtext', 'number', 'boolean', 'enum', 'link', 'image', 'video', 'icon', 'choices', 'token', 'list', 'table', 'object'] as const;
 /** The property types a live session's Copy Editor may be allowed to change (see engine/copy-editor.ts). */
 const COPY_EDITABLE_TYPES: readonly string[] = ['string', 'richtext', 'image'];
 /** Token groups a token property can choose from. A text style is several values at once, so no style can bind one. */
@@ -200,6 +200,9 @@ export function normalizePropSchema(raw: unknown, state: ProjectState, name: str
       break;
     case 'image':
       out.default = { assetId: null, alt: '' };
+      break;
+    case 'video':
+      out.default = { url: '' };
       break;
     case 'icon':
       out.default = 'sparkles';

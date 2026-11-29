@@ -16,7 +16,8 @@ import { RUNTIME_DIR, defFile, generateProject } from '@generator/index';
 import { headingOutline, renderedContent } from '@generator/checks';
 import { pageText } from '@generator/search';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerSvelte } from '@generator/video';
-import { isVideoPlayerUrl, parseVideoUrl, videoEmbedUrl, videoFieldNotes, videoWatchUrl, type VideoSource } from '@shared/video';
+import { isVideoPlayerUrl, parsePlayerUrl, parseVideoUrl, videoEmbedUrl, videoFieldNotes, videoWatchUrl, type HostedVideo, type VideoSource } from '@shared/video';
+import type { AssetRecord } from '@shared/types';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { playerFrameAllowed, type FrameView } from '../../src/main/player-frames';
 
@@ -40,7 +41,15 @@ const ACCEPTED = [
   'https://vimeo.com/76979871#t=1m5s',
   'https://player.vimeo.com/video/76979871?h=1a2b3c4d5e&dnt=1&autoplay=1#t=65s',
   'https://vimeo.com/channels/staffpicks/76979871?h=1a2b3c4d5e',
-  'https://vimeo.com/groups/shortfilms/videos/76979871'
+  'https://vimeo.com/groups/shortfilms/videos/76979871',
+  // Video files (#1899): on the web at an https:// address, kept as given, and in the site (a library video).
+  'https://media.example.com/tour.mp4',
+  'https://media.example.com/Loop.WEBM?sig=a%2Fb&exp=1#t=2',
+  'https://cdn.example.com:8443/clips/demo.mp4',
+  '/assets/studio-tour-1a2b3c4d.mp4',
+  '/assets/loop-2-1a2b3c4d.webm',
+  // A site path shaped like a hosted address is a file of the site to both players.
+  `/youtu.be/${YT}/tour.mp4`
 ];
 /** Addresses both readers refuse. */
 const REFUSED = [
@@ -54,7 +63,15 @@ const REFUSED = [
   `https://www.you\ntube.com/watch?v=${YT}`,
   'https://vimeo.com/76979871/not-a-hash!',
   'https://vimeo.com/76979871?h=',
-  'https://example.com/tour.mp4',
+  'https://example.com/tour.html',
+  'http://example.com/tour.mp4',
+  'example.com/tour.mp4',
+  '//cdn.example.com/tour.mp4',
+  'https://example.com/watch?file=tour.mp4',
+  'https://user:pass@cdn.example.com/tour.mp4',
+  '/assets/tour.mov',
+  `/youtu.be/${YT}`,
+  '/assets/tour.mp4?x=1',
   'https://www.youtube.com/embed/videoseries?list=PL123',
   'https://www.youtube.com/embed/live_stream?channel=UC1234567890'
 ];
@@ -64,8 +81,8 @@ describe('the site’s copy of the address reader', () => {
   let dir: string;
   let site: {
     parseVideoUrl: (u: unknown) => VideoSource | null;
-    videoEmbedUrl: (s: VideoSource, o?: { autoplay?: boolean }) => string;
-    videoWatchUrl: (s: VideoSource) => string;
+    videoEmbedUrl: (s: HostedVideo, o?: { autoplay?: boolean }) => string;
+    videoWatchUrl: (s: HostedVideo) => string;
     VIDEO_PROVIDERS: Record<string, { name: string; player: string }>;
   };
   beforeAll(async () => {
@@ -77,15 +94,17 @@ describe('the site’s copy of the address reader', () => {
   afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
   it.each(ACCEPTED)('reads %j as the same video as the editor does', (url) => {
-    const ours = parseVideoUrl(url)!;
+    const ours = parsePlayerUrl(url)!;
     expect(ours).not.toBeNull();
     expect(site.parseVideoUrl(url)).toEqual(ours);
+    if (ours.provider === 'file') return;
     for (const autoplay of [false, true]) expect(site.videoEmbedUrl(ours, { autoplay })).toBe(videoEmbedUrl(ours, { autoplay }));
     expect(site.videoWatchUrl(ours)).toBe(videoWatchUrl(ours));
   });
 
   it.each(REFUSED)('refuses %j, as the editor does', (url) => {
     expect(parseVideoUrl(url)).toBeNull();
+    expect(parsePlayerUrl(url)).toBeNull();
     expect(site.parseVideoUrl(url)).toBeNull();
   });
 
@@ -101,7 +120,14 @@ describe('the site’s copy of the address reader', () => {
 describe('player addresses the preview admits', () => {
   it('admits exactly the addresses the player writes, with and without autoplay', () => {
     for (const url of ACCEPTED) {
-      const source = parseVideoUrl(url)!;
+      const source = parsePlayerUrl(url)!;
+      // A video file plays in the page's own player: no frame is ever admitted for one.
+      if (source.provider === 'file') {
+        expect(isVideoPlayerUrl(url)).toBe(false);
+        continue;
+      }
+      // Nor a file on a player's own origin.
+      expect(isVideoPlayerUrl('https://www.youtube-nocookie.com/demo.mp4')).toBe(false);
       expect(isVideoPlayerUrl(videoEmbedUrl(source))).toBe(true);
       expect(isVideoPlayerUrl(videoEmbedUrl(source, { autoplay: true }))).toBe(true);
     }
@@ -174,18 +200,22 @@ describe('the player helper', () => {
 
   it('keeps editor code out of the visitors’ copy', () => {
     const clean = videoPlayerSvelte(false);
-    expect(clean).not.toMatch(/data-so-|__siteoriginBridge|MutationObserver|siteorigin/);
+    expect(clean).not.toMatch(/data-so-|__siteoriginBridge|__siteoriginLiveViewer|MutationObserver|siteorigin|inert/);
     const dev = videoPlayerSvelte(true);
-    // Edit and the moment before the editor takes over the page never play; Edit drops a playing video.
-    expect(dev).toMatch(/if \(!window\.__siteoriginBridge \|\| document\.documentElement\.hasAttribute\('data-so-editing'\)\) return;/);
-    expect(dev).toMatch(/attributeFilter: \['data-so-editing'\]/);
+    // Edit and the moment before the editor takes over the page never play; Edit drops a playing video, and a video
+    // file there is inert, so a click on it selects the section.
+    expect(dev).toContain("const previewing = () => !document.documentElement.hasAttribute('data-so-editing') && !!(window.__siteoriginBridge || window.__siteoriginLiveViewer);");
+    expect(dev).toMatch(/if \(!previewing\(\)\) return;/);
+    expect(dev).toMatch(/attributeFilter: \['data-so-editing', 'data-so-bridge'\]/);
+    expect(dev).toMatch(/<video[\s\S]*inert=\{!live\}/);
+    expect(dev).toMatch(/if \(!live\) return void el\.pause\(\);/);
     expect(dev).toMatch(/return \(\) => watch\.disconnect\(\);/);
     expect(dev).toContain('data-so-editor-only=""');
   });
 
   it('loads the player only from the address it builds, with focus moved into it', () => {
     const clean = videoPlayerSvelte(false);
-    expect(clean).toMatch(/const src = \$derived\(video \? videoEmbedUrl\(video, \{ autoplay: true \}\) : ''\)/);
+    expect(clean).toMatch(/const src = \$derived\(video && !file \? videoEmbedUrl\(video, \{ autoplay: true \}\) : ''\)/);
     expect(clean).toMatch(/<iframe[\s\S]*bind:this=\{frame\}[\s\S]*\{src\}[\s\S]*title=\{name\}/);
     expect(clean).toContain('frame?.focus()');
     // Only a press of Play shows the player; another address shows its own button again.
@@ -223,23 +253,29 @@ describe('the Video section', () => {
   it('says which hosts it plays from and where a visitor’s browser loads the player', () => {
     const def = catalogueComponent('foundation', 'media.video')!;
     expect(def.description).toMatch(/YouTube or Vimeo/);
-    expect(def.description).toMatch(/only when they press it/);
-    expect((def.properties.url as { description?: string }).description).toMatch(/YouTube or Vimeo.*load the player from that site when they press Play/);
+    expect(def.description).toMatch(/player loads only when a visitor presses Play/);
+    expect(def.description).toMatch(/MP4 or WebM file from Assets or the web/);
+    expect(def.properties.url).toMatchObject({ type: 'video', default: { url: '' } });
+    expect((def.properties.url as { description?: string }).description).toMatch(/YouTube or Vimeo.*MP4 or WebM.*loads from that site only when a visitor presses Play/);
+    expect(def.properties.poster).toMatchObject({ type: 'image', default: { assetId: null, alt: '', decorative: true } });
+    expect(def.properties.playback).toMatchObject({ type: 'enum', default: 'controls', options: [{ value: 'controls' }, { value: 'loop' }] });
   });
 
   it('is placed after the chosen section with an empty title and address, and each is edited on its own', () => {
     const { s, owner, nodeId, node } = placed();
     expect(contact(s).rootIds.indexOf(nodeId)).toBe(1);
-    expect(node.props).toMatchObject({ heading: 'Take a look around', title: '', url: '' });
+    expect(node.props).toMatchObject({ heading: 'Take a look around', title: '' });
+    expect(node.props.url).toEqual({ url: '' });
     const titled = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'title', value: 'Tour of our studio' }]).state;
-    const both = applyOperations(titled, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: TOUR }]).state;
-    expect((both.pages[owner.id].nodes[nodeId] as InstanceNode).props).toMatchObject({ heading: 'Take a look around', title: 'Tour of our studio', url: TOUR });
+    const both = applyOperations(titled, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: { url: TOUR } }]).state;
+    expect((both.pages[owner.id].nodes[nodeId] as InstanceNode).props).toMatchObject({ heading: 'Take a look around', title: 'Tour of our studio' });
+    expect((both.pages[owner.id].nodes[nodeId] as InstanceNode).props.url).toEqual({ url: TOUR });
   });
 
   it('keeps an address it cannot play, so the author can correct it', () => {
     const { s, owner, nodeId } = placed();
-    const odd = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: 'https://example.com/tour.mp4' }]).state;
-    expect((odd.pages[owner.id].nodes[nodeId] as InstanceNode).props.url).toBe('https://example.com/tour.mp4');
+    const odd = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: { url: 'https://example.com/tour.html' } }]).state;
+    expect((odd.pages[owner.id].nodes[nodeId] as InstanceNode).props.url).toEqual({ url: 'https://example.com/tour.html' });
   });
 
   it('keeps its title and address when the theme is switched', () => {
@@ -247,7 +283,8 @@ describe('the Video section', () => {
     const alt = applyOperations(s, [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
     const node = alt.pages[owner.id].nodes[nodeId] as InstanceNode;
     expect(alt.components[node.definitionId].provenance?.pack).toBe('foundation-alt');
-    expect(node.props).toMatchObject({ title: 'Tour of our studio', url: TOUR });
+    expect(node.props).toMatchObject({ title: 'Tour of our studio' });
+    expect(node.props.url).toEqual({ url: TOUR });
     expect(usesVideo(alt)).toBe(true);
   });
 
@@ -282,16 +319,20 @@ describe('the Video section', () => {
     expect(shown.some((c) => c.source && 'prop' in c.source && c.source.prop === 'url')).toBe(false);
     expect(shown.every((c) => !c.custom)).toBe(true);
     // An address it cannot play shows no Play button, so its title is not on the page.
-    const odd = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: 'https://example.com/tour.mp4' }]).state;
+    const odd = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: 'https://example.com/tour.html' }]).state;
     expect(pageText(odd, contact(odd))).not.toContain('Tour of our studio');
+    // Nor is a video file's: it names the browser's own player for screen readers, unseen.
+    const file = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId, prop: 'url', value: { url: 'https://media.example.com/tour.mp4' } }]).state;
+    expect(pageText(file, contact(file))).toContain('Take a tour');
+    expect(pageText(file, contact(file))).not.toContain('Tour of our studio');
   });
 
   it('has a worked example that asks the author for their own video rather than offering one to copy', () => {
     const example = getTheme('foundation').aiProfile!.examples!.find((e) => e.componentId === 'media.video')!;
-    expect(example.keywords).toEqual(expect.arrayContaining(['video', 'youtube', 'vimeo', 'embed']));
-    expect(example.props.url).toBe('');
+    expect(example.keywords).toEqual(expect.arrayContaining(['video', 'youtube', 'vimeo', 'embed', 'mp4']));
+    expect(example.props.url).toEqual({ url: '' });
     expect(JSON.stringify(example)).not.toMatch(/https?:/);
-    expect(example.description).toMatch(/ask them for the address.*Never make one up/);
+    expect(example.description).toMatch(/ask them for a video from Assets or the address.*Never make one up/);
   });
 
   it('passes the code checks a developer’s copy of it would face', async () => {
@@ -302,21 +343,38 @@ describe('the Video section', () => {
 });
 
 describe('what the inspector says at a video’s fields', () => {
-  it('says nothing more while the address is empty', () => {
-    expect(videoFieldNotes({})).toEqual({});
-    expect(videoFieldNotes({ url: '  ', title: '' })).toEqual({});
+  const tour: AssetRecord = { id: 'v1', name: 'Studio tour', file: 'static/assets/studio-tour-1a2b3c4d.mp4', mime: 'video/mp4', bytes: 1000, hash: 'h', kind: 'video', createdAt: '2026-11-29T00:00:00Z' };
+  const assets = { v1: tour };
+
+  it('says nothing more while there is no video', () => {
+    expect(videoFieldNotes({}, assets)).toEqual({});
+    expect(videoFieldNotes({ url: { url: '  ' }, title: '' }, assets)).toEqual({});
+    expect(videoFieldNotes({ url: { url: '' }, title: '' }, assets)).toEqual({});
   });
 
-  it('says an address it cannot play is not a YouTube or Vimeo video, and that visitors see none', () => {
-    const notes = videoFieldNotes({ url: 'https://example.com/tour.mp4', title: 'Tour' });
-    expect(notes.url?.error).toMatch(/isn’t a YouTube or Vimeo video.*Visitors see no video until then/);
+  it('says an address it cannot play is not a video it plays, and that visitors see none', () => {
+    const notes = videoFieldNotes({ url: { url: 'https://example.com/tour.html' }, title: 'Tour' }, assets);
+    expect(notes.url?.error).toMatch(/isn’t a YouTube or Vimeo video or an MP4 or WebM file.*Visitors see no video until then/);
     expect(notes.title).toBeUndefined();
+    expect(videoFieldNotes({ url: { assetId: 'gone' }, title: 'Tour' }, assets).url?.error).toMatch(/no longer there.*Visitors see no video until then/);
   });
 
   it('says where a playable video loads from, and asks for a title when it has none', () => {
-    expect(videoFieldNotes({ url: TOUR, title: 'Tour' })).toEqual({ url: { hint: expect.stringMatching(/A YouTube video\..*from www\.youtube-nocookie\.com only when they press Play/) } });
-    const vimeo = videoFieldNotes({ url: 'https://vimeo.com/76979871', title: ' ' });
+    expect(videoFieldNotes({ url: { url: TOUR }, title: 'Tour' }, assets)).toEqual({
+      url: { hint: expect.stringMatching(/A YouTube video\..*from www\.youtube-nocookie\.com only when they press Play/) },
+      playback: { hint: expect.stringMatching(/plays in YouTube’s own player.*applies to video files/) }
+    });
+    const vimeo = videoFieldNotes({ url: { url: 'https://vimeo.com/76979871' }, title: ' ' }, assets);
     expect(vimeo.url?.hint).toMatch(/A Vimeo video\..*from player\.vimeo\.com/);
     expect(vimeo.title?.error).toMatch(/Add a title.*“Video from Vimeo”/);
+  });
+
+  it('says a video file plays in the site’s own player, from where, and asks for a title (#1899)', () => {
+    const file = videoFieldNotes({ url: { url: 'https://media.example.com/tour.mp4?sig=1' }, title: '' }, assets);
+    expect(file.url?.hint).toMatch(/video file, played in the site’s own player\. Visitors’ browsers load it from media\.example\.com\./);
+    expect(file.title?.error).toMatch(/Add a title.*Screen readers announce it/);
+    expect(file.playback).toBeUndefined();
+    expect(videoFieldNotes({ url: { assetId: 'v1' }, title: 'Tour' }, assets)).toEqual({ url: { hint: '“Studio tour” from Assets, played in the site’s own player.' } });
+    expect(videoFieldNotes({ url: { assetId: 'v1' }, title: ' ' }, assets).title?.error).toMatch(/Screen readers announce it as the video’s name/);
   });
 });

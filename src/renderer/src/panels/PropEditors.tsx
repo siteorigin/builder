@@ -52,6 +52,8 @@ import { menuGroups, menuRoom, shownUnder } from '@engine/tree';
 import { ImagesPicker, missingKey, pickGridKeys, windowedPickKeys } from './ImagesPicker';
 import { isShellPart, type ShellPart } from '@shared/page-shell';
 import { documentDetails, documentLabels, isLibraryDocument, libraryDocuments } from '../lib/documents';
+import { isLibraryVideo, libraryVideos, videoDetails, videoLabels } from '../lib/videos';
+import { MAX_FILE_URL, videoAddress, videoAssetId } from '@shared/video';
 import { assetArrived } from '../lib/import-review';
 
 export { groupFields };
@@ -288,6 +290,136 @@ function DocumentPicker({ state, value, label, importFor, onPick, details, inval
         {importing ? 'Importing…' : 'Import and link…'}
       </button>
     </>
+  );
+}
+
+/** The video field's choice of no video, of an address, and of a library video it no longer finds. */
+const VIDEO_NONE = '\u0000none';
+const VIDEO_ADDRESS = '\u0000address';
+const VIDEO_MISSING = '\u0000missing';
+
+/**
+ * A video property's video (#1899): one from Assets, one imported here, or the address of one on the web. Choosing
+ * one replaces the other, so a value never holds both. An import that finishes after the field moved on (another
+ * selection, an undo, another project) changes nothing.
+ */
+function VideoEditor({ value, onChange, state, label, id, describedBy, invalid, required }: { value: unknown; onChange: (v: unknown) => unknown; state: ProjectState; label: string; id?: string; describedBy?: string; invalid?: boolean; required?: boolean }) {
+  const videos = libraryVideos(state);
+  const labels = videoLabels(videos);
+  const assetId = videoAssetId(value);
+  const address = videoAddress(value);
+  const chosen = assetId !== undefined && Object.hasOwn(state.assets.assets, assetId) && isLibraryVideo(state.assets.assets[assetId]) ? state.assets.assets[assetId] : undefined;
+  // Moving from a library video to an address waits for the address, as a link's new kind waits for its destination:
+  // nothing is saved until one is typed, so a required video is never refused for a moment with none.
+  const [addressing, setAddressing] = useState(false);
+  useEffect(() => setAddressing(false), [assetId, address]);
+  // An optional video with none shows No video; a required one asks for an address until it has a video.
+  const typingAddress = addressing || (assetId === undefined && (address !== '' || !!required));
+  const [importing, setImporting] = useState(false);
+  const turn = useRef(0);
+  // The value this field last saved: its arrival (an address saved as the author clicked Import) is no move of the
+  // field's, so an import started meanwhile still lands. Any other change of the value wins over the import.
+  const saved = useRef<string | null>(null);
+  const current = JSON.stringify(assetId !== undefined ? { assetId } : { url: address });
+  // The value as last drawn, for a save made later by an import still on its way.
+  const latest = useRef(current);
+  latest.current = current;
+  const commit = (v: { assetId: string } | { url: string }) => {
+    // A save of what the field already holds changes nothing, so no arrival is waited for.
+    saved.current = JSON.stringify(v) === latest.current ? null : JSON.stringify(v);
+    onChange(v);
+  };
+  useEffect(() => () => void turn.current++, []);
+  useEffect(() => {
+    // Every change of the value uses the mark up, its own save or not (an undo back to it is not its save).
+    const own = saved.current === current;
+    saved.current = null;
+    if (!own) turn.current++;
+  }, [current]);
+  const importOne = async () => {
+    if (importing) return;
+    const mine = ++turn.current;
+    const at = getState();
+    const opening = at.snapshot?.workspaceKey;
+    const selection = JSON.stringify(at.selection ?? null);
+    setImporting(true);
+    try {
+      const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(undefined, 'video').catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The video couldn’t be added: ${e.message}` }));
+      const said = [r.note, r.message].filter(Boolean).join(' ');
+      if (said) toast(said, r.message && !r.ok ? 'error' : 'info');
+      const added = r.assetIds[0];
+      // The new record reaches this window with the next snapshot, which may come after the reply.
+      if (!added || !opening || !(await assetArrived(added, opening))) return;
+      const now = getState();
+      if (mine !== turn.current || now.snapshot?.workspaceKey !== opening || JSON.stringify(now.selection ?? null) !== selection) return;
+      if (isLibraryVideo(now.snapshot?.state.assets.assets[added])) commit({ assetId: added });
+    } finally {
+      setImporting(false);
+    }
+  };
+  return (
+    <div className="col" style={{ gap: 6 }}>
+      <select
+        id={id}
+        className="select"
+        value={typingAddress ? VIDEO_ADDRESS : assetId === undefined ? VIDEO_NONE : chosen ? assetId : VIDEO_MISSING}
+        aria-label={id ? undefined : label}
+        aria-invalid={invalid || undefined}
+        aria-describedby={describedBy}
+        title={chosen ? labels.get(chosen.id) : undefined}
+        onChange={(e) => {
+          // A choice made here wins over an import still on its way.
+          turn.current++;
+          const v = e.target.value;
+          if (v === VIDEO_ADDRESS) setAddressing(true);
+          else if (v === VIDEO_NONE) {
+            setAddressing(false);
+            commit({ url: '' });
+          } else if (v !== VIDEO_MISSING) {
+            setAddressing(false);
+            commit({ assetId: v });
+          }
+        }}
+      >
+        {!required && <option value={VIDEO_NONE}>No video</option>}
+        <option value={VIDEO_ADDRESS}>An address on the web</option>
+        {assetId !== undefined && !chosen && !addressing && (
+          <option value={VIDEO_MISSING} disabled>
+            Missing video
+          </option>
+        )}
+        {videos.length > 0 && (
+          <optgroup label="Videos in Assets">
+            {videos.map((v) => (
+              <option key={v.id} value={v.id}>
+                {labels.get(v.id)}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+      {typingAddress && (
+        <DraftInput
+          value={address}
+          // Typing an address wins over an import still on its way, as choosing a video does.
+          onLive={() => void turn.current++}
+          // An address of spaces alone, typed over a library video, leaves the video as it is.
+          onCommit={(url) => (url.trim() || assetId === undefined ? commit({ url }) : undefined)}
+          ariaLabel={`${label} address`}
+          aria-invalid={invalid || undefined}
+          aria-describedby={describedBy}
+          placeholder="https://www.youtube.com/watch?v=… or https://…/clip.mp4"
+          limit={MAX_FILE_URL}
+          quietCount
+        />
+      )}
+      {chosen && !addressing && <p className="insp-link-file">{videoDetails(chosen)}</p>}
+      {/* Importing plays the new video here as well as adding it to Assets, and the button says so. */}
+      <button type="button" className="btn btn-sm insp-link-import" disabled={importing} aria-label={`Import a video for ${label}`} onClick={() => void importOne()}>
+        <FilePlus />
+        {importing ? 'Importing…' : 'Import a video…'}
+      </button>
+    </div>
   );
 }
 
@@ -1924,6 +2056,8 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
       return <LinkEditor value={value as LinkValue} onChange={onChange} state={state} label={label ?? schema.label} everywhere={everywhere} />;
     case 'image':
       return <ImageEditor value={value as ImageValue} onChange={onChange} state={state} title={label ?? schema.label} />;
+    case 'video':
+      return <VideoEditor value={value} onChange={onChange} state={state} label={label ?? schema.label} id={id} describedBy={describedBy} invalid={invalid} required={schema.required} />;
     case 'icon':
       return <IconPicker id={id} describedBy={describedBy} value={String(value ?? schema.default)} onChange={onChange} label={label ?? schema.label} />;
     case 'choices':

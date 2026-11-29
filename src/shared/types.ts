@@ -138,6 +138,12 @@ export interface ImageValue {
 }
 
 /**
+ * The video a video property plays (#1899): a library video, by its ID, or the address the author pasted (a YouTube or
+ * Vimeo video, or an MP4 or WebM file on the web). Always exactly one of the two; `{ url: '' }` is no video.
+ */
+export type VideoValue = { assetId: string } | { url: string };
+
+/**
  * Where a value is: in an element (`owner`, `nodeId`) or in a component property's starting value (`definitionId`);
  * `path` steps from there to it by key, and through list items by their ID (by position, for one without).
  */
@@ -343,6 +349,14 @@ export interface ImageProp extends PropBase {
    */
   copyEditable?: true;
 }
+/**
+ * A video to play: a library video, or an address (see VideoValue). A code component receives the address its player
+ * reads (src/generator/video.ts): a library video's file in the site, or the pasted address as it is.
+ */
+export interface VideoProp extends PropBase {
+  type: 'video';
+  default: VideoValue;
+}
 export interface IconProp extends PropBase {
   type: 'icon';
   default: string;
@@ -378,6 +392,7 @@ export type ScalarPropSchema =
   | EnumProp
   | LinkProp
   | ImageProp
+  | VideoProp
   | IconProp
   | ChoicesProp
   | TokenProp;
@@ -1390,8 +1405,11 @@ export interface AssetRecord {
   width?: number;
   height?: number;
   hash: string;
-  /** A document is a file visitors download (a PDF, a spreadsheet), linked to rather than shown. */
-  kind: 'image' | 'font' | 'document';
+  /**
+   * A document is a file visitors download (a PDF, a spreadsheet), linked to rather than shown. A video is an MP4 or
+   * WebM clip the site plays in its own player (#1899), stored as it was added.
+   */
+  kind: 'image' | 'font' | 'document' | 'video';
   /**
    * Generated copies for responsive srcsets, narrowest first: smaller copies in the picture's own format, and WebP and
    * AVIF sets that reach its full width. Each copy's format is its file's extension (see shared/picture-formats.ts).

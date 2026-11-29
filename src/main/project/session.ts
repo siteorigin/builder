@@ -36,7 +36,7 @@ import { publicationPlan } from '@generator/checks';
 import { adviceValidation, blocksSaving, coreValidation, diagnosticKey, introducedDiagnostics, joinValidation, stopsExportOnly, validateState, type CoreValidation, type Diagnostic } from '@engine/validate';
 import { withoutKeptSamples } from '@engine/sample-content';
 import { developerModeRefusal } from '@engine/developer-mode';
-import { findMissingAssetFiles, IMPORTED_DOCUMENT_FILE, IMPORTED_MEDIA_FILE } from './asset-files';
+import { findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE } from './asset-files';
 import { DRAFT_ASSETS_DIR, keptDraftAssetsNote, restoreDraftAssets } from './draft-assets';
 import type { MissingAssetFiles } from '@shared/api';
 import type { WriteFailure } from './save-error';
@@ -164,13 +164,13 @@ export const LOCK_HEARTBEAT_MS = 30_000;
 export const LOCK_STALE_MS = 2 * 60_000;
 /**
  * Files written by the asset importer: name-hash8.ext, plus -480w style responsive copies. Documents (PDFs and the
- * like) are left out on purpose: authors placed such files in static/assets/ by hand before the library took them,
- * often with dated names ("rates-20240131.pdf") that look imported, and a sweep must never delete one of those. A
- * removed document's file stays in the folder; exports leave it out.
+ * like) and videos are left out on purpose: authors placed such files in static/assets/ by hand before the library
+ * took them, often with dated names ("rates-20240131.pdf") that look imported, and a sweep must never delete one of
+ * those. A removed document's or video's file stays in the folder; exports leave it out.
  */
 const IMPORTED_ASSET_RE = IMPORTED_MEDIA_FILE;
-/** Documents the importer named: never swept (see above), and never searched for the names of other files. */
-const IMPORTED_DOCUMENT_RE = IMPORTED_DOCUMENT_FILE;
+/** Documents and videos the importer named: never swept (see above), and never searched for the names of other files. */
+const IMPORTED_WHOLE_RE = IMPORTED_WHOLE_FILE;
 /** An imported file is never collected this soon after it was written (its asset may still be on its way in). */
 const ASSET_GRACE_MS = 10 * 60_000;
 const ASSETS_DOC = `${DOC_DIR}/assets.json`;
@@ -4887,7 +4887,7 @@ export class ProjectSession extends EventEmitter {
         const child = rel ? `${rel}/${e.name}` : e.name;
         if (e.isDirectory() || (!rel && e.isSymbolicLink() && OWN_FOLDERS.has(e.name))) {
           if (!NEVER_SEARCHED.has(e.name) && !(!rel && NOT_SEARCHED.has(e.name))) await walk(child);
-        } else if (e.isFile() && !(rel === 'static/assets' && (IMPORTED_ASSET_RE.test(e.name) || IMPORTED_DOCUMENT_RE.test(e.name)))) {
+        } else if (e.isFile() && !(rel === 'static/assets' && (IMPORTED_ASSET_RE.test(e.name) || IMPORTED_WHOLE_RE.test(e.name)))) {
           const hits = await this.namedInFile(child, open);
           if (hits) hits.forEach((t) => found.add(t));
           else complete = false;

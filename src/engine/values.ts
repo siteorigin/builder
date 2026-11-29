@@ -1,4 +1,5 @@
-import type { ChoiceOption, ImageValue, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema } from '@shared/types';
+import type { ChoiceOption, ImageValue, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema, VideoValue } from '@shared/types';
+import { MAX_FILE_URL } from '@shared/video';
 import { canonicalRels } from '@shared/link-rel';
 import { asPlainLine, articleLines, articleOnly, cleanBlocks, cleanSpans, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, isTableBlock, startsAfresh, tableFits, type ArticleLinesState, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns } from '@shared/richtext';
 import { collectionRoutes, findEntry } from '@shared/collections';
@@ -171,6 +172,47 @@ export function normalizeImage(v: unknown, state: ProjectState, label: string, s
   const out: ImageValue = { assetId: i.assetId || null, alt: alt === storedAlt ? alt : described(alt, 'image description') };
   if (i.decorative) out.decorative = true;
   return out;
+}
+
+/**
+ * A video property's value (#1899): a library video, as `{ assetId }` (or `{ assetId: null }`, no video), or an
+ * address as `{ url }`, kept as written, on one line, whether or not it is a video the page can play (the inspector and
+ * the page checks say when it is not). Never both: the value says which plays. Plain text is a library asset's ID when
+ * the library has one by that ID, as a picture's value may be given, and otherwise an address.
+ */
+/** A library asset's ID as asset.add takes one: no address looks like this. */
+const ASSET_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,60}$/;
+
+export function normalizeVideo(v: unknown, state: ProjectState, label: string): VideoValue {
+  const address = (s: string): VideoValue => {
+    const url = s.replace(/\s*\n\s*/g, ' ').trim();
+    if (url.length > MAX_FILE_URL) fail(`${label}: the address is longer than ${MAX_FILE_URL} characters.`);
+    return { url };
+  };
+  if (v === null || v === undefined) return { url: '' };
+  if (typeof v === 'string') {
+    const id = v.trim();
+    if (own(state.assets.assets, id)) return normalizeVideo({ assetId: id }, state, label);
+    // Text shaped like a library ID (no dot, slash or colon, as every address has) is none the library has: a video's
+    // ID on its host alone is no address either.
+    if (ASSET_ID.test(id)) fail(`${label}: "${id.slice(0, 60)}" is not a video in the library or a whole address. Use the assetId search_assets gives, or the video's whole address.`);
+    return address(v);
+  }
+  if (typeof v !== 'object' || Array.isArray(v)) fail(`${label}: expected a video, as { "assetId": "<id of a library video>" } or { "url": "<address>" }.`);
+  const o = v as Record<string, unknown>;
+  if (Object.keys(o).some((k) => k !== 'assetId' && k !== 'url')) fail(`${label}: a video takes only assetId or url.`);
+  if (!('assetId' in o) && !('url' in o)) fail(`${label}: expected a video, as { "assetId": "<id of a library video>" } or { "url": "<address>" }; { "url": "" } is no video.`);
+  // A key sent empty (null, or "") says nothing, as a schema that sends every key does.
+  const id = o.assetId === null || o.assetId === undefined || o.assetId === '' ? undefined : o.assetId;
+  const url = o.url === null || o.url === undefined ? undefined : o.url;
+  if (url !== undefined && typeof url !== 'string') fail(`${label}: a video's url must be text.`);
+  if (id !== undefined && typeof url === 'string' && url.trim()) fail(`${label}: a video is either a library video (assetId) or an address (url), not both.`);
+  if (id === undefined) return address((url as string | undefined) ?? '');
+  if (typeof id !== 'string') fail(`${label}: a video's assetId must be the ID of a library video.`);
+  const a = own(state.assets.assets, id as string);
+  if (!a) fail(`${label}: asset "${String(id).slice(0, 60)}" does not exist.`);
+  if (a!.kind !== 'video') fail(`${label}: "${a!.name}" is not a video. Choose an MP4 or WebM video from Assets.`);
+  return { assetId: id as string };
 }
 
 export const MAX_RICH_CHARS = 20000;
@@ -486,6 +528,10 @@ function scalarValue(schema: ScalarPropSchema, v: unknown, state: ProjectState, 
       // another field of the same item never fails on it.
       if (stored !== undefined && v && typeof v === 'object' && JSON.stringify(v) === JSON.stringify(stored)) return v;
       return schema.type === 'link' ? normalizeLink(v, state, label) : normalizeImage(v, state, label, storedAlt(stored));
+    case 'video':
+      // A library video that has gone stays while it is not being changed, as a missing picture does.
+      if (stored !== undefined && v && typeof v === 'object' && JSON.stringify(v) === JSON.stringify(stored)) return v;
+      return normalizeVideo(v, state, label);
     case 'icon':
       // An unknown name would silently render a fallback icon, so a new one is refused with close valid names.
       if (typeof v === 'string' && v === stored && /^[a-z0-9-]{1,40}$/.test(v)) return v;

@@ -941,7 +941,7 @@ function registerIpc() {
       ? learnHistory('history', () => controller.stepHistory(entryId, direction, expected, key))
       : { ok: false, revision: controller.session?.revision ?? 0, error: { code: 'INVALID_ARGUMENT', message: 'Nothing to step to.', recoverable: false } }
   );
-  const kindOf = (only: unknown) => (only === 'image' || only === 'font' || only === 'document' ? only : undefined);
+  const kindOf = (only: unknown) => (only === 'image' || only === 'font' || only === 'document' || only === 'video' ? only : undefined);
   const pathList = (paths: unknown) => (Array.isArray(paths) ? paths.filter((p): p is string => typeof p === 'string') : undefined);
   handle('project:reviewImport', (paths?: unknown, only?: unknown, single?: unknown) => controller.reviewImport(pathList(paths), kindOf(only), single === true));
   handle('project:importAssets', (paths?: unknown, only?: unknown, choices?: unknown) => {

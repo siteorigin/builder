@@ -1,4 +1,5 @@
 import type { ImportChoices, ImportReviewRow } from '@shared/api';
+import type { AssetRecord } from '@shared/types';
 import { api, getState, setState, toast, useStore } from '../store';
 
 /** What the author decided to import: every chosen file that can be added, and the choices made for them. */
@@ -60,7 +61,7 @@ const needsReview = (r: ImportReviewRow) => r.action === 'convert' || r.action =
  * changed meanwhile). `wanted` says whether whoever asked still wants the files once they have been read: when it
  * no longer does (the author moved on), no review is shown and nothing is to be imported.
  */
-export async function reviewImport(paths: string[] | undefined, only?: 'image' | 'font' | 'document', wanted?: () => boolean, single = false): Promise<ReviewedImport | null> {
+export async function reviewImport(paths: string[] | undefined, only?: AssetRecord['kind'], wanted?: () => boolean, single = false): Promise<ReviewedImport | null> {
   const opening = getState().snapshot?.workspaceKey;
   if (!opening || getState().leaving) return null;
   const request = ++requests;

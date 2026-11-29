@@ -53,7 +53,7 @@ import { pageParents, pageRows, pagesWithin, planRouteMove, routeLeaf } from '@s
 import { validateRoute } from '@shared/routes';
 import { planPageAddress } from '@shared/page-address';
 import { wasPublishedFor } from '@shared/published';
-import { isVideoContract, videoFieldNotes } from '@shared/video';
+import { checkVideoValue, isVideoContract, videoFieldNotes } from '@shared/video';
 import { isMapContract, mapFieldNotes } from '@shared/map';
 import { embedFieldNotes, isEmbedContract } from '@shared/embed';
 import { formatArticleDate, isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
@@ -1365,7 +1365,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   // its address is content it can show; both say where they load from.
   // A field bound to data is read when the page renders, so nothing is said of a map or embed until then.
   const bound = (...keys: string[]) => keys.some((k) => isBinding(node.props[k]));
-  const video = isVideoContract(def.componentId) ? videoFieldNotes(node.props) : undefined;
+  const video = isVideoContract(def.componentId) ? videoFieldNotes(node.props, state.assets.assets) : undefined;
   const map = isMapContract(def.componentId) && !bound('provider', 'address', 'latitude', 'longitude') ? mapFieldNotes(node.props) : undefined;
   const embed = isEmbedContract(def.componentId) && !bound('url') ? embedFieldNotes(node.props) : undefined;
   const mediaNotes = (video ?? map ?? embed) as Record<string, FieldNote | undefined> | undefined;
@@ -1376,7 +1376,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   // Each language's own header has a menu too (shared/shell-languages.ts), and the order applies to every one.
   const headerMenuId = owner.kind === 'shell' && owner.id === 'header' ? shellMenus(state, 'header').find((m) => m.node.id === node.id)?.node.id : undefined;
   const fieldNote = (key: string) => (mediaNotes && Object.hasOwn(mediaNotes, key) ? mediaNotes[key] : undefined);
-  const videoEmpty = !!video && !String(node.props.url ?? '').trim();
+  const videoEmpty = !!video && checkVideoValue(node.props.url, state.assets.assets).status === 'empty';
   const mapEmpty = !!map && !['address', 'latitude', 'longitude'].some((k) => String(node.props[k] ?? '').trim());
   const mapError = map && Object.entries(map).find(([, n]) => n?.error)?.[0];
   const embedEmpty = !!embed && !String(node.props.url ?? '').trim();
@@ -1418,8 +1418,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
           </Problem>
         )}
         {video && (video.url?.error || videoEmpty) && (
-          <Problem onGo={() => goToField('url')} go={videoEmpty ? 'Add an address' : 'Go to address'}>
-            <strong>Visitors see no video yet.</strong> {videoEmpty ? 'Paste the address of a YouTube or Vimeo video.' : `The address isn’t one this ${noun} can play.`}
+          <Problem onGo={() => goToField('url')} go={videoEmpty ? 'Add a video' : 'Go to video'}>
+            <strong>Visitors see no video yet.</strong> {videoEmpty ? 'Choose a video from Assets, or paste the address of a YouTube or Vimeo video or an MP4 or WebM file.' : `The video isn’t one this ${noun} can play.`}
           </Problem>
         )}
         {map && (mapError || mapEmpty) && (

@@ -138,7 +138,7 @@ describe('importing a document', () => {
     await expect(importFile('sheet.ods', opendocument('application/vnd.oasis.opendocument.text'), project)).rejects.toThrow(/not an OpenDocument spreadsheet/);
     await expect(importFile('data.csv', Buffer.from([0x41, 0, 0x42]), project)).rejects.toThrow(/not a CSV file/);
     await expect(importFile('empty.pdf', Buffer.alloc(0), project)).rejects.toThrow(/^empty\.pdf was not imported because the file is empty\./);
-    await expect(importFile('page.html', Buffer.from('<script>alert(1)</script>'), project)).rejects.toThrow(/only JPEG, PNG.*documents can be imported/);
+    await expect(importFile('page.html', Buffer.from('<script>alert(1)</script>'), project)).rejects.toThrow(/only JPEG, PNG.*documents, and MP4 or WebM videos can be imported/);
     expect(existsSync(join(project, 'static'))).toBe(false);
   });
 
@@ -440,7 +440,7 @@ describe('documents in an open project', () => {
     // The import review lets a document straight through, and names what a document-only import would skip.
     const review = await c.reviewImport([sourceFile('Guide.pdf', pdf()), sourceFile('notes.txt', Buffer.from('Doors open at nine.')), sourceFile('notes.md', Buffer.from('x'))]);
     expect(review?.rows.map((row) => row.action)).toEqual(['import', 'import', 'refuse']);
-    expect(review?.rows[2].reason).toMatch(/and PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents can be added\.$/);
+    expect(review?.rows[2].reason).toMatch(/PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, and MP4 or WebM videos can be added\.$/);
     expect((await c.reviewImport([sourceFile('photo.png', Buffer.from('x'))], 'document'))?.rows[0]).toMatchObject({ action: 'refuse', reason: 'it is not a document.' });
     const r = await c.importAssets([sourceFile('Exhibitor Guide.pdf', pdf()), sourceFile('photo.png', Buffer.from('x'))], 'document');
     expect(r).toMatchObject({ ok: false, message: '1 file was skipped because it is not a document.' });

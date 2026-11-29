@@ -1,12 +1,34 @@
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, lstatSync, promises as fs, type BigIntStats } from 'node:fs';
+import { createReadStream, existsSync, lstatSync, promises as fs, type BigIntStats } from 'node:fs';
+import { pipeline } from 'node:stream/promises';
 import { extname, isAbsolute, join, normalize, relative } from 'node:path';
 import { DOCUMENT_FORMATS } from '@shared/document-files';
+import { VIDEO_FORMATS } from '@shared/video-files';
 import { statusPage } from '@shared/status-page';
 
-/** The downloadable documents a site can link to, as the exported website's preview serves them. */
-const documentTypes = Object.fromEntries(Object.entries(DOCUMENT_FORMATS).map(([ext, f]) => [`.${ext}`, f.mime]));
+/** The downloadable documents a site can link to, and the videos it plays, as the exported website's preview serves them. */
+const documentTypes = Object.fromEntries([...Object.entries(DOCUMENT_FORMATS), ...Object.entries(VIDEO_FORMATS)].map(([ext, f]) => [`.${ext}`, f.mime]));
+
+/**
+ * The one range of bytes a request asks for (`Range: bytes=0-1023`, `bytes=500-`, `bytes=-500`), as a static host
+ * answers it: null to send the whole file (no range, one it does not read, or several at once), or 'unsatisfiable'
+ * for a range that starts past the end. A video player asks for ranges to start and to seek (#1899).
+ */
+export function byteRange(header: string | undefined, size: number): { start: number; end: number } | 'unsatisfiable' | null {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(header ?? '').trim());
+  if (!m || (!m[1] && !m[2])) return null;
+  if (!m[1]) {
+    const suffix = Number(m[2]);
+    if (!suffix || !size) return 'unsatisfiable';
+    return { start: Math.max(0, size - suffix), end: size - 1 };
+  }
+  const start = Number(m[1]);
+  const end = m[2] ? Number(m[2]) : size - 1;
+  if (m[2] && end < start) return null;
+  if (start >= size) return 'unsatisfiable';
+  return { start, end: Math.min(end, size - 1) };
+}
 
 /**
  * Loopback previews of exported websites, one listener per export: a later export starts its own, so a proof still
@@ -67,9 +89,30 @@ export class StaticPreviews {
           p += 'index.html';
           real = await contained(p);
         }
+        const type = types[extname(real).toLowerCase()] ?? 'application/octet-stream';
+        const stat = await fs.stat(real);
+        if (!stat.isFile()) throw new Error('not a file');
+        const size = stat.size;
+        // Ranges are a GET's alone; one that asks for them only if the file is unchanged (If-Range) gets all of it, as
+        // there is no validator here to say it is.
+        const range = req.method === 'GET' && req.headers['if-range'] === undefined ? byteRange(req.headers.range, size) : null;
+        if (range === 'unsatisfiable') {
+          res.writeHead(416, { 'content-range': `bytes */${size}`, 'accept-ranges': 'bytes' });
+          return res.end();
+        }
+        if (range) {
+          // Part of a file, as a video player asks for it to start playing or to seek.
+          res.writeHead(206, { 'content-type': type, 'content-length': range.end - range.start + 1, 'content-range': `bytes ${range.start}-${range.end}/${size}`, 'accept-ranges': 'bytes' });
+          return await pipeline(createReadStream(real, { start: range.start, end: range.end }), res).catch(() => res.destroy());
+        }
+        // A HEAD is answered from the file's size, without reading it.
+        if (req.method === 'HEAD') {
+          res.writeHead(200, { 'content-type': type, 'content-length': size, 'accept-ranges': 'bytes' });
+          return res.end();
+        }
         const data = await fs.readFile(real);
         // Its length said, as a static host says it: what a page check measures of each file is what was sent (#1488).
-        res.writeHead(200, { 'content-type': types[extname(real).toLowerCase()] ?? 'application/octet-stream', 'content-length': data.length });
+        res.writeHead(200, { 'content-type': type, 'content-length': data.length, 'accept-ranges': 'bytes' });
         res.end(data);
       } catch {
         const nfPath = join(root, '404.html');

@@ -20,11 +20,11 @@ import { siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
 import { formFieldSettingsHidden, isFormContract, namesFormFields, netlifyFormName, offersFormChoices } from '@shared/form-contract';
 import { inGenerationRun } from './structured-data';
-import { codeTakesBlocks, defFile, isDraftEntry, isDraftPage, keptPanels, liveRedirects, optionalTabGates, publishedState, resolveLink, siteEntries, stateActionWorks } from './index';
+import { codeTakesBlocks, defFile, isDraftEntry, isDraftPage, keptPanels, liveRedirects, optionalTabGates, publishedState, resolveLink, resolveVideo, siteEntries, stateActionWorks } from './index';
 import { effectiveItem, teaserFields } from '@shared/page-teasers';
 import { pagesShowing, partsShown, SHELL_PARTS, showsPart, type ShellPart } from '@shared/page-shell';
 import { actionWraps, cardKey } from './card-links';
-import { isVideoContract, parseVideoUrl, videoFieldNotes } from '@shared/video';
+import { checkVideoValue, isVideoContract, isVideoValue, videoFieldNotes } from '@shared/video';
 import { isMapContract, mapFieldNotes, readMap } from '@shared/map';
 import { embedFieldNotes, isEmbedContract, parseEmbedUrl } from '@shared/embed';
 import { derived } from './cache';
@@ -129,6 +129,8 @@ function startingState(def: ComponentDefinition, name: string, props: Record<str
 export function shown(v: unknown, state: ProjectState): boolean {
   if (typeof v === 'string') return v.trim().length > 0;
   if (Array.isArray(v)) return v.length > 0;
+  // A video reaches the code as the address its player reads (see resolveVideo).
+  if (isVideoValue(v)) return !!resolveVideo(v, { state });
   if (v && typeof v === 'object') {
     const o = v as Record<string, unknown>;
     if ('type' in o && 'target' in o) return !!resolveLink(o as unknown as LinkValue, { state });
@@ -1329,6 +1331,8 @@ function listFix(n: GraphNode & { kind: 'instance' }, prop: string, schema: Extr
  * once however often a design shows it.
  */
 export function emptySections(state: ProjectState, tree: NodeTree, entry?: { collectionId: string; entryId: string }): EmptySection[] {
+  // A video section's video, when it is one its player can play.
+  const plays = (v: unknown) => checkVideoValue(v, state.assets.assets).status === 'ok';
   const out: EmptySection[] = [];
   const reported = new Set<string>();
   const lists = new Map<string, ReturnType<typeof contentListOf>>();
@@ -1401,9 +1405,9 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
       open.push({ found: { nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: '', what, fix }, filled: false, instance: n, read: false, connected, connectedNeeds, slots: scope.slots?.length ?? 0 });
     },
     code: (def, props, reportId, _placement, n) => {
-      // The theme's Video section shows its heading and no player while it has no address its player can play.
-      if (isComponent(def, 'media.video') && !parseVideoUrl(props.url)) {
-        if (!hidden()) report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), what: 'video', fix: 'Paste the address of a YouTube or Vimeo video' });
+      // The theme's Video section shows its heading and no player while it has no video its player can play.
+      if (isComponent(def, 'media.video') && !plays(props.url)) {
+        if (!hidden()) report({ nodeId: reportId, placementId: n.id, name: displayName(state, n), heading: plainText(props.heading), what: 'video', fix: 'Choose a video from Assets, or paste the address of one' });
         return;
       }
       // The Map and Embed sections likewise, while they name no place or no content they can show.
@@ -1417,7 +1421,7 @@ export function emptySections(state: ProjectState, tree: NodeTree, entry?: { col
       }
       // A Compact video with no player and no caption shows nothing, as does a Compact map or embed with nothing to show
       // and no caption; any other code shows what its own markup says.
-      if (isComponent(def, 'block.video') && !parseVideoUrl(props.url) && !plainText(props.caption)) return;
+      if (isComponent(def, 'block.video') && !plays(props.url) && !plainText(props.caption)) return;
       if (isComponent(def, 'block.map') && !readMap(props) && !plainText(props.caption)) return;
       if (isComponent(def, 'block.embed') && !parseEmbedUrl(props.url) && !plainText(props.caption)) return;
       filled();
@@ -1541,7 +1545,7 @@ export function accessibilityProblems(state: ProjectState, owner: OwnerRef, tree
       if (hidden()) return;
       const name = displayName(state, n);
       if (isComponent(def, 'media.video') || isComponent(def, 'block.video')) {
-        const notes = videoFieldNotes(props);
+        const notes = videoFieldNotes(props, state.assets.assets);
         if (notes.url?.error) videos.push({ nodeId: reportId, key: placement, name, kind: 'video', problem: 'url', message: notes.url.error });
         if (notes.title?.error) videos.push({ nodeId: reportId, key: placement, name, kind: 'video', problem: 'title', message: notes.title.error });
       } else if (isComponent(def, 'media.embed') || isComponent(def, 'block.embed')) {
@@ -1785,11 +1789,16 @@ function shippedCodeShows(state: ProjectState, which: string, props: Record<stri
   if (isFormContract(which)) return new Set(['eyebrow', 'heading', 'lead', 'fields.label', 'fields.placeholder', 'fields.hint', 'privacyNotice', 'submitLabel', 'successMessage', 'errorMessage']);
   // The table's words around it. Its cells are a table value, edited in the inspector's table editor.
   if (which === 'data.table') return new Set(['eyebrow', 'heading', 'lead', 'caption']);
-  // The video's words around it, and its title on the Play button, which shows only for a video it can play. The
-  // address is a setting: visitors never read it.
-  if (which === 'media.video') return new Set(['eyebrow', 'heading', 'lead', ...(parseVideoUrl(props.url) ? ['title'] : [])]);
+  // The video's words around it, and its title on the Play button, which shows only for a YouTube or Vimeo video it can
+  // play (a video file's title names its player for screen readers, unseen). The video itself is a setting: visitors
+  // never read its address.
+  const titled = (): string[] => {
+    const check = checkVideoValue(props.url, state.assets.assets);
+    return check.status === 'ok' && check.source.provider !== 'file' ? ['title'] : [];
+  };
+  if (which === 'media.video') return new Set(['eyebrow', 'heading', 'lead', ...titled()]);
   // The compact video's caption under it, and the same title on its Play button.
-  if (which === 'block.video') return new Set(['caption', ...(parseVideoUrl(props.url) ? ['title'] : [])]);
+  if (which === 'block.video') return new Set(['caption', ...titled()]);
   // A map's words around it, and its title and address, which show only for a place it can show. The provider and
   // coordinates are settings.
   if (which === 'media.map') return new Set(['eyebrow', 'heading', 'lead', ...(readMap(props) ? ['title', 'address'] : [])]);

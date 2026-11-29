@@ -11,7 +11,8 @@ import { catalogueComponent, searchCatalogue } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
 import { sourceHash, assetUsages } from '@engine/apply';
 import { documentTypeLabel } from '@shared/document-files';
-import { LINK_HELP_MARK } from './propschema';
+import { videoTypeLabel } from '@shared/video-files';
+import { LINK_HELP_MARK, VIDEO_HELP_MARK } from './propschema';
 import type { Diagnostic } from '@engine/validate';
 import type { ModelCapabilities, ToolDefinition } from './types';
 import { colorSchemeMode, hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -451,7 +452,7 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
   inspect_element: 'One node: props, property schema, parts with their style controls, variants, slots and place in the tree. With prop, one content field whole (rich text as Markdown), a part at a time: call again with each offset returned until next is null.',
   search_components: "Theme, project and the author's saved components by keywords, with their IDs (a saved one's savedId and digest, for insert_saved_component).",
   read_component: "A component's property schema, parts, variants, slots and examples. Read it before using an unfamiliar component.",
-  search_assets: 'Images, documents (link one as document:<assetId>) and fonts by name, each with its kind, assetId and uses (names can repeat). You cannot see images.',
+  search_assets: 'Images, documents (link one as document:<assetId>), videos and fonts by name, each with its kind, assetId and uses (names can repeat). You cannot see images.',
   search_site_content: SEARCH_CONTENT_BRIEF,
   replace_site_text: REPLACE_TEXT_BRIEF,
   read_source: "A component's Svelte source. Only project code components can be patched: a theme's code on a project copy (component.fork).",
@@ -822,10 +823,12 @@ export interface RunTools {
 
 /**
  * Whether a selection's tool takes an asset: an image by its assetId, or, while the library holds a downloadable
- * document, a link that can go to one (#1924).
+ * document or a video, a link that can go to one (#1924) or a video field that can play one.
  */
 const usesAsset = (state: ProjectState, tools: ToolDefinition[]) =>
   JSON.stringify(tools[0].parameters).includes('"assetId"') ||
+  // A video field in any of its tools (a list item's too), while there is a library video to play in it (#1899).
+  (Object.values(state.assets.assets).some((a) => a?.kind === 'video') && tools.some((t) => JSON.stringify(t.parameters).includes(VIDEO_HELP_MARK))) ||
   // Any of its content tools (a list item's link too), while there is a document to link to.
   (Object.values(state.assets.assets).some((a) => a?.kind === 'document') && tools.some((t) => JSON.stringify(t.parameters).includes(LINK_HELP_MARK)));
 
@@ -1514,6 +1517,9 @@ function libraryRecord(state: ProjectState, assetId: unknown, kinds: readonly As
 /** What a message can attach and search_assets lists: a library image, a downloadable document or an uploaded font file (#2021). */
 export const libraryAttachment = (state: ProjectState, assetId: unknown): AssetRecord | null => libraryRecord(state, assetId, ['image', 'document', 'font']);
 
+/** What search_assets lists: whatever a message can attach, and the library's videos (#1899), which play in a video property. */
+const librarySearchable = (state: ProjectState, assetId: unknown): AssetRecord | null => libraryRecord(state, assetId, ['image', 'document', 'font', 'video']);
+
 /** An image in the project's library, or null for an unknown ID, a font or a document. */
 export function libraryImage(state: ProjectState, assetId: unknown): AssetRecord | null {
   return libraryRecord(state, assetId, ['image']);
@@ -1529,6 +1535,8 @@ const documentLabel = (a: AssetRecord) => documentTypeLabel(a.mime, typeof a.ori
 export function assetSummary(a: AssetRecord) {
   const originalName = typeof a.originalName === 'string' ? { originalName: a.originalName } : {};
   if (a.kind === 'document') return { kind: 'document' as const, assetId: a.id, name: a.name, ...originalName, format: documentLabel(a), description: a.description };
+  // A video plays where a video property chooses it: its format and the file it came from tell videos apart.
+  if (a.kind === 'video') return { kind: 'video' as const, assetId: a.id, name: a.name, ...originalName, format: videoTypeLabel(a.mime, a.file), description: a.description };
   // A font file is one face of a family: the family name is what a font token or style names.
   if (a.kind === 'font') return { kind: 'font' as const, assetId: a.id, name: a.name, ...originalName, family: a.font?.family, weight: a.font?.weight, style: a.font?.style, description: a.description };
   return { kind: 'image' as const, assetId: a.id, name: a.name, ...originalName, width: a.width, height: a.height, description: a.description, altSuggestion: a.altSuggestion };
@@ -1952,7 +1960,7 @@ function fitAssets(list: AssetSummary[]): { assets: AssetSummary[]; omitted: num
   const fits = (l: unknown[]) => JSON.stringify(l).length <= room;
   if (fits(list)) return { assets: list, omitted: 0 };
   const cut = (t: string | undefined) => (t && t.length > 80 ? `${t.slice(0, 80)}…` : t);
-  const short = list.map((x): AssetSummary => (x.kind === 'document' || x.kind === 'font' ? { ...x, description: cut(x.description) } : { ...x, description: cut(x.description), altSuggestion: cut(x.altSuggestion) }));
+  const short = list.map((x): AssetSummary => (x.kind === 'document' || x.kind === 'font' || x.kind === 'video' ? { ...x, description: cut(x.description) } : { ...x, description: cut(x.description), altSuggestion: cut(x.altSuggestion) }));
   if (fits(short)) return { assets: short, omitted: 0 };
   const bare = list.map((x): AssetSummary => ({ ...x, description: undefined, ...(x.kind === 'image' ? { altSuggestion: undefined } : {}) }));
   let n = bare.length;
@@ -2263,20 +2271,21 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // family, and anything by the name of the file it was added from.
       const usage = assetUsages(state);
       const matched = Object.values(state.assets.assets)
-        .filter((x) => !!x && libraryAttachment(state, x.id) === x)
+        .filter((x) => !!x && librarySearchable(state, x.id) === x)
         .map((x): AssetSummary => ({ ...assetSummary(x), uses: usage[x.id] ?? 0 }))
         .filter((x) => !a.unusedOnly || x.uses === 0)
-        .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' ? x.format : x.kind === 'font' ? x.family : x.altSuggestion].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q));
+        .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' || x.kind === 'video' ? x.format : x.kind === 'font' ? x.family : x.altSuggestion].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q));
       // Font files go after the images and documents, so a library of many faces never crowds them out of a search.
       matched.sort((x, y) => Number(x.kind === 'font') - Number(y.kind === 'font'));
       const list = matched.slice(0, a.limit ?? 20);
       const beyond = matched.length - list.length;
       const { assets, omitted } = fitAssets(list);
       const documents = list.some((x) => x.kind === 'document') ? ' A document is a file visitors download: link a button, a menu item or another link field to it with { type: "document", target: assetId } (written as text: "document:<assetId>"). Text links cannot go to a document.' : '';
+      const videos = list.some((x) => x.kind === 'video') ? ' A video is an MP4 or WebM file the site plays: set a video property (the url of a Video section or a Compact video) to its assetId. It is never an image or an attachment.' : '';
       const fonts = list.some((x) => x.kind === 'font') ? ' A font is a file of a family (weight and style): use it by its family name in a font token or style (update_site_brand, or token.set on font.body / font.display), never by assetId.' : '';
       const left = omitted ? ` ${omitted} more matched but did not fit: search with narrower words, or a lower limit.` : '';
       const past = beyond ? ` ${beyond} more matched beyond the limit: raise it (up to 50) or search with narrower words.` : '';
-      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${fonts}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}${past}` } };
+      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${videos}${fonts}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}${past}` } };
     }
     case 'apply_operations': {
       const a = args as z.infer<(typeof TOOL_ARGS)['apply_operations']>;

@@ -337,7 +337,7 @@ describe('videos visitors cannot use', () => {
   });
 
   it('reports an address the player cannot play, though the video has a caption', () => {
-    const { s, nodeId } = placeVideo(fresh(), { url: 'https://example.com/clip.mp4', title: 'Our studio', caption: 'A tour of the studio' });
+    const { s, nodeId } = placeVideo(fresh(), { url: 'https://example.com/clip.html', title: 'Our studio', caption: 'A tour of the studio' });
     expect(advice(s, 'VIDEO_URL_UNSUPPORTED')).toEqual([expect.objectContaining({ nodeId, message: expect.stringMatching(/has no video its player can play/) })]);
   });
 
@@ -346,10 +346,17 @@ describe('videos visitors cannot use', () => {
     expect(advice(placeVideo(fresh(), { url: '', title: '' }).s)).toEqual([]);
   });
 
+  it('asks a video file for a title too, which screen readers announce as its player’s name (#1899)', () => {
+    const { s, nodeId } = placeVideo(fresh(), { url: 'https://media.example.com/tour.mp4', title: '' });
+    expect(advice(s).map((d) => [d.code, d.nodeId])).toEqual([['VIDEO_TITLE_MISSING', nodeId]]);
+    expect(advice(s, 'VIDEO_TITLE_MISSING')[0].message).toMatch(/Screen readers announce it as the video’s name/);
+    expect(advice(placeVideo(fresh(), { url: 'https://media.example.com/tour.mp4', title: 'Studio tour' }).s)).toEqual([]);
+  });
+
   it('reads the Video section as the Compact video', () => {
     const untitled = placeVideo(fresh(), { url: 'https://vimeo.com/76979871', title: '' }, 'media.video');
     expect(advice(untitled.s).map((d) => [d.code, d.nodeId])).toEqual([['VIDEO_TITLE_MISSING', untitled.nodeId]]);
-    const unplayable = placeVideo(fresh(), { url: 'https://example.com/clip.mp4', title: 'Our studio' }, 'media.video');
+    const unplayable = placeVideo(fresh(), { url: 'https://example.com/clip.html', title: 'Our studio' }, 'media.video');
     expect(advice(unplayable.s).map((d) => [d.code, d.nodeId])).toEqual([['VIDEO_URL_UNSUPPORTED', unplayable.nodeId]]);
   });
 });

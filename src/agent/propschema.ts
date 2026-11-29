@@ -9,6 +9,7 @@ import { MAX_CHOICES } from '@engine/values';
 import { TABLE_LIMITS } from '@engine/table';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { requiredHint } from '@shared/required';
+import { MAX_FILE_URL } from '@shared/video';
 
 export type JsonSchema = Record<string, unknown>;
 
@@ -23,6 +24,12 @@ export const IMAGE_SCHEMA: JsonSchema = {
   required: ['assetId', 'alt'],
   additionalProperties: false
 };
+
+/** Text every video property's description holds, which tells a video field from other text. */
+export const VIDEO_HELP_MARK = "A library video's assetId";
+
+/** A video (#1899), written as text: a library video's assetId, or an address. The stored value says which it is. */
+const VIDEO_SCHEMA: JsonSchema = { type: 'string', maxLength: MAX_FILE_URL };
 
 /** A set of choices: `{ label }` adds one, and a saved `{ id, label, value }` keeps it (renamed or not). */
 function choicesSchema(description?: string): JsonSchema {
@@ -91,7 +98,7 @@ function compactScalarType(s: ScalarPropSchema): JsonSchema {
     case 'image':
       return { $ref: '#/$defs/image' };
     default:
-      // Text, links and icons are written as strings, and so is a token: its ID.
+      // Text, links, icons and videos are written as strings, and so is a token: its ID.
       return { type: 'string' };
   }
 }
@@ -118,6 +125,8 @@ function scalarType(s: ScalarPropSchema): JsonSchema {
       return { type: 'string', description: `${description}. ${LINK_HELP}` };
     case 'image':
       return { ...IMAGE_SCHEMA, description };
+    case 'video':
+      return { ...VIDEO_SCHEMA, description: `${description}. ${VIDEO_HELP_MARK} from search_assets, or the address of a YouTube or Vimeo video or an MP4 or WebM file. Never make one up.` };
     case 'icon':
       return { type: 'string', maxLength: 40, description: `${description}. An icon name such as sparkles, compass, leaf, phone or mail.` };
     case 'choices':

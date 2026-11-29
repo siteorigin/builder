@@ -70,7 +70,7 @@ const GROUP_OF = new Map(ALIAS_GROUPS.flatMap((g, i) => g.map((name) => [name.to
 const groupOf = (name: string) => GROUP_OF.get(name.toLowerCase());
 
 /** Kinds that hold what a visitor reads or follows. Yes/no, number, choice and token settings are design choices, not content. */
-const CONTENT_TYPES: ReadonlySet<string> = new Set(['string', 'richtext', 'link', 'image', 'icon', 'choices', 'table', 'list', 'object']);
+const CONTENT_TYPES: ReadonlySet<string> = new Set(['string', 'richtext', 'link', 'image', 'video', 'icon', 'choices', 'table', 'list', 'object']);
 
 const FEED_WORDS: Record<NonNullable<ListProp['feed']>, string> = { articles: 'dated articles', currentPage: 'page it is on', entries: 'published posts' };
 
@@ -92,6 +92,10 @@ export function hasContent(schema: PropSchema, v: unknown): boolean {
     }
     case 'image':
       return typeof v === 'object' && typeof (v as { assetId?: unknown }).assetId === 'string' && (v as { assetId: string }).assetId !== '';
+    case 'video': {
+      const o = (typeof v === 'object' ? v : {}) as { assetId?: unknown; url?: unknown };
+      return (typeof o.assetId === 'string' && o.assetId !== '') || (typeof o.url === 'string' && o.url.trim() !== '');
+    }
     case 'choices':
       return Array.isArray(v) && v.length > 0;
     case 'table': {

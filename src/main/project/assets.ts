@@ -10,6 +10,7 @@ import { newId } from '@shared/ids';
 import { FONT_FILE_RE } from '@shared/fonts';
 import { slugify } from '@shared/routes';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS, documentFormat } from '@shared/document-files';
+import { VIDEO_EXTENSIONS, VIDEO_FORMATS, videoFormat } from '@shared/video-files';
 import { COPY_EXTENSIONS, copyMime, isCopyMime, overPixelLimit, type CopyMime } from '@shared/picture-formats';
 import { atomicWrite, safeJoin, sha } from './fsutil';
 import { damagedCopy, IMPORTED_MEDIA_FILE } from './asset-files';
@@ -37,7 +38,8 @@ const MIME: Record<string, string> = {
   '.svg': 'image/svg+xml',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
-  ...Object.fromEntries(DOCUMENT_EXTENSIONS.map((ext) => [`.${ext}`, DOCUMENT_FORMATS[ext].mime]))
+  ...Object.fromEntries(DOCUMENT_EXTENSIONS.map((ext) => [`.${ext}`, DOCUMENT_FORMATS[ext].mime])),
+  ...Object.fromEntries(VIDEO_EXTENSIONS.map((ext) => [`.${ext}`, VIDEO_FORMATS[ext].mime]))
 };
 const MAX_BYTES = 25 * 1024 * 1024;
 /** File extensions of the images the library stores (for file pickers that need one as it is). */
@@ -64,10 +66,10 @@ const CONVERT_MAX_BYTES = 64 * 1024 * 1024;
 const TOO_MANY_PIXELS = 'it is over 100 megapixels, too large to make web-sized copies of. Save a smaller copy of it in an image editor, then add that.';
 
 const isPhotoToConvert = (path: string) => PHOTO_EXTENSIONS.includes(extname(path).slice(1).toLowerCase());
-export { DOCUMENT_EXTENSIONS };
+export { DOCUMENT_EXTENSIONS, VIDEO_EXTENSIONS };
 
 export type AssetKind = AssetRecord['kind'];
-const kindOfMime = (mime: string): AssetKind => (mime.startsWith('font/') ? 'font' : mime.startsWith('image/') ? 'image' : 'document');
+const kindOfMime = (mime: string): AssetKind => (mime.startsWith('font/') ? 'font' : mime.startsWith('image/') ? 'image' : mime.startsWith('video/') ? 'video' : 'document');
 
 /** Conservative SVG check: reject anything executable or externally referenced. */
 export function svgProblem(text: string): string | null {
@@ -141,6 +143,204 @@ function documentMatches(buf: Buffer, ext: string): boolean {
   }
 }
 
+/** ISO media brands an MP4 video file names (its own, or one it is compatible with). */
+const MP4_BRANDS = new Set(['isom', 'iso2', 'iso3', 'iso4', 'iso5', 'iso6', 'iso7', 'iso8', 'iso9', 'avc1', 'mp41', 'mp42', 'mp71', 'dash', 'M4V ', 'M4VH', 'M4VP', 'mmp4', 'msnv', 'MSNV', 'NDAS', 'XAVC', 'f4v ', 'cmfc', 'cmf2', 'av01']);
+/** Brands of ISO media files that are not videos: pictures (HEIC, AVIF) and audio. */
+const NOT_VIDEO_BRANDS = new Set(['heic', 'heix', 'hevc', 'hevx', 'heim', 'heis', 'mif1', 'mif2', 'msf1', 'avif', 'avis', 'M4A ', 'M4B ', 'M4P ', 'F4A ', 'F4B ']);
+
+/** What an MP4 file's bytes are: an MP4 video, a QuickTime movie (which browsers don't all play), or neither. */
+export function mp4Kind(buf: Buffer): 'mp4' | 'quicktime' | null {
+  // The file opens with its type box: its size, "ftyp", its brand and version, then the brands it is compatible with.
+  if (buf.length < 16 || buf.toString('latin1', 4, 8) !== 'ftyp') return null;
+  const size = buf.readUInt32BE(0);
+  if (size < 16 || size > buf.length || size > 4096 || (size - 16) % 4) return null;
+  const major = buf.toString('latin1', 8, 12);
+  if (major === 'qt  ') return 'quicktime';
+  if (NOT_VIDEO_BRANDS.has(major)) return null;
+  const brands = [major];
+  for (let at = 16; at < size; at += 4) brands.push(buf.toString('latin1', at, at + 4));
+  return brands.some((b) => MP4_BRANDS.has(b)) ? 'mp4' : brands.includes('qt  ') ? 'quicktime' : null;
+}
+
+/** A Matroska number (an element's ID with its marker kept, or a size without it) at `at`, and how many bytes it takes. */
+function ebmlNumber(buf: Buffer, at: number, keepMarker: boolean): { value: number; length: number } | null {
+  const first = buf[at];
+  if (first === undefined || first === 0) return null;
+  let length = 1;
+  while (!(first & (0x80 >> (length - 1)))) length++;
+  if (at + length > buf.length) return null;
+  let value = keepMarker ? first : first & (0xff >> length);
+  for (let i = 1; i < length; i++) value = value * 256 + buf[at + i];
+  return { value, length };
+}
+
+/** What a WebM file's bytes are: a WebM video, another Matroska file (an MKV), or neither. */
+export function webmKind(buf: Buffer): 'webm' | 'matroska' | null {
+  // An EBML header, and in it the DocType element naming the format.
+  if (buf.length < 5 || buf.readUInt32BE(0) !== 0x1a45dfa3) return null;
+  const size = ebmlNumber(buf, 4, false);
+  if (!size) return null;
+  let at = 4 + size.length;
+  const end = at + size.value;
+  if (end > buf.length || end > 4096) return null;
+  while (at < end) {
+    const id = ebmlNumber(buf, at, true);
+    if (!id || id.length > 4) return null;
+    const len = ebmlNumber(buf, at + id.length, false);
+    if (!len) return null;
+    const start = at + id.length + len.length;
+    if (start + len.value > end) return null;
+    if (id.value === 0x4282) {
+      const doc = buf.toString('latin1', start, start + len.value).replace(/\0+$/, '');
+      return doc === 'webm' ? 'webm' : doc === 'matroska' ? 'matroska' : null;
+    }
+    at = start + len.value;
+  }
+  return null;
+}
+
+/**
+ * Each box from `start` to `end` of an ISO media file, read one header at a time and handed to `visit` with its type
+ * and the span of what it holds, until `visit` returns true. False when a box runs past `end`.
+ */
+function eachIsoBox(buf: Buffer, start: number, end: number, visit: (type: string, from: number, to: number) => boolean | void): boolean {
+  for (let at = start; at < end; ) {
+    if (at + 8 > end) return false;
+    let size = buf.readUInt32BE(at);
+    const type = buf.toString('latin1', at + 4, at + 8);
+    let header = 8;
+    if (size === 1) {
+      if (at + 16 > end) return false;
+      const large = buf.readBigUInt64BE(at + 8);
+      if (large > BigInt(end - at)) return false;
+      size = Number(large);
+      header = 16;
+    } else if (size === 0) size = end - at;
+    // A box of a type of its own names it in 16 more bytes.
+    if (type === 'uuid') header += 16;
+    if (size < header || at + size > end) return false;
+    if (visit(type, at + header, at + size)) return true;
+    at += size;
+  }
+  return true;
+}
+
+/**
+ * What an MP4's boxes hold: a video track (a track whose media handler is of type "vide") with media to play, sound or
+ * other tracks only, or a file cut short (a box runs past its end, or there is no movie box or no media).
+ */
+export function mp4Tracks(buf: Buffer): 'video' | 'no-video' | 'incomplete' {
+  let movie: [number, number] | null = null;
+  let media = false;
+  const whole = eachIsoBox(buf, 0, buf.length, (type, from, to) => {
+    if (type === 'moov') movie ??= [from, to];
+    else if (type === 'mdat' && to > from) media = true;
+  });
+  if (!whole || !movie || !media) return 'incomplete';
+  const [mFrom, mTo] = movie as [number, number];
+  // A handler counts only inside boxes that are whole, its media box, track and movie alike.
+  const holds = (from: number, to: number, type: string, inner: (f: number, t: number) => boolean) => {
+    let found = false;
+    return eachIsoBox(buf, from, to, (t, f, e) => void (t === type && inner(f, e) && (found = true))) && found;
+  };
+  const vide = (f: number, e: number) => holds(f, e, 'hdlr', (hf, he) => he - hf >= 12 && buf.toString('latin1', hf + 8, hf + 12) === 'vide');
+  return holds(mFrom, mTo, 'trak', (f, e) => holds(f, e, 'mdia', vide)) ? 'video' : 'no-video';
+}
+
+/**
+ * Each EBML element from `start` to `end`, read one header at a time and handed to `visit` with its ID, the span of
+ * what it holds and whether its size is unknown (it then runs to `end`), until `visit` returns true or an element can't
+ * be read. True when `visit` asked to stop.
+ */
+function eachEbml(buf: Buffer, start: number, end: number, visit: (id: number, from: number, to: number, unknown: boolean) => boolean | void): boolean {
+  for (let at = start; at < end; ) {
+    const id = ebmlNumber(buf, at, true);
+    if (!id || id.length > 4) return false;
+    const size = ebmlNumber(buf, at + id.length, false);
+    if (!size) return false;
+    const from = at + id.length + size.length;
+    // All of a size's bits set is "unknown": it runs on to the end of what holds it.
+    const unknown = size.value === 2 ** (7 * size.length) - 1;
+    const to = unknown ? end : from + size.value;
+    if (to > end) return false;
+    if (visit(id.value, from, to, unknown)) return true;
+    if (unknown) return false;
+    at = to;
+  }
+  return false;
+}
+
+/** An unsigned integer element's value. */
+const ebmlUint = (buf: Buffer, from: number, to: number) => {
+  let v = 0;
+  for (let i = from; i < to; i++) v = v * 256 + buf[i];
+  return v;
+};
+
+const SEGMENT = 0x18538067;
+const TRACKS = 0x1654ae6b;
+const CLUSTER = 0x1f43b675;
+
+/**
+ * What a WebM's segment holds: a video track (a TrackEntry whose TrackType is 1) and media to play (a cluster), sound
+ * or other tracks only, or a file cut short before its media. Its elements are read in order, a sized cluster stepped
+ * over whole, so Tracks written after the first clusters are found too.
+ */
+export function webmTracks(buf: Buffer): 'video' | 'no-video' | 'incomplete' {
+  let segment: [number, number] | null = null;
+  let first = true;
+  eachEbml(buf, 0, buf.length, (id, from, to) => {
+    if (first && id !== 0x1a45dfa3) return true;
+    first = false;
+    if (id === SEGMENT) segment = [from, to];
+    return id === SEGMENT;
+  });
+  if (!segment) return 'incomplete';
+  let video: boolean | null = null;
+  let media = false;
+  const [sFrom, sTo] = segment as [number, number];
+  eachEbml(buf, sFrom, sTo, (id, from, to, unknown) => {
+    if (id === CLUSTER) {
+      if (to > from) media = true;
+      // A cluster of unknown size runs to the end: whatever comes after it can't be found by stepping.
+      return unknown || (media && video !== null);
+    }
+    if (id !== TRACKS) return false;
+    video = false;
+    eachEbml(buf, from, to, (entry, ef, et) => {
+      if (entry !== 0xae) return false;
+      return eachEbml(buf, ef, et, (field, ff, ft) => field === 0x83 && ft - ff <= 8 && ebmlUint(buf, ff, ft) === 1) && (video = true);
+    });
+    return media;
+  });
+  if (video === null) return media ? 'no-video' : 'incomplete';
+  if (!video) return 'no-video';
+  return media ? 'video' : 'incomplete';
+}
+
+const CUT_SHORT = 'it is incomplete: the end of the video is missing, so the copy or download was probably cut short. Copy or download it again, then add the new copy.';
+const SOUND_ONLY = 'it has no picture, only sound. Choose a video file.';
+
+/** Why a video's bytes are not the format its name says, or not a whole video, as the end of "{file} was not imported because …", or null. */
+function videoProblem(buf: Buffer, ext: string): string | null {
+  if (ext === 'mp4') {
+    const kind = mp4Kind(buf);
+    if (kind === 'quicktime') return 'it is a QuickTime movie, which not every browser plays, although its name says MP4. Export it as an MP4 (H.264) from the app that made it, then add that.';
+    if (kind !== 'mp4') return 'it is not an MP4 video, although its name says it is. Export it as an MP4 from the app that made it, then add that.';
+    const tracks = mp4Tracks(buf);
+    return tracks === 'incomplete' ? CUT_SHORT : tracks === 'no-video' ? SOUND_ONLY : null;
+  }
+  const kind = webmKind(buf);
+  if (kind === 'matroska') return 'it is a Matroska (MKV) video, which browsers don’t play, although its name says WebM. Export it as a WebM or MP4 video, then add that.';
+  if (kind !== 'webm') return 'it is not a WebM video, although its name says it is. Export it as a WebM or MP4 video from the app that made it, then add that.';
+  const tracks = webmTracks(buf);
+  return tracks === 'incomplete' ? CUT_SHORT : tracks === 'no-video' ? SOUND_ONLY : null;
+}
+
+/** "{file} is larger than 25 MB…": what to do with a video too large for the library. */
+const largeVideo = (sourcePath: string) =>
+  new Error(`${basename(sourcePath)} is larger than 25 MB, the most a video in Assets can be. Export a shorter or smaller clip, or put the video on a video host or a file host and paste its address instead.`);
+
 /** The end of "{file} was not imported because …" for a HEIC photo this computer cannot convert: what to do instead. */
 export function noConverterReason(platform: NodeJS.Platform = process.platform): string {
   const how =
@@ -205,9 +405,9 @@ async function prepareFile(sourcePath: string, refuse: Refusal): Promise<Prepare
   const ext = extname(sourcePath).toLowerCase();
   if (isDesktopFont(sourcePath)) return prepareDesktopFont(sourcePath, refuse);
   const mime = MIME[ext];
-  if (!mime) throw new Error(`${basename(sourcePath)}: only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, and PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents can be imported.`);
+  if (!mime) throw new Error(`${basename(sourcePath)}: only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, and MP4 or WebM videos can be imported.`);
   const stat = await fs.stat(sourcePath);
-  if (stat.size > MAX_BYTES) throw new Error(`${basename(sourcePath)} is larger than 25 MB.`);
+  if (stat.size > MAX_BYTES) throw kindOfMime(mime) === 'video' ? largeVideo(sourcePath) : new Error(`${basename(sourcePath)} is larger than 25 MB.`);
   const bytes = await fs.readFile(sourcePath);
   countMediaRead(bytes.length);
   return prepareBytes(sourcePath, bytes, mime, ext, refuse);
@@ -251,6 +451,14 @@ async function prepareBytes(sourcePath: string, bytes: Buffer, mime: string, ext
     if (!buf.length) throw refuse('the file is empty. Choose the original file, or save or download it again.');
     const format = documentFormat(sourcePath)!;
     if (!documentMatches(buf, format.ext)) throw refuse(`it is not a${/^[aeiou]/i.test(format.label) ? 'n' : ''} ${format.label}, although its name says it is. Open it in the app that made it and save or export it again.`);
+    return { source: sourcePath, stem: basename(sourcePath, extname(sourcePath)), ext, mime, buf, hash: sha(buf) };
+  }
+  // A video is copied as it is too, once it is the kind of file its name says: nothing is converted.
+  if (kindOfMime(mime) === 'video') {
+    if (buf.length > MAX_BYTES) throw largeVideo(sourcePath);
+    if (!buf.length) throw refuse('the file is empty. Choose the original file, or export or download it again.');
+    const problem = videoProblem(buf, videoFormat(sourcePath)!.ext);
+    if (problem) throw refuse(problem);
     return { source: sourcePath, stem: basename(sourcePath, extname(sourcePath)), ext, mime, buf, hash: sha(buf) };
   }
   // A picture no browser can show never becomes a library image an author could choose.
@@ -526,20 +734,22 @@ async function writeFiles(projectDir: string, files: PendingFile[], onlyMissing 
 }
 
 /**
- * Write a planned import. A document's name holds only eight characters of its hash, which another file can share:
+ * Write a planned import. A document's or a video's name holds only eight characters of its hash, which another file can share:
  * when a different file already has the name (one kept for undo, say), or another library record claims it (its
  * file moved away for now), this one takes the next free numbered name, so a link never starts serving other bytes.
  * Pictures and fonts keep the name they were planned with. `library` is the records already in the project.
  */
 async function writePlanned(projectDir: string, stored: StoredFile, files: PendingFile[], library: AssetRecord[] = []): Promise<void> {
-  if (files.length === 1 && kindOfMime(stored.mime) === 'document') {
+  if (files.length === 1 && (kindOfMime(stored.mime) === 'document' || kindOfMime(stored.mime) === 'video')) {
     const data = files[0].data;
     const claimed = new Map(library.filter((a) => typeof a?.file === 'string').map((a) => [a.file, a.hash]));
     for (let n = 1; ; n++) {
       const rel = n === 1 ? stored.file : stored.file.replace(/-([a-f0-9]{8})(\.[a-z0-9]+)$/, `-${n}-$1$2`);
       const at = safeJoin(projectDir, rel);
       const other = claimed.has(rel) && claimed.get(rel) !== stored.hash;
-      const there = !other && (await isFile(at)) ? await fs.readFile(at).catch(() => null) : null;
+      // A file of another size there is another file: only one of the same size is read to compare.
+      const sized = !other && (await fs.lstat(at).then((st) => st.isFile() && st.size === data.length, () => false));
+      const there = sized ? await fs.readFile(at).catch(() => null) : null;
       // The same bytes are already in place: nothing to write.
       if (there?.equals(data)) {
         stored.file = rel;
@@ -561,8 +771,8 @@ async function writePlanned(projectDir: string, stored: StoredFile, files: Pendi
  */
 async function planStore(p: PreparedFile, refuse: Refusal, later = false): Promise<{ stored: StoredFile; files: PendingFile[]; copiesPending?: true }> {
   const kind = kindOfMime(p.mime);
-  if (kind === 'document') {
-    const file = `static/assets/${slugify(p.stem) || 'document'}-${p.hash.slice(0, 8)}${p.ext}`;
+  if (kind === 'document' || kind === 'video') {
+    const file = `static/assets/${slugify(p.stem) || kind}-${p.hash.slice(0, 8)}${p.ext}`;
     return { stored: { file, mime: p.mime, bytes: p.buf.length, hash: p.hash }, files: [{ rel: file, data: p.buf }] };
   }
   const isFont = kind === 'font';
@@ -682,7 +892,7 @@ async function storePrepared(projectDir: string, sourcePath: string, p: Prepared
   if (!(await fence(() => writePlanned(projectDir, stored, files, existing)))) throw refuse(`${NOT_WRITTEN}.`);
   const record: AssetRecord = {
     id: newId('a'),
-    name: kind === 'font' ? fontName(p.font!) : p.stem.replace(/[-_]+/g, ' ').trim().slice(0, 200) || (kind === 'document' ? 'Document' : 'Image'),
+    name: kind === 'font' ? fontName(p.font!) : p.stem.replace(/[-_]+/g, ' ').trim().slice(0, 200) || (kind === 'document' ? 'Document' : kind === 'video' ? 'Video' : 'Image'),
     file: stored.file,
     mime: stored.mime,
     bytes: stored.bytes,
@@ -885,8 +1095,8 @@ export async function importPackageImage(
   return { record, existing: false };
 }
 
-/** A file the importer named, inside static/assets/: the only kind a library image or document may be restored to. */
-const LIBRARY_FILE = new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|webp|gif|avif|svg|${DOCUMENT_EXTENSIONS.join('|')})$`);
+/** A file the importer named, inside static/assets/: the only kind a library image, document or video may be restored to. */
+const LIBRARY_FILE = new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|webp|gif|avif|svg|${[...DOCUMENT_EXTENSIONS, ...VIDEO_EXTENSIONS].join('|')})$`);
 
 /**
  * Put back what a library image is missing in the project folder: its original, from `original` when that is
@@ -896,8 +1106,10 @@ const LIBRARY_FILE = new RegExp(`^static/assets/[a-z0-9][a-z0-9-]*\\.(jpg|png|we
  * Returns the files written and the copies that could not be made.
  */
 export async function restoreAssetFiles(projectDir: string, record: AssetRecord, original?: Buffer, fence: WriteFence = unfenced): Promise<{ written: string[]; failed: string[] }> {
-  const document = record.kind === 'document';
-  const name = record.name.trim() || (document ? 'This document' : 'This image');
+  // A document's or a video's file is the whole of it: it has no copies to make again.
+  const document = record.kind === 'document' || record.kind === 'video';
+  const noun = record.kind === 'video' ? 'video' : 'document';
+  const name = record.name.trim() || (document ? `This ${noun}` : 'This image');
   if (!LIBRARY_FILE.test(record.file)) throw new Error(`${name} has a file name SiteOrigin Builder did not give it, so it cannot be restored. Choose another ${document ? 'file' : 'image'} instead.`);
   const at = safeJoin(projectDir, record.file);
   const files: PendingFile[] = [];
@@ -906,7 +1118,7 @@ export async function restoreAssetFiles(projectDir: string, record: AssetRecord,
   const mismatch = () =>
     new Error(
       document
-        ? `The file of ${name} in the project folder is not the one the library recorded. Give the document its file again in Assets.`
+        ? `The file of ${name} in the project folder is not the one the library recorded. Give the ${noun} its file again in Assets.`
         : `The original file of ${name} is not the picture the library recorded, so its copies were not made again. Locate the original, or choose another image.`
     );
   const onDisk = (await isFile(at)) ? await fs.readFile(at).catch(() => undefined) : undefined;
@@ -961,8 +1173,9 @@ export async function locateAssetFile(projectDir: string, record: AssetRecord, s
     if (p.hash !== record.hash || p.mime !== record.mime) throw refuse(`it is not the file of ${record.name.trim() || 'this font'}. Choose the file the font was added from, or add this one with Add fonts.`);
     return { same: true, written: (await restoreFontFile(projectDir, record, p.buf, fence)) ? [record.file] : [], failed: [] };
   }
-  const document = record.kind === 'document';
-  if (document && !isAssetOfKind(sourcePath, 'document')) throw refuse('it is not a document. Choose a PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP file.');
+  const document = record.kind === 'document' || record.kind === 'video';
+  if (record.kind === 'document' && !isAssetOfKind(sourcePath, 'document')) throw refuse('it is not a document. Choose a PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP file.');
+  if (record.kind === 'video' && !isAssetOfKind(sourcePath, 'video')) throw refuse('it is not a video. Choose an MP4 or WebM file.');
   if (!document && isPhotoToConvert(sourcePath)) throw refuse('it is a HEIC photo, which browsers can’t show. Add it to Assets with Add images, which makes a JPEG copy, then use Replace everywhere.');
   if (!document && !isAssetOfKind(sourcePath, 'image')) throw refuse('it is not an image. Choose a JPEG, PNG, WebP, GIF, AVIF or SVG file.');
   const p = await prepareFile(sourcePath, refuse);
