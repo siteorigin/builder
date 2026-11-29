@@ -148,7 +148,7 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect(errors).toEqual([]);
   });
 
-  it.each(['Keybindings', 'Dark mode', 'Git snapshots'])('"%s" opens Settings', async (query) => {
+  it.each(['Keybindings', 'Dark mode', 'External editor'])('"%s" opens Settings', async (query) => {
     expect((await pick(query)).modal).toEqual({ kind: 'settings' });
   });
 

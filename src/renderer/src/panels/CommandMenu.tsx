@@ -168,7 +168,7 @@ const PANEL_WORDS: Record<string, string> = {
 
 /** Site styles' site-level sections, each opened from the menu by its own name and the words people use for it (#1858). */
 const SITE_SECTIONS: { id: string; label: string; keywords: string; section: string; focus?: string; icon: ReactElement; dev?: true }[] = [
-  { id: 'site-languages', label: 'Languages', keywords: 'language multilingual translations rtl right to left direction locale site details', section: 'site-settings', focus: '.ss-lang input', icon: <Languages /> },
+  { id: 'site-languages', label: 'Languages', keywords: 'language multilingual rtl right to left direction locale site details', section: 'site-settings', focus: '.ss-lang input', icon: <Languages /> },
   { id: 'site-integrations', label: 'Integrations', keywords: 'analytics plausible umami fathom tracking stats scripts', section: 'site-integrations', icon: <PlugZap /> },
   { id: 'site-code', label: 'Custom code', keywords: 'head html custom css javascript snippet scripts embed', section: 'site-code', icon: <Code2 /> },
   { id: 'site-search', label: 'Site search', keywords: 'searchsocket search box find visitors', section: 'site-search', icon: <SearchCode /> },
@@ -270,7 +270,7 @@ export function CommandMenu() {
             // Opened once the menu has closed, so the popover's focus lands in it and not on the dialog going away.
             { id: 'share', label: 'Share a live session…', keywords: 'invite link collaborate guests', action: 'Open Share', group: 'Project', icon: <Radio />, run: () => void requestAnimationFrame(() => setState({ shareOpen: true })) }
           ]),
-      { id: 'settings', label: 'Settings…', keywords: 'preferences shortcuts keybindings dark mode light mode appearance theme developer mode git snapshots external editor code editor', action: 'Open Settings', group: 'Project', icon: <Settings />, run: () => setState({ modal: { kind: 'settings' } }) },
+      { id: 'settings', label: 'Settings…', keywords: 'preferences shortcuts keybindings dark mode light mode appearance theme developer mode external editor code editor', action: 'Open Settings', group: 'Project', icon: <Settings />, run: () => setState({ modal: { kind: 'settings' } }) },
       { id: 'history', label: 'History…', action: 'Open History', group: 'Project', icon: <History />, run: () => setState({ modal: { kind: 'history' } }) },
       { id: 'settings-ai', label: 'AI provider settings…', keywords: 'api key openai anthropic local model provider assistant', action: 'Open Settings at AI', group: 'Project', icon: <Settings />, run: () => setState({ modal: { kind: 'settings', tab: 'ai' } }) },
       { id: 'save-version', label: 'Saved versions…', keywords: 'save a version of the site restore snapshots snapshot git rollback', action: 'Open Saved versions in History', group: 'Project', icon: <BookmarkPlus />, run: () => setState({ modal: { kind: 'history', tab: 'versions' } }) },
