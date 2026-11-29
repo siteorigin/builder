@@ -59,7 +59,7 @@ import { entryQuery, listsEntries } from '@shared/entry-feed';
 import { listedCollection, postAt, postShown } from '../lib/posts';
 import { entryNounLower, isArticleCollection, isReadOnlyCollection, nothingOpenNote } from '../lib/content';
 import { activeWorkspace } from '../lib/workspace';
-import { recoverInspectorFocus } from '../lib/inspector-focus';
+import { fieldControl, recoverInspectorFocus } from '../lib/inspector-focus';
 import { usePanelHidden } from '../lib/hideable';
 import { seoDocument } from '../lib/seo-view';
 import { STATE_WORDS, STYLE_BINDING_KINDS, cascadeStyles, columnLayoutPart, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
@@ -437,7 +437,7 @@ const REVEAL_FIELD_MS = 1000;
 function revealField(slot: HTMLElement) {
   // A `display: contents` wrapper has no box of its own: ring the field inside it. A field that is its own slot rings itself.
   const box = getComputedStyle(slot).display === 'contents' ? ((slot.firstElementChild as HTMLElement | null) ?? slot) : slot;
-  const control = slot.querySelector<HTMLElement>('input:not([type="hidden"]), textarea, select, [contenteditable="true"], button');
+  const control = fieldControl(slot);
   const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   box.scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' });
   control?.focus({ preventScroll: true });

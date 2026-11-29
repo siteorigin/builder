@@ -8,6 +8,7 @@ import type { ComponentDefinition, PageDoc, ProjectBriefDoc, ProjectState, Publi
 import { SCHEMA_VERSION } from '@shared/types';
 import { BRIEF_FILE, briefWriteRefusal, type BriefWriteGrant } from '@shared/brief';
 import { PUBLISHED_FILE, withPublished } from '@shared/published';
+import { deliveredEntries } from '@shared/collections';
 import { collectionGrantRefusal, type CollectionWriteGrant } from '@shared/collection-grant';
 import type { SourceWriteGrant } from '@shared/sources';
 import { sourceWriteRefusal } from '../sources/grant';
@@ -3712,13 +3713,13 @@ export class ProjectSession extends EventEmitter {
   }
 
   /**
-   * Record the page addresses an export delivered (`live`, the published project it was built from), so a page that
-   * moves from one keeps it working (see shared/published). Only the record is written, outside History: no undo, and
+   * Record the page addresses an export delivered (`live`, the published project it was built from), its posts' among
+   * them, so a page or post that moves from one keeps it working (see shared/published). Only the record is written, outside History: no undo, and
    * no AI request running meanwhile, takes back an export. Null once it is recorded, or the reason it could not be.
    */
-  recordPublished(live: Pick<ProjectState, 'pages'>): Promise<string | null> {
+  recordPublished(live: ProjectState): Promise<string | null> {
     return this.serialize(async () => {
-      const published = withPublished(this.state.published, live);
+      const published = withPublished(this.state.published, live, deliveredEntries(live));
       if (!published) return null;
       const blocked = await this.writeBlocked();
       if (blocked) return blocked.error?.message ?? 'The project can’t be saved right now.';
@@ -3893,12 +3894,6 @@ export class ProjectSession extends EventEmitter {
       // Paste places what the editor copied; an AI run never sends it.
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'node.paste'))
         return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'node.paste is only for the editor. Use node.copy.', recoverable: true } };
-      // So is the order of a component's properties, set in Edit everywhere's property list.
-      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'component.orderProperties'))
-        return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'component.orderProperties is only for the editor.', recoverable: true } };
-      // And a component's placement role, chosen in Component Studio (#661).
-      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'component.setInsertAs'))
-        return { ok: false, revision: this.revision, error: { code: 'INVALID_ARGUMENT', message: 'component.setInsertAs is only for the editor.', recoverable: true } };
       // The project brief is the author's own (#518): the assistant reads it as background (#519), and changes it only
       // as its brief tool composed, when the author asked (#1407).
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'brief.update')) {

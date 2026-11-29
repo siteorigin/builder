@@ -570,6 +570,8 @@ interface ImageSummary {
 interface InspectionContent {
   pageId?: string;
   viewport?: string;
+  /** On a site with a dark palette, the palette measured (#2001). */
+  scheme?: unknown;
   report?: { issues?: Array<{ kind: string; message?: string }>; images?: ImageSummary; documentWidth?: number; viewportWidth?: number; checks?: Partial<InspectionChecks>; runtimeErrors?: unknown[] };
 }
 
@@ -610,9 +612,15 @@ function readabilityChecks(checks: Partial<InspectionChecks> | undefined, at: st
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
 /** The layout and image checks for one inspection of one page at one width. */
+/** Which palette a check measured, said on its card row: nothing on a site with one palette. */
+const inScheme = (scheme: unknown) => (scheme === 'light' || scheme === 'dark' ? ` in ${scheme} mode` : '');
+
+/** The palette a check is filed under: a site with one palette has only the light one. */
+const schemeOf = (content: unknown): 'light' | 'dark' => ((content as { scheme?: unknown } | null)?.scheme === 'dark' ? 'dark' : 'light');
+
 export function inspectionChecks(ok: boolean, content: unknown, onPage = ''): ChatCheck[] {
   const c = (content ?? {}) as InspectionContent;
-  const at = `at ${c.viewport ?? 'that'} width${onPage}`;
+  const at = `at ${c.viewport ?? 'that'} width${onPage}${inScheme(c.scheme)}`;
   if (!ok || !c.report) return [{ status: 'unverified', text: `Couldn't check the layout ${at}.` }];
   const issues = c.report.issues ?? [];
   const kinds = new Set(issues.map((i) => i.kind));
@@ -713,7 +721,8 @@ export class InspectionLog {
    */
   record(pageId: string, viewport: string, ok: boolean, content: unknown, report?: unknown, narrowed = false) {
     if (narrowed) return;
-    const key = `${pageId}\n${viewport}`;
+    // Each palette is its own check: a page that passes in light colors may not in dark ones (#2001).
+    const key = `${pageId}\n${viewport}\n${schemeOf(content)}`;
     // A check that could not run says nothing new about a page that has not changed since it was measured: the card
     // shows it could not run, and the measurement before it still stands for the application's own check.
     const known = this.latest.get(key);
@@ -726,8 +735,8 @@ export class InspectionLog {
    * The latest measurement of a page at a width that ran, while no later edit has changed the page; else whether the
    * latest check could not run.
    */
-  fresh(pageId: string, viewport: string): { ok: boolean; report?: unknown } | undefined {
-    const e = this.latest.get(`${pageId}\n${viewport}`);
+  fresh(pageId: string, viewport: string, scheme: 'light' | 'dark' = 'light'): { ok: boolean; report?: unknown } | undefined {
+    const e = this.latest.get(`${pageId}\n${viewport}\n${scheme}`);
     if (!e || e.stale) return undefined;
     return e.ok ? { ok: true, report: e.report } : e.good ? { ok: true, report: e.good.report } : { ok: false };
   }
@@ -781,7 +790,7 @@ const sweepTotal = (offset: number, content: unknown) => {
   return c.incomplete ? undefined : sweepEnd(offset, c) + (Number(c.next?.remaining) || 0);
 };
 
-type ComponentContent = { offset?: unknown; cases?: unknown[]; next?: { offset?: unknown; remaining?: unknown }; name?: unknown; findings?: unknown[]; omittedFindings?: unknown; runtimeErrors?: unknown[]; omittedRuntimeErrors?: unknown; incomplete?: unknown; unverifiedContrast?: unknown };
+type ComponentContent = { scheme?: unknown; offset?: unknown; cases?: unknown[]; next?: { offset?: unknown; remaining?: unknown }; name?: unknown; findings?: unknown[]; omittedFindings?: unknown; runtimeErrors?: unknown[]; omittedRuntimeErrors?: unknown; incomplete?: unknown; unverifiedContrast?: unknown };
 
 /**
  * One component's checks as the result card lists them, over every window of its cases (in order): problems found
@@ -789,8 +798,11 @@ type ComponentContent = { offset?: unknown; cases?: unknown[]; next?: { offset?:
  */
 export function componentCheck(windows: Array<{ ok: boolean; content: unknown }>): ChatCheck {
   const contents = windows.map((w) => (w.content ?? {}) as ComponentContent);
-  const named = contents.map((c) => c.name).find((n): n is string => typeof n === 'string' && !!n);
-  const name = named ?? 'the component';
+  const found = contents.map((c) => c.name).find((n): n is string => typeof n === 'string' && !!n);
+  // Which palette it was shown in, on a site with a dark palette (#2001).
+  const scheme = inScheme(contents.map((c) => c.scheme).find((x) => x === 'light' || x === 'dark'));
+  const named = found ? `${found}${scheme}` : undefined;
+  const name = named ?? `the component${scheme}`;
   const problems = contents.reduce((n, c, i) => n + (windows[i].ok ? (c.findings?.length ?? 0) + (Number(c.omittedFindings) || 0) + (c.runtimeErrors?.length ?? 0) + (Number(c.omittedRuntimeErrors) || 0) : 0), 0);
   if (problems) return { status: 'issue', text: `${name} has ${plural(problems, 'problem')} in its variants or with long or empty content.` };
   if (!windows.some((w) => w.ok)) return { status: 'unverified', text: `Couldn't check ${named ?? 'a component'} in its variants and with long and empty content.` };

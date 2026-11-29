@@ -37,6 +37,7 @@ import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../lib/open-external';
 import { Spinner, useMenu, type MenuItem } from '../components/ui';
 import { ImageChips, ImageChoices } from '../components/ChatImages';
+import { CopyText } from '../components/CopyText';
 import { useRoutingReviewShown } from '../components/FormRoutingHost';
 import { ConversationsModal } from './Conversations';
 import { activityHint, runLabel } from '../lib/conversations';
@@ -91,12 +92,18 @@ function Inline({ text }: { text: string }) {
 
 function Block({ block: b }: { block: TextBlock }) {
   switch (b.kind) {
-    case 'code':
+    case 'code': {
+      const code = b.lines.join('\n');
       return (
-        <pre className="md-code">
-          <code>{b.lines.join('\n')}</code>
-        </pre>
+        <div className="md-code-block">
+          {/* A fence still opening has nothing to copy yet. */}
+          {code && <CopyText text={code} what="code block" className="md-copy" />}
+          <pre className="md-code">
+            <code>{code}</code>
+          </pre>
+        </div>
       );
+    }
     case 'ul':
     case 'ol': {
       const List = b.kind;
@@ -2307,6 +2314,7 @@ function Reply({ m, recipient, latest = false, children }: { m: ChatMessage; rec
   const locations = storedLocations(r.locations);
   const head = outcome(r);
   const hasDetails = steps.length > 0 || passes.length > 0 || !!recipient;
+  const replyText = summaryOf({ ...r, summary: summaryNow(turn) });
   const label = (
     <>
       <span className="reply-icon" aria-hidden="true">
@@ -2320,7 +2328,7 @@ function Reply({ m, recipient, latest = false, children }: { m: ChatMessage; rec
       {/* What was asked on the way comes first, so the answer it led to reads after it. */}
       {children && <div className="result-answers">{children}</div>}
       <div className="reply-text">
-        <Md text={summaryOf({ ...r, summary: summaryNow(turn) })} />
+        <Md text={replyText} />
       </div>
       {locations.length > 0 && <Locations list={locations} />}
       {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} />}
@@ -2340,6 +2348,7 @@ function Reply({ m, recipient, latest = false, children }: { m: ChatMessage; rec
         ) : (
           <span className="reply-outcome">{label}</span>
         )}
+        {replyText.trim() && <CopyText text={replyText} what="reply" className="reply-copy" />}
         {r.usage && devMode && <TokenCount usage={r.usage} />}
       </div>
       {open && (
@@ -2593,6 +2602,7 @@ function ResultCard({
   const stepsId = useId();
   /** Project history holds the turn's change as undone now, from chat, the toolbar or History alike (issue 276). */
   const reverted = turn.standing === 'undone';
+  const resultText = summaryOf({ ...r, summary: summaryNow(turn) });
   // Only the conversation's latest turn is ever continued, so only it is told how. Its Undo turn going once later
   // changes came after it is said too, beside the way to review it (issue 164).
   const note = standingNote(m, history, latest) ?? reviewNote(m, history, latest, !!reviewEntry);
@@ -2791,8 +2801,9 @@ function ResultCard({
         {(!reverted || showReport) && (
         <>
         <div className="result-summary">
-          <Md text={summaryOf({ ...r, summary: summaryNow(turn) })} />
+          <Md text={resultText} />
         </div>
+        {resultText.trim() && <CopyText text={resultText} what="summary" className="result-copy" />}
         {!reverted && note && <p id={reviewId} className="result-standing">{note}</p>}
         {locations.length > 0 && <Locations list={locations} />}
         {issues.length + unverified.length > 0 && (

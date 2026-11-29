@@ -541,12 +541,12 @@ describe('a post’s BlogPosting', () => {
 });
 
 describe('posts in site search', () => {
-  it('lists each published post after the pages, with its address, title, summary and text', () => {
+  it('lists each published post after the pages and the blog’s index, with its address, title, summary and text', () => {
     const { state } = seoSite();
     const s = run(state, update('en_spring', { seoTitle: 'Book a spring class · Riverside' }), create('en_draft', 'Unannounced workshop', { draft: true }));
     const index = buildSearchIndex(s);
     const pages = s.site.pageOrder.map((id) => s.pages[id].route);
-    expect(index.map((e) => e.route)).toEqual([...pages, '/blog/spring-pottery-classes/']);
+    expect(index.map((e) => e.route)).toEqual([...pages, '/blog/', '/blog/spring-pottery-classes/']);
     expect(index.at(-1)).toEqual({
       route: '/blog/spring-pottery-classes/',
       title: 'Spring pottery classes',

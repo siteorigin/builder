@@ -64,8 +64,8 @@ function managedHero(s: ProjectState): ProjectState {
   return s;
 }
 
-/** The home page as the website renders it, under /studio: its head and body. */
-async function renderHome(s: ProjectState): Promise<{ head: string; body: string }> {
+/** The home page (or the page in `file`) as the website renders it, under /studio: its head and body. */
+async function renderHome(s: ProjectState, file = 'src/routes/+page.svelte'): Promise<{ head: string; body: string }> {
   mkdirSync(resolve('.tmp'), { recursive: true });
   const dir = mkdtempSync(join(resolve('.tmp'), 'picture-'));
   roots.push(dir);
@@ -86,7 +86,7 @@ async function renderHome(s: ProjectState): Promise<{ head: string; body: string
         .replace(/(["'])\$app\/navigation\1/g, JSON.stringify(navigation))
     );
   }
-  const Page = (await import(/* @vite-ignore */ join(dir, 'src/routes/+page.svelte.js'))).default as Component<Record<string, unknown>>;
+  const Page = (await import(/* @vite-ignore */ join(dir, `${file}.js`))).default as Component<Record<string, unknown>>;
   const out = render(Page, { props: {} });
   const clean = (html: string) => html.replace(/<!--[\s\S]*?-->/g, '');
   return { head: clean(out.head), body: clean(out.body) };
@@ -384,6 +384,44 @@ describe('the hero’s preload', () => {
     home.rootIds = [second, first, ...home.rootIds.slice(2)];
     expect((home.nodes[second] as InstanceNode).props.image).toBeUndefined();
     expect(preloads((await renderHome(lower)).head)).toEqual([]);
+  });
+
+  /** The Business starter's About page: a Page introduction, then a Content with image section showing `a_dining`. */
+  const aboutOf = (s: ProjectState) => Object.values(s.pages).find((p) => p.route === '/about/')!;
+  const withDining = () => {
+    const s = site(picture('hero'));
+    s.assets.assets.a_dining = { ...picture('dining'), id: 'a_dining' };
+    const about = aboutOf(s);
+    expect(about.rootIds.map((id) => s.components[(about.nodes[id] as InstanceNode).definitionId].componentId).slice(0, 2)).toEqual(['intro.page', 'content.media']);
+    return s;
+  };
+
+  // Issue #1988: the Page introduction is short and shows no picture, so the picture after it is on the first screen.
+  it('asks for the picture of the section after a Page introduction, which loads it eagerly, at the sizes its layout gives it', async () => {
+    const s = withDining();
+    const { head, body } = await renderHome(s, pageFile(aboutOf(s)));
+    const pic = body.match(/<picture\b[^>]*>[\s\S]*?<\/picture>/)![0];
+    expect(attrs(pic.match(/<img\b[^>]*>/)![0])).toMatchObject({ loading: 'eager', fetchpriority: 'high' });
+    const first = attrs(pic.match(/<source\b[^>]*>/)![0]);
+    expect(first.srcset).toContain('/studio/assets/dining-1a2b3c4d-160w.avif 160w');
+    expect(first.sizes).toBe('(min-width: 1280px) 640px, (min-width: 1024px) 50vw, 100vw');
+    expect(preloads(head)).toEqual([{ rel: 'preload', as: 'image', fetchpriority: 'high', type: 'image/avif', imagesrcset: first.srcset, imagesizes: first.sizes }]);
+  });
+
+  it('looks only one section past a Page introduction, and only past that one', async () => {
+    // A section of portraits in a list (which load lazily) after the introduction: the picture further down is not asked for.
+    const s = withDining();
+    const about = aboutOf(s);
+    const [intro, media, team, ...rest] = about.rootIds;
+    about.rootIds = [intro, team, media, ...rest];
+    const later = await renderHome(s, pageFile(about));
+    expect(preloads(later.head)).toEqual([]);
+    expect(attrs(later.body.match(/<img\b[^>]*dining[^>]*>/)![0])).toMatchObject({ loading: 'lazy' });
+    // Any other first section without a picture leaves the second as it was.
+    about.rootIds = [team, media, intro, ...rest];
+    const other = await renderHome(s, pageFile(about));
+    expect(preloads(other.head)).toEqual([]);
+    expect(attrs(other.body.match(/<img\b[^>]*dining[^>]*>/)![0])).toMatchObject({ loading: 'lazy' });
   });
 
   it('passes over a placeholder and an image hidden at every size to the first picture the section shows', async () => {

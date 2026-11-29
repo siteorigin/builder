@@ -146,3 +146,10 @@ export function studioSampleProps(def: ComponentDefinition, sample: StudioSample
   }
   return Object.keys(out).length ? out : undefined;
 }
+
+/** Whether a sample fills at least one of the component's fields with something other than its starting value. */
+export function sampleChanges(def: ComponentDefinition, sample: StudioSample): boolean {
+  const props = studioSampleProps(def, sample);
+  if (!props) return false;
+  return Object.entries(props).some(([name, v]) => JSON.stringify(v) !== JSON.stringify((def.properties as Record<string, { default?: unknown }>)[name]?.default));
+}

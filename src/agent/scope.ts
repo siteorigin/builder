@@ -557,7 +557,10 @@ const CONTRACT_EDITS = new Set<OperationType>([
   'component.removeSlot',
   'component.containerToSlot',
   'component.setState',
-  'component.removeState'
+  'component.removeState',
+  // The order its properties are listed in, and its placement role (#1980).
+  'component.orderProperties',
+  'component.setInsertAs'
 ]);
 
 /** Returns null when every operation stays within one component's own design, otherwise a reason. */

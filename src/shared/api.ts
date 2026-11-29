@@ -1,3 +1,4 @@
+import type { PaletteScheme } from './color-scheme';
 import type { EndpointFile, EndpointLanguage, EndpointRequest, EndpointResponse, EndpointWrite } from './endpoints';
 import type { EndpointEnvironment, EnvChange } from './endpoint-env';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
@@ -35,6 +36,11 @@ export interface InspectLayoutOptions {
   targets?: ElementRef[];
   /** List only the findings on these elements (validate_project narrowed to them). */
   focus?: string[];
+  /**
+   * On a site with a dark palette, the palette to measure the page in; omitted, the one the canvas previews (the
+   * device's when it follows the device). The report says which it measured (`scheme`). A single-palette site has one.
+   */
+  scheme?: PaletteScheme;
 }
 
 export interface RecentProject {
@@ -153,6 +159,8 @@ export interface Diagnostic {
   entryId?: string;
   /** For sample content: what holds it within its section or setting, and the words or photo it still shows (see the engine's Diagnostic). */
   sample?: { what: string; words?: string; photo?: true };
+  /** For text a placement's design makes hard to read: the placement's property its colour comes from (see the engine's Diagnostic). */
+  prop?: string;
 }
 
 /**
@@ -682,6 +690,8 @@ export interface ExportNote {
 
 /** A production build's failure when nothing in its output names where it was: no page, address or component (#1395). */
 export const BUILD_FAILED_UNPLACED = 'The production build failed.';
+/** What a website export the author called off says (#1891): it delivered nothing, and touched nothing delivered before. */
+export const EXPORT_CANCELLED = 'Website export canceled. Nothing was saved, and earlier exports are unchanged.';
 
 export interface ExportResult {
   ok: boolean;
@@ -716,10 +726,21 @@ export interface ExportResult {
   pages?: ReviewPage[];
   /** A review build of a website built as a Node.js server (shared/deploy-target.ts): served by starting it. */
   nodeServer?: boolean;
+  /** The author called the website export off before its files were put in place (#1891): nothing was delivered or recorded. */
+  cancelled?: boolean;
 }
 
 /** A collection layout an export failure leads to (ExportResult.layout): an entry's layout on that entry, or the index layout. */
 export type ExportLayoutTarget = { collectionId: string; entryId: string; archive?: never } | { collectionId: string; archive: true; entryId?: never };
+
+/**
+ * Where a website export has got to (#1891): preparing the isolated copy it builds from, building it, checking the built
+ * files, opening its pages in a browser (`done` of `total` finished), putting the folder or ZIP file together, and
+ * saving it where it goes. It can be called off until it is saving.
+ */
+export type ExportStage = { phase: 'prepare' } | { phase: 'build' } | { phase: 'verify' } | { phase: 'browser'; done: number; total: number } | { phase: 'package' } | { phase: 'save' };
+/** An `export:progress` event: a stage of the website export asked for with `id` (BuilderApi.project.exportStatic). */
+export type ExportProgress = ExportStage & { id: string };
 
 /** An export the open project made since it was opened, so the author can find and compare what they handed off. */
 export interface RecentExport {
@@ -1048,6 +1069,10 @@ export interface ConversationSummary {
   updatedAt: string;
   /** Every request the author wrote in it, oldest first: shown to tell it apart, and searched. */
   prompts: string[];
+  /** The assistant's replies and result summaries in it, oldest first: searched, never shown in the list. */
+  replies: string[];
+  /** The label of every change the assistant recorded in it: searched, never shown in the list. */
+  changes: string[];
 }
 
 export interface AiEvent {
@@ -1076,15 +1101,30 @@ export interface AiEvent {
   opening?: EditorOpening;
 }
 
-/** The editor's views the assistant can open when the author asks it to (open_in_editor, #1406). */
-export const EDITOR_VIEWS = ['site_styles', 'seo', 'content', 'pages', 'layers', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'share'] as const;
+/**
+ * The editor's views the assistant can open when the author asks it to, each needing nothing named (open_in_editor,
+ * #1406, #1937): the sidebar's panels, Site styles and its Redirects, and the dialogs. The code workspace only with
+ * Developer mode on.
+ */
+export const EDITOR_VIEWS = ['site_styles', 'seo', 'content', 'pages', 'layers', 'insert', 'assets', 'settings', 'project_health', 'history', 'versions', 'project_brief', 'export', 'client_review', 'share', 'redirects', 'code_workspace'] as const;
 export type EditorView = (typeof EDITOR_VIEWS)[number];
 
 /**
- * What the assistant opens in the editor for the author (#1406): an entry in Content's writer, a placed section on a
- * page (selected and brought into view), or one of the editor's views. Opening one changes nothing in the site.
+ * What the assistant opens in the editor for the author (#1406, #1937): an entry in Content's writer, a placed section
+ * on a page (selected and brought into view), a page's outline (Layers, Headings; the page on screen when none is
+ * named), Find and replace (with what to look for, when the author said), one of the project's components in Component
+ * Studio, a collection's entry or index layout on the canvas, a page's own settings or its Search & sharing in the
+ * Inspector, or one of the editor's views. Opening one changes nothing in the site.
  */
-export type EditorOpening = { kind: 'entry'; collectionId: string; entryId: string } | { kind: 'section'; pageId: string; ref: ElementRef } | { kind: 'view'; view: EditorView };
+export type EditorOpening =
+  | { kind: 'entry'; collectionId: string; entryId: string }
+  | { kind: 'section'; pageId: string; ref: ElementRef }
+  | { kind: 'outline'; pageId?: string }
+  | { kind: 'find'; query?: string }
+  | { kind: 'component'; definitionId: string }
+  | { kind: 'layout'; collectionId: string; archive: boolean }
+  | { kind: 'pageSettings'; pageId: string; section: 'settings' | 'seo' }
+  | { kind: 'view'; view: EditorView };
 
 /** One file in an import review: what it is, and what importing it would add to Assets. */
 export interface ImportReviewRow {
@@ -1793,9 +1833,15 @@ export interface BuilderApi {
     exportSource(format?: ExportFormat): Promise<ExportResult>;
     /**
      * Build the website. `published` is the IDs of the pages the author was shown as published: an export whose
-     * snapshot would publish other pages stops instead, so a page shown as a draft is never published unseen.
+     * snapshot would publish other pages stops instead, so a page shown as a draft is never published unseen. With `id`,
+     * its stages are sent as `export:progress` events carrying it, and stopExport(id) calls it off (#1891).
      */
-    exportStatic(format?: ExportFormat, published?: string[]): Promise<ExportResult>;
+    exportStatic(format?: ExportFormat, published?: string[], id?: string): Promise<ExportResult>;
+    /**
+     * Call off the website export asked for with `id` (#1891), unless its files are already being put in place: it then
+     * ends `cancelled`, having delivered and recorded nothing. Any other export, or one already saving, goes on.
+     */
+    stopExport(id: string): Promise<void>;
     /** The project's review editions (#1133), newest first. */
     reviewEditions(): Promise<ReviewEditionManifest[]>;
     /**
@@ -2020,6 +2066,8 @@ export interface BuilderApi {
   on(channel: 'create:progress', cb: (p: ProgressEvent) => void): () => void;
   /** Where the review edition being captured has got to (#1413): the build, then each picture, then keeping it. */
   on(channel: 'review:progress', cb: (p: ReviewCaptureProgress) => void): () => void;
+  /** A website export moved on to another stage (BuilderApi.project.exportStatic, #1891). */
+  on(channel: 'export:progress', cb: (p: ExportProgress) => void): () => void;
   /** A project ZIP file is being unpacked, sent as it starts and as its files are written (null: it finished, failed or was called off). */
   on(channel: 'projects:unpacking', cb: (u: Unpacking | null) => void): () => void;
   /** A project of this computer's is opening from the folder named, however it was asked for (#1766). */

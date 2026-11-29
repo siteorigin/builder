@@ -94,6 +94,11 @@ export interface ComponentPreviewMeasure {
   gaps?: boolean;
   /** Start no step after this many milliseconds: the results end with the last step started. */
   budgetMs?: number;
+  /**
+   * On a site with a dark palette, the palette to show the components in; omitted, the one the canvas previews. Each
+   * report says which it was measured in (`scheme`).
+   */
+  scheme?: 'light' | 'dark';
 }
 
 /** What a component preview frame reports once it has shown a request, or why it could not. */
