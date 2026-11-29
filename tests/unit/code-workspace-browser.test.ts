@@ -398,16 +398,29 @@ describe.skipIf(!browserInstalled)('the code workspace (#1483)', { timeout: 60_0
     expect([await shown('Files'), await shown('Preview')]).toEqual([false, false]);
     await page.getByRole('button', { name: 'Preview', exact: true }).click();
     expect([await shown('Files'), await shown('Preview')]).toEqual([false, true]);
+    // The editor keeps 300px where the row has room for it beside the pane's own 160px, and what is left where not.
+    const floor = async () => Math.min(300, (await box('.cw-main')).width - 172) - 0.5;
     const editor = await box('.cw-editor');
     const preview = await box('.cw-preview');
-    expect(editor.width).toBeGreaterThanOrEqual(299.5);
+    expect(editor.width).toBeGreaterThanOrEqual(await floor());
+    expect(preview.width).toBeGreaterThanOrEqual(159.5);
     expect(preview.x).toBeGreaterThanOrEqual(editor.x + editor.width);
+    expect(preview.x + preview.width).toBeLessThanOrEqual((await box('.cw-main')).x + (await box('.cw-main')).width + 0.5);
     // The files still open from a list asked for here.
     await page.getByRole('button', { name: 'Files', exact: true }).click();
     expect([await shown('Files'), await shown('Preview')]).toEqual([true, false]);
-    expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(299.5);
+    expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(await floor());
     await page.locator('.cw-file', { hasText: 'util.js' }).click();
     await page.locator('.cw-file[aria-current="true"]', { hasText: 'util.js' }).waitFor();
+    // Narrower still (880 wide at 200%), the pane keeps a usable 160px and the editor what is left.
+    await resize(440, 800);
+    expect((await box('.cw-files')).width).toBeGreaterThanOrEqual(159.5);
+    expect((await box('.cw-editor')).width).toBeGreaterThanOrEqual(await floor());
+    const row = await box('.cw-main');
+    const files = await box('.cw-files');
+    const narrow = await box('.cw-editor');
+    expect(narrow.x + narrow.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
+    expect(files.x + files.width).toBeLessThanOrEqual(narrow.x);
     await page.waitForFunction(`document.querySelector('.cm-content')?.textContent.includes('export const a')`);
   });
 

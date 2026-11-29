@@ -10,8 +10,9 @@
   /* Where the open editor puts its heading, badge and footer: laid out as if they were the dialog's own. */
   .cw-slot { display: contents; }
   .cw-main { flex: 1; min-height: 0; display: flex; gap: 12px; container-type: inline-size; }
-  /* The editor keeps a floor even beside a pane asked for where it doesn't fit (fitPanes): the pane narrows instead. */
-  .cw-editor { flex: 1; min-width: min(300px, 100%); min-height: 0; display: flex; flex-direction: column; }
+  /* Beside a pane asked for where it doesn't fit (fitPanes) the pane narrows, to its own 160px floor, so the editor keeps
+     300px where the row has it and what is left where it doesn't. */
+  .cw-editor { flex: 1; min-width: max(0px, min(300px, 100% - 172px)); min-height: 0; display: flex; flex-direction: column; }
   .cw-editor > .code-dialog { flex: 1; min-height: 0; }
   /* A tab bar reaches out across .modal-body's padding when it sits straight in the dialog; in a pane it keeps to it. */
   .code-workspace .tabs { margin-inline: 0; }
@@ -25,7 +26,7 @@
   .cw-pane-toggle svg { width: 16px; height: 16px; }
 
   /* The files: code components first, then the project's own code by folder. */
-  .cw-files { width: 228px; flex: 0 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--panel-2); overflow: hidden; }
+  .cw-files { width: 228px; flex: 0 1 auto; min-width: 160px; min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--panel-2); overflow: hidden; }
   .cw-files-head { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 6px 0 12px; border-bottom: 1px solid var(--border); font-size: 12px; font-weight: 600; color: var(--text-2); }
   .cw-files-head .icon-btn { width: 26px; height: 26px; }
   .cw-files-head .icon-btn svg { width: 14px; height: 14px; }
@@ -55,7 +56,7 @@
   .cw-group > .btn { margin: 0 6px; }
 
   /* The preview: an address (or what it shows) and Reload above a frame of the site. */
-  .cw-preview { width: clamp(320px, 34%, 560px); flex: 0 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--panel-2); overflow: hidden; }
+  .cw-preview { width: clamp(320px, 34%, 560px); flex: 0 1 auto; min-width: 160px; min-height: 0; display: flex; flex-direction: column; border-radius: var(--r-md); border: 1px solid var(--border-strong); background: var(--panel-2); overflow: hidden; }
   .cw-preview-head { display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 4px 0 6px; border-bottom: 1px solid var(--border); }
   .cw-preview-head .icon-btn { width: 26px; height: 26px; }
   .cw-preview-head .icon-btn svg { width: 14px; height: 14px; }

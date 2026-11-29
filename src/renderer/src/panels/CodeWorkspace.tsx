@@ -54,7 +54,7 @@ export function CodeWorkspace({ start }: { start?: WorkspaceFile }) {
     const el = main.current;
     if (!dev || !el) return;
     // Layout widths, not the dialog's drawn box, which its opening animation scales.
-    setRow(el.offsetWidth);
+    setRow(parseFloat(getComputedStyle(el).width) || el.offsetWidth);
     if (typeof ResizeObserver === 'undefined') return;
     const watch = new ResizeObserver(([entry]) => setRow(entry.contentRect.width));
     watch.observe(el);
