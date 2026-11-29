@@ -76,7 +76,7 @@ import { findMissingAssetFiles, missingFileDiagnostics, missingParts } from './p
 import { heldDraftAssetFiles, heldDraftAssetsStop, holdDraftAssets } from './project/draft-assets';
 import { atomicWrite, readIfExists, safeJoin, sha, stageWrites, syncStaged, toJson } from './project/fsutil';
 import { PUBLISHED_FILE, publishedDocProblem, withPublished } from '@shared/published';
-import { collectionRouteOwner, deliveredEntries } from '@shared/collections';
+import { POSTS_COLLECTION_ID, collectionRouteOwner, deliveredEntries } from '@shared/collections';
 import { fontCoverage } from './project/media';
 import { isValidFontAsset } from '@shared/fonts';
 import { LibraryImageReader } from './project/library-image';
@@ -4751,8 +4751,10 @@ export class Controller {
       let source: ParsedSource;
       const read = perf.span('posts.read', { kind });
       try {
-        // The posts imported before, so a link to one this export leaves out still goes to its entry (#1519).
-        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state, collectionId) : undefined);
+        // The posts imported before, so a link to one this export leaves out still goes to its entry (#1519). An import
+        // into Posts brings a WordPress export's pages too (#1847); one into another collection brings its posts alone.
+        const withPages = kind === 'wordpress' && (collectionId === null || collectionId === POSTS_COLLECTION_ID);
+        source = await postReader.read(kind, file, pages, kind === 'wordpress' ? knownPosts(s.state, collectionId) : undefined, withPages);
       } catch (e) {
         return { ok: false, message: (e as Error).message };
       } finally {
@@ -4857,8 +4859,9 @@ export class Controller {
     } catch {
       return { ok: false, message: 'The review could not be read back, so nothing was imported. Choose Import posts again.' };
     }
-    // Every post was already in the project, and they are skipped: there is nothing to do, still for the review it was.
-    if (!plan.posts.length) return !open() ? closed : s.revision !== pending.revision ? stale : { ok: true, imported: 0, updated: 0 };
+    // Every post and page was already in the project, and they are skipped: there is nothing to do, still for the review it was.
+    const newPages = plan.pages.filter((p) => !p.existing).length;
+    if (!plan.posts.length && !newPages) return !open() ? closed : s.revision !== pending.revision ? stale : { ok: true, imported: 0, updated: 0, importedPages: 0 };
     // The pictures are written before their records exist, so the session holds off sweeping meanwhile.
     return this.serialImport(() =>
       s.withImport(async (): Promise<PostImportResult> => {
@@ -4913,9 +4916,10 @@ export class Controller {
         if (this.aiBusy()) return busy;
         const updated = plan.posts.filter((p) => p.existing).length;
         const n = plan.posts.length - updated;
-        const imports = n === 1 ? 'Import a post' : `Import ${n} posts`;
-        // As the review's button says it: "Import 3 posts and update 2", "Update a post".
-        const label = !updated ? imports : !n ? (updated === 1 ? 'Update a post' : `Update ${updated} posts`) : `${imports} and update ${updated}`;
+        // As the review's button says it: "Import 3 posts and update 2", "Update a post", "Import 2 posts and 3 pages".
+        const made = [n ? (n === 1 ? 'a post' : `${n} posts`) : '', newPages ? (newPages === 1 ? 'a page' : `${newPages} pages`) : ''].filter(Boolean).join(' and ');
+        const updates = updated === 1 ? 'a post' : `${updated} posts`;
+        const label = !updated ? `Import ${made}` : !made ? `Update ${updates}` : newPages ? `Import ${made}, and update ${updates}` : `Import ${made} and update ${updated}`;
         const operations = planOperations(plan, assetIds, added, { addToNavigation });
         const r = await s.apply({ operations, expectedRevision: pending.revision }, { label, source: 'user' });
         if (!r.ok) {
@@ -4927,7 +4931,7 @@ export class Controller {
         const joined = made?.addedToNavigation;
         const footer = made?.addedToFooter;
         const first = plan.posts.find((p) => !p.existing) ?? plan.posts[0];
-        return { ok: true, imported: n, updated, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
+        return { ok: true, imported: n, updated, importedPages: newPages, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
       })
     );
   }

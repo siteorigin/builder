@@ -1415,6 +1415,40 @@ export interface PostImportPreviewPost {
   notes: string[];
 }
 
+/** A WordPress page as the import brings it (#1847): a page of the site at `route`. */
+export interface PostImportPreviewPage {
+  title: string;
+  /** Its title in the export. */
+  from: string;
+  route: string;
+  draft: boolean;
+  /** Why a page published at the source arrives as a draft. */
+  draftReason?: string;
+  /** The address it had on the old site. */
+  oldPath?: string;
+  /** That old address, which `route` is not, kept working: it sends visitors to `route`. */
+  redirectFrom?: string;
+  /** That old address can't keep working (a note says why). */
+  lostAddress?: string;
+  /** It was imported before and is still in the project: left as it is. */
+  existing?: boolean;
+  /** What reading it left out or changed, in plain words. */
+  notes: string[];
+}
+
+/** An old site's address the imported text still links to (see PostImportPreview.oldSiteLinks). */
+export interface PostImportOldSiteLink {
+  url: string;
+  /** How many posts link to it, and how many pages. */
+  posts: number;
+  pages?: number;
+  /** Where the import keeps it working: an old category's or tag's archive, or with `post` a post's new address. */
+  to?: string;
+  post?: true;
+  /** `to` is not there yet: no published post is filed under the term, or the post is a draft. */
+  pending?: true;
+}
+
 /** What importing the chosen posts would do: shown to the author, who imports them or not (see commitPostImport). */
 export interface PostImportPreview {
   /** Names this review: only it can be imported, and only once. */
@@ -1427,6 +1461,13 @@ export interface PostImportPreview {
   /** The collection the posts go into: made by the import when `create`. */
   collection: { id: string; name: string; route: string; create: boolean };
   posts: PostImportPreviewPost[];
+  /** A WordPress export's ordinary pages (#1847), each becoming a page of the site; those imported before are left as they are. */
+  pages: PostImportPreviewPage[];
+  /**
+   * The new pages' old addresses: how many keep working (at the page itself, or sending visitors to it), of those how
+   * many only once their page is published, and how many can't (each page's note says why).
+   */
+  pageAddresses: { kept: number; pending: number; lost: number };
   /** How many of the posts are already in the project. The other counts are those of importing with them skipped. */
   existing: number;
   /** Pictures found, to be added to the library. */
@@ -1450,11 +1491,12 @@ export interface PostImportPreview {
   /** What is not imported at all. */
   skipped: string[];
   /**
-   * The old site's addresses the posts still link to, each with how many posts link to it, most linked first. `to` is
-   * the new address an old category's or tag's archive sends visitors to, when the import keeps it working; `pending`
-   * while no published post is filed under it, so the archive is not there yet.
+   * The old site's addresses the posts and new pages still link to, each with how many posts (and pages) link to it,
+   * most linked first. `to` is where the import keeps it working: an old category's or tag's archive (`pending` while
+   * no published post is filed under it, so the archive is not there yet), or an imported post's new address (`post`;
+   * `pending` while that post is a draft).
    */
-  oldSiteLinks: Array<{ url: string; posts: number; to?: string; pending?: true }>;
+  oldSiteLinks: PostImportOldSiteLink[];
   /** What stops the import: nothing can be imported while there is one. */
   problems: string[];
   /** With posts already in the project: what updating them as well brings (`posts` of them), and what stops that. */
@@ -1492,6 +1534,8 @@ export interface PostImportResult {
   imported?: number;
   /** Posts already in the project updated from the source. */
   updated?: number;
+  /** New pages made from the export's pages (#1847). */
+  importedPages?: number;
   /** The history entry that undoes the import. */
   entryId?: string;
   revision?: number;

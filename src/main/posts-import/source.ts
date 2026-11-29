@@ -15,6 +15,8 @@ export interface SourceTerm {
 
 /** A link in a post's text to another post of the same import: its target is the other post's key. */
 export const POST_LINK_PREFIX = 'post:';
+/** A link in a post's or page's text to a page of the same import (#1847): its target is that page's key. */
+export const PAGE_LINK_PREFIX = 'page:';
 
 /** A post's search settings as the source gave them (#1514): each one left out falls back as an entry's does. */
 export interface SourceSeo {
@@ -61,6 +63,35 @@ export interface SourcePost {
 }
 
 /**
+ * An ordinary WordPress Page (#1847), read as a post's text is, to become a page of the site. A page's text holds no
+ * pictures, and links to posts only by their old addresses: the plan says what that leaves out.
+ */
+export interface SourcePage {
+  /** Unique within the import, beside the posts' keys: `wp:<post ID>`. */
+  key: string;
+  /** Its ID on the WordPress site, which a later import of that site knows it by. */
+  postId?: string;
+  /** Its text could not be read, so it arrives as a draft with none. */
+  unread?: boolean;
+  /** Its title in the export, as the report names it. */
+  from: string;
+  title: string;
+  /** The slug it had, if any; the plan makes one from the title otherwise. */
+  slug: string;
+  draft: boolean;
+  /** Why a page published at the source arrives as a draft (private, password-protected...). */
+  draftReason?: string;
+  /** The text: a link to another imported page goes to `page:<key>`. */
+  body: RichText;
+  /** The address it had on the old site, when that was a path a static site can have. */
+  oldPath?: string;
+  /** Its search settings, when the source gives any. */
+  seo?: SourceSeo;
+  /** What reading it left out or changed, in plain words. */
+  notes: string[];
+}
+
+/**
  * The posts of the project imported before (#1519), so a link in a post to one an export leaves out still goes to its
  * entry: entry IDs by site (ParsedSource.siteKey), then by the post's ID there; and by an old address kept for one, with
  * the site it came from. Never by its address here, which the old site may have used for something else.
@@ -96,13 +127,17 @@ export interface ParsedSource {
   /** The old site as its posts' IDs belong to it (its address with its installation's path), when the export says. */
   siteKey?: string;
   posts: SourcePost[];
+  /** A WordPress export's ordinary pages, read when they were asked for (an import into Posts): never batched. */
+  pages?: SourcePage[];
   media: SourceMedia[];
-  /** What was not imported at all, in plain words ("3 pages: only posts are imported"). */
+  /** What was not imported at all, in plain words ("3 menu items: only posts and pages are imported"). */
   skipped: string[];
 }
 
 /** The most posts one import brings. */
 export const MAX_IMPORT_POSTS = 1000;
+/** The most pages one import brings, beside its posts. */
+export const MAX_IMPORT_PAGES = 200;
 /** How many posts the reader sends at a time (worker.ts): it never holds them all, nor one copy of them all to send. */
 export const POSTS_PER_BATCH = 50;
 /** The largest export file or Markdown file read, and the most all of a folder's Markdown files may hold. */
