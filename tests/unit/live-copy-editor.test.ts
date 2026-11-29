@@ -107,9 +107,7 @@ describe('what a copy editor may change', () => {
     expect((node<InstanceNode>(after, owner, hero).props.image as ImageValue).assetId).toBe('pic2');
   });
 
-  // Release gap: shownOnceSlots (src/engine/slots.ts) counts no slot of a code component as shown once, so shownOnceIn
-  // (src/engine/copy-editor.ts) refuses text placed in the release's Section as shown once for each item of a list.
-  it.fails('rewords a page’s text inside the shipped theme’s Section', () => {
+  it('rewords a page’s text inside the shipped theme’s Section', () => {
     let state = createStarterState('blank', 'Copy', false);
     const owner: OwnerRef = { kind: 'page', id: state.site.homePageId };
     const step = (ops: EditOperation[]) => {
