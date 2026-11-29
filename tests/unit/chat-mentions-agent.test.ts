@@ -1,0 +1,162 @@
+/**
+ * The items an AI chat message names with `@` (#1999) reach the model by their IDs: <editor_context> mentioned lists
+ * each with its name, address or page as the project has it when the request runs (or says it was removed), the run is
+ * told how to read them, they never widen what an edit may change, and a request whose mentions cannot be read, or a
+ * collaborator's request that carries any, is refused before it joins the conversation.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { ChatContext, ChatMention } from '@shared/api';
+import type { EditOperation } from '@shared/ops';
+import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { displayName } from '@engine/tree';
+import { Orchestrator, type RunDelegation } from '@agent/orchestrator';
+import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
+import { mentionToken } from '@shared/chat-mentions';
+import { ProjectSession } from '../../src/main/project/session';
+
+function project(): ProjectState {
+  const state = applyOperations(createStarterState('business', 'Riverside Solar', false), [
+    { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } },
+    { type: 'entry.create', collectionId: 'journal', entryId: 'en_panels', title: 'Choosing solar panels', draft: false, body: ['Notes.'] }
+  ] as EditOperation[]).state;
+  state.components.def_calc = {
+    schemaVersion: 1,
+    id: 'def_calc',
+    componentId: 'def_calc',
+    contractVersion: 1,
+    kind: 'managed',
+    owner: 'project',
+    name: 'Solar Calculator',
+    description: '',
+    category: 'content',
+    tags: [],
+    properties: {},
+    parts: {},
+    tree: { rootIds: ['n_root'], nodes: { n_root: { id: 'n_root', kind: 'element', tag: 'div', children: [] } } }
+  } as ComponentDefinition;
+  state.assets.assets.a_guide = { id: 'a_guide', name: 'Solar guide', file: 'static/assets/guide.pdf', mime: 'application/pdf', bytes: 1, hash: 'g', kind: 'document', createdAt: '2026-01-01T00:00:00Z' } as AssetRecord;
+  return state;
+}
+
+class FakeAdapter implements AgentModelAdapter {
+  requests: CanonicalModelRequest[] = [];
+  capabilities() {
+    return { toolCalling: 'native' as const, streaming: true, strictSchemas: false, parallelToolCalls: true, contextWindowTokens: 100000, maxOutputTokens: 32000 } as ReturnType<AgentModelAdapter['capabilities']>;
+  }
+  async *streamTurn(req: CanonicalModelRequest): AsyncIterable<ModelEvent> {
+    this.requests.push(structuredClone(req));
+    yield { type: 'done', stopReason: 'end', text: 'Noted.', toolCalls: [] };
+  }
+}
+
+const dirs: string[] = [];
+const sessions: ProjectSession[] = [];
+afterEach(async () => {
+  for (const s of sessions.splice(0)) await s.close().catch(() => undefined);
+  dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }));
+});
+
+const editorContext = (req: CanonicalModelRequest) => {
+  const user = req.items.findLast((i) => i.kind === 'user' && i.text.includes('<editor_context>')) as { text: string };
+  return JSON.parse(user.text.split('<editor_context>\n')[1].split('\n</editor_context>')[0]) as Record<string, any>;
+};
+
+async function setup() {
+  const dir = mkdtempSync(join(tmpdir(), 'so-mentions-'));
+  dirs.push(dir);
+  const session = await ProjectSession.create(dir, project());
+  sessions.push(session);
+  const adapter = new FakeAdapter();
+  let busy = false;
+  const orch = new Orchestrator({ session: () => session, adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }), emit: () => undefined, compileAll: async () => [], inspectLayout: async () => ({ issues: [] }), onBusyChange: (b) => (busy = b) });
+  const home = session.state.site.homePageId;
+  const base: ChatContext = { pageId: home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, scope: 'page', mode: 'edit' };
+  const send = async (text: string, ctx: ChatContext, delegation?: RunDelegation) => {
+    const r = await orch.send(text, ctx, undefined, undefined, delegation);
+    while (orch.busy || busy) await new Promise((res) => setTimeout(res, 10));
+    return r;
+  };
+  return { session, adapter, orch, send, base, home };
+}
+
+describe('a message that names items with @', () => {
+  it('tells the model each item by its IDs with its current name, and how to read them', async () => {
+    const env = await setup();
+    const s = env.session.state;
+    const other = Object.values(s.pages).find((p) => p.id !== env.home && p.rootIds.length)!;
+    const node = other.nodes[other.rootIds[0]];
+    const mentions: ChatMention[] = [
+      { kind: 'page', pageId: other.id, label: other.title },
+      { kind: 'section', pageId: other.id, nodeId: node.id, label: 'Top' },
+      { kind: 'component', definitionId: 'def_calc', label: 'Solar Calculator' },
+      { kind: 'collection', collectionId: 'journal', label: 'Journal' },
+      { kind: 'entry', collectionId: 'journal', entryId: 'en_panels', label: 'Choosing solar panels' },
+      { kind: 'asset', assetId: 'a_guide', label: 'Solar guide' }
+    ];
+    const text = `Put ${mentionToken(mentions[2])} under ${mentionToken(mentions[1])}`;
+    expect(await env.send(text, { ...env.base, mentions })).toMatchObject({ ok: true });
+    const req = env.adapter.requests[0];
+    const ctx = editorContext(req);
+    expect(ctx.mentioned).toEqual([
+      { kind: 'page', pageId: other.id, title: other.title, route: other.route },
+      { kind: 'section', pageId: other.id, nodeId: node.id, name: displayName(s, node), page: { title: other.title, route: other.route }, ...(node.kind === 'instance' ? { component: s.components[node.definitionId].name, definitionId: node.definitionId } : {}) },
+      { kind: 'component', definitionId: 'def_calc', name: 'Solar Calculator', design: 'managed' },
+      { kind: 'collection', collectionId: 'journal', name: 'Journal', entries: 1 },
+      { kind: 'entry', collectionId: 'journal', entryId: 'en_panels', title: 'Choosing solar panels', collection: 'Journal', route: expect.stringContaining('/journal/') },
+      { kind: 'asset', assetId: 'a_guide', name: 'Solar guide', type: 'document' }
+    ]);
+    // The words keep their tokens, so the model reads which item each one is where it is named.
+    expect(req.items.at(-1)).toMatchObject({ kind: 'user', text: expect.stringContaining(text) });
+    expect(req.system).toMatch(/named items in their message with @/);
+    // Naming another page never widens an edit of this one.
+    expect(ctx.allowedScope).toMatch(new RegExp(`^only .*\\(page ${env.home}\\)`));
+    // Kept with the request, so Continue and Try again send the same items; the title reads as the author wrote it.
+    const user = env.orch.conversation!.messages.find((m) => m.role === 'user')!;
+    expect(user.context?.mentions).toEqual(mentions);
+    expect(env.orch.conversation!.title).not.toMatch(/\]\(/);
+    expect(env.orch.conversation!.title).toMatch(/@Solar Calculator/);
+  });
+
+  it('says an item is removed when it left the site before the request ran, and names it as the author did', async () => {
+    const env = await setup();
+    const mentions: ChatMention[] = [
+      { kind: 'page', pageId: 'pg_gone', label: 'Old offers' },
+      { kind: 'section', pageId: env.home, nodeId: 'n_gone', label: 'Old banner' },
+      { kind: 'entry', collectionId: 'journal', entryId: 'en_gone', label: 'Old post' },
+      { kind: 'asset', assetId: 'a_gone', label: 'Old photo' }
+    ];
+    expect(await env.send('Bring these back', { ...env.base, mentions })).toMatchObject({ ok: true });
+    expect(editorContext(env.adapter.requests[0]).mentioned).toEqual([
+      { kind: 'page', pageId: 'pg_gone', name: 'Old offers', removed: true },
+      { kind: 'section', pageId: env.home, nodeId: 'n_gone', name: 'Old banner', removed: true },
+      { kind: 'entry', collectionId: 'journal', entryId: 'en_gone', title: 'Old post', removed: true },
+      { kind: 'asset', assetId: 'a_gone', name: 'Old photo', removed: true }
+    ]);
+  });
+
+  it('adds nothing to a message that names nothing', async () => {
+    const env = await setup();
+    expect(await env.send('Tidy the hero', env.base)).toMatchObject({ ok: true });
+    const req = env.adapter.requests[0];
+    expect(editorContext(req)).not.toHaveProperty('mentioned');
+    expect(req.system).not.toMatch(/named items in their message with @/);
+    expect(env.orch.conversation!.messages.find((m) => m.role === 'user')!.context).not.toHaveProperty('mentions');
+  });
+
+  it('refuses mentions it cannot read, and a collaborator’s request that carries any', async () => {
+    const env = await setup();
+    const unreadable = { ok: false, message: 'Your message could not be read. Try sending it again.' };
+    expect(await env.send('x', { ...env.base, mentions: [{ kind: 'widget', id: 'x', label: 'X' }] as never })).toMatchObject(unreadable);
+    expect(await env.send('x', { ...env.base, mentions: 'pg_1' as never })).toMatchObject(unreadable);
+    expect(await env.send('x', { ...env.base, mentions: [{ kind: 'section', pageId: env.home, label: 'No node' }] as never })).toMatchObject(unreadable);
+    const delegation: RunDelegation = { guestName: 'Sam', grantId: 'g_1', accept: () => null, check: () => null };
+    expect(await env.send('x', { ...env.base, mentions: [{ kind: 'page', pageId: env.home, label: 'Home' }] }, delegation)).toMatchObject({ ok: false, message: 'That request could not be read.' });
+    expect(env.adapter.requests).toHaveLength(0);
+    expect(env.orch.conversation?.messages ?? []).toHaveLength(0);
+  });
+});

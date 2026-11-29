@@ -1,0 +1,206 @@
+/**
+ * `@` mentions in the AI chat composer (#1999): the token a mention is written as carries its own IDs, so two items
+ * that share a name stay apart in the words themselves; the menu finds pages by title or address, the sections of the
+ * page shown and of pages already named, the project's own components, collections and entries, and library images
+ * and documents; and choosing one writes its token in place of what was typed after the `@`.
+ */
+import { describe, expect, it } from 'vitest';
+import type { ChatMention } from '@shared/api';
+import type { EditOperation } from '@shared/ops';
+import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { displayName } from '@engine/tree';
+import { MAX_MENTIONS, mentionLabel, mentionSpans, mentionToken, messageMentions, plainMentions, readMentions } from '@shared/chat-mentions';
+import { insertMention, mentionOptions, mentionQuery } from '../../src/renderer/src/lib/chatMentions';
+import { chatContextFor, composerScope } from '../../src/renderer/src/lib/chatTarget';
+
+const asset = (id: string, name: string, kind: 'image' | 'document' | 'font', mime: string): AssetRecord => ({ id, name, file: `static/assets/${id}`, mime, bytes: 1, hash: id, kind, createdAt: '2026-01-01T00:00:00Z' }) as AssetRecord;
+
+/** A business starter with a Journal of two entries, a project component, and an image, a document and a font. */
+function project(): ProjectState {
+  const state = applyOperations(createStarterState('business', 'Riverside Solar', false), [
+    { type: 'collection.create', collectionId: 'journal', name: 'Journal', kind: 'editorial', route: '/journal/', pages: { detail: true, archive: true } },
+    { type: 'entry.create', collectionId: 'journal', entryId: 'en_panels', title: 'Choosing solar panels', draft: false, body: ['Notes.'] },
+    { type: 'entry.create', collectionId: 'journal', entryId: 'en_batteries', title: 'Home batteries', draft: false, body: ['Notes.'] }
+  ] as EditOperation[]).state;
+  state.components.def_calc = {
+    schemaVersion: 1,
+    id: 'def_calc',
+    componentId: 'def_calc',
+    contractVersion: 1,
+    kind: 'managed',
+    owner: 'project',
+    name: 'Solar Calculator',
+    description: '',
+    category: 'content',
+    tags: [],
+    properties: {},
+    parts: {},
+    tree: { rootIds: ['n_root'], nodes: { n_root: { id: 'n_root', kind: 'element', tag: 'div', children: [] } } }
+  } as ComponentDefinition;
+  state.assets.assets.a_roof = asset('a_roof', 'Roof install', 'image', 'image/jpeg');
+  state.assets.assets.a_guide = asset('a_guide', 'Solar guide', 'document', 'application/pdf');
+  state.assets.assets.a_font = asset('a_font', 'Solar Sans', 'font', 'font/woff2');
+  return state;
+}
+
+describe('mention tokens', () => {
+  const page: ChatMention = { kind: 'page', pageId: 'pg_pricing', label: 'Pricing' };
+  const sectionA: ChatMention = { kind: 'section', pageId: 'pg_home', nodeId: 'n_a', label: 'Overview' };
+  const sectionB: ChatMention = { kind: 'section', pageId: 'pg_home', nodeId: 'n_b', label: 'Overview' };
+
+  it('round-trips every kind, in the order the message names them', () => {
+    const all: ChatMention[] = [
+      page,
+      sectionA,
+      { kind: 'component', definitionId: 'def_calc', label: 'Solar Calculator' },
+      { kind: 'collection', collectionId: 'journal', label: 'Journal' },
+      { kind: 'entry', collectionId: 'journal', entryId: 'en_panels', label: 'Choosing solar panels' },
+      { kind: 'asset', assetId: 'a_roof', label: 'Roof install' }
+    ];
+    const text = `Compare ${all.map(mentionToken).join(' and ')}.`;
+    expect(messageMentions(text)).toEqual(all);
+    expect(mentionToken(page)).toBe('@[Pricing](page:pg_pricing)');
+    expect(mentionToken(sectionA)).toBe('@[Overview](section:pg_home/n_a)');
+  });
+
+  it('keeps two items that share a name apart, by position, and names each once', () => {
+    const text = `Copy the heading from ${mentionToken(sectionA)} to ${mentionToken(sectionB)}, then check ${mentionToken(sectionA)} again`;
+    expect(mentionSpans(text).map((s) => s.mention)).toEqual([sectionA, sectionB, sectionA]);
+    expect(messageMentions(text)).toEqual([sectionA, sectionB]);
+    // Deleting the first token leaves the other: the words still say which is which.
+    const edited = text.replace(mentionToken(sectionA), 'the top');
+    expect(messageMentions(edited)).toEqual([sectionB, sectionA]);
+    expect(plainMentions(text)).toBe('Copy the heading from @Overview to @Overview, then check @Overview again');
+  });
+
+  it('holds any name and any ID without breaking the token', () => {
+    const odd: ChatMention = { kind: 'entry', collectionId: 'a/b (c)', entryId: "it's 100%!", label: 'Plans [new]\nand\\ more' };
+    const token = mentionToken(odd);
+    expect(token).not.toMatch(/\n/);
+    expect(messageMentions(`See ${token}.`)).toEqual([{ ...odd, label: 'Plans new and more' }]);
+    expect(mentionLabel('   ')).toBe('Untitled');
+    expect(mentionLabel('x'.repeat(200))).toHaveLength(80);
+  });
+
+  it('leaves a broken or mismatched token as the words it is', () => {
+    expect(messageMentions('@[Pricing](page:)')).toEqual([]);
+    expect(messageMentions('@[Pricing](widget:pg_1)')).toEqual([]);
+    expect(messageMentions('@[Pricing](page:pg_1/n_2)')).toEqual([]);
+    expect(messageMentions('@[Hero](section:pg_1)')).toEqual([]);
+    expect(messageMentions('@[Hero](section:pg_1/%E0%A4%A)')).toEqual([]);
+    expect(messageMentions('email me at a@[b](page:c')).toEqual([]);
+  });
+
+  it('caps what one message names', () => {
+    const many = Array.from({ length: MAX_MENTIONS + 5 }, (_, i) => mentionToken({ kind: 'page', pageId: `pg_${i}`, label: `P${i}` })).join(' ');
+    expect(messageMentions(many)).toHaveLength(MAX_MENTIONS);
+  });
+
+  it('reads what the renderer sent strictly: known kinds with the IDs they need, no more than a message carries', () => {
+    expect(readMentions(undefined)).toBeUndefined();
+    expect(readMentions([page, sectionA])).toEqual([page, sectionA]);
+    // Extra fields never travel on.
+    expect(readMentions([{ ...page, evil: true }])).toEqual([page]);
+    for (const bad of [null, 'x', {}, [null], [{ kind: 'page', label: 'P' }], [{ kind: 'widget', id: 'x', label: 'P' }], [{ kind: 'section', pageId: 'p', label: 'S' }], [{ kind: 'page', pageId: '', label: 'P' }], [{ kind: 'page', pageId: 'p' }], [{ kind: 'page', pageId: 'x'.repeat(201), label: 'P' }], Array.from({ length: MAX_MENTIONS + 1 }, () => page)])
+      expect(readMentions(bad), JSON.stringify(bad)?.slice(0, 80)).toBeNull();
+  });
+});
+
+describe('the @ being typed', () => {
+  it('starts the text or follows a space or bracket, and runs to the caret on one line', () => {
+    expect(mentionQuery('@', 1)).toEqual({ start: 0, end: 1, query: '' });
+    expect(mentionQuery('Move @Solar Calc', 16)).toEqual({ start: 5, end: 16, query: 'Solar Calc' });
+    expect(mentionQuery('Move (@pri', 10)).toEqual({ start: 6, end: 10, query: 'pri' });
+    // The caret in the middle of the words: only what is before it.
+    expect(mentionQuery('Move @Solar Calc', 9)).toEqual({ start: 5, end: 9, query: 'Sol' });
+  });
+
+  it('is never an email address, a new line, a leading space, a long run of words, or a token already written', () => {
+    expect(mentionQuery('greg@example', 12)).toBeNull();
+    expect(mentionQuery('@solar\nnext', 11)).toBeNull();
+    expect(mentionQuery('@ solar', 7)).toBeNull();
+    expect(mentionQuery(`@${'x'.repeat(41)}`, 42)).toBeNull();
+    const token = mentionToken({ kind: 'page', pageId: 'pg_1', label: 'Pricing' });
+    expect(mentionQuery(`See ${token}`, 4 + token.length)).toBeNull();
+    expect(mentionQuery(`See ${token}`, 8)).toBeNull();
+    expect(mentionQuery('anything', null)).toBeNull();
+    expect(mentionQuery('', 0)).toBeNull();
+  });
+
+  it('writes the chosen item in its place with a space after it, and puts the caret after that', () => {
+    const m: ChatMention = { kind: 'page', pageId: 'pg_1', label: 'Pricing' };
+    const token = mentionToken(m);
+    expect(insertMention('Link to @pri', { start: 8, end: 12, query: 'pri' }, m)).toEqual({ text: `Link to ${token} `, caret: 8 + token.length + 1 });
+    // Words after the caret stay, with one space between.
+    expect(insertMention('Link @pri now', { start: 5, end: 9, query: 'pri' }, m)).toEqual({ text: `Link ${token} now`, caret: 5 + token.length + 1 });
+    expect(insertMention('Link @prinow', { start: 5, end: 9, query: 'pri' }, m)).toEqual({ text: `Link ${token} now`, caret: 5 + token.length + 1 });
+  });
+});
+
+describe('what the @ menu lists', () => {
+  const state = project();
+  const home = state.site.homePageId;
+  const keys = (q: string, opts?: Parameters<typeof mentionOptions>[2]) => mentionOptions(state, q, opts).map((o) => o.key);
+
+  it('finds each kind by its name: pages, components, collections, entries, images and documents, never fonts', () => {
+    expect(mentionOptions(state, 'solar calc')).toEqual([{ key: 'component:def_calc', group: 'Components', label: 'Solar Calculator', detail: 'Component', mention: { kind: 'component', definitionId: 'def_calc', label: 'Solar Calculator' } }]);
+    expect(keys('journal')).toEqual(expect.arrayContaining(['collection:journal', 'entry:journal/en_panels', 'entry:journal/en_batteries']));
+    expect(mentionOptions(state, 'batteries')).toEqual([expect.objectContaining({ key: 'entry:journal/en_batteries', group: 'Entries', label: 'Home batteries', mention: { kind: 'entry', collectionId: 'journal', entryId: 'en_batteries', label: 'Home batteries' } })]);
+    expect(mentionOptions(state, 'roof')).toEqual([expect.objectContaining({ key: 'asset:a_roof', group: 'Images and documents', detail: 'Image' })]);
+    expect(mentionOptions(state, 'guide')).toEqual([expect.objectContaining({ key: 'asset:a_guide', detail: 'PDF' })]);
+    expect(keys('solar sans')).toEqual([]);
+    // A theme's own components are the catalogue's, not the project's.
+    const themeName = Object.values(state.components).find((d) => d.owner === 'theme')!.name;
+    expect(mentionOptions(state, themeName).filter((o) => o.group === 'Components').map((o) => o.key)).toEqual([]);
+  });
+
+  it('finds a page by its address as well as its title, with its address beside it', () => {
+    const other = Object.values(state.pages).find((p) => p.id !== home)!;
+    const byRoute = mentionOptions(state, other.route).filter((o) => o.group === 'Pages');
+    expect(byRoute[0]).toMatchObject({ key: `page:${other.id}`, label: other.title, detail: other.route, mention: { kind: 'page', pageId: other.id } });
+    expect(mentionOptions(state, state.pages[home].title).find((o) => o.key === `page:${home}`)).toMatchObject({ detail: '/' });
+  });
+
+  it('lists the sections of the page shown, and of a page the message already names, by their names', () => {
+    const other = Object.values(state.pages).find((p) => p.id !== home && p.rootIds.length)!;
+    const sectionsOf = (opts: Parameters<typeof mentionOptions>[2]) => mentionOptions(state, '', opts).filter((o) => o.group === 'Sections');
+    const shown = sectionsOf({ pageId: home });
+    const first = state.pages[home].nodes[state.pages[home].rootIds[0]];
+    expect(shown[0]).toMatchObject({ key: `section:${home}/${first.id}`, label: displayName(state, first), mention: { kind: 'section', pageId: home, nodeId: first.id } });
+    expect(shown[0].detail).toBe(`${state.pages[home].title} · section 1 of ${state.pages[home].rootIds.length}`);
+    expect(shown.every((o) => o.key.startsWith(`section:${home}/`))).toBe(true);
+    // Named in the message: its sections can be named too, searched by its title.
+    const text = `Move the hero of ${mentionToken({ kind: 'page', pageId: other.id, label: other.title })} to @`;
+    const named = mentionOptions(state, other.title, { pageId: home, text }).filter((o) => o.group === 'Sections');
+    expect(named.length).toBeGreaterThan(0);
+    expect(named.every((o) => o.key.startsWith(`section:${other.id}/`))).toBe(true);
+    // Without a page shown or named, no sections.
+    expect(sectionsOf({})).toEqual([]);
+  });
+
+  it('puts names that start with the query first, keeps each group short, and caps the list', () => {
+    const s = structuredClone(state);
+    for (let i = 0; i < 20; i++) s.assets.assets[`a_x${i}`] = asset(`a_x${i}`, i === 7 ? 'Panels on a roof' : `Roof panels ${i}`, 'image', 'image/jpeg');
+    const rows = mentionOptions(s, 'panels').filter((o) => o.group === 'Images and documents');
+    expect(rows).toHaveLength(6);
+    expect(rows[0].label).toBe('Panels on a roof');
+    // Nothing typed yet: a few of each.
+    const browsing = mentionOptions(s, '');
+    expect(browsing.filter((o) => o.group === 'Images and documents')).toHaveLength(4);
+    expect(browsing.length).toBeLessThanOrEqual(30);
+  });
+});
+
+describe('the context a message is sent with', () => {
+  it('carries the items the message names, and nothing when it names none', () => {
+    const state = project();
+    const scope = composerScope(state, { pageId: state.site.homePageId, selection: null, definitionMode: null, writer: false, seo: null, post: null, template: null });
+    const mentions: ChatMention[] = [{ kind: 'component', definitionId: 'def_calc', label: 'Solar Calculator' }];
+    const enabled = { page: true, scope: 'page' as const };
+    expect(chatContextFor(state, scope, { enabled, viewport: 1280, mentions }).mentions).toEqual(mentions);
+    expect(chatContextFor(state, scope, { enabled, viewport: 1280, mentions: [] })).not.toHaveProperty('mentions');
+    expect(chatContextFor(state, scope, { enabled, viewport: 1280 })).not.toHaveProperty('mentions');
+  });
+});
