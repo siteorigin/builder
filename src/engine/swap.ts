@@ -39,7 +39,7 @@ export interface SwapPlan {
   overrides?: Record<string, ResponsiveStyles>;
   itemOverrides?: Record<string, ItemStyles>;
   slots?: Record<string, string[]>;
-  /** Whether the placement's own entrance stays (only a design built in the editor shows one). */
+  /** Whether the placement's own entrance stays (a design built in the editor shows one, and code placing data-appear={so_appear}). */
   keepAppear: boolean;
   /** The anchor its old design gave it, which the placement now keeps itself so in-page links still find it. */
   anchor?: string;
@@ -385,7 +385,7 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
   }
 
   // In-page links reach the section by its anchor, which a design built in the editor renders on its root and code
-  // renders where it places `id={so_id}`; an entrance lands only on a root built in the editor.
+  // renders where it places `id={so_id}`; its entrance the same way, code placing it as `data-appear={so_appear}`.
   // A theme design not yet installed brings the theme's designs it places with it when it is.
   const designs = own(state.components, target.id) ? state : { ...state, components: { ...Object.fromEntries(getTheme(state.site.themeId).components.map((c) => [c.id, c])), ...state.components } };
   const anchors = anchorCapable(designs, target);

@@ -671,7 +671,8 @@ export interface InstanceNode extends NodeBase {
   keepsText?: string[];
   /**
    * How the section enters when it first scrolls into view, on its component's root element. Absent: the design's own
-   * choice for its root; `none`: no entrance here, whatever the design chooses. Managed components only.
+   * choice for its root; `none`: no entrance here, whatever the design chooses. Managed components, and code that places
+   * it as `data-appear={so_appear}` (see entranceCapable), which has no entrance of its own for `none` to turn off.
    */
   appear?: AppearPreset | 'none';
   /**
