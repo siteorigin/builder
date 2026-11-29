@@ -37,6 +37,11 @@ export const HOST_REDIRECTS_FILE = 'static/_redirects';
 export const VERCEL_CONFIG_FILE = 'vercel.json';
 /** Where it keeps the caching rules Cloudflare Pages and Netlify read. */
 export const HOST_HEADERS_FILE = 'static/_headers';
+/**
+ * The empty file that turns off GitHub Pages' Jekyll build (#1905), which would otherwise leave out every file and
+ * folder whose name starts with `_`: `_app/` (the site's scripts, styles and fonts), `_headers` and `_redirects`.
+ */
+export const NOJEKYLL_FILE = 'static/.nojekyll';
 /** How long a browser or CDN may keep a file whose address changes with its contents: a year, never asking again. */
 export const IMMUTABLE_CACHE_CONTROL = 'public, max-age=31536000, immutable';
 /** SvelteKit's folder of built files named by their contents (its default `appDir`, `_app`). */
@@ -96,12 +101,12 @@ export function generateHostHeaders(state: ProjectState): string {
 }
 
 /**
- * Whether a generated file only tunes caching (#1487), so that a file of the author's own at its path takes its place
- * without a word: `_headers`, and a `vercel.json` with no redirect in it. Redirect rules are not given up that way,
+ * Whether a generated file only tunes caching (#1487) or the host's build, so that a file of the author's own at its
+ * path takes its place without a word: `_headers`, `.nojekyll`, and a `vercel.json` with no redirect in it. Redirect rules are not given up that way,
  * since an old address would then answer as a page that is there.
  */
 export function yieldsToOwnFile(path: string, content: string | Uint8Array): boolean {
-  if (path === HOST_HEADERS_FILE) return true;
+  if (path === HOST_HEADERS_FILE || path === NOJEKYLL_FILE) return true;
   if (path !== VERCEL_CONFIG_FILE || typeof content !== 'string') return false;
   try {
     return !Object.hasOwn(JSON.parse(content) as object, 'redirects');

@@ -1,5 +1,5 @@
 /**
- * Visitor browsing of a collection (#1402): controls on the first page of a collection's index that let visitors of the
+ * Visitor browsing of a collection (#1402): controls on every page of a collection's index that let visitors of the
  * website search its published entries, narrow them by their groupings and fields, and sort them, all in their own
  * browser. The collection names the fields each control uses as queries name them (`terms.<grouping>`,
  * `field.<name>`, `title`, `publishedAt`), and its fields decide what kind of control each is:

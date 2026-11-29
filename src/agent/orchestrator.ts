@@ -24,6 +24,7 @@ import { describeOps, InspectionLog, pagesTouched, type Viewport } from './repor
 import { narrowedInspection } from './layout-targets';
 import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, updateBriefTool, withoutBriefAsks } from './brief-tools';
 import type { BriefWriteGrant } from '@shared/brief';
+import { activityLabel } from './activity-label';
 import { asksForThisPage, asksToOpenInEditor, asksToSaveVersion } from './editor-nav';
 import { openingInSite } from '@shared/editor-opening';
 import { libraryAttachment, asksForCollection, asksForComponent, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, CODE_OPERATIONS, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
@@ -31,7 +32,7 @@ import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, slots } from './preview-check';
 import { isSampleFinding } from '@engine/sample-content';
-import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, pageIdFor, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
+import { compactProjectSummary, describeSelection, layoutGlance, diagnosticRank, diagnosticsChars, diagnosticsContext, pageGlance, pageGlanceChars, projectSummary, withoutSlotInfo, withThemeUpdates } from './context';
 import { outsideOffer, themeUpdateNote } from './theme-update';
 import { authorityCheck, authorityLabel, canEditContracts, layoutLabel, liveEntry, liveLayout, requestAuthority, requestedAuthority, widenChoices, type Authority } from './scope';
 import { connectPendingLinks, newMacroMemory } from './macros';
@@ -3278,7 +3279,7 @@ export class Orchestrator {
             await stopAtLimit(`the limit of ${LIMITS.toolCalls} tool calls`, 'tool limit');
             return;
           }
-          const activity = addActivity(activityLabel(call, readState()), call.name);
+          const activity = addActivity(activityLabel(call, { state: readState(), definitionId: startDefinition?.definitionId, shownPageId: host.shownPageId?.(), onlyShownPage: host.onlyShownPage?.() }), call.name);
           // Only tools offered for this run can be called.
           const offered = tools.some((t) => t.name === call.name);
           // A component the update tool does not offer this run is refused, even from a model that ignored its choices.
@@ -3396,157 +3397,8 @@ async function withCodePartTexts(session: RunSession, authority: Authority): Pro
   return { ...authority, part: { ...authority.part, texts: { sourceHash: sourceHash(source), paths: own?.paths ?? [], keep: own?.keep ?? [], perItem: own?.perItem ?? [] } } };
 }
 
-function activityLabel(call: ToolCall, state: ProjectState): string {
-  let args: Record<string, unknown> = {};
-  try {
-    // Labels are built before the arguments are validated, so they may be any JSON at all.
-    const parsed = JSON.parse(call.arguments || '{}');
-    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) args = parsed;
-  } catch {
-    /* ignore */
-  }
-  // Arguments that cannot even be named (an object with no way to be text, say) get the tool's plain label, so the
-  // call still runs and is refused in a result like any other, never ending the run.
-  try {
-    return labelFrom(call, args, state);
-  } catch {
-    return labelFrom(call, {}, state);
-  }
-}
-
 /** How a History step a request took is named: its entry's label, or how many it took. */
 const steppedName = (s: { steps: number; label?: string }) => (s.label ? `"${s.label}"` : `${s.steps} changes`);
 /** The step, said on the result card (#1405). */
 const steppedText = (s: { direction: 'undo' | 'redo'; steps: number; label?: string }) => `${s.direction === 'undo' ? 'Undid' : 'Redid'} ${steppedName(s)}`;
 
-/** The editor's views as the activity line names them (open_in_editor, #1406). */
-const EDITOR_VIEW_NAMES: Record<string, string> = { site_styles: 'Site styles', seo: 'the SEO view', content: 'Content', pages: 'Pages', layers: 'Layers', assets: 'Assets', settings: 'Settings', project_health: 'Project health', history: 'History', versions: 'Versions', project_brief: 'the Project brief', export: 'Export', share: 'Share' };
-
-/** What a set_preview call is switching to, in the toolbar's words. */
-function previewLabel(args: Record<string, unknown>): string {
-  const parts: string[] = [];
-  const preset = { desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' }[String(args.viewport)];
-  if (preset) parts.push(preset);
-  else if (Number.isInteger(args.width)) parts.push(`${args.width as number} px`);
-  const scheme = { light: 'light colors', dark: 'dark colors', system: "this computer's colors" }[String(args.scheme)];
-  if (scheme) parts.push(scheme);
-  if (args.mode === 'edit' || args.mode === 'preview') parts.push(args.mode === 'edit' ? 'Edit' : 'Preview');
-  return parts.length ? `Switching the preview to ${parts.join(', ')}` : 'Changing the preview';
-}
-
-function labelFrom(call: ToolCall, args: Record<string, unknown>, state: ProjectState): string {
-  const page = (id: unknown) => state.pages[String(id)]?.title ?? 'the page';
-  switch (call.name) {
-    case 'read_project':
-      return 'Reading the project';
-    case 'read_page':
-      return `Reading ${page(args.pageId)}`;
-    case 'inspect_element':
-      return 'Inspecting the selected element';
-    case 'search_components':
-      return `Looking for ${String(args.query ?? 'components')} components`;
-    case 'read_component':
-      return 'Reading a component';
-    case 'search_assets':
-      return 'Looking through assets';
-    case 'apply_operations': {
-      const ops = (Array.isArray(args.operations) ? args.operations.filter((o) => o && typeof o === 'object') : []) as Array<{ type: string; title?: string; owner?: { kind: string } }>;
-      if (ops.some((o) => o.type === 'page.create')) return `Adding ${ops.find((o) => o.type === 'page.create')?.title ?? 'a'} page`;
-      if (ops.some((o) => o.owner?.kind === 'shell')) return 'Updating shared navigation';
-      if (ops.some((o) => o.type === 'token.set')) return 'Updating site styles';
-      if (ops.some((o) => o.type === 'node.insert')) return 'Adding sections';
-      if (ops.some((o) => o.type === 'node.setStyle')) return 'Adjusting styles';
-      return 'Updating content';
-    }
-    case 'read_source':
-      return 'Reading component source';
-    case 'apply_source_patch':
-      return 'Editing component source';
-    case 'inspect_layout':
-      return `Checking ${page(args.pageId)} at ${String(args.viewport ?? 'desktop')} width`;
-    case 'inspect_component': {
-      const id = typeof args.definitionId === 'string' ? args.definitionId : undefined;
-      const def = id && Object.hasOwn(state.components, id) ? state.components[id] : undefined;
-      return `Checking ${def?.name ?? 'a component'} in its variants and with long and empty content`;
-    }
-    case 'validate_project':
-      return 'Validating the project';
-    case 'audit_performance':
-      return typeof args.route === 'string' && args.route ? `Reading the performance of ${args.route.slice(0, 80)}` : 'Reading site performance';
-    case 'audit_seo': {
-      if (typeof args.pageId !== 'string' || !args.pageId) return 'Checking site SEO';
-      const id = pageIdFor(state, args.pageId);
-      return `Checking SEO for ${id ? page(id) : 'a page'}`;
-    }
-    case 'locate_field':
-      return 'Finding the field in the Inspector';
-    case 'open_page':
-      return `Opening ${typeof args.page === 'string' && args.page.trim() ? args.page.trim().slice(0, 80) : 'a page'}`;
-    case 'open_in_editor': {
-      const target = typeof args.target === 'string' && args.target.trim() ? args.target.trim().slice(0, 80) : '';
-      if (args.view === 'entry') return `Opening ${target || 'an entry'} in Content`;
-      if (args.view === 'section') return `Showing ${target || 'a section'}`;
-      return `Opening ${typeof args.view === 'string' ? (EDITOR_VIEW_NAMES[args.view] ?? 'the editor view') : 'the editor view'}`;
-    }
-    case 'save_version':
-      return `Saving the version ${typeof args.name === 'string' && args.name.trim() ? `"${args.name.trim().slice(0, 80)}"` : ''}`.trim();
-    case 'request_clarification':
-    case 'request_wider_scope':
-      return 'Waiting for your answer';
-    case 'upsert_page_with_sections':
-      return `Building the ${String(args.title ?? args.slug ?? '')} page`.replace('  ', ' ');
-    case 'update_site_brand':
-      return 'Updating the site brand';
-    case 'update_page_seo': {
-      const id = typeof args.pageId === 'string' ? pageIdFor(state, args.pageId) : null;
-      return `Updating search settings for ${id ? page(id) : 'a page'}`;
-    }
-    case 'update_site_seo':
-      return 'Updating site search settings';
-    case 'update_archive_seo': {
-      const c = typeof args.collectionId === 'string' && Object.hasOwn(state.collections ?? {}, args.collectionId) ? state.collections[args.collectionId] : undefined;
-      const name = c?.settings.name ?? 'a collection';
-      return typeof args.termId === 'string' ? `Updating search settings for an archive of ${name}` : `Updating search settings for the ${name} index`;
-    }
-    case 'upsert_managed_component':
-      return `${args.definitionId ? 'Rebuilding' : 'Building'} the ${String(args.name ?? '').trim() || 'new'} component`;
-    case 'update_theme_component': {
-      const id = typeof args.definitionId === 'string' ? args.definitionId : undefined;
-      const def = id && Object.hasOwn(state.components, id) ? state.components[id] : undefined;
-      return `Updating ${def?.name ?? 'a component'} to the theme's newer version`;
-    }
-    case 'update_selected_props':
-    case 'edit_selected_list':
-    case 'edit_selected_table':
-      return 'Updating the selection';
-    case 'style_selected_element':
-      return 'Styling the selection';
-    case 'define_collection': {
-      const id = String(args.collectionId ?? '');
-      const name = String(args.name ?? '').trim() || (Object.hasOwn(state.collections ?? {}, id) ? state.collections[id].settings.name : id);
-      return `${args.action === 'update' ? 'Changing' : 'Adding'} the ${name.slice(0, 60) || 'new'} collection`;
-    }
-    case 'connect_collection_list': {
-      const id = String((args.query as { collectionId?: unknown } | undefined)?.collectionId ?? '');
-      const name = Object.hasOwn(state.collections ?? {}, id) ? state.collections[id].settings.name : null;
-      return args.disconnect ? 'Disconnecting a list' : `Showing ${name ?? 'entries'} in a list`;
-    }
-    case 'read_layout':
-      return 'Reading the layout';
-    case 'set_preview':
-      return previewLabel(args);
-    case 'step_history': {
-      const n = Number.isInteger(args.steps) && (args.steps as number) > 1 ? (args.steps as number) : 1;
-      const what = n === 1 ? 'the latest change' : `the latest ${n} changes`;
-      return args.direction === 'redo' ? `Redoing ${what.replace('latest', 'latest undone')}` : `Undoing ${what}`;
-    }
-    case 'edit_collection_layout': {
-      const o = args.owner as { kind?: unknown; id?: unknown } | undefined;
-      const id = typeof o?.id === 'string' ? o.id : '';
-      const name = Object.hasOwn(state.collections ?? {}, id) ? state.collections[id].settings.name : 'collection';
-      const which = o?.kind === 'archive' ? 'index layout' : 'layout';
-      return `${args.action === 'start' ? 'Starting' : 'Changing'} the ${String(name).slice(0, 60)} ${which}`;
-    }
-  }
-  return call.name;
-}
