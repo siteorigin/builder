@@ -83,7 +83,9 @@ describe('endpoint files', () => {
     brief.append('rooms', 'Kitchen');
     brief.append('rooms', 'Garden, terrace');
     brief.set('plan', new File(['%PDF-'], 'plan.pdf', { type: 'application/pdf' }));
-    expect(await sent(new Request('http://site.test/api/contact', { method: 'POST', body: brief }))).toEqual([201, { received: { rooms: ['Kitchen', 'Garden, terrace'], plan: { name: 'plan.pdf', size: 5, type: 'application/pdf' } } }]);
+    // A field may be named anything, an object's own names among them.
+    brief.set('__proto__', 'kept');
+    expect(await sent(new Request('http://site.test/api/contact', { method: 'POST', body: brief }))).toEqual([201, { received: JSON.parse('{"rooms":["Kitchen","Garden, terrace"],"plan":{"name":"plan.pdf","size":5,"type":"application/pdf"},"__proto__":"kept"}') }]);
     expect(await sent(new Request('http://site.test/api/contact', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"a":1}' }))).toEqual([201, { received: { a: 1 } }]);
     expect((await sent(new Request('http://site.test/api/contact', { method: 'POST', body: 'not json' })))[0]).toBe(400);
   });

@@ -136,6 +136,20 @@ describe('the contact form’s code', () => {
     expect(adapted.match(/\{#snippet control\(field, i\)\}/g)).toHaveLength(1);
   });
 
+  it('describes the file chooser to agents, never the service’s hidden fields, and goes to the page after sending only once the agent has its answer (issue #1914)', () => {
+    for (const source of [FORM_SOURCE_FOR_TESTS, SIGNUP_SOURCE]) {
+      const adapted = adaptFormSource(source)!;
+      expect(adapted).toMatch(/type="file"\n\t+name=\{names\[i\]\}\n\t+toolparamdescription=\{so_webmcp \? String\(field\.label/);
+      expect(adapted).toMatch(/disabled=\{status === 'sending' && !so_answering\}\n\t+aria-invalid=\{problems\[i\] \? 'true' : undefined\}\n\t+aria-describedby=\{describedBy\(field, i\)\}/);
+      expect(adapted).toContain('<input type="hidden" name="redirect" value={nativeRedirect} />');
+      // The page after sending waits for the emptying, which waits for the agent's answer, and follows only a real one.
+      expect(source).toContain('\n\t\tleave(form, from);');
+      expect(adapted).toContain('\n\t\tso_after(() => leave(form, from));');
+      expect(adapted).not.toMatch(/\n\t\tleave\(form, from\);/);
+      expect(adapted).toContain('HTMLFormElement.prototype.reset.call(form);\n\t\t\t\tthen?.();');
+    }
+  });
+
   it('tells the agent when the form’s own checks or its spam trap stop a send', () => {
     const adapted = adaptFormSource(FORM_SOURCE_FOR_TESTS)!;
     expect(adapted).toContain("controlOf(form, first)?.focus();\n\t\t\treturn 'invalid';");

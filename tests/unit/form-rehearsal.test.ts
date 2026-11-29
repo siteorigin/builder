@@ -524,6 +524,18 @@ describe.skipIf(!browserInstalled)('contact forms in the preview (issue #193)', 
     );
   }, 30_000);
 
+  it('practises a Netlify form of the page’s own code that sends only a file to its action (issue #1914)', async () => {
+    await withPreview(async ({ frame, service, preview, addCustomForm, submitCustom, customResult }) => {
+      await preview();
+      await addCustomForm('upload', `${SITE}/uploads/`, `return (await fetch('${SITE}/uploads/', { method: 'POST', body: new FormData(form) })).status;`, '<input type="file" name="plan">');
+      await frame.evaluate(`(() => { const form = document.getElementById('upload'); form.setAttribute('data-netlify', 'true'); form.setAttribute('name', 'upload'); })()`);
+      await frame.locator('#upload input[type="file"]').setInputFiles({ name: 'plan.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-') });
+      await submitCustom('upload');
+      await expect.poll(() => customResult('upload'), { timeout: 5000 }).toBe(200);
+      expect(service.requests).toHaveLength(0);
+    });
+  }, 30_000);
+
   it('practises a form whose own code waits, then sends somewhere other than its action', async () => {
     await withPreview(async ({ service, preview, addCustomForm, submitCustom, customResult }) => {
       await preview();

@@ -191,12 +191,12 @@ export const POST${handler} = async ({ request }) => {
 
 /** A form's answers: a question with several (a group of checkboxes) as a list, and a file by its name, size and type. */
 function answers(data${ts ? ': FormData' : ''}) {
-	const out${ts ? ': Record<string, unknown>' : ''} = {};
-	for (const key of new Set(data.keys())) {
-		const values = data.getAll(key).map((value) => (typeof value === 'string' ? value : { name: value.name, size: value.size, type: value.type }));
-		out[key] = values.length === 1 ? values[0] : values;
-	}
-	return out;
+	return Object.fromEntries(
+		[...new Set(data.keys())].map((key) => {
+			const values = data.getAll(key).map((value) => (typeof value === 'string' ? value : { name: value.name, size: value.size, type: value.type }));
+			return [key, values.length === 1 ? values[0] : values];
+		})
+	);
 }
 `;
 }

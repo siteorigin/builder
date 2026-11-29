@@ -51,8 +51,11 @@ export const FIELD_NAME_SOURCE = `	function fieldName(field, i) {
 		const name = slug || 'field-' + (i + 1);
 		return RESERVED.includes(name) ? name + '-field' : name;
 	}`;
-/** The form refuses to send while two of its fields share a key; forms from before this check send both. */
-export const AMBIGUOUS_SOURCE = `	const ambiguous = $derived(new Set(names).size < names.length);`;
+/**
+ * The form refuses to send while two of its fields share a key, the list name a Netlify form gives a group of checkboxes
+ * (`rooms[]`) counting as its key (`rooms`); forms from before this check send both.
+ */
+export const AMBIGUOUS_SOURCE = `	const ambiguous = $derived(new Set(names.map((name) => name.replace(/\\[\\]$/, ''))).size < names.length);`;
 /** The form refuses to send while a single-choice question, a group of checkboxes or a dropdown offers nothing to choose. */
 export const UNCHOOSABLE_SOURCE = `	const unchoosable = $derived((fields ?? []).some((field) => ['choice', 'select', 'checkboxes'].includes(field?.type) && !choicesOf(field).length));`;
 

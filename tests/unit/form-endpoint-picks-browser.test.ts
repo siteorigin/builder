@@ -220,6 +220,11 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
     await redirect.waitFor();
     expect(await redirect.locator('select').count()).toBeGreaterThan(0);
     expect(await redirect.getByText('Open in a new tab').count()).toBe(0);
+    // Only somewhere a visitor can be taken: a page, a collection index, a document or a web address.
+    const kinds = await redirect.locator('select').first().locator('option').allInnerTexts();
+    expect(kinds).toEqual(expect.arrayContaining(['No link', 'Page', 'Document', 'Web address']));
+    expect(kinds).not.toEqual(expect.arrayContaining(['Section on this page']));
+    expect(kinds.filter((k) => k === 'Email' || k === 'Phone')).toEqual([]);
     // The same field of a design that is not a form keeps it.
     const other = structuredClone(s);
     const def = other.components[(other.pages[other.site.homePageId].nodes[node.id] as InstanceNode).definitionId];

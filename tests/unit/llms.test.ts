@@ -268,7 +268,7 @@ describe('Markdown copies', () => {
     const at = md.indexOf('## Book a class');
     expect(at).toBeGreaterThan(-1);
     const form = md.slice(at).split('\n## ')[0];
-    expect(form).toMatch(/^## Book a class\n\nWe reply within a day and keep nothing else\. See \[how we work\]\([^)]+\)\.$/m);
+    expect(form).toMatch(/^## Book a class\n\nWe reply within a day and keep nothing else\. See \[how we work\]\(https:\/\/example\.com\/studio\/services\/\)\.$/m);
     expect(form).not.toMatch(/thank-you/);
   });
 

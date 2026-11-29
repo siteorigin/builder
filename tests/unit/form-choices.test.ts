@@ -315,6 +315,16 @@ describe('editing a form’s questions', () => {
     expect(formUnchoosable([{ type: 'select', options: [{ id: 'a', label: '  ', value: 'x' }] }, { type: 'select', options: [{ id: 'b', label: 'Yes', value: 'Yes' }] }, { type: 'hidden' }])).toEqual([0]);
   });
 
+  it('warns about a group of checkboxes with nothing to choose from until it has a choice (issue #1914)', () => {
+    const { s, nodeId } = withForm();
+    let next = edit(s, nodeId, { type: 'instance.listInsert', item: { label: 'Rooms', type: 'checkboxes' } });
+    expect(validateState(next).filter((d) => d.code === 'FORM_NO_CHOICES').map((d) => d.message)).toEqual([
+      expect.stringContaining('the contact form\'s “Rooms” field has no choices to pick from, so visitors cannot send the form.')
+    ]);
+    next = edit(next, nodeId, { type: 'instance.setProp', itemId: fieldNamed(next, nodeId, 'Rooms').id, field: 'options', value: ['Kitchen'] });
+    expect(validateState(next).filter((d) => d.code === 'FORM_NO_CHOICES')).toEqual([]);
+  });
+
   it('leaves a hidden field’s label and value out of the page’s words, and a dropdown’s placeholder in them (issue #1337)', () => {
     const { s, nodeId } = withForm([
       { id: 'f1', label: 'Zanzibar quill', name: 'listing', type: 'hidden', required: false, placeholder: '', value: 'Quokka lantern' },

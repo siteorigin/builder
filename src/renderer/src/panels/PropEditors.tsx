@@ -398,14 +398,14 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
           <option value="none">No link</option>
           <optgroup label="On this site">
             <option value="page">Page</option>
-            {(!everywhere || type === 'anchor') && <option value="anchor">Section on this page</option>}
+            {((!everywhere && !sameTab) || type === 'anchor') && <option value="anchor">Section on this page</option>}
             {(indexes.length > 0 || type === 'collection' || v.type === 'collection') && <option value="collection">Collection index</option>}
             <option value="document">Document</option>
           </optgroup>
           <optgroup label="Elsewhere">
             <option value="url">Web address</option>
-            <option value="email">Email</option>
-            <option value="tel">Phone</option>
+            {(!sameTab || type === 'email') && <option value="email">Email</option>}
+            {(!sameTab || type === 'tel') && <option value="tel">Phone</option>}
           </optgroup>
         </select>
         {type !== 'none' && (
@@ -2546,7 +2546,10 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
   setProps?: (patch: Record<string, unknown>, label: string) => void;
   /** A live session's copy editor's field (#1318): a picture is replaced from the library and described, nothing more. */
   copyOnly?: boolean;
-  /** For a link: where it goes always opens in the same tab, so it offers no new tab (a form's page after sending). */
+  /**
+   * For a link the visitor is taken to in the same tab (a form's page after sending): a page, a document or a web
+   * address, with no new tab, section on the page, email or phone to offer.
+   */
   sameTab?: boolean;
 }) {
   if (schema.type === 'list' && schema.feed) return <ComputedList name={name} schema={schema} state={state} place={place} setProps={setProps} />;

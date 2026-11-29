@@ -1141,7 +1141,7 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       mkdirSync(join(dir, 'components'));
       mkdirSync(join(dir, 'runtime'));
       for (const file of ['visitor-text.js', 'util.js']) writeFileSync(join(dir, 'runtime', file), exportedSite().files.get(`${RUNTIME_DIR}/${file}`)!);
-      writeFileSync(join(dir, 'app-state.js'), "export const page = { get url() { return new URL('/contact/', 'https://site.test/'); } };\n");
+      writeFileSync(join(dir, 'app-state.js'), "export const page = { get url() { return new URL(globalThis.soTestPagePath ?? '/contact/', 'https://site.test/'); } };\n");
       const code = compile(exportedFormSource(), { filename: 'ContactForm.svelte', generate: 'server', runes: true }).js.code;
       writeFileSync(join(dir, 'app-paths.js'), `export const resolve = (route) => (globalThis.soTestBase ?? '') + route; ${ASSET_STUB}\n`);
       const richText = writeServerRichRuntime(dir, exportedSite().files, join(dir, 'app-paths.js'));
@@ -1216,7 +1216,7 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await post.respond(200);
         await expect.poll(status).toBe(SENT);
         expect(await page.locator('fieldset.so-form__choices input:checked').count()).toBe(0);
-        expect(await field('Floor plan').evaluate((el: HTMLInputElement) => el.files?.length)).toBe(0);
+        expect(await page.evaluate<number>(`document.querySelector('main form input[type="file"]').files.length`)).toBe(0);
       });
     }, 20_000);
 
@@ -1287,14 +1287,31 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await page.waitForTimeout(250);
         expect(new URL(page.url()).pathname).toBe('/about/');
       });
-      // An email address is nowhere to go: the visitor reads the sent message.
-      await withForm({ ...props, redirect: { href: 'mailto:hello@example.com' } }, async ({ page, field, button, status, nextPost }) => {
+      // An email address, or a web address that is not one, is nowhere to go: the visitor reads the sent message, and a
+      // send the service confirmed is never reported as failed.
+      for (const href of ['mailto:hello@example.com', 'https://example.com:typo/thanks/']) {
+        await withForm({ ...props, redirect: { href } }, async ({ page, field, button, status, alert, nextPost }) => {
+          await field('Name').fill('Ada');
+          await field('Email').fill('ada@example.com');
+          await field('Message').fill('Hello');
+          await button.click();
+          await (await nextPost()).respond(200);
+          await expect.poll(status).toBe(SENT);
+          expect(await alert()).toBe('');
+          expect(new URL(page.url()).pathname).toBe('/contact/');
+        });
+      }
+      // A visitor who left and came back to the same page has a new form: the old one's late reply takes them nowhere.
+      await withForm(props, async ({ page, field, button, nextPost, leave, arrive }) => {
         await field('Name').fill('Ada');
         await field('Email').fill('ada@example.com');
         await field('Message').fill('Hello');
         await button.click();
-        await (await nextPost()).respond(200);
-        await expect.poll(status).toBe(SENT);
+        const post = await nextPost();
+        await leave();
+        await arrive([props]);
+        await post.respond(200);
+        await page.waitForTimeout(250);
         expect(new URL(page.url()).pathname).toBe('/contact/');
       });
     }, 30_000);
@@ -1341,7 +1358,7 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
         await arrive([props], kept);
         expect(await field('Name').inputValue()).toBe('Ada');
         expect(await page.evaluate<string[]>(`[...document.querySelectorAll('fieldset.so-form__choices input:checked')].map((el) => el.value)`)).toEqual(['Kitchen', 'Garden']);
-        expect(await field('Floor plan').evaluate((el: HTMLInputElement) => el.files?.length)).toBe(0);
+        expect(await page.evaluate<number>(`document.querySelector('main form input[type="file"]').files.length`)).toBe(0);
         // A group the visitor has already answered on the page keeps their answer over the kept one.
         await leave();
         await arrive([props]);
@@ -1396,6 +1413,56 @@ describe.skipIf(!browserInstalled)('contact form with a slow form service', () =
       } finally {
         await context.close();
       }
+    }, 20_000);
+
+    it('neither asks for nor sends an optional group left unticked, and refuses two fields under one key whatever list name Netlify gives', async () => {
+      const optional = BRIEF.map((f) => (f.type === 'checkboxes' ? { ...f, required: false } : f)).filter((f) => f.type !== 'file');
+      await withForm({ provider: 'endpoint', endpoint: ENDPOINT, fields: optional }, async ({ page, field, button, nextPost }) => {
+        await field('Name').fill('Ada');
+        await button.click();
+        const post = await nextPost();
+        expect(post.entries.map(([k]) => k)).toEqual(['name', 'budget', 'website', '_gotcha']);
+        expect(await page.locator('fieldset.so-form__choices').getAttribute('aria-invalid')).toBeNull();
+        await post.respond(200);
+      });
+      // A text field and a group both named "rooms": the editor counts one key twice, and so does the form.
+      const clash = [...optional, { id: 'f9', label: 'Rooms note', name: 'rooms', type: 'text', required: false, placeholder: '' }];
+      await withForm({ provider: 'netlify', formName: 'brief', fields: clash }, async ({ button, notice }) => {
+        expect(await button.isDisabled()).toBe(true);
+        expect(await notice()).toMatch(/same name/i);
+      });
+    }, 30_000);
+
+    it('keeps a file’s hint in its chooser’s row, and stacks the signup’s field and button under a privacy notice', async () => {
+      await withForm({ provider: 'endpoint', endpoint: ENDPOINT, fields: BRIEF }, async ({ page }) => {
+        // Label, control, error: the field's three rows, the hint inside the control's.
+        expect(await page.evaluate<number>(`document.querySelector('main form input[type="file"]').closest('.so-form__field').children.length`)).toBe(2);
+        expect(await page.locator('.so-form__upload .so-form__hint').count()).toBe(1);
+      });
+      const signup = await bundleForm('block.signup');
+      await withForm(
+        { provider: 'endpoint', endpoint: ENDPOINT, fields: [FIELDS[1]], privacyNotice: NOTICE },
+        async ({ page }) => {
+          expect(await page.locator('.so-form__row').count()).toBe(0);
+          // The notice, then the button it speaks of, in reading order.
+          expect(await page.evaluate<string[]>(`[...document.querySelectorAll('.so-form__privacy, .so-form__send')].map((el) => el.className.includes('so-form__send') ? 'send' : 'notice')`)).toEqual(['notice', 'send']);
+        },
+        signup
+      );
+      await withForm({ provider: 'endpoint', endpoint: ENDPOINT, fields: [FIELDS[1]] }, async ({ page }) => expect(await page.locator('.so-form__row .so-form__send').count()).toBe(1), signup);
+    }, 40_000);
+
+    it('posts a Netlify form without JavaScript to the page after sending below the site’s path, as a path from the site’s root', async () => {
+      // SvelteKit renders a site path relative to the page it renders (here /studio/contact/, its resolve() giving
+      // ../thanks/); Netlify reads the action as a path from the site's root.
+      (globalThis as { soTestPagePath?: string }).soTestPagePath = '/studio/contact/';
+      let html: string;
+      try {
+        html = rendered({ provider: 'netlify', formName: 'contact', fields: FIELDS, redirect: { href: '/thanks/' } }, '..');
+      } finally {
+        delete (globalThis as { soTestPagePath?: string }).soTestPagePath;
+      }
+      expect(/<form\b[^>]*>/.exec(html)![0]).toContain('action="/studio/thanks/"');
     }, 20_000);
   });
 

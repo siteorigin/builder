@@ -36,6 +36,8 @@ const STATUS = "\n\tlet status = $state('idle');";
 const HONEYPOT = '\n\tconst honeypot = $derived(';
 const SUBMIT = '\n\tasync function submit(event) {\n\t\tevent.preventDefault();';
 const RESET = 'HTMLFormElement.prototype.reset.call(form);';
+/** Where a sent message takes the visitor to the page after sending, if the form has one. */
+const LEAVE = '\n\t\tleave(form, from);';
 /** Where the form's own checks stop a send: the first field with something wrong is focused, and nothing is sent. */
 const INVALID = '\n\t\t\tcontrolOf(form, first)?.focus();\n\t\t\treturn;';
 /** Where a form that cannot send yet (or is sending already) turns a send away. */
@@ -123,7 +125,7 @@ function fieldRegions(markup: string): Array<[number, number]> | null {
  * which a path beside the form would lead nowhere).
  */
 export function adaptFormSource(source: string): string | null {
-  if (/\bso_(?:webmcp|send|reset|told|answering|sent|values)|\btool(?:name|description|autosubmit|param\w*)\b|\{\s*\.\.\./i.test(source) || /['"`]\.\//.test(source)) return null;
+  if (/\bso_(?:webmcp|send|reset|told|answering|sent|values|then|after)|\btool(?:name|description|autosubmit|param\w*)\b|\{\s*\.\.\./i.test(source) || /['"`]\.\//.test(source)) return null;
   // Module paths written with escapes could name a file beside the form however they are spelled.
   if (/\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F{])/.test(source) || [...source.matchAll(SPECIFIERS)].some((m) => m[2].includes('\\') || m[2].startsWith('./') || m[2] === '.')) return null;
   // The code and the markup, each changed only where it is the form's: a script string that reads like markup is left alone.
@@ -131,7 +133,7 @@ export function adaptFormSource(source: string): string | null {
   if (cut < 0) return null;
   const script = source.slice(0, cut);
   const markup = source.slice(cut);
-  if ([PROPS_END, UID, STATUS, HONEYPOT, SUBMIT, UNREADY, INVALID, TRAPPED].some((piece) => count(script, piece) !== 1) || !script.includes(RESET)) return null;
+  if ([PROPS_END, UID, STATUS, HONEYPOT, SUBMIT, UNREADY, INVALID, TRAPPED].some((piece) => count(script, piece) !== 1) || !script.includes(RESET) || count(script, LEAVE) > 1) return null;
   if (count(markup, FORM_OPEN) !== 1 || count(markup, TRAP) < 1) return null;
   const regions = fieldRegions(markup);
   if (!regions) return null;
@@ -165,6 +167,8 @@ export function adaptFormSource(source: string): string | null {
     .replace(UNREADY, "\n\t\tif (!ready || status === 'sending') return 'unready';")
     .replace(INVALID, "\n\t\t\tcontrolOf(form, first)?.focus();\n\t\t\treturn 'invalid';")
     .replace(TRAPPED, `\n\t\tif (data.get(honeypot)) {\n\t\t\t${RESET}\n\t\t\tstatus = 'sent';\n\t\t\treturn 'trapped';`)
+    // The page after sending waits for the emptying, which waits for the agent's answer (see so_reset).
+    .replace(LEAVE, '\n\t\tso_after(() => leave(form, from));')
     // Then, so the emptying the agent's answer waits for is not itself made to wait.
     .replaceAll(RESET, 'so_reset(form);')
     .replace(PROPS_END, "\n\t\tclass: className = '',\n\t\tso_webmcp = null\n\t} = $props();")
@@ -183,13 +187,23 @@ export function adaptFormSource(source: string): string | null {
 \tlet so_answering = $state(false);
 \t// The form's controls through the prototype, in case a field is named "elements".
 \tconst so_controls = (form) => [...Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, 'elements').get.call(form)];
-\t// What the visitor and the agent filled in: a hidden field is the page's, and follows the visitor to another page.
-\tconst so_values = (form) => JSON.stringify(so_controls(form).filter((el) => el.type !== 'hidden').map((el) => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.value)));
+\t// What the visitor and the agent filled in: a hidden field is the page's, and follows the visitor to another page. A
+\t// file chooser by the files it holds (another file of the same name is another answer).
+\tconst so_values = (form) => JSON.stringify(so_controls(form).filter((el) => el.type !== 'hidden').map((el) => (el.type === 'checkbox' || el.type === 'radio' ? el.checked : el.type === 'file' ? [...(el.files ?? [])].map((f) => [f.name, f.size, f.type, f.lastModified]) : el.value)));
+\t// What follows the emptying of a sent message (the page after sending), held while the emptying waits.
+\tlet so_then = null;
+\tconst so_after = (next) => (so_told ? (so_then = next) : next());
 \tfunction so_reset(form) {
 \t\tconst expected = so_sent;
 \t\tconst reset = () => {
-\t\t\tif (expected === null || so_values(form) === expected) HTMLFormElement.prototype.reset.call(form);
-\t\t\t// Kept as typed, the message sent is still done with: the page's draft keeper hears so, as from a reset.
+\t\t\tconst then = so_then;
+\t\t\tso_then = null;
+\t\t\tif (expected === null || so_values(form) === expected) {
+\t\t\t\tHTMLFormElement.prototype.reset.call(form);
+\t\t\t\tthen?.();
+\t\t\t}
+\t\t\t// Kept as typed, the message sent is still done with: the page's draft keeper hears so, as from a reset. The
+\t\t\t// visitor stays with what they typed.
 \t\t\telse EventTarget.prototype.dispatchEvent.call(form, new Event('reset', { bubbles: true }));
 \t\t};
 \t\t// After the browser has taken the answer in, never before.

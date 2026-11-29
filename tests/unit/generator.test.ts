@@ -1073,6 +1073,7 @@ describe('contact form', () => {
     expect(src).toContain('method="POST"');
     // Posts to the service; without JavaScript a Netlify form's action is its page after sending.
     expect(src).toContain('action={nativeAction}');
+    expect(src).toContain("const nativeAction = $derived(provider === 'netlify' && destination && !/^https?:/i.test(destination) ? sitePath(destination) : action);");
     expect(src).toContain("headers: { Accept: 'application/json' }");
     expect(src).toContain("_gotcha");
     expect(src).toMatch(/<input [^>]*type="checkbox" name=\{honeypot\} tabindex="-1"/);
