@@ -2,7 +2,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { LiveHostState, LiveJoinRequest, LiveRun, LiveStartResult, ProjectSnapshot, ProviderStatus } from '@shared/api';
-import type { Presence } from '@shared/live/messages';
+import type { Participant, Presence } from '@shared/live/messages';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { entryRoute } from '@shared/collections';
@@ -389,7 +389,7 @@ describe('the waiting room', () => {
     const admitted = (displayName: string, guestId: string) => ({ guestId, displayName, status: 'admitted', role: 'collaborator', guestExpiresAt: null, colorSlot: 0, connected: true });
     const live = active('/sites/acme#1', 'run-1', [admitted('Clara Copy', 'g1'), pending('Ann', 'g2'), admitted('clara copy', 'g3'), pending('Clara Copy (2)', 'g4'), pending('Clara Copy', 'g5')]);
     // The first keeps the name; a number someone already goes by is skipped.
-    expect([...distinctNames((live as Extract<LiveHostState, { phase: 'active' }>).participants)]).toEqual([
+    expect([...distinctNames((live as unknown as { participants: Participant[] }).participants)]).toEqual([
       ['g1', 'Clara Copy'],
       ['g2', 'Ann'],
       ['g3', 'clara copy (3)'],

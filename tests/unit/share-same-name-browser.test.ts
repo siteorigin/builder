@@ -119,7 +119,7 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     await p.locator('.share-popover').waitFor();
     return p;
   };
-  const labels = (p: Page, selector: string) => p.locator(selector).evaluateAll((els) => els.map((el) => el.getAttribute('aria-label')));
+  const labels = (p: Page, selector: string) => p.evaluate<Array<string | null>>(`[...document.querySelectorAll(${JSON.stringify(selector)})].map((el) => el.getAttribute('aria-label'))`);
   const names = (p: Page, selector: string) => p.locator(`${selector} .live-name strong`).allInnerTexts();
 
   it('names each guest in the session apart, in what it shows and in its controls', async () => {
@@ -141,7 +141,7 @@ describe.skipIf(!browserInstalled)('guests who share a name in Share (#1796)', {
     expect(await names(p, '.live-waiting')).toEqual(['Clara Copy', 'Clara Copy (2)']);
     expect(await labels(p, '.live-waiting .live-answers')).toEqual(['Answer Clara Copy', 'Answer Clara Copy (2)']);
     // The first gives up: their request stays a moment, saying so, and the one still waiting keeps its number.
-    await p.evaluate((next) => (window as unknown as { __store: { setState(s: unknown): void } }).__store.setState({ live: next }), live([waiting('g2', 'Clara Copy')]));
+    await p.evaluate(`window.__store.setState({ live: ${json(live([waiting('g2', 'Clara Copy')]))} })`);
     await p.locator('.live-waiting .live-row.settled').waitFor();
     expect(await names(p, '.live-waiting')).toEqual(['Clara Copy', 'Clara Copy (2)']);
     expect(await labels(p, '.live-waiting .live-row.settled')).toEqual([expect.stringMatching(/^Clara Copy: /)]);
