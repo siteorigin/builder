@@ -1170,15 +1170,17 @@ export function PostsPanel() {
   const importTitle = collection ? `Import into ${collection.settings.name}` : 'Import posts from';
   // Posts need pages of their own (their old permalinks are kept) and text: a collection without either says so.
   const postsRefused = collection && dated && (!hasDetailPages(collection.settings) || !collectionHasBody(collection.settings)) ? `Imported posts need pages and text of their own: turn ${!hasDetailPages(collection.settings) ? 'entry pages' : 'entry text'} on in Collection settings.` : null;
-  // An import into Posts brings the export's pages too, as pages of the site (#1847).
+  // An import into Posts brings the export's pages too, as pages of the site (#1847), which need nothing of Posts: an
+  // export of pages alone comes in even while Posts can't take posts (its records, or synced from elsewhere).
   const withPages = !collection || collection.settings.id === POSTS_COLLECTION_ID;
+  const pagesAlone = !!collection && withPages && (!dated || readOnly) ? 'Posts can’t take posts from an export. An export of pages alone can still be imported.' : null;
   const importItems: MenuItem[] = [
     { heading: importTitle },
     {
       label: 'WordPress export (.xml)…',
       icon: <FileDown />,
       // Its pages need nothing of Posts: an export of pages alone still comes in while the posts can't.
-      description: postsRefused ? (withPages ? `${postsRefused} An export of pages alone can still be imported.` : postsRefused) : `In WordPress: Tools → Export.${withPages ? ' Its pages come in as pages of the site.' : ''} Put the site’s uploads folder beside it for its pictures.`,
+      description: pagesAlone ?? (postsRefused ? (withPages ? `${postsRefused} An export of pages alone can still be imported.` : postsRefused) : `In WordPress: Tools → Export.${withPages ? ' Its pages come in as pages of the site.' : ''} Put the site’s uploads folder beside it for its pictures.`),
       disabled: !!postsRefused && !withPages,
       onSelect: () => void importFrom('wordpress')
     },
@@ -1218,7 +1220,9 @@ export function PostsPanel() {
             { ...importItems[1], label: 'Import a WordPress export…' },
             { ...importItems[2], label: 'Import a folder of Markdown posts…' }
           ]
-        : []),
+        : pagesAlone
+          ? [{ ...importItems[1], label: 'Import a WordPress export…' }]
+          : []),
       // Records come from and go to spreadsheets: a synced collection's are exported, never imported.
       ...(!dated && !readOnly
         ? [{ label: reading ? 'Reading…' : 'Import from a spreadsheet or JSON file…', icon: <FileDown />, description: 'Add or update entries from a .csv or .json file, a row for each.', disabled: reading, onSelect: () => void importRecords(id) }]

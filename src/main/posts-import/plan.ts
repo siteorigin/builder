@@ -23,6 +23,7 @@ import { linkNotes, type LinkNotes } from './notes';
 import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm } from './source';
 import { redirectRecords, redirectSourceProblem } from '@shared/redirects';
 import { siteMount } from '@shared/crawler-policy';
+import { isDroppedAddress } from '@shared/published';
 
 /** Groupings an import fills, with the labels a new one gets. */
 const TAXONOMIES = { categories: 'Categories', tags: 'Tags' } as const;
@@ -525,7 +526,11 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     for (const p of sourcePages) {
       const id = pageIds.get(p.key)!;
       if (pagesHere.has(p.key)) continue;
-      for (const [from, owner] of Object.entries(recorded)) if (owner === id && !taken.has(lower(from))) taken.set(lower(from), { kind: 'redirect', route: from, pageId: id, label: `the old address of “${clip(p.title, 200).text}”` });
+      for (const [from, owner] of Object.entries(recorded)) {
+        // Only one the website would keep again: an address it can have, that the author has not let go of.
+        if (owner !== id || taken.has(lower(from)) || from === '/' || validateRoute(from) || isDroppedAddress(state, from, { pageId: id })) continue;
+        taken.set(lower(from), { kind: 'redirect', route: from, pageId: id, label: `the old address of “${clip(p.title, 200).text}”` });
+      }
     }
   /** Whether `r` is held by an address an export delivered for page `id`, which that page takes back. */
   const ownAddress = (r: string, id: string | undefined) => {
@@ -555,7 +560,8 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const pageRoute = new Map<string, string>();
   // The collection's own address and its archive folders, while the import makes it or files posts in it.
   const forCollection = (r: string) => withPosts && !target && (lower(r) === lower(route) || (archived && underArchiveFolder(route, r)));
-  const freeForPage = (r: string, id?: string) => r !== '/' && !validateRoute(r) && (!taken.has(lower(r)) || ownAddress(r, id)) && !planned.has(lower(r)) && !pageRoutes.has(lower(r)) && !forCollection(r) && !archiveRouteOwner(state, r);
+  // Every part of a page's address is a folder of the website, which some computers can't make with a device's name.
+  const freeForPage = (r: string, id?: string) => r !== '/' && !validateRoute(r) && !r.slice(1, -1).split('/').some(isDeviceName) && (!taken.has(lower(r)) || ownAddress(r, id)) && !planned.has(lower(r)) && !pageRoutes.has(lower(r)) && !forCollection(r) && !archiveRouteOwner(state, r);
   const oldAt = (p: SourcePage) => (p.oldPath ? onWebsite(mount, p.oldPath) : null);
   // The new posts' old addresses, which a page's new address never takes: each is kept working for its post.
   const postsOld = new Set(source.posts.flatMap((p) => (p.oldPath && !already.has(p.key) ? [onWebsite(mount, p.oldPath)] : [])).flatMap((at) => (at ? [lower(at)] : [])));
@@ -905,10 +911,11 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   // kept (or the author did) for an entry with a page of its own.
   const postAddresses: PostImportPlan['postAddresses'] = {};
   for (const p of posts) {
-    if (p.existing) continue;
-    // Its own old address, sent on to it, or the very address it is at.
+    // Its own old address, sent on to it, or the very address it is at (a post already here: as it is now, which
+    // updating may make a draft; see selectPlan).
     const at = p.redirectFrom ?? (p.oldPath && !p.lostAddress ? onWebsite(mount, p.oldPath) : null);
-    if (at && (p.redirectFrom || lower(at) === lower(p.route))) postAddresses[lower(at)] = { to: p.route, entryId: p.entryId, ...(p.draft ? { pending: true as const } : {}) };
+    const pending = p.existing ? p.existing.draft : p.draft;
+    if (at && (p.redirectFrom || lower(at) === lower(p.route))) postAddresses[lower(at)] = { to: p.route, entryId: p.entryId, ...(pending ? { pending: true as const } : {}) };
   }
   const entryRoutes = new Map(owners.flatMap((o) => (o.kind === 'entry' ? [[o.entryId, o.route] as const] : [])));
   for (const o of owners) {

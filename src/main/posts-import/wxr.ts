@@ -206,7 +206,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   const home = siteKey ? new URL(siteKey).pathname.replace(/\/+$/, '') : '';
   const inSite = (url: URL) => url.protocol !== 'relative:' && `${url.pathname.replace(/\/+$/, '')}/`.startsWith(`${home}/`);
   // A post by its ID is linked at the site's own root (`/?p=12`, `/index.php?p=12`), never under another installation's.
-  const atHome = (url: URL) => [`${home}/`, `${home}/index.php`].includes(url.pathname);
+  const atHome = (url: URL) => [`${home}/`, `${home}/index.php`, ...(home ? [home] : [])].includes(url.pathname);
   // Every post's and page's old addresses first, so a text can link to one read after it.
   const byPath = new Map<string, LinkTarget>();
   const byId = new Map<string, LinkTarget>();
