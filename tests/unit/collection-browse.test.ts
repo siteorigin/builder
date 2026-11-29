@@ -318,23 +318,27 @@ describe('the index page', () => {
       expect(within, later).toContain('{#snippet results(entries)}');
       // Only the first page leads with a large card.
       expect(within, later).not.toContain('so-archive__card--lead');
+      // Its count of pages sits in the same section as the controls, and hides while they list matches.
+      expect(other, later).toContain('.so-archive:has(:global(.so-browse[data-matching])) .so-archive__count');
+      expect(other.indexOf('so-archive__count'), later).toBeLessThan(other.indexOf('<SoBrowse'));
+      expect(other.slice(other.indexOf('so-archive__count'), other.indexOf('<SoBrowse')), later).not.toContain('</section>');
       expect(svelteWarnings(other, `src/routes${later}+page.svelte`), later).toEqual([]);
     }
     // Nothing the site ships names the Builder's own code.
     for (const f of [page, index, files.get(`${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`)!, browseJs()]) expect(f).not.toMatch(/@shared|@generator|siteorigin\/cache/);
   });
 
-  it("keeps a category's archive pages without the index's controls", () => {
+  it("keeps a category's and a tag's archive pages without the index's controls", () => {
     let s = run(homes(FULL), {
       type: 'collection.update',
       collectionId: 'homes',
-      taxonomies: { region: { label: 'Region', terms: { north: { label: 'North Coast' }, south: { label: 'South Bay' }, east: { label: 'East Hills' } } }, categories: { label: 'Categories', terms: { coastal: { label: 'Coastal' } } } }
+      taxonomies: { region: { label: 'Region', terms: { north: { label: 'North Coast' }, south: { label: 'South Bay' }, east: { label: 'East Hills' } } }, categories: { label: 'Categories', terms: { coastal: { label: 'Coastal' } } }, tags: { label: 'Tags', terms: { views: { label: 'Views' } } } }
     } as EditOperation);
-    for (const entryId of ['en_cliff', 'en_harbour', 'en_dune']) s = run(s, { type: 'entry.update', collectionId: 'homes', entryId, terms: { categories: ['coastal'] } } as EditOperation);
+    for (const entryId of ['en_cliff', 'en_harbour', 'en_dune']) s = run(s, { type: 'entry.update', collectionId: 'homes', entryId, terms: { categories: ['coastal'], tags: ['views'] } } as EditOperation);
     const published = publishedState(s);
     const files = generateProject(published);
-    const terms = archivePages(published).filter((p) => p.collectionId === 'homes' && p.term?.id === 'coastal');
-    expect(terms.map((p) => p.page)).toEqual([1, 2]);
+    const terms = archivePages(published).filter((p) => p.collectionId === 'homes' && p.term);
+    expect(terms.map((p) => `${p.term!.taxonomy}:${p.page}`).sort()).toEqual(['categories:1', 'categories:2', 'tags:1', 'tags:2']);
     for (const p of terms) expect(files.get(archiveFile(p.route)), p.route).not.toContain('SoBrowse');
     expect(files.get(archiveFile('/homes/page/2/'))).toContain('<SoBrowse ');
   });

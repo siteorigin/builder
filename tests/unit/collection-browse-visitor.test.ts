@@ -375,7 +375,10 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
       await expect.poll(() => status(page).innerText()).toBe('1 match');
       await expect(titles(page)).resolves.toEqual(['Reef View']);
       expect(await page.locator('.so-archive__pages').count()).toBe(0);
-      // Which page this is says nothing about the matches, so it hides with the page links.
+      // Which page this is says nothing about the matches, so it hides with the page links, even when none match.
+      await expect(count.isVisible()).resolves.toBe(false);
+      await search.getByRole('searchbox', { name: 'Search' }).fill('zeppelin');
+      await expect.poll(() => status(page).innerText()).toBe('Nothing matches.');
       await expect(count.isVisible()).resolves.toBe(false);
       await search.getByRole('searchbox', { name: 'Search' }).fill('');
       await search.getByRole('group', { name: 'Region' }).getByRole('checkbox', { name: 'North Coast' }).check();
@@ -397,6 +400,7 @@ describe.skipIf(!browserInstalled)('a collection index for a visitor', () => {
     const { page } = await open({ scripts: false, at: 'later' });
     try {
       await expect(titles(page)).resolves.toEqual(['Orchard Farm', 'Dune House', 'Harbour Loft']);
+      await expect(page.locator('.so-archive__count').innerText()).resolves.toBe('Page 2 of 3');
       expect(await page.getByRole('search').count()).toBe(0);
       await expect(page.locator('.so-archive__pages a[rel="next"]').getAttribute('href')).resolves.toBe('/homes/page/3/');
     } finally {

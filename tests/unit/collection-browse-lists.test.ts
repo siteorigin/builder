@@ -336,6 +336,11 @@ describe('an index with a design of its own', () => {
     expect(later).toMatch(/\{#if so_more\}[\s\S]*\{@render so_more\(\)\}[\s\S]*\{:else if !so_matches\}[\s\S]*so-archive__pages/);
     expect(later).toContain(`import("../../../../lib/siteorigin/runtime/${browseIndexFile('homes')}")`);
     expect(warnings(later, 'src/routes/homes/page/2/+page.svelte')).toEqual([]);
+    // Its count of pages and the controls share one section, so the count hides while the controls list matches.
+    expect(later).toContain('.so-archive:has(:global(.so-browse[data-matching])) .so-archive__count');
+    const framed = later.slice(later.indexOf('{#snippet frame(so_bar)}'), later.indexOf('{@render so_bar()}'));
+    expect(framed).toContain('so-archive__count');
+    expect(framed).not.toContain('</section>');
     // A loop a hand edit left out of the page's sections lists nothing, so it gives the index no controls.
     const detached = structuredClone(s);
     const layout = detached.collections.homes.settings.archiveTemplate!;
