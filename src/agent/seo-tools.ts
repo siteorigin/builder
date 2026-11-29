@@ -13,6 +13,8 @@ import { CANONICAL_URL_MAX } from '@shared/seo';
 import { CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS, foldToken } from '@shared/crawler-policy';
 import { IDENTITY_LIMITS } from '@shared/site-identity';
 import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from '@shared/site-search';
+import { VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES, type VerificationServiceId } from '@shared/site-verification';
+import { FATHOM_ID_MAX } from '@shared/integrations';
 import { pageIdFor } from './context';
 import { fieldError, STRUCTURED_DATA_DESCRIPTION, type FieldIssue } from './macros';
 import { applySelected } from './selection';
@@ -106,7 +108,12 @@ export const SITE_SEO_ARGS = z
     identity: IDENTITY_ARG.nullable().optional().describe('The publisher, for search and AI answer engines. Its email, telephone, address and hours also show in every section, link and footer row that shows the old value or a sample.'),
     crawlerPolicy: CRAWLER_POLICY_ARG.nullable().optional().describe('robots.txt.'),
     redirectHost: z.enum(['cloudflare', 'netlify', 'vercel']).optional().describe('Host the redirect rules are written for.'),
-    search: SEARCH_ARG.nullable().optional().describe("Site search: its own index (builtin) or SearchSocket.")
+    search: SEARCH_ARG.nullable().optional().describe("Site search: its own index (builtin) or SearchSocket."),
+    verification: z
+      .object(Object.fromEntries(VERIFICATION_SERVICES.map(({ id }) => [id, text(VERIFICATION_INPUT_MAX)])) as Record<VerificationServiceId, ReturnType<typeof text>>)
+      .strict()
+      .optional(),
+    fathomSiteId: text(FATHOM_ID_MAX)
   })
   .strict();
 export type SiteSeoArgs = z.infer<typeof SITE_SEO_ARGS>;
@@ -120,10 +127,10 @@ export const PAGE_SEO_BRIEF = 'Send only what changes; "" restores a default. st
  * run's tool offers them (#1950), and the general tool set stays inside the room its window keeps for reads.
  */
 export const SITE_SEO_DESCRIPTION =
-  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy and redirectHost. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
+  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
 /** A focused run's description, with the favicon and Site search its tool also sets (#1950). */
 export const SITE_SEO_FOCUSED_DESCRIPTION =
-  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, and which search the site\'s Site search runs (search: its own index, or a SearchSocket service). Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
+  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, which search the site\'s Site search runs (search: its own index, or a SearchSocket service), verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
 export const SITE_SEO_BRIEF = '"" or [] clears; null resets identity, crawlerPolicy or search. favicon is a library image assetId. Identity only from facts the user gave.';
 
 /** The page tool's schema; `onlyPageId` is the one page a run limited to it may change. */
@@ -176,8 +183,12 @@ export async function runPageSeo(args: PageSeoArgs, host: ToolHost, callId: stri
 
 export async function runSiteSeo(args: SiteSeoArgs, host: ToolHost, callId: string): Promise<ToolOutcome> {
   const state = host.state();
-  const { identity, crawlerPolicy, search, ...rest } = args;
+  const { identity, crawlerPolicy, search, verification, fathomSiteId, ...rest } = args;
   const update: Record<string, unknown> = given(rest);
+  // Only the services given change, so an empty set of them changes nothing; "" is a change (a removal).
+  if (verification && Object.keys(given(verification)).length) update.verification = given(verification);
+  // Fathom Analytics by its site ID, flat to keep the tool small; "" removes it, as the operation's null does.
+  if (fathomSiteId !== undefined) update.integrations = { fathom: fathomSiteId.trim() ? { siteId: fathomSiteId } : null };
   const issues: FieldIssue[] = [];
   if (update.socialImage !== undefined) update.socialImage = imageField(state, 'socialImage', update.socialImage as string, issues);
   if (update.favicon !== undefined) update.favicon = imageField(state, 'favicon', update.favicon as string, issues);

@@ -182,6 +182,8 @@ function siteChanges(a: Obj, b: Obj, state: ProjectState): StepChange[] {
   if (!same(a.socialImage, b.socialImage)) out.push({ owner, property: 'Sharing image', change: 'changed' });
   if (!same(a.search, b.search)) out.push({ owner, property: 'Site search', change: 'changed' });
   if (!same(a.notFoundLinks, b.notFoundLinks)) out.push({ owner, property: 'Not-found recovery links', change: 'changed' });
+  if (!same(a.verification, b.verification)) out.push({ owner, property: 'Search engine verification', change: 'changed' });
+  if (!same(a.integrations, b.integrations)) out.push({ owner, property: 'Integrations', change: 'changed' });
   if (a.homePageId !== b.homePageId) out.push({ owner, property: 'Home page', change: 'changed' });
   if (!same(a.pageOrder, b.pageOrder)) {
     const [p, q] = [Array.isArray(a.pageOrder) ? a.pageOrder : [], Array.isArray(b.pageOrder) ? b.pageOrder : []];

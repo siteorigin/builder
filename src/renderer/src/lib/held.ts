@@ -286,6 +286,8 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
           })
         );
       }
+      // Each verification code on its own: one typed for Bing never waits on, or replaces, a change to Google's.
+      if (op.verification) fields.verification = partsRead(state.site.verification, op.verification);
       return found(fields);
     }
     case 'collection.update': {
@@ -566,6 +568,8 @@ export function fieldKey(operations: EditOperation[]): string {
           }
           // So is the crawler policy, part by part: its paths and the crawlers it names are separate fields.
           if (op.type === 'site.update' && k === 'crawlerPolicy') return [k, op.crawlerPolicy ? identityKeys(op.crawlerPolicy) : null];
+          // And each search engine's verification code.
+          if (op.type === 'site.update' && k === 'verification' && op.verification) return [k, identityKeys(op.verification)];
           // And what a page is, fact by fact; choosing its type is a field of its own.
           if (op.type === 'page.update' && k === 'structuredData' && op.structuredData) return [k, identityKeys(op.structuredData)];
           // And each category's description.
@@ -620,7 +624,7 @@ export function typedText(op: EditOperation): string | null {
       const text = Object.values((o.visitorText as { text?: Record<string, unknown> } | undefined)?.text ?? {});
       return text.length === 1 ? shownValue(text[0]) : null;
     }
-    if (key === 'identity' || key === 'structuredData') {
+    if (key === 'identity' || key === 'structuredData' || key === 'verification') {
       const given = Object.values((o[key] ?? {}) as Record<string, unknown>).filter((v) => v !== undefined);
       return given.length === 1 ? shownValue(listText(given[0])) : null;
     }

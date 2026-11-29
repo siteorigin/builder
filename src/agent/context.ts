@@ -8,6 +8,7 @@ import { searchService } from '@shared/site-search';
 import { hasCode } from '@shared/site-code';
 import { inspectPageStructuredData } from '@shared/page-structured-data';
 import { asksConsent, usableIntegrations } from '@shared/integrations';
+import { verificationCodes } from '@shared/site-verification';
 import { crawlerRules, storedCrawlerPolicy } from '@shared/crawler-policy';
 import type { CollectionFieldSchema, ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, SlotDef } from '@shared/types';
 import { isBinding, slotChildren } from '@shared/types';
@@ -400,18 +401,29 @@ function agentDiscoverySummary(site: ProjectState['site']): { agentDiscovery?: R
 }
 
 /**
- * The site's own code and integrations, only while it has some: how long each piece of code is (read_project with the
- * siteCode section gives it in full) and each integration's settings.
+ * The site's own code, only while it has some: how long each piece is (read_project with the siteCode section gives it
+ * in full).
  */
 function siteCodeSummary(site: ProjectState['site']): { siteCode?: Record<string, unknown> } {
   const out: Record<string, unknown> = {};
   if (hasCode(site.headCode)) out.headCode = { characters: site.headCode.length };
   if (hasCode(site.globalCss)) out.globalCss = { characters: site.globalCss.length };
-  const integrations = usableIntegrations(site);
-  if (integrations.length) out.integrations = Object.fromEntries(integrations.map(({ integration, settings }) => [integration.id, settings]));
-  // Whether visitors are asked before the integrations and the head code's scripts load (site.update privacyConsent).
-  if (asksConsent(site)) out.privacyConsent = true;
   return Object.keys(out).length ? { siteCode: out } : {};
+}
+
+/**
+ * The site's integrations and search engine verification codes as the website uses them, each only while it has some,
+ * in the shape site.update takes them (update_site_seo takes Fathom's as fathomSiteId).
+ */
+function integrationsSummary(site: ProjectState['site']): { integrations?: Record<string, unknown>; privacyConsent?: true; verification?: Record<string, string> } {
+  const integrations = usableIntegrations(site);
+  const verification = verificationCodes(site);
+  return {
+    ...(integrations.length ? { integrations: Object.fromEntries(integrations.map(({ integration, settings }) => [integration.id, settings])) } : {}),
+    // Whether visitors are asked before the integrations and the head code's scripts load (site.update privacyConsent).
+    ...(asksConsent(site) ? { privacyConsent: true as const } : {}),
+    ...(verification ? { verification: { ...verification } } : {})
+  };
 }
 
 /** The site's crawler policy as the website follows it, only while it differs from the default (every crawler let in). */
@@ -473,7 +485,9 @@ export function projectSummary(state: ProjectState, revision: number) {
       ...crawlerPolicySummary(state.site),
       // Which pieces of visitor text have the author's own wording, by language; their words are not repeated here (read_project sections ["visitorText"] has them).
       ...visitorTextSummary(state),
-      // The site's own head code and CSS, and its integrations (site.update headCode, globalCss, integrations).
+      // Its integrations and search engine verification codes (update_site_seo or site.update integrations, verification).
+      ...integrationsSummary(state.site),
+      // The site's own head code and CSS (site.update headCode, globalCss: Developer mode).
       ...siteCodeSummary(state.site)
     },
     theme: { id: theme.id, name: theme.name },

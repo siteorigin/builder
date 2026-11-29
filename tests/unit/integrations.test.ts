@@ -193,10 +193,12 @@ describe('the analytics services', () => {
 
   it('tells the AI each service’s settings and whether visitors are asked first', () => {
     const s = run(fresh(), integrations({ umami: { websiteId: UUID }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }), { type: 'site.update', privacyConsent: true });
-    expect(projectSummary(s, 1).site.siteCode).toEqual({ integrations: { umami: { websiteId: UUID }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }, privacyConsent: true });
+    // Settings, not code: beside the site's code rather than in it, as they need no Developer mode.
+    expect(projectSummary(s, 1).site).toMatchObject({ integrations: { umami: { websiteId: UUID }, googleAnalytics: { measurementId: 'G-AB12CD34EF' } }, privacyConsent: true });
+    expect(projectSummary(s, 1).site).not.toHaveProperty('siteCode');
     // Off by a hand edit is off, as the website builds it.
     (s.site as { privacyConsent?: unknown }).privacyConsent = false;
-    expect(projectSummary(s, 1).site.siteCode).not.toHaveProperty('privacyConsent');
+    expect(projectSummary(s, 1).site).not.toHaveProperty('privacyConsent');
   });
 
   it('asks the author before the AI loads code from an address of its own choosing, as it does for head code', () => {

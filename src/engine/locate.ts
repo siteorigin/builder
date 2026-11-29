@@ -13,6 +13,7 @@ import { agentDiscovery } from '@shared/llms';
 import { webMcpOn } from '@shared/webmcp';
 import { SEARCH_PROVIDERS, searchProvider } from '@shared/site-search';
 import { CRAWLER_PRESET_LABELS, crawlerRules } from '@shared/crawler-policy';
+import { VERIFICATION_SERVICES, verificationSet } from '@shared/site-verification';
 import { ENTITY_KIND_LABELS, isEntityKind } from '@shared/site-identity';
 import { PAGE_STRUCTURED_TYPE_LABELS, inspectPageStructuredData } from '@shared/page-structured-data';
 import { ENTRY_STRUCTURED_TYPE_LABELS, entryType } from '@shared/entry-structured-data';
@@ -212,6 +213,11 @@ function siteSetting(state: ProjectState, field: SiteField): { path: string[]; v
     case 'redirects':
       // The list holds the redirects the site keeps for addresses its pages had too, so no count is given here.
       return { path: ['Redirects'], value: null };
+    case 'verification': {
+      // Which search engines have a code: the codes themselves are on the way there.
+      const set = verificationSet(site).map((id) => VERIFICATION_SERVICES.find((s) => s.id === id)!.name);
+      return { path: ['Search engine verification'], value: set.length ? set.join(', ') : null };
+    }
     case 'headCode':
       return { path: ['Custom code', 'Head code'], value: clipped(typeof site.headCode === 'string' ? site.headCode : '') };
     case 'search': {
@@ -235,7 +241,7 @@ const PAGE_SETTINGS: Record<PageField, [section: string, label: string]> = {
   canonical: ['Search & sharing', 'Canonical URL'],
   structuredData: ['Structured data', 'Page type']
 };
-export const SITE_FIELDS: readonly SiteField[] = ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'webmcp', 'crawlerPolicy', 'redirects', 'search', 'headCode'];
+export const SITE_FIELDS: readonly SiteField[] = ['name', 'description', 'baseUrl', 'favicon', 'socialImage', 'identity', 'publisherUrl', 'logo', 'sameAs', 'llmsTxt', 'webmcp', 'crawlerPolicy', 'redirects', 'search', 'headCode', 'verification'];
 export const PAGE_FIELDS = Object.keys(PAGE_SETTINGS) as PageField[];
 export const ENTRY_FIELDS: readonly EntryField[] = ['title', 'excerpt', 'seoTitle', 'seoDescription', 'canonical', 'structuredType', 'body'];
 

@@ -40,7 +40,7 @@ import { SiteSearchFields, siteSearchScope } from './SiteSearchFields';
 import { CrawlerPolicyFields } from './CrawlerPolicy';
 import { RedirectsFields } from './RedirectsManager';
 import { NotFoundRecoveryFields } from './NotFoundRecovery';
-import { IntegrationFields, SiteCodeFields, integrationsScope, siteCodeScope } from './SiteCode';
+import { IntegrationFields, SiteCodeFields, VerificationFields, integrationsScope, siteCodeScope, verificationScope } from './SiteCode';
 import { EndpointsPanel } from './EndpointsPanel';
 import { DEPLOY_TARGET_HINTS, DEPLOY_TARGET_LABELS, DEPLOY_TARGETS, deployTarget, runsOnNode } from '@shared/deploy-target';
 import { redirectRecords } from '@shared/redirects';
@@ -2407,6 +2407,11 @@ export function SiteStyles() {
       <Section title="Crawlers" id="site-crawlers" defaultOpen={false} keepMounted>
         {/* Keyed by the project's opening: lines typed in one project are never previewed in the next. */}
         <CrawlerPolicyFields key={`crawlers-${snap?.workspaceKey}`} state={st} onChange={updSite} />
+      </Section>
+
+      <Section title="Search engine verification" id="site-verification" defaultOpen={false} keepMounted scope={verificationScope(site)}>
+        {/* Keyed by the project's opening: a code typed in one project is never offered in the next. */}
+        <VerificationFields key={`verification-${snap?.workspaceKey}`} site={site} onChange={(patch, label) => applyOps([{ type: 'site.update', ...patch }], label)} />
       </Section>
 
       <Section title="Integrations" id="site-integrations" defaultOpen={false} keepMounted scope={integrationsScope(site)}>

@@ -16,6 +16,7 @@ import { MAX_BROWSE_KEYS } from './collection-browse';
 import { ENTRY_STRUCTURED_TYPES, ENTRY_TYPE_FACTS, MAPPED_TYPES } from './entry-structured-data';
 import { GLOBAL_CSS_MAX, HEAD_CODE_MAX } from './site-code';
 import { integration, type IntegrationId } from './integrations';
+import { VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES } from './site-verification';
 import { TASK_ID, TASK_NOTE, TASK_TARGET, TASK_TITLE } from './tasks';
 
 /**
@@ -435,6 +436,19 @@ const REDIRECT_TARGET = {
   to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.')
 };
 
+/**
+ * The search engine verification codes a site.update sets or removes (shared/site-verification.ts): the code, or the
+ * whole <meta> tag the service gives, of which only the code is kept.
+ */
+const SITE_VERIFICATION_PATCH = z
+  .object(
+    Object.fromEntries(
+      VERIFICATION_SERVICES.map((s) => [s.id, z.string().max(VERIFICATION_INPUT_MAX).optional()])
+    ) as Record<(typeof VERIFICATION_SERVICES)[number]['id'], z.ZodOptional<z.ZodString>>
+  )
+  .strict()
+  .describe('Google and Bing verification: the code or its <meta> tag. No Developer mode; "" removes one.');
+
 export const OPERATION_SCHEMAS = {
   'page.create': z.object({
     type: z.literal('page.create'),
@@ -820,7 +834,7 @@ export const OPERATION_SCHEMAS = {
       .string()
       .max(HEAD_CODE_MAX)
       .optional()
-      .describe('Developer mode only. The author\'s own markup for the <head> of every page of the published website (verification <meta> tags, <link> hints and stylesheets, analytics <script>s): only <meta>, <link>, <script> and <style> elements and comments, each closed. Never run in the editor\'s preview. Replaces it whole, kept as written; "" removes it.'),
+      .describe('Developer mode only. The author\'s own markup for the <head> of every page of the published website (<link> hints and stylesheets, analytics <script>s): only <meta>, <link>, <script> and <style> elements and comments, each closed. Never run in the editor\'s preview. Replaces it whole, kept as written; "" removes it.'),
     globalCss: z
       .string()
       .max(GLOBAL_CSS_MAX)
@@ -841,6 +855,7 @@ export const OPERATION_SCHEMAS = {
       .boolean()
       .optional()
       .describe('Ask visitors before analytics load: every integration and head-code script waits until they Accept a banner on the published website (shown only while something waits). Its words are visitor text consent*. Default false.'),
+    verification: SITE_VERIFICATION_PATCH.optional(),
     redirectHost: z
       .enum(['cloudflare', 'netlify', 'vercel'])
       .optional()

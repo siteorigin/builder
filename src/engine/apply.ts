@@ -56,6 +56,7 @@ import { isWebMcpForm, toolOverrides, WEBMCP_DESCRIPTION_MAX, WEBMCP_TYPED_NAME_
 import { checkSearchEndpoint, checkSearchPathPrefix } from '@shared/site-search';
 import { codeProblemText, globalCssProblem, hasCode, headCodeProblem } from '@shared/site-code';
 import { integration, integrationFieldProblem, isIntegrationId } from '@shared/integrations';
+import { readVerification, VERIFICATION_SERVICES, verificationService } from '@shared/site-verification';
 import { feedRowFields } from '@shared/entry-feed';
 import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, collectionRouteOwner, findEntry, hasArchivePages, keptPublishedAddresses, siteEntries } from '@shared/collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
@@ -3869,6 +3870,7 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
   if (op.integrations !== undefined) setIntegrations(s, op.integrations);
   if (op.privacyConsent === true) s.privacyConsent = true;
   else if (op.privacyConsent === false) delete s.privacyConsent;
+  if (op.verification !== undefined) setVerification(s, op.verification);
   // The header menu keeps its own order unless it follows the pages (engine/header-order.ts): stored only then.
   if (op.headerMenuOrder !== undefined) {
     if (op.headerMenuOrder === 'follow') s.headerMenuOrder = 'follow';
@@ -3943,6 +3945,25 @@ function setIntegrations(site: ProjectState['site'], patch: NonNullable<Op<'site
   }
   if (Object.keys(next).length) site.integrations = next as SiteIntegrations;
   else delete site.integrations;
+}
+
+/**
+ * Sets or removes the search engine verification codes given (shared/site-verification.ts), leaving the others as they
+ * are. A pasted <meta> tag keeps only its code. The codes are stored only while one is set.
+ */
+function setVerification(site: ProjectState['site'], patch: NonNullable<Op<'site.update'>['verification']>): void {
+  const own: unknown = site.verification;
+  const next: Record<string, string> = own && typeof own === 'object' && !Array.isArray(own) ? { ...(own as Record<string, string>) } : {};
+  for (const { id } of VERIFICATION_SERVICES) {
+    const input = patch[id];
+    if (input === undefined) continue;
+    const read = readVerification(id, input);
+    if ('problem' in read) fail(`${verificationService(id).name}: ${read.problem}`);
+    else if (read.code) next[id] = read.code;
+    else delete next[id];
+  }
+  if (Object.keys(next).length) site.verification = next;
+  else delete site.verification;
 }
 
 /**
