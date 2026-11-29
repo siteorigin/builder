@@ -21,30 +21,32 @@ const page = (width: number) => `<!doctype html><style>${css}
 </style><div class="panel"><div class="reply"><div class="reply-foot" id="a">${toggle}${usage}</div></div>
 <div class="reply"><div class="reply-foot" id="b">${outcome}${usage}</div></div></div>`;
 
-describe.skipIf(!browserInstalled)("reply footer with Developer mode tokens, in a browser", () => {
-  let browser: Browser;
-  beforeAll(async () => {
-    browser = await chromium.launch({
-      headless: true,
-      executablePath: chromium.executablePath(),
+describe.skipIf(!browserInstalled)(
+  "reply footer with Developer mode tokens, in a browser",
+  () => {
+    let browser: Browser;
+    beforeAll(async () => {
+      browser = await chromium.launch({
+        headless: true,
+        executablePath: chromium.executablePath(),
+      });
     });
-  });
-  afterAll(async () => {
-    await browser?.close();
-  });
+    afterAll(async () => {
+      await browser?.close();
+    });
 
-  // The right dock is at least 300px wide; 260px stands for its content box, and 200px for a panel narrower than the
-  // outcome itself, which may wrap but still never runs past the edge.
-  for (const width of [200, 260, 300, 360])
-    it(`fits the panel at ${width}px without squeezing the outcome`, async () => {
-      const tab = await browser.newPage();
-      try {
-        await tab.setContent(page(width));
-        const r = await tab.evaluate<{
-          scrolls: boolean;
-          overflows: string[];
-          outcomeLines: number[];
-        }>(`(() => {
+    // The right dock is at least 300px wide; 260px stands for its content box, and 200px for a panel narrower than the
+    // outcome itself, which may wrap but still never runs past the edge.
+    for (const width of [200, 260, 300, 360])
+      it(`fits the panel at ${width}px without squeezing the outcome`, async () => {
+        const tab = await browser.newPage();
+        try {
+          await tab.setContent(page(width));
+          const r = await tab.evaluate<{
+            scrolls: boolean;
+            overflows: string[];
+            outcomeLines: number[];
+          }>(`(() => {
           const panel = document.querySelector('.panel');
           const right = panel.getBoundingClientRect().right + 0.5;
           const overflows = [];
@@ -62,11 +64,12 @@ describe.skipIf(!browserInstalled)("reply footer with Developer mode tokens, in 
             outcomeLines: [lines(document.querySelector('.reply-label')), lines(document.querySelector('.reply-outcome'))],
           };
         })()`);
-        expect(r.scrolls).toBe(false);
-        expect(r.overflows).toEqual([]);
-        if (width >= 260) expect(r.outcomeLines).toEqual([1, 1]);
-      } finally {
-        await tab.close();
-      }
-    });
-});
+          expect(r.scrolls).toBe(false);
+          expect(r.overflows).toEqual([]);
+          if (width >= 260) expect(r.outcomeLines).toEqual([1, 1]);
+        } finally {
+          await tab.close();
+        }
+      });
+  },
+);
