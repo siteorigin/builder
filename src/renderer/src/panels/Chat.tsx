@@ -1,7 +1,7 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
-import { answeredImage, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
+import { ArrowDown, ArrowUp, BookOpen, Check, ChevronDown, CircleAlert, CircleCheck, CircleDashed, CircleHelp, CircleStop, Clock, Component, Cpu, Download, FileText, Globe, History, ImagePlus, Info, KeyRound, LayoutTemplate, MessageCircleQuestionMark, MousePointerClick, Palette, PanelBottom, PanelTop, Paperclip, Pencil, Play, Plus, RefreshCw, RotateCcw, Search, Settings2, SlidersHorizontal, Sparkles, Square, Trash2, TriangleAlert } from 'lucide-react';
+import { answeredImage, codeModeOff, turnQuestions, grantsWider, type ChatActivity, type ChatChange, type ChatContext, type ChatEditScope, type ChatGeneratedFile, type ChatImageRef, type ChatMessage, type ConversationSummary, type FieldLocation, type ProviderId } from '@shared/api';
 import { NEW_CONVERSATION, storedTitle } from '@shared/conversations';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { refLabel } from '../lib/model';
@@ -17,7 +17,8 @@ import { chatContextFor, codeDesign, composerScope, editScope, layoutName, reque
 import { CHAT_FOCUS_WAIT_MS, chatFocusStep } from '../lib/page-start';
 import { chatSuggestions, workspaceStarters } from '../lib/chatSuggestions';
 import { AI_IMAGE_PRIVACY, AI_TEXT_FILE_PRIVACY } from '../lib/ai-privacy';
-import { readTextFile } from '@shared/chat-text-files';
+import { readTextFile, sizeLabel } from '@shared/chat-text-files';
+import { downloadFormatLabel, storedGeneratedFiles } from '@shared/chat-downloads';
 import { auditOnce } from '../lib/seo-health';
 import { headroomWarning, replayedWords, smallToolsCover } from '../lib/chatHeadroom';
 import { contentChoiceCount, groupName, liveGroup, openCollectionList, openComponentStudio, openFromChat, openLayout, openPost, selectPage, showArchiveLayout } from '../lib/actions';
@@ -2918,6 +2919,7 @@ function Reply({ m, recipient, latest = false, canCompose = false, children }: {
   const steps = m.activities ?? [];
   const { passes } = checksOf(r);
   const locations = storedLocations(r.locations);
+  const files = storedGeneratedFiles(r.files);
   const head = outcome(r);
   const hasDetails = steps.length > 0 || passes.length > 0 || !!recipient;
   const replyText = summaryOf({ ...r, summary: summaryNow(turn) });
@@ -2937,6 +2939,7 @@ function Reply({ m, recipient, latest = false, canCompose = false, children }: {
         <Md text={replyText} />
       </div>
       {locations.length > 0 && <Locations list={locations} />}
+      {files.length > 0 && <GeneratedFiles files={files} />}
       {latest && r.needs === 'developer-mode' && <DeveloperModeOffer question={!!r.ask} onRetry={canCompose ? () => void putRequestBack(m, true) : undefined} />}
       <div className="reply-foot">
         {hasDetails ? (
@@ -2974,6 +2977,58 @@ function Reply({ m, recipient, latest = false, canCompose = false, children }: {
         </div>
       )}
     </div>
+  );
+}
+
+/** The files a turn made for the author to save (#1926), each with its name, format, size and Save…. */
+function GeneratedFiles({ files }: { files: ChatGeneratedFile[] }) {
+  return (
+    <ul className="generated-files" aria-label="Files to save">
+      {files.map((f) => (
+        <GeneratedFileRow key={f.id} file={f} />
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * One generated file and its Save…: the chooser offers its name with its format's extension. Closing the chooser says
+ * nothing; what came of it is said in a toast.
+ */
+function GeneratedFileRow({ file }: { file: ChatGeneratedFile }) {
+  const conversationId = useStore((s) => s.conversation?.id ?? null);
+  const [saving, setSaving] = useState(false);
+  const save = async () => {
+    const opening = getState().snapshot?.workspaceKey;
+    if (saving || !conversationId || !opening) return;
+    setSaving(true);
+    try {
+      const r = await api.ai.saveGeneratedFile(conversationId, file.id, opening);
+      // Another project opened meanwhile: what came of it is not this one's to say.
+      if (getState().snapshot?.workspaceKey !== opening) return;
+      if (r.ok) toast(r.message, 'success', { label: 'Show file', run: () => void api.projects.reveal(r.path) });
+      else if (r.message) toast(r.message, 'error');
+    } catch (e) {
+      if (getState().snapshot?.workspaceKey === opening) toast(`“${file.name}” was not saved: ${(e as Error).message}`, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
+  const format = downloadFormatLabel(file.format);
+  return (
+    <li>
+      <FileText className="generated-file-icon" aria-hidden="true" />
+      <span className="generated-file-text">
+        <span className="generated-file-name">{file.name}</span>
+        <span className="generated-file-meta">
+          {format} · {sizeLabel(file.bytes)}
+        </span>
+      </span>
+      {/* Held, not disabled, while the chooser is open: the button keeps focus for when it closes. */}
+      <button className="btn btn-sm" onClick={() => void save()} aria-disabled={saving || undefined} aria-busy={saving || undefined} aria-label={`Save ${file.name}…`} title={`Save this ${format} file`}>
+        <Download aria-hidden="true" /> Save…
+      </button>
+    </li>
   );
 }
 
@@ -3350,6 +3405,8 @@ function ResultCard({
   const locations = storedLocations(r.locations);
   /** The client review edition the turn captured (#1984), offered to be saved however its changes ended. */
   const edition = typeof r.reviewEdition?.editionId === 'string' ? r.reviewEdition.editionId : null;
+  /** The files the turn made (#1926): kept however its changes ended, so offered whatever became of them. */
+  const files = storedGeneratedFiles(r.files);
   const [showPasses, setShowPasses] = useState(false);
   const [showReport, setShowReport] = useState(false);
   // What the final checks found, said beside the outcome so a finished turn never reads cleaner than it was.
@@ -3541,6 +3598,7 @@ function ResultCard({
         )}
         </>
         )}
+        {files.length > 0 && <GeneratedFiles files={files} />}
         {children && <div className="result-answers">{children}</div>}
       </div>
       {/* A turn the foot already offers to edit and try again puts its request back from there alone. */}
