@@ -92,7 +92,8 @@ export function isPreviewTarget(target: unknown): target is string {
     // Nor the library's own document, which names what a guest is never shown: files on the host's computer, and the
     // originals cropped pictures were made from (#1932). In any case, as a disk may read it, and in any form Vite serves.
     if (previous.toLowerCase() === 'siteorigin' && /^assets\.json/i.test(decoded)) return false;
-    previous = decoded;
+    // The server reads an empty segment as none (`/siteorigin//assets.json`), so it never parts the two.
+    if (decoded) previous = decoded;
   }
   return true;
 }

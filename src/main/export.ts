@@ -472,7 +472,7 @@ async function leaveOutRetired(copy: string, dir: string, listed: Set<string>, s
 }
 
 /** Files the website build reads as text, searched for the asset file names they use. */
-const TEXT_FILE =/\.(svelte|svx|[cm]?[jt]sx?|css|html?|json|webmanifest|xml|txt|svg|mdx?|csv|tsv|ya?ml|toml)$/i;
+const TEXT_FILE =/\.(svelte|svx|[cm]?[jt]sx?|css|s[ac]ss|less|styl|html?|json|webmanifest|xml|txt|svg|mdx?|csv|tsv|ya?ml|toml)$/i;
 
 /** Does `text` name `file` as a whole file name, so that `a-1234abcd.svg` is not found inside `ba-1234abcd.svg`? */
 export function namesFile(text: string, file: string): boolean {
@@ -1731,7 +1731,9 @@ export async function finishExportedSource(dest: string, state: ProjectState, no
   const syncs = await writeSyncScript(dest, state, syncCli);
   const readmePath = join(dest, 'README.md');
   const readme = await readIfExists(readmePath);
-  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs, installedThemeRequirement(state), runsOnNode(state.site)));
+  // An image cropped or rotated keeps its original (#1932), which an editable export holds out of the build.
+  const originals = Object.values(state.assets.assets).some((a) => !!a.edit);
+  if (readme === null || isGeneratedReadme(readme)) await fs.writeFile(readmePath, projectReadme(state.site.name, publicationPlan(state).drafts.length > 0, themeNotice(getTheme(state.site.themeId)), siteEntries(state).some((e) => isDraftEntry(e.entry)), redirectHost(state.site), syncs, installedThemeRequirement(state), runsOnNode(state.site), originals));
   const usesSamples = STARTER_ASSETS.some((a) => state.assets.assets[a.id]);
   if (usesSamples && !existsSync(join(dest, 'NOTICE.md')) && existsSync(noticePath)) await fs.copyFile(noticePath, join(dest, 'NOTICE.md'));
   // A site that searches through SearchSocket gets a starting point for indexing it, never in place of the owner's own.
@@ -1815,7 +1817,7 @@ export function isGeneratedReadme(text: string): boolean {
   const named = normalized.match(/\n## Editing in SiteOrigin Builder\n\nThis project uses the installed theme (.+) \(`([^`\n]+)`\) ([^\s,]+), /);
   const theme = named ? { name: named[1], id: named[2], version: named[3] } : null;
   return notices
-    .flatMap((n) => (Object.keys(README_HOSTS) as RedirectHost[]).flatMap((h) => [false, true].flatMap((drafts) => [false, true].flatMap((entries) => [false, true].flatMap((sources) => [false, true].map((node) => projectReadme(title, drafts, n, entries, h, sources, theme, node)))))))
+    .flatMap((n) => (Object.keys(README_HOSTS) as RedirectHost[]).flatMap((h) => [false, true].flatMap((drafts) => [false, true].flatMap((entries) => [false, true].flatMap((sources) => [false, true].flatMap((node) => [false, true].map((originals) => projectReadme(title, drafts, n, entries, h, sources, theme, node, originals))))))))
     .includes(normalized);
 }
 
@@ -1832,6 +1834,13 @@ This project uses the installed theme ${theme.name} (\`${theme.id}\`) ${theme.ve
 const DRAFTS_SECTION = `## Draft pages
 
 This project has draft pages. Their documents are in \`siteorigin/pages/\`, but this export has no page files for them, so \`npm run build\` leaves them out. Pictures and documents from the asset library that only drafts use are kept in \`siteorigin/draft-assets/\` rather than \`static/assets/\`, so the build leaves those out too. Opening the project in SiteOrigin Builder writes their files back for editing and previewing, with those pictures and documents back in \`static/assets/\`, and from then on a build of that folder includes them: export the website from SiteOrigin Builder to publish without drafts.
+
+`;
+
+/** Where an export keeps the pictures cropped or rotated images were made from (#1932), and what opening the project changes about that. */
+const ORIGINALS_SECTION = `## Originals of cropped images
+
+Some images in the asset library were cropped or rotated in SiteOrigin Builder, which keeps each one's original so the crop can be changed or undone. This export keeps those originals in \`siteorigin/draft-assets/\` rather than \`static/assets/\`, so \`npm run build\` leaves them out. Opening the project in SiteOrigin Builder puts them back in \`static/assets/\`, and from then on a build of that folder includes them: export the website from SiteOrigin Builder to publish only the pictures the site shows.
 
 `;
 
@@ -1883,7 +1892,7 @@ const README_HOSTS: Record<RedirectHost, { notFound: string; redirects: string; 
  * The README an exported project gets, for the host its redirect rules are written for. One exported with drafts
  * says how its build treats them.
  */
-export function projectReadme(name: string, drafts = false, notice = NOTICE, draftEntries = false, host: RedirectHost = 'cloudflare', sources = false, theme: { id: string; name: string; version: string } | null = null, node = false): string {
+export function projectReadme(name: string, drafts = false, notice = NOTICE, draftEntries = false, host: RedirectHost = 'cloudflare', sources = false, theme: { id: string; name: string; version: string } | null = null, node = false, originals = false): string {
   return `# ${name}
 
 ${README_INTRO} It is a normal [SvelteKit](https://svelte.dev/docs/kit) project and does not need SiteOrigin Builder to run or build.
@@ -1934,7 +1943,7 @@ Files generated by SiteOrigin Builder start with a comment. If you edit them by 
 ${SITE_HANDLE_USAGE}
 \`\`\`
 
-${drafts ? DRAFTS_SECTION : ''}${draftEntries ? DRAFT_ENTRIES_SECTION : ''}${sources ? SOURCES_SECTION : ''}${theme ? installedThemeSection(theme) : ''}## Notices
+${drafts ? DRAFTS_SECTION : ''}${draftEntries ? DRAFT_ENTRIES_SECTION : ''}${originals ? ORIGINALS_SECTION : ''}${sources ? SOURCES_SECTION : ''}${theme ? installedThemeSection(theme) : ''}## Notices
 
 ${notice}
 `;

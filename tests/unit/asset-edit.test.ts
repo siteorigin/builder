@@ -52,7 +52,7 @@ vi.mock('electron', () => ({
 const { importAsset, storeImageEdit, stopMediaWorker } = await import('../../src/main/project/assets');
 const { renderEdit } = await import('../../src/main/project/image-variants');
 const { cleanPhoto, creditText } = await import('../../src/main/project/photo-metadata');
-const { editSourceFiles, heldEditSourcesNote, leaveOutRetiredAssets, missingEditSourceWarnings } = await import('../../src/main/export');
+const { editSourceFiles, heldEditSourcesNote, isGeneratedReadme, leaveOutRetiredAssets, missingEditSourceWarnings, projectReadme } = await import('../../src/main/export');
 const { libraryAsShipped } = await import('../../src/main/publication');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
@@ -343,9 +343,18 @@ describe('the source stays with the project', () => {
     // A handoff's build would serve it: it is held aside, unless the website names it.
     expect(await editSourceFiles(dir, state)).toEqual(['static/assets/team-1a2b3c4d.jpg']);
     expect(heldEditSourcesNote(state, ['static/assets/team-1a2b3c4d.jpg'])).toBe('The originals of cropped or rotated images are kept in siteorigin/draft-assets/ rather than static/assets/, so a build of the exported project leaves them out: Team photo. Opening the project in SiteOrigin Builder puts them back.');
+    // Named by the site's own styles, in any language the build reads, or by a page: it stays where the site needs it.
     mkdirSync(join(dir, 'src/routes'), { recursive: true });
+    writeFileSync(join(dir, 'src/routes/brand.scss'), '.hero { background: url(/assets/team-1a2b3c4d.jpg); }');
+    expect(await editSourceFiles(dir, state)).toEqual([]);
+    rmSync(join(dir, 'src/routes/brand.scss'));
     writeFileSync(join(dir, 'src/routes/+page.svelte'), '<img src="/assets/team-1a2b3c4d.jpg" alt="" />');
     expect(await editSourceFiles(dir, state)).toEqual([]);
+    // The handoff's README says where the originals are, and that an opening puts them back.
+    const readme = projectReadme('Kept', false, undefined, false, 'cloudflare', false, null, false, true);
+    expect(readme).toContain('## Originals of cropped images');
+    expect(isGeneratedReadme(readme)).toBe(true);
+    expect(projectReadme('Kept')).not.toContain('Originals of cropped images');
     expect(await missingEditSourceWarnings(dir, state)).toEqual([]);
     rmSync(join(dir, 'static/assets/team-1a2b3c4d.jpg'));
     expect(await missingEditSourceWarnings(dir, state)).toEqual(["Team photo is missing the original it was cropped or rotated from in the project folder, so the exported project can't crop it again or restore it. Locate the original in Crop and rotate, then export again."]);
