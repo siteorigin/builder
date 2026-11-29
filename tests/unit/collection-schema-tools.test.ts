@@ -698,7 +698,8 @@ describe('a request sent while a collection layout is open', () => {
     expect(names).toEqual(expect.arrayContaining(['read_layout', 'inspect_element', 'apply_operations', 'connect_collection_list', 'request_clarification']));
     for (const n of ['upsert_page_with_sections', 'read_page', 'upsert_collection_entry', 'define_collection', 'update_site_brand']) expect(names).not.toContain(n);
     expect(JSON.stringify(run.tools.find((t) => t.name === 'apply_operations')!.parameters)).toContain('"$entry"');
-    expect(JSON.stringify(run.tools.find((t) => t.name === 'request_clarification')!.parameters)).not.toContain('widenScope');
+    // The author may let it change more (#1961).
+    expect(JSON.stringify(run.tools.find((t) => t.name === 'request_clarification')!.parameters)).toContain('widenScope');
     // The index layout's elements show their loop's rows, never one entry; a general run is never offered $entry.
     const index = toolsForRun({ state: s, selection: null, capabilities: native, codeEnabled: false, definitionOps: false, layout: { owner: { kind: 'archive', id: 'team' } } });
     expect(JSON.stringify(index.tools.find((t) => t.name === 'apply_operations')!.parameters)).not.toContain('"$entry"');
@@ -1055,7 +1056,7 @@ describe('in an AI turn', () => {
       while (orch.busy || busy) await new Promise((res) => setTimeout(res, 10));
       return r.runId!;
     };
-    return { session, adapter, send, home };
+    return { session, adapter, send, home, orch, events };
   }
   const ok = (req: CanonicalModelRequest) => expect(lastResult(req), JSON.stringify(lastResult(req)).slice(0, 300)).toMatchObject({ ok: true });
 
@@ -1130,6 +1131,69 @@ describe('in an AI turn', () => {
     expect(env.session.state.collections.team.settings.template.nodes[nodeId]).toMatchObject({ text: { $entry: 'field.role' } });
     expect(env.session.state.pages).toEqual(before.pages);
     expect(env.session.state.collections.team.entries).toEqual(before.collections.team.entries);
+  });
+
+  it('asks to change more than the open layout, and once allowed adds the field, sets it on an entry and shows it there (#1961)', async () => {
+    const owner = { kind: 'template', id: 'team' };
+    const env = await setup(team(), [
+      // Limited to the layout: a new field is the collection's, so the run asks first.
+      (req) => {
+        expect(req.tools.map((t) => t.name)).not.toContain('define_collection');
+        expect(JSON.stringify(req.tools.find((t) => t.name === 'request_clarification')!.parameters)).toContain('widenScope');
+        expect(req.system).toMatch(/request_clarification \(widenScope: true\)/);
+        return [call('w1', 'request_clarification', { question: 'Adding a Client field changes the Team collection. Allow it?', widenScope: true })];
+      },
+      // Allowed: the whole site's collection and layout tools, with the layout still the one in view.
+      (req) => {
+        expect(JSON.stringify(req.items.at(-1))).toMatch(/You may now change anything needed/);
+        expect(req.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['define_collection', 'upsert_collection_entry', 'edit_collection_layout']));
+        return [call('c1', 'define_collection', { action: 'update', collectionId: 'team', fields: [{ name: 'client', type: 'string', label: 'Client' }] })];
+      },
+      (req) => (ok(req), [call('c2', 'upsert_collection_entry', { collectionId: 'team', entryId: 'en_ana', title: 'Ana Ruiz', values: [{ field: 'client', value: 'Harbour Café' }] })]),
+      (req) => (ok(req), [call('c3', 'edit_collection_layout', { owner, expectedRevision: env.session.revision, action: 'edit', operations: [{ type: 'node.insert', primitive: 'paragraph', text: 'Client' }] })]),
+      (req) => {
+        ok(req);
+        const nodeId = (lastResult(req) as { results: Array<{ nodeId: string }> }).results[0].nodeId;
+        return [call('c4', 'edit_collection_layout', { owner, expectedRevision: env.session.revision, action: 'edit', operations: [{ type: 'node.setBinding', nodeId, field: 'text', binding: { $entry: 'field.client' } }] })];
+      },
+      (req) => (ok(req), finish('Added a Client field, set it for Ana, and showed it on each member’s page.'))
+    ]);
+    const before = structuredClone(env.session.state);
+    const r = await env.orch.send('Add a Client field to Team, set Ana’s to Harbour Café, and show it on this layout', { pageId: env.home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, template: { collectionId: 'team', name: 'Team' } });
+    expect(r.message).toBeUndefined();
+    for (let i = 0; i < 200 && !env.events.some((e) => e.message?.questions); i++) await new Promise((res) => setTimeout(res, 10));
+    const q = env.events.find((e) => e.message?.questions)!.message!.questions![0];
+    expect(q).toMatchObject({ widen: true, choices: ['Yes, allow changes across the whole site', 'No, only change the Team layout'] });
+    expect(env.orch.answer(r.runId!, q.id!, q.choices[0])).toBe(true);
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(env.adapter.requests).toHaveLength(6);
+    const t = env.session.state.collections.team;
+    expect(t.settings.fields.client).toMatchObject({ type: 'string', label: 'Client' });
+    expect(t.entries.en_ana.values).toMatchObject({ role: 'Potter', client: 'Harbour Café' });
+    expect(Object.values(t.settings.template.nodes).some((n) => JSON.stringify(n).includes('"$entry":"field.client"'))).toBe(true);
+    expect(env.session.state.pages).toEqual(before.pages);
+  });
+
+  it('keeps to the open layout when the author says no, and says so to the run (#1961)', async () => {
+    const env = await setup(team(), [
+      () => [call('w1', 'request_clarification', { question: 'Adding a Client field changes the Team collection. Allow it?', widenScope: true })],
+      (req) => {
+        expect(JSON.stringify(req.items.at(-1))).toMatch(/Keep changes within the Team layout/);
+        expect(req.tools.map((t) => t.name)).not.toContain('define_collection');
+        return [call('c1', 'apply_operations', { expectedRevision: env.session.revision, operations: [{ type: 'collection.update', collectionId: 'team', fields: { client: { type: 'string', label: 'Client' } } }] })];
+      },
+      (req) => {
+        expect(lastResult(req)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', message: expect.stringMatching(/Ask the user with request_clarification \(widenScope: true\)/) } });
+        return finish('Kept to the layout.');
+      }
+    ]);
+    const before = structuredClone(env.session.state);
+    const r = await env.orch.send('Add a Client field and show it', { pageId: env.home, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, template: { collectionId: 'team', name: 'Team' } });
+    for (let i = 0; i < 200 && !env.events.some((e) => e.message?.questions); i++) await new Promise((res) => setTimeout(res, 10));
+    const q = env.events.find((e) => e.message?.questions)!.message!.questions![0];
+    expect(env.orch.answer(r.runId!, q.id!, q.choices[1])).toBe(true);
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+    expect(env.session.state.collections).toEqual(before.collections);
   });
 
   it('refuses a layout request whose layout has gone, or that also names a page target', async () => {
