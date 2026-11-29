@@ -263,7 +263,7 @@ const ICON_WORDS: Record<string, string> = {
   video: 'film camera recording',
   film: 'movie cinema video',
   clapperboard: 'film movie production video',
-  play: 'video watch media begin',
+  play: 'video start watch media',
   headphones: 'audio music podcast listen',
   radio: 'broadcast audio station',
   tv: 'television screen broadcast',

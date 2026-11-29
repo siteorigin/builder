@@ -1025,6 +1025,16 @@ describe('update_site_brand', () => {
     expect(adapter.requests[0].system).toContain('read_project with sections ["icons"]');
   });
 
+  it('reads the icon names alone, so no project summary beside them can cut them short (#1915)', async () => {
+    const state = createStarterState('business', 'Test', false);
+    const host = { state: () => state, revision: () => 7 } as unknown as ToolHost;
+    const alone = await executeTool('read_project', JSON.stringify({ sections: ['icons'] }), host, 'i1');
+    expect(alone.content).toEqual({ ok: true, revision: 7, icons: Object.keys(ICONS) });
+    const mixed = (await executeTool('read_project', JSON.stringify({ sections: ['catalogue', 'icons'] }), host, 'i2')).content as { error?: { code: string; message: string } };
+    expect(mixed.error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(/Read icons on its own/) });
+    expect((await executeTool('read_project', JSON.stringify({ sections: ['catalogue'] }), host, 'i3')).content).not.toHaveProperty('icons');
+  });
+
   it('lists the uploaded font families with their faces and whether a style uses them, and names them in the system prompt (#2021)', async () => {
     const face = (id: string, family: string, weight: string) => ({ id, name: `${family} ${weight}`, file: `static/assets/${id}-1a2b3c4d.woff2`, mime: 'font/woff2', bytes: 1000, hash: `hash-${id}`, kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family, weight, style: 'normal' as const } });
     const { adapter, run } = await setup([() => [call('p1', 'read_project', {})], () => finish()], {}, 'business', (s) => {

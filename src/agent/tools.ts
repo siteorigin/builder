@@ -2021,6 +2021,11 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // Each argument goes with the section it reads, never silently ignored.
       if (a.offset !== undefined && !a.sections?.includes('redirects') && !a.sections?.includes('tasks')) return toolError('INVALID_ARGUMENT', 'offset goes on reading redirects or the to-do list: send it with sections ["redirects"] or ["tasks"].');
       if ((a.language !== undefined || a.keys !== undefined) && a.sections?.includes('redirects')) return toolError('INVALID_ARGUMENT', 'language and keys read visitorText: send them with sections ["visitorText"], not with redirects.');
+      // The icon names are read alone too: beside a large project's summary, or the catalogue, a cut result would lose them.
+      if (a.sections?.includes('icons')) {
+        if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read icons on its own: sections ["icons"]. Read the other sections in another call.');
+        return { ok: true, content: { revision: host.revision(), icons: Object.keys(ICONS) } };
+      }
       // The site's own code is read alone, so no summary beside it can push it past what one result holds.
       if (a.sections?.includes('siteCode')) {
         if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read siteCode on its own: sections ["siteCode"]. Read the other sections in another call.');
@@ -2052,8 +2057,6 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         out.colorSchemeMode = colorSchemeMode(state.tokens);
       }
       if (a.sections?.includes('catalogue')) out.catalogue = catalogueIndex(state.site.themeId);
-      // A section of its own: the catalogue is long enough that a result cut to size would lose a list after it.
-      if (a.sections?.includes('icons')) out.icons = Object.keys(ICONS);
       if (a.sections?.includes('components'))
         out.installedComponents = Object.values(state.components).map((d) => ({ definitionId: d.id, componentId: d.componentId, name: d.name, owner: d.owner, kind: d.kind }));
       out.styleProperties = STYLE_PROPS.map((p) => `${p.id}${p.tokenGroup ? ` (token: ${p.tokenGroup}${p.containerTokens ? `, of container only ${p.containerTokens.join(' or ')}` : ''})` : ''}${p.options ? ` [${p.options.map((o) => o.value).join('|')}]` : ''}${p.kind === 'focus' ? ' or "X% Y%": the focal point across and down a cropped image, each 0 to 100 with at most one decimal, such as "50% 20%"' : ''}${valueHint(p)}`);
