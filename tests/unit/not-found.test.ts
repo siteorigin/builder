@@ -15,11 +15,12 @@ import { applyOperations } from '@engine/apply';
 import { validateOperation } from '@shared/ops';
 import { ERROR_PAGE_FILE, NOT_FOUND_COMPONENT, NOT_FOUND_DIR, NOT_FOUND_PAGE_JS, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, VISITOR_TEXT_FILE, generateLayout, generateNotFound, generateProject, generateServerHook, generateSiteHandle, generateVisitorTextJs } from '@generator/index';
 import { notFoundSectionRoutes, pageIds } from '@generator/checks';
+import { visibleReach } from '@agent/preview-check';
 import { GenerationCache } from '@generator/cache';
 import { NOT_FOUND_JS } from '@generator/runtime-files';
 import { NOT_FOUND_DEFAULTS, NOT_FOUND_ROUTE, notFoundCopy, notFoundPath } from '@shared/not-found';
 import { clipText } from '@shared/visitor-text';
-import { editedGeneratedFile, settleServerHook, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, ownNotFoundFileStop, pageRelativeAddresses, readNotFoundPage, srcsetUrls } from '../../src/main/export';
+import { editedGeneratedFile, projectReadme, settleServerHook, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, ownNotFoundFileStop, pageRelativeAddresses, readNotFoundPage, srcsetUrls } from '../../src/main/export';
 import { StaticPreviews } from '../../src/main/static-preview';
 import { ProjectSession } from '../../src/main/project/session';
 
@@ -211,6 +212,16 @@ describe('not-found page wording', () => {
     expect(validateOperation(text({ notFoundMessage: 'x'.repeat(401) })).ok).toBe(false);
     expect(validateOperation(text({ notFoundLinkLabel: 'x'.repeat(61) })).ok).toBe(false);
     expect(validateOperation(text({ menu: 'x'.repeat(301) })).ok).toBe(false);
+  });
+});
+
+describe('a check of the pages after a change to the not-found wording', () => {
+  it('knows no page shows it, and that the rest of the visitor text shows on every page', () => {
+    const s = fresh();
+    const reach = (text: Record<string, string>) => visibleReach([{ type: 'site.update', visitorText: { language: 'en', text } }], s);
+    expect(reach({ notFoundHeading: 'Lost?', notFoundLinkLabel: 'Home' })).toMatchObject({ shared: false, unreachable: new Set(['not-found']) });
+    expect(reach({ notFoundHeading: 'Lost?', menu: 'Open menu' })).toMatchObject({ shared: true, unreachable: new Set(['not-found']) });
+    expect(reach({ menu: 'Open menu' })).toMatchObject({ shared: true, unreachable: new Set() });
   });
 });
 
@@ -560,6 +571,14 @@ describe('exporting the not-found page', () => {
     );
     expect(notFoundHostNote('/studio', 'cloudflare')).toContain('set the 404 error document to /studio/404.html (on Apache: ErrorDocument 404 /studio/404.html).');
     expect(notFoundHostNote('/a/b-c', 'cloudflare')).toContain('ErrorDocument 404 /a/b-c/404.html');
+  });
+
+  it('#1910: says the page changes language under a translated Home, so the host must show it at the missing address', () => {
+    expect(notFoundHostNote('/exchange', 'netlify', ['/ar/', '/ur/'])).toBe(
+      `${notFoundHostNote('/exchange', 'netlify')} At a missing address under a translated Home (/exchange/ar/…, /exchange/ur/…), the page changes to that Home’s language once it has started in the browser, so the host must show it at the missing address itself, never redirect to it.`
+    );
+    expect(notFoundHostNote('', 'cloudflare', [])).toBe(notFoundHostNote('', 'cloudflare'));
+    expect(projectReadme('Studio')).toContain('the page reads in the language of the translated Home that a missing address is under');
   });
 
   it('#817: says only what applies to the host the Redirects setting names', () => {
