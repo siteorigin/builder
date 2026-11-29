@@ -13,7 +13,7 @@ import { ASK_TOOLS } from '@agent/tools';
 import { inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget } from '@agent/component-inspection';
 import { InspectionLog } from '@agent/report';
 import type { ComponentPreviewResult, ComponentPreviewStep } from '@shared/component-preview';
-import { checkProps, connectPendingLinks, newMacroMemory, runUpsert, upsertToolSchema, withStoredFields } from '@agent/macros';
+import { checkProps, connectPendingLinks, newMacroMemory, runUpsert, UPSERT_BRIEF, upsertToolSchema, withStoredFields } from '@agent/macros';
 import { checkAuthority, type Authority } from '@agent/scope';
 import type { ToolHost } from '@agent/tools';
 import { applyOperations } from '@engine/apply';
@@ -224,6 +224,20 @@ describe('upsert_page_with_sections', () => {
     const schema = upsertToolSchema(session.state) as { properties: Record<string, { type?: string }>; required: string[] };
     expect(schema.properties.draft.type).toBe('boolean');
     expect(schema.required).not.toContain('draft');
+  });
+
+  it('names the one form service that reads each of a contact form’s settings, and nothing else’s (#2018)', () => {
+    const schema = upsertToolSchema(createStarterState('blank', 'Forms', false)) as { properties: { sections: { items: { oneOf: Array<{ properties: { componentId: { enum: string[] }; props: { properties: Record<string, { type?: string; description?: string }> } } }> } } } };
+    const propsOf = (id: string) => schema.properties.sections.items.oneOf.find((o) => o.properties.componentId.enum[0] === id)!.properties.props.properties;
+    const form = propsOf('contact.form');
+    expect(form.formName).toEqual({ type: 'string', description: 'Set only when provider is "netlify"; leave it out otherwise.' });
+    expect(form.endpoint.description).toBe('Set only when provider is "endpoint"; leave it out otherwise.');
+    expect(form.accessKey.description).toBe('Set only when provider is "web3forms"; leave it out otherwise.');
+    expect(form.heading.description).toBeUndefined();
+    // Any other section keeps its types alone.
+    expect(JSON.stringify(propsOf('intro.page'))).not.toContain('description');
+    // A constrained run's grammar keeps no descriptions: its brief says the same of the name.
+    expect(UPSERT_BRIEF).toContain('A contact form reads formName only when provider is "netlify": leave it out otherwise.');
   });
 
   it('puts a child page’s header link under its parent’s link, and leaves the footer flat (#169)', async () => {

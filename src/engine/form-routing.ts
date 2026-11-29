@@ -15,6 +15,9 @@ import { allTrees, childLists } from './tree';
 
 type Instance = Extract<GraphNode, { kind: 'instance' }>;
 
+/** The setting only Netlify Forms reads: the name a form's messages are listed under on the site it is published on. */
+const NETLIFY_NAME = FORM_SERVICES.netlify.prop;
+
 /**
  * One way a batch changes where a form sends: a placement's `setting`, a design's `default` (which new placements
  * start with), a placement swapped into or out of a `design` that decides it, or the `code` of one that does.
@@ -285,6 +288,24 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
     };
     return Object.values(d.tree?.nodes ?? {}).flatMap((m) => (m.kind === 'instance' ? walk(state, m, d.tree, inner, depth + 1, budget) : []));
   };
+  /**
+   * The service a placement sends with, when it is one of the app's own forms, exactly as the app ships it, set to a
+   * service other than Netlify Forms: its Netlify form name is then read by nothing (#2018). That name is no one's
+   * address (FORM_DESTINATIONS) either, and a switch to Netlify Forms is a change of service, asked about with the name
+   * it then sends under. A copy's code may read the name some other way, so only the shipped form counts.
+   */
+  const namesNothing = (state: ProjectState, n: Instance): string | undefined => {
+    const d = def(state, n.definitionId);
+    if (!sendsFormMessages(d) || !isShipped(d)) return undefined;
+    const provider = resolved(state, n, 'provider');
+    return typeof provider === 'string' && provider !== 'netlify' && Object.hasOwn(FORM_SERVICES, provider) ? provider : undefined;
+  };
+  /**
+   * A placement's setting as a copy is compared (valueOf), with a Netlify form name nothing reads left out, so a form
+   * copied from one placement sends where that one did whatever name it is given. Its service is compared beside it.
+   */
+  const copyValue = (state: ProjectState, tree: NodeTree, scope: string, n: Instance, p: string, copy: boolean): string =>
+    p === NETLIFY_NAME && namesNothing(state, n) ? '\u0001unread' : valueOf(state, tree, scope, n, p, copy);
   // The designs that place a form at all, a setting of their own or not, worked out only if something needs them.
   let bearing: { before: Set<string>; after: Set<string> } | undefined;
   const bears = () => (bearing ??= { before: formBearing(before, was), after: formBearing(after, is) });
@@ -328,7 +349,7 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
       const ps = props(n.definitionId);
       if (!ps.length) continue;
       const tuples = copies.get(n.definitionId) ?? new Map<string, Set<string>>();
-      const tuple = ps.map((p) => valueOf(before, tree, scope, n, p, !wraps(n.definitionId))).join('\u0001');
+      const tuple = ps.map((p) => copyValue(before, tree, scope, n, p, !wraps(n.definitionId))).join('\u0001');
       tuples.set(tuple, (tuples.get(tuple) ?? new Set<string>()).add(scope));
       copies.set(n.definitionId, tuples);
     }
@@ -382,6 +403,9 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
         return (where_ = was.length || is.length ? { sends: { ...(was.length ? { was } : {}), ...(is.length ? { is } : {}) } } : {});
       };
       const report = (p: string) => {
+        // A Netlify form name no service reads, before or after: the same form, with the same other service throughout.
+        const service = p === NETLIFY_NAME ? namesNothing(after, n) : undefined;
+        if (service && (!prior || (prior.definitionId === n.definitionId && namesNothing(before, prior) === service))) return;
         // What it sent with before: the placement's value then, where it was there and its design had the setting.
         const then = prior && (p === VARIANTS || Object.hasOwn(def(before, prior.definitionId)?.properties ?? {}, p)) ? { was: withList(resolved(before, prior, p), had!.tree, prior.id) } : {};
         add({ kind: 'setting', definitionId: n.definitionId, name, where, prop: p, label: labelOf(n.definitionId, p), value: withList(resolved(after, n, p), tree, n.id), ...then, ...(prior ? {} : { added: true }), placement, ...sends() }, valueOf(after, tree, scope, n, p, true), placement);
@@ -404,7 +428,7 @@ export function formRoutingChanges(before: ProjectState, after: ProjectState): F
       }
       // Code may pick an item by its ID, so a copy of a placement of it is the same only with the same IDs.
       const loose = !wraps(n.definitionId);
-      const now = ps.map((p) => valueOf(after, tree, scope, n, p, loose));
+      const now = ps.map((p) => copyValue(after, tree, scope, n, p, loose));
       const copied = copies.get(n.definitionId)?.get(now.join('\u0001'));
       if (copied && (made || copied.has(scope))) continue;
       const fresh = defaults.get(n.definitionId);

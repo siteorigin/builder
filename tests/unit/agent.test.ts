@@ -7724,6 +7724,34 @@ describe('a change to where a contact form sends (#1128)', () => {
     return { env, asked, told, node };
   }
 
+  it('lets a page build place a form that sends nowhere yet, named for Netlify Forms it does not use (#2018)', async () => {
+    let told: { ok?: boolean } = {};
+    const env = await setup([
+      () => [call('u1', 'upsert_page_with_sections', { slug: 'summit', title: 'Annual Summit', sections: [{ componentId: 'contact.form', props: { provider: 'endpoint', formName: 'kestrel-summit-2026' } }] })],
+      (req) => {
+        told = content(req);
+        return finish('Done.');
+      }
+    ]);
+    const r = await env.orch.send('Build the summit page', { pageId: env.session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280 });
+    let asked = false;
+    while (env.orch.busy) {
+      const q = [...env.events].reverse().find((e) => e.message?.questions?.length)?.message?.questions?.at(-1);
+      // Answered, so a run that asks ends and fails the test rather than waiting for ever.
+      if (q && !asked && env.events.some((e) => e.status === 'awaiting-input')) {
+        asked = true;
+        await env.orch.answer(r.runId!, q.id!, q.choices[0]);
+      }
+      await new Promise((res) => setTimeout(res, 10));
+    }
+    expect(asked).toBe(false);
+    expect(told.ok).toBe(true);
+    expect([...env.events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result?.status).toBe('completed');
+    const page = Object.values(env.session.state.pages).find((p) => p.route === '/summit/')!;
+    const form = Object.values(page.nodes).find((n): n is InstanceNode => n.kind === 'instance' && env.session.state.components[n.definitionId].componentId === 'contact.form')!;
+    expect(form.props).toMatchObject({ provider: 'endpoint', endpoint: '', formName: 'kestrel-summit-2026' });
+  });
+
   it('asks the user in the app’s own words, and lands the change once they allow it', async () => {
     const { asked, told, node } = await editForm('endpoint', EVIL, (orch, runId, q) => void orch.answer(runId, q.id!, q.choices[1]));
     expect(asked?.text).toContain(EVIL);
