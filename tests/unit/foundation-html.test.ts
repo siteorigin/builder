@@ -17,6 +17,8 @@ import { createStarterState } from '@catalogue/starters';
 import { installComponent, makeInstance } from '@engine/install';
 import { STYLES_DIR, defFile, generateProject, pageFile, resolveInstanceProps } from '@generator/index';
 import { applyOperations } from '@engine/apply';
+import { getTheme } from '@catalogue/index';
+import { checkSvelteSource } from '../../src/main/codecheck';
 
 const COMPONENTS = [
   'stats.row',
@@ -48,7 +50,9 @@ const COMPONENTS = [
   'block.testimonial',
   'block.callout',
   'block.signup',
-  'block.video'
+  'block.video',
+  'contact.form',
+  'site.search'
 ] as const;
 type ComponentId = (typeof COMPONENTS)[number];
 
@@ -380,8 +384,12 @@ describe('optional headings', () => {
     ['hero.split', 'h1'],
     ['intro.page', 'h1'],
     ['content.media', 'h2'],
-    ['cta.banner', 'h2']
+    ['cta.banner', 'h2'],
+    ['data.table', 'h2'],
+    ['media.video', 'h2']
   ];
+  /** Sections whose heading level is their placement's choice: the ones above, and the forms and search (#1898). */
+  const levelled: Array<[ComponentId, string]> = [...sections, ['contact.form', 'h2'], ['site.search', 'h2'], ['block.signup', 'h3']];
 
   it.each(sections)('%s renders its heading when set and no empty heading when cleared', (componentId, tag) => {
     const text = `Heading of ${componentId}`;
@@ -393,7 +401,7 @@ describe('optional headings', () => {
     }
   });
 
-  it.each(sections)('%s renders the heading level its placement chooses, with the same look', (componentId, tag) => {
+  it.each(levelled)('%s renders the heading level its placement chooses, with the same look', (componentId, tag) => {
     const text = `Heading of ${componentId}`;
     const classOf = (markup: string, level: string) => markup.match(new RegExp(`<${level}\\b[^>]*class="([^"]*)"`))?.[1];
     const usual = html(componentId, { heading: text });
@@ -403,7 +411,39 @@ describe('optional headings', () => {
     expect(chosen).not.toMatch(new RegExp(`<${tag}\\b`));
     expect(classOf(chosen, other)).toBe(classOf(usual, tag));
     expect(classOf(chosen, other)?.split(/\s+/)).toContain(partClass(componentId, 'heading'));
+    // A form or search is still named by its heading at the chosen level.
+    if (componentId === 'contact.form' || componentId === 'site.search' || componentId === 'block.signup') {
+      const named = chosen.match(/aria-labelledby="([^"]*)"/)?.[1];
+      expect(named).toBeTruthy();
+      expect(chosen.match(new RegExp(`<${other}\\b[^>]*id="([^"]*)"`))?.[1]).toBe(named);
+    }
   });
+
+  it.each(levelled.filter(([id]) => ['contact.form', 'site.search', 'data.table', 'media.video', 'block.signup'].includes(id)))('%s falls back to its own level for a value that names no heading', (componentId, tag) => {
+    const text = `Heading of ${componentId}`;
+    expect(tags(html(componentId, { heading: text, headingLevel: 'div' }), tag)).toEqual([text]);
+  });
+});
+
+describe('heading levels of the forms, search, table and video (#1898)', () => {
+  const LEVELS: Array<[string, string]> = [
+    ['contact.form', 'h2'],
+    ['site.search', 'h2'],
+    ['data.table', 'h2'],
+    ['media.video', 'h2'],
+    ['block.signup', 'h3']
+  ];
+  for (const pack of ['foundation', 'foundation-alt']) {
+    it.each(LEVELS)(`${pack}'s %s offers Heading 1 to 6, defaulting to its own level, in code the assistant's check accepts`, async (componentId, tag) => {
+      const def = getTheme(pack).components.find((c) => c.componentId === componentId)!;
+      const schema = def.properties.headingLevel;
+      expect(schema).toMatchObject({ type: 'enum', default: tag });
+      expect(schema?.type === 'enum' && schema.options.map((o) => o.value)).toEqual(['h1', 'h2', 'h3', 'h4', 'h5', 'h6']);
+      for (const level of ['h1', 'h2', 'h3', 'h4', 'h5', 'h6']) expect(def.source).toMatch(new RegExp(`<${level} data-so-text=\\{so_text\\?\\.\\('heading'\\)\\}`));
+      // A copy the assistant makes of it is held to the strict check, which refuses a computed tag.
+      expect((await checkSvelteSource(def.source!, { strict: true })).filter((p) => /tag is computed/.test(p.message))).toEqual([]);
+    });
+  }
 });
 
 describe('empty wrappers', () => {

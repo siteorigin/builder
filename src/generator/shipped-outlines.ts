@@ -219,7 +219,7 @@ const OUTLINES: Readonly<Record<string, Build>> = {
       b.el('list', 'ul', {}, [b.repeat('md-items', 'items', [b.el('method', 'li', {}, [b.text('md-label', 'span', item('label')), ...plainLink(b, 'md-value', item('link'), item('value'))])])])
     ]),
   // The search form's own words are controls; its results are found as the visitor searches.
-  'site.search': (b) => b.el('root', 'section', {}, [b.text('eyebrow', 'p', prop('eyebrow')), b.text('heading', 'h2', prop('heading'), { when: prop('heading') }), b.text('lead', 'p', prop('lead'))]),
+  'site.search': (b) => b.el('root', 'section', {}, intro(b)),
   'block.feature': (b) => b.el('root', 'div', {}, [chosenHeading(b, 'title', prop('title')), b.el('md-badge', 'p', {}, [b.text('badge', 'span', prop('badge'))]), b.text('description', 'p', prop('description')), b.el('md-foot', 'div', { when: prop('link') }, [b.link('link', prop('link'), prop('linkLabel'), 'text', { when: prop('linkLabel') })])]),
   'block.stat': (b) =>
     b.el('root', 'div', {}, [b.el('md-figure', 'dl', {}, [b.el('label', 'dt', {}, [b.text('md-label', 'span', prop('label'))]), b.el('md-value-row', 'dd', {}, [b.text('value', 'span', prop('value')), b.text('unit', 'span', prop('unit'))])]), b.text('footnote', 'p', prop('footnote'))]),
