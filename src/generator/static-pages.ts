@@ -98,7 +98,7 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
  * under another (headerMenu).
  */
 export const HEADER_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
-  'foundation.shell.header': ['67d133aff50baa4757e8fc6a909d1d61615a1456471d579ad44aae7fbb131781', 'a671b2701b1d03096f41dcc190885398863f37a5da65c03580415d1a87b63ac5']
+  'foundation.shell.header': ['8105a7dbf7c63077b79bdba2092d9bc38fbadeb1939d2ad29a78087efb95c097', '5c2ff40e7c0875d2da11917d3ee939fdcf61220579628f0be883e0698433ff32']
 };
 const STATIC_DIGESTS: ReadonlySet<string> = new Set(Object.values(STATIC_CODE).flat());
 const HEADER_DIGESTS: ReadonlySet<string> = new Set(Object.values(HEADER_CODE).flat());

@@ -17,6 +17,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { RUNTIME_DIR, STYLES_DIR, generateProject, routeId } from '@generator/index';
+import { GenerationCache } from '@generator/cache';
 import { languageDirection, pageDirection, siteDirection } from '@shared/languages';
 import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_KEYS, builtInVisitorText, resolveVisitorText, visitorTextFor } from '@shared/visitor-text';
 import { notFoundCopy } from '@shared/not-found';
@@ -214,8 +215,11 @@ const STATE_STUB = `let id = $state('/');
 export const page = { get route() { return { id }; }, get url() { return new URL('https://site.test' + id); } };
 export function go(next) { id = next; }`;
 
-/** The layout around the home page, compiled for the browser; `window.go(routeId)` moves to another page. */
-async function bundleSite(files: Map<string, string>): Promise<string> {
+/**
+ * The layout around the home page, compiled for the browser; `window.go(routeId)` moves to another page. `base` is
+ * the sub-path the site is published under, which resolve() from $app/paths puts before an address.
+ */
+async function bundleSite(files: Map<string, string>, base = ''): Promise<string> {
   const src = new Map<string, string>();
   for (const [path, text] of files) src.set(`\0site/${path}`, text);
   src.set('\0site/Entry.svelte', `<script>import Layout from './src/routes/+layout.svelte'; import Page from './src/routes/+page.svelte';</script><Layout><Page /></Layout>`);
@@ -242,7 +246,7 @@ window.go = (id) => { go(id); flushSync(); };`;
         load(id) {
           if (id === '\0entry') return entry;
           if (id === '\0empty') return '';
-          if (id === '\0$app/paths') return 'export const base = ""; export const resolve = (p) => p; export const asset = (p) => "/" + p;';
+          if (id === '\0$app/paths') return `export const base = ${JSON.stringify(base)}; export const resolve = (p) => base + p; export const asset = (p) => "/" + p;`;
           if (id === '\0$app/state') return compileModule(STATE_STUB, { filename: 'state.svelte.js', generate: 'client' }).js.code;
           if (id === '\0$app/navigation') return 'export function afterNavigate() {} export function onNavigate() {} export function beforeNavigate() {} export function snapshot() {}';
           const text = src.get(id);
@@ -622,5 +626,113 @@ describe('English wording on a page in French or Urdu, as the export prerenders 
     // The skip link on that page is marked too, without the layout naming a language.
     const s2 = generateProject(s);
     expect((await prerender(s2))('/')).toContain('<a class="so-skip-link" href="#main" lang="en" data-search-ignore="">Skip to content</a>');
+  });
+});
+
+/**
+ * A site in English whose Home page has an Arabic and an Urdu translation, with an inner page in each of those
+ * languages and one in French, which has no Home of its own (issue #1845).
+ */
+function translatedHomeSite() {
+  let s = fresh();
+  const home = s.site.homePageId;
+  const copy = (title: string, pageId = home) => {
+    const res = applyOperations(s, [{ type: 'page.duplicate', pageId, title }]);
+    s = res.state;
+    return (res.results[0] as { pageId: string }).pageId;
+  };
+  const ar = copy('الرئيسية');
+  const ur = copy('صفحہ اول');
+  const fr = copy('Équipe', byTitle(s, 'About').id);
+  s = apply(
+    s,
+    { type: 'page.update', pageId: ar, route: '/ar/', language: 'ar', linkTranslationTo: home },
+    { type: 'page.update', pageId: ur, route: '/ur/', language: 'ur', linkTranslationTo: home },
+    { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'ar' },
+    { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'ur' },
+    { type: 'page.update', pageId: fr, route: '/fr/equipe/', language: 'fr' }
+  );
+  const files = generateProject(s);
+  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  const route = (title: string) => routeId(byTitle(s, title).route);
+  return { s, files, css, routes: { home: '/', ar: route('About'), ur: route('Contact'), fr: route('Équipe'), arHome: '/ar', urHome: '/ur' } };
+}
+
+describe.skipIf(!browserInstalled)('the site name on a translated page, in a browser', () => {
+  let browser: Browser;
+  let script: string;
+  let site: ReturnType<typeof translatedHomeSite>;
+
+  beforeAll(async () => {
+    site = translatedHomeSite();
+    // Published under a sub-path, which the brand's address keeps.
+    const [bundled, launched] = await Promise.allSettled([bundleSite(site.files, '/exchange'), chromium.launch({ headless: true, executablePath: chromium.executablePath() })]);
+    if (launched.status === 'fulfilled') browser = launched.value;
+    if (bundled.status === 'rejected') throw bundled.reason;
+    if (launched.status === 'rejected') throw launched.reason;
+    script = bundled.value;
+  });
+  afterAll(() => browser?.close());
+
+  it('leads to Home in the page’s language when it has one, and to the default Home otherwise, without a reload', async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+    try {
+      await page.setContent(`<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"><style>${site.css}</style></head><body><div id="app"></div></body></html>`);
+      await page.addScriptTag({ content: script });
+      const steps: Array<[string, string]> = [
+        [site.routes.home, '/exchange/'],
+        [site.routes.ar, '/exchange/ar/'],
+        [site.routes.ur, '/exchange/ur/'],
+        [site.routes.arHome, '/exchange/ar/'],
+        // French has no Home of its own: the default Home it is.
+        [site.routes.fr, '/exchange/'],
+        [site.routes.home, '/exchange/']
+      ];
+      for (const [route, href] of steps) {
+        await page.evaluate((id) => (globalThis as unknown as { go: (id: string) => void }).go(id), route);
+        expect([route, await page.locator('a.so-header__brand').getAttribute('href')]).toEqual([route, href]);
+      }
+    } finally {
+      await page.close();
+    }
+  });
+});
+
+describe('Home in each language, as the export writes it (issue #1845)', () => {
+  const homes = (files: Map<string, string>) => JSON.parse(/\nconst HOME = (\{[\s\S]*?\});\n/.exec(files.get(`${RUNTIME_DIR}/visitor-text.js`)!)![1]) as Record<string, string>;
+
+  it('names a version of Home only while it is published and linked, an exact language at a time, in a cached run too', () => {
+    const cache = new GenerationCache();
+    const run = (s: ProjectState) => {
+      const out = generateProject(s, {}, cache);
+      expect(homes(out)).toEqual(homes(generateProject(s)));
+      return homes(out);
+    };
+    let s = fresh();
+    const copy = (title: string, pageId: string) => {
+      const res = applyOperations(s, [{ type: 'page.duplicate', pageId, title }]);
+      s = res.state;
+      return (res.results[0] as { pageId: string }).pageId;
+    };
+    const ar = copy('الرئيسية', s.site.homePageId);
+    const he = copy('דף הבית', s.site.homePageId);
+    const iw = copy('צוות', byTitle(s, 'About').id);
+    s = apply(
+      s,
+      { type: 'page.update', pageId: ar, route: '/ar/', language: 'ar' },
+      { type: 'page.update', pageId: he, route: '/he/', language: 'he', linkTranslationTo: s.site.homePageId },
+      { type: 'page.update', pageId: iw, route: '/iw/team/', language: 'iw' },
+      { type: 'page.update', pageId: byTitle(s, 'About').id, language: 'AR' },
+      { type: 'page.update', pageId: byTitle(s, 'Contact').id, language: 'ar-EG' }
+    );
+    // An Arabic page at /ar/ that is no translation of Home is not Home in Arabic. A page in Hebrew under its old
+    // code, iw, has Home in Hebrew.
+    expect(run(s)).toEqual({ he: '/he/', iw: '/he/' });
+    s = apply(s, { type: 'page.update', pageId: ar, linkTranslationTo: s.site.homePageId });
+    // Arabic however it is spelled; Egyptian Arabic has no Home of its own, so it keeps the default Home.
+    expect(run(s)).toEqual({ ar: '/ar/', he: '/he/', iw: '/he/' });
+    expect(run(apply(s, { type: 'page.update', pageId: ar, draft: true }))).toEqual({ he: '/he/', iw: '/he/' });
+    expect(run(apply(s, { type: 'page.update', pageId: ar, linkTranslationTo: null }))).toEqual({ he: '/he/', iw: '/he/' });
+    expect(run(apply(s, { type: 'page.update', pageId: ar, route: '/arabic/' }))).toEqual({ ar: '/arabic/', he: '/he/', iw: '/he/' });
   });
 });
