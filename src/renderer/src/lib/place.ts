@@ -44,6 +44,8 @@ export function showAsset(opening: string, assetId: string): void {
  */
 export function showLibrary(opening: string): void {
   if (getState().snapshot?.workspaceKey !== opening) return;
+  // A file asked for earlier and not yet shown gives way to the library.
+  unshown = null;
   setState({ leftTab: 'assets' });
   window.dispatchEvent(new CustomEvent(SHOW_ASSET_EVENT, { detail: { opening } }));
 }
