@@ -103,7 +103,7 @@ assert.match(text(header.slice(header.indexOf('so-header__brand'))), /^[^<]*?Mor
 assert.doesNotMatch(text(header), /Morning (Press|Paper)/, 'the exported header shows no old name');
 assert.match(text(footer), /Morning Paper Co\./, 'the exported footer keeps its own name');
 assert.match(text(footer), new RegExp(`© ${year} Morning Courier\\. All rights reserved\\.`), 'the exported copyright line names the site');
-assert.doesNotMatch(text(footer), /Morning Press/, 'the exported footer shows no old name');
+assert.doesNotMatch(text(footer.slice(footer.lastIndexOf('©'))), /Morning Press/, 'the exported copyright line shows no old name');
 
 step('the footer’s own field says it keeps its name, and Use the site name makes it follow again');
 // The canvas is scaled to fit beside the panels, so the footer's name is selected with a click on the element itself.

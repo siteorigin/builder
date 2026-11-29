@@ -382,7 +382,7 @@ const titleFit = () =>
     return { lines: Math.round(el.clientHeight / line), clippedSideways: el.scrollWidth > el.clientWidth + 1, clippedBelow: el.scrollHeight > el.clientHeight + 1, focused: document.activeElement === el };
   });
 const savedTitle = () => entryFile(entryId).title;
-const longTitle = 'Designing for Winter Light in the Pacific Northwest';
+const longTitle = 'Designing for Winter Light in the Pacific Northwest and Making Space for Every Season';
 await titleField.click();
 await titleField.fill(longTitle);
 let fit = await titleFit();

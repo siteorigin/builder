@@ -349,7 +349,8 @@ describe.each(ENGINES)('entrances in %s', { timeout: 20_000 }, (name, engine) =>
     try {
       // As a client-side navigation does: the new page's content arrives while the old scroll position holds, and
       // the page goes back to its top only after that, gliding there (the theme scrolls smoothly).
-      await page.evaluate(`window.scrollTo(0, document.documentElement.scrollHeight)`);
+      await page.evaluate(`window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' })`);
+      await page.waitForFunction('window.scrollY > 720');
       await page.evaluate(`(() => {
         document.querySelector('main').innerHTML = '<div style="height: 1400px"></div><div id="next" data-appear="fade" style="height: 200px">Next page</div><div style="height: 200px"></div>';
         queueMicrotask(() => window.scrollTo(0, 0));

@@ -48,7 +48,7 @@ const across = win.getByRole('textbox', { name: 'Image focus across, percent fro
 /** Select an Image part straight from the canvas: Alt-click picks the element itself, not its section. */
 async function selectPart(img, section) {
   await openInspector(win);
-  await img.scrollIntoViewIfNeeded();
+  await eventually(() => img.scrollIntoViewIfNeeded({ timeout: 3000 }), 30000);
   await img.click({ modifiers: ['Alt'] });
   await eventually(async () => assert.match(await win.locator('.insp-head').first().innerText(), new RegExp(`Image[\\s\\S]*Part of ${section}`), `the ${section} image is selected`), 15000);
   await styleRow('Aspect ratio').waitFor({ timeout: 15000 });

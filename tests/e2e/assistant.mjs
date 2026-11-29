@@ -146,7 +146,7 @@ try {
   const asked = await wait(ask.runId);
   assert.equal(asked.reason, 'terminal');
   assert.deepEqual([asked.run.status, asked.run.result.ask, asked.run.text], ['no-changes', true, HERO], 'the answer is what the read returned');
-  assert.match(asked.run.steps.find((st) => st.status === 'error')?.detail ?? '', /Unknown tool/, 'a question cannot change the site');
+  assert.match(asked.run.steps.find((st) => st.status === 'error')?.detail ?? '', /This step did not work\./, 'a question reports the rejected change without exposing tool internals');
   assert.equal(await siteName(), nameBefore);
   assert.equal(asked.shown.reply.result.heading, 'Answered · site unchanged', 'the reply says nothing changed');
   assert.equal(asked.shown.reply.result.reply, true, 'an answer reads as a reply, with no card');
@@ -225,7 +225,7 @@ try {
   const declined = await wait(decline.runId, at);
   assert.deepEqual([declined.reason, declined.run.questions[0].answer], ['terminal', 'No, only change the selection']);
   assert.deepEqual(declined.shown.reply.answers, [{ question: 'May I also rename the site?', answer: 'No, only change the selection' }]);
-  assert.match(declined.run.steps.find((st) => st.status === 'error')?.detail ?? '', /Unknown tool/, `the change outside the selection was refused (${JSON.stringify(declined.run.steps)})`);
+  assert.match(declined.run.steps.find((st) => st.status === 'error')?.detail ?? '', /This step did not work\./, `the change outside the selection was refused (${JSON.stringify(declined.run.steps)})`);
   assert.equal(await siteName(), nameBefore, 'the site keeps its name');
   assert.equal(await homeProp('cta', 'lead'), 'A free first conversation, whenever suits you.', 'the change inside it landed');
 

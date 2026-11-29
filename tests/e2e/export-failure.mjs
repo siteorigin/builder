@@ -60,7 +60,8 @@ try {
   assert.match(shown, /\/contact\//, 'the dialog names the page the build was working on');
   assert.match(shown, /“Opening hours” component/, 'the dialog names the component that failed, as the author knows it');
   assert.ok(!/handleHttpError|prerender_http_error/.test(shown), 'the framework\'s pointer to its own configuration and its error code are left to the details');
-  assert.equal((shown.match(/•/g) ?? []).length, 2, `the dialog lists the cause and where the build was working, and nothing else: ${shown}`);
+  assert.equal(shown.split('\n').filter(Boolean).length, 4, `the dialog gives the failure, cause, location and next step: ${shown}`);
+  assert.match(shown, /Check the page or component named above in the editor, then export again\./, 'the dialog gives a next step');
   assert.ok(!shown.includes(WORK) && !shown.includes(homedir()), 'the dialog shows no absolute path from this machine');
 
   step('the technical details can be read and copied');

@@ -90,11 +90,12 @@ describe.each(ENGINES)('container queries in %s', (_name, engine) => {
 
   it('keeps a sticky query container stuck while its row scrolls by', async () => {
     // Well into the 2000px main column, short of its end.
-    await page.evaluate('window.scrollTo(0, 600)');
+    await page.evaluate('window.scrollTo({ top: 600, behavior: "instant" })');
+    expect(await page.evaluate('window.scrollY')).toBe(600);
     const main = await cardLayout(page, 'Main column');
     const side = await cardLayout(page, 'Sidebar column');
     expect(main.columnTop).toBeLessThanOrEqual(-600);
     expect(side).toMatchObject({ columnTop: 0, direction: 'column', column: 400 });
-    await page.evaluate('window.scrollTo(0, 0)');
+    await page.evaluate('window.scrollTo({ top: 0, behavior: "instant" })');
   });
 });

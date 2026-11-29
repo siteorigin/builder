@@ -134,6 +134,7 @@ describe.skipIf(!browserInstalled)('the Project tab’s to-do list (#1927)', { t
     await open(withTasks([{ type: 'task.add', taskId: A, title: 'First' }, { type: 'task.add', taskId: B, title: 'Second' }, { type: 'task.add', taskId: C, title: 'Third' }]));
     await page.locator(`[data-task="${A}"] .task-title`).press('Alt+ArrowDown');
     await expect.poll(() => titles('To do')).toEqual(['Second', 'First', 'Third']);
+    await expect.poll(focused).toEqual({ label: 'To do: First', task: A });
     await page.locator(`[data-task="${C}"] .task-check`).focus();
     await page.keyboard.press('Space');
     await expect.poll(() => titles('Completed')).toEqual(['Third']);

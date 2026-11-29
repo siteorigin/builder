@@ -293,8 +293,8 @@ try {
   await ask.waitFor({ timeout: 15000 });
   await gw.getByText('Runs on the host’s AI').waitFor();
   assert.equal(await gw.locator('button.scope-chip svg.lucide-mouse-pointer-click').count(), 1, 'the request is about the selected hero');
-  const log = gw.getByRole('list', { name: 'Your AI requests' });
-  const turn = (text) => log.locator('.remote-chat-turn', { hasText: text });
+  const log = gw.getByRole('log', { name: 'Your AI requests' });
+  const turn = (text) => log.locator('.msg-user', { hasText: text }).locator('xpath=following-sibling::div[1]');
   const before = await hostSnap();
   const beforeIds = new Set(before.history.entries.map((e) => e.id));
   const aiMark = `Rooms the AI planned for Ann ${Date.now().toString(36)}`;
@@ -303,7 +303,7 @@ try {
   server.script(envelopeReply('update_selected_props', { props: { heading: aiMark } }, 'Changing the heading'), envelopeReply('finish', { message: 'Changed the heading.' }));
   await ask.fill(firstAsk);
   await gw.getByRole('button', { name: 'Send' }).click();
-  await eventually(async () => assert.equal(await turn(firstAsk).locator('.remote-chat-status').innerText(), 'Done'), 60000);
+  await eventually(async () => assert.equal(await turn(firstAsk).locator('.result-title').innerText(), 'Completed'), 60000);
   const asked = posts().slice(postsBefore);
   assert.ok(asked.length >= 2, `the host asked its model (${asked.length} requests)`);
   assert.ok(JSON.stringify(asked[0].body).includes(firstAsk), 'the model was given the collaborator’s request');
@@ -343,7 +343,7 @@ try {
     assert.ok(ai.activeRunId && ai.activeRunId !== done.runId, 'the collaborator has its second request running');
     return ai.activeRunId;
   });
-  await gw.locator('.remote-chat-actions').getByRole('button', { name: 'Stop' }).waitFor();
+  await gw.locator('.run-strip').getByRole('button', { name: 'Stop and undo' }).waitFor();
   assert.ok((await aiEvents(running)).length > 0, 'the host’s assistant is running it');
   dialog = await openShare();
   await aiSwitch().click();
@@ -353,7 +353,7 @@ try {
   await eventually(async () => assert.ok((await aiEvents(running)).some((e) => e.role === 'assistant' && e.result === 'cancelled'), 'the host’s run ended, stopped'), 15000);
   await eventually(() => assert.equal(server.disconnects, disconnects + 1, 'the host gave up the model request it was waiting on'), 15000);
   release();
-  await eventually(async () => assert.equal(await turn(secondAsk).locator('.remote-chat-status').innerText(), 'Stopped'), 15000);
+  await eventually(async () => assert.equal(await turn(secondAsk).locator('.result-title').innerText(), 'Stopped'), 15000);
   await turn(secondAsk).getByText('The host turned off AI editing for you, so this request was stopped.').waitFor();
   await gw.locator('.remote-chat-off', { hasText: 'AI editing is off' }).waitFor();
   assert.equal((await remoteAi(joinId)).activeRunId, null, 'nothing is running for the collaborator');

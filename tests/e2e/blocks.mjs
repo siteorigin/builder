@@ -161,7 +161,7 @@ assert.equal(groups[groups.indexOf('columns') + 1], 'blocks', `the blocks follow
 assert.equal(await blocksGroup.locator('.insert-head').innerText(), 'Blocks');
 assert.deepEqual(
   await blocksGroup.locator('.insert-tile strong').allInnerTexts(),
-  ['Feature card', 'Stat card', 'Testimonial card', 'Callout box', 'Downloads', 'Key facts', 'Signup form', 'Compact video', 'Compact map', 'Compact embed'],
+  ['Feature card', 'Stat card', 'Testimonial card', 'Callout box', 'Downloads', 'Key facts', 'Signup form', 'Compact video', 'Compact audio', 'Compact map', 'Compact embed'],
   'every block, in the theme’s order'
 );
 
@@ -190,7 +190,7 @@ await win.keyboard.press('Escape');
 await openPlus(addButton('inside', col2), () => pointIn(inPage(col2), 0.5, 0.5));
 /** What the list offers, by name, and the group each is listed under. */
 const offered = () => list.getByRole('option').evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.qi-name')?.textContent ?? '', group: el.dataset.group })));
-for (const name of ['Feature card', 'Stat card', 'Testimonial card', 'Callout box', 'Downloads', 'Key facts', 'Signup form', 'Compact video', 'Compact map', 'Compact embed'])
+for (const name of ['Feature card', 'Stat card', 'Testimonial card', 'Callout box', 'Downloads', 'Key facts', 'Signup form', 'Compact video', 'Compact audio', 'Compact map', 'Compact embed'])
   assert.ok((await offered()).some((o) => o.name === name && o.group === 'Blocks'), `${name} is offered under Blocks`);
 assert.equal(await list.getByRole('group', { name: 'Blocks' }).count(), 1, 'under a Blocks heading');
 assert.equal((await offered()).some((o) => o.name.startsWith('Statistics')), false, 'sections are not offered inside a column');

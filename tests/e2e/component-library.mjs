@@ -67,6 +67,8 @@ assert.equal(priceTag.kind, 'managed', 'a managed design');
 assert.equal(priceTag.description, 'One plan and its price.');
 // Its design is open for editing, with its root selected in Layers, ready for elements.
 await win.locator('.mode-band', { hasText: 'Editing Price tag everywhere' }).waitFor();
+const modeGeometry = await win.evaluate(() => ({ band: document.querySelector('.mode-band').getBoundingClientRect().height, layersBottom: document.querySelector('.rail [aria-label="Layers"]').getBoundingClientRect().bottom, viewport: innerHeight }));
+assert.ok(modeGeometry.band < 100 && modeGeometry.layersBottom <= modeGeometry.viewport, `the component band leaves the editor and Layers in view: ${JSON.stringify(modeGeometry)}`);
 await openRail('Layers');
 await eventually(async () => assert.equal(await win.locator(`[role="treeitem"][data-owner="component:${priceTag.id}"][data-node="${priceTag.tree.rootIds[0]}"]`).getAttribute('aria-selected'), 'true', 'Layers selects the new design’s root'));
 await win.locator('.mode-band-done').click();

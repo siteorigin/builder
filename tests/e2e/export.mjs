@@ -1026,8 +1026,20 @@ await modal.getByRole('status').filter({ hasText: /^Exported \d+ pages/ }).waitF
 const focusIn = () => win.evaluate(() => ({ inResult: !!document.activeElement?.closest('[role="status"]'), inModal: !!document.activeElement?.closest('.modal'), tag: document.activeElement?.tagName }));
 await eventually(async () => assert.deepEqual(await focusIn(), { inResult: true, inModal: true, tag: 'DIV' }, 'focus is on the export result'));
 await win.keyboard.press('Tab');
-const next = await win.evaluate(() => ({ name: document.activeElement?.textContent?.trim(), row: [...document.querySelectorAll('.export-history li')].indexOf(document.activeElement?.closest('li')) }));
-assert.deepEqual(next, { name: 'Show in folder', row: 0 }, 'Tab from the result reaches Show in folder of the newest export');
+const next = () => win.evaluate(() => ({ name: document.activeElement?.textContent?.trim(), row: [...document.querySelectorAll('.export-history li')].indexOf(document.activeElement?.closest('li')) }));
+assert.deepEqual(await next(), { name: 'Review contact details', row: -1 }, 'Tab from the result reaches the contact details review');
+await win.keyboard.press('Tab');
+let nextFocus = await next();
+let reviews = 0;
+for (let i = 0; i < 12 && nextFocus.name !== 'Show in folder'; i++) {
+  assert.equal(nextFocus.row, -1, 'focus stays on review actions before export history');
+  assert.match(nextFocus.name ?? '', /^Review(?: sample content)?$/, 'the intermediate action reviews sample content');
+  reviews++;
+  await win.keyboard.press('Tab');
+  nextFocus = await next();
+}
+assert.ok(reviews > 0, 'sample content review actions are in the tab order');
+assert.deepEqual(nextFocus, { name: 'Show in folder', row: 0 }, 'Tab reaches Show in folder of the newest export');
 await closeDialog();
 assert.deepEqual(readdirSync(join(exportsDir, 'harbour-lane-studio-site')), ['keep.txt'], 'the folder that was already there was never written into');
 assert.equal(readFileSync(join(exportsDir, 'harbour-lane-studio-site', 'keep.txt'), 'utf8'), 'not an export\n');
