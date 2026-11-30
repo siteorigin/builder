@@ -1065,7 +1065,7 @@ export interface PageSeo {
   canonical?: string;
   /**
    * What the page is, beyond a web page, for search engines and AI answer engines (shared/page-structured-data.ts): an
-   * About or Contact page, or the page of one of the publisher's own services, products, events or guides, with the
+   * About or Contact page, or the page of one of the publisher's own services, products or events, with the
    * facts that describe it. Absent: a web page.
    */
   structuredData?: PageStructuredData;

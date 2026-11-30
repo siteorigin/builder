@@ -110,7 +110,7 @@ describe('the facts page.update saves for a page type', () => {
     expect(OPERATION_SCHEMAS['page.update'].safeParse({ type: 'page.update', pageId: 'pg_services', structuredData: { type: 'Recipe' } }).success).toBe(false);
   });
 
-  it('checks prices, currencies, event dates and steps the same way wherever they are saved', () => {
+  it('checks prices, currencies and event dates the same way wherever they are saved', () => {
     expect(checkPrice('129.50')).toEqual({ ok: true, value: '129.50' });
     expect(checkPrice('1e3').ok).toBe(false);
     expect(checkCurrency(' eur ')).toEqual({ ok: true, value: 'EUR' });
@@ -142,11 +142,14 @@ describe('the facts page.update saves for a page type', () => {
   it('refuses a how-to guide and its steps, which search engines no longer show, and reads one saved by hand as an unknown type', () => {
     const { state } = seoSite();
     const update = (structuredData: Record<string, unknown>) => ({ type: 'page.update', pageId: 'pg_services', structuredData });
-    for (const structuredData of [{ type: 'HowTo' }, { type: 'HowTo', steps: ['Wedge the clay'] }, { steps: ['Wedge the clay'] }]) {
+    for (const structuredData of [{ type: 'HowTo' }, { type: 'Service', serviceType: 'Pottery classes', steps: ['Wedge the clay'] }, { steps: ['Wedge the clay'] }]) {
       expect(OPERATION_SCHEMAS['page.update'].safeParse(update(structuredData)).success, JSON.stringify(structuredData)).toBe(false);
       expect(refusal(state, update(structuredData) as EditOperation), JSON.stringify(structuredData)).not.toBeNull();
     }
     expect(inspectPageStructuredData({ type: 'HowTo', steps: ['Wedge the clay'] })).toMatchObject({ type: 'WebPage', ready: false, issues: [{ field: 'type', blocking: true }] });
+    const saved = copy(state);
+    (saved.pages.pg_services as PageDoc).seo.structuredData = { type: 'HowTo', steps: ['Wedge the clay'] } as never;
+    expect(ids(graph(saved))).toEqual(ids(graph(state)));
     // Neither the choices the AI is given nor their descriptions offer it.
     for (const tool of toolDefinitions({ codeEnabled: false, operations: PAGE_OPERATIONS })) expect(JSON.stringify(tool), tool.name).not.toMatch(/HowTo|How-to (?:guide|JSON-LD)|steps replaces/);
   });
@@ -361,7 +364,6 @@ describe('a typed edit held while the AI works', () => {
     expect(fieldKey([op({ price: '12' })])).toBe(fieldKey([op({ price: '13' })]));
     expect(fieldKey([op({ type: 'Event' })])).not.toBe(fieldKey([op({ price: '12' })]));
     expect(typedText(op({ price: '12' }))).toBe('12');
-    expect(typedText(op({ steps: ['One', 'Two'] }))).toBe('One\nTwo');
     const held = readField(s, op({ price: '12' }));
     expect(shownField(op({ price: '12' }), held?.found ? held.value : undefined)).toBe('10');
   });

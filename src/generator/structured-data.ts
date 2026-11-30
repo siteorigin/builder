@@ -7,7 +7,7 @@
  * a page's FAQ makes it an FAQ page with its questions in order, and each contact section it shows is a part of the
  * page with the contact details it gives (who they belong to is not said, since a page can show a venue's box office
  * as well as the publisher's own); a page the author says is an About or Contact page is one, and a page about one of
- * the publisher's own services, products, events or guides names it with the facts it needs; and the website says
+ * the publisher's own services, products or events names it with the facts it needs; and the website says
  * where it can be searched, once a page shows a search that reads the words it is sent in its address.
  *
  * Only what visitors are shown or the author set for the public is written: nothing from the project's private brief
