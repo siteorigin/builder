@@ -204,6 +204,16 @@ describe('where a note is', () => {
     state.pages[about].showHeader = false;
     expect(notePlace(state, { text: 'x', previewPath: '/about-us/', target: header })).toMatch(/no longer on that page/);
     expect(notePlace(state, { text: 'x', pageId: home, target: header })).toEqual({ pageId: home, target: header });
+    // An item the page makes as it shows (a language switcher's link) is no reason to refuse the element it is in.
+    expect(notePlace(state, { text: 'x', pageId: home, target: { ...header, itemPath: ['lang-fr'] } })).toEqual({ pageId: home, target: { ...header, itemPath: ['lang-fr'] } });
+    // The footer as the header, and another language's own header is none of this page's.
+    const footer = { owner: { kind: 'shell' as const, id: 'footer' }, instancePath: [], nodeId: Object.keys(state.site.shell.footer!.nodes)[0] };
+    state.pages[home].showFooter = false;
+    expect(notePlace(state, { text: 'x', pageId: home, target: footer })).toMatch(/no longer on that page/);
+    const root = state.site.shell.header!.rootIds[0];
+    expect(notePlace(state, { text: 'x', pageId: home, target: { ...header, nodeId: root } })).toEqual({ pageId: home, target: { ...header, nodeId: root } });
+    state.site.shell.header!.nodes[root] = { ...state.site.shell.header!.nodes[root], language: 'fr' } as never;
+    expect(notePlace(state, { text: 'x', pageId: home, target: { ...header, nodeId: root } })).toMatch(/no longer on that page/);
   });
 
   it('makes a note of normalized text, stamped by its keeper', () => {

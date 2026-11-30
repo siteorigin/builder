@@ -1,18 +1,24 @@
 import type { ProjectState } from '@shared/types';
+import { isShellPart, pagesShowing } from '@shared/page-shell';
 import { quoteNoteFeedback, type LiveNote, type NoteAuthorRole } from '@shared/live/notes';
 import { pageName } from './chatSuggestions';
 import { refExists, refLabel } from './model';
 import type { SeoHandoff } from './seoHandoff';
 import { entryNounLower, isReadOnlyCollection } from './content';
 
-/** Whether a note's element is still on its page as the page shows it: there, and in a header or footer it shows. */
+/**
+ * Whether a note's element is still on its page as the page shows it: there, and in a header or footer it shows, in
+ * the page's own language's version of it.
+ */
 export function noteTargetShown(state: ProjectState, note: Pick<LiveNote, 'pageId' | 'target'>): boolean {
   const target = note.target;
   if (!target || note.pageId === undefined || !refExists(state, target)) return false;
   if (target.owner.kind !== 'shell') return true;
-  const page = Object.hasOwn(state.pages, note.pageId) ? state.pages[note.pageId] : null;
-  if (!page) return false;
-  return target.owner.id === 'header' ? page.showHeader !== false : target.owner.id === 'footer' ? page.showFooter !== false : false;
+  const pageId = note.pageId;
+  const part = target.owner.id;
+  // The root of the header or footer the element is in: its language decides which pages show it.
+  const root = target.instancePath[0] ?? target.nodeId;
+  return isShellPart(part) && pagesShowing(state, part, root).some((p) => p.id === pageId);
 }
 
 /** Where a note is, in words: the element and its page, or the page; or a collection's entry, or its index (#2186). */

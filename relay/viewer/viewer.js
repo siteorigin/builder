@@ -826,7 +826,8 @@ window.addEventListener('message', (event) => {
     render();
   }
   else if (data.type === BRIDGE_MESSAGES.ready && isFramePath(data.path)) {
-    const moved = shownPath !== data.path;
+    // Another page, not only another query on this one (a tab or filter the site keeps in its address).
+    const moved = !shownPath || !samePage(shownPath, data.path);
     framePath = data.path;
     shownPath = data.path;
     const first = !bridgeReady;

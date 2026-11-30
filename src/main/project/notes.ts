@@ -231,8 +231,9 @@ export function notePlace(state: ProjectState, draft: NoteDraft): NotePlace | st
 
 function pinned(state: ProjectState, pageId: string, target: ElementRef | null): NotePlace | string {
   if (target && !(target.owner.kind === 'page' && target.owner.id === pageId) && target.owner.kind !== 'shell') return 'A note can be pinned to something on its page, or in the header or footer.';
-  // Pinned only to what the page shows now: a guest's preview may be older than the project (#2188).
-  if (target && !noteTargetShown(state, { pageId, target })) return 'What the note is pinned to is no longer on that page. Pin it again, or leave it on the page.';
+  // Pinned only to what the page shows now: a guest's preview may be older than the project (#2188). The element, not
+  // the item of a list it is in: a list's rows may be made as the page is (a language switcher's links in a menu).
+  if (target && !noteTargetShown(state, { pageId, target: { ...target, itemPath: undefined } })) return 'What the note is pinned to is no longer on that page. Pin it again, or leave it on the page.';
   return { pageId, target };
 }
 
