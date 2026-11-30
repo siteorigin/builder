@@ -374,7 +374,8 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
  * longer than any draft has, it goes in as written, so reading it never holds the writer up.
  */
 const MAX_PASTED_MARKDOWN = 300_000;
-const LONG_SPACE = /[ \t]{200}/;
+// Any space but a line's end: a non-breaking one holds the readers up as long.
+const LONG_SPACE = /[^\S\n]{200}/;
 const LIST_LINE = /^ {0,12}(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
 const TASK_LINE = /^ {0,12}[-*+][ \t]+\[[ xX]\][ \t]+\S/;
 const FENCE_LINE = /^ {0,3}(?:`{3,}|~{3,})/;
@@ -383,12 +384,12 @@ const FENCE_LINE = /^ {0,3}(?:`{3,}|~{3,})/;
  * an address in angle brackets. Marks touching a word or a dot are no marks (`snake_case`, `__init__.py`).
  */
 const INLINE_MARKS = [
-  /\*\*[^\s*](?:[^*\n]{0,200}?[^\s*])?\*\*/,
-  /(?<![\w.])__[^\s_](?:[^_\n]{0,200}?[^\s_])?__(?!\w|\.\w)/,
-  /(?<![*\w])\*[^\s*](?:[^*\n]{0,200}?[^\s*])?\*(?![*\w])/,
-  /(?<![\w.])_[^\s_](?:[^_\n]{0,200}?[^\s_])?_(?!\w|\.\w)/,
-  /`[^`\n]{1,200}`/,
-  /~~[^\s~](?:[^~\n]{0,200}?[^\s~])?~~/,
+  /\*\*[^\s*](?:[^*\n]{0,1000}?[^\s*])?\*\*/,
+  /(?<![\w.])__[^\s_](?:[^_\n]{0,1000}?[^\s_])?__(?!\w|\.\w)/,
+  /(?<![*\w])\*[^\s*](?:[^*\n]{0,1000}?[^\s*])?\*(?![*\w])/,
+  /(?<![\w.])_[^\s_](?:[^_\n]{0,1000}?[^\s_])?_(?!\w|\.\w)/,
+  /`[^`\n]{1,1000}`/,
+  /~~[^\s~](?:[^~\n]{0,1000}?[^\s~])?~~/,
   /\[[^\]\n]{1,200}\]\([^\s()]{1,2100}(?:[ \t]+"[^"\n]{0,200}")?\)/,
   /<(?:https?|mailto):[^\s<>]{1,2100}>/i
 ];
@@ -409,7 +410,8 @@ export function looksLikeMarkdown(text: string): boolean {
     if (/^ {0,3}#{1,6}[ \t]+\S/.test(line) || /^ {0,3}>[ \t]+\S/.test(line) || TASK_LINE.test(line)) return true;
     if (/^ {0,3}\[[^\]\n]{1,200}\]:[ \t]*\S/.test(line) || (i > 0 && lines[i - 1].trim() && /^ {0,3}={3,}[ \t]*$/.test(line))) return true;
     if (LIST_LINE.test(line) && ++items >= 2) return true;
-    if (line.includes('|') && i + 1 < lines.length && lines[i + 1].includes('|') && isTableRule(lines[i + 1])) return true;
+    // Indented four spaces, a table is code's words.
+    if (line.includes('|') && i + 1 < lines.length && lines[i + 1].includes('|') && !/^ {4}/.test(lines[i + 1]) && isTableRule(lines[i + 1])) return true;
   }
   // Escaped marks are the writer's own characters, never Markdown's, and a bare address's are the address's (one a
   // link goes to, or in angle brackets, is Markdown's).

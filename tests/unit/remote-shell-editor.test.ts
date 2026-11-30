@@ -250,6 +250,8 @@ describe('the transport', () => {
     const menus: unknown[] = [];
     t.api.on('project:changed', (s: unknown) => void got.push(s));
     t.api.on('menu:command', (m: unknown) => void menus.push(m));
+    // Edit → Paste and Match Style is this computer's too, a guest's field included (#2220).
+    t.api.on('menu:paste-plain', () => void menus.push('paste plain'));
     fire('project:changed', 'local 1');
     const remote = {};
     const other = {};
@@ -258,11 +260,12 @@ describe('the transport', () => {
     t.emit(remote as never, 'project:changed', 'remote 1');
     t.emit(other as never, 'project:changed', 'another remote');
     fire('menu:command', 'menu while remote');
+    fire('menu:paste-plain', undefined);
     t.use(null);
     t.emit(remote as never, 'project:changed', 'remote after it ended');
     fire('project:changed', 'local 2');
     expect(got).toEqual(['local 1', 'remote 1', 'local 2']);
-    expect(menus).toEqual(['menu while remote']);
+    expect(menus).toEqual(['menu while remote', 'paste plain']);
   });
 });
 

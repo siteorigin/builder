@@ -26,7 +26,9 @@ describe('plain text pasted as Markdown', () => {
       '- [ ] One task',
       'An _italic_ word',
       '__Important__.',
-      'Mail <mailto:me@example.com> or see <https://example.com>',
+      'Mail <mailto:me@example.com>',
+      'See <https://example.com>',
+      `Run \`${'x'.repeat(220)}\` now`,
       'See [the docs][docs].\n\n[docs]: https://example.com/docs',
       'Title\n=====',
       'Run `https://example.com` now',
@@ -54,7 +56,8 @@ describe('plain text pasted as Markdown', () => {
       '```\nan opening fence alone',
       'See (https://example.com/search?q=*draft*) for details',
       'Go to www.example.com/*draft* or http://example.com/__x__ now',
-      '=====\nunder nothing'
+      '=====\nunder nothing',
+      '    A | B\n    --- | ---'
     ])
       expect(looksLikeMarkdown(text), text).toBe(false);
   });
@@ -93,6 +96,8 @@ describe('plain text pasted as Markdown', () => {
     expect(Date.now() - started).toBeLessThan(1500);
     expect(looksLikeMarkdown(`**a**${' '.repeat(200)}`)).toBe(false);
     expect(looksLikeMarkdown(`**a**${' '.repeat(199)}`)).toBe(true);
+    expect(looksLikeMarkdown(`# Heading${'\u00a0'.repeat(200)}tail`)).toBe(false);
+    expect(looksLikeMarkdown(`**a**${'\t'.repeat(200)}`)).toBe(false);
   });
 
   it('reads nothing from plain text that is not Markdown or is too long to read', () => {
