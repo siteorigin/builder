@@ -2,9 +2,11 @@
  * The copy and pictures of the sections Foundation ships (#1344), which a live session's Copy Editor may change. The
  * sections are code, so nothing in a design shows what their properties do; the release marks none `copyEditable`
  * either. Builder vouches for its own release instead: these are the top-level properties each section's markup shows
- * only as the words of a text element, or as an `SoImage` picture or `SoRichText` text, and otherwise only tests
- * whether they are set. Never a button or link label, a heading level, an accessible name, a list's rows, or a
- * setting. tests/unit/shipped-copy.test.ts reads each committed release's Svelte source to hold the list to that.
+ * only as the words of a text element or of a link (whose destination is another property), or as an `SoImage` picture
+ * or `SoRichText` text, and otherwise only tests whether they are set; and, as `list.field`, the fields of a list's
+ * items it shows that way inside the list (#2191). Never a heading level, an accessible name of its own, a list's rows,
+ * or a setting. tests/unit/shipped-copy.test.ts reads each committed release's Svelte source to hold the list to that,
+ * with the few uses someone has read and found to be copy all the same named there.
  *
  * It grants nothing to a definition that is not exactly the bundled one (shippedAsIs): a copy made unique, one from an
  * installed pack, or one changed from what the app ships, decides in its own code what it does with its properties.
@@ -17,32 +19,34 @@ import { findTheme } from '@catalogue/index';
 const PACKS = ['foundation', 'foundation-alt'];
 
 const INTRO = ['eyebrow', 'heading', 'lead'] as const;
+const BUTTONS = ['primaryLabel', 'secondaryLabel'] as const;
 
-/** By component ID, the properties each section shows as copy. The footer is the shared one's. */
+/** By component ID, the properties, and `list.field` fields of list items, each section shows as copy. The footer is the shared one's. */
 export const SHIPPED_COPY: Readonly<Record<string, readonly string[]>> = {
-  'hero.centered': [...INTRO, 'note'],
-  'hero.split': [...INTRO, 'image'],
-  'hero.screenshot': [...INTRO, 'frameTitle', 'caption', 'image'],
+  'hero.centered': [...INTRO, ...BUTTONS, 'note'],
+  'hero.split': [...INTRO, ...BUTTONS, 'image'],
+  'hero.screenshot': [...INTRO, ...BUTTONS, 'frameTitle', 'caption', 'image'],
   'intro.page': INTRO,
   'content.article': ['eyebrow'],
-  'logos.strip': ['heading'],
-  'features.grid': INTRO,
-  'features.bento': INTRO,
-  'features.alternating': INTRO,
-  'content.media': ['eyebrow', 'heading', 'body', 'image'],
+  'logos.strip': ['heading', 'logos.logo'],
+  'features.grid': [...INTRO, 'items.title', 'items.description', 'items.linkLabel'],
+  'features.bento': [...INTRO, 'items.title', 'items.description', 'items.image', 'items.linkLabel'],
+  'features.alternating': [...INTRO, 'items.eyebrow', 'items.title', 'items.text', 'items.image', 'items.linkLabel'],
+  'content.media': ['eyebrow', 'heading', 'body', 'image', 'points.text', 'actionLabel', 'linkLabel'],
   'content.text': ['eyebrow', 'heading', 'body'],
-  // Their headings also name the tabs and the slides for screen readers.
-  'tabs.showcase': ['eyebrow', 'lead'],
+  // Its heading also names the tabs for screen readers, as each tab's label names its panel.
+  'tabs.showcase': [...INTRO, 'tabs.label', 'tabs.heading', 'tabs.copy', 'tabs.actionLabel', 'tabs.image'],
+  // Its heading also names the slides for screen readers.
   'media.carousel': ['eyebrow', 'lead'],
-  'content.steps-media': INTRO,
-  'content.steps': INTRO,
-  'stats.row': [...INTRO, 'note'],
-  'testimonials.grid': INTRO,
-  'team.grid': INTRO,
-  'pricing.plans': INTRO,
-  'pricing.toggle': INTRO,
+  'content.steps-media': [...INTRO, 'steps.title', 'steps.description', 'steps.image'],
+  'content.steps': [...INTRO, 'steps.title', 'steps.description', 'actionLabel'],
+  'stats.row': [...INTRO, 'note', 'items.value', 'items.unit', 'items.label', 'items.context'],
+  'testimonials.grid': [...INTRO, 'items.quote', 'items.name', 'items.role', 'items.source', 'items.portrait'],
+  'team.grid': [...INTRO, 'people.name', 'people.role', 'people.bio', 'people.portrait'],
+  'pricing.plans': [...INTRO, 'plans.name', 'plans.pricePrefix', 'plans.price', 'plans.period', 'plans.priceNote', 'plans.description', 'plans.features', 'plans.actionLabel'],
+  'pricing.toggle': [...INTRO, 'plans.name', 'plans.description', 'plans.features', 'plans.actionLabel'],
   'pricing.compare': [...INTRO, 'note'],
-  'faq.list': INTRO,
+  'faq.list': [...INTRO, 'items.question', 'items.answer'],
   'content.pages': INTRO,
   'content.news': INTRO,
   'blog.featured': INTRO,
@@ -51,26 +55,27 @@ export const SHIPPED_COPY: Readonly<Record<string, readonly string[]>> = {
   'media.gallery': INTRO,
   'media.video': INTRO,
   // A recording's title also names its player, so only who made it is plain copy (#1945).
-  'media.audio': [...INTRO, 'artist'],
+  'media.audio': [...INTRO, 'artist', 'transcript'],
   'media.map': INTRO,
   'media.embed': INTRO,
-  'cta.banner': INTRO,
-  'contact.details': INTRO,
-  // Their headings name the form and the search for screen readers (`aria-labelledby`).
-  'contact.form': ['eyebrow', 'lead'],
+  'cta.banner': [...INTRO, ...BUTTONS],
+  'contact.details': [...INTRO, 'actionLabel', 'items.label', 'items.value'],
+  // Its heading names the form for screen readers (`aria-labelledby`), which rewording it renames and nothing more.
+  // The search's heading names the search the same way, but nothing asks for it yet.
+  'contact.form': INTRO,
   'site.search': ['eyebrow', 'lead'],
-  'block.feature': ['title', 'badge', 'description', 'image'],
+  'block.feature': ['title', 'badge', 'description', 'image', 'linkLabel'],
   'block.stat': ['value', 'unit', 'label', 'footnote'],
-  'block.testimonial': ['quote', 'name', 'role', 'initials', 'disclosure', 'portrait'],
-  'block.callout': ['eyebrow', 'heading', 'text'],
+  'block.testimonial': ['quote', 'name', 'role', 'initials', 'sourceLabel', 'disclosure', 'portrait'],
+  'block.callout': ['eyebrow', 'heading', 'text', 'actionLabel'],
   'block.video': ['caption'],
-  'block.audio': ['artist'],
+  'block.audio': ['artist', 'transcript'],
   'block.map': ['caption'],
   'block.embed': ['caption'],
-  'block.download': ['heading'],
-  'block.facts': ['heading'],
-  // The shared footer's own words (#2340); the header shows none as plain copy.
-  'shell.footer': ['siteName', 'tagline', 'copyright', 'contactHeading']
+  'block.download': ['heading', 'files.title', 'files.format', 'files.size', 'files.description'],
+  'block.facts': ['heading', 'items.label', 'items.value'],
+  // The shared footer's own words (#2340), and its links' labels; the header shows none as plain copy.
+  'shell.footer': ['siteName', 'tagline', 'copyright', 'contactHeading', 'links.label', 'contact.label', 'legal.label']
 };
 
 /** The bundled definition `def` claims to be, when it is one of these packs' code. */
@@ -180,8 +185,11 @@ export function shippedOnceSlots(def: ComponentDefinition): readonly string[] {
   return listed && shippedAsIs(def) ? listed : NONE;
 }
 
-/** Whether Builder vouches for `prop` of `def` as copy; the definition must still be checked to be as shipped. */
-export function shippedCopyListed(def: ComponentDefinition, prop: string): boolean {
+/**
+ * Whether Builder vouches for `prop` of `def` as copy, or with `field`, that field of the items of `prop`, a list; the
+ * definition must still be checked to be as shipped.
+ */
+export function shippedCopyListed(def: ComponentDefinition, prop: string, field?: string): boolean {
   const props = Object.hasOwn(SHIPPED_COPY, def.componentId) ? SHIPPED_COPY[def.componentId] : undefined;
-  return !!props?.includes(prop);
+  return !!props?.includes(field === undefined ? prop : `${prop}.${field}`);
 }

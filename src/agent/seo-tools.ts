@@ -103,6 +103,7 @@ export const SITE_SEO_ARGS = z
     language: z.string().min(1).max(20).optional(),
     socialImage: image(),
     favicon: image('Browser tab icon assetId.'),
+    noindex: z.boolean().optional().describe('Hide the whole site from search engines (staging, an intranet): every page asks not to be listed; no sitemap, llms.txt or Markdown copies. Pages keep their own setting. Never keeps visitors out.'),
     llmsTxt: z.boolean().optional().describe('llms.txt index. Default on; off while crawlerPolicy keeps AI search and AI assistant crawlers out.'),
     llmsFull: z.boolean().optional(),
     markdownMirrors: z.boolean().optional(),
@@ -130,10 +131,10 @@ export const PAGE_SEO_BRIEF = 'Send only what changes; "" restores a default. st
  * run's tool offers them (#1950), and the general tool set stays inside the room its window keeps for reads.
  */
 export const SITE_SEO_DESCRIPTION =
-  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
+  'Set how search engines and AI agents find and read the whole site: whether search engines may list it at all (noindex), description, public address, language, link preview image (a library assetId), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity or crawlerPolicy, and inside them only the fields given change. Identity only from facts the user gave.';
 /** A focused run's description, with the favicon and Site search its tool also sets (#1950). */
 export const SITE_SEO_FOCUSED_DESCRIPTION =
-  'Set how search engines and AI agents find and read the whole site: description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, which search the site\'s Site search runs (search: its own index, or a SearchSocket service), verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
+  'Set how search engines and AI agents find and read the whole site: whether search engines may list it at all (noindex), description, public address, language, link preview image and favicon (library assetIds), llms.txt (llmsFull: every page in one file; markdownMirrors: a Markdown copy of each page), WebMCP tools (webmcp), publisher identity, robots.txt crawler policy, redirectHost, which search the site\'s Site search runs (search: its own index, or a SearchSocket service), verification codes and Fathom, none needing Developer mode. Send only what changes; "" or [] clears a field, null resets identity, crawlerPolicy or search, and inside them only the fields given change. Identity only from facts the user gave.';
 export const SITE_SEO_BRIEF = '"" or [] clears; null resets identity, crawlerPolicy or search. favicon is a library image assetId. Identity only from facts the user gave.';
 
 /** The page tool's schema; `onlyPageId` is the one page a run limited to it may change. */
@@ -245,7 +246,7 @@ export async function runSiteSeo(args: SiteSeoArgs, host: ToolHost, callId: stri
  * A collection's index, or one term's archive (a category's, a tag's, or a term of another grouping: #1962, #1874), as
  * the SEO view shows it: the words search results and link previews give it come from its collection or term, so these
  * are what change. Its search title is its name and the site's; its description its own, else the wording the website
- * writes. A tag's archive can also be left out of search engines (`noindex`).
+ * writes. A term's archive can also be left out of search engines (`noindex`).
  */
 export const ARCHIVE_SEO_ARGS = z
   .object({
@@ -253,15 +254,15 @@ export const ARCHIVE_SEO_ARGS = z
     taxonomy: z.string().min(1).max(60).optional().describe('With termId: its grouping\'s ID, needed when two share the term ID. Leave both out for the index.'),
     termId: z.string().min(1).max(60).optional(),
     description: text(TEXT_LIMITS.pageDescription).describe('"" restores the wording the website writes.'),
-    noindex: z.boolean().optional().describe('A tag only: true asks search engines not to list the archive (visitors still reach it, and the sitemap leaves it out); false allows listing.'),
+    noindex: z.boolean().optional().describe('A term\'s archive only: true asks search engines not to list the archive (visitors still reach it, and the sitemap leaves it out); false allows listing.'),
     name: z.string().min(1).max(80).optional().describe('The collection\'s or term\'s name, which its search title shows. The address stays.')
   })
   .strict();
 export type ArchiveSeoArgs = z.infer<typeof ARCHIVE_SEO_ARGS>;
 
 export const ARCHIVE_SEO_DESCRIPTION =
-  'Set what a collection\'s index, or one term\'s archive, says in search results and link previews: its description ("" restores the wording the website writes), for a tag whether search engines may list it (noindex), and the name its search title shows (the collection\'s or the term\'s; its address stays). Leave taxonomy and termId out for the index. Send only what changes.';
-export const ARCHIVE_SEO_BRIEF = 'Index: no termId. "" restores the written description. A tag may also set noindex.';
+  'Set what a collection\'s index, or one term\'s archive, says in search results and link previews: its description ("" restores the wording the website writes), for a term\'s archive whether search engines may list it (noindex), and the name its search title shows (the collection\'s or the term\'s; its address stays). Leave taxonomy and termId out for the index. Send only what changes.';
+export const ARCHIVE_SEO_BRIEF = 'Index: no termId. "" restores the written description. A term may also set noindex.';
 
 export function archiveSeoToolSchema(): JsonSchema {
   const schema = z.toJSONSchema(ARCHIVE_SEO_ARGS, { unrepresentable: 'any', io: 'input' }) as JsonSchema;
@@ -302,8 +303,8 @@ export async function runArchiveSeo(args: ArchiveSeoArgs, host: ToolHost, callId
       } else term = { taxonomy: found[0], id: termId, label: has(found[0])!.label };
     }
   } else if (args.taxonomy !== undefined) issues.push({ field: 'termId', message: 'name the term whose archive to change, or leave taxonomy out for the index' });
-  // Unless the term is still to be named (an ID two groupings share), which says nothing of whether it is a tag.
-  if (args.noindex !== undefined && (term ? term.taxonomy !== 'tags' : args.termId === undefined)) issues.push({ field: 'noindex', message: 'only a tag\'s archive can ask search engines not to list it' });
+  // An index has no such setting: only a term named (even one still to be told apart by its grouping) has it.
+  if (args.noindex !== undefined && args.termId === undefined) issues.push({ field: 'noindex', message: 'only a term\'s archive can ask search engines not to list it, not a collection\'s index' });
   if (args.name !== undefined && !args.name.trim()) issues.push({ field: 'name', message: 'a name has words: leave name out to keep the one it has' });
   if (args.description === undefined && args.name === undefined && args.noindex === undefined) issues.push({ field: 'arguments', message: NOTHING });
   if (issues.length) return fieldError(issues, 'Nothing was applied.');

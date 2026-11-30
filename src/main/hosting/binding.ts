@@ -13,7 +13,7 @@ import { promises as fs } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import { atomicWrite, safeJoin } from '../project/fsutil';
 import { opaqueOk } from '../remote/binding';
-import { hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, type HostingBinding, type HostingReceipt } from '@shared/hosting';
+import { HOSTING_SMOKE_KINDS, hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, type HostingBinding, type HostingReceipt, type HostingSmoke } from '@shared/hosting';
 
 /** The file, relative to the project's folder. */
 export const DEPLOY_STATE_FILE = '.siteorigin/deploy.json';
@@ -53,9 +53,38 @@ export function publicHttpsUrl(v: unknown): v is string {
   }
 }
 
-export function receiptOk(r: unknown): r is HostingReceipt {
-  return isRecord(r) && publicHttpsUrl(r.url) && Number.isSafeInteger(r.revision) && (r.revision as number) >= 0 && isTime(r.publishedAt) && opaqueOk(r.deployId) && isHostingTargetKind(r.kind) && isHostingPublishMode(r.mode);
+/** A site's own address as a check asked for it, and what the host answered: short plain text, nothing more. */
+const smokePathOk = (v: unknown) => v === undefined || (typeof v === 'string' && v.startsWith('/') && v.length <= 2048 && /^[\x21-\x7e]+$/.test(v));
+const smokeAnswerOk = (v: unknown) => v === undefined || (typeof v === 'string' && v.length <= 120 && /^[\x20-\x7e]+$/.test(v));
+
+/** Whether `v` is a full site's check at the host as the app writes it (shared/hosting.ts, HostingSmoke). */
+export function smokeOk(v: unknown): v is HostingSmoke {
+  return (
+    isRecord(v) &&
+    (v.status === 'passed' || v.status === 'failed' || v.status === 'interrupted') &&
+    Array.isArray(v.checks) &&
+    v.checks.length <= HOSTING_SMOKE_KINDS.length &&
+    v.checks.every((c) => isRecord(c) && HOSTING_SMOKE_KINDS.includes(c.kind as never) && (c.result === 'passed' || c.result === 'failed' || c.result === 'skipped') && smokePathOk(c.path) && smokeAnswerOk(c.answer))
+  );
 }
+
+export function receiptOk(r: unknown): r is HostingReceipt {
+  return (
+    isRecord(r) &&
+    publicHttpsUrl(r.url) &&
+    Number.isSafeInteger(r.revision) &&
+    (r.revision as number) >= 0 &&
+    isTime(r.publishedAt) &&
+    opaqueOk(r.deployId) &&
+    isHostingTargetKind(r.kind) &&
+    isHostingPublishMode(r.mode) &&
+    // Only a full site is checked at the host.
+    (r.smoke === undefined || (r.mode === 'full' && smokeOk(r.smoke)))
+  );
+}
+
+/** Only the fields a check has. */
+const plainSmoke = (s: HostingSmoke): HostingSmoke => ({ status: s.status, checks: s.checks.map((c) => ({ kind: c.kind, result: c.result, ...(c.path !== undefined ? { path: c.path } : {}), ...(c.answer !== undefined ? { answer: c.answer } : {}) })) });
 
 const ownerOk = (o: unknown): o is DeployOwner => isRecord(o) && typeof o.projectId === 'string' && o.projectId !== '' && typeof o.dir === 'string' && isAbsolute(o.dir);
 
@@ -87,7 +116,7 @@ const plain = (b: HostingBinding): HostingBinding => ({
   siteId: b.siteId,
   siteName: b.siteName,
   mode: b.mode,
-  receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, kind: b.receipt.kind, mode: b.receipt.mode }
+  receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, kind: b.receipt.kind, mode: b.receipt.mode, ...(b.receipt.smoke ? { smoke: plainSmoke(b.receipt.smoke) } : {}) }
 });
 
 /**

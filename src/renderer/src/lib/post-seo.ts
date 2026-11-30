@@ -5,7 +5,10 @@
  */
 import type { EntryDoc, EntrySeo, EntryStructuredType } from '@shared/types';
 import { typePhrase } from '@shared/entry-structured-data';
-import { applyOps } from '../store';
+import { normalizeRoute } from '@shared/routes';
+import { dropKeptDraft, keptDraft, keptDraftKey, keptField } from './kept-drafts';
+import { retainRefused } from './pending';
+import { applyOps, markDraft } from '../store';
 import { followPostChange } from './post-draft';
 import type { PostRef } from './posts';
 
@@ -51,6 +54,25 @@ export function postSeoEdit(entry: EntryDoc, change: PostSeoChange): PostSeoEdit
       if ((seo.structuredType ?? null) === change.type) return null;
       return { fields: { structuredType: change.type }, label: change.type ? `Make post ${typePhrase(change.type)} for search engines` : 'Use the collection’s type for search engines' };
   }
+}
+
+/** The place the SEO view keeps a post's slug text under while it can't be saved. */
+export const seoSlugKey = (post: PostRef) => `seo:entry:${post.collectionId}:${post.entryId}:slug`;
+
+/**
+ * Whether the view keeps slug text for the post that its saved slug (`slug`) doesn't say, whether or not the view still
+ * shows it. Text the project has caught up with since (an Undo) is nothing unsaved, and is let go here, as the field
+ * would on showing it, so it never stands in the way again.
+ */
+export function seoSlugUnsaved(workspaceKey: string | undefined, post: PostRef, slug: string): boolean {
+  const field = keptField(workspaceKey, seoSlugKey(post));
+  const kept = keptDraft(field);
+  if (!kept) return false;
+  if (normalizeRoute(kept.text).slice(1, -1) !== slug) return true;
+  dropKeptDraft(field);
+  markDraft(keptDraftKey(field), false);
+  retainRefused(keptDraftKey(field), null);
+  return false;
 }
 
 /**

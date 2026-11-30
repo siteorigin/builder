@@ -40,8 +40,8 @@ export function seoViewGlance(state: ProjectState, view: ChatSeoView): Record<st
   }
   const words = archiveWords(state, { collectionId: view.collectionId, term, page: 1, pages: 1 });
   const ownDescription = term ? text((found.term as { description?: unknown }).description) : text(settings.description);
-  const tag = term?.taxonomy === 'tags';
-  const kind = tag ? 'tag' : term?.taxonomy === 'categories' ? 'category' : `${groupingName(found.collection, term?.taxonomy ?? '')} term`;
+  const hidden = !!term && (found.term as { noindex?: unknown }).noindex === true;
+  const kind = term?.taxonomy === 'tags' ? 'tag' : term?.taxonomy === 'categories' ? 'category' : `${groupingName(found.collection, term?.taxonomy ?? '')} term`;
   const what = !term ? `the ${settings.name} collection's index` : `the archive of the ${kind} “${words.heading}” in ${settings.name}`;
   return {
     open: 'archive',
@@ -50,8 +50,8 @@ export function seoViewGlance(state: ProjectState, view: ChatSeoView): Record<st
     ...(route ? { route } : { published: false }),
     searchTitle: words.title,
     description: ownDescription || null,
-    ...(tag ? { noindex: (found.term as { noindex?: unknown }).noindex === true } : {}),
+    ...(term ? { noindex: hidden } : {}),
     writtenDescription: defaultArchiveDescription(state, view.collectionId, term),
-    note: `The author has ${what} open in the SEO view. Requests here are about it unless they say otherwise. Its search title is the ${!term ? 'collection' : kind}'s name and the site's; its description is its own when it has one, else writtenDescription${tag ? `. Search engines ${(found.term as { noindex?: unknown }).noindex === true ? 'are asked not to list it' : 'may list it'} (noindex)` : ''}. update_archive_seo changes ${tag ? 'its description, whether search engines may list it, and its name' : 'its description and its name'} (its address stays); update_site_seo the site's public URL and sharing image.`
+    note: `The author has ${what} open in the SEO view. Requests here are about it unless they say otherwise. Its search title is the ${!term ? 'collection' : kind}'s name and the site's; its description is its own when it has one, else writtenDescription${term ? `. Search engines ${hidden ? 'are asked not to list it' : 'may list it'} (noindex)` : ''}. update_archive_seo changes ${term ? 'its description, whether search engines may list it, and its name' : 'its description and its name'} (its address stays); update_site_seo the site's public URL and sharing image.`
   };
 }

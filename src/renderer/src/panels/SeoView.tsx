@@ -2,13 +2,21 @@ import './SeoView.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { pageDirection, pageLanguage } from '@shared/languages';
 import { ContentLanguageContext } from '../lib/content-language';
-import { ArrowLeft, Check, EyeOff, FileText, Info, LayoutList, Lock, X, House, Newspaper, SearchCheck, TriangleAlert } from 'lucide-react';
+import { ArrowLeft, Check, EyeOff, FileText, Info, LayoutList, Lock, X, House, Newspaper, PencilLine, Search, SearchCheck, TriangleAlert } from 'lucide-react';
 import { publicUrl } from '@shared/public-url';
 import { inspectPageStructuredData, PAGE_STRUCTURED_TYPE_LABELS } from '@shared/page-structured-data';
-import type { ProjectState } from '@shared/types';
-import type { SeoSubject } from '@shared/seo';
+import type { Collection, EntryDoc, ProjectState } from '@shared/types';
+import { siteNoindex, type SeoSubject } from '@shared/seo';
 import { commitOps, getState, leaveSeoView, setState, useStore } from '../store';
-import { archiveOwnDescription, seoDocument, seoDocuments, seoSubjectKey, type ArchiveViewSubject, type SeoDocument, type SeoViewSubject } from '../lib/seo-view';
+import { SEO_KIND_SCOPES, archiveOwnDescription, seoCollectionScopes, seoDocument, seoDocuments, seoFilterFor, seoFiltering, seoMatches, seoSubjectKey, type ArchiveViewSubject, type SeoDocument, type SeoDocumentGroup, type SeoViewSubject } from '../lib/seo-view';
+import { openFromSeoView, seoOpenLabel } from '../lib/actions';
+import { contentMode } from '../lib/content-mode';
+import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
+import { entryRoute } from '@shared/collections';
+import { entrySlugProblem } from '@engine/collections';
+import { PageAddressField } from '../components/PageAddressField';
+import { entryNounLower } from '../lib/content';
+import { isImeComposing } from '../lib/ime';
 import { seoOverviewOnce, seoOverviewProblems, type SeoImageStatus, type SeoOverviewLevel, type SeoOverviewProblem, type SeoOverviewRow, type SeoOverviewText } from '../lib/seo-overview';
 import { isDraftPage } from '@generator/index';
 import { isReadOnlyCollection } from '../lib/content';
@@ -28,7 +36,7 @@ import { DraftInput, Field, LockedFields, SwitchRow, useLockedFields } from '../
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { archiveNoindex, defaultArchiveDescription } from '@shared/archives';
 import { postAt } from '../lib/posts';
-import { savePostSeo } from '../lib/post-seo';
+import { savePostSeo, seoSlugKey } from '../lib/post-seo';
 import { PostSearchFields } from './PostSearchFields';
 import { Hideable, useShownValue } from '../lib/hideable';
 
@@ -45,11 +53,17 @@ export function SeoPanel() {
   const groups = useMemo(() => (state ? seoDocuments(state) : []), [state]);
   // Where each document stands, as the overview says it, so the list shows it beside each row.
   const rows = state ? seoOverviewOnce(state) : [];
+  const { filter } = useSeoFilter();
+  const filtering = seoFiltering(filter);
+  // What the search and filter leave listed. The chosen document stays open whether or not it is among them.
+  const listed = filtering ? groups.map((g) => ({ ...g, documents: g.documents.filter((d) => seoMatches(d, filter)) })).filter((g) => g.documents.length) : groups;
+  const found = listed.reduce((n, g) => n + g.documents.length, 0);
+  const total = groups.reduce((n, g) => n + g.documents.length, 0);
   const levels = new Map(rows.map((r) => [r.key, r.level]));
   const toFix = rows.filter((r) => r.level === 'warning').length;
   const listRef = useRef<HTMLDivElement>(null);
   const chosen = subject ? seoSubjectKey(subject) : OVERVIEW_KEY;
-  const keys = [OVERVIEW_KEY, ...groups.flatMap((g) => g.documents.map((d) => d.key))];
+  const keys = [OVERVIEW_KEY, ...listed.flatMap((g) => g.documents.map((d) => d.key))];
   // The row last focused while it is still listed, else the chosen one, else the first.
   const [focused, setFocused] = useState<string | null>(null);
   const stop = focused && keys.includes(focused) ? focused : chosen && keys.includes(chosen) ? chosen : (keys[0] ?? null);
@@ -72,6 +86,17 @@ export function SeoPanel() {
       <div className="panel-head">
         <h3>SEO</h3>
       </div>
+      <div className="seo-panel-filter">
+        <SeoFilterControls groups={groups} />
+        {filtering && (
+          <p className="seo-filter-count" aria-hidden="true">
+            {found} of {total} listed
+          </p>
+        )}
+        <span className="sr-only" aria-live="polite">
+          {filtering ? (found ? `${found} of ${total} listed` : 'No page or post matches') : ''}
+        </span>
+      </div>
       <div className="panel-body" ref={listRef} onKeyDown={onKey}>
         <div className={`seo-row seo-row-overview${chosen === OVERVIEW_KEY ? ' current' : ''}`}>
           <button
@@ -89,7 +114,8 @@ export function SeoPanel() {
             <span className="seo-row-meta">{toFix ? `${plural(toFix, 'page or post', 'pages and posts')} to fix` : 'Nothing to fix'}</span>
           </button>
         </div>
-        {groups.map((g) => (
+        {filtering && !found && <p className="seo-note">No page or post matches.</p>}
+        {listed.map((g) => (
           <section key={g.id} className="seo-group" aria-labelledby={`seo-group-${g.id}`}>
             <h4 id={`seo-group-${g.id}`} className="seo-group-head">
               {g.label}
@@ -127,6 +153,71 @@ export function SeoPanel() {
           </section>
         ))}
       </div>
+    </div>
+  );
+}
+
+/** The search and filter in force, and how the controls change them. The list and the overview share them. */
+function useSeoFilter() {
+  const stored = useStore((s) => s.seoFilter);
+  const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
+  const state = useStore((s) => s.snapshot?.state);
+  const filter = useMemo(() => seoFilterFor(stored, workspaceKey, state), [stored, workspaceKey, state]);
+  const change = (p: Partial<typeof filter>) => setState({ seoFilter: { ...filter, ...p, workspaceKey: workspaceKey ?? '' } });
+  return { filter, change };
+}
+
+/** Search by title or address, and one kind of document or collection, in the sidebar's list and above the overview. */
+function SeoFilterControls({ groups }: { groups: readonly SeoDocumentGroup[] }) {
+  const { filter, change } = useSeoFilter();
+  const input = useRef<HTMLInputElement>(null);
+  const clear = () => {
+    change({ query: '' });
+    input.current?.focus();
+  };
+  const collections = seoCollectionScopes(groups);
+  return (
+    <div className="seo-filter">
+      <div className={`search seo-search${filter.query ? ' has-query' : ''}`}>
+        <Search aria-hidden="true" />
+        <input
+          ref={input}
+          className="input"
+          placeholder="Title or address"
+          aria-label="Search by title or address"
+          value={filter.query}
+          spellCheck={false}
+          onChange={(e) => change({ query: e.target.value })}
+          // Escape empties the search first, before it steps back or leaves the view.
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || !filter.query || isImeComposing(e)) return;
+            e.stopPropagation();
+            change({ query: '' });
+          }}
+        />
+        {filter.query && (
+          <button type="button" className="icon-btn sm search-clear" aria-label="Clear search" title="Clear (Esc)" onClick={clear}>
+            <X />
+          </button>
+        )}
+      </div>
+      <select className="select sm seo-scope" aria-label="Show" value={filter.scope} onChange={(e) => change({ scope: e.target.value })}>
+        <option value="all">All documents</option>
+        {SEO_KIND_SCOPES.map((k) => (
+          <option key={k.value} value={k.value}>
+            {k.label}
+          </option>
+        ))}
+        {collections.length > 0 && (
+          <optgroup label="Collections">
+            {collections.map((c) => (
+              <option key={c.value} value={c.value}>
+                {c.label}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
     </div>
   );
 }
@@ -218,10 +309,12 @@ function Status({ tone, children, className = '' }: { tone: 'warn' | 'note' | 'o
 }
 
 /** Whether search engines may list a document, in words. */
-function listing(r: SeoOverviewRow): { tone: 'warn' | 'ok' | 'quiet'; label: string } {
+function listing(r: SeoOverviewRow, siteHidden: boolean): { tone: 'warn' | 'ok' | 'quiet'; label: string } {
   // Short, under a column already named "Search engines"; the row's first cell says what it means for search results.
   if (r.noindex) return { tone: r.home ? 'warn' : 'quiet', label: 'Hidden' };
   if (r.draft) return { tone: 'quiet', label: 'Draft' };
+  // The whole site is hidden from search engines (Site visibility), whatever the document says itself.
+  if (siteHidden) return { tone: 'quiet', label: 'Site hidden' };
   if (!r.listed) return { tone: 'quiet', label: 'Off the website' };
   // Allowed, not known to be: whether a search engine has listed it is beyond the editor.
   return { tone: 'ok', label: 'Can be listed' };
@@ -255,21 +348,30 @@ function TextCell({ t, field, listed }: { t: SeoOverviewText; field: 'title' | '
 function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: { state: ProjectState; problemsOnly: boolean; onProblemsOnly: (on: boolean) => void; returnTo: { current: string | null }; onOpen: (row: SeoOverviewRow) => void }) {
   const all = seoOverviewOnce(state);
   const problems = useMemo(() => seoOverviewProblems(all), [all]);
-  const rows = problemsOnly ? problems : all;
+  const groups = useMemo(() => seoDocuments(state), [state]);
+  const { filter, change } = useSeoFilter();
+  const filtering = seoFiltering(filter);
+  // The list's own predicate, over the ranked rows. The counts above the table stay the whole site's.
+  const matching = filtering ? new Set(groups.flatMap((g) => g.documents.filter((d) => seoMatches(d, filter)).map((d) => d.key))) : null;
+  const ranked = problemsOnly ? problems : all;
+  const rows = matching ? ranked.filter((r) => matching.has(r.key)) : ranked;
   const excluded = all.filter((r) => !r.listed).length;
   const fixes = all.filter((r) => r.level === 'warning').length;
   const notes = all.filter((r) => r.level === 'note').length;
   const ref = useRef<HTMLDivElement>(null);
-  // Back from a document, focus goes to its row while it is still listed, else to the filter. Once only: the view
+  // Back from a document, focus goes to its row while it is still listed, else to what left it out: the search, the
+  // kind or collection chosen, else Problems only. Once only: the view
   // opened again later leaves focus where it was.
   useEffect(() => {
     const key = returnTo.current;
     returnTo.current = null;
     if (!key || !ref.current) return;
-    const at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(key)}"] .seo-ov-open`) ?? ref.current.querySelector<HTMLElement>('.seo-ov-filter input');
+    const left = groups.flatMap((g) => g.documents).find((d) => d.key === key);
+    const by = !matching || matching.has(key) ? '.seo-ov-filter input' : left && seoMatches(left, { query: filter.query, scope: 'all' }) ? '.seo-scope' : '.seo-search input';
+    const at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(key)}"] .seo-ov-open`) ?? ref.current.querySelector<HTMLElement>(by);
     at?.focus();
     at?.scrollIntoView({ block: 'nearest' });
-  }, [returnTo]);
+  }, [returnTo]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="seo-ov" ref={ref}>
       <div className="seo-ov-head">
@@ -280,9 +382,12 @@ function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: 
           {!problems.length && all.length ? ' · nothing to fix' : ''}
           {excluded ? ` · ${excluded} kept out of search` : ''}
         </p>
-        <label className="seo-ov-filter">
-          <input type="checkbox" checked={problemsOnly} onChange={(e) => onProblemsOnly(e.target.checked)} /> Problems only
-        </label>
+        <div className="seo-ov-narrow">
+          <SeoFilterControls groups={groups} />
+          <label className="seo-ov-filter">
+            <input type="checkbox" checked={problemsOnly} onChange={(e) => onProblemsOnly(e.target.checked)} /> Problems only
+          </label>
+        </div>
       </div>
       {rows.length ? (
         <table className="seo-ov-table" aria-label="Search status of every page and post">
@@ -297,7 +402,7 @@ function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: 
           </thead>
           <tbody>
             {rows.map((r) => {
-              const listed = listing(r);
+              const listed = listing(r, siteNoindex(state.site));
               const imageMissing = r.image === 'none' || r.image === 'gone';
               const summary = rowSummary(r);
               const where = r.collection ? `${r.collection} · ${r.address}` : r.address;
@@ -331,7 +436,24 @@ function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: 
           </tbody>
         </table>
       ) : (
-        <p className="seo-ov-empty">{!all.length ? 'The site has no pages yet.' : problemsOnly && excluded ? 'No pages or posts need a fix. Those kept out of search are left out of this list.' : 'Nothing to fix: every page and post reads well in search results and when shared.'}</p>
+        <p className="seo-ov-empty">
+          {!all.length ? (
+            'The site has no pages yet.'
+          ) : matching ? (
+            <>
+              {matching.size ? 'Nothing to fix among the pages and posts that match.' : 'No page or post matches.'}{' '}
+              <button type="button" className="link-btn" onClick={() => change({ query: '', scope: 'all' })}>
+                Show them all
+              </button>
+            </>
+          ) : problemsOnly && excluded ? (
+            'No pages or posts need a fix. Those kept out of search are left out of this list.'
+          ) : siteNoindex(state.site) ? (
+            'No pages or posts need a fix. Site visibility hides the whole site from search engines until it is turned off.'
+          ) : (
+            'Nothing to fix: every page and post reads well in search results and when shared.'
+          )}
+        </p>
       )}
     </div>
   );
@@ -354,9 +476,40 @@ function SeoViewPostSettings({ state, subject, preview, on, action }: { state: P
         <SettingsHead id={headId} action={action}>
           Search & sharing
         </SettingsHead>
+        <SeoViewEntryAddress state={state} collection={collection} entry={entry} post={post} />
         <PostSearchFields state={state} collection={collection} entry={entry} doc={preview} on={on} save={(edit) => savePostSeo(post, edit)} ids="seo-view" />
       </section>
     </div>
+  );
+}
+
+/**
+ * A post's slug in the view, checked as typed with the reason `entry.update` would refuse it with, and saved as its
+ * other search settings are. Its refused text is kept apart from the writer's Address field, which stays mounted
+ * while hidden.
+ */
+function SeoViewEntryAddress({ state, collection, entry, post }: { state: ProjectState; collection: Collection; entry: EntryDoc; post: { collectionId: string; entryId: string } }) {
+  const [error, setError] = useState<string | null>(null);
+  const noun = entryNounLower(collection);
+  // A post's address is the host's in a live session: no guest's role writes it (shared/live/capabilities.ts, #2187).
+  const hostOnly = useStore(guestSeoScope) !== 'all';
+  return (
+    <Field label="Address" error={hostOnly ? null : error} hint={hostOnly ? `A ${noun}’s address is the host’s to change in a live session.` : `The last part of ${entryRoute(collection, entry) ?? ''}`}>
+      <DraftInput
+        id="seo-view-address"
+        value={entry.slug}
+        readOnly={hostOnly}
+        keep={seoSlugKey(post)}
+        // While the post still has a page of its own, so a row in the view: else its text is offered to copy.
+        keepWhile={() => !!seoDocument(getState().snapshot?.state, { kind: 'entry', ...post })}
+        check={(v) => {
+          const message = entrySlugProblem(getState().snapshot?.state ?? state, post.collectionId, post.entryId, v);
+          return message ? { message } : null;
+        }}
+        onProblem={(p) => setError(p?.message ?? null)}
+        onCommit={(v) => (v.trim() !== entry.slug ? savePostSeo(post, { fields: { slug: v.trim() }, label: `Change ${noun} address` }) : undefined)}
+      />
+    </Field>
   );
 }
 
@@ -381,10 +534,11 @@ function SettingsHead({ id, action, children }: { id: string; action?: ReactNode
  * comes back wherever the field shows next. While they are away, nothing typed is laid over the previews.
  */
 function SeoViewPageSettings({ state, pageId, on, preview, action }: { state: ProjectState; pageId: string; on: TypedSeoOn; preview: DocumentPreview | null; action: ReactNode }) {
-  // A page's structured data is the host's in a live session (#2187).
+  // A page's structured data is the host's in a live session, and its address a collaborator's at most (#2187).
   const outer = useLockedFields();
   const scope = useStore(guestSeoScope);
   const locked = outer || scope !== 'all';
+  const content = useStore((s) => contentMode(s.snapshot));
   useEffect(() => () => on.clear(), [on]);
   if (!Object.hasOwn(state.pages, pageId)) return null;
   const page = state.pages[pageId];
@@ -395,6 +549,15 @@ function SeoViewPageSettings({ state, pageId, on, preview, action }: { state: Pr
         <SettingsHead id="seo-view-search-head" action={action}>
           Search & sharing
         </SettingsHead>
+        <PageAddressField
+          page={page}
+          state={state}
+          upd={upd}
+          id="seo-view-address"
+          lockedBecause={
+            content ? `A page’s address is part of how the site is arranged. ${CONTENT_MODE_UNLOCK}` : scope === 'text' || scope === 'none' ? 'A page’s address is the host’s to change in a live session.' : undefined
+          }
+        />
         {/* Typed in the page's language, as the Inspector's are (#2215). */}
         <ContentLanguageContext.Provider value={{ lang: pageLanguage(state.site, page), dir: pageDirection(state.site, page) }}>
           <PageSearchFields page={page} state={state} draft={isDraftPage(state, page)} upd={upd} on={on} doc={preview} ids="seo-view" />
@@ -434,11 +597,11 @@ function SeoViewDocument({ state, doc, subject, shown, locked }: { state: Projec
   // The page type's own details, as its field checks them: what the overview doesn't rank, said here too, so the
   // all-clear never stands over a Service or Product the page can't describe yet.
   const findings = [...(row ? docFindings(row) : []), ...(page && row?.listed ? structuredFinding(seen, page) : [])];
-  const reason = row && !row.listed && !doc.draft ? (row.noindex ? 'It asks search engines to leave it out of their results. Shared links to it still show a link preview.' : 'It is not on the website, so search engines and link previews don’t see it.') : null;
+  const reason = row && !row.listed && !doc.draft ? (row.noindex ? 'It asks search engines to leave it out of their results. Shared links to it still show a link preview.' : 'It is not on the website, so search engines and link previews don’t see it.') : row?.listed && !doc.draft && siteNoindex(seen.site) ? 'Site visibility hides the whole site from search engines. What follows is how it would show once they may list it.' : null;
   // Site-wide, so not one of the document's own findings: without a public URL no result or shared link can give its
   // address. Said once here, with the way to fix it, rather than under every preview.
   const noAddress = !doc.draft && !publicUrl(seen.site);
-  const clear = !!row && row.listed && !doc.draft && !findings.length && !noAddress;
+  const clear = !!row && row.listed && !doc.draft && !findings.length && !noAddress && !siteNoindex(seen.site);
   const settingsRef = useRef<HTMLDivElement>(null);
   const previewsRef = useRef<HTMLDivElement>(null);
   /** Bring a field into view and put the cursor in it, as a finding's link does. */
@@ -566,11 +729,10 @@ function SeoViewDocument({ state, doc, subject, shown, locked }: { state: Projec
 }
 
 /**
- * A collection's index, or a category's or tag's archive, in the view (#1802): its previews and findings as for any
- * other document, and what it says of itself, which no setting of its own decides. Its search title is its name and the
- * site's, its sharing image the site's, and search engines may always list it while the website publishes it; its
- * description is its collection's (an index) or its category's own, edited here as in the collection's settings, else
- * the wording the website writes for it. A tag has no description of its own to edit.
+ * A collection's index, or a term's archive, in the view (#1802): its previews and findings as for any other document,
+ * and what it says of itself. Its search title is its name and the site's, and its sharing image the site's; its
+ * description is its collection's (an index) or its term's own, else the wording the website writes for it. Search
+ * engines may list an index while the website publishes it; a term's archive can ask them not to.
  */
 function SeoViewArchive({ state, doc, subject, shown, locked }: { state: ProjectState; doc: SeoDocument; subject: ArchiveViewSubject; shown: boolean; locked: boolean }) {
   const headId = useId();
@@ -580,8 +742,9 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
   const row = useMemo(() => seoOverviewOnce(seen).find((r) => r.key === doc.key), [seen, doc.key]);
   const findings = row ? docFindings(row) : [];
   const noAddress = !publicUrl(seen.site);
-  // As a document: one search engines can't list (a tag archive asked to be left out) isn't "clear", it is left out.
-  const clear = !!row && row.listed && !findings.length && !noAddress;
+  // As a document: one search engines can't list (a term's archive asked to be left out) isn't "clear", it is left out.
+  // Nor is one on a site hidden from search engines as a whole (Site visibility), whose pages all say noindex.
+  const clear = !!row && row.listed && !findings.length && !noAddress && !siteNoindex(seen.site);
   const settingsRef = useRef<HTMLDivElement>(null);
   /** Bring the description into view and put the cursor in it, as a finding's link does. */
   const goToDescription = () => {
@@ -591,6 +754,7 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
   };
   const { collectionId, term } = subject;
   const offersAi = useStore(aiHandoffOffered);
+  const content = useStore((s) => contentMode(s.snapshot));
   const collection = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
   if (!collection) return null;
   const name = collection.settings.name || collectionId;
@@ -703,16 +867,17 @@ function SeoViewArchive({ state, doc, subject, shown, locked }: { state: Project
                   )}
                 </div>
               </Field>
-              {term?.taxonomy === 'tags' ? (
+              {term ? (
                 <SwitchRow
                   checked={hidden}
-                  onChange={(v) => commitOps([{ type: 'collection.update', collectionId, termSearch: { taxonomyId: 'tags', termId: term.id, noindex: v } }], v ? `Hide the “${termLabel}” tag archive from search engines` : `Let search engines list the “${termLabel}” tag archive`)}
+                  disabled={locked || content}
+                  onChange={(v) => commitOps([{ type: 'collection.update', collectionId, termSearch: { taxonomyId: term.taxonomy, termId: term.id, noindex: v } }], v ? `Hide the “${termLabel}” ${termKind} archive from search engines` : `Let search engines list the “${termLabel}” ${termKind} archive`)}
                   label="Hide from search engines"
-                  hint="When on, search engines are asked not to list this archive, and the sitemap leaves it out. Visitors can still open it and follow its links."
+                  hint={content ? `A collection’s settings are part of how the site is arranged. ${CONTENT_MODE_UNLOCK}` : 'When on, search engines are asked not to list this archive, and the sitemap leaves it out. Visitors can still open it and follow its links.'}
                 />
               ) : (
-                <Field label="Search engines" info="While the website publishes it, search engines may list it. Turn the collection’s index or its term archives off in its settings to leave it out of the website.">
-                  <p className="seo-archive-value">Can be listed</p>
+                <Field label="Search engines" info="While the website publishes it, search engines may list it. Turn the collection’s index off in its settings to leave it out of the website.">
+                  <p className="seo-archive-value">{siteNoindex(state.site) ? 'Asked not to list it: Site visibility hides the whole site' : 'Can be listed'}</p>
                 </Field>
               )}
             </section>
@@ -824,6 +989,7 @@ export function SeoView({ shown }: { shown: boolean }) {
   const archiveLocked = !!readOnly || guest;
   const doc = seoDocument(state, subject);
   const collection = doc && doc.subject.kind !== 'page' && state ? state.collections[doc.subject.collectionId]?.settings.name : undefined;
+  const openLabel = useStore((s) => (doc ? seoOpenLabel(s, doc.subject) : null));
   // The overview's filter is kept while a document is open, so Back returns to the list as it was.
   const [problemsOnly, setProblemsOnly] = useState(false);
   const returnTo = useRef<string | null>(null);
@@ -894,6 +1060,13 @@ export function SeoView({ shown }: { shown: boolean }) {
             <h2 className="seo-title">SEO</h2>
           </>
         )}
+        {/* The press leaves focus in a field being typed in, so the click saves it and hears what the project says. */}
+        {doc && openLabel && (
+          <button type="button" className="btn btn-sm seo-edit" onMouseDown={(e) => e.preventDefault()} onClick={() => void openFromSeoView(doc.subject, root.current)}>
+            {openLabel === 'Open in editor' ? <PencilLine aria-hidden="true" /> : <LayoutList aria-hidden="true" />}
+            {openLabel}
+          </button>
+        )}
         {/* Escape steps back to the overview from a document first, so only the overview's Close says it. */}
         <button className="btn btn-sm seo-leave" title={doc ? 'Leave the SEO view and return to the page' : 'Leave the SEO view and return to the page (Esc)'} onClick={() => {
             leaveSeoView();
@@ -902,7 +1075,7 @@ export function SeoView({ shown }: { shown: boolean }) {
           }}
         >
           <X aria-hidden="true" />
-          Close SEO view
+          <span className="seo-leave-words">Close SEO view</span>
         </button>
       </div>
       {readOnly && (

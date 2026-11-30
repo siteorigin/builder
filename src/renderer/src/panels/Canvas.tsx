@@ -1415,9 +1415,12 @@ export function Canvas() {
             selectOnPage(ref, { rightTab: 'inspect' });
             const r = resolveRef(st, ref);
             const bound = r.node?.kind === 'text' ? r.node.text : r.node?.kind === 'link' ? r.node.label : undefined;
-            // A copy editor (#1318) types here only into a page's own text, and only while editing is not paused.
-            if (copyGrant(s.snapshot) && (r.node?.kind === 'text' || r.node?.kind === 'link'))
+            // A copy editor (#1318) types here only into a page's own text and the copy the host lets it change (#2191),
+            // and only while editing is not paused: a section's other words say where to go instead of doing nothing.
+            if (copyGrant(s.snapshot) && (r.node?.kind === 'text' || r.node?.kind === 'link' || code))
               toast(copyEditing(s.snapshot) ? 'Only the host can change this text. What you can change here is in the Inspector.' : s.snapshot!.readOnly!.reason, 'info');
+            // Words a section shows without marking them (a tab's label) are changed in the Inspector, when they may be.
+            else if (copyGrant(s.snapshot) && (ref.instancePath.length || r.node?.kind === 'instance')) toast(copyEditing(s.snapshot) ? 'What you can change in this section is in the Inspector.' : s.snapshot!.readOnly!.reason, 'info');
             // A News card or article header shows a page's article details, changed in that page's settings.
             else if (computedAt(st, ref, bound)) toast('This comes from a dated article page. Change its title in that page’s settings.', 'info');
             else if (ref.owner.kind === 'template' && (r.node?.kind === 'text' || r.node?.kind === 'link'))

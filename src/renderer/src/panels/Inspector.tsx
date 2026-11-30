@@ -54,8 +54,6 @@ import { isShellPart, showsPart, type ShellPart } from '@shared/page-shell';
 import { englishLanguageName, shellLanguage, shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf, shownShellRoots } from '@shared/shell-languages';
 import { pageParents, pageRows, pagesWithin, planRouteMove, routeLeaf } from '@shared/page-tree';
 import { validateRoute } from '@shared/routes';
-import { planPageAddress } from '@shared/page-address';
-import { wasPublishedFor } from '@shared/published';
 import { checkVideoValue, isVideoContract, videoFieldNotes } from '@shared/video';
 import { MAP_PLACE_PROPS, isMapContract, mapFieldNotes, pastedMapProps, type MapPlaceProp } from '@shared/map';
 import { embedFieldNotes, isEmbedContract } from '@shared/embed';
@@ -93,7 +91,7 @@ import { applyOps, applyWith, claimRefusals, commitOps, getState, renamePage, se
 import { isRequiredRefusal } from '@shared/required';
 import { DraftInput, Field, FieldHome, InfoTip, LockedFields, openSection, Section as PanelSection, Segmented, SwitchRow, useMenu, type MenuItem } from '../components/ui';
 import { contentMode } from '../lib/content-mode';
-import { copyEditablePropsOf, copyEditableText, copyGrant } from '../lib/copy-only';
+import { copyEditableListsOf, copyEditablePropsOf, copyEditableText, copyGrant } from '../lib/copy-only';
 import { StructuredDataFields, structuredSummary } from '../components/StructuredDataFields';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
@@ -134,6 +132,7 @@ import { searchSummary } from '../lib/sharing';
 import type { SeoSubject } from '@shared/seo';
 import { SeoInlineActions, subjectKey, useDocumentPreview, useTypedSeo } from './SeoPreview';
 import { PageSearchFields } from './PageSearchFields';
+import { PageAddressField } from '../components/PageAddressField';
 import { pageAlive, pageUpdater, type PageUpd } from '../lib/page-settings';
 import { defaultReach, designContent, designContentOp, forwardedBinding, propDefaultOp, reachText, type ContentField, type DesignContent } from '../lib/design-content';
 import { pickImagesField, pickOperations, planChoice } from '../lib/gallery-picks';
@@ -725,6 +724,7 @@ function CopyInspector({ state, grant, selection, pageId, reason }: { state: Pro
   const ref = selection && selection.owner.kind === 'page' && selection.instancePath.length ? { owner: selection.owner, instancePath: [], nodeId: selection.instancePath[0] } : selection;
   const node = ref && !ref.slot ? resolveRef(state, ref).node : undefined;
   const props = ref && node?.kind === 'instance' ? copyEditablePropsOf(state, grant, ref) : [];
+  const lists = ref && node?.kind === 'instance' ? copyEditableListsOf(state, grant, ref) : [];
   const text = !!ref && node?.kind === 'text' && copyEditableText(state, ref);
   const note = grant.paused ? <p className="insp-note">{reason}</p> : null;
   const page = !ref && pageId && Object.hasOwn(state.pages, pageId) ? state.pages[pageId] : undefined;
@@ -761,7 +761,8 @@ function CopyInspector({ state, grant, selection, pageId, reason }: { state: Pro
         <Section title="Content" id="copy-content" level={LEVEL}>
           {text && node.kind === 'text' ? <CopyTextField state={state} owner={ref.owner} node={node} /> : null}
           {node.kind === 'instance' && def && props.length ? <CopyPropFields state={state} owner={ref.owner} node={node} def={def} props={props} /> : null}
-          {!text && !props.length && <p className="faint insp-note">Only the host can change this. As a copy editor, you change the words of the text on the site’s pages, and the copy and pictures of the sections the host lets you.</p>}
+          {node.kind === 'instance' && def && lists.length ? <CopyListFields state={state} owner={ref.owner} node={node} def={def} lists={lists} /> : null}
+          {!text && !props.length && !lists.length && <p className="faint insp-note">Only the host can change this. As a copy editor, you change the words of the text on the site’s pages, and the copy and pictures of the sections the host lets you.</p>}
         </Section>
       </LockedFields>
     </div>
@@ -814,6 +815,53 @@ function CopyPropFields({ state, owner, node, def, props }: { state: ProjectStat
               typedAt={def.kind === 'code' ? here : undefined}
               copyOnly
             />
+          </div>
+        );
+      })}
+    </FieldHome>
+  );
+}
+
+/**
+ * The copy and pictures of the items of a placement's lists that the host lets a copy editor change (#2191): each item
+ * in the list's order, under its name, with only those fields. The list keeps its items: none is added, removed or
+ * moved here. Laid out as findField reads a list item's field, so Find and replace's Open and a double-click on the
+ * page land on it.
+ */
+function CopyListFields({ state, owner, node, def, lists }: { state: ProjectState; owner: OwnerRef; node: InstanceNode; def: ComponentDefinition; lists: { prop: string; fields: string[] }[] }) {
+  const here = refTo(owner, node.id);
+  const { claim, refused } = useFieldRefusals(`${owner.kind}:${owner.id}:${node.id}`);
+  return (
+    <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
+      {lists.map(({ prop, fields }) => {
+        const schema = asCodeTakes(state, def, prop, def.properties[prop] as ListProp);
+        const items = (Array.isArray(node.props[prop]) ? node.props[prop] : schema.default) as ListItem[];
+        return (
+          <div key={prop} data-field={prop} className="copy-list">
+            <p className="copy-list-title">{schema.label}</p>
+            {items.map((item, i) => (
+              <div key={item.id} id={`list-item-${item.id}`} className="insp-group" role="group" aria-label={`${schema.itemLabel} ${i + 1}`}>
+                <p className="copy-list-item-title faint">{itemTitle(def, items, prop, item.id).replace(/^./, (c) => c.toUpperCase())}</p>
+                <FieldHome part={`prop:${prop}`} alive={propAlive(owner, node.id, prop)}>
+                  {fields.map((field) => {
+                    const f = schema.fields[field];
+                    const value = Object.hasOwn(item, field) ? item[field] : f.default;
+                    // A picture is replaced from the library, never added: an item without one has none to change.
+                    const id = f.type === 'image' ? (value as ImageValue | null)?.assetId : undefined;
+                    if (f.type === 'image' && !(typeof id === 'string' && Object.hasOwn(state.assets.assets, id) && state.assets.assets[id].kind === 'image')) return null;
+                    const at = { itemId: item.id, field };
+                    const set = (value: unknown, edit?: PendingEdit) => claim(prop, at, () => applyListOp(owner, node.id, prop, { kind: 'field', itemId: item.id, field, value, edit }, fieldLabel(state, schema.label, here), `${node.id}:${prop}:${item.id}:${field}`));
+                    return (
+                      <div key={field} data-field={field}>
+                        <FieldHome part={`item:${item.id}:${field}`} alive={rowAlive(owner, node.id, prop, item.id, field)}>
+                          <ScalarField schema={f} value={value} state={state} onChange={set} copyOnly {...(refused(prop)(at) ? { error: refused(prop)(at) } : {})} />
+                        </FieldHome>
+                      </div>
+                    );
+                  })}
+                </FieldHome>
+              </div>
+            ))}
           </div>
         );
       })}
@@ -3852,14 +3900,6 @@ function languageName(code: string): string {
   }
 }
 
-/** What a change of address also does, when it does more than move the page: one line under the field, or nothing. */
-function addressNote(published: boolean, inside: number): string | undefined {
-  const parts = [published ? 'Old address still works' : '', inside ? `moves ${inside === 1 ? '1 page' : `${inside} pages`} inside` : ''].filter(Boolean);
-  if (!parts.length) return undefined;
-  const line = parts.join(' · ');
-  return line.charAt(0).toUpperCase() + line.slice(1);
-}
-
 /**
  * Whether the website serves a page as plain HTML, without SvelteKit's scripts (generator/static-pages.ts): the author's
  * preference, and while it is on, whether the page gets it or the first thing that keeps its scripts. The preference
@@ -3917,17 +3957,11 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
   const previewing = useStore((s) => s.mode === 'preview');
   const dev = useStore((s) => !!s.settings?.developerMode);
   const [titleError, setTitleError] = useState<string | null>(null);
-  // Why the address typed in the field can't be saved, shown beside it while the typed text stays.
-  const [addressError, setAddressError] = useState<string | null>(null);
-  // Made Home (or back), the field is another one: a reason given for the last one's text goes with it.
-  const homeNow = !!page && page.id === state.site.homePageId;
-  useEffect(() => setAddressError(null), [homeNow]);
   if (!page) return null;
   // History says which page each setting was changed on: "Change browser title (About)".
   const upd = pageUpdater(page);
   const isHome = page.id === state.site.homePageId;
   const draft = isDraftPage(state, page);
-  const inside = pagesWithin(state.pages, page.id);
   return (
     <div className="panel-body insp">
       <Header title={page.title} kind={`${isHome ? 'Home page' : draft ? 'Draft page' : 'Page'} · ${isHome ? '/' : page.route}`} icon={isHome ? <House /> : <FileText />}>
@@ -3972,30 +4006,7 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
             />
           </Field>
         </div>
-        <Field
-          label="Address"
-          error={isHome ? null : addressError}
-          hint={isHome ? 'The home page is always at /' : addressNote(wasPublishedFor(state, page.route, page.id), inside.length)}
-          info={isHome ? undefined : `Change it and links on this site follow. ${followsPageOrder(state) ? 'Its link stays in the same part of the header menu, in the order the pages are listed.' : 'The page keeps its place in the header menu.'}`}
-        >
-          {isHome ? (
-            <input className="input" value="/" readOnly aria-label="Page address" />
-          ) : (
-            <DraftInput
-              value={page.route}
-              keep={`page:${page.id}:route`}
-              // Kept while the page can still take an address: not once it is Home, which is always at "/".
-              keepWhile={() => pageAlive(page.id)() && useStore.getState().snapshot?.state.site.homePageId !== page.id}
-              check={(v) => {
-                const plan = planPageAddress(state, page.id, v);
-                return 'error' in plan ? { message: plan.error } : null;
-              }}
-              onProblem={(p) => setAddressError(p?.message ?? null)}
-              onCommit={(v) => upd({ route: v }, 'Change page address')}
-              ariaLabel="Page address"
-            />
-          )}
-        </Field>
+        <PageAddressField page={page} state={state} upd={upd} />
         {!isHome && <PageLocation page={page} state={state} />}
         {/* The Home page is the website's front door: it is always published. */}
         {!isHome && (

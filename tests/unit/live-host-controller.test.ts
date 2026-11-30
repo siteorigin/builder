@@ -467,7 +467,7 @@ describe('a live session hosted by the open project', () => {
     expect(c.snapshot()!.saveFailure ?? null).toBeNull();
   });
 
-  it('lets a copy editor reword the shipped theme’s own sections over the live protocol, and leaves their settings and buttons to the host', async () => {
+  it('lets a copy editor reword the shipped theme’s own sections over the live protocol, and leaves their settings and where their buttons go to the host', async () => {
     // Installed before the project is written, so the hero's design is the one read back from disk.
     const dir = await makeProject('acme', (state) => void installComponent(state, 'hero.split'));
     const { c, sent } = controller();
@@ -487,23 +487,25 @@ describe('a live session hosted by the open project', () => {
     expect(c.session!.state.components['foundation.hero.split']).toBe(read);
     const file = join(dir, `siteorigin/pages/${owner.id}.json`);
     const setProp = (prop: string, value: unknown) => ({ type: 'instance.setProp', owner, nodeId: hero, prop, value });
-    // Guests are told which of its properties a copy editor may change (#1318): the hero's copy, never its buttons.
+    // Guests are told which of its properties a copy editor may change (#1318): the hero's copy and its buttons' words
+    // (#2191), never where they go.
     const offered = c.guestSnapshot(c.snapshot()!.workspaceKey)!.copyEditable['foundation.hero.split'];
-    expect(offered).toEqual(expect.arrayContaining(['eyebrow', 'heading']));
-    for (const prop of ['headingLevel', 'primaryLabel', 'primaryLink']) expect(offered).not.toContain(prop);
+    expect(offered).toEqual(expect.arrayContaining(['eyebrow', 'heading', 'primaryLabel']));
+    for (const prop of ['headingLevel', 'primaryLink']) expect(offered).not.toContain(prop);
 
     const before = c.session!.revision;
-    expect(await rpc(guest, 'project.apply', [{ operations: [setProp('eyebrow', 'Bakery'), setProp('heading', 'Fresh bread daily')], expectedRevision: before, label: 'Reword' }])).toMatchObject({ ok: true, result: { revision: before + 1 } });
-    expect(JSON.parse(readFileSync(file, 'utf8')).nodes[hero].props).toMatchObject({ eyebrow: 'Bakery', heading: 'Fresh bread daily' });
+    const link = (c.session!.state.pages[owner.id].nodes[hero] as { props: Record<string, unknown> }).props.primaryLink;
+    expect(await rpc(guest, 'project.apply', [{ operations: [setProp('eyebrow', 'Bakery'), setProp('heading', 'Fresh bread daily'), setProp('primaryLabel', 'Book a table')], expectedRevision: before, label: 'Reword' }])).toMatchObject({ ok: true, result: { revision: before + 1 } });
+    expect(JSON.parse(readFileSync(file, 'utf8')).nodes[hero].props).toMatchObject({ eyebrow: 'Bakery', heading: 'Fresh bread daily', primaryLabel: 'Book a table' });
+    expect(c.session!.state.pages[owner.id].nodes[hero]).toMatchObject({ props: { primaryLink: link } });
     expect(c.snapshot()!.history.entries.at(-1)).toMatchObject({ label: 'Reword (Ann)', guestName: 'Ann', applied: true });
 
     const saved = readFileSync(file, 'utf8');
     const revision = c.session!.revision;
     const steps = c.snapshot()!.history.entries.length;
-    // Copy beside a heading level, a button's words or where it goes: the whole batch refused, naming that one.
+    // Copy beside a heading level or where a button goes: the whole batch refused, naming that one.
     for (const [prop, value, label] of [
       ['headingLevel', 'h2', 'Heading level'],
-      ['primaryLabel', 'Buy now', 'Primary button label'],
       ['primaryLink', { type: 'url', target: 'https://evil.example' }, 'Primary button link']
     ] as const) {
       const answer = await rpc(guest, 'project.apply', [{ operations: [setProp('heading', 'Open on Sundays'), setProp(prop, value)] }]);

@@ -20,6 +20,7 @@ import { settleEdits } from '../lib/leave';
 import { ColorPick, opacityWords } from '../components/ColorPick';
 import { ColorTextInput } from '../components/ColorTextInput';
 import { useJumpMark } from '../lib/use-jump-mark';
+import { SiteVisibilityFields, siteVisibilityScope } from './SiteVisibility';
 import { ChoiceField, Disclosure, DisclosureMark, DraftInput, Field, InfoTip, Section, Segmented, SwitchRow, openSection, type DraftHandle, type DraftProblem } from '../components/ui';
 import { SHOW_COLORS_EVENT, type ShowColors } from '../lib/open-destination';
 import { measuringScheme } from '../lib/measuring-frame';
@@ -2445,6 +2446,10 @@ export function SiteStyles() {
           <SiteImage id="site-social-image" title="Social sharing image" plain="social" state={st} value={site.socialImage} onChange={(id) => updSite({ socialImage: id })} hint={socialCrop ? `Wide, about 1200 × 630 pixels. ${socialCrop}` : 'Wide, about 1200 × 630 pixels'} />
         </div>
         <IdentityFields state={st} workspaceKey={snap?.workspaceKey} onPatch={(identity) => updSite({ identity })} />
+      </Section>
+
+      <Section title="Site visibility" id="site-visibility" defaultOpen={false} scope={siteVisibilityScope(site)}>
+        <SiteVisibilityFields site={site} onChange={(patch, label) => void applyOps([{ type: 'site.update', ...patch }], label)} />
       </Section>
 
       <Section title="Site search" id="site-search" defaultOpen={false} keepMounted scope={siteSearchScope(site)}>

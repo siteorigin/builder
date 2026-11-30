@@ -21,6 +21,7 @@ import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Se
 import { guestHeld, shellRole } from '../lib/remote-session';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { RevisionDateField } from '../components/SeoFields';
+import { seoSlugUnsaved } from '../lib/post-seo';
 import { LinkRelControls } from '../components/LinkRelControls';
 import { seoSummary } from '../lib/sharing';
 import { AssetImage } from '../components/AssetImage';
@@ -1079,15 +1080,25 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * destination instead (a section gone), which nothing typed here would change, so it is not counted.
    */
   const unsavedMark = () => [...document.querySelectorAll('.post-page [aria-invalid="true"]')].some((el) => !el.closest(SAVED_DESTINATION));
-  const heldInView = () => !!document.querySelector(`${inView} [aria-invalid="true"]`);
+  // Not the view's Address, which slugHeld asks after: the writer could show no note for it.
+  const heldInView = () => !!document.querySelector(`${inView} [aria-invalid="true"]:not(#seo-view-address)`);
+  /**
+   * The view's slug field is not the writer's own, so what it keeps is asked after even once the view shows something
+   * else. Only Publish and Save draft wait for it: going to something else leaves the text where it is.
+   */
+  const slugHeld = () => {
+    const now = getState().snapshot;
+    const saved = now ? postAt(now.state, post) : undefined;
+    return !!saved && seoSlugUnsaved(now?.workspaceKey, post, saved.slug);
+  };
   /** Say that part of the post is not saved, and where to see why: beside it here, or in the SEO view. */
   const notSaved = (what: string) => {
-    const inView = heldInView() && !unsavedMark();
+    const inView = (heldInView() || slugHeld()) && !unsavedMark();
     toast(`${what} ${inView ? 'See its search settings in the SEO view.' : 'See the note beside it.'}`, 'error', inView ? { label: 'Open SEO view', opening: getState().snapshot?.workspaceKey, run: () => void openSeoView({ kind: 'entry', collectionId: post.collectionId, entryId: post.entryId }) } : undefined);
   };
   const publish = async (draftOn: boolean) => {
     const noun = entryNounLower(collection);
-    if (!(await saveAll())) return notSaved(draftOn ? `Part of the ${noun} is not saved yet, so it stays as it is.` : `Part of the ${noun} is not saved yet, so it was not published.`);
+    if (!(await saveAll()) || slugHeld()) return notSaved(draftOn ? `Part of the ${noun} is not saved yet, so it stays as it is.` : `Part of the ${noun} is not saved yet, so it was not published.`);
     // Publishing is written at the revision whose date was checked: a date changed since (here, in another window, or
     // in the file itself) refuses it, so a post never goes on the website on a date it was not checked at (#1115).
     let revision: number | undefined;
@@ -1119,7 +1130,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (r) toast(draftOn ? 'Moved to drafts: it comes off the website at the next export.' : `Published: ${where}`, 'success');
   };
   const saveDraft = async () => {
-    if (await saveAll()) toast(entry.draft === false ? 'Saved.' : 'Saved as a draft.', 'success');
+    if ((await saveAll()) && !slugHeld()) toast(entry.draft === false ? 'Saved.' : 'Saved as a draft.', 'success');
     else notSaved(`Part of the ${entryNounLower(collection)} is not saved yet.`);
   };
   const preview = async () => {

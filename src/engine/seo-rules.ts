@@ -10,7 +10,7 @@
  */
 import type { EditorDestination } from '@shared/api';
 import type { EffectiveSeo, SeoFinding, SeoPillar } from '@shared/seo';
-import { checkCanonicalUrl, seoText } from '@shared/seo';
+import { checkCanonicalUrl, seoText, siteNoindex } from '@shared/seo';
 import { lengthStatus, rangeFor, serpLength } from '@shared/serp';
 import type { Collection, EntryDoc, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { slotChildren } from '@shared/types';
@@ -116,6 +116,28 @@ const baseUrl: SeoAuditRule = {
         })
       ];
     return [];
+  }
+};
+
+/**
+ * The whole site asks search engines not to list it (Site visibility), as a staging site does until it goes live.
+ * Every other check still judges the site as it would be listed, so it is ready the day the switch goes off.
+ */
+const siteHidden: SeoAuditRule = {
+  id: 'site-noindex',
+  check({ state }) {
+    if (!siteNoindex(state.site)) return [];
+    return [
+      finding('technical', {
+        severity: 'warning',
+        code: 'SEO_SITE_NOINDEX',
+        message: 'The whole site asks search engines not to list it.',
+        site: 'noindex',
+        explanation: 'Site visibility hides every page from search engines and leaves out the sitemap and the files for AI agents, as for a staging site or an intranet. Turn it off when the site should be found.',
+        aiFixable: false,
+        destination: { kind: 'site', field: 'noindex' }
+      })
+    ];
   }
 };
 
@@ -496,6 +518,8 @@ const agenticDiscovery: SeoAuditRule = {
   check({ state, documents }) {
     // An index the author turned off is their choice, and is never reported.
     if (!agentDiscovery(state.site).llmsTxt) return [];
+    // So is hiding the whole site from search engines (Site visibility), which leaves llms.txt out on purpose.
+    if (siteNoindex(state.site)) return [];
     // A collection's index the website publishes is listed too (generator/llms.ts).
     if (documents.some((d) => d.visibility.llms) || listedDocuments(state).length) return [];
     return [
@@ -1003,6 +1027,7 @@ const collectionArchives: SeoAuditRule = {
 export const BASELINE_SEO_RULES: readonly SeoAuditRule[] = [
   baseUrl,
   canonicalOverrides,
+  siteHidden,
   homeNoindex,
   textRule('titles', 'title'),
   textRule('descriptions', 'description'),

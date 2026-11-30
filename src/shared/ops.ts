@@ -357,7 +357,7 @@ const COLLECTION_SETTINGS = {
     )
     .optional()
     .describe(
-      'Every grouping, by stable ID ("categories", "tags"), each with its terms by stable ID. Replaces the whole set: a grouping or term left out is removed from every entry. A category\'s description is what its archive page tells search engines and link previews; a term given without one keeps the one it has, and without noindex keeps whether its archive may be listed (true asks search engines not to list a tag\'s archive).'
+      'Every grouping, by stable ID ("categories", "tags"), each with its terms by stable ID. Replaces the whole set: a grouping or term left out is removed from every entry. A category\'s description is what its archive page tells search engines and link previews; a term given without one keeps the one it has, and without noindex keeps whether its archive may be listed (true asks search engines not to list a term\'s archive).'
     ),
   fields: z
     .record(z.string(), z.record(z.string(), z.unknown()))
@@ -872,6 +872,7 @@ export const OPERATION_SCHEMAS = {
       .strict()
       .optional()
       .describe('Relabel one of those links.'),
+    noindex: z.boolean().optional().describe('Hide the whole site from search engines, as for a staging site or an intranet: every page, entry and archive asks not to be listed, and the sitemap, llms.txt, llms-full.txt and Markdown copies are left out. Each page\'s own setting is kept. It never keeps visitors out. Default false.'),
     llmsTxt: z.boolean().optional().describe('llms.txt, the index of listed pages for AI agents. Default true; false while crawlerPolicy keeps AI search and AI assistant crawlers out.'),
     llmsFull: z.boolean().optional().describe('llms-full.txt, every listed page in one file. Default false.'),
     markdownMirrors: z.boolean().optional().describe('A Markdown copy beside each listed page. Default false.'),
@@ -1316,7 +1317,7 @@ export const OPERATION_SCHEMAS = {
       })
       .strict()
       .optional()
-      .describe('What one term\'s archive page tells search engines, by grouping ID ("categories", "tags" or its own) and term ID: `description` for search results and link previews ("" removes it: the archive then uses a sentence naming the term), and for a tag only, `noindex` true to ask search engines not to list it (it stays on the website and leaves the sitemap), false to allow it. Send only what changes.'),
+      .describe('What one term\'s archive page tells search engines, by grouping ID ("categories", "tags" or its own) and term ID: `description` for search results and link previews ("" removes it: the archive then uses a sentence naming the term), and `noindex` true to ask search engines not to list it (it stays on the website and leaves the sitemap), false to allow it. Send only what changes.'),
     sourceId: z.null().optional().describe('null detaches it from the external source its entries are synced from, so they can be edited here. Attaching is done by a sync.')
   }),
   'collection.remove': z.object({ type: z.literal('collection.remove'), collectionId: z.string() }).describe('Delete a collection and every entry in it. Refused while anything outside it links to one of its entries.'),

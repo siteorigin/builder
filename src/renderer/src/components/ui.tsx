@@ -1872,6 +1872,8 @@ function DraftField({
     autoFocus,
     // Left by the store before the Inspector shows something else (see leaveInspectorField).
     'data-draft-field': '',
+    // Refused as too long and still here, not saved: what something about to leave the field's view looks for.
+    'data-too-long': tooLong || undefined,
     onFocus: (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => {
       focused.current = true;
       nameRef.current = fieldName(e.currentTarget, ariaLabel);

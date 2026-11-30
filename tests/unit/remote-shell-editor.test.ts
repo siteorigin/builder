@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { BuilderApi, ProjectSnapshot, RemoteState } from '@shared/api';
+import type { InstanceNode } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
@@ -600,6 +601,26 @@ describe('following the session', () => {
     expect(actions.canInlineEditCode({ owner, instancePath: [], nodeId: placed, prop: 'heading' } as never)).toBe(false);
     await shown({ role: 'copy-editor' }, live(7, { state: r.state as never, aiBusy: true }));
     expect(actions.canInlineEdit(at(paragraph))).toBe(false);
+  });
+
+  it('lets a copy editor type on the page into the copy of a section the host grants, an item’s field included (#2191)', async () => {
+    const actions = await import(/* @vite-ignore */ PATHS.actions);
+    const owner = { kind: 'page' as const, id: home };
+    const r = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, componentId: 'faq.list' }]);
+    const faq = r.results[0].nodeId as string;
+    const node = r.state.pages[home].nodes[faq] as InstanceNode;
+    const item = (node.props.items as { id: string }[])[0].id;
+    const heading = { owner, nodeId: faq, prop: 'heading', rich: false, label: 'Heading' };
+    const question = { owner, nodeId: faq, prop: 'items', itemId: item, field: 'question', rich: false, label: 'Question' };
+    // Granted the heading and each item's question, not its answer.
+    await shown({ role: 'copy-editor' }, live(7, { state: r.state as never, copyEditable: { [node.definitionId]: ['heading', 'items.question'] } }));
+    expect(actions.canInlineEditCode(heading)).toBe(true);
+    expect(actions.canInlineEditCode(question)).toBe(true);
+    expect(actions.canInlineEditCode({ ...question, field: 'answer', label: 'Answer' })).toBe(false);
+    expect(actions.canInlineEditCode({ ...heading, prop: 'lead', label: 'Supporting text' })).toBe(false);
+    // Nor while editing is paused.
+    await shown({ role: 'copy-editor' }, live(7, { state: r.state as never, aiBusy: true, copyEditable: { [node.definitionId]: ['heading', 'items.question'] } }));
+    expect(actions.canInlineEditCode(heading)).toBe(false);
   });
 
   it('refuses an edit while editing is paused, whatever asked for it, without asking the host', async () => {

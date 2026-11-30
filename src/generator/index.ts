@@ -132,7 +132,7 @@ import { crawlerRules, NOAI_META, siteMount, siteRobotsTxt } from '@shared/crawl
 import { runsOnNode } from '@shared/deploy-target';
 import { derived, isTracked, type GenerationCache } from './cache';
 import { createSeoResolver, entryMetadata, pageMetadata, routeClosed, sameAddress, type SeoMetadata } from './seo-metadata';
-import { ogLocale, twitterHandle, type EffectiveSeo } from '@shared/seo';
+import { ogLocale, siteNoindex, twitterHandle, type EffectiveSeo } from '@shared/seo';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerSvelte } from './video';
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
 import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEmbed } from './embed';
@@ -4799,7 +4799,8 @@ export function seoHead(state: ProjectState, meta: Omit<SeoMetadata, 'subject'>,
     head.push(`\t<meta name="twitter:image" content={${js(meta.imageUrl)}} />`);
     if (meta.imageAlt) head.push(`\t<meta name="twitter:image:alt" content={${js(meta.imageAlt)}} />`);
   }
-  if (meta.noindex) head.push(`\t<meta name="robots" content="noindex" />`);
+  // The document's own setting, or the whole site hidden from search engines (shared/seo.ts siteNoindex).
+  if (meta.noindex || siteNoindex(state.site)) head.push(`\t<meta name="robots" content="noindex" />`);
   // Left out of site search: search services that index the built site leave the page out too.
   if (meta.searchHidden) head.push(`\t${SEARCH_NOINDEX_META}`);
   return head;
@@ -5695,7 +5696,7 @@ export function pageAlternates(state: ProjectState, page: PageDoc): Array<{ lang
   const searchable = (id: string) => {
     const meta = pageMetadata(state, id);
     // A version under a path robots.txt closes is one no crawler may fetch, so no other version points crawlers to it.
-    return !!meta && !meta.noindex && (!meta.url || sameAddress(meta.canonical, meta.url)) && !routeClosed(state, meta.route);
+    return !!meta && !meta.noindex && !siteNoindex(state.site) && (!meta.url || sameAddress(meta.canonical, meta.url)) && !routeClosed(state, meta.route);
   };
   if (!searchable(page.id)) return [];
   const members = distinctVersions(publishedVersions(state, page).filter((m) => searchable(m.pageId)));
@@ -6326,7 +6327,8 @@ export function generateRobots(state: ProjectState): string {
 
 export function generateSitemap(state: ProjectState): string | null {
   const base = publicUrl(state.site);
-  if (!base) return null;
+  // A site hidden from search engines as a whole has no sitemap: it would list nothing.
+  if (!base || siteNoindex(state.site)) return null;
   // The pages and entries the sitemap lists by the shared visibility rule: published, not hidden from search engines,
   // and their own canonical address. Pages come first in site order, then entries. Each says the day it last changed when that is known: its
   // revision date, or else the day it was published (an entry's, or a dated article's).

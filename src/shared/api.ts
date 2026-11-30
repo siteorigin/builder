@@ -748,7 +748,7 @@ export interface ExportNotesConsent extends ExportNotesChoice {
  */
 export type EditorDestination =
   | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
-  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' }
+  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' | 'noindex' }
   /**
    * A section of Site styles that shows only with Developer mode (or, for Deployment, a site built as a Node.js server):
    * reached by turning Developer mode on first when it is off (#2141).
@@ -1109,6 +1109,7 @@ export type SiteStylesSection =
   | 'tok-layout'
   | 'tok-custom'
   | 'site-settings'
+  | 'site-visibility'
   | 'site-search'
   | 'site-agents'
   | 'site-crawlers'

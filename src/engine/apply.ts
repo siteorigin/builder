@@ -4194,6 +4194,11 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
   }
   if (op.notFoundLinks !== undefined) setNotFoundLinks(state, op.notFoundLinks);
   if (op.notFoundLinkText) relabelNotFoundLink(state, op.notFoundLinkText);
+  // The site-wide Hide from search engines (shared/seo.ts siteNoindex) is stored only while on; pages keep their own.
+  if (op.noindex !== undefined) {
+    if (op.noindex) s.noindex = true;
+    else delete s.noindex;
+  }
   // Agentic discovery (shared/llms.ts): each setting is stored only while it differs from its default (llmsTxt below).
   if (op.llmsFull !== undefined) {
     if (op.llmsFull) s.llmsFull = true;

@@ -369,7 +369,10 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
   const stop = await opts.beforeUpload?.();
   if (stop) return stop;
   if (opts.signal.aborted) return cancelled;
-  opts.stage('upload', 0, files.length);
+  // A full site's count is the adapter's to say: what it uploads is not the build's files one for one (Netlify zips the
+  // server code into functions).
+  if (artifact) opts.stage('upload');
+  else opts.stage('upload', 0, files.length);
   let outcome: DeployOutcome;
   const request = {
     accountId: opts.accountId,

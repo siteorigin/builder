@@ -1,5 +1,5 @@
 /**
- * Publishing straight to Cloudflare Pages (#2494), against a fake of Cloudflare's API (fake-cloudflare.ts) and no
+ * Publishing a static site straight to Cloudflare Pages (#2494; full sites in Workers: hosting-cloudflare-workers.test.ts), against a fake of Cloudflare's API (fake-cloudflare.ts) and no
  * network: the token is checked and the accounts it may publish Pages in are found, across pages of them; projects
  * are listed and made under a name Cloudflare accepts; a website goes up by Direct Upload, sending only the files
  * Cloudflare is missing, one batch at a time, with `_headers` and `_redirects` beside the manifest, and is followed
@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { blake3 } from '@noble/hashes/blake3';
 import { bytesToHex } from '@noble/hashes/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assetKey, BUCKET_FILES, contentTypeOf, createCloudflarePagesAdapter, DEPLOY_WAIT_MS, pagesProjectName } from '../../src/main/hosting/cloudflare';
+import { assetKey, BUCKET_FILES, contentTypeOf, createCloudflareAdapter, DEPLOY_WAIT_MS, pagesProjectName } from '../../src/main/hosting/cloudflare';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
 import { HostingError, type DeployFile, type DeployRequest } from '../../src/main/hosting/provider';
 import { publicHttpsUrl } from '../../src/main/hosting/binding';
@@ -49,7 +49,7 @@ function setup() {
   const cf = fakeCloudflare({ token: TOKEN, now: time.now });
   cf.accounts.push({ id: ACCOUNT, name: 'Bookshop Ltd' });
   cf.projects.set(ACCOUNT, [{ name: 'bookshop', subdomain: 'bookshop-4xk.pages.dev' }]);
-  const adapter = createCloudflarePagesAdapter({ fetch: cf.fetch, now: time.now, sleep: time.sleep });
+  const adapter = createCloudflareAdapter({ fetch: cf.fetch, now: time.now, sleep: time.sleep });
   return { cf, adapter, time };
 }
 
@@ -150,7 +150,7 @@ describe('connecting a Cloudflare API token', () => {
     expect(cf.requests.every((r) => r.auth === TOKEN && !r.path.includes(TOKEN))).toBe(true);
   });
 
-  it('offers every account of a token that spans several, across pages, and only those it may publish Pages in', async () => {
+  it('offers every account of a token that spans several, across pages, and only those it may publish Pages or Workers in', async () => {
     const { cf, adapter } = setup();
     cf.pageCap = 2;
     const [readOnly, denied, empty] = ['b', 'c', 'd'].map((c) => c.repeat(32));
@@ -159,6 +159,8 @@ describe('connecting a Cloudflare API token', () => {
     cf.projects.set(readOnly, [{ name: 'client', subdomain: 'client.pages.dev' }]);
     cf.readOnly.add(readOnly);
     cf.denied.add(denied);
+    // Neither may use Workers either: with Workers, each would be offered for a full site.
+    cf.workersDenied.add(readOnly).add(denied);
     // Code 9109 in Cloudflare's words for a missing permission: that account is left out, the token is not refused.
     const unauthorized = 'f'.repeat(32);
     cf.accounts.push({ id: unauthorized, name: 'Other team' });
@@ -194,7 +196,7 @@ describe('connecting a Cloudflare API token', () => {
     expect(cf.requests.filter((r) => r.path.endsWith('/upload-token'))).toHaveLength(3);
   });
 
-  it('refuses a token Cloudflare does not accept, one that reaches no account, and one with no Pages permission anywhere', async () => {
+  it('refuses a token Cloudflare does not accept, one that reaches no account, and one with no Pages or Workers permission anywhere', async () => {
     const { cf, adapter } = setup();
     // An unknown token: 403 with code 9109, as Cloudflare answers it.
     const refused = await failure(adapter.verifyToken('cfut_wrong_token_9xY2kL4mN6pQ8rS0tU'));
@@ -212,7 +214,10 @@ describe('connecting a Cloudflare API token', () => {
     cf.denied.add(ACCOUNT);
     cf.readOnly.add(OTHER);
     cf.projects.set(OTHER, [{ name: 'agency', subdomain: 'agency.pages.dev' }]);
-    expect(await failure(adapter.verifyToken(TOKEN))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Account › Cloudflare Pages › Edit') });
+    cf.workersDenied.add(ACCOUNT).add(OTHER);
+    const neither = await failure(adapter.verifyToken(TOKEN));
+    expect(neither).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('Account › Cloudflare Pages › Edit') });
+    expect(neither.message).toContain('Account › Workers Scripts › Edit');
 
     cf.accounts.splice(0);
     expect(await failure(adapter.verifyToken(TOKEN))).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('does not reach any account') });
@@ -254,6 +259,7 @@ describe('connecting a Cloudflare API token', () => {
     for (let i = 0; i < 2000; i++) cf.accounts.push({ id: `${i}`.padStart(32, 'a'), name: `Account ${i}` });
     cf.denied = new Set(cf.accounts.map((a) => a.id));
     cf.denied.delete(cf.accounts[1999].id);
+    cf.workersDenied = new Set(cf.denied);
     expect((await adapter.verifyToken(TOKEN)).accounts).toEqual([{ id: cf.accounts[1999].id, name: 'Account 1999' }]);
     expect(cf.requests.filter((r) => r.path.startsWith('/accounts?'))).toHaveLength(40);
 
@@ -316,15 +322,17 @@ describe('Cloudflare Pages projects', () => {
     expect(cf.requests).toHaveLength(before);
   });
 
-  it('takes a static site in a Pages project alone, and makes no Worker', async () => {
+  it('takes a static site in a Pages project alone, and a full site with its variables in a Worker alone', async () => {
     const { cf, adapter } = setup();
-    // Direct Upload sends no Functions: a full site, and the variables its endpoints read, are not claimed.
-    expect(adapter.capabilities).toEqual({ targets: { pages: { modes: ['static'], env: false } } });
-    expect(adapter.deployServer).toBeUndefined();
-    expect(adapter.listEnv).toBeUndefined();
-    expect(adapter.setEnv).toBeUndefined();
+    // Direct Upload sends no Functions: a Pages project takes a static site, and has no variables to set.
+    expect(adapter.capabilities).toEqual({ targets: { pages: { modes: ['static'], env: false }, worker: { modes: ['full'], env: true } } });
+    expect(typeof adapter.deployServer).toBe('function');
+    expect(typeof adapter.listEnv).toBe('function');
+    expect(typeof adapter.setEnv).toBe('function');
     const before = cf.requests.length;
-    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Bookshop api', kind: 'worker' }))).toMatchObject({ code: 'unsupported-target' });
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: 'Bookshop', kind: 'site' }))).toMatchObject({ code: 'unsupported-target' });
+    expect(await failure(adapter.listEnv!(TOKEN, { accountId: ACCOUNT, kind: 'pages', siteId: 'bookshop' }, ['API_KEY']))).toMatchObject({ code: 'unsupported-target' });
+    expect(await failure(adapter.setEnv!(TOKEN, { accountId: ACCOUNT, kind: 'pages', siteId: 'bookshop' }, 'API_KEY', 'mail-api-value-0123456789abcdef'))).toMatchObject({ code: 'unsupported-target' });
     expect(cf.requests).toHaveLength(before);
   });
 
