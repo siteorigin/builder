@@ -63,28 +63,32 @@ function scalar(raw: string): string | boolean | null {
   return plain;
 }
 
-/** A setting's name in TOML: bare or quoted. */
+/** A setting's name the import keeps. */
 const TOML_NAME = /^(?:[A-Za-z_][\w-]*|"[^"]+"|'[^']+')$/;
-/** A TOML line giving a value: its name (dotted ones among them) and what follows the `=`. */
-const TOML_SETTING = /^((?:[A-Za-z_][\w-]*|"[^"]+"|'[^']+')(?:\s*\.\s*(?:[A-Za-z_][\w-]*|"[^"]+"|'[^']+'))*)\s*=\s*(.*)$/;
+/** A TOML line giving a value: its name, as TOML allows one (dotted, a number, empty quotes), and what follows the `=`. */
+const TOML_SETTING = /^((?:[\w-]+|"(?:[^"\\]|\\.)*"|'[^']*')(?:\s*\.\s*(?:[\w-]+|"(?:[^"\\]|\\.)*"|'[^']*'))*)\s*=\s*(.*)$/;
+/** A YAML line at the settings' own margin that gives a setting. */
+const YAML_SETTING = /^[A-Za-z_][\w-]*\s*:(\s|$)/;
 
 /** The line a value running over several lines ends on, and what it holds: null when that could not be read. */
 type Span = { value: string | null; end: number };
 
 /**
- * A value in brackets, `start` being what follows its setting on line `at`: put on one line, its comments gone.
- * Brackets and `#` inside quotes are words. Null when it is never closed. In TOML, a setting met where an item should
- * be ends an unclosed list before it; in YAML that line could be a map's item, so nothing after it is trusted.
+ * A value in brackets, `start` opening it on line `at`: put on one line, its comments gone. Brackets and `#` inside
+ * quotes are words. Null when it is never closed, a setting met where an item should be among those cases: a later
+ * bracket can't be trusted to be its own.
  */
 function bracketed(lines: string[], at: number, start: string, toml: boolean): Span | null {
   const parts: string[] = [];
-  let depth = 0;
+  // The brackets still open, innermost last.
+  const open: string[] = [];
   let quote = '';
   // The last mark that was not space: a quote opens text only where an item can begin.
   let last = '';
   for (let k = at; k < lines.length; k++) {
     const s = (k === at ? start : lines[k]).trim();
-    if (toml && k > at && depth === 1 && !quote && TOML_SETTING.test(s)) return { value: null, end: k - 1 };
+    // A TOML inline table holds settings of its own; a list never does.
+    if (k > at && !quote && (toml ? open.at(-1) === '[' && TOML_SETTING.test(s) : YAML_SETTING.test(lines[k]))) return null;
     let j = 0;
     for (; j < s.length; j++) {
       const c = s[j];
@@ -100,13 +104,18 @@ function bracketed(lines: string[], at: number, start: string, toml: boolean): S
       }
       if (c === '#' && (toml || !j || /\s/.test(s[j - 1]))) break;
       if (/\s/.test(c)) continue;
+      // A YAML tag or anchor comes before an item, which a quote may still open.
+      if (!toml && (c === '!' || c === '&') && '[{,:'.includes(last)) {
+        while (j + 1 < s.length && !/[\s,[\]{}]/.test(s[j + 1])) j++;
+        continue;
+      }
       if ((c === '"' || c === "'") && (toml ? '[{,=' : '[{,:').includes(last)) {
         quote = toml && s.startsWith(c.repeat(3), j) ? c.repeat(3) : c;
         j += quote.length - 1;
         continue;
       }
-      if (c === '[' || c === '{') depth++;
-      else if ((c === ']' || c === '}') && !--depth) {
+      if (c === '[' || c === '{') open.push(c);
+      else if ((c === ']' || c === '}') && (open.pop(), !open.length)) {
         const rest = s.slice(j + 1).trim();
         parts.push(s.slice(0, j + 1), rest.startsWith('#') ? '' : rest);
         return { value: parts.filter(Boolean).join(' '), end: k };
@@ -201,10 +210,18 @@ function readYaml(raw: string[], first: number): Read {
     const key = keyName(m[1]);
     const at = first + i;
     const raw = m[2] ?? '';
-    // A list in brackets is read to where it closes, so none of its lines is taken for a setting.
+    // A list in brackets is read to where it closes, so none of its lines is taken for a setting. It may open on the
+    // line after its name, as formatters wrap a long one.
+    let from = i;
+    if (!raw.trim()) {
+      let next = i + 1;
+      while (next < lines.length && (!lines[next].trim() || /^\s*#/.test(lines[next]))) next++;
+      if (/^\s+\[/.test(lines[next] ?? '')) from = next;
+    }
+    const opening = (from === i ? raw : lines[from]).trim();
     let list: Span | null = null;
-    if (raw.trim().startsWith('[')) {
-      list = bracketed(lines, i, raw, false);
+    if (opening.startsWith('[')) {
+      list = bracketed(lines, from, opening, false);
       if (!list) {
         neverClosed(key, 'list', at, problems, unreadable);
         break;
@@ -264,10 +281,11 @@ function readToml(lines: string[], first: number): Read {
     const raw = m?.[2] ?? '';
     // A value over several lines is read to where it closes (a dotted name's too, though it is not kept), so none of
     // its lines is taken for a setting or a table.
-    const kind = raw.startsWith('[') ? 'list' : /^("""|''')/.test(raw) ? 'value' : null;
+    // An inline table is read to its end the same way, and not kept.
+    const kind = raw.startsWith('[') ? 'list' : /^(\{|"""|''')/.test(raw) ? 'value' : null;
     let span: Span | null = null;
     if (kind) {
-      span = kind === 'list' ? bracketed(lines, i, raw, true) : tripleQuoted(lines, i, raw);
+      span = kind === 'list' || raw.startsWith('{') ? bracketed(lines, i, raw, true) : tripleQuoted(lines, i, raw);
       if (!span) {
         neverClosed(name ?? namedIn(line) ?? 'a setting', kind, at, problems, unreadable);
         break;
@@ -286,7 +304,7 @@ function readToml(lines: string[], first: number): Read {
       continue;
     }
     if (span) {
-      const value = kind === 'list' ? flowList(span.value ?? '') : span.value;
+      const value = kind === 'list' ? flowList(span.value ?? '') : raw.startsWith('{') ? null : span.value;
       if (value !== null) data[name] = value;
       else (problems.push(`line ${at}: ${name} holds a ${kind} that could not be read`), unreadable.add(name));
       continue;
