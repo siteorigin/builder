@@ -374,6 +374,31 @@ describe('syncing a source into a project', () => {
     expect(s.state.assets.assets[record.id]).toBeDefined();
   });
 
+  it('takes a removed field’s values from its synced entries, gives them back with Undo, and leaves the next sync nothing to put back (#2246)', async () => {
+    const { s, world, deps } = await setup();
+    const ana = syncedEntryId('people', '1', () => false);
+    world.records = [person('1', 'Ana'), person('2', 'Ben')];
+    await expect(syncSource(deps, 'people')).resolves.toMatchObject({ ok: true, created: 2 });
+    const synced = structuredClone(s.state.collections.team.entries);
+    expect(synced[ana].values).toEqual({ role: 'Maker' });
+    // As Collection settings saves it, once the author agrees to remove what the entries hold.
+    const removed = await s.apply({ operations: [{ type: 'collection.update', collectionId: 'team', fields: {} }] }, { label: 'Remove Role' });
+    expect(removed.error?.message).toBeUndefined();
+    expect(s.state.collections.team.settings.sourceId).toBe('people');
+    expect(s.state.collections.team.entries[ana]).toMatchObject({ values: {}, source: synced[ana].source });
+    expect((await readState(s.dir)).collections.team.entries[ana].values).toEqual({});
+    const undo = await s.undo();
+    expect(undo.error?.message).toBeUndefined();
+    expect(s.state.collections.team.entries).toEqual(synced);
+    expect(s.state.collections.team.settings.fields).toHaveProperty('role');
+    const redo = await s.redo();
+    expect(redo.error?.message).toBeUndefined();
+    expect(s.state.collections.team.entries[ana].values).toEqual({});
+    // The source's records as they were: nothing to write.
+    await expect(syncSource(deps, 'people')).resolves.toMatchObject({ ok: true, created: 0, updated: 0 });
+    expect(s.state.collections.team.entries[ana].values).toEqual({});
+  });
+
   it('takes back a restored version’s synced entries with Undo, and puts them back with Redo (#1474)', async () => {
     const { s, world, deps } = await setup();
     const ana = syncedEntryId('people', '1', () => false);

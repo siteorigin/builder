@@ -519,14 +519,73 @@ describe('a synced collection', () => {
     expect(validateOperation({ type: 'collection.update', collectionId: 'team', sourceId: 'other' })).not.toMatchObject({ ok: true });
   });
 
-  it('refuses any other change to its entries while it stays synced: fields, groupings, its removal', () => {
+  it('settles its entries on a field or grouping taken from it while it stays synced, and nothing else (#2246)', () => {
+    const phone = { type: 'string', label: 'Phone' } as const;
+    const team = run(
+      studio(),
+      {
+        type: 'collection.update',
+        collectionId: 'team',
+        fields: { role: { type: 'string', label: 'Role' }, phone },
+        taxonomies: { office: { label: 'Office', terms: { cpt: { label: 'Cape Town' }, jhb: { label: 'Johannesburg' } } }, level: { label: 'Level', terms: { senior: { label: 'Senior' } } } }
+      },
+      { type: 'entry.update', collectionId: 'team', entryId: 'en_ruiz', values: { phone: '021 555' }, terms: { office: ['cpt', 'jhb'], level: ['senior'] } }
+    );
+    team.collections.team.settings.sourceId = 'people-api';
+    // A field taken away takes its values with it, the collection still synced and every other detail as it was.
+    const noRole = run(team, { type: 'collection.update', collectionId: 'team', fields: { phone } });
+    expect(noRole.collections.team.settings.sourceId).toBe('people-api');
+    expect(noRole.collections.team.entries.en_ruiz).toMatchObject({ title: 'Ana Ruiz', values: { phone: '021 555' }, terms: { office: ['cpt', 'jhb'], level: ['senior'] } });
+    // A grouping its filings, and a term its own.
+    expect(run(team, { type: 'collection.update', collectionId: 'team', taxonomies: { level: team.collections.team.settings.taxonomies.level } }).collections.team.entries.en_ruiz.terms).toEqual({ level: ['senior'] });
+    expect(run(team, { type: 'collection.removeTerm', collectionId: 'team', taxonomyId: 'office', termId: 'cpt' }).collections.team.entries.en_ruiz.terms).toEqual({ office: ['jhb'], level: ['senior'] });
+    // A grouping an entry is filed under nothing in says no more than none: it stands in the way of nothing.
+    const unfiled = structuredClone(team);
+    unfiled.collections.team.entries.en_okafor.terms = { office: [] };
+    expect(run(unfiled, { type: 'collection.removeTerm', collectionId: 'team', taxonomyId: 'office', termId: 'cpt' }).collections.team.entries.en_ruiz.terms).toEqual({ office: ['jhb'], level: ['senior'] });
+    // A field kept, relabelled, keeps every value.
+    expect(run(team, { type: 'collection.update', collectionId: 'team', fields: { role: { type: 'string', label: 'Position' } } }).collections.team.entries.en_ruiz.values).toEqual({ role: 'Architect' });
+    // Anything more is still the source's to say: an entry edited beside it, a value or filing it did not have.
+    expect(() => apply(team, [{ type: 'collection.update', collectionId: 'team', fields: {} }, { type: 'entry.update', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana' }])).toThrow(/synced from an external source, so its entries are read-only here/);
+    expect(() => apply(team, [{ type: 'collection.update', collectionId: 'team', fields: {} }, { type: 'entry.update', collectionId: 'team', entryId: 'en_okafor', terms: { office: ['jhb'] } }])).toThrow(/synced from an external source, so its entries are read-only here/);
+    // Taken away and given back in the same change, its value is no longer the one the source wrote.
+    expect(() =>
+      apply(team, [
+        { type: 'collection.update', collectionId: 'team', fields: {} },
+        { type: 'collection.update', collectionId: 'team', fields: { role: { type: 'string', label: 'Role' } } },
+        { type: 'entry.update', collectionId: 'team', entryId: 'en_ruiz', values: { role: 'Engineer' } }
+      ])
+    ).toThrow(/synced from an external source, so its entries are read-only here/);
+    expect(() =>
+      apply(team, [
+        { type: 'collection.update', collectionId: 'team', fields: {} },
+        { type: 'collection.update', collectionId: 'team', fields: { role: { type: 'string', label: 'Role' } } }
+      ])
+    ).toThrow(/would change the entries of the Team collection/);
+    // Through the check alone too: a retired value taken from an entry that kept something else changed.
+    const edited = structuredClone(noRole);
+    edited.collections.team.entries.en_okafor.title = 'Ben O.';
+    expect(syncedEntryChange(team, edited)).toMatch(/would change the entries of the Team collection/);
+    expect(syncedEntryChange(team, noRole)).toBeNull();
+    // An undo of it gives back what the entries held there, with the field, and nothing more.
+    expect(syncedEntryChange(noRole, team)).toBeNull();
+    expect(syncedEntryChange(edited, team)).toMatch(/would change the entries of the Team collection/);
+    // Synced from another source by then, its entries are that source's.
+    const elsewhere = structuredClone(noRole);
+    elsewhere.collections.team.settings.sourceId = 'other-api';
+    expect(syncedEntryChange(team, elsewhere)).toMatch(/would change the entries of the Team collection/);
+    // A term given another ID moves every filing under it: the source's to say.
+    expect(() => apply(team, [{ type: 'collection.renameTerm', collectionId: 'team', taxonomyId: 'office', termId: 'cpt', label: 'Cape Town CBD', newTermId: 'cbd' }])).toThrow(/would change the entries of the Team collection/);
+    // A filing under a term the collection no longer had is no part of what the change takes away.
+    const stale = structuredClone(team);
+    stale.collections.team.entries.en_okafor.terms = { office: ['gone'] };
+    expect(() => apply(stale, [{ type: 'collection.update', collectionId: 'team', fields: {} }])).toThrow(/would change the entries of the Team collection/);
+  });
+
+  it('refuses any other change to its entries while it stays synced: its removal', () => {
     const s = studio();
     const team = run(s, { type: 'collection.update', collectionId: 'team', taxonomies: { office: { label: 'Office', terms: { cpt: { label: 'Cape Town' } } } } }, { type: 'entry.update', collectionId: 'team', entryId: 'en_ruiz', terms: { office: ['cpt'] } });
     team.collections.team.settings.sourceId = 'people-api';
-    const synced = /entries of the Team collection, which is synced from an external source, so they are read-only here/;
-    // A field taken away would take its value from an entry; a term, its filing.
-    expect(() => apply(team, [{ type: 'collection.update', collectionId: 'team', fields: {} }])).toThrow(synced);
-    expect(() => apply(team, [{ type: 'collection.removeTerm', collectionId: 'team', taxonomyId: 'office', termId: 'cpt' }])).toThrow(synced);
     expect(() => apply(team, [{ type: 'collection.remove', collectionId: 'projects' }, { type: 'collection.remove', collectionId: 'team' }])).toThrow(/Detach it from the source before removing it/);
     // Nor made again under its ID in the same change, which a check of the outcome alone would take for a detach.
     expect(() => apply(team, [{ type: 'collection.remove', collectionId: 'projects' }, { type: 'collection.remove', collectionId: 'team' }, { type: 'collection.create', collectionId: 'team' }])).toThrow(/Detach it from the source/);

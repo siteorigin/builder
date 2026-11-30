@@ -971,10 +971,11 @@ function sameValue(a: unknown, b: unknown): boolean {
 
 /**
  * Why going from `before` to `after` changes what a synced collection's entries say, or null: a collection synced
- * afterwards whose entries differ from what they were (a field or grouping taken from them, a term renamed on them, a
- * picture replaced in them; an undo of an edit made before a sync, or one that attaches it again as it takes an edit
- * back). The source is where they change, and its next sync would put back what it says. Its settings (its layout,
- * its order) stay the author's; a collection detached by the change, or made by it, is local. Removing a synced
+ * afterwards whose entries differ from what they were (a term renamed on them, a picture replaced in them; an undo of
+ * an edit made before a sync, or one that attaches it again as it takes an edit back). The source is where they change,
+ * and its next sync would put back what it says. Its settings (its layout, its order, its fields and groupings) stay
+ * the author's, and a field or grouping taken from it takes what its entries held there with it (#2246); a collection
+ * detached by the change, or made by it, is local. Removing a synced
  * collection is refused on its own (see collectionRemove). `except` leaves out a collection, or several: the one a sync
  * writes, or those only restores of saved versions change (#1474). Worded to follow "This" or "it".
  */
@@ -1007,12 +1008,48 @@ function sameEntriesBut(before: Record<string, EntryDoc>, after: Record<string, 
   });
 }
 
+/**
+ * Whether `less` is `full` with only what fields and groupings `fullSettings` has and `lessSettings` does not held
+ * taken from its entries (see settleEntries): the same entries, each holding what it held but for the values of those
+ * fields and its filings under those groupings or terms. Anything else, a stale filing included, still counts.
+ */
+function lessRetired(full: Collection, less: Collection): boolean {
+  const ids = Object.keys(less.entries);
+  if (ids.length !== Object.keys(full.entries).length) return false;
+  const fields = full.settings.fields ?? {};
+  const kept = less.settings.fields ?? {};
+  const taxonomies = full.settings.taxonomies ?? {};
+  const keptTaxonomies = less.settings.taxonomies ?? {};
+  const retiredTerm = (tax: string, term: string) => Object.hasOwn(taxonomies, tax) && Object.hasOwn(taxonomies[tax].terms, term) && !(Object.hasOwn(keptTaxonomies, tax) && Object.hasOwn(keptTaxonomies[tax].terms, term));
+  return ids.every((id) => {
+    const f = own(full.entries, id);
+    if (!f) return false;
+    const values = Object.fromEntries(Object.entries(f.values ?? {}).filter(([name]) => !(Object.hasOwn(fields, name) && !Object.hasOwn(kept, name))));
+    // Filed under nothing, a grouping says what no filing there does, on either side.
+    const filed = (terms: EntryDoc['terms'], keep: (tax: string, t: string) => boolean) =>
+      Object.fromEntries(
+        Object.entries(terms ?? {}).flatMap(([tax, termIds]) => {
+          if (!Array.isArray(termIds)) return [[tax, termIds]];
+          const left = termIds.filter((t) => keep(tax, t));
+          return left.length ? [[tax, left]] : [];
+        })
+      );
+    const { values: _v, terms: ft, ...rest } = f;
+    const { values: lv, terms: lt, ...lrest } = less.entries[id];
+    return sameValue(rest, lrest) && sameValue(values, lv ?? {}) && sameValue(filed(ft, (tax, t) => !retiredTerm(tax, t)), filed(lt, () => true));
+  });
+}
+
 export function syncedEntryChange(before: ProjectState, after: ProjectState, except?: string | ReadonlySet<string>): string | null {
   const excepted = (id: string) => (typeof except === 'string' ? id === except : !!except?.has(id));
   for (const c of Object.values(after.collections ?? {})) {
     if (!isSyncedCollection(c?.settings) || excepted(c.settings.id)) continue;
     const was = own(before.collections ?? {}, c.settings.id);
     if (!was || sameValue(was.entries, c.entries)) continue;
+    // Synced from the same source throughout, with only what a field or grouping taken from it held taken from its
+    // entries (#2246), or given back with the field or grouping by an undo of that: the fields and groupings are the
+    // author's, and a sync writes what its source says only into those the collection has.
+    if (was.settings.sourceId === c.settings.sourceId && (lessRetired(was, c) || lessRetired(c, was))) continue;
     // Attached again as it was detached (an undo of Detach): the very same entries, each given back only where it came
     // from, by the source it is attached to.
     if (!isSyncedCollection(was.settings) && sameEntriesBut(was.entries, c.entries, c.settings.sourceId!)) continue;
