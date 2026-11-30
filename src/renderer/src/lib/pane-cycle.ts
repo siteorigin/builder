@@ -44,7 +44,8 @@ const last = new WeakMap<Document, Partial<Record<Pane, HTMLElement>>>();
 export function notePaneFocus(el: Element | null): void {
   const pane = paneOf(el);
   // The page itself is remembered as the canvas around it: its own controls are the site's.
-  if (!pane || !(el instanceof HTMLElement) || el instanceof HTMLIFrameElement) return;
+  // Nor a view's holder, focused only for want of a control: once it has one, F6 lands there instead.
+  if (!pane || !(el instanceof HTMLElement) || el instanceof HTMLIFrameElement || el.matches('.post-writer-holder, .seo-view-holder')) return;
   const doc = el.ownerDocument;
   last.set(doc, { ...last.get(doc), [pane]: el });
 }

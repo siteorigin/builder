@@ -626,7 +626,7 @@ export function Editor() {
       // F6 is the capture listener's alone (onPaneKey), with or without a modifier.
       if (e.key === 'F6') return;
       // The code editor keeps Cmd/Ctrl+/ for commenting lines, even where it has nothing to comment.
-      if (mod && e.key === '/' && (e.defaultPrevented || e.altKey || (e.target as Element | null)?.closest?.('.cm-editor'))) return;
+      if (mod && e.key === '/' && !askAi && (e.defaultPrevented || e.altKey || (e.target as Element | null)?.closest?.('.cm-editor'))) return;
       if (typing && !history && !askAi && !(mod && ['k', 'e', 's', '\\', '|', '/'].includes(e.key.toLowerCase())) && !(mod && e.shiftKey && e.key.toLowerCase() === 'f')) return;
       // Delete removes the canvas selection only from the canvas, Layers or the Insert tile that just made it, never
       // from a button or row in another panel (an Assets tile, a page row) (lib/clip-keys).

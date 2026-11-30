@@ -142,6 +142,9 @@ describe.skipIf(!browserInstalled)('F6 moves between the editor’s panes', { ti
     await page.evaluate(`document.getElementById('writer').remove(); document.querySelector('.canvas-holder').inert = true; document.querySelector('.post-writer-holder').hidden = false`);
     await page.locator('#row').focus();
     expect(await walk('F6', 2)).toEqual(['writer-view', 'tab-inspect']);
+    // A post opened in it since: F6 lands on its text, not on the view it landed on before.
+    await page.evaluate(`const t = document.createElement('textarea'); t.id = 'writer'; document.querySelector('.post-writer-holder').append(t)`);
+    expect(await walk('Shift+F6', 1)).toEqual(['writer']);
   });
 
   it('falls back past the mark to the first toolbar control when there is no title', async () => {
