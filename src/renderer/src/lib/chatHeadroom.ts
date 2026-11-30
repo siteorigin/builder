@@ -34,7 +34,10 @@ export interface HeadroomInput {
   draft: string;
   /** What a request replays of the conversation before it (see `replayedWords`). */
   history: readonly string[];
-  /** The request may build pages (This page or Whole site), so it carries the page tools and the page's sections. */
+  /**
+   * The request carries more than the small tools: it may build pages (This page or Whole site), or it is about layers
+   * selected together, which take the general operations.
+   */
   pageTools: boolean;
   /** The context size set in Settings, or null to read it from the server. */
   contextWindow: number | null;
