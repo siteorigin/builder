@@ -208,10 +208,10 @@ export async function copyFresh(from: string, to: string) {
  * A file in `siteorigin/` named after the brief: the brief itself, or a copy an editor or a file manager left beside it
  * (`brief.json~`, `.brief.json.swp`, `.#brief.json`, `#brief.json#`, `brief.json.bak`, `brief (1).json`,
  * `Copy of brief.json`, `brief (conflicted copy).json`), which can hold notes the author has since taken out. A file
- * named for something else's brief (`client-brief.json`) is not one. Without case: on a case-insensitive disk, another spelling
+ * of the project's own (`client-brief.json`, `brief-data.json`) is not one. Without case: on a case-insensitive disk, another spelling
  * is the same file.
  */
-const BRIEF_COPY_RE = /^siteorigin\/[.#~$_]*(?:copy of )?brief(?![a-z])[^/]*\.json(?:[~#]|\.[^/]+)?$/i;
+const BRIEF_COPY_RE = /^siteorigin\/(?:[.#~$_]|copy (?:\(\d+\) )?of )*brief(?=[. (#~_\d]|-(?:\d|copy|backup|old))[^/]*\.json(?![a-z])[^/]*$/i;
 
 /** Is `p` the project brief of the project in `root`, or a copy of it an editor left beside it? */
 export function isProjectBrief(root: string, p: string): boolean {

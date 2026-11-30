@@ -279,11 +279,12 @@ describe('copies of the project', () => {
   });
 
   it('know the brief, and copies an editor left beside it, by its path whatever its case, and nothing else by it', () => {
-    for (const name of ['brief.json', 'brief.json~', '.brief.json.swp', '#brief.json#', 'brief.json.bak', 'Brief.JSON~', '.Brief.json.SWP', '.#brief.json', 'brief (1).json', 'brief(2).json', 'Copy of brief.json', 'brief - Copy.json', 'brief - Copy (2).json', 'brief copy.json', 'brief copy 2.json', 'brief (1).json~', 'brief (conflicted copy).json', '.brief (1).json.swp', 'brief.sync-conflict-20260101.json']) expect(isProjectBrief('/p', join('/p', 'siteorigin', name)), name).toBe(true);
+    for (const name of ['brief.json', 'brief.json~', '.brief.json.swp', '#brief.json#', 'brief.json.bak', 'Brief.JSON~', '.Brief.json.SWP', '.#brief.json', 'brief (1).json', 'brief(2).json', 'Copy of brief.json', 'brief - Copy.json', 'brief - Copy (2).json', 'brief copy.json', 'brief copy 2.json', 'brief (1).json~', 'brief (conflicted copy).json', '.brief (1).json.swp', 'brief.sync-conflict-20260101.json', 'Copy of Copy of brief.json', 'Copy (2) of brief.json', 'brief.json (backup)', 'brief-backup.json']) expect(isProjectBrief('/p', join('/p', 'siteorigin', name)), name).toBe(true);
     expect(isProjectBrief('/p', join('/p', 'SiteOrigin', 'Brief.JSON'))).toBe(true);
     // A file of the author's own that only mentions a brief is not one.
     expect(isProjectBrief('/p', join('/p', 'siteorigin', 'client-brief.json'))).toBe(false);
     expect(isProjectBrief('/p', join('/p', 'siteorigin', 'brief.jsonc'))).toBe(false);
+    for (const own of ['brief-data.json', 'briefing.json']) expect(isProjectBrief('/p', join('/p', 'siteorigin', own)), own).toBe(false);
     expect(isProjectBrief('/p', join('/p', 'brief.json'))).toBe(false);
     expect(isProjectBrief('/p', join('/p', 'siteorigin', 'site.json'))).toBe(false);
     expect(isProjectBrief('/p', join('/p', 'siteorigin', 'pages', 'brief.json'))).toBe(false);

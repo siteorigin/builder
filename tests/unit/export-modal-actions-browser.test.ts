@@ -485,7 +485,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await box.isChecked()).toBe(false);
     await box.check();
     // The card says it goes with the notes, to whoever can't see the tick.
-    expect(await source.getAttribute('aria-describedby')).toBeTruthy();
+    expect(await page.evaluate<string[]>(`document.querySelector('.export-card.secondary').getAttribute('aria-describedby').split(' ').map((id) => document.getElementById(id)?.textContent)`)).toEqual(['Include the project brief and to-do list in the editable project']);
     // The folder chooser cancelled, then an export that fails: the choice stays for another try.
     await exportOnce(1);
     expect(await box.isChecked()).toBe(true);
@@ -518,6 +518,18 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.evaluate(`window.__setOpening('w1')`);
     expect(await notesBox('the to-do list').isChecked()).toBe(false);
     await page.locator('.export-card.secondary').click();
+    await expect.poll(() => page.evaluate<unknown[][]>('window.__calls')).toEqual([['folder']]);
+  });
+
+  it('sends nothing the tick no longer names once the edits still saving have landed (#2194)', async () => {
+    const both = withNotes('blank');
+    const { brief: _brief, ...listed } = both;
+    await open(1480, 920, { quiet: true, bridge: NOTES_BRIDGE, state: listed });
+    await notesBox('the to-do list').check();
+    await page.evaluate('void (window.__release = window.__holdEdits())');
+    await page.locator('.export-card.secondary').click();
+    await page.evaluate(`window.__setProject(${JSON.stringify(both)})`);
+    await page.evaluate('window.__release()');
     await expect.poll(() => page.evaluate<unknown[][]>('window.__calls')).toEqual([['folder']]);
   });
 

@@ -252,6 +252,9 @@ describe('exporting a project with a draft', () => {
     expect(notesIn(listOnly.path!)).toEqual(['tasks.json']);
     expect(listOnly.message).toMatch(/The to-do list is included/);
 
+    const briefOnly = await c.exportSourceTo(join(temp('out'), 'brief-only'), 'folder', { brief: true, tasks: false });
+    expect(notesIn(briefOnly.path!)).toEqual(['brief.json']);
+
     // The next export leaves them out again unless asked again.
     const after = await c.exportSourceTo(join(temp('out'), 'after'));
     expect(after.ok).toBe(true);

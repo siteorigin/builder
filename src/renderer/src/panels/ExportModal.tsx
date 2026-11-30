@@ -765,6 +765,9 @@ export function ExportModal() {
   useEffect(() => {
     if (consent && !includeNotes) setConsent(null);
   }, [consent, includeNotes]);
+  // The tick as it stands, for an export that asks the main process only after the edits still saving have landed.
+  const standing = useRef<ExportNotesConsent | null>(null);
+  standing.current = includeNotes ? consent : null;
   const notesOffer = holdsBrief ? (holdsTasks ? 'the project brief and to-do list' : 'the project brief') : holdsTasks ? 'the to-do list' : '';
   const notesHintId = useId();
   const linksId = useId();
@@ -910,7 +913,7 @@ export function ExportModal() {
         () => settleEdits(),
         async (): Promise<(ExportResult & { endpointsWarned?: true }) | null> => {
           if (getState().snapshot?.workspaceKey !== opening) return null;
-          if (!job) return await api.project.exportSource(format, ...(includeNotes ? [consent] : []));
+          if (!job) return await api.project.exportSource(format, ...(standing.current ? [standing.current] : []));
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
           // Checked again once the edits are saved (#2141): an endpoint the warning did not name when the export was
           // asked for (its scan still on its way, or a save that just took away its prerender) stops it before the
@@ -1154,7 +1157,7 @@ export function ExportModal() {
             <strong>Editable project</strong>
             {cardEnd('source', blocked)}
           </span>
-          <span className="export-card-line">Everything needed to edit your site, {formatWords}. Open it in SiteOrigin Builder for a backup, handover or class submission, or keep building it with standard developer tools.</span>
+          <span className="export-card-line">Your site’s editable project, {formatWords}. Open it in SiteOrigin Builder for a backup, handover or class submission, or keep building it with standard developer tools.</span>
           <span className="export-card-line export-card-photos">
             <MapPin aria-hidden /> <span>Photos stay exactly as imported, including any location they record.</span>
           </span>
