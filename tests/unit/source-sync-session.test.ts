@@ -328,8 +328,9 @@ describe('syncing a source into a project', () => {
     expect(spools()).toEqual([]);
     let let_go!: () => void;
     world.importGate = new Promise((r) => (let_go = r));
+    const imports = world.imports;
     const late = syncSource(deps, 'people');
-    await vi.waitFor(() => expect(world.imports).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(world.imports).toBeGreaterThan(imports));
     await s.apply({ operations: [{ type: 'site.update', description: 'Changed meanwhile' }] }, { label: 'Describe' });
     let_go();
     world.importGate = null;
