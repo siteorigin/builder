@@ -9,8 +9,17 @@
   .asset-host { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
   .panel-head .asset-add { flex: none; margin-left: auto; }
   /* Images, Fonts and Documents, each its own view: a long grid never buries the other two. */
-  .asset-sections.dock-tabs { height: 38px; gap: 0; padding: 0 4px; }
-  .asset-sections .dock-tab { gap: 3px; padding: 0 5px; height: 28px; }
+  .asset-sections.dock-tabs { height: 38px; gap: 0; padding: 0 4px; container-type: inline-size; overflow-x: auto; scrollbar-width: none; }
+  /* Five tabs share the bar: each keeps its whole label (the bar scrolls sideways at the very narrowest, never overlapping), and the longest word gives way to its short form below 300px. */
+  .asset-sections .dock-tab { flex: none; gap: 3px; padding: 0 5px; height: 28px; white-space: nowrap; }
+  .asset-sections .asset-tab-short, .asset-sections .asset-tab-short.sr-only { display: none; }
+  @container (max-width: 299px) {
+    .asset-sections .asset-tab-long { display: none; }
+    .asset-sections .dock-tab { padding: 0 4px; }
+    .asset-sections .asset-tab-short { display: inline; }
+    .asset-sections .asset-tab-short.sr-only { display: block; }
+  }
+  @container (max-width: 239px) { .asset-sections .dock-tab { padding: 0 3px; gap: 2px; } }
   .asset-sections .dock-tab[aria-selected='true']::after { bottom: -5px; }
   .asset-sections .dock-tab .asset-count { font-size: 12px; }
   .asset-sections .dock-tab svg.asset-tab-warn { width: 13px; height: 13px; color: var(--red); }
