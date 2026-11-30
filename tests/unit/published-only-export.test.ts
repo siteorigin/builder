@@ -167,6 +167,8 @@ describe('exporting the editable project with published content only (#2140)', (
     writeFileSync(join(dir, 'siteorigin/pages/pg_winter01.json.bak'), readFileSync(join(dir, 'siteorigin/pages/pg_winter01.json')));
     writeFileSync(join(dir, 'siteorigin/pages/Winter copy.json'), readFileSync(join(dir, 'siteorigin/pages/pg_winter01.json')));
     writeFileSync(join(dir, 'siteorigin/catalog.json'), '{"books":[]}');
+    writeFileSync(join(dir, 'siteorigin/assets-catalog.json'), '{"books":[]}');
+    writeFileSync(join(dir, 'siteorigin/Copy of brief.json'), JSON.stringify({ schemaVersion: 1, description: 'Our secret winter plans' }));
     const complete = join(temp('out'), 'complete');
     expect((await c.exportSourceTo(complete, 'folder')).ok).toBe(true);
     // The complete export copies it as the project has it.
@@ -175,6 +177,8 @@ describe('exporting the editable project with published content only (#2140)', (
     expect((await c.exportSourceTo(out, 'folder', { publishedOnly: true })).ok).toBe(true);
     expect(filesIn(join(out, 'siteorigin')).filter((f) => f.includes('pg_winter01') || f.includes('Winter copy'))).toEqual([]);
     expect(readFileSync(join(out, 'siteorigin/catalog.json'), 'utf8')).toBe('{"books":[]}');
+    expect(readFileSync(join(out, 'siteorigin/assets-catalog.json'), 'utf8')).toBe('{"books":[]}');
+    expect(existsSync(join(out, 'siteorigin/Copy of brief.json'))).toBe(false);
   });
 
   it('stops, delivering nothing, when the website uses a cropped picture’s original by its path', async () => {
