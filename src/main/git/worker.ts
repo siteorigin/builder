@@ -5,6 +5,10 @@
  */
 import type { GitReply, GitRequest } from './protocol';
 import { createGitService } from './service';
+import { trustSystemCAs } from './trust-system-ca';
+
+// Only the publishing worker talks HTTPS; the versions worker stays clear of reading certificate files.
+if (process.env.SITEORIGIN_GIT_SYSTEM_CA === '1') trustSystemCAs();
 
 const port = (process as unknown as { parentPort: { on: (e: 'message', cb: (ev: { data: GitRequest }) => void) => void; postMessage: (m: GitReply) => void } }).parentPort;
 
