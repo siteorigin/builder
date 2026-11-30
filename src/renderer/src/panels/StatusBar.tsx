@@ -10,14 +10,14 @@ import { isSampleFinding, keptSampleKey } from '@engine/sample-content';
 import { api, applyOps, confirmDialog, getState, keepSampleContent, keepSamples, setState, toast, undoSampleKeep, useStore } from '../store';
 import { refKey, type ElementRef, type ProjectState } from '@shared/types';
 import type { GuestRole } from '@shared/live/limits';
-import { breadcrumb, inDefinition, treeFor, type Crumb } from '../lib/model';
+import { breadcrumb, inDefinition, type Crumb } from '../lib/model';
 import { focusInspector } from '../lib/inspector-focus';
 import { saveFailureNotice } from '../lib/savestate';
 import { isRemoteOpening } from '../lib/remote-snapshot';
 import { aiHandoffOffered, guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { goToShellPart, groupCount, liveGroup, openAsset, openOutline, pageOutOfSight, selectPage } from '../lib/actions';
-import { destinationForDiagnostic, destinationLabel, layoutReachable } from '../lib/destinations';
+import { destinationForDiagnostic, destinationLabel, diagnosticTarget } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
 import { healthDiagnostics, sampleGroups, sampleInventory, sampleKindOf, type SampleArea, type SampleItem } from '../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
@@ -399,22 +399,6 @@ function assetLead(state: ProjectState, d: Diagnostic): { lead: string; rest: st
   const id = d.owner.id;
   const name = Object.hasOwn(state.assets.assets, id) ? state.assets.assets[id].name : undefined;
   return typeof name === 'string' && name && d.message.startsWith(`${name} `) ? { lead: name, rest: d.message.slice(name.length) } : null;
-}
-
-/**
- * The element a diagnostic is about, when it can be selected where it is: on a page, in the shared header or footer,
- * in a collection's layout, or in a reusable component's design.
- */
-export function diagnosticTarget(state: ProjectState, d: Diagnostic): ElementRef | null {
-  if (!d.nodeId || !d.owner || !['page', 'shell', 'template', 'archive', 'component'].includes(d.owner.kind)) return null;
-  const owner = d.owner as ElementRef['owner'];
-  // A theme's own design is not edited where it is (Component Studio edits a copy of it); an index layout only while
-  // the collection's index is shown.
-  if (owner.kind === 'component' && (!Object.hasOwn(state.components, owner.id) || state.components[owner.id].owner === 'theme')) return null;
-  if (owner.kind === 'archive' && !layoutReachable(state, owner)) return null;
-  const tree = treeFor(state, owner);
-  if (!tree || !Object.hasOwn(tree.nodes, d.nodeId)) return null;
-  return { owner, instancePath: [], nodeId: d.nodeId };
 }
 
 /**

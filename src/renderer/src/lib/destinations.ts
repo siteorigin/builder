@@ -1,5 +1,5 @@
 import type { Diagnostic, EditorDestination, ExportNote } from '@shared/api';
-import type { ComponentDefinition, GraphNode, ListItem, OwnerRef, ProjectState, ResponsiveScope, ResponsiveStyles } from '@shared/types';
+import type { ComponentDefinition, ElementRef, GraphNode, ListItem, OwnerRef, ProjectState, ResponsiveScope, ResponsiveStyles } from '@shared/types';
 import { RESPONSIVE_SCOPES, parseStyleScopeKey } from '@shared/types';
 import { findParent } from '@engine/tree';
 import { publicUrl } from '@shared/public-url';
@@ -115,6 +115,22 @@ function fieldDestination(state: ProjectState, d: Diagnostic): EditorDestination
   const inText = d.code === 'LINK_TO_DRAFT' && itemId === undefined && field === undefined && ((node.kind === 'text' && !!node.rich) || schema?.type === 'richtext');
   const control = d.code === 'ALT_MISSING' ? ('alt' as const) : inText ? ('text' as const) : undefined;
   return { kind: 'prop', owner, nodeId: d.nodeId, prop, ...(itemId !== undefined ? { itemId } : {}), ...(field !== undefined ? { field } : {}), ...(control ? { control } : {}) };
+}
+
+/**
+ * The element a diagnostic is about, when it can be selected where it is: on a page, in the shared header or footer,
+ * in a collection's layout, or in a reusable component's design.
+ */
+export function diagnosticTarget(state: ProjectState, d: Diagnostic): ElementRef | null {
+  if (!d.nodeId || !d.owner || !['page', 'shell', 'template', 'archive', 'component'].includes(d.owner.kind)) return null;
+  const owner = d.owner as OwnerRef;
+  // A theme's own design is not edited where it is (Component Studio edits a copy of it); an index layout only while
+  // the collection's index is shown.
+  if (owner.kind === 'component' && (!Object.hasOwn(state.components, owner.id) || state.components[owner.id].owner === 'theme')) return null;
+  if (owner.kind === 'archive' && !layoutReachable(state, owner)) return null;
+  const tree = treeFor(state, owner);
+  if (!tree || !Object.hasOwn(tree.nodes, d.nodeId)) return null;
+  return { owner, instancePath: [], nodeId: d.nodeId };
 }
 
 /** Whether a collection's index layout can be opened (only while the index is shown); any other place, true. */

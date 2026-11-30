@@ -113,7 +113,7 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
     if (!collection || !Object.hasOwn(collection.entries, dest.entryId)) return toast('That post is no longer on the site.', 'info');
     return void openEntryField(dest.collectionId, dest.entryId, dest.field, dest.picture);
   }
-  if (dest.kind === 'element') return showElement(snap.state, dest, sidebar);
+  if (dest.kind === 'element') return void showElement(snap.state, dest, sidebar);
   if (dest.kind === 'prop') return showField(snap.state, snap.workspaceKey, dest, sidebar);
   if (dest.kind === 'style') return showStyle(snap.state, dest, sidebar);
   const field = formDestinationField(snap.state, dest);

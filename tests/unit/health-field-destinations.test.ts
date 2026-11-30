@@ -10,8 +10,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { contentFieldHolding } from '@engine/content-field';
-import { destinationForDiagnostic, destinationLabel, styleDestination } from '../../src/renderer/src/lib/destinations';
-import { diagnosticTarget } from '../../src/renderer/src/panels/StatusBar';
+import { destinationForDiagnostic, destinationLabel, diagnosticTarget, styleDestination } from '../../src/renderer/src/lib/destinations';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const of = (s: ProjectState, code: string) => validateState(s).filter((d) => d.code === code);
