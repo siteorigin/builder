@@ -78,8 +78,8 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
     }
     return null;
   }
-  // An accessibility finding in a collection's layout: the element, in that layout.
-  if (ACCESSIBILITY_CODES.has(d.code) && d.owner && d.nodeId && (d.owner.kind === 'template' || d.owner.kind === 'archive')) return { kind: 'element', owner: { kind: d.owner.kind, id: d.owner.id }, nodeId: d.nodeId };
+  // An accessibility finding, or a heading to review, in a collection's layout: the element, in that layout.
+  if ((ACCESSIBILITY_CODES.has(d.code) || d.code.startsWith('HEADING_')) && d.owner && d.nodeId && (d.owner.kind === 'template' || d.owner.kind === 'archive')) return { kind: 'element', owner: { kind: d.owner.kind, id: d.owner.id }, nodeId: d.nodeId };
   const setting = Object.hasOwn(FORM_SETTINGS, d.code) ? FORM_SETTINGS[d.code] : null;
   if (!setting || !d.owner || !d.nodeId || !['page', 'shell', 'template', 'archive', 'component'].includes(d.owner.kind)) return null;
   // A field finding names its row (`${nodeId}|fields|${itemId}`): each finding leads to its own.

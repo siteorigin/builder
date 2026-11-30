@@ -12,6 +12,7 @@ import { slugify } from '@shared/routes';
 import { displayWinner, rangeDisplay } from '@shared/styles';
 import { publicUrl } from '@shared/public-url';
 import { entryRoute, findEntry, hasDetailPages, type SiteEntry } from '@shared/collections';
+import { entryFieldLabel } from '@shared/entry-fields';
 import { archivePages, hasArchiveLayout } from '@shared/archives';
 import { entryQuery, feedRows } from '@shared/entry-feed';
 import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findParent, pageShell, shellFor, shellVersions, shownUnder, websiteShellMarks } from '@engine/tree';
@@ -4010,6 +4011,8 @@ export interface OutlineHeading {
   levels?: number[];
   /** The field choosing its level also decides whether something on the page shows: changing it may change more. */
   levelConditions?: boolean;
+  /** In a collection's layout, a heading that shows a field of each entry (its title, say): the field, by its label. */
+  field?: string;
 }
 
 const levelOf = (tag: unknown) => (typeof tag === 'string' && HEADING.test(tag) ? Number(tag[1]) : 0);
@@ -4093,10 +4096,22 @@ function enclosingPart(def: ComponentDefinition, nodeId: string): string | undef
   return undefined;
 }
 
+/** Whether anything inside a node could show a heading: heading text, rich text, or a placed component. */
+function mayShowHeadings(tree: NodeTree, n: GraphNode, seen = new Set<string>()): boolean {
+  if (seen.has(n.id)) return false;
+  seen.add(n.id);
+  if (n.kind === 'instance' || n.kind === 'slot') return true;
+  if (n.kind === 'text') return !!n.rich || !!levelOf(n.tag) || isBinding(n.tag);
+  const kids = 'children' in n && Array.isArray(n.children) ? n.children : [];
+  return kids.some((id) => Object.hasOwn(tree.nodes, id) && mayShowHeadings(tree, tree.nodes[id], seen));
+}
+
 /** The headings `trees` render in turn, as collectHeadings reads them, and whether code among them shows headings that cannot be read. */
-function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { outline: OutlineHeading[]; uninspected: boolean } {
+function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { outline: OutlineHeading[]; uninspected: boolean; breaks: number[] } {
   const out: OutlineHeading[] = [];
   let uninspected = false;
+  // Where an entry's own text shows, in a collection's layout: its headings are the entry's, so before them is not known.
+  const breaks: number[] = [];
   // The headings shown through each slot: a slot shown again (by a second slot of that name) repeats them.
   const bySlot = new Map<string, OutlineHeading[]>();
   const add = (h: OutlineHeading, scope: Scope) => {
@@ -4129,6 +4144,8 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         return hiddenInDesignEverywhere(def, n.id, scope);
       },
       enter: (n) => {
+        // A collection loop the walk does not list (an index's cards): its headings are each entry's, so before them is not known.
+        if (n.kind === 'repeat' && mayShowHeadings(tree, n)) breaks.push(out.length);
         const hides = hiddenEverywhere(n.styles, n.kind === 'instance' ? n.overrides?.root : undefined);
         hiding.push(hides);
         if (hides) hidden++;
@@ -4166,6 +4183,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         }
         if (n.rich) {
           const v = evaluate(n.text, scope);
+          if (isEntryBinding(n.text) && !Array.isArray(v) && typeof v !== 'string') breaks.push(out.length);
           const blocks = Array.isArray(v) || typeof v === 'string' ? toRichText(v) : [];
           const store = richTextStore(state, tree, n, scope, reportId, inDef, blocks);
           blocks.forEach((block, i) => {
@@ -4181,6 +4199,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         const level = levelOf(shown.tag);
         if (!level) return;
         const heading: OutlineHeading = { level, text: headingText(n, scope), ...where };
+        if (!heading.text && isEntryBinding(n.text)) heading.field = n.text.$entry;
         if (!inDef) {
           if (!isBinding(n.tag)) Object.assign(heading, { levelSource: { kind: 'node' }, levels: [1, 2, 3, 4, 5, 6] });
         } else {
@@ -4202,7 +4221,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         if (asShipped === 'layout.section' || asShipped === 'layout.split' || asShipped === 'block.video' || asShipped === 'block.map' || asShipped === 'block.embed' || asShipped === 'block.audio') return;
         const which = compare ? asShipped : shippedCode(state, def);
         // Other code's headings are not known here: the page's review cannot say it has no title.
-        if (!which) uninspected ||= owner.kind === 'page';
+        if (!which) uninspected ||= owner.kind !== 'shell';
         const heading = (text: unknown, level: number, extra: Partial<OutlineHeading> = {}) => {
           if (!level || typeof text !== 'string' || !text.trim()) return;
           add({ level, text: text.replace(/\s+/g, ' ').trim(), owner, nodeId: reportId, ...(inDef ? { direct: false } : {}), ...extra }, scope);
@@ -4240,7 +4259,7 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
     });
   }
   for (const h of out) if (h.levelSource?.kind === 'prop' && (conditions.has(fieldKey(h.owner, h.nodeId, h.levelSource)) || readByDesign(state, h.owner, h.nodeId, h.levelSource))) h.levelConditions = true;
-  return { outline: out, uninspected };
+  return { outline: out, uninspected, breaks };
 }
 
 /**
@@ -4248,7 +4267,8 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
  * the walk only sees the conditions of what renders, and changing the field could reveal what does not.
  */
 function readByDesign(state: ProjectState, owner: OwnerRef, nodeId: string, f: PlacementField): boolean {
-  const tree = owner.kind === 'page' ? state.pages[owner.id] : owner.kind === 'shell' ? state.site.shell[owner.id as 'header' | 'footer'] : undefined;
+  const settings = (owner.kind === 'template' || owner.kind === 'archive') && Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id].settings : undefined;
+  const tree = owner.kind === 'page' ? state.pages[owner.id] : owner.kind === 'shell' ? state.site.shell[owner.id as 'header' | 'footer'] : owner.kind === 'template' ? settings?.template : owner.kind === 'archive' ? settings?.archiveTemplate : undefined;
   const inst = tree && Object.hasOwn(tree.nodes, nodeId) ? tree.nodes[nodeId] : undefined;
   const def = inst?.kind === 'instance' && Object.hasOwn(state.components, inst.definitionId) ? state.components[inst.definitionId] : undefined;
   const reads = (c: unknown) => {
@@ -4277,6 +4297,8 @@ export interface HeadingReview {
   missingTitle: boolean;
   /** Headings more than one level below the heading before them, and the level that would follow on from it. */
   skips: Array<{ index: number; after: number; suggest: number }>;
+  /** The website gives these headings' page its Heading 1 above them (a collection's index): every one listed is another. */
+  titled?: boolean;
 }
 
 /**
@@ -4284,17 +4306,22 @@ export interface HeadingReview {
  * and each heading at most one level below the one before it. Only the page's own headings count: the shared header
  * and footer are the same on every page, so they neither give a page its title nor leave a gap in its outline.
  */
-export function reviewHeadings(outline: OutlineHeading[], hasContent: boolean, uninspected = false): HeadingReview {
-  const own = outline.map((h, index) => ({ h, index })).filter(({ h }) => h.owner.kind === 'page');
+export function reviewHeadings(outline: OutlineHeading[], hasContent: boolean, uninspected = false, opts: { titled?: boolean; breaks?: number[] } = {}): HeadingReview {
+  const own = outline.map((h, index) => ({ h, index })).filter(({ h }) => h.owner.kind !== 'shell');
   const titles = own.filter(({ h }) => h.level === 1).map(({ index }) => index);
-  const shown = titles.reduce((n, i) => n + (outline[i].repeated ? 2 : 1), 0);
+  const shown = titles.reduce((n, i) => n + (outline[i].repeated ? 2 : 1), opts.titled ? 1 : 0);
   const skips: HeadingReview['skips'] = [];
-  for (let k = 1; k < own.length; k++) {
-    const after = own[k - 1].h.level;
-    if (own[k].h.level > after + 1) skips.push({ index: own[k].index, after, suggest: after + 1 });
+  // A title the website gives the page comes first; an entry's own text between two headings may hold any level.
+  let after = opts.titled ? 1 : 0;
+  let at = -1;
+  for (const { h, index } of own) {
+    const unknown = (opts.breaks ?? []).some((b) => b > at && b <= index);
+    if (after && !unknown && h.level > after + 1) skips.push({ index, after, suggest: after + 1 });
+    after = h.level;
+    at = index;
   }
   // Code whose headings cannot be read may hold the title.
-  return { titles, extraTitles: shown > 1, missingTitle: hasContent && !titles.length && !uninspected, skips };
+  return { titles, extraTitles: shown > 1, missingTitle: hasContent && !titles.length && !uninspected && !opts.titled, skips, ...(opts.titled ? { titled: true } : {}) };
 }
 
 /**
@@ -4305,6 +4332,24 @@ export function pageHeadings(state: ProjectState, pageId: string, opts: { shell?
   const { outline, uninspected } = collectHeadings(state, pageId, opts.shell !== false);
   const hasContent = Object.hasOwn(state.pages, pageId) && !!state.pages[pageId].rootIds.length;
   return { outline, review: reviewHeadings(outline, hasContent, uninspected), uninspected };
+}
+
+/**
+ * The review of a collection's layout (an entry layout or its index layout), read as the layout is stored: a heading
+ * showing a field of each entry (its title) is listed by that field, and the entry's own text is a gap whose headings
+ * the entry decides. An index's pages have the website's Heading 1 (the collection's name) above the layout's own.
+ */
+export function layoutOutline(state: ProjectState, owner: OwnerRef): { outline: OutlineHeading[]; review: HeadingReview; uninspected: boolean } {
+  const collection = Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id] : undefined;
+  const tree = owner.kind === 'template' ? storedLayout(state, owner.id) : owner.kind === 'archive' ? collection?.settings?.archiveTemplate : undefined;
+  if (!collection || !tree || typeof tree !== 'object' || !Array.isArray(tree.rootIds) || !tree.nodes || typeof tree.nodes !== 'object') return { outline: [], review: reviewHeadings([], false), uninspected: false };
+  const { outline, uninspected, breaks } = headingsIn(state, [[owner, tree]]);
+  for (const h of outline) {
+    const label = h.field ? entryFieldLabel(collection, h.field) : undefined;
+    // A hand-edited field label that is not words keeps the field's key.
+    if (h.field && typeof label === 'string' && label.trim()) h.field = label;
+  }
+  return { outline, review: reviewHeadings(outline, !!tree.rootIds.length, uninspected, { titled: owner.kind === 'archive', breaks }), uninspected };
 }
 
 /**

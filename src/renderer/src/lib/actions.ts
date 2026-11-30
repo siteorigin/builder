@@ -1633,16 +1633,28 @@ export function openAsset(assetId: string) {
 
 /**
  * Show a page's headings in the Layers panel, leaving component editing and closing the dialog that asked for them
- * (Project health), with focus on the outline.
+ * (Project health), with focus on the outline. A collection's entry or index layout (`{ kind, id }`) is opened for its
+ * own headings; with nothing named, a layout being edited shows its own. False when the layout could not be opened.
  */
-export function openOutline(pageId?: string | null) {
+export function openOutline(of?: string | { kind: 'template' | 'archive'; id: string } | null): boolean {
   const s = getState();
-  const target = pageId ?? s.definitionMode?.returnPageId ?? s.pageId;
-  if (!target) return;
-  if (pageOutOfSight(s, target)) selectPage(target);
+  if (of && typeof of === 'object') {
+    const open = s.templateMode?.collectionId === of.id && !!s.templateMode.archive === (of.kind === 'archive');
+    if (!open) {
+      if (of.kind === 'archive') showArchiveLayout(of.id);
+      else openLayout(of.id);
+      const now = getState().templateMode;
+      if (now?.collectionId !== of.id || !!now.archive !== (of.kind === 'archive')) return false;
+    }
+  } else if (of || !s.templateMode || s.mode !== 'edit') {
+    const target = of ?? s.definitionMode?.returnPageId ?? s.pageId;
+    if (!target) return false;
+    if (pageOutOfSight(s, target)) selectPage(target);
+  }
   setState({ modal: null, leftTab: 'layers', layersView: 'outline' });
   // The first heading's row, or the outline itself when the page has none.
   requestAnimationFrame(() => requestAnimationFrame(() => (document.querySelector<HTMLElement>('.outline-view .outline-row') ?? document.querySelector<HTMLElement>('.outline-view'))?.focus()));
+  return true;
 }
 
 /** Open Site styles. Site styles are site-wide, so this leaves component editing first: the plum band
@@ -1801,7 +1813,7 @@ export function openFromChat(opening: EditorOpening, still: () => boolean) {
   if (getState().modal) setState({ modal: null });
   if (opening.kind === 'entry') return void openEntryFromChat(opening, still);
   if (opening.kind === 'section') return revealSection(opening.pageId, opening.ref);
-  if (opening.kind === 'outline') return openOutline(opening.pageId);
+  if (opening.kind === 'outline') return void openOutline(opening.pageId);
   if (opening.kind === 'find') return chatDialog({ kind: 'find', ...(opening.query ? { query: opening.query } : {}) });
   if (opening.kind === 'component') return void (openComponentStudio(opening.definitionId) || toast('That component can no longer be opened in Component Studio.', 'info'));
   if (opening.kind === 'layout') return void openLayoutFromChat(opening, still);

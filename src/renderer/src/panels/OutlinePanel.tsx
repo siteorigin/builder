@@ -4,7 +4,7 @@ import { sameRef, type ElementRef, type ProjectState } from '@shared/types';
 import type { OutlineHeading } from '@generator/checks';
 import { applyOps, getState, setState, useStore } from '../store';
 import { openInsertSearch } from '../lib/insert-focus';
-import { headingLevelOps, headingTarget, headingWords, levelField, pageOutline, type OutlineRow } from '../lib/outline';
+import { headingLevelOps, headingTarget, headingWords, levelField, pageOutline, type OutlineOwner, type OutlineRow } from '../lib/outline';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
 
 const WHERE: Record<string, string> = { header: 'Shared header', footer: 'Shared footer' };
@@ -30,9 +30,11 @@ const wanted = (r: OutlineRow) => r.skip?.suggest ?? 2;
 const offered = (r: OutlineRow) => !r.heading.levels || r.heading.levels.includes(wanted(r));
 
 /** The next step for a flagged heading that has no one-click fix here. */
-function flagHint(r: OutlineRow): string | null {
+function flagHint(r: OutlineRow, titled = false): string | null {
   const h = r.heading;
   if (r.fix || !(r.extraTitle || r.skip)) return null;
+  // An index's pages have their own Heading 1 already: each copy of this one is another.
+  if (r.extraTitle && h.repeated && titled) return 'It repeats on each index page, which has its own Heading 1 already: give it a lower level.';
   if (r.extraTitle && h.repeated) return 'It repeats on this page, so each copy counts as another title. Give it a lower level, and the page a title shown once.';
   const n = wanted(r);
   // Rich text has Heading 3 and 4 subheadings only (Heading 2 in an article's text), set with the buttons above it.
@@ -71,11 +73,27 @@ const rowSelector = (key: string) => `.outline-list .outline-row[data-heading="$
  * the first) takes Tab; ↑/↓/Home/End and typing a heading's first letters move between rows and select as they go;
  * and Tab from a focused row reaches its own next step before leaving the list.
  */
-export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headings tab that shows it. */ id?: string }) {
+export function OutlinePanel({
+  pageId,
+  layout,
+  id
+}: {
+  pageId: string;
+  /** A collection's entry or index layout being edited, whose headings are listed instead of the page's. */
+  layout?: OutlineOwner | null;
+  /** For the Headings tab that shows it. */
+  id?: string;
+}) {
   const snap = useStore((s) => s.snapshot);
   const selection = useStore((s) => s.selection);
   const state = snap?.state;
-  const outline = useMemo(() => (state && Object.hasOwn(state.pages, pageId) ? pageOutline(state, pageId) : null), [state, pageId]);
+  const layoutKind = layout?.kind;
+  const layoutId = layout?.id;
+  const outline = useMemo(() => {
+    if (!state) return null;
+    if (layoutKind && layoutId) return Object.hasOwn(state.collections ?? {}, layoutId) ? pageOutline(state, { kind: layoutKind, id: layoutId }) : null;
+    return Object.hasOwn(state.pages, pageId) ? pageOutline(state, pageId) : null;
+  }, [state, pageId, layoutKind, layoutId]);
   // The row focus is on while it is in the list; it takes Tab ahead of the selection, so Tab reaches its own fix.
   const [focused, setFocused] = useState<string | null>(null);
   // The row chosen here, with the selection it made: it stays the marked row only while that selection stands.
@@ -86,7 +104,14 @@ export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headi
   // warning promises a fix.
   const hold = useProjectBlock('change heading levels');
   if (!snap || !state || !outline) return null;
-  const page = state.pages[pageId];
+  const collectionName = layoutId ? state.collections[layoutId].settings.name : '';
+  const subject = layoutId ? `${collectionName} ${layoutKind === 'archive' ? 'index layout' : 'layout'}` : state.pages[pageId].title;
+  // Whether what the outline was made for is still the view: the same page, or the same layout open.
+  const stillShown = () => {
+    const now = getState();
+    if (!layoutId) return now.pageId === pageId;
+    return now.templateMode?.collectionId === layoutId && !!now.templateMode.archive === (layoutKind === 'archive');
+  };
   const { rows, review, titleFix } = outline;
   // Read-only, or held while the AI changes the site: no level can be changed, so no fix is offered.
   const held = !!snap.readOnly || !!snap.aiBusy;
@@ -121,7 +146,7 @@ export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headi
     if (!ops) return;
     const key = row.key;
     void applyOps(ops, `Make “${headingWords(h)}” Heading ${level}`, undefined, revision).then((done) => {
-      if (!done || getState().pageId !== pageId) return;
+      if (!done || !stillShown()) return;
       requestAnimationFrame(() => document.querySelector<HTMLElement>(rowSelector(key))?.focus());
     });
   };
@@ -235,7 +260,7 @@ export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headi
         )}
       </span>
     </div>
-  ) : review.titles.length ? (
+  ) : review.titles.length || review.titled ? (
     <div className="scope-note info outline-ok" role="note">
       <CircleCheck aria-hidden="true" />
       <span className="grow">One main heading, no skipped levels.</span>
@@ -246,7 +271,7 @@ export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headi
   const titled = rows.some((r) => r.extraTitle);
 
   return (
-    <div id={id} className="panel-body outline-view" {...(id ? { role: 'tabpanel', 'aria-labelledby': `${id}-tab` } : { role: 'region', 'aria-label': `Headings on ${page.title}` })} tabIndex={-1}>
+    <div id={id} className="panel-body outline-view" {...(id ? { role: 'tabpanel', 'aria-labelledby': `${id}-tab` } : { role: 'region', 'aria-label': `Headings on ${subject}` })} tabIndex={-1}>
       {/* A fix that settles the last flag changes the summary while focus stays on the row: it is announced. */}
       {/* Said by its own status, outside the summary's live region, so it is heard once. */}
       <BlockedStatus block={hold} lifted="You can change heading levels now." />
@@ -254,10 +279,16 @@ export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headi
       <div className="outline-summary" aria-live="polite">
         {summary}
       </div>
+      {review.titled && (
+        // An index's own Heading 1 (the collection's name), which the website shows above the layout's sections.
+        <p className="muted outline-note outline-given">
+          Each index page starts with its own Heading 1, the collection’s or category’s name, above this layout.
+        </p>
+      )}
       {rows.length === 0 ? (
         <div className="outline-empty">
           <p>
-            <strong>No headings yet.</strong> Start with one Heading 1 as the page’s title, then a Heading 2 for each section.
+            <strong>No headings yet.</strong> {review.titled ? 'Start each section with a Heading 2.' : layoutId ? 'Start with one Heading 1 as each page’s title (the entry’s title, say), then a Heading 2 for each section.' : 'Start with one Heading 1 as the page’s title, then a Heading 2 for each section.'}
           </p>
           {!held && (
             <button className="btn btn-sm" onClick={openInsertSearch}>
@@ -276,7 +307,7 @@ export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headi
             const words = headingWords(h);
             const why = fixedWhy(h);
             // A held project says why once, above the list, rather than offering edits on every row.
-            const hint = held ? null : flagHint(r);
+            const hint = held ? null : flagHint(r, !!review.titled);
             const shellName = h.owner.kind === 'shell' ? WHERE[h.owner.id] : null;
             const mainNote = r.title && titled ? 'Main heading' : null;
             const tab = r.key === stop ? 0 : -1;

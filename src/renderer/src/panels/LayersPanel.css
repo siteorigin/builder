@@ -233,6 +233,7 @@
   .outline-hint { font-size: 12px; line-height: 18px; color: var(--text-2); }
   .outline-view:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .outline-note { margin: 10px 6px 0; font-size: 12px; }
+  .outline-given { margin: 0 6px 8px; }
   @media (forced-colors: active) { .outline-item:has(> .outline-row[aria-current='true']) { border: 1px solid Highlight; } }
 }
 
