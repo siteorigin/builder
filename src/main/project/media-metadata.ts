@@ -150,6 +150,8 @@ const TRAK_KEEP = new Set(['tkhd', 'edts', 'tref', 'tapt', 'clip', 'matt', 'load
 const MDIA_KEEP = new Set(['mdhd', 'minf', 'elng']);
 /** Tracks that hold the pictures and sound. Any other track (timed metadata, telemetry, text, timecode) is removed. */
 const PLAYED_TRACKS = new Set(['vide', 'soun']);
+/** Removed tracks that may hold where the clip was recorded: timed metadata, camera motion and text (a drone's GPS). */
+const LOCATED_TRACKS = new Set(['meta', 'camm', 'text', 'sbtl', 'subt']);
 /** User data and iTunes-style list items that credit the work or state its rights. */
 const CREDIT_ATOMS = new Set(['cprt', '\xa9cpy', '\xa9ART', 'aART', '\xa9aut', '\xa9wrt', '\xa9com', '\xa9dir', '\xa9prd', 'auth', 'perf']);
 const LOCATION_ATOMS = new Set(['\xa9xyz', 'loci', '\xa9loc']);
@@ -298,7 +300,7 @@ function cleanIso(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
       if (fragmented) return null;
       // Its samples must lie in media data, never in a header.
       if (t.samples.some(([s, e]) => !mdats.some((m) => s >= m.body && e <= m.end))) return null;
-      found.location = true;
+      if (LOCATED_TRACKS.has(t.handler)) found.location = true;
       free(t.trak);
       for (const [s, e] of t.samples) zero(s, e);
       continue;

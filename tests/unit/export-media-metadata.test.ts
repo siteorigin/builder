@@ -1,0 +1,105 @@
+/**
+ * A website export ships videos and recordings without where they were recorded or what recorded them (#2197): the
+ * staged copy is cleaned before the build, the finished build is checked again, and the project keeps its originals.
+ */
+import { afterEach, describe, expect, it } from 'vitest';
+import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createStarterState } from '@catalogue/starters';
+import type { AssetRecord } from '@shared/types';
+import { cleanBuiltSite, cleanWebsiteMedia, locatedMedia, mediaLocationKeptNote, mediaLocationRemovedNote, uncleanableMediaMessage, uncleanableMessage } from '../../src/main/export';
+import { cleanMedia } from '../../src/main/project/media-metadata';
+import { fieldRecording, phoneClip, recordedWebm } from './fixtures/media';
+
+const dirs: string[] = [];
+const temp = () => {
+  const d = mkdtempSync(join(tmpdir(), 'so-export-media-'));
+  dirs.push(d);
+  return d;
+};
+afterEach(() => {
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true });
+});
+const put = (root: string, rel: string, data: Buffer | string) => {
+  mkdirSync(join(root, rel, '..'), { recursive: true });
+  writeFileSync(join(root, rel), data);
+};
+const media = (id: string, name: string, file: string, kind: 'video' | 'audio'): AssetRecord => ({ id, name, file, kind, mime: kind === 'video' ? 'video/mp4' : 'audio/mp4', bytes: 1, hash: 'x', createdAt: '' });
+const SECRETS = /iPhone 15|\+51\.5074|alice|Zoom H5|Pixel 9|12 Main St/;
+
+describe('website videos and recordings', () => {
+  it('cleans every video and recording the staged website ships, by asset name or path, without touching the original', async () => {
+    const state = createStarterState('blank', 'Test', false);
+    const clip = media('clip', 'Studio tour', 'static/assets/tour-11111111.mp4', 'video');
+    const memo = media('memo', 'Field notes', 'static/assets/notes-22222222.m4a', 'audio');
+    state.assets.assets = { clip, memo };
+    const dir = temp();
+    const original = join(temp(), 'tour.mp4');
+    writeFileSync(original, phoneClip().file);
+    mkdirSync(join(dir, 'static/assets'), { recursive: true });
+    // The staging copy links the project's file: the cleaned one is renamed into place, never written through.
+    linkSync(original, join(dir, clip.file));
+    put(dir, memo.file, phoneClip({ audio: true }).file);
+    // Outside the library: a hand-added recording, a clip imported by code, and one known by its bytes alone.
+    put(dir, 'static/sounds/room.wav', fieldRecording());
+    put(dir, 'src/lib/siteorigin/custom/intro.webm', recordedWebm());
+    put(dir, 'static/downloads/clip', phoneClip().file);
+    put(dir, 'static/readme.txt', 'plain text');
+    const result = await cleanWebsiteMedia(dir, state);
+    expect(result).toEqual({ located: ['Field notes', 'Studio tour', 'src/lib/siteorigin/custom/intro.webm', 'static/downloads/clip', 'static/sounds/room.wav'], failed: [] });
+    for (const f of [clip.file, memo.file, 'static/sounds/room.wav', 'src/lib/siteorigin/custom/intro.webm', 'static/downloads/clip']) {
+      const bytes = readFileSync(join(dir, f));
+      expect(bytes.toString('latin1'), f).not.toMatch(SECRETS);
+      expect(cleanMedia(bytes)!.changed, f).toBe(false);
+    }
+    expect(readFileSync(original).equals(phoneClip().file)).toBe(true);
+    expect(uncleanableMessage({ located: [], failed: [] }, result)).toBeUndefined();
+  });
+
+  it('names every video or recording it could not clean, and the export stops on photos first', async () => {
+    const state = createStarterState('blank', 'Test', false);
+    const broken = media('broken', 'Broken clip', 'static/assets/broken-33333333.mp4', 'video');
+    state.assets.assets = { broken };
+    const dir = temp();
+    put(dir, broken.file, phoneClip().file.subarray(0, 200));
+    put(dir, 'static/song.mp3', '<html>not audio</html>');
+    const result = await cleanWebsiteMedia(dir, state);
+    expect(result.failed).toEqual(['Broken clip', 'static/song.mp3']);
+    expect(uncleanableMediaMessage(result.failed)).toBe('Location and device details couldn’t be removed from Broken clip and static/song.mp3, so the website was not exported. Replace them with a new copy exported from the app that made them, and export again.');
+    expect(uncleanableMessage({ located: [], failed: [] }, result)).toBe(uncleanableMediaMessage(result.failed));
+    expect(uncleanableMessage({ located: [], failed: ['Scan'] }, result)).toMatch(/^Photo location and camera details couldn’t be removed from Scan/);
+  });
+
+  it('cleans videos and recordings in a finished build, standalone and inlined, and lists what a server build cannot rewrite', async () => {
+    const dir = temp();
+    put(dir, '_app/immutable/assets/pkg.abc123.mp4', phoneClip().file);
+    put(dir, 'downloads/memo', phoneClip({ audio: true }).file);
+    const page = `<audio src="data:audio/mp4;base64,${phoneClip({ audio: true }).file.toString('base64')}"></audio>`;
+    put(dir, 'index.html', page);
+    put(dir, 'broken.webm', 'not a video');
+    const unrewritten: string[] = [];
+    expect(await cleanBuiltSite(dir, undefined, { unrewritten })).toEqual(['broken.webm']);
+    expect(unrewritten.sort()).toEqual(['_app/immutable/assets/pkg.abc123.mp4', 'downloads/memo', 'index.html']);
+    expect(await cleanBuiltSite(dir)).toEqual(['broken.webm']);
+    for (const f of ['_app/immutable/assets/pkg.abc123.mp4', 'downloads/memo']) expect(readFileSync(join(dir, f)).toString('latin1'), f).not.toMatch(SECRETS);
+    const html = readFileSync(join(dir, 'index.html'), 'latin1');
+    const inlined = Buffer.from(/base64,([^"]+)/.exec(html)![1], 'base64');
+    expect(inlined.toString('latin1')).not.toMatch(SECRETS);
+    expect(inlined.length).toBe(phoneClip({ audio: true }).file.length);
+  });
+
+  it('names the library videos and recordings an editable project keeps with their location, and words the notes', async () => {
+    const state = createStarterState('blank', 'Test', false);
+    state.assets.assets = { a: media('a', 'Studio tour', 'static/assets/tour-11111111.mp4', 'video'), b: media('b', 'Plain', 'static/assets/plain-22222222.mp4', 'video') };
+    const dir = temp();
+    put(dir, 'static/assets/tour-11111111.mp4', phoneClip().file);
+    put(dir, 'static/assets/plain-22222222.mp4', cleanMedia(phoneClip().file)!.data);
+    expect(await locatedMedia(dir, state)).toEqual(['Studio tour']);
+    expect(mediaLocationRemovedNote([])).toBeUndefined();
+    expect(mediaLocationRemovedNote(['Studio tour'])).toBe('The website leaves out where Studio tour was recorded. The original in your project keeps its location.');
+    expect(mediaLocationRemovedNote(['Field notes', 'Studio tour'])).toBe('The website leaves out where these were recorded: Field notes and Studio tour. The originals in your project keep their locations.');
+    expect(mediaLocationKeptNote([])).toBeUndefined();
+    expect(mediaLocationKeptNote(['Studio tour'])).toBe('Studio tour still records where it was made. The editable project keeps videos and recordings exactly as imported; export Website files to leave locations out.');
+  });
+});

@@ -996,7 +996,7 @@ export function ExportModal() {
             <span className="export-card-line">{node ? 'Every published page and your API endpoints, as a server for any Node.js host.' : 'Every published page as a finished website, for any web host.'}</span>
           )}
           <span className="export-card-line export-card-photos" data-testid="export-photo-privacy">
-            <MapPinOff aria-hidden /> <span>Removes where each photo was taken and the camera details. Credits, copyright, orientation and color stay.</span>
+            <MapPinOff aria-hidden /> <span>Removes where photos, videos and recordings were made, and the camera and device details. Credits, copyright, orientation and color stay.</span>
           </span>
         </span>
       </button>
