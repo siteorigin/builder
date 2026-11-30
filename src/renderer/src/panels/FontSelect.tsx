@@ -44,6 +44,7 @@ export function FontSelect({
   exclude,
   importable,
   autoFocus,
+  describedBy,
   onChoose
 }: {
   id?: string;
@@ -60,6 +61,8 @@ export function FontSelect({
   importable?: string;
   /** Focus the list as it appears. */
   autoFocus?: boolean;
+  /** The id of text that describes the list. */
+  describedBy?: string;
   onChoose: (stack: string) => unknown;
 }) {
   const imported = projectFontFamilies(state)
@@ -76,6 +79,9 @@ export function FontSelect({
   const [browsing, setBrowsing] = useState(false);
   const [adding, setAdding] = useState<string | null>(null);
   const mounted = useRef(true);
+  // The stack in effect now: a font added or imported for an earlier one never replaces a choice made since.
+  const latest = useRef(stack);
+  latest.current = stack;
   useEffect(
     () => () => {
       mounted.current = false;
@@ -90,13 +96,14 @@ export function FontSelect({
     const key = getState().snapshot?.workspaceKey;
     if (!key || adding) return;
     setAdding(name);
+    const was = latest.current;
     const r = await api.project.addLibraryFont(ref, key).catch((e: Error) => ({ ok: false, message: e.message }) as Awaited<ReturnType<typeof api.project.addLibraryFont>>);
     if (mounted.current) setAdding(null);
     // An answer for a project since closed, or for a picker since gone, chooses nothing.
     if (!mounted.current || getState().snapshot?.workspaceKey !== key) return;
     if (!r.ok || !r.stack) return toast(r.message ?? `${name} could not be added.`, 'error');
     if (r.note) toast(r.note, 'info');
-    onChoose(r.stack);
+    if (latest.current === was) onChoose(r.stack);
   };
   // An imported font whose files do not say what kind of face it is: the author says which fallback it ends in (#1490).
   // A bare keyword ("serif") is no font, even beside an imported family of that name.
@@ -105,12 +112,15 @@ export function FontSelect({
   /** Bring in a web font and use it straight away. */
   const importFont = async () => {
     const key = getState().snapshot?.workspaceKey;
+    const was = latest.current;
     const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(undefined, 'font').catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The font couldn’t be added: ${e.message}` }));
+    // A project since closed hears nothing of it.
+    if (getState().snapshot?.workspaceKey !== key) return;
     const said = [r.note, r.message].filter(Boolean).join(' ');
     if (said) toast(said, r.message && !r.assetIds.length ? 'error' : 'info');
+    // A picker since gone, or a font chosen meanwhile, chooses nothing.
+    if (!mounted.current || latest.current !== was) return;
     const doc = getState().snapshot?.state.assets.assets ?? {};
-    // A picker since gone, or a project since closed, chooses nothing.
-    if (!mounted.current || getState().snapshot?.workspaceKey !== key) return;
     const font = r.assetIds.map((a) => doc[a]).find((a) => a?.kind === 'font' && a.font);
     // The family being removed is never its own replacement.
     if (font?.font && font.font.family.toLowerCase() === exclude?.toLowerCase()) return toast(`${font.font.family} is the font being removed. Choose another font.`, 'error');
@@ -124,6 +134,7 @@ export function FontSelect({
       id={id}
       className="select sm"
       aria-label={label}
+      aria-describedby={describedBy}
       autoFocus={autoFocus}
       value={follows ? FOLLOWING : (selected?.value ?? '')}
       disabled={!!adding}

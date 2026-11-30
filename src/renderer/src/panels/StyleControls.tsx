@@ -1068,8 +1068,12 @@ function Control({
           className="style-custom"
           onKeyDown={(e) => {
             // Keys pressed in a dialog opened from here (the font library) reach this through React, not the page.
-            if (e.key !== 'Escape' || literal || !e.currentTarget.contains(e.target as Node)) return;
-            cancelDraft();
+            if (e.key !== 'Escape' || literal || e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node)) return;
+            // Taken here, so the editor never also reads it (as leaving the selection, from a button in the draft).
+            e.preventDefault();
+            e.stopPropagation();
+            // Held down, it discards the draft once.
+            if (!e.repeat) cancelDraft();
           }}
         >
           {project && (
@@ -1081,6 +1085,7 @@ function Control({
               label={`${label}: choose a font`}
               importable="this element"
               autoFocus={!literal}
+              describedBy={[describedBy, literal ? undefined : draftId].filter(Boolean).join(' ') || undefined}
               onChoose={onSet}
             />
           )}
