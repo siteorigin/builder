@@ -14,11 +14,11 @@ import { join } from 'node:path';
 import { blake3 } from '@noble/hashes/blake3';
 import { bytesToHex } from '@noble/hashes/utils';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { assetKey, BUCKET_FILES, contentTypeOf, createCloudflareAdapter, DEPLOY_WAIT_MS, pagesProjectName } from '../../src/main/hosting/cloudflare';
+import { assetKey, BUCKET_FILES, contentTypeOf, createCloudflareAdapter, DEPLOY_WAIT_MS } from '../../src/main/hosting/cloudflare';
 import { DeployListError, deployBuilt } from '../../src/main/hosting/publish';
 import { HostingError, type DeployFile, type DeployRequest } from '../../src/main/hosting/provider';
 import { publicHttpsUrl } from '../../src/main/hosting/binding';
-import { HOSTING_CANCELLED } from '@shared/hosting';
+import { HOSTING_CANCELLED, pagesProjectName } from '@shared/hosting';
 import { envelope, fakeCloudflare, refusal, type FakeRequest } from './fake-cloudflare';
 
 const TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
