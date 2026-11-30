@@ -70,6 +70,8 @@ describe('reading a pasted map place', () => {
     expect(readPastedPlace('https://maps.app.goo.gl/AbCdEf123').status).toBe('refused');
     expect(readPastedPlace('https://g.co/kgs/AbCdEf1').status).toBe('refused');
     expect(readPastedPlace('https://goo.gl/maps/AbCdEf1').status).toBe('refused');
+    expect(readPastedPlace('goo.gl/maps/AbCdEf1').status).toBe('refused');
+    expect(place('openstreetmap.org?mlat=51.5&mlon=-2.6')).toEqual({ latitude: 51.5, longitude: -2.6 });
     expect(readPastedPlace('https://www.google.com/maps').status).toBe('refused');
     for (const text of ['12 Harbour Street, Bristol', '10 Downing Street', 'Unit 3, 12', 'Bristol', '51.4545', 'north, east', '', 'https://example.com/?q=1,2', 'https://google.example/maps/?q=1,2', 'https://goo.gl/abc', 'https://goo.gl/mapstuff']) expect(readPastedPlace(text).status, text).toBe('none');
   });

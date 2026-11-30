@@ -325,7 +325,7 @@ export function readPastedPlace(raw: unknown): PastedPlaceRead {
   const src = frame ? frameSource(text) : text;
   // A link written without its scheme counts only when it names a map's own host.
   const schemed = /^https?:\/\//i.test(src) || src.startsWith('//');
-  if (!frame && !schemed && !/^(?:www\.)?(?:maps\.)?(?:google|openstreetmap|osm|bing|maps\.apple|maps\.app\.goo|g)\.[a-z.]+\//i.test(src)) return { status: 'none' };
+  if (!frame && !schemed && !/^(?:www\.)?(?:maps\.)?(?:google|openstreetmap|osm|bing|maps\.apple|maps\.app\.goo|goo|g)\.[a-z.]+[/?#]/i.test(src)) return { status: 'none' };
   let u: URL;
   try {
     u = new URL(/^https?:\/\//i.test(src) ? src : src.startsWith('//') ? `https:${src}` : `https://${src}`);

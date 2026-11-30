@@ -522,12 +522,13 @@ describe('maps that show the site’s place (#2124)', () => {
     expect(place(map(s))).toEqual(['4 Bree Street, Cape Town', '-33.9205', '18.4185']);
   });
 
-  it('moves a map to an address alone when the site’s position is past the edge of a web map', () => {
+  it('leaves maps where they are when the site’s position goes past the edge of a web map, as when it is cleared', () => {
     const { s: placedMap, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
-    const s = apply(placedMap, identity({ address: '1 Pole Road', geo: { latitude: 86, longitude: 18 } }));
-    expect(place(map(s))).toEqual(['1 Pole Road', '-33.9205', '18.4185']);
-    // Corrected back onto the map, the position reaches the map again.
-    expect(place(map(apply(s, identity({ geo: { latitude: -33.92, longitude: 18.42 } }))))).toEqual(['1 Pole Road', '-33.92', '18.42']);
+    let s = apply(placedMap, identity({ address: '1 Pole Road', geo: { latitude: 86, longitude: 18 } }));
+    expect(place(map(s))).toEqual(['4 Bree Street, Cape Town', '-33.9205', '18.4185']);
+    // From then on the map's place is its own: correcting the site's position leaves it.
+    s = apply(s, identity({ geo: { latitude: -33.92, longitude: 18.42 } }));
+    expect(place(map(s))).toEqual(['4 Bree Street, Cape Town', '-33.9205', '18.4185']);
     const fresh = insertMap(apply(business(), identity({ ...PLACE, geo: { latitude: 86, longitude: 18 } })), 'block.map');
     expect(place(fresh.map(fresh.s))).toEqual(['4 Bree Street, Cape Town', '', '']);
   });
