@@ -587,7 +587,8 @@ const crawlerPolicy: SeoAuditRule = {
  * Whether the site says who publishes it: its kind (organization, local business or person) and a name, and the
  * addresses of profiles elsewhere that confirm who that is. AI answer engines and search engines match an entity across
  * the web by those links, so without them the site's own claims stand alone. Neither can be filled in for the author:
- * only they know who they are and which profiles are theirs.
+ * only they know who they are and which profiles are theirs. A missing publisher is a warning; no profiles is a note,
+ * since many publishers (a sole trader, a club, an intranet) keep none and have nothing to fix.
  */
 const entityReadiness: SeoAuditRule = {
   id: 'entity-readiness',
@@ -608,7 +609,7 @@ const entityReadiness: SeoAuditRule = {
     if (who.sameAs.length) return [];
     return [
       finding('entity', {
-        severity: 'warning',
+        severity: 'info',
         code: 'SEO_ENTITY_SAME_AS_MISSING',
         message: `The site names ${who.kind === 'Person' ? 'its author' : 'its publisher'} but links to no profile that confirms who that is.`,
         site: 'sameAs',
