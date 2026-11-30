@@ -424,6 +424,8 @@ describe('references when an entry goes', () => {
     expect(refused.code).toBe('VALIDATION_FAILED');
     expect(refused.message).toMatch(/2 references name “Ana Ruiz” \(in Town hall \(Projects\)\)\. Choose a replacement entry of Team/);
     expect(refused.details).toEqual({ references: 2 });
+    const one = run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', values: { lead: null } });
+    expect(refusal(one, [{ type: 'entry.remove', collectionId: 'team', entryId: 'en_ruiz' }]).message).toMatch(/^1 reference names “Ana Ruiz” /);
     const about = pageAt(s, '/about/');
     expect(() => apply(s, [{ type: 'entry.remove', collectionId: 'team', entryId: 'en_ruiz', replacementPageId: about.id }])).toThrow(/Choose a replacement entry of Team/);
     expect(() => apply(s, [{ type: 'entry.remove', collectionId: 'team', entryId: 'en_ruiz', replacementEntryId: 'en_hall' }])).toThrow(/only another entry of Team can take its place/);

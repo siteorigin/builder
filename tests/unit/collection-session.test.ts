@@ -197,7 +197,7 @@ describe('collections on disk', () => {
     // A valid edit first, then the refused removal: the whole batch is refused.
     const r = await s.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_winter', title: 'Changed' }, { type: 'entry.remove', collectionId: 'posts', entryId: 'en_spring' }] }, { label: 'Delete' });
     expect(r.ok).toBe(false);
-    expect(r.error?.message).toMatch(/1 link point to “Spring open studio”/);
+    expect(r.error?.message).toMatch(/1 link points to “Spring open studio”/);
     expect({ files: files(), state: s.state.collections, revision: s.revision, history: s.historyInfo() }).toEqual(before);
   });
 

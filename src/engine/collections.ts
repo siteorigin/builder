@@ -1308,12 +1308,12 @@ export function entryRemove(state: ProjectState, op: Op<'entry.remove'>, atStart
   const refs = entryReferenceUses(state, entry.id);
   const to: LinkValue | undefined = op.replacementEntryId !== undefined ? { type: 'entry', target: op.replacementEntryId } : op.replacementPageId !== undefined ? { type: 'page', target: op.replacementPageId } : undefined;
   if (uses.length && !to)
-    throw new EngineError('VALIDATION_FAILED', `${uses.length} link${uses.length === 1 ? '' : 's'} point to “${entry.title}”. Choose a replacement entry or page for them.`, { references: uses.length + refs.length });
+    throw new EngineError('VALIDATION_FAILED', `${uses.length} link${uses.length === 1 ? ' points' : 's point'} to “${entry.title}”. Choose a replacement entry or page for them.`, { references: uses.length + refs.length });
   if (refs.length) {
     // A reference names an entry of its field's collection: only another of them can take its place.
     const where = [...new Set(refs.map((r) => `${r.entry.title} (${r.collection.settings.name})`))].slice(0, 3).join(', ');
     const n = refs.length;
-    const asked = `${n} reference${n === 1 ? '' : 's'} name “${entry.title}” (in ${where})`;
+    const asked = `${n} reference${n === 1 ? ' names' : 's name'} “${entry.title}” (in ${where})`;
     if (op.replacementEntryId === undefined)
       throw new EngineError('VALIDATION_FAILED', `${asked}. Choose a replacement entry of ${c.settings.name} for them, or clear them first.`, { references: uses.length + n });
     if (!Object.hasOwn(c.entries, op.replacementEntryId)) throw new EngineError('VALIDATION_FAILED', `${asked}, and only another entry of ${c.settings.name} can take its place. Choose one of those, or clear them first.`, { references: uses.length + n });
