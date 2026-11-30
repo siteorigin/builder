@@ -65,7 +65,7 @@ describe('the sections of a graph', () => {
     const { state } = seoSite();
     const business = run(state, {
       type: 'site.update',
-      identity: { kind: 'LocalBusiness', logo: 'img_icon', address: '1 River Road, Millbrook', telephone: '+1 555 0100', email: 'hello@riverside.example', openingHours: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00'], priceRange: '$$', geo: { latitude: 0, longitude: -73.25 } }
+      identity: { kind: 'LocalBusiness', logo: 'img_icon', address: '1 River Road, Millbrook', telephone: '+1 555 0100', email: 'hello@riverside.example', areaServed: ['Millbrook', 'Riverside'], openingHours: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00'], priceRange: '$$', geo: { latitude: 0, longitude: -73.25 } }
     });
     const publisher = at(sections(business), 'Publisher');
     expect(publisher.statement).toBe('Riverside Studio, a local business, publishes the site.');
@@ -74,6 +74,7 @@ describe('the sections of a graph', () => {
       Address: '1 River Road, Millbrook',
       Telephone: '+1 555 0100',
       Email: 'hello@riverside.example',
+      'Service area': 'Millbrook, Riverside',
       'Opening hours': 'Mo-Fr 09:00-17:00, Sa 10:00-14:00',
       'Price range': '$$',
       'Map position': '0, -73.25'
@@ -130,6 +131,8 @@ describe('the sections of a graph', () => {
     const { state } = seoSite();
     const event = at(sections(typed(state, { type: 'Event', startDate: '2027-05-14T19:30+02:00', endDate: '2027-05-15', venue: 'The Boathouse', address: '2 River Road' })), 'Event');
     expect(event.statement).toBe('The page is about the event “Services”.');
+    const ticketed = rows(at(sections(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Hall', price: '25', currency: 'ZAR', availability: 'InStock', offerUrl: 'https://example.com/t' })), 'Event'));
+    expect(ticketed).toMatchObject({ Price: '25 ZAR', Availability: 'In stock', 'Offer address': 'https://example.com/t' });
     const bare = rows(at(sections(typed(state, { type: 'Event', startDate: '2027-05-14', address: '2 River Road' })), 'Event'));
     expect(bare).toMatchObject({ 'Venue address': '2 River Road' });
     expect(bare).not.toHaveProperty('Venue');

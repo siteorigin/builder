@@ -17,7 +17,9 @@ import { GenerationCache } from '@generator/cache';
 import { createSeoResolver } from '@generator/seo-metadata';
 import { buildSeoGraph, type GraphContributor, type GraphNode, type SeoGraph } from '@generator/seo-graph';
 import { documentGraph, searchPageUrl } from '@generator/structured-data';
-import { checkCoordinates, checkEmail, checkOpeningHours, checkProfileUrl, checkTwitterHandle, coordinatesText, sitePublisher } from '@shared/site-identity';
+import { validateOperation } from '@shared/ops';
+import { SITE_SEO_ARGS } from '../../src/agent/seo-tools';
+import { checkAreaList, checkCoordinates, checkEmail, checkOpeningHours, checkProfileUrl, checkTwitterHandle, coordinatesText, sitePublisher } from '@shared/site-identity';
 import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { ProjectSession } from '../../src/main/project/session';
@@ -525,5 +527,57 @@ describe('structured data in the exported website', () => {
     // A draft page's search is not on the website.
     const draft = run(insert(state, 'pg_services'), { type: 'page.update', pageId: 'pg_services', draft: true });
     expect(website(draft)).not.toHaveProperty('potentialAction');
+  });
+});
+
+describe('the areas a local business serves (#2161)', () => {
+  const homeGraph = (s: ProjectState) => documentGraph(s, { kind: 'page', pageId: s.site.homePageId })!;
+
+  it('saves one area per line, written on one line and each kept once, only for a local business', () => {
+    const { state } = site();
+    let s = run(state, { type: 'site.update', identity: { kind: 'LocalBusiness', telephone: '+27 21 555 0134', areaServed: ['  Cape Town   Southern Suburbs ', 'Atlantic Seaboard', 'Cape Town Southern Suburbs', ''] } });
+    expect(s.site.identity).toEqual({ kind: 'LocalBusiness', telephone: '+27 21 555 0134', areaServed: ['Cape Town Southern Suburbs', 'Atlantic Seaboard'] });
+    expect(checkAreaList('Cape Town\n\nAtlantic Seaboard')).toEqual({ ok: true, value: ['Cape Town', 'Atlantic Seaboard'] });
+    expect(checkAreaList(`Cape Town\n${'x'.repeat(101)}`)).toEqual({ ok: false, message: 'The service area on line 2 can be at most 100 characters.' });
+    expect(checkAreaList(Array.from({ length: 21 }, (_, i) => `Area ${i}`))).toEqual({ ok: false, message: 'List at most 20 service areas.' });
+    expect(refusal(s, { type: 'site.update', identity: { areaServed: [42] } } as never)).toMatch(/Each service area is text/);
+    // Another kind clears them, and refuses them in the same patch.
+    expect(run(s, { type: 'site.update', identity: { kind: 'Person' } }).site.identity).toEqual({ kind: 'Person', telephone: '+27 21 555 0134' });
+    expect(refusal(state, { type: 'site.update', identity: { kind: 'Organization', areaServed: ['Cape Town'] } })).toMatch(/Service areas, opening hours, a price range and a map position are said of a local business/);
+    // An empty list clears them.
+    s = run(s, { type: 'site.update', identity: { areaServed: [] } });
+    expect(s.site.identity).toEqual({ kind: 'LocalBusiness', telephone: '+27 21 555 0134' });
+  });
+
+  it('says them as the local business’s areaServed in its structured data, and of no other kind', () => {
+    const { state } = site();
+    const one = run(state, { type: 'site.update', identity: { kind: 'LocalBusiness', telephone: '+27 21 555 0134', areaServed: ['Cape Town Southern Suburbs & Atlantic Seaboard'] } });
+    expect(homeGraph(one)['@graph'][0]).toMatchObject({ '@type': 'LocalBusiness', areaServed: 'Cape Town Southern Suburbs & Atlantic Seaboard' });
+    expect(homeGraph(one)['@graph'][0]).not.toHaveProperty('address');
+    const two = run(one, { type: 'site.update', identity: { areaServed: ['Cape Town Southern Suburbs', 'Atlantic Seaboard'] } });
+    expect(homeGraph(two)['@graph'][0].areaServed).toEqual(['Cape Town Southern Suburbs', 'Atlantic Seaboard']);
+    expect(sitePublisher(two.site, () => true).areaServed).toEqual(['Cape Town Southern Suburbs', 'Atlantic Seaboard']);
+    // A hand edit that leaves them on another kind, or in a shape the website can't use, says nothing of them.
+    const handEdited = copy(two);
+    handEdited.site.identity = { kind: 'Organization', areaServed: ['Cape Town'] } as never;
+    expect(homeGraph(handEdited)['@graph'][0]).not.toHaveProperty('areaServed');
+    handEdited.site.identity = { kind: 'LocalBusiness', areaServed: 'Cape Town' } as never;
+    expect(homeGraph(handEdited)['@graph'][0].areaServed).toBe('Cape Town');
+    handEdited.site.identity = { kind: 'LocalBusiness', areaServed: [42, 'Line\nbreak'] } as never;
+    expect(homeGraph(handEdited)['@graph'][0].areaServed).toBe('Line break');
+    // Blank and repeated lines are dropped, and no more areas are said than Site details keeps.
+    handEdited.site.identity = { kind: 'LocalBusiness', areaServed: [' ', 'Area 0', ' Area  0 ', ...Array.from({ length: 25 }, (_, i) => `Area ${i}`)] } as never;
+    expect(homeGraph(handEdited)['@graph'][0].areaServed).toEqual(Array.from({ length: 20 }, (_, i) => `Area ${i}`));
+    // A person says none.
+    handEdited.site.identity = { kind: 'Person', areaServed: ['Cape Town'] } as never;
+    expect(homeGraph(handEdited)['@graph'][0]).not.toHaveProperty('areaServed');
+  });
+
+  it('is taken by site.update as validated, and by the assistant’s update_site_seo', () => {
+    const parsed = validateOperation({ type: 'site.update', identity: { kind: 'LocalBusiness', areaServed: ['Cape Town'] } });
+    expect(parsed.ok && parsed.op).toMatchObject({ identity: { areaServed: ['Cape Town'] } });
+    expect(validateOperation({ type: 'site.update', identity: { areaServed: ['x'.repeat(101)] } }).ok).toBe(false);
+    expect(validateOperation({ type: 'site.update', identity: { areaServed: Array.from({ length: 21 }, (_, i) => `Area ${i}`) } }).ok).toBe(false);
+    expect(SITE_SEO_ARGS.safeParse({ identity: { kind: 'LocalBusiness', areaServed: ['Cape Town', 'Atlantic Seaboard'] } }).success).toBe(true);
   });
 });

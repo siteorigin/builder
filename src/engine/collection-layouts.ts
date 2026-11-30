@@ -57,15 +57,18 @@ const BYLINE: ReadonlySet<string> = new Set(['publishedAt', 'updatedAt', 'author
 /**
  * How a record's page shows one field: a fact in its list of details (text, a number, a choice, a date, entries it
  * names, each linked to its page), a feature shown by its name when it holds (yes/no), a link to follow, a passage of its own under its name
- * (rich or multi-line text), a picture, or a gallery of photos (a band of its own after the page's content).
+ * (rich or multi-line text), a picture, a recording to play (after its text, with the passages), or a gallery of photos
+ * (a band of its own after the page's content).
  */
-type FieldBlock = 'fact' | 'feature' | 'link' | 'passage' | 'picture' | 'gallery';
+type FieldBlock = 'fact' | 'feature' | 'link' | 'passage' | 'picture' | 'gallery' | 'recording';
 function blockOf(f: CollectionFieldSchema): FieldBlock {
   // The facts are those a record's card on its collection's index shows too (#1857).
   if (isFactField(f)) return 'fact';
   switch (f.type) {
     case 'gallery':
       return 'gallery';
+    case 'audio':
+      return 'recording';
     case 'boolean':
       return 'feature';
     case 'link':
@@ -136,7 +139,7 @@ function parentOf(tree: NodeTree, id: string): GraphNode | undefined {
  * shows only while its field holds something, and is named after the field, so an author finds, moves or removes it by
  * name.
  */
-function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: Array<[id: string, label: string]>, styles: (s: ResponsiveStyles) => ResponsiveStyles, gallery: ComponentDefinition | undefined) {
+function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: Array<[id: string, label: string]>, styles: (s: ResponsiveStyles) => ResponsiveStyles, gallery: ComponentDefinition | undefined, player: ComponentDefinition | undefined) {
   const nodes: Record<string, GraphNode> = {};
   const add = (n: Record<string, unknown>) => {
     const id = newId('n');
@@ -212,6 +215,14 @@ function fieldBlocks(fields: Record<string, CollectionFieldSchema>, groupings: A
     const body = add(f.type === 'richtext' ? { kind: 'text', tag: 'div', name: 'Text', text: bound, rich: true } : { kind: 'text', tag: 'p', name: 'Text', text: bound, styles: { base: { customCss: 'white-space: pre-line' } } });
     passages.push(add({ kind: 'element', tag: 'div', name: label(f), children: [heading, body], when: bound, styles: { base: { layout: 'stack', gap: { token: 'space.sm' } } } }));
   }
+  // Recordings: the theme's audio player, named and titled as the field is, playing the entry's recording while it has
+  // one. A theme without one plays none; an author can place a player of their own.
+  if (player?.properties.audio?.type === 'audio')
+    for (const [name, f] of of('recording')) {
+      const bound = { $entry: `field.${name}` };
+      const props = { ...(player.properties.title?.type === 'string' ? { title: label(f) } : {}), ...(player.properties.artist?.type === 'string' ? { artist: '' } : {}), audio: bound };
+      passages.push(add({ kind: 'instance', name: label(f), definitionId: player.id, props, when: bound }));
+    }
   // Galleries: the theme's Gallery, under the field's name, showing the entry's photos while it has any. A theme
   // without a Gallery shows none; an author can place one of their own.
   // Its photos go in the first of the Gallery's lists that shows them; its name in its heading, with no eyebrow over it.
@@ -236,7 +247,7 @@ export function recordTemplate(state: ProjectState, settings: Pick<CollectionDoc
   const unwanted = new Set([...BYLINE, ...(hasBody ? [] : ['body'])]);
   removeNodes(tree, new Set(Object.values(tree.nodes).filter((n) => reads(n, unwanted)).map((n) => n.id)));
   const tokens = new Set(declaredTokens(state).map((t) => t.id));
-  const blocks = fieldBlocks(settings.fields ?? {}, groupingsToShow(tree, settings.taxonomies), (s) => keptStyles(s, tokens), themeGallery(state));
+  const blocks = fieldBlocks(settings.fields ?? {}, groupingsToShow(tree, settings.taxonomies), (s) => keptStyles(s, tokens), themeGallery(state), themePlayer(state));
   Object.assign(tree.nodes, blocks.nodes);
   const find = (field: string) => Object.values(tree.nodes).find((n) => reads(n, new Set([field])) && !Object.hasOwn(blocks.nodes, n.id));
   const insert = (ids: string[], at: { after: GraphNode }) => {
@@ -284,10 +295,12 @@ function groupingsToShow(tree: NodeTree, taxonomies: CollectionDoc['taxonomies']
 
 /** The theme's Gallery, which a record's layout shows a gallery field with; undefined in a theme without one. */
 const themeGallery = (state: ProjectState): ComponentDefinition | undefined => catalogueComponent(state.site.themeId, 'media.gallery');
+/** The theme's compact audio player, which a record's layout plays a recording field with; undefined in a theme without one. */
+const themePlayer = (state: ProjectState): ComponentDefinition | undefined => catalogueComponent(state.site.themeId, 'block.audio');
 
 /**
  * Puts in the project every theme component a collection's layout places that it does not have yet: a default layout
- * names the theme's Gallery without installing it (defaultLayout is worked out to compare with as well), so whatever
+ * names the theme's Gallery (or its audio player) without installing it (defaultLayout is worked out to compare with as well), so whatever
  * writes one into a collection installs what it places.
  */
 export function installLayoutComponents(state: ProjectState, tree: NodeTree) {

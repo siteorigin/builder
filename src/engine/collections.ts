@@ -42,9 +42,10 @@ import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { EngineError, allTrees, fail } from './tree';
 import { starterArchiveLayout } from './collection-sources';
 import { normalizeImage, normalizeLink, normalizeRichText, normalizeScalar } from './values';
+import { EMPTY_AUDIO, audioUrlProblem, isAudioValue } from '@shared/audio';
 import { GALLERY_CAPTION_MAX, GALLERY_ITEM_ID, galleryRows } from '@shared/gallery-field';
 import { bindingSlots, checkPropName, normalizePropSchema } from './schema';
-import { collectionLinkUses, entryLinkUses, type LinkHolder, type PageLinkUse } from './page-links';
+import { collectionLinkUses, entryLinkUses, settleTermLinks, type LinkHolder, type PageLinkUse } from './page-links';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 
 type OpResult = Record<string, unknown>;
@@ -460,8 +461,10 @@ function normalizeField(name: string, raw: Record<string, unknown>, state: Proje
   const type = raw?.type;
   if (!(COLLECTION_FIELD_TYPES as readonly unknown[]).includes(type)) fail(`Field "${name}" needs a type of ${COLLECTION_FIELD_TYPES.join(', ')}.`);
   if (type !== 'date' && type !== 'reference' && type !== 'gallery') {
+    // Which recording plays is each entry's own, as a gallery's photos are: a default would follow every new entry.
+    if (type === 'audio' && raw.default !== undefined && JSON.stringify(raw.default) !== JSON.stringify(EMPTY_AUDIO)) fail(`Field "${name}": a recording field plays nothing until an entry chooses one, so its default is { "url": "" }.`);
     // An entry's field has no sample content to mark: every entry is written by its author (shared/sample-defaults.ts).
-    const { sampleDefault: _sample, ...field } = normalizePropSchema(raw, state, name, true) as CollectionFieldSchema & { sampleDefault?: true };
+    const { sampleDefault: _sample, ...field } = normalizePropSchema(type === 'audio' ? { ...raw, default: { ...EMPTY_AUDIO } } : raw, state, name, true) as CollectionFieldSchema & { sampleDefault?: true };
     void _sample;
     return field as CollectionFieldSchema;
   }
@@ -822,7 +825,15 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
       if (added.length) releaseArchiveAddresses(state, c.settings.id, c.settings.route, archiveFolders({ taxonomies }), added);
       refuseFolderClash(state, c.settings.route, c.settings.id, added, 'Choose another ID for the grouping, or move that first.');
     }
-    const fields = op.fields !== undefined ? normalizeFields(op.fields, state, c.settings.id) : c.settings.fields;
+    // Read against the groupings it will have: a default's text may link to a term this very change adds (#2278).
+    const had = c.settings.taxonomies;
+    c.settings.taxonomies = taxonomies;
+    let fields: typeof c.settings.fields;
+    try {
+      fields = op.fields !== undefined ? normalizeFields(op.fields, state, c.settings.id) : c.settings.fields;
+    } finally {
+      c.settings.taxonomies = had;
+    }
     // A custom field the layout shows can't go, or become another kind, while it does: every entry's value would be
     // dropped below, even if a later change in the same batch brought the field back. A layout that follows the
     // collection drops it along with the field.
@@ -844,6 +855,8 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     settleEntries(state, c, taxonomies, fields);
     c.settings.taxonomies = taxonomies;
     c.settings.fields = fields;
+    // Text linking to the archive of a term it no longer has goes to its index, its new fields' defaults included.
+    settleTermLinks(state, c.settings.id);
     // A filter or sort whose field has gone, or no longer gives that control, goes with it.
     if (op.browse === undefined && c.settings.browse !== undefined) setBrowse(c.settings, storedBrowse(c.settings));
     // So does a fact read from such a field: it is read from nothing, and the type stays.
@@ -1574,6 +1587,16 @@ export function collectionDiagnostics(state: ProjectState, routes: Map<string, s
           if (readable) out.push(...linkProblems(state, v, `${what}: ${f.label}`, eo, `values|${k}`));
           continue;
         }
+        if (f.type === 'audio') {
+          // A recording that can't play shows a player that plays nothing, and the feed leaves the episode's audio out.
+          if (!isAudioValue(v) || ('url' in v && audioUrlProblem(v.url))) out.push({ severity: 'warning', code: 'FIELD_VALUE_INVALID', message: `${what}: its ${f.label} is not a recording the field takes.`, owner: eo, site: `values|${k}` });
+          else if ('assetId' in v) {
+            const a = own(assets, v.assetId);
+            if (!a) out.push({ severity: 'error', code: 'ASSET_MISSING', message: `${what}: ${f.label} plays a recording that is not in the library.`, owner: eo, site: `values|${k}` });
+            else if (a.kind !== 'audio') out.push({ severity: 'error', code: 'ASSET_NOT_AUDIO', message: `${what}: ${f.label} plays “${a.name}”, which is a ${a.kind}, not a recording.`, owner: eo, site: `values|${k}|${a.id}` });
+          }
+          continue;
+        }
         if (f.type === 'reference') {
           // One naming an entry that is gone is broken, as a link to it would be: removing an entry never leaves one.
           for (const problem of referenceProblems(state, f, v))
@@ -1697,6 +1720,8 @@ function fieldDamaged(state: ProjectState, f: CollectionFieldSchema | undefined)
   // A gallery holds no photo by default (see normalizeField).
   if (f.type === 'gallery') return !Array.isArray(f.default) || f.default.length > 0;
   if (f.type === 'link') return !f.default || typeof f.default !== 'object';
+  // A recording field plays nothing by default (see normalizeField).
+  if (f.type === 'audio') return JSON.stringify(f.default) !== JSON.stringify(EMPTY_AUDIO);
   if (f.type === 'richtext') return !Array.isArray(f.default) || !f.default.every((b) => isRichBlock(b) && !isArticleBlock(b));
   return false;
 }

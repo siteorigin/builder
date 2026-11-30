@@ -7,7 +7,8 @@
  * in the visitor's browser. Which pages exist is decided here, once, so every file, Previous/Next link and sitemap
  * line agrees about it.
  */
-import type { Collection, EntryDoc, ProjectState } from './types';
+import type { Collection, EntryDoc, LinkValue, ProjectState } from './types';
+import type { RichRoutes } from './richtext';
 import { ARCHIVE_FOLDERS, archivePageSize, findEntry, groupingFolder, hasArchivePages, hasTermArchives, isArchiveGrouping, isDraftEntry, isTermId, siteEntries } from './collections';
 import { hasTerm, publishedEntries } from './entry-feed';
 import { validateRoute } from './routes';
@@ -241,6 +242,32 @@ export function collectionIndexRoutes(state: ProjectState): Record<string, strin
   const out: Record<string, string> = {};
   for (const p of archivePages(state)) if (p.term === undefined && p.page === 1) out[p.collectionId] = p.route;
   return out;
+}
+
+/**
+ * Where a link shown on a page goes when it goes to an entry's page or a term's archive, by that address in lowercase:
+ * how text edited on the page reads those links back (see linkFromTarget). A page or an index at the same address is
+ * read as that first.
+ */
+export function linkRoutes(state: ProjectState): RichRoutes {
+  const out: RichRoutes = {};
+  for (const e of siteEntries(state)) out[e.route.toLowerCase()] = { type: 'entry', target: e.entry.id };
+  for (const p of archivePages(state)) {
+    const at = p.route.toLowerCase();
+    if (p.term && p.page === 1 && !Object.hasOwn(out, at)) out[at] = { type: 'collection', target: p.collectionId, term: { ...p.term } };
+  }
+  return out;
+}
+
+/**
+ * Whether a page shows a link as one, reading it back by its address (see linkRoutes): false for a link to an entry
+ * with no page of its own, or to a term's archive the website has not got, which the page shows as words alone.
+ */
+export function linkShown(state: ProjectState): (link: LinkValue) => boolean {
+  const routes = Object.values(linkRoutes(state));
+  const entries = new Set(routes.flatMap((l) => (l.type === 'entry' ? [l.target] : [])));
+  const terms = new Set(routes.flatMap((l) => (l.term ? [termArchiveKey(l.target, l.term)] : [])));
+  return (l) => (l.type === 'entry' ? entries.has(l.target) : l.type === 'collection' && l.term ? terms.has(termArchiveKey(l.target, l.term)) : true);
 }
 
 /** The collections a link can go to the index of, by ID, each with its name and its index's address. */

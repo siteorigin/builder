@@ -119,8 +119,11 @@ function mapAssetRefs(def: ComponentDefinition, visit: (assetId: string) => stri
 
 const SITE_LINKS = new Set(['page', 'entry', 'document', 'collection']);
 const LINK_KEYS = new Set(['type', 'target', 'anchor', 'newTab', 'rel']);
+/** What only a link in text has: an entry's query, a term's archive (#2278). */
+const TEXT_LINK_KEYS = new Set([...LINK_KEYS, 'query', 'term']);
 // A link's rel is a list: an object whose rel is anything else is no link (a property of the author's own).
-const isSiteLink = (v: unknown): boolean => isRecord(v) && SITE_LINKS.has(v.type as string) && typeof v.target === 'string' && (v.rel === undefined || Array.isArray(v.rel)) && Object.keys(v).every((k) => LINK_KEYS.has(k));
+const isSiteLink = (v: unknown, inText = false): boolean =>
+  isRecord(v) && SITE_LINKS.has(v.type as string) && typeof v.target === 'string' && (v.rel === undefined || Array.isArray(v.rel)) && Object.keys(v).every((k) => (inText ? TEXT_LINK_KEYS : LINK_KEYS).has(k));
 
 /**
  * Links to this site's own pages, collection entries and documents, which another project does not have. `drop` takes
@@ -133,7 +136,7 @@ function siteLinks(def: ComponentDefinition, drop: boolean): number {
     if (Array.isArray(v)) return v.forEach((x) => walk(x, inSpans));
     if (!isRecord(v)) return;
     for (const [k, x] of Object.entries(v)) {
-      if (!isSiteLink(x)) {
+      if (!isSiteLink(x, k === 'link' && typeof v.text === 'string')) {
         walk(x, k === 'spans');
         continue;
       }

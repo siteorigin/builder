@@ -2,11 +2,12 @@ import { variantOptions } from '@shared/variants';
 import type { NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, TokenDef } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { getTheme } from '@catalogue/index';
-import { effectiveTokens } from '@generator/index';
-import { colorAtStrength, linkOf, tokenVar } from '@shared/styles';
+import { effectiveTokens, scrimColorVars } from '@generator/index';
+import { colorAtStrength, linkOf, scrimVars, tokenVar } from '@shared/styles';
 import { allTrees, instancesOf } from './tree';
 import { itemStyleRecords } from '@shared/item-styles';
 import { darkValue } from '@shared/color-scheme';
+import { isBackgroundImageValue } from '@shared/background-image';
 import { buttonStyleIds } from '@shared/button-styles';
 import type { SiteStylesSection } from '@shared/api';
 
@@ -166,7 +167,8 @@ export interface CssVarText {
 }
 
 /**
- * Every piece of CSS text that reads a variable: code component sources, literal style values (variants' included),
+ * Every piece of CSS text that reads a variable: code component sources, literal style values (variants' included, and
+ * background images' scrims),
  * styles' own values, the dark palette's, and the site's custom CSS. Collected once, so each style is then looked for
  * in a few strings rather than across the whole project.
  */
@@ -177,7 +179,8 @@ export function cssVarTexts(state: ProjectState): CssVarText[] {
   };
   for (const d of Object.values(state.components)) if (d.owner === 'project' && d.kind === 'code') add(`the source of "${d.name}"`, d.source);
   const styles = (rs: unknown, place: string) => {
-    for (const sc of Object.values((rs ?? {}) as Record<string, Record<string, unknown>>)) for (const x of Object.values(sc ?? {})) add(place, x);
+    // A background image's scrim is CSS text too, inside the picture's value.
+    for (const sc of Object.values((rs ?? {}) as Record<string, Record<string, unknown>>)) for (const x of Object.values(sc ?? {})) add(place, isBackgroundImageValue(x) ? x.scrim : x);
   };
   for (const t of allTrees(state)) {
     if (t.owner.kind === 'component') {
@@ -263,6 +266,14 @@ export function tokenUsePlaces(state: ProjectState): Map<string, TokenUsePlaces>
     (site.scheme === 'dark' ? at(id).dark : at(id).styles).set(site.tokenId, labels.get(site.tokenId) ?? site.tokenId);
   });
   return uses;
+}
+
+/** The first variable a background image's scrim names that none of the site's colours writes, if there is one. */
+export function missingScrimColor(state: ProjectState, scrim: string): string | undefined {
+  const names = scrimVars(scrim);
+  if (!names.length) return undefined;
+  const colors = scrimColorVars(state);
+  return names.find((n) => !colors.has(n));
 }
 
 /** Theme tokens plus the project's custom tokens, without overrides applied. */

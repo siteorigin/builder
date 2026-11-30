@@ -3,7 +3,7 @@
  * can say so and keep the text rather than the project refusing it afterwards.
  */
 import type { LinkValue, ProjectState } from '@shared/types';
-import { linkFromTarget, type RichIndexes, type RichPages } from '@shared/richtext';
+import { linkFromTarget, type RichIndexes, type RichPages, type RichRoutes } from '@shared/richtext';
 import { normalizeLink } from '@engine/values';
 
 const SECTION = /^[A-Za-z][\w-]*$/;
@@ -15,10 +15,11 @@ const BARE_DOMAIN = /^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i;
  * read when the edit is saved: a page address, a web address, mailto:, tel: or #section. Null when it goes
  * somewhere the site can link to.
  */
-export function inlineLinkProblem(href: string, pages: RichPages, indexes: RichIndexes = {}): string | null {
+export function inlineLinkProblem(href: string, pages: RichPages, indexes: RichIndexes = {}, routes: RichRoutes = {}): string | null {
   const t = href.trim();
   if (!t) return 'Type where the link goes.';
-  const link = linkFromTarget(t, pages, false, undefined, indexes);
+  // An entry's page or a term's archive, by its address, as the page reads its links back (#2278).
+  const link = linkFromTarget(t, pages, false, undefined, indexes, routes);
   // A collection by its ID is one the site has an index for.
   if (link && (link.type !== 'collection' || Object.hasOwn(indexes, link.target))) return null;
   if (link) return 'That collection has no index on the website to link to. Link to one of the site’s pages instead.';

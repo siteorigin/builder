@@ -10,6 +10,7 @@ import { basename, join } from 'node:path';
 import { createHash } from 'node:crypto';
 import type { ProjectState, RichText } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
+import { catalogueComponent } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { validateOperation } from '@shared/ops';
 import { normalizeLink, normalizeRichText } from '@engine/values';
@@ -1158,14 +1159,12 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     );
     expect(source.posts.flatMap((p) => p.notes)).toEqual([]);
     const { plan, after } = commit(s, source);
+    // The archives of the categories the import brings are the website's own now (#2278), so they are not listed.
     const rows = [
       { url: 'https://old.example/about/team/', posts: 2 },
       { url: 'https://old.example/?cat=8', posts: 1 },
       { url: 'https://old.example/category/Soil-Science/', posts: 1 },
-      { url: 'https://old.example/category/clay/', posts: 1, to: '/blog/category/clay/', pending: true },
-      { url: 'https://old.example/category/page/', posts: 1, to: '/blog/category/page/' },
       { url: 'https://old.example/category/rain/', posts: 1 },
-      { url: 'https://old.example/category/soil-science/', posts: 1, to: '/blog/category/soil-science/' },
       { url: 'https://old.example/category/soil-science/page/2/', posts: 1 }
     ];
     expect(postImportPreview('r', plan).oldSiteLinks).toEqual(rows);
@@ -1176,6 +1175,14 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     const first = Object.values(after.collections.posts.entries).find((e) => e.title === 'First')!;
     const second = Object.values(after.collections.posts.entries).find((e) => e.title === 'Second')!;
     expect(JSON.stringify(second.body)).toContain(`{"text":"the first","link":{"type":"entry","target":"${first.id}","query":"?m=spring&s="}}`);
+    // A category's archive on the website, wherever it is published: its own while a published post is filed under it,
+    // else the collection's index (#2278).
+    const linksOf = (title: string) => Object.values(after.collections.posts.entries).find((e) => e.title === title)!.body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [[sp.text, sp.link]] : []));
+    expect(linksOf('First')).toContainEqual(['Soil', { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil-science' } }]);
+    expect(linksOf('First')).toContainEqual(['pages', { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'page' } }]);
+    expect(linksOf('Third')).toContainEqual(['clay', { type: 'collection', target: 'posts' }]);
+    expect(linksOf('Third')).toContainEqual(['Rain', { type: 'url', target: 'https://old.example/category/rain/' }]);
+    expect(resolveLink({ type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil-science' } }, { state: after } as never)).toEqual({ href: '/blog/category/soil-science/' });
     expect(after.site.redirects?.filter((r) => 'to' in r)).toEqual([
       { from: '/category/soil-science/', custom: true, to: '/blog/category/soil-science/', archiveOf: 'posts' },
       { from: '/category/page/', custom: true, to: '/blog/category/page/', archiveOf: 'posts' },
@@ -1196,7 +1203,6 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(own(moved).map((f) => [f.severity, f.message])).toEqual([
       ['warning', expect.stringMatching(/^“(First|Second)” and 1 other place link to https:\/\/old\.example\/about\/team\/, where the website has no page\.$/)],
       ['warning', '“Third” links to https://old.example/?cat=8, where the website has no page.'],
-      ['warning', '“Third” links to https://old.example/category/clay/, where the website has no page.'],
       ['warning', '“Third” links to https://old.example/category/rain/, where the website has no page.'],
       ['warning', '“Second” links to https://old.example/category/soil-science/page/2/, where the website has no page.']
     ]);
@@ -1208,7 +1214,9 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     flat.collections.posts.settings.termArchives = false;
     const unarchived = planPostImport(flat, source, '2026-11-24');
     expect(unarchived.archiveRedirects).toEqual([]);
-    expect(unarchived.oldSiteLinks.find((l) => l.url.endsWith('/category/soil-science/'))).toEqual({ url: 'https://old.example/category/soil-science/', posts: 1 });
+    // Its links to the category go to the collection's index instead.
+    expect(unarchived.oldSiteLinks.find((l) => l.url.endsWith('/category/soil-science/'))).toBeUndefined();
+    expect(unarchived.posts[0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((sp) => sp.text === 'Soil')?.link).toEqual({ type: 'collection', target: 'posts' });
     // Into a collection that already has the category under another ID, the old address goes to that one's archive.
     const named = applyOperations(s, [{ type: 'collection.create', collectionId: 'posts', taxonomies: { categories: { label: 'Categories', terms: { soils: { label: 'Soil science' } } } } }]).state;
     expect(planPostImport(named, source, '2026-11-24').archiveRedirects).toContainEqual({ from: '/category/soil-science/', to: '/blog/category/soils/' });
@@ -1223,18 +1231,25 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     const again = await readWordPress(
       wxr([
         post(1, 'Old', '<p><a href="https://old.example/about/team/">The team</a> and <a href="https://old.example/category/rain/">rain</a>.</p>', cat('rain')),
-        post(2, 'New', '<p><a href="https://old.example/category/clay/">Clay</a>.</p>', cat('clay'))
+        post(2, 'New', '<p><a href="https://old.example/category/clay/">Clay</a> and <a href="https://old.example/category/rain/">Rain</a>.</p>', cat('clay'))
       ]),
       pages(first)
     );
     const plan = planPostImport(first, again, '2026-11-24');
     expect(plan.posts.map((p) => [p.title, !!p.existing])).toEqual([['Old', true], ['New', false]]);
-    const clay = { url: 'https://old.example/category/clay/', posts: 1, to: '/blog/category/clay/' };
+    // The links to the categories' archives go to the website's own (#2278): clay's, which a new post brings whichever
+    // is chosen, and rain's, which is there only when the post already here is updated: skipping it, the index.
+    const clayLink = { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'clay' } };
+    const rainLink = { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'rain' } };
+    const linksIn = (chosen: typeof plan, title: string) => chosen.posts.find((p) => p.title === title)!.body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [sp.link] : []));
+    expect(linksIn(selectPlan(plan, 'skip'), 'New')).toEqual([clayLink, { type: 'collection', target: 'posts' }]);
+    expect(linksIn(selectPlan(plan, 'update'), 'New')).toEqual([clayLink, rainLink]);
+    expect(linksIn(selectPlan(plan, 'update'), 'Old')).toEqual([{ type: 'url', target: 'https://old.example/about/team/' }, rainLink]);
     const skip = selectPlan(plan, 'skip');
-    expect(skip.oldSiteLinks).toEqual([clay]);
+    expect(skip.oldSiteLinks).toEqual([]);
     expect(skip.archiveRedirects).toEqual([{ from: '/category/clay/', to: '/blog/category/clay/' }]);
     const update = selectPlan(plan, 'update');
-    expect(update.oldSiteLinks).toEqual([{ url: 'https://old.example/about/team/', posts: 1 }, clay, { url: 'https://old.example/category/rain/', posts: 1, to: '/blog/category/rain/' }]);
+    expect(update.oldSiteLinks).toEqual([{ url: 'https://old.example/about/team/', posts: 1 }]);
     expect(update.archiveRedirects).toEqual([
       { from: '/category/rain/', to: '/blog/category/rain/' },
       { from: '/category/clay/', to: '/blog/category/clay/' }
@@ -1378,11 +1393,12 @@ describe('reading a WordPress export: statuses, dates and links', () => {
       { from: '/category/events/programmes/', to: '/blog/category/programmes/' }
     ]);
     expect(plan.archiveRedirectsLost).toEqual([]);
-    // The link to a category under another is sent on too, as the review lists it, skipping or updating.
-    const linked = [{ url: 'https://old-poolside.example/reading/category/events/programmes/', posts: 1, to: '/blog/category/programmes/' }];
-    expect(plan.oldSiteLinks).toEqual(linked);
-    expect(selectPlan(plan, 'skip').oldSiteLinks).toEqual(linked);
-    expect(selectPlan(plan, 'update').oldSiteLinks).toEqual(linked);
+    // The old address of a category under another is sent on too, and the post's link to it goes to the category's
+    // archive on the website (#2278), so the review no longer lists it, skipping or updating.
+    expect(plan.posts[0].body).toEqual([{ type: 'p', spans: [{ text: 'See ' }, { text: 'the programmes', link: { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'programmes' } } }, { text: '.' }] }]);
+    expect(plan.oldSiteLinks).toEqual([]);
+    expect(selectPlan(plan, 'skip').oldSiteLinks).toEqual([]);
+    expect(selectPlan(plan, 'update').oldSiteLinks).toEqual([]);
     expect(postImportPreview('r', plan)).toMatchObject({ redirects: 1, redirectsLost: 0, archiveRedirects: { kept: 3, pending: 0, lost: [] } });
     const rules = generateHostRedirects(publishedState(after))!;
     const route = plan.posts[0].route;
@@ -1418,15 +1434,16 @@ describe('reading a WordPress export: statuses, dates and links', () => {
       ])
     });
     // With the earlier post read again alongside a new one, skipping or updating, every archive link the new post keeps
-    // (the category's own, met twice, and the one under another) is sent on.
+    // (the category's own, met twice, and the one under another) goes to the category's archive on the website.
     const again = planPostImport(after, await readWordPress(wxr([export_item, linking('')], installed), pages(after), undefined, known), '2026-11-24');
-    const sentOn = [
-      { url: 'https://old-poolside.example/reading/category/events/workshops/', posts: 1, to: '/blog/category/workshops/' },
-      { url: 'https://old-poolside.example/reading/category/workshops/', posts: 1, to: '/blog/category/workshops/' }
-    ];
     expect(again.posts.map((pp) => !!pp.existing)).toEqual([true, false]);
-    expect(selectPlan(again, 'skip').oldSiteLinks).toEqual(sentOn);
-    expect(selectPlan(again, 'update').oldSiteLinks).toEqual(expect.arrayContaining(sentOn));
+    const workshops = { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'workshops' } };
+    expect(again.posts[1].body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [[sp.text, sp.link]] : []))).toEqual([
+      ['workshops', workshops],
+      ['events', workshops]
+    ]);
+    expect(selectPlan(again, 'skip').oldSiteLinks.filter((l) => l.url.includes('/category/'))).toEqual([]);
+    expect(selectPlan(again, 'update').oldSiteLinks.filter((l) => l.url.includes('/category/'))).toEqual([]);
 
     // Published in another folder, the old addresses are outside the website: the review says none can be kept.
     const elsewhere = at('https://old-poolside.example/library');
@@ -1439,7 +1456,9 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     );
     expect(away.posts[0].notes).toContain('Its old address (/reading/2025/12/december-reading-list/) can’t keep working, because it is outside /library/, where the website is published.');
     expect(postImportPreview('r', away)).toMatchObject({ redirects: 0, redirectsLost: 1, archiveRedirects: { kept: 0, lost: expect.arrayContaining([{ from: '/reading/tag/night-reading/', reason: expect.any(String) }]) } });
-    expect(selectPlan(away, 'skip').oldSiteLinks).toEqual([{ url: 'https://old-poolside.example/reading/category/events/programmes/', posts: 1 }]);
+    // The post's link to the category goes to its archive on the website all the same, in the folder it is in (#2278).
+    expect(selectPlan(away, 'skip').oldSiteLinks).toEqual([]);
+    expect(away.posts[0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((sp) => sp.link)?.link).toEqual({ type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'programmes' } });
     // Read again with a new post, skipping lists only the addresses the new post's terms can't keep.
     const { after: awayAfter } = commit(elsewhere, await readWordPress(export_, pages(elsewhere)));
     const awayAgain = planPostImport(awayAfter, await readWordPress(wxr([export_item, linking('')], installed), pages(awayAfter), undefined, knownPosts(awayAfter)), '2026-11-24');
@@ -2709,7 +2728,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(after.collections).toEqual(s.collections);
   });
 
-  it('links pages and posts each way: a page’s link to a post goes to the post’s own old address, kept working for it', async () => {
+  it('links pages and posts each way: a page’s link to a post goes to the post’s entry, wherever the website is (#2278)', async () => {
     const s = site();
     const source = await read(
       wxr([
@@ -2730,38 +2749,103 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       { type: 'page', target: hours.id }
     ]);
     expect(plan.posts[0].notes).toEqual(['It links to the page “Hours”, which arrives as a draft: publish that page, or change the link, before the website is exported.']);
+    const winter = Object.values(after.collections.posts.entries).find((e) => e.title === 'Winter menu')!;
     const visitBody = (visit.nodes[visit.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
+    // The page's links to the posts go to their entries, by ID and by address, a query going with one as a post's does.
     expect(visitBody.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((x) => (x.link ? [x.link] : []))).toEqual([
-      { type: 'url', target: 'https://old.example/2020/spring-menu/?utm_source=page' },
-      { type: 'url', target: 'https://old.example/2020/winter-menu/' },
+      { type: 'entry', target: spring.id, query: '?utm_source=page' },
+      { type: 'entry', target: winter.id },
       { type: 'page', target: hours.id }
     ]);
+    // The website sends them to the posts' pages, under the folder it is published in too, never to the old site.
+    expect(resolveLink({ type: 'entry', target: spring.id, query: '?utm_source=page' }, { state: after } as never)).toEqual({ href: '/blog/spring-menu/?utm_source=page' });
     const visitPlan = plan.pages.find((p) => p.title === 'Visit')!;
     expect(visitPlan.notes).toEqual([
       'The link “/?page_id=21#times” opens its page at the top: an imported page has no section “#times” to go to.',
-      'It links to the page “Hours”, which arrives as a draft: publish that page, or change the link, before the website is exported.'
+      'It links to the page “Hours”, which arrives as a draft: publish that page, or change the link, before the website is exported.',
+      'It links to “Winter menu”, which arrives as a draft: publish that post, or change the link, before the website is exported.'
     ]);
-    // The pages' links to the posts' old addresses are named in the review, with where each sends visitors.
-    expect(plan.oldSiteLinks).toEqual([
-      { url: 'https://old.example/2020/spring-menu/?utm_source=page', posts: 0, pages: 1, to: '/blog/spring-menu/', post: true },
-      { url: 'https://old.example/2020/winter-menu/', posts: 0, pages: 1, to: '/blog/winter-menu/', post: true, pending: true }
-    ]);
+    // Nothing of the pages' links is left on the old site.
+    expect(plan.oldSiteLinks).toEqual([]);
     // What each note warned of: the website can't be exported until Hours is published or the links change.
     expect(validateState(after).filter((d) => d.severity === 'error').map((d) => [d.code, d.owner])).toEqual([
+      ['LINK_TO_DRAFT', { kind: 'page', id: visit.id }],
       ['LINK_TO_DRAFT', { kind: 'page', id: visit.id }],
       ['LINK_TO_DRAFT', { kind: 'entry', id: spring.id }]
     ]);
   });
 
-  it('says a page’s link to a post already here waits once updating makes that post a draft, at its own old address too', async () => {
+  it('links a page to the categories’ and tags’ archives on the website, by their old addresses and queries (#2278)', async () => {
+    // Published under a folder of another host: nothing may lead back to the old site.
+    const s = applyOperations(site(), [{ type: 'site.update', baseUrl: 'https://new.example/staging' }]).state;
+    const terms = '<category domain="category" nicename="soil"><![CDATA[Soil]]></category><category domain="post_tag" nicename="nitrogen"><![CDATA[Nitrogen]]></category>';
+    const channel = '<wp:category><wp:term_id>3</wp:term_id><wp:category_nicename>soil</wp:category_nicename><wp:cat_name><![CDATA[Soil]]></wp:cat_name></wp:category>';
+    const source = await read(
+      wxr(
+        [
+          item(1, { title: 'Soil notes', link: 'https://old.example/2020/soil-notes/', 'wp:status': 'publish', 'wp:post_date': '2020-03-01 00:00:00' }, '<p>Notes.</p>') + terms,
+          page(
+            20,
+            live('Visit', 'visit', 'https://old.example/visit/'),
+            '<p><a href="/?cat=3">Soil</a>, <a href="https://old.example/tag/nitrogen/">nitrogen</a>, <a href="/?p=1">the notes</a>, <a href="/?cat=99">another</a>, <a href="/?cat=3&amp;paged=2">older soil</a> and <a href="https://partner.example/category/soil/">a partner</a>.</p>'
+          )
+        ],
+        channel
+      ),
+      s
+    );
+    // The reader keeps the address as written: only the plan knows whether the website has the archive.
+    expect(source.pages![0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.text === 'Soil')!.link).toEqual({ type: 'url', target: 'https://old.example/?cat=3' });
+    const { plan, after } = commit(s, source);
+    const visit = at(after, '/visit/')!;
+    const notes = Object.values(after.collections.posts.entries)[0];
+    const body = (visit.nodes[visit.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
+    expect(body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((x) => (x.link ? [[x.text, x.link]] : []))).toEqual([
+      ['Soil', { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil' } }],
+      ['nitrogen', { type: 'collection', target: 'posts', term: { taxonomy: 'tags', id: 'nitrogen' } }],
+      ['the notes', { type: 'entry', target: notes.id }],
+      // A category the export doesn't name, and a later page of an archive, stay the old site's.
+      ['another', { type: 'url', target: 'https://old.example/?cat=99' }],
+      ['older soil', { type: 'url', target: 'https://old.example/?cat=3&paged=2' }],
+      // Another site's archive at the same path is that site's.
+      ['a partner', { type: 'url', target: 'https://partner.example/category/soil/' }]
+    ]);
+    expect(resolveLink({ type: 'collection', target: 'posts', term: { taxonomy: 'tags', id: 'nitrogen' } }, { state: after } as never)).toEqual({ href: '/blog/tag/nitrogen/' });
+    expect(plan.oldSiteLinks.map((l) => l.url)).toEqual(['https://old.example/?cat=3&paged=2', 'https://old.example/?cat=99']);
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('links a later export’s page to the archive of a category an earlier import brought (#2278)', async () => {
+    const s = site();
+    const soil = '<category domain="category" nicename="soil"><![CDATA[Soil]]></category>';
+    const first = commit(s, await read(wxr([item(1, { title: 'Soil notes', link: 'https://old.example/2020/soil-notes/', 'wp:status': 'publish', 'wp:post_date': '2020-03-01 00:00:00' }, '<p>Notes.</p>') + soil]), s)).after;
+    const { after } = commit(first, await read(wxr([page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="https://old.example/category/soil/">soil</a>.</p>')]), first));
+    const visit = at(after, '/visit/')!;
+    const body = (visit.nodes[visit.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
+    expect(body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil' } });
+    // Another site's category of the same name is another category: its link stays that site's.
+    const other = commit(first, await read(wxr([page(30, live('Partners', 'partners', 'https://second.example/partners/'), '<p>See <a href="https://second.example/category/soil/">soil</a>.</p>')], '<wp:base_blog_url>https://second.example</wp:base_blog_url>'), first)).after;
+    const partners = at(other, '/partners/')!;
+    const theirs = (partners.nodes[partners.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
+    expect(theirs.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'url', target: 'https://second.example/category/soil/' });
+  });
+
+  it('says a page’s link to a post already here waits once updating makes that post a draft (#2278)', async () => {
     const s = site();
     const post = (status: string) => item(1, { title: 'News', 'wp:post_name': 'news', link: 'https://old.example/blog/news/', 'wp:status': status, 'wp:post_date': '2020-01-01 00:00:00' }, '<p>Hello.</p>');
     const first = commit(s, await read(wxr([post('publish')]), s)).after;
     expect(Object.values(first.collections.posts.entries)[0].slug).toBe('news');
     const plan = planPostImport(first, await read(wxr([post('private'), page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="/blog/news/">the news</a>.</p>')]), first), '2026-11-24');
-    const row = (existing: 'skip' | 'update') => selectPlan(plan, existing).oldSiteLinks;
-    expect(row('skip')).toEqual([{ url: 'https://old.example/blog/news/', posts: 0, pages: 1, to: '/blog/news/', post: true }]);
-    expect(row('update')).toEqual([{ url: 'https://old.example/blog/news/', posts: 0, pages: 1, to: '/blog/news/', post: true, pending: true }]);
+    const news = Object.values(first.collections.posts.entries)[0];
+    // The page links to the post's entry, wherever the website is published, never the old site's address.
+    expect(plan.pages[0].sections.flat().flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'entry', target: news.id });
+    expect(selectPlan(plan, 'skip').oldSiteLinks).toEqual([]);
+    expect(selectPlan(plan, 'update').oldSiteLinks).toEqual([]);
+    expect(plan.pages[0].notes).toEqual(['It links to “News”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.']);
+    // A page already here, updated, is told so too.
+    const both = commit(first, await read(wxr([post('publish'), page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>Hello.</p>')]), first)).after;
+    const again = planPostImport(both, await read(wxr([post('private'), page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="/blog/news/">the news</a>.</p>')]), both), '2026-11-24');
+    expect(selectPlan(again, 'update').pages[0]).toMatchObject({ existing: expect.anything(), notes: expect.arrayContaining(['It links to “News”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.']) });
   });
 
   it('knows the pages of an export imported before, wherever they are now, and skipping them leaves them as they are', async () => {
@@ -2780,7 +2864,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const again = planPostImport(moved, await read(file, moved), '2026-11-24');
     expect(again.problems).toEqual([]);
     // As updating it would leave it, at its own address: the export's title and text.
-    expect(again.pages.map((p) => [p.pageId, p.title, p.route, p.existing])).toEqual([[membership.id, 'Membership', '/join/', { draft: false, textNodes: ['n_wptext1'], newTextNodes: [], textIndex: 2 }]]);
+    expect(again.pages.map((p) => [p.pageId, p.title, p.route, p.existing])).toEqual([[membership.id, 'Membership', '/join/', { draft: false, textNodes: ['n_wptext1'], newTextNodes: [], textIndex: 2, galleries: [], textGaps: [0], rootIds: [moved.pages[membership.id].rootIds[0], 'n_wptext1'] }]]);
     const preview = postImportPreview('r', again);
     // Updating it would keep its WordPress address working (#2276), but the author's page has it now.
     expect(preview.pages).toEqual([{ title: 'Membership', from: 'Membership', route: '/join/', draft: false, draftHere: false, oldPath: '/membership/', lostAddress: '/membership/', existing: true, notes: ['Its old address (/membership/) can’t keep working, because it is the address of the page “Members”.'] }]);
@@ -2829,7 +2913,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       s
     );
     expect(source.posts[0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'page', target: s.site.homePageId });
-    expect(source.pages![0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'url', target: 'https://old.example/?p=7' });
+    expect(source.pages![0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'entry', target: 'post:wp:7' });
   });
 
   it('keeps a long page’s text in sections that each hold it, says what a page’s text can’t keep, and cuts what is past them', async () => {
@@ -2848,14 +2932,14 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect([hugePage.draft, hugePage.draftReason]).toEqual([true, 'its text was longer than a page holds, so it was cut']);
     expect(hugePage.notes).toEqual(['Its text was longer than a page holds, so it ends after 80 of its 90 paragraphs.']);
     expect(mixed.notes).toEqual([
-      'A picture in its text was left out: a page’s text holds no pictures. Add it to the page in a section of its own.',
+      'A picture it shows was not found in the chosen folder, so it was left out.',
       'Its table became lines of text, one a row: a page’s text holds no tables.',
       'Its block of code became ordinary text.',
       'Lists inside its lists became items of the lists around them.',
       'Its dividing line was left out: a page’s text holds none.'
     ]);
     expect(sectionsOf(after, '/mixed/')[1]).toEqual(['content.text', '', ['Intro.', 'Mon · 9–5', 'code', 'One | Two']]);
-    // A page's pictures are never imported into the library.
+    // A picture not in the chosen folder is never imported into the library.
     expect(plan.media).toEqual([]);
   });
 
@@ -2929,6 +3013,227 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(manyPage.sections.map((x) => x.length)).toEqual([499, 3]);
     expect(manyPage.sections[1][0]).toMatchObject({ type: 'h3', spans: [{ text: 'Last part' }] });
     expect(manyPage.notes).toEqual(['Its dividing line was left out: a page’s text holds none.']);
+  });
+
+  describe('a page’s pictures (#2230)', () => {
+    const attachment = (id: number, url: string, extra = '') => `<wp:post_id>${id}</wp:post_id><wp:post_type>attachment</wp:post_type><wp:attachment_url><![CDATA[${url}]]></wp:attachment_url>${extra}`;
+    const upload = (f: string) => `https://old.example/wp-content/uploads/2020/01/${f}`;
+    /** `file` with each of `files` in the uploads folder beside it. */
+    const withUploads = (file: string, files: string[]) => {
+      mkdirSync(join(file, '..', 'wp-content/uploads/2020/01'), { recursive: true });
+      for (const f of files) writeFileSync(join(file, '..', 'wp-content/uploads/2020/01', f), `picture ${f}`);
+      return file;
+    };
+    const pageAt = (state: ProjectState, route: string) => {
+      const p = at(state, route)!;
+      return p.rootIds.map((id) => p.nodes[id]).flatMap((n) => (n.kind === 'instance' ? [{ componentId: state.components[n.definitionId].componentId, props: n.props as Record<string, unknown> }] : []));
+    };
+    const assetOf = (state: ProjectState, name: string) => Object.values(state.assets.assets).find((a) => a.name.endsWith(name))?.id;
+
+    it('places the pictures found in the chosen folder between the page’s text, each run in a gallery with their descriptions and captions', async () => {
+      const s = site();
+      const many = Array.from({ length: 25 }, (_, i) => `p${i}.jpg`);
+      const body = `<p>Intro.</p><figure><img src="${upload('a.jpg')}" alt="Shop front"><figcaption>Our shop</figcaption></figure><img src="${upload('b.jpg')}" alt="Oven"><p>Middle.</p><img src="${upload('gone.jpg')}" alt="Gone"><p>End.</p>`;
+      const file = withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), body), page(11, live('Work', 'work', 'https://old.example/work/'), many.map((f) => `<img src="${upload(f)}" alt="${f}">`).join(''))]), ['a.jpg', 'b.jpg', ...many]);
+      const { plan, after } = commit(s, await read(file, s));
+      const [visit, work] = plan.pages;
+      // The text, the two pictures one after another in one gallery, then the rest of the text: a picture not found
+      // leaves the text around it together.
+      expect(visit.sections.map((x) => text(x))).toEqual([['Intro.'], ['[m1]', '[m2]'], ['Middle.', 'End.']]);
+      expect([visit.draft, visit.notes]).toEqual([false, ['A picture it shows was not found in the chosen folder, so it was left out.']]);
+      expect(plan.missing).toEqual([{ post: 'Visit', key: 'wp:10', ref: upload('gone.jpg'), problem: NOT_IN_FOLDER }]);
+      const sections = pageAt(after, '/visit/');
+      expect(sections.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery', 'content.text']);
+      // The gallery shows no words of its own, as the text sections don't.
+      expect([sections[2].props.eyebrow, sections[2].props.heading, sections[2].props.lead]).toEqual(['', '', '']);
+      expect(sections[2].props.images).toMatchObject([
+        { image: { assetId: assetOf(after, 'm1'), alt: 'Shop front' }, caption: 'Our shop' },
+        { image: { assetId: assetOf(after, 'm2'), alt: 'Oven' }, caption: '' }
+      ]);
+      // More pictures than a gallery holds: shared out evenly between as few as hold them.
+      expect(work.sections.map((x) => x.length)).toEqual([13, 12]);
+      expect(pageAt(after, '/work/').map((x) => [x.componentId, Array.isArray(x.props.images) ? x.props.images.length : null])).toEqual([
+        ['intro.page', null],
+        ['media.gallery', 13],
+        ['media.gallery', 12]
+      ]);
+      expect(plan.media.length).toBe(27);
+      expect(postImportPreview('r', plan).pictures).toBe(27);
+      expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+    });
+
+    it('shares a page with its SEO plugin’s picture, else its featured picture, and says which it could not find', async () => {
+      const s = site();
+      const file = withUploads(
+        wxr([
+          attachment(500, upload('og.jpg')),
+          attachment(501, upload('featured.jpg')),
+          attachment(502, upload('lost.jpg')),
+          // Yoast's picture by its attachment, before the featured picture.
+          page(10, live('Yoast', 'yoast', 'https://old.example/yoast/'), '<p>A.</p>') + meta('_yoast_wpseo_opengraph-image-id', '500') + meta('_thumbnail_id', '501'),
+          // Rank Math's address, not in the chosen folder: the featured picture instead, and said.
+          page(11, live('Rank', 'rank', 'https://old.example/rank/'), '<p>B.</p>') + meta('rank_math_facebook_image', upload('away.jpg')) + meta('_thumbnail_id', '501'),
+          // SEOPress's address alone.
+          page(12, live('Press', 'press', 'https://old.example/press/'), '<p>C.</p>') + meta('_seopress_social_fb_img', upload('og.jpg')),
+          // A featured picture the export does not list.
+          page(13, live('Unlisted', 'unlisted', 'https://old.example/unlisted/'), '<p>D.</p>') + meta('_thumbnail_id', '999'),
+          // One listed but not found, and nothing to share instead.
+          page(14, live('Lost', 'lost', 'https://old.example/lost/'), '<p>E.</p>') + meta('_thumbnail_id', '502'),
+          // Yoast's attachment not in the folder, but the size of it Yoast kept the address of is.
+          page(15, live('Sized', 'sized', 'https://old.example/sized/'), '<p>F.</p>') + meta('_yoast_wpseo_opengraph-image-id', '502') + meta('_yoast_wpseo_opengraph-image', upload('sized-300x200.jpg'))
+        ]),
+        ['og.jpg', 'featured.jpg', 'sized-300x200.jpg']
+      );
+      const { plan, after } = commit(s, await read(file, s));
+      const shared = (route: string) => at(after, route)!.seo.socialImage ?? null;
+      expect([shared('/yoast/'), shared('/rank/'), shared('/press/'), shared('/unlisted/'), shared('/lost/'), shared('/sized/')]).toEqual([assetOf(after, 'm1'), assetOf(after, 'm2'), assetOf(after, 'm1'), null, null, assetOf(after, plan.pages[5].socialImage!)]);
+      expect(plan.media.find((m) => m.key === plan.pages[5].socialImage)?.ref).toBe(upload('sized-300x200.jpg'));
+      const notes = Object.fromEntries(plan.pages.map((p) => [p.title, p.notes]));
+      expect(notes).toEqual({
+        Yoast: [],
+        Rank: [`Its sharing picture (${upload('away.jpg')}) was left out: ${NOT_IN_FOLDER}. It is shared with ${upload('featured.jpg')} instead.`],
+        Press: [],
+        Unlisted: ['Its sharing picture was left out: the export does not include it. Export All content to bring pictures’ details along.'],
+        Lost: [`Its sharing picture (${upload('lost.jpg')}) was left out: ${NOT_IN_FOLDER}.`],
+        Sized: [`Its sharing picture (${upload('lost.jpg')}) was left out: ${NOT_IN_FOLDER}. It is shared with ${upload('sized-300x200.jpg')} instead.`]
+      });
+      expect(plan.missing.map((m) => [m.post, m.ref])).toEqual([
+        ['Rank', upload('away.jpg')],
+        ['Lost', upload('lost.jpg')],
+        ['Sized', upload('lost.jpg')]
+      ]);
+      // Three files, each imported once.
+      expect(postImportPreview('r', plan).pictures).toBe(3);
+      expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+    });
+
+    it('brings the pages’ pictures however the posts already here go', async () => {
+      const s = site();
+      const post = item(1, { title: 'News', 'wp:post_name': 'news', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, `<p>Hello.</p><img src="${upload('b.jpg')}" alt="B">`);
+      const first = commit(s, await read(withUploads(wxr([post]), ['b.jpg']), s)).after;
+      const file = withUploads(wxr([post, page(10, live('Visit', 'visit', 'https://old.example/visit/'), `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><img src="${upload('gone.jpg')}" alt="Gone">`)]), ['a.jpg', 'b.jpg']);
+      const source = await read(file, first);
+      // Skipping the post already here leaves its picture out; the page's comes either way.
+      for (const [existing, brought] of [['skip', [upload('a.jpg')]], ['update', [upload('b.jpg'), upload('a.jpg')]]] as const) {
+        const { plan, after } = commit(first, structuredClone(source), existing);
+        expect([plan.media.map((m) => m.ref).sort(), plan.missing.map((m) => m.ref)]).toEqual([[...brought].sort(), [upload('gone.jpg')]]);
+        expect(pageAt(after, '/visit/').map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery']);
+      }
+    });
+
+    it('updates a page already here with its text alone, around the galleries it has', async () => {
+      const s = site();
+      const visit = (body: string) => withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), body)]), ['a.jpg']);
+      const first = commit(s, await read(visit(`<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><p>Bye.</p>`), s)).after;
+      const made = pageAt(first, '/visit/');
+      expect(made.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery', 'content.text']);
+      const { plan, after } = commit(first, await read(visit(`<p>Hello.</p><img src="${upload('a.jpg')}" alt="A"><p>Later.</p>`), first), 'update');
+      expect([plan.pages[0].sections.map((x) => text(x)), plan.pages[0].notes, plan.media]).toEqual([[['Hello.'], ['Later.']], ['A picture in its text was left out: updating a page already here changes only its text.'], []]);
+      const updated = pageAt(after, '/visit/');
+      expect(updated.map((x) => [x.componentId, Array.isArray(x.props.body) ? text(x.props.body as RichText) : null])).toEqual([
+        ['intro.page', null],
+        ['content.text', ['Hello.']],
+        ['media.gallery', null],
+        ['content.text', ['Later.']]
+      ]);
+      // The gallery is the one the first import made.
+      expect(updated[2].props.images).toEqual(made[2].props.images);
+    });
+
+    it('keeps the text of an updated page between the galleries the import made, wherever its text grows or shrinks', async () => {
+      const s = site();
+      const visit = (body: string) => withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), body)]), ['a.jpg']);
+      const img = `<img src="${upload('a.jpg')}" alt="A">`;
+      const layout = (state: ProjectState) => pageAt(state, '/visit/').map((x) => (x.componentId === 'media.gallery' ? 'gallery' : Array.isArray(x.props.body) ? text(x.props.body as RichText).join(' ') : x.componentId));
+      // Its first text gone: the text after the gallery stays after it.
+      const first = commit(s, await read(visit(`<p>A.</p>${img}<p>B.</p>`), s)).after;
+      expect(layout(commit(first, await read(visit(`${img}<p>B2.</p>`), first), 'update').after)).toEqual(['intro.page', 'gallery', 'B2.']);
+      // Text new before a gallery the page starts with goes before it.
+      const leading = commit(s, await read(visit(`${img}<p>B.</p>`), s)).after;
+      expect(layout(leading)).toEqual(['intro.page', 'gallery', 'B.']);
+      expect(layout(commit(leading, await read(visit(`<p>A.</p>${img}<p>B2.</p>`), leading), 'update').after)).toEqual(['intro.page', 'A.', 'gallery', 'B2.']);
+      // A picture the first import could not find made no gallery, and parts nothing: its text stays in one section.
+      const gone = `<img src="${upload('gone.jpg')}" alt="Gone">`;
+      const missing = commit(s, await read(visit(`<p>A.</p>${gone}<p>B.</p>`), s)).after;
+      expect(layout(missing)).toEqual(['intro.page', 'A. B.']);
+      const again = commit(missing, await read(visit(`<p>A2.</p>${gone}<p>B2.</p>`), missing), 'update');
+      expect([layout(again.after), again.plan.pages[0].sections.length]).toEqual([['intro.page', 'A2. B2.'], 1]);
+    });
+
+    it('shares pictures evenly within a gallery’s least and most, refuses one that takes none, and keeps text past the most galleries', async () => {
+      const s = site();
+      const theirs = catalogueComponent(s.site.themeId, 'media.gallery')!;
+      const images = theirs.properties.images as Extract<(typeof theirs.properties)[string], { type: 'list' }>;
+      const shaped = (min: number, max: number) => {
+        const t = site();
+        t.components[theirs.id] = { ...theirs, properties: { ...theirs.properties, images: { ...images, min, max } } };
+        return t;
+      };
+      const ten = Array.from({ length: 10 }, (_, i) => `p${i}.jpg`);
+      const file = withUploads(wxr([page(10, live('Work', 'work', 'https://old.example/work/'), ten.map((f) => `<img src="${upload(f)}" alt="${f}">`).join(''))]), ten);
+      const t = shaped(2, 3);
+      const even = planPostImport(t, await read(file, t), '2026-11-24');
+      expect([even.problems, even.pages[0].sections.map((x) => x.length), even.pages[0].notes]).toEqual([[], [3, 3, 2, 2], []]);
+      // Three a gallery exactly: as many full ones as there are, the one picture over left out.
+      const three = shaped(3, 3);
+      const exact = planPostImport(three, await read(file, three), '2026-11-24');
+      expect([exact.pages[0].sections.map((x) => x.length), exact.pages[0].notes]).toEqual([[3, 3, 3], ['A picture in its text was left out: the site’s gallery shows at least 3 pictures together.']]);
+      const none = shaped(0, 0);
+      expect(planPostImport(none, await read(file, none), '2026-11-24').pageGallery).toBeNull();
+      // Nine runs of pictures: the ninth past the most galleries is left out, and the text either side goes on as one.
+      const runs = `<img src="${upload('p0.jpg')}" alt="A">` + Array.from({ length: 8 }, (_, i) => `<p>Part ${i}.</p><img src="${upload('p0.jpg')}" alt="A">`).join('') + '<p>End.</p>';
+      const many = withUploads(wxr([page(11, live('Runs', 'runs', 'https://old.example/runs/'), runs)]), ['p0.jpg']);
+      const { plan, after } = commit(s, await read(many, s));
+      const [paged] = plan.pages;
+      // Updating it from the same export leaves it as it is: its text parts where its galleries are, and fits.
+      const layout = (state: ProjectState) => pageAt(state, '/runs/').map((x) => (x.componentId === 'media.gallery' ? 'gallery' : Array.isArray(x.props.body) ? text(x.props.body as RichText).join(' ') : x.componentId));
+      const again = commit(after, await read(many, after), 'update');
+      expect([layout(again.after), again.plan.pages[0].draft]).toEqual([layout(after), false]);
+      expect([paged.draft, paged.notes, paged.sections.filter((x) => !x.every((b) => b.type === 'image')).map((x) => text(x).join(' '))]).toEqual([
+        false,
+        ['A picture past the 8 galleries a page is given was left out.'],
+        ['Part 0.', 'Part 1.', 'Part 2.', 'Part 3.', 'Part 4.', 'Part 5.', 'Part 6.', 'Part 7. End.']
+      ]);
+    });
+
+    it('leaves a page’s pictures out, and says so, where the design has no gallery', async () => {
+      const s = site();
+      const gallery = Object.values(s.components).find((c) => c.componentId === 'media.gallery');
+      // A design whose gallery takes no pictures as a list.
+      const def = gallery ?? createStarterState('business', 'x', false).components['foundation.media.gallery'];
+      s.components['foundation.media.gallery'] = { ...(def ?? { id: 'foundation.media.gallery', componentId: 'media.gallery' }), properties: { heading: { type: 'string', label: 'Heading', default: '' } } } as unknown as ProjectState['components'][string];
+      const file = withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><img src="${upload('a.jpg')}" alt="A">`)]), ['a.jpg']);
+      const plan = planPostImport(s, await read(file, s), '2026-11-24', { check: false });
+      expect([plan.pages[0].sections.map((x) => text(x)), plan.pages[0].notes, plan.media, plan.pageGallery]).toEqual([[['Hi.']], ['2 pictures in its text were left out: the site’s design has no gallery to show them in.'], [], null]);
+      // A gallery made to show at least two: a picture alone is left out, and two together go in one. Its shorter
+      // captions are kept to: neither would let the import go ahead.
+      const t = site();
+      const theirs = catalogueComponent(t.site.themeId, 'media.gallery')!;
+      const images = theirs.properties.images as Extract<(typeof theirs.properties)[string], { type: 'list' }>;
+      t.components[theirs.id] = { ...theirs, properties: { ...theirs.properties, images: { ...images, min: 2, fields: { ...images.fields, caption: { type: 'string', label: 'Caption', default: '', maxLength: 5 } } } } };
+      const pair = withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><p>Mid.</p><figure><img src="${upload('b.jpg')}" alt="B"><figcaption>Our shop</figcaption></figure><img src="${upload('a.jpg')}" alt="A">`)]), ['a.jpg', 'b.jpg']);
+      const { plan: two, after } = commit(t, await read(pair, t));
+      expect([two.pages[0].sections.map((x) => text(x)), two.pages[0].notes]).toEqual([
+        [['Hi.', 'Mid.'], ['[m2]', '[m1]']],
+        ['A picture in its text was left out: the site’s gallery shows at least 2 pictures together.', 'A picture’s caption was shortened to the 5 characters the site’s gallery takes.']
+      ]);
+      expect(pageAt(after, '/visit/')[2].props.images).toMatchObject([{ caption: 'Our…' }, { caption: '' }]);
+      // Updating it from the same export: the picture left out parts nothing, and the text stays around the gallery.
+      const layout = (state: ProjectState) => pageAt(state, '/visit/').map((x) => (x.componentId === 'media.gallery' ? 'gallery' : Array.isArray(x.props.body) ? text(x.props.body as RichText).join(' ') : x.componentId));
+      expect(layout(after)).toEqual(['intro.page', 'Hi. Mid.', 'gallery']);
+      expect(layout(commit(after, await read(pair, after), 'update').after)).toEqual(['intro.page', 'Hi. Mid.', 'gallery']);
+    });
+
+    it('cuts text past the most text sections a page holds when it comes after galleries', async () => {
+      const s = site();
+      const runs = Array.from({ length: 8 }, (_, i) => `<p>Part ${i}.</p><img src="${upload('a.jpg')}" alt="A">`).join('');
+      const tail = Array.from({ length: 501 }, (_, i) => `<p>Line ${i}</p>`).join('');
+      const file = withUploads(wxr([page(10, live('Parts', 'parts', 'https://old.example/parts/'), runs + tail)]), ['a.jpg']);
+      const { plan } = commit(s, await read(file, s));
+      const [parts] = plan.pages;
+      expect(parts.sections.map((x) => (x.every((b) => b.type === 'image') ? 'gallery' : x.length))).toEqual([1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery', 1, 'gallery']);
+      expect([parts.draft, parts.notes]).toEqual([true, ['Its text was longer than a page holds, so it ends after 8 of its 509 paragraphs.']]);
+    });
   });
 });
 

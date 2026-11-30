@@ -11,15 +11,21 @@
  * subscribers read. An item's link is the entry's own address on this site, and its ID names the project and the
  * entry, so renaming a post, moving the site to another domain or reordering the feed never delivers it twice.
  *
+ * An entry that plays a recording (its collection's first audio field holding one, #2207) carries it as the item's
+ * enclosure, so podcast apps can subscribe to the feed and play each episode: a library recording at its address on
+ * the website with its size and type, or an https:// address with the type its file name says.
+ *
  * The feed is plain XML with a fixed order, and its build date is its posts' newest day rather than the clock's: the
  * same project always gives the same bytes.
  */
-import type { ProjectState } from '@shared/types';
+import type { Collection, EntryDoc, ProjectState } from '@shared/types';
 import { isArticleDate } from '@shared/articles';
 import { inSiteFeed, siteEntries } from '@shared/collections';
 import { isLanguageCode, siteLanguage } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
+import { audioAssetPath, audioUrlProblem, isAudioValue } from '@shared/audio';
+import { audioFormat, isAudioMime } from '@shared/audio-files';
 import { derived } from './cache';
 import { entrySummary } from './entry-summary';
 import { publishedState } from './index';
@@ -40,6 +46,14 @@ export interface FeedItem {
   published?: string;
   author?: string;
   description?: string;
+  /** The recording the entry plays, for podcast apps: its full address, size in bytes (0 when not known) and type. */
+  enclosure?: FeedEnclosure;
+}
+
+export interface FeedEnclosure {
+  url: string;
+  length: number;
+  type: string;
 }
 
 /** The feed as a whole: its channel's details and its items, newest first. */
@@ -107,6 +121,8 @@ function buildFeed(state: ProjectState): Feed | null {
     if (author) item.author = author;
     const description = entrySummary(live, collection, entry);
     if (description) item.description = description;
+    const enclosure = entryEnclosure(live, collection, entry, base);
+    if (enclosure) item.enclosure = enclosure;
     return item;
   });
   if (!items.length) return null;
@@ -162,11 +178,50 @@ export function generateRssFeed(state: ProjectState): string | null {
       ...(item.published ? [el('pubDate', rssDate(item.published), '\t\t\t')] : []),
       // RSS's own author element must be an email address; a byline is written as Dublin Core's creator.
       ...(item.author ? [el('dc:creator', item.author, '\t\t\t')] : []),
-      ...(item.description ? [el('description', htmlText(item.description), '\t\t\t')] : [])
+      ...(item.description ? [el('description', htmlText(item.description), '\t\t\t')] : []),
+      ...(item.enclosure ? [`\t\t\t<enclosure url="${xmlText(item.enclosure.url)}" length="${item.enclosure.length}" type="${xmlText(item.enclosure.type)}"/>`] : [])
     ];
     return `\t\t<item>\n${lines.join('\n')}\n\t\t</item>`;
   });
   return `<?xml version="1.0" encoding="UTF-8"?>\n<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/elements/1.1/">\n\t<channel>\n${[...channel, ...items].join('\n')}\n\t</channel>\n</rss>\n`;
+}
+
+/**
+ * The recording an entry's item carries as its enclosure, or null: the first of its collection's audio fields, in their
+ * order, that plays one. A library recording is its file on the website, with its size and type as the library has
+ * them; an https:// address is as given, with the type its file name says (one it doesn't say plays on the page but
+ * isn't an episode a podcast app can tell is audio) and a size of 0, which RSS readers take as not known.
+ */
+function entryEnclosure(live: ProjectState, collection: Collection, entry: EntryDoc, base: string): FeedEnclosure | null {
+  const values = entry.values && typeof entry.values === 'object' ? entry.values : {};
+  for (const [name, f] of Object.entries(collection.settings.fields ?? {})) {
+    if (f?.type !== 'audio' || !Object.hasOwn(values, name)) continue;
+    const v = values[name];
+    if (!isAudioValue(v)) continue;
+    if ('assetId' in v) {
+      const a = Object.hasOwn(live.assets.assets, v.assetId) ? live.assets.assets[v.assetId] : undefined;
+      const path = audioAssetPath(a);
+      if (!a || !path) continue;
+      const type = isAudioMime(a.mime) ? a.mime : audioFormat(a.file)!.mime;
+      const length = typeof a.bytes === 'number' && Number.isSafeInteger(a.bytes) && a.bytes > 0 ? a.bytes : 0;
+      return { url: base + encodeURI(path), length, type };
+    }
+    const url = v.url.trim();
+    if (!url || audioUrlProblem(url)) continue;
+    const format = audioFormat(decodedPath(url));
+    if (format) return { url, length: 0, type: format.mime };
+  }
+  return null;
+}
+
+/** An address's path with its escapes undone ("episode%2Emp3" is episode.mp3), or as written when they are not valid. */
+function decodedPath(url: string): string {
+  const path = new URL(url).pathname;
+  try {
+    return decodeURIComponent(path);
+  } catch {
+    return path;
+  }
 }
 
 /**

@@ -580,6 +580,7 @@ export function StyleControls({
               describedBy={lines.length ? sourceId : undefined}
               scope={scope}
               size={edited ?? preview}
+              tokens={tokens}
               // The crop is drawn only where the canvas shows this value: not where the row names something else showing
               // in the preview (a size's own picture, or one the design keeps there). A container width's shows at the
               // previewed size, in a container that wide.

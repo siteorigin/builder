@@ -130,6 +130,7 @@ function publisherSection(node: GraphNode, text: Text): Section {
   g.say('Address', 'address');
   g.say('Telephone', 'telephone');
   g.say('Email', 'email');
+  g.say('Service area', 'areaServed');
   g.say('Opening hours', 'openingHours');
   g.say('Price range', 'priceRange');
   const geo = g.take('geo');
@@ -285,6 +286,7 @@ function entitySection(node: GraphNode, text: Text, type: string): Section {
       g.rows.push(...p.rest().rows);
     } else g.row('Location', text(place));
     g.say('Organized by', 'organizer');
+    offerRows(g, text);
   }
   const { heading, what } = ENTITIES[type];
   return { heading, statement: name ? `The page is about ${what} “${name}”.` : `The page is about ${what}, with no name.`, ...g.rest() };

@@ -83,7 +83,7 @@ import {
   stylePropVar,
   STYLE_BINDING_KINDS
 } from '@shared/styles';
-import { RANGE_WIDTHS, backgroundImageAt, backgroundImageDecls, paintDecls, resetDecls } from './background';
+import { RANGE_WIDTHS, SCRIM_PROPERTY_CSS, SCRIM_VAR, backgroundImageAt, backgroundImageDecls, paintDecls, resetDecls } from './background';
 import { hasBackgroundImage } from '@shared/background-image';
 import { getTheme } from '@catalogue/index';
 import { fontFamilies, usedPackFonts } from '@catalogue/fonts';
@@ -1401,6 +1401,14 @@ function mediaFor(state: ProjectState, capable: boolean, files?: Map<string, str
   return capable ? { assets: state.assets.assets, ...(files ? { files } : {}) } : undefined;
 }
 
+/**
+ * The variables of the site's colours, which a background image's scrim may follow (`--so-color-background`). One
+ * whose value a browser can't paint leaves the scrim transparent, never the picture gone (see SCRIM_PROPERTY_CSS).
+ */
+export function scrimColorVars(state: ProjectState): ReadonlySet<string> {
+  return new Set(effectiveTokens(state).flatMap((t) => (t.group === 'color' ? [tokenVar(t.id)] : [])));
+}
+
 /** Whether a design, or a placement in it, sets a background image anywhere. */
 export function designHasMedia(def: ComponentDefinition): boolean {
   const tree = def.tree;
@@ -1656,8 +1664,11 @@ export function generateComponentsCss(state: ProjectState): string {
     const css = emitRules(definitionRules(state, def, false, new Map()));
     if (css) parts.push(`/* ${inComment(def.name)} (${inComment(def.id)}) */\n${css}`);
   }
-  return parts.join('\n\n') + '\n';
+  return withScrimProperty(parts.join('\n\n') + '\n');
 }
+
+/** A stylesheet that paints a background image's scrim, with the scrim's variable registered ahead of its rules. */
+const withScrimProperty = (css: string) => (css.includes(`${SCRIM_VAR}:`) ? `${SCRIM_PROPERTY_CSS}${css}` : css);
 
 /**
  * Overrides set on an instance that sits inside a definition (`owner`) use descendant selectors from the nested
@@ -1869,7 +1880,7 @@ export function generateSiteCss(state: ProjectState): string {
   // The visitor's language selector, while some page shows it.
   const selector = usesLanguageSelector(state) ? `\n${LANGUAGE_SELECTOR_CSS}` : '';
   // The draft keeper's note, which every site has with the keeper (see DRAFTS_JS).
-  return `/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${toggle}${consent}${selector}\n${DRAFT_NOTE_CSS}`;
+  return withScrimProperty(`/* Page content styles and instance overrides. Generated from siteorigin/pages and siteorigin/site.json. */\n${emitRules(rules)}\n${appear}${toggle}${consent}${selector}\n${DRAFT_NOTE_CSS}`);
 }
 
 /** The cards that must render as their plain container, in a stable order so an unchanged answer compares equal. */

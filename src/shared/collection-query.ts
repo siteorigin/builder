@@ -256,6 +256,12 @@ function fieldReader(state: ProjectState, collection: Collection, field: string)
         const v = entryFieldValue(ctx(e), field) as { assetId?: unknown };
         return typeof v?.assetId === 'string' ? v.assetId : '';
       };
+    // A recording reads as the library recording's ID or its address: set while it plays one.
+    if (schema.type === 'audio')
+      return (e) => {
+        const v = entryFieldValue(ctx(e), field) as { assetId?: unknown; url?: unknown };
+        return typeof v?.assetId === 'string' ? v.assetId : typeof v?.url === 'string' ? v.url : '';
+      };
     if (schema.type === 'link')
       return (e) => {
         const v = entryFieldValue(ctx(e), field) as {

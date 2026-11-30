@@ -373,17 +373,19 @@ describe('Inspector paste of formatted text (#2158)', () => {
   });
 
   it('leaves the paste to the browser where the lines hold a link the field can’t read, or a break would be lost', () => {
-    // A post's link in an entry's field: written again here it would be words.
-    expect(pasteEdit(at('[Spring notes](entry:en_spring) and |'), [p({ text: '!', em: true })], pages)).toBeNull();
+    // A download in a table cell's text: written again here it would be words.
+    expect(pasteEdit(at('[Guide](document:doc_a) and |'), [p({ text: '!', em: true })], pages)).toBeNull();
+    // A post's link, which any text can hold (#2278), is read and written again as it is.
+    expect(pasteAt('[Spring notes](entry:en_spring?ref=a) and |', [p({ text: '!', em: true })]).text).toBe('[Spring notes](entry:en_spring?ref=a) and *!*');
     expect(pasteEdit(at('[|](https://example.com)'), [{ type: 'h3', spans: [{ text: 'Title' }] }], pages)).toBeNull();
     expect(pasteEdit(at('Alpha|\\\n\\\n'), [{ type: 'h3', spans: [{ text: 'Title' }] }], pages)).toBeNull();
     // Lines the selection is not in are left as they are, links the field can't read included.
-    const out = pasteAt('[Spring notes](entry:en_spring)\n\n* one\n\nRead | today', [p({ text: 'more', em: true })]);
-    expect(out.text).toBe('[Spring notes](entry:en_spring)\n\n* one\n\nRead *more* today');
+    const out = pasteAt('[Guide](document:doc_a)\n\n* one\n\nRead | today', [p({ text: 'more', em: true })]);
+    expect(out.text).toBe('[Guide](document:doc_a)\n\n* one\n\nRead *more* today');
   });
 
   it('leaves the paste to the browser where a selection across lines would take part of a block or a link after it', () => {
-    expect(pasteEdit(at('[Spring\\\nnotes](entry:en_spring) and tail|'), [p({ text: 'X', strong: true })], pages)).toBeNull();
+    expect(pasteEdit(at('[Guide\\\nnotes](document:doc_a) and tail|'), [p({ text: 'X', strong: true })], pages)).toBeNull();
     expect(pasteEdit(at('Intro «replace\n»### Keep me'), [{ type: 'h3', spans: [{ text: 'New' }] }], pages)).toBeNull();
     expect(pasteEdit(at('Intro «replace\n[»Keep me](/about/)'), [{ type: 'h3', spans: [{ text: 'New' }] }], pages)).toBeNull();
     expect(pasteEdit(at('1|. '), [p({ text: 'X', strong: true })], pages)).toBeNull();

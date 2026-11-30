@@ -135,7 +135,7 @@ describe.skipIf(!browserInstalled)('measuring a built page’s first visit in a 
     const s = sampleOf(await measure('preloaded'));
     expect(s.lcp).toEqual({ kind: 'image', url: '/client/assets/hero-1280.png', from: 'browser' });
     const heroImage = s.images.find((i) => i.url === '/client/assets/hero-1280.png');
-    expect(heroImage).toMatchObject({ renderedWidth: 1280, renderedHeight: 600, neededWidth: 1280, fileWidth: 1280, slotWidth: 1280, sizes: '100vw', inView: true });
+    expect(heroImage).toMatchObject({ renderedWidth: 1280, renderedHeight: 600, neededWidth: 1280, fileWidth: 1280, slotWidth: 1280, sizes: '100vw', copyWidths: [640, 1280], inView: true });
     const side = s.images.find((i) => i.url.includes('/side-'));
     expect(side).toMatchObject({ url: '/client/assets/side-1280.png', renderedWidth: 400, neededWidth: 400, fileWidth: 1280, slotWidth: 1280, sizes: '100vw' });
   });

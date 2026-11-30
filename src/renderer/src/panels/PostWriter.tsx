@@ -277,6 +277,8 @@ type Dialog =
       /** The query an edited link had after `entry`'s address, kept while it still goes to that post. */
       query: { entry: string; text: string } | null;
       index: string;
+      /** The term's archive an edited link went to, kept while it still goes to that collection (#2278). */
+      term: { index: string; taxonomy: string; id: string } | null;
       url: string;
       rel: LinkRel[];
       newTab: boolean;
@@ -746,7 +748,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const toEntry = kept?.type === 'entry' ? kept : href.startsWith(ENTRY_LINK_PREFIX) ? entryTarget(href.slice(ENTRY_LINK_PREFIX.length)) : null;
     const entryLink = toEntry?.target ?? '';
     const indexes = linkIndexes(state);
-    const indexLink = kept?.type === 'collection' ? kept.target : href.startsWith(COLLECTION_LINK_PREFIX) ? href.slice(COLLECTION_LINK_PREFIX.length) : '';
+    const indexLink = kept?.type === 'collection' ? kept.target : href.startsWith(COLLECTION_LINK_PREFIX) ? href.slice(COLLECTION_LINK_PREFIX.length).split('/')[0] : '';
+    const termLink = kept?.type === 'collection' ? kept.term : href.startsWith(COLLECTION_LINK_PREFIX) ? linkFromTarget(href, state.pages)?.term : undefined;
     const firstPage = state.site.pageOrder[0] ?? Object.keys(state.pages)[0] ?? '';
     const posts = linkablePosts(state, post.entryId);
     setDialog({
@@ -762,6 +765,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       entry: entryLink || (posts.find((p) => p.collectionId === post.collectionId) ?? posts[0])?.id || '',
       query: toEntry?.query ? { entry: entryLink, text: toEntry.query } : null,
       index: indexLink || (pageLink?.type === 'collection' ? pageLink.target : '') || indexes[0]?.id || '',
+      term: indexLink && termLink ? { index: indexLink, ...termLink } : null,
       // A web, email or phone link keeps its address in the field; only a page, an entry or an index is chosen from a list.
       url: (pageLink && (pageLink.type === 'page' || pageLink.type === 'collection')) || entryLink || indexLink ? '' : kept ? linkToTarget(kept, state.pages) : href,
       // The anchor's own rel, which is what the post keeps (see post-dom), and whether it opens a new tab, which the
@@ -777,11 +781,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     // A section the link went to stays while it still goes to that page.
     if (d.to === 'page') href = Object.hasOwn(state.pages, d.page) ? state.pages[d.page].route + (d.section?.page === d.page ? `#${d.section.id}` : '') : '';
     else if (d.to === 'post') href = linkablePosts(state, post.entryId).some((p) => p.id === d.entry) ? `${ENTRY_LINK_PREFIX}${d.entry}${d.query?.entry === d.entry ? d.query.text : ''}` : '';
-    else if (d.to === 'index') href = linkIndexes(state).some((x) => x.id === d.index) ? `${COLLECTION_LINK_PREFIX}${d.index}` : '';
+    else if (d.to === 'index') href = linkIndexes(state).some((x) => x.id === d.index) ? `${COLLECTION_LINK_PREFIX}${d.index}${d.term?.index === d.index ? `/${d.term.taxonomy}/${d.term.id}` : ''}` : '';
     else {
       const t = d.url.trim();
       const link: LinkValue | null = linkFromTarget(/^[a-z0-9-]+(\.[a-z0-9-]+)+([/?#]\S*)?$/i.test(t) ? `https://${t}` : t, state.pages);
-      if (!link || link.type === 'page' || link.type === 'collection' || link.type === 'anchor') dest = t ? 'Enter a full web address, such as https://example.com. An email (mailto:) or phone (tel:) address works too.' : 'Enter the web address the link goes to.';
+      if (!link || link.type === 'page' || link.type === 'collection' || link.type === 'entry' || link.type === 'anchor') dest = t ? 'Enter a full web address, such as https://example.com. An email (mailto:) or phone (tel:) address works too.' : 'Enter the web address the link goes to.';
       else {
         href = /^https?:/i.test(t) || t.startsWith('mailto:') || t.startsWith('tel:') ? t : `https://${t}`;
         if (link.type === 'url') rels = d.rel;

@@ -19,6 +19,7 @@ import { defFile } from '@generator/index';
 import { queryTermSlots } from './collection-sources';
 import { MAX_TAXONOMIES, MAX_TERMS, getCollection } from './collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
+import { settleTermLinks } from './page-links';
 
 type OpResult = Record<string, unknown>;
 
@@ -411,6 +412,8 @@ export function termRename(state: ProjectState, op: Op<'collection.renameTerm'>)
   // The term keeps its place among the others, which is the order they are offered in.
   t.terms = Object.fromEntries(Object.entries(t.terms).map(([id, x]) => (id === op.termId ? [termId, { ...x, label }] : [id, x])));
   if (termId !== op.termId) {
+    // Text linking to its archive follows it to its new address.
+    settleTermLinks(state, c.settings.id, { taxonomy: op.taxonomyId, from: op.termId, to: termId });
     for (const e of Object.values(c.entries)) {
       const ids = own(e.terms, op.taxonomyId);
       if (Array.isArray(ids) && ids.includes(op.termId)) e.terms[op.taxonomyId] = [...new Set(ids.map((id) => (id === op.termId ? termId : id)))];
@@ -502,6 +505,8 @@ export function termRemove(state: ProjectState, op: Op<'collection.removeTerm'>)
     else delete e.terms[op.taxonomyId];
   }
   delete t.terms[op.termId];
+  // Text linking to its archive goes to the collection's index.
+  settleTermLinks(state, c.settings.id);
   keepLists(state, planned, target, (where, words) => fail(`${where} ${choosing(words)}, which deleting “${term.label}” would change. Choose something else there first.`), { rewrite: false });
   return { collectionId: c.settings.id, taxonomyId: op.taxonomyId, termId: op.termId, affectedPosts: affected.length };
 }

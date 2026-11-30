@@ -249,6 +249,16 @@ describe('the typed entity in the page’s connected graph', () => {
     });
     // An address alone is somewhere too.
     expect(node(graph(typed(state, { type: 'Event', startDate: '2027-05-14', address: '1 River Road' })), `${SERVICES}#event`).location).toEqual({ '@type': 'Place', address: '1 River Road' });
+    // Tickets: a price with its currency is an offer; only where to book is an offer to that address; a price without its currency is left out.
+    const ticketed = graph(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', price: '25', currency: 'zar', availability: 'LimitedAvailability', offerUrl: 'https://example.com/tickets' }));
+    expect(node(ticketed, `${SERVICES}#event`).offers).toEqual({ '@type': 'Offer', price: '25', priceCurrency: 'ZAR', availability: 'https://schema.org/LimitedAvailability', url: 'https://example.com/tickets' });
+    expect(node(graph(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', price: '0', currency: 'USD' })), `${SERVICES}#event`).offers).toEqual({ '@type': 'Offer', price: '0', priceCurrency: 'USD' });
+    expect(node(graph(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', offerUrl: 'https://example.com/tickets' })), `${SERVICES}#event`).offers).toEqual({ '@type': 'Offer', url: 'https://example.com/tickets' });
+    const unpriced = typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', price: '25' });
+    expect(node(graph(unpriced), `${SERVICES}#event`)).not.toHaveProperty('offers');
+    expect(inspectPageStructuredData(stored(unpriced))).toMatchObject({ ready: true, issues: [] });
+    expect(node(graph(typed(state, { type: 'Event', startDate: '2027-05-14', venue: 'Studio', availability: 'SoldOut' })), `${SERVICES}#event`).offers).toEqual({ '@type': 'Offer', availability: 'https://schema.org/SoldOut' });
+    expect(node(event, `${SERVICES}#event`)).not.toHaveProperty('offers');
   });
 
   it('makes an About or Contact page that kind of web page, and keeps the Home page about the publisher', () => {

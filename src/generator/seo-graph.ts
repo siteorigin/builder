@@ -214,7 +214,7 @@ export const isLibraryImage = (state: ProjectState) => (id: string) => {
 /**
  * The publisher, as the site's identity describes it: its kind, its name (the site's, unless it has its own), its home
  * page (this site's, unless it has its own), its logo or photo, its profiles elsewhere and its contact details, and for
- * a local business its hours, prices and place on the map.
+ * a local business the areas it serves, its hours, prices and place on the map.
  */
 function publisherNode(state: ProjectState, root: string, ids: GraphIds): GraphNode {
   const who = sitePublisher(state.site, isLibraryImage(state));
@@ -230,6 +230,7 @@ function publisherNode(state: ProjectState, root: string, ids: GraphIds): GraphN
     ...opt('address', who.address),
     ...opt('telephone', who.telephone),
     ...opt('email', who.email),
+    ...opt('areaServed', one(who.areaServed)),
     ...opt('openingHours', one(who.openingHours)),
     ...opt('priceRange', who.priceRange),
     ...opt('geo', who.geo ? { '@type': 'GeoCoordinates', latitude: who.geo.latitude, longitude: who.geo.longitude } : undefined)

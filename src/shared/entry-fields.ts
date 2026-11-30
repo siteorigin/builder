@@ -31,7 +31,7 @@
  *
  * A collection whose entries have no text of their own (`hasBody: false`) has no `body` or `readingTime`.
  */
-import type { Collection, CollectionFieldSchema, EntryDoc, ImageValue, LinkValue, PropSchema, ProjectState, ReferenceFieldSchema, RichText } from './types';
+import type { AudioValue, Collection, CollectionFieldSchema, EntryDoc, ImageValue, LinkValue, PropSchema, ProjectState, ReferenceFieldSchema, RichText } from './types';
 import { collectionHasBody, hasDetailPages } from './collections';
 import { libraryAlt } from './asset-alt';
 import { formatArticleDate, isArticleDate } from './articles';
@@ -39,6 +39,7 @@ import { siteLanguage } from './languages';
 import { richTextToPlain, isRichBlock } from './richtext';
 import { visitorTextFor } from './visitor-text';
 import { galleryListProp, galleryRows } from './gallery-field';
+import { EMPTY_AUDIO, audioAssetPath, audioUrlProblem, isAudioValue } from './audio';
 
 /** The fields every entry has, in the order they are offered. */
 export const ENTRY_FIELD_NAMES = [
@@ -218,6 +219,7 @@ export function isEntryDateField(collection: Pick<Collection, 'settings'>, field
 export function entryComparisonProblem(collection: Pick<Collection, 'settings'>, field: string): string | null {
   const f = customField(collection, field);
   if (f?.type === 'gallery') return `"${f.label}" is a list of photos, so it equals no single value: test whether it has any instead.`;
+  if (f?.type === 'audio') return `"${f.label}" is a recording, so it equals no single value: test whether it has one instead.`;
   return f?.type === 'reference' && f.multiple ? `"${f.label}" names several entries, so it equals no single value: test whether it names any instead.` : null;
 }
 
@@ -414,6 +416,8 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
     // Each photo as a picture field shows its picture; one whose picture is gone, or a damaged one, shows nothing.
     if (schema.type === 'gallery') return galleryPhotos(state, v);
     if (schema.type === 'date') return date(value);
+    // A recording that can't play (gone from the library, not a recording, an address no player takes) is none.
+    if (schema.type === 'audio') return playableAudio(state, v);
     // A reference names no entry unless the entry chooses one, whatever a damaged default says.
     if (schema.type === 'reference') return referenceValue(state, schema, v, form);
     // A number reads as the site's language writes it, every decimal kept, grouped from five digits up so a year stays
@@ -430,6 +434,19 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
     return value;
   }
   return undefined;
+}
+
+/**
+ * An entry's recording as its layout plays it: the library recording or https:// address it chose, else none
+ * (`{ url: '' }`), whatever a damaged default says: which recording plays is each entry's own.
+ */
+function playableAudio(state: Pick<ProjectState, 'assets'>, v: unknown): AudioValue {
+  if (isAudioValue(v)) {
+    if ('assetId' in v) {
+      if (audioAssetPath(own(state.assets.assets, v.assetId))) return { assetId: v.assetId };
+    } else if (v.url.trim() && !audioUrlProblem(v.url)) return { url: v.url.trim() };
+  }
+  return { ...EMPTY_AUDIO };
 }
 
 /** A gallery's photos as an entry's layout shows them, in its order: each picture as storedPicture reads it, the ones the library no longer has left out. */
@@ -486,6 +503,8 @@ export function entryValuePresent(v: unknown): boolean {
   if (v && typeof v === 'object') {
     if ('assetId' in v) return typeof (v as ImageValue).assetId === 'string' && !!(v as ImageValue).assetId;
     if ('type' in v && 'target' in v) return (v as LinkValue).type !== 'none' && !!(v as LinkValue).target;
+    // A recording given as an address is there while it has one.
+    if (isAudioValue(v) && 'url' in v) return v.url.trim().length > 0;
     return true;
   }
   return !!v;

@@ -38,7 +38,7 @@ function integrationOp(id: IntegrationId, describe: Record<string, string>) {
  * Tool schemas and runtime validators are both derived from these definitions.
  */
 /** What rich text accepts, for models writing a value. */
-const RICH_TEXT_VALUE = 'For richtext: a string or string[] with **bold**, *italic*, [label](/route/ or URL) (a URL may end with "new tab", "rel=nofollow,sponsored,ugc" or both: [label](https://… "new tab rel=sponsored")), and line prefixes "- ", "1. ", "- [x] ", "### ", "#### ", "> ". Each line is a block; a line ending in \\ continues the same block after a line break (an address).';
+const RICH_TEXT_VALUE = 'For richtext: a string or string[] with **bold**, *italic*, [label](/route/ or URL; entry:<entryId> for a collection entry page, collection:<collectionId>/<grouping>/<termId> for a category or tag archive) (a URL may end with "new tab", "rel=nofollow,sponsored,ugc" or both: [label](https://… "new tab rel=sponsored")), and line prefixes "- ", "1. ", "- [x] ", "### ", "#### ", "> ". Each line is a block; a line ending in \\ continues the same block after a line break (an address).';
 /** What a table property accepts, for models writing a whole table. */
 const TABLE_VALUE = 'For table: { "columns": ["Day", "Workshop"], "rows": [["Monday", "Clay basics"]] }; to change one cell, row or column use instance.editTable.';
 
@@ -341,7 +341,7 @@ const COLLECTION_SETTINGS = {
   fields: z
     .record(z.string(), z.record(z.string(), z.unknown()))
     .optional()
-    .describe('Every custom field, by camelCase name: { type, label, default?, ... } with type string, number, boolean, enum (options), image, link, richtext, date (YYYY-MM-DD), reference (collection: the ID of the collection whose entries it names; multiple: true for a list of them) or gallery (an ordered list of library photos, default []). Replaces the whole set: a field left out is removed from every entry.'),
+    .describe('Every custom field, by camelCase name: { type, label, default?, ... } with type string, number, boolean, enum (options), image, link, richtext, date (YYYY-MM-DD), reference (collection: the ID of the collection whose entries it names; multiple: true for a list of them), gallery (an ordered list of library photos, default []) or audio (an entry\'s recording, which the RSS feed carries as its enclosure; default { url: "" }). Replaces the whole set: a field left out is removed from every entry.'),
   pageSize: z.number().int().min(1).max(100).optional().describe('How many entries each page of the collection\'s index and category archives lists, newest first (later pages at page/2/, page/3/...). Default 10.'),
   rss: z
     .boolean()
@@ -385,10 +385,10 @@ const structuredDataPatch = (described: boolean) => {
     type: note(z.enum(PAGE_STRUCTURED_TYPES), 'What the page is. "WebPage" removes the type and its facts; another type drops the facts of the one before.').optional(),
     serviceType: note(loose(STRUCTURED_LIMITS.text), 'Service: what kind of service, e.g. "Pottery classes".').optional(),
     areaServed: note(loose(STRUCTURED_LIMITS.text), 'Service: where it is offered, e.g. "Cape Town".').optional(),
-    price: note(loose(STRUCTURED_LIMITS.price), 'Product: a number, e.g. "129.50".').optional(),
-    currency: note(loose(3), 'Product: ISO 4217 code, e.g. "ZAR".').optional(),
-    availability: note(z.enum(['', ...PRODUCT_AVAILABILITY] as const), 'Product.').optional(),
-    offerUrl: note(loose(STRUCTURED_LIMITS.url), 'Product: where to buy it (https://…).').optional(),
+    price: note(loose(STRUCTURED_LIMITS.price), 'Product or Event tickets: a number, e.g. "129.50" ("0" is free).').optional(),
+    currency: note(loose(3), 'Product or Event tickets: ISO 4217 code, e.g. "ZAR".').optional(),
+    availability: note(z.enum(['', ...PRODUCT_AVAILABILITY] as const), 'Product or Event tickets.').optional(),
+    offerUrl: note(loose(STRUCTURED_LIMITS.url), 'Product or Event tickets: where to buy it (https://…).').optional(),
     startDate: note(loose(25), 'Event: YYYY-MM-DD, or YYYY-MM-DDThh:mm with an optional +hh:mm offset.').optional(),
     endDate: note(loose(25), 'Event: as startDate.').optional(),
     venue: note(loose(STRUCTURED_LIMITS.text), 'Event: the venue\'s name.').optional(),
@@ -420,7 +420,7 @@ const ENTRY_FIELDS = {
   featuredImage: z.string().nullable().optional().describe('A library image\'s asset ID; null removes it.'),
   featuredImageAlt: limited(TEXT_LIMITS.imageAlt).nullable().optional().describe('What the featured image shows, for people who cannot see it, on one line. null or "" goes back to the library\'s suggested alt text for the picture. A different featured image given without it starts with none.'),
   terms: z.record(z.string(), z.array(z.string()).max(50)).optional().describe('Term IDs by taxonomy ID. Each taxonomy given replaces that taxonomy\'s terms; others stay.'),
-  values: z.record(z.string(), z.unknown()).optional().describe('Custom field values by field name. Each field given is set; null goes back to the field\'s default; others stay. A date is "YYYY-MM-DD" or ""; a reference is an entry ID ("" for none), or a list of them; a gallery is every photo in order, each { id?, image: assetId or { assetId, alt }, caption? } (a photo sent with its id keeps it; [] for none).'),
+  values: z.record(z.string(), z.unknown()).optional().describe('Custom field values by field name. Each field given is set; null goes back to the field\'s default; others stay. A date is "YYYY-MM-DD" or ""; a reference is an entry ID ("" for none), or a list of them; a gallery is every photo in order, each { id?, image: assetId or { assetId, alt }, caption? } (a photo sent with its id keeps it; [] for none); a recording is { assetId } of a library recording or { url } of an https:// one ({ url: "" } for none).'),
   body: z.unknown().optional().describe(`The entry's text. ${RICH_TEXT_VALUE} Links may also go to another entry: [label](entry:en_…) or its address.`),
   seoTitle: limited(TEXT_LIMITS.seoTitle).optional().describe('The browser title and link-preview title, used as written. "" goes back to the entry\'s title and the site name.'),
   description: limited(TEXT_LIMITS.pageDescription).optional().describe('What search engines and link previews show. "" goes back to the excerpt, else the site description.'),
@@ -630,7 +630,7 @@ export const OPERATION_SCHEMAS = {
     scope,
     state: styleState.optional(),
     property: z.string().describe('Style property ID, e.g. paddingBlock, background, textStyle, gap, columns.'),
-    value: styleValue.nullable().describe('Literal value or {"token": "space.lg"}. color and background also take a color token at part strength, {"token": "color.surface", "alpha": 0.7} for 70%, for a see-through surface (with backdropBlur, frosted glass); a plain {"token"} sets it back to full strength. objectPosition also takes a focal point "X% Y%" (each 0 to 100). backgroundImage (containers and sections) takes a library image: {"assetId": "...", "size": "cover", "contain" or "tile" (repeat it, for a pattern or grain), "tileSize": 24, "position": "50% 30%", "scrim": "rgba(0, 0, 0, 0.55)" or one linear-gradient()}; size, tileSize (one tile\'s width in whole CSS pixels, only used by "tile"; without it the picture keeps its own size), position and scrim are optional, and a scrim keeps text over the picture readable. gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem" or "repeat(auto-fit, minmax(18rem, 1fr))"; rowSpan 1 to 6. On a grid, gridAutoFlow "dense" fills holes with later items, and gridAutoRows takes one row size such as "minmax(12rem, auto)" or "1fr". In a managed component\'s design (owner kind "component"), an element\'s own or option rule may follow one of the component\'s site style properties (type "token") instead: {"$prop": name}, where the property picks a group the style takes (color for color and background, space for padding, margins and gaps, radius, shadow, border, font), so each placement\'s choice paints it. null removes the override.')
+    value: styleValue.nullable().describe('Literal value or {"token": "space.lg"}. color and background also take a color token at part strength, {"token": "color.surface", "alpha": 0.7} for 70%, for a see-through surface (with backdropBlur, frosted glass); a plain {"token"} sets it back to full strength. objectPosition also takes a focal point "X% Y%" (each 0 to 100). backgroundImage (containers and sections) takes a library image: {"assetId": "...", "size": "cover", "contain" or "tile" (repeat it, for a pattern or grain), "tileSize": 24, "position": "50% 30%", "scrim": "rgba(0, 0, 0, 0.55)" or one linear-gradient(), or "color-mix(in srgb, var(--so-color-background) 75%, transparent)" to follow a site color in both palettes}; size, tileSize (one tile\'s width in whole CSS pixels, only used by "tile"; without it the picture keeps its own size), position and scrim are optional, and a scrim keeps text over the picture readable. gridTemplate takes a preset or column sizes such as "16rem 1fr 14rem" or "repeat(auto-fit, minmax(18rem, 1fr))"; rowSpan 1 to 6. On a grid, gridAutoFlow "dense" fills holes with later items, and gridAutoRows takes one row size such as "minmax(12rem, auto)" or "1fr". In a managed component\'s design (owner kind "component"), an element\'s own or option rule may follow one of the component\'s site style properties (type "token") instead: {"$prop": name}, where the property picks a group the style takes (color for color and background, space for padding, margins and gaps, radius, shadow, border, font), so each placement\'s choice paints it. null removes the override.')
   }),
   'node.resetStyles': z.object({
     type: z.literal('node.resetStyles'),
@@ -648,8 +648,8 @@ export const OPERATION_SCHEMAS = {
     owner,
     nodeId: z.string(),
     field: z
-      .enum(['text', 'image', 'link', 'label', 'appearance', 'icon', 'iconPosition', 'ariaLabel', 'tag', 'action', 'anchor', 'collapseEmpty', 'appear', 'appearStagger', 'overlay', 'webmcpToolName', 'webmcpToolDescription', 'shape', 'interactionGroup'])
-      .describe('"shape" (dividers): "line", "angle", "wave" or "icon"; "icon" on a divider of shape "icon" picks its icon. "webmcpToolName" / "webmcpToolDescription" (contact and signup form placements): the name and description AI agents in visitors\' browsers know the form by while the site has WebMCP on; "" or null goes back to the default. "interactionGroup" (containers): true makes it an interaction group (a card), whose hover or inner focus shows the groupHover and groupFocus styles of the elements inside it; false turns it off. "collapseEmpty" (containers of a component\'s design, or of a collection\'s entry layout (owner "template") outside a collection loop): true hides it when all children are hidden. "overlay" (a plain div in a definition whose one condition reads a yes/no UI state): "dialog", "drawer-start", "drawer-end" or "drawer-bottom" shows it over the page while that condition holds, opened and closed by the state\'s buttons; null shows it in its place again. "tag" must fit where the node sits: li in ul/ol, dt/dd in dl, figcaption in figure, summary in details, only inline content in a p or span. "appear": a section or container enters as "fade", "lift" or "scale-subtle"; null clears, "none" turns a design\'s off. "appearStagger" (repeats): true staggers item entrances.'),
+      .enum(['text', 'image', 'link', 'label', 'appearance', 'icon', 'iconPosition', 'ariaLabel', 'tag', 'action', 'anchor', 'collapseEmpty', 'appear', 'appearStagger', 'overlay', 'webmcpToolName', 'webmcpToolDescription', 'shape', 'interactionGroup', 'carousel'])
+      .describe('"shape" (dividers): "line", "angle", "wave" or "icon"; "icon" on a divider of shape "icon" picks its icon. "webmcpToolName" / "webmcpToolDescription" (contact and signup form placements): the name and description AI agents in visitors\' browsers know the form by while the site has WebMCP on; "" or null goes back to the default. "interactionGroup" (containers): true makes it an interaction group (a card), whose hover or inner focus shows the groupHover and groupFocus styles of the elements inside it; false turns it off. "carousel" (a container whose tag is "ul" and that is not itself a link): true makes the list a carousel, which scrolls sideways a slide at a time with Previous and Next buttons; false turns it off. "collapseEmpty" (containers of a component\'s design, or of a collection\'s entry layout (owner "template") outside a collection loop): true hides it when all children are hidden. "overlay" (a plain div in a definition whose one condition reads a yes/no UI state): "dialog", "drawer-start", "drawer-end" or "drawer-bottom" shows it over the page while that condition holds, opened and closed by the state\'s buttons; null shows it in its place again. "tag" must fit where the node sits: li in ul/ol, dt/dd in dl, figcaption in figure, summary in details, only inline content in a p or span. "appear": a section or container enters as "fade", "lift" or "scale-subtle"; null clears, "none" turns a design\'s off. "appearStagger" (repeats): true staggers item entrances.'),
     value: z.unknown().describe(RICH_TEXT_VALUE)
   }),
   'node.setBinding': z.object({
@@ -948,13 +948,14 @@ export const OPERATION_SCHEMAS = {
         address: z.string().max(IDENTITY_LIMITS.address).nullable().optional().describe('Postal address on one line.'),
         telephone: z.string().max(IDENTITY_LIMITS.telephone).nullable().optional(),
         email: z.string().max(IDENTITY_LIMITS.email).nullable().optional(),
+        areaServed: z.array(z.string().max(IDENTITY_LIMITS.areaLine)).max(IDENTITY_LIMITS.areas).nullable().optional().describe('Local business only: the places it works, such as "Cape Town Southern Suburbs", for one with no street address to give. Replaces the list.'),
         openingHours: z.array(z.string().max(IDENTITY_LIMITS.hoursLine)).max(IDENTITY_LIMITS.hours).nullable().optional().describe('Local business only: periods such as "Mo-Fr 09:00-17:00". Replaces the list.'),
         priceRange: z.string().max(IDENTITY_LIMITS.priceRange).nullable().optional().describe('Local business only, e.g. "$$".'),
         geo: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).nullable().optional().describe('Local business only: its map position.')
       })
       .nullable()
       .optional()
-      .describe('Who publishes the site, for search engines and AI answer engines. Only the fields given change; null clears one (so does "" for text, or [] for a list), and identity: null clears all of it. Opening hours, price range and geo belong to a LocalBusiness: another kind clears them.')
+      .describe('Who publishes the site, for search engines and AI answer engines. Only the fields given change; null clears one (so does "" for text, or [] for a list), and identity: null clears all of it. Service areas, opening hours, price range and geo belong to a LocalBusiness: another kind clears them.')
   }),
   'redirect.add': z
     .object({

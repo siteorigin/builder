@@ -7,14 +7,16 @@ import { markdownMirrorRoute } from '@shared/llms';
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdirSync, statSync, type Dirent } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
-import type { AssetRecord, NodeTree, PageDoc, ProjectState, RedirectHost, SourceDoc } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, NodeTree, PageDoc, ProjectState, RedirectHost, SourceDoc } from '@shared/types';
 import { documentFormat } from '@shared/document-files';
 import { audioFormat } from '@shared/audio-files';
+import { audioAssetId, audioAssetPath } from '@shared/audio';
 import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video-files';
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
-import { checkPublicUrl } from '@shared/public-url';
+import { checkPublicUrl, publicUrl } from '@shared/public-url';
 import { STARTER_ASSETS } from '@catalogue/starters';
 import { getTheme, installedThemeRequirement, listThemes } from '@catalogue/index';
+import { codeNeeds } from '@engine/definitions';
 import { definitionsRenderedBy, formNameClashMessage, runtimeFontDiagnostics, validateState, pixelLimitMessage, largeFileMessage } from '@engine/validate';
 import { overPixelLimit } from '@shared/picture-formats';
 import { assetUsages } from '@engine/apply';
@@ -30,7 +32,7 @@ import { BROWSE_DATA_PREFIX, FONTS_DIR, GENERATED_DIR, RUNTIME_DIR, SERVER_HOOK_
 import { SEARCH_INDEX_FILE } from '@generator/search';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
-import { hasFeedEntries } from '@generator/rss';
+import { RSS_PATH, hasFeedEntries, xmlText } from '@generator/rss';
 import { IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
@@ -327,16 +329,24 @@ export function libraryAssetFiles(state: ProjectState): Set<string> {
 }
 
 /**
- * The files of the photos published entries' gallery fields hold (#1320), each original and its responsive copies:
- * the website keeps them even where no page shows them (a layout that leaves the gallery out), as the entry's own
- * photos, and the library it publishes names every copy. Drafts' photos are not the website's. Each is spelled as the
- * record has it: keptFiles finds them among a staged copy's files.
+ * The files of the photos published entries' gallery fields hold (#1320), each original and its responsive copies,
+ * and of the recordings their audio fields play (#2207): the website keeps them even where no page shows them (a
+ * layout that leaves the gallery or the player out, a collection outside the feed), as the entry's own, and the
+ * library it publishes names every one. Drafts' are not the website's. Each is spelled as the record has it:
+ * keptFiles finds them among a staged copy's files.
  */
 export function publishedGalleryFiles(state: ProjectState): Set<string> {
   const live = publishedState(state);
   const out = new Set<string>();
   for (const c of Object.values(live.collections ?? {})) {
     const galleries = Object.entries(c?.settings?.fields ?? {}).filter(([, f]) => f?.type === 'gallery');
+    const recordings = Object.entries(c?.settings?.fields ?? {}).filter(([, f]) => f?.type === 'audio');
+    for (const e of Object.values(c.entries ?? {}))
+      for (const [name] of recordings) {
+        const id = audioAssetId(e?.values && Object.hasOwn(e.values, name) ? e.values[name] : undefined);
+        const a = id && Object.hasOwn(live.assets.assets, id) ? live.assets.assets[id] : undefined;
+        if (audioAssetPath(a)) out.add(a!.file);
+      }
     if (!galleries.length) continue;
     for (const e of Object.values(c.entries ?? {}))
       for (const [name] of galleries)
@@ -1149,6 +1159,40 @@ export async function cleanWebsiteMedia(project: string, state: ProjectState): P
     if (r.changed || (await staleCompressed(path, r.data))) await rewriteBuilt(path, r.data);
   }
   return { located: [...located].sort(), failed: [...failed].sort() };
+}
+
+/**
+ * The staged RSS feed's enclosures (#2207) with each library recording's size as the website ships it, after
+ * cleanWebsiteMedia: a recording cleaned of what recorded it is smaller than the library says, and a podcast app reads
+ * the size the feed gives. Only the feed SiteOrigin Builder wrote, as it wrote it (its generated-manifest.json hash), is
+ * changed, and the manifest then lists it as the copy has it, so the copy reopens without conflicts.
+ */
+export async function shipFeedSizes(dir: string, state: ProjectState): Promise<void> {
+  const base = publicUrl(state.site);
+  if (!base) return;
+  let manifest: { files?: Record<string, string> };
+  try {
+    manifest = JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '');
+  } catch {
+    return;
+  }
+  const files = manifest.files ?? {};
+  const path = join(dir, RSS_PATH);
+  const staged = await readExportFile(path).catch(() => null);
+  if (!staged || !Object.hasOwn(files, RSS_PATH) || sha(staged) !== files[RSS_PATH]) return;
+  // Each library recording's enclosure address, as the feed writes it, and the size of its staged file.
+  const sizes = new Map<string, number>();
+  for (const a of Object.values(state.assets.assets)) {
+    const at = audioAssetPath(a);
+    const st = at ? await fs.lstat(join(dir, a.file)).catch(() => null) : null;
+    if (at && st?.isFile()) sizes.set(xmlText(base + encodeURI(at)), st.size);
+  }
+  const before = staged.toString('utf8');
+  const after = before.replace(/(<enclosure url=")([^"]*)(" length=")(\d+)(")/g, (whole, open: string, url: string, mid: string, _length: string, close: string) => (sizes.has(url) ? `${open}${url}${mid}${sizes.get(url)}${close}` : whole));
+  if (after === before) return;
+  await rewriteBuilt(path, Buffer.from(after));
+  files[RSS_PATH] = sha(after);
+  await fs.writeFile(join(dir, MANIFEST_PATH), toJson({ ...manifest, files: Object.fromEntries(Object.entries(files).sort()) }));
 }
 
 /** Whether a precompressed copy beside `path` (.br or .gz) holds anything other than `bytes`. */
@@ -2594,6 +2638,270 @@ export function routeCodeComponents(live: ProjectState, route: string): Array<{ 
     .filter((d) => d?.kind === 'code' && d.owner === 'project')
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((d) => ({ name: d.name, file: defFile(d) }));
+}
+
+/** A value as an attribute can spell it, characters HTML escapes included. */
+const spellings = (value: string) => [...new Set([value, value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')])];
+/** Whether `source` writes `value` whole as a string, in any of JavaScript's quotes (an attribute's value is one too). */
+const quotesWhole = (source: string, value: string) => spellings(value).some((v) => ['"', "'", '`'].some((q) => source.includes(`${q}${v}${q}`)));
+/** An attribute's text as the page has it, with the characters HTML escapes read back. */
+const unescaped = (text: string) => text.replace(/&(gt|lt|quot|#39|amp);/g, (_, e: string) => ({ gt: '>', lt: '<', quot: '"', '#39': "'", amp: '&' })[e]!);
+
+/** Past the JavaScript string that starts at `i` (its quote), escapes and all. */
+function pastString(src: string, i: number): number {
+  for (let j = i + 1; j < src.length; j++) {
+    if (src[j] === '\\') j++;
+    else if (src[j] === src[i]) return j + 1;
+  }
+  return src.length;
+}
+
+/** Past the braced expression that starts at `i`, the strings and braces inside it included. */
+function pastBraces(src: string, i: number): number {
+  let depth = 0;
+  for (let j = i; j < src.length; j++) {
+    const c = src[j];
+    if (c === '"' || c === "'" || c === '`') j = pastString(src, j) - 1;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return j + 1;
+  }
+  return src.length;
+}
+
+/** What a tag's sizes is: none, a text as written, an expression, or unknown (a spread may pass one). */
+type TagSizes = { kind: 'none' } | { kind: 'text'; value: string } | { kind: 'expr'; expr: string } | { kind: 'unknown' };
+/** A tag as these checks read it: its sizes, and whether it has a srcset. */
+interface ReadTag {
+  sizes: TagSizes;
+  srcset: boolean;
+}
+
+/**
+ * The tags of `source` whose name `name` (a pattern) matches, read attribute by attribute: a `>` or a name inside a
+ * quoted value or a braced expression (a picture's alternative text, a comparison) is part of that value.
+ */
+function readTags(source: string, name: string, flags = 'g'): ReadTag[] {
+  const out: ReadTag[] = [];
+  const attrName = /[^\s=/>{"']+/y;
+  for (const m of source.matchAll(new RegExp(`<(?:${name})(?=[\\s/>])`, flags))) {
+    let i = m.index + m[0].length;
+    let sizes: TagSizes = { kind: 'none' };
+    let srcset = false;
+    let spread = false;
+    const ws = () => {
+      while (i < source.length && /\s/.test(source[i])) i++;
+    };
+    for (;;) {
+      ws();
+      if (i >= source.length || source[i] === '>' || (source[i] === '/' && source[i + 1] === '>')) break;
+      if (source[i] === '{') {
+        const end = pastBraces(source, i);
+        const inner = source.slice(i + 1, end - 1).trim();
+        if (inner.startsWith('...')) spread = true;
+        else if (inner === 'sizes') sizes = { kind: 'expr', expr: inner };
+        else if (inner === 'srcset') srcset = true;
+        i = end;
+        continue;
+      }
+      attrName.lastIndex = i;
+      const n = attrName.exec(source);
+      if (!n) {
+        i++;
+        continue;
+      }
+      i += n[0].length;
+      ws();
+      let value: TagSizes | null = null;
+      if (source[i] === '=') {
+        i++;
+        ws();
+        const c = source[i];
+        if (c === '"' || c === "'") {
+          const end = source.indexOf(c, i + 1) < 0 ? source.length : source.indexOf(c, i + 1);
+          const text = source.slice(i + 1, end);
+          value = text.includes('{') ? { kind: 'expr', expr: text } : { kind: 'text', value: unescaped(text) };
+          i = end + 1;
+        } else if (c === '{') {
+          const end = pastBraces(source, i);
+          const expr = source.slice(i + 1, end - 1).trim();
+          const literal = /^(["'`])([^"'`$\\]*)\1$/.exec(expr);
+          value = literal ? { kind: 'text', value: literal[2] } : { kind: 'expr', expr };
+          i = end;
+        } else {
+          const bare = /^(?:[^\s>/]|\/(?!>))*/.exec(source.slice(i, i + 400))![0];
+          value = { kind: 'text', value: unescaped(bare) };
+          i += Math.max(1, bare.length);
+        }
+      }
+      const attr = n[0].toLowerCase();
+      if (attr === 'sizes') sizes = value ?? { kind: 'text', value: '' };
+      else if (attr === 'srcset') srcset = true;
+    }
+    out.push({ sizes: spread && sizes.kind === 'none' ? { kind: 'unknown' } : sizes, srcset });
+  }
+  return out;
+}
+
+/** The names a source imports the website's picture helper (the runtime's Image.svelte) by, ready for a pattern. */
+const helperNames = (source: string) => [...source.matchAll(/\bimport\s+([A-Za-z_$][\w$]*)\s+from\s+['"][^'"]*\/Image\.svelte['"]/g)].map((m) => m[1].replace(/\$/g, '\\$'));
+
+/** What a source writes as pictures' sizes (see sizesWriters). */
+interface SizesWriting {
+  /** Each sizes it writes as a string. */
+  texts: Set<string>;
+  /** The expressions it writes one with. */
+  exprs: string[];
+  /** It shows a picture through the helper without one, which the helper writes as 100vw. */
+  helperDefault: boolean;
+  /** It writes an <img> or <source> with a srcset and no sizes, which browsers take as 100vw. */
+  bare: boolean;
+  /** The text read, without its comments. */
+  source: string;
+}
+
+/** What `text` writes as pictures' sizes, read past its HTML comments, which show nothing. */
+function sizesWriting(text: string, helpers: readonly string[] = helperNames(text)): SizesWriting {
+  const source = text.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+  const out: SizesWriting = { texts: new Set(), exprs: [], helperDefault: false, bare: false, source };
+  const take = (tag: ReadTag, viaHelper: boolean) => {
+    if (tag.sizes.kind === 'text') out.texts.add(tag.sizes.value);
+    else if (tag.sizes.kind === 'expr') out.exprs.push(tag.sizes.expr);
+    else if (tag.sizes.kind === 'none') {
+      if (viaHelper) out.helperDefault = true;
+      else if (tag.srcset) out.bare = true;
+    }
+  };
+  for (const name of new Set(helpers)) for (const tag of readTags(source, name)) take(tag, true);
+  for (const tag of readTags(source, 'img|source', 'gi')) take(tag, false);
+  return out;
+}
+
+/** Every string in a value, however deep (a list's items, a link's parts). */
+function stringsIn(value: unknown, out: Set<string>, depth = 0): void {
+  if (typeof value === 'string') out.add(value);
+  else if (value && typeof value === 'object' && depth < 8) for (const v of Object.values(value)) stringsIn(v, out, depth + 1);
+}
+
+/**
+ * Who wrote the `sizes` a picture the website shows carries (#2341), page by page: the names of the project's own code
+ * components shown at a route whose code writes it, for the author to change. That is a sizes their markup writes as a
+ * string (or a string in an expression it writes one with, or, when it writes one with a variable, any string its source
+ * writes whole), or what a placement of theirs on the page gives a property that expression reads; no sizes at all from
+ * one whose own <img> or <source> leaves it out; and the 100vw the picture helper writes for one that shows a picture
+ * through it without one.
+ *
+ * Anything else (a theme's section, an element, an archive, an article) is SiteOrigin Builder's markup, and names
+ * nobody. So does a value the website's own markup (its generated files, made from `live` only when a value needs
+ * checking) or a theme's code could have written too, wherever it is: the picture can't be told apart from one of those,
+ * and is never said to be the author's when it may not be. A sizes a component builds from parts it does not write whole
+ * is not known as its own either. A theme's code that works a sizes out as it runs (the header's logo, a single width
+ * from the picture's shape) writes values no file shows: where one is shown, a single width names nobody either.
+ */
+export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<string, string> = () => generateProject(live, { instrument: false })): (route: string) => (sizes: string | null, assetId?: string, external?: boolean) => string[] {
+  const own = new Set(Object.values(live.components).flatMap((d) => (d?.kind === 'code' && d.owner === 'project' ? [defFile(d), webMcpFormFile(d)] : [])));
+  let site: SizesWriting | null | undefined;
+  /** What the website's own markup writes; null when it could not be made, when every value may be its. */
+  const siteWriting = (): SizesWriting | null => {
+    if (site !== undefined) return site;
+    try {
+      site = { texts: new Set(), exprs: [], helperDefault: false, bare: false, source: '' };
+      for (const [path, text] of generate()) {
+        if (!path.endsWith('.svelte') || own.has(path)) continue;
+        const w = sizesWriting(text, ['SoImage', ...helperNames(text)]);
+        for (const t of w.texts) site.texts.add(t);
+        site.helperDefault ||= w.helperDefault;
+        site.bare ||= w.bare;
+      }
+    } catch {
+      site = null;
+    }
+    return site;
+  };
+  const themes = Object.values(live.components).flatMap((d) => (d?.kind === 'code' && d.owner === 'theme' && typeof d.source === 'string' ? [d.source] : []));
+  // Each code component's sizes, read once for every page that shows it.
+  const writings = new Map<string, SizesWriting>();
+  const writingOf = (d: ComponentDefinition) => writings.get(d.id) ?? writings.set(d.id, sizesWriting(d.source ?? '')).get(d.id)!;
+  const generated = (sizes: string | null) => {
+    const w = siteWriting();
+    if (!w) return true;
+    if (sizes === null) return w.bare;
+    return w.texts.has(sizes) || (sizes.trim() === '100vw' && w.helperDefault) || themes.some((source) => quotesWhole(source, sizes));
+  };
+  return (route) => {
+    // Read only when a picture of the page needs its sizes' writer.
+    let by: ((sizes: string | null) => string[]) | undefined;
+    let computed: ReturnType<typeof computedPictures> | undefined;
+    return (sizes, assetId, external = false) => {
+      by ??= routeSizesWriters(live, route, writingOf);
+      const names = by(sizes);
+      if (!names.length || generated(sizes)) return [];
+      if (sizes === null || !SINGLE_WIDTH.test(sizes)) return names;
+      // A theme's section on the page that works its sizes out as it runs (the header's logo) may have written any single
+      // width for a picture it is given: such a picture's names nobody.
+      computed ??= computedPictures(live, route, writingOf);
+      // A file the library does not know is a library picture's only when another host serves it.
+      const theirs = computed.unknown || (computed.pictured && (assetId === undefined ? computed.addressed || external : computed.strings.has(assetId)));
+      return theirs ? [] : names;
+    };
+  };
+}
+
+/**
+ * What the placements on `route` of a theme's code that works a sizes out as it runs are given: every string (a library
+ * picture's ID among them), whether any picture is, and whether one is by its address rather than as a library picture
+ * (so a file the library does not know may be it). `unknown` when code on the page shows one of them itself, with
+ * whatever it passes: any single width may then be its.
+ */
+function computedPictures(live: ProjectState, route: string, writingOf: (d: ComponentDefinition) => SizesWriting): { pictured: boolean; addressed: boolean; unknown: boolean; strings: Set<string> } {
+  const trees = routeTrees(live, route);
+  const rendered = definitionsRenderedBy(live, trees);
+  const computing = [...rendered].filter((id) => live.components[id]?.kind === 'code' && live.components[id].owner === 'theme' && writingOf(live.components[id]).exprs.some((e) => COMPUTED.test(e)));
+  const unknown = [...rendered].some((id) => computing.some((c) => codeNeeds(live, live.components[id], c)));
+  const strings = new Set<string>();
+  let pictured = false;
+  let addressed = false;
+  for (const tree of [...trees, ...[...rendered].flatMap((id) => (live.components[id]?.tree ? [live.components[id].tree!] : []))])
+    for (const n of Object.values(tree.nodes))
+      if (n.kind === 'instance' && computing.includes(n.definitionId)) {
+        stringsIn(n.props, strings);
+        // A picture is an image value with a library picture or an address: an empty one shows none.
+        const props = JSON.stringify(n.props ?? {});
+        pictured ||= /"(?:assetId|src)":"[^"]/.test(props);
+        addressed ||= /"src":"[^"]/.test(props);
+      }
+  return { pictured, addressed, unknown, strings };
+}
+
+/** A sizes expression whose value is worked out as the page runs: a variable, a call, or a string built from parts. */
+const COMPUTED = /^[A-Za-z_$][\w$.]*$|\$\{|\(/;
+
+/** A sizes that is one width at every window, as a theme's code can work one out. */
+const SINGLE_WIDTH = /^\s*\d+(?:\.\d+)?(?:px|r?em|vw)\s*$/i;
+
+/** The project's own code components shown at `route` whose code writes `sizes` (see sizesWriters). */
+function routeSizesWriters(live: ProjectState, route: string, writingOf: (d: ComponentDefinition) => SizesWriting): (sizes: string | null) => string[] {
+  const trees = routeTrees(live, route);
+  const rendered = definitionsRenderedBy(live, trees);
+  const writers = [...rendered]
+    .map((id) => live.components[id])
+    .filter((d) => d?.kind === 'code' && d.owner === 'project' && typeof d.source === 'string')
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((d) => {
+      const writing = writingOf(d);
+      // The properties its sizes expressions read, and what each placement on the page gives them.
+      const reads = new Set(writing.exprs.flatMap((e) => e.match(/[A-Za-z_$][\w$]*/g) ?? []));
+      const given = new Set<string>();
+      for (const tree of [...trees, ...[...rendered].flatMap((id) => (live.components[id]?.tree ? [live.components[id].tree!] : []))])
+        for (const n of Object.values(tree.nodes)) if (n.kind === 'instance' && n.definitionId === d.id) for (const [k, v] of Object.entries(n.props ?? {})) if (reads.has(k)) stringsIn(v, given);
+      const inExprs = (sizes: string) => writing.exprs.some((e) => quotesWhole(e, sizes));
+      const writes = (sizes: string | null) =>
+        sizes === null
+          ? writing.bare
+          : writing.texts.has(sizes) || inExprs(sizes) || (writing.exprs.length > 0 && quotesWhole(writing.source, sizes)) || given.has(sizes) || (sizes.trim() === '100vw' && writing.helperDefault);
+      return { name: d.name, writes };
+    });
+  if (!writers.length) return () => [];
+  return (sizes) => writers.filter((w) => w.writes(sizes)).map((w) => w.name);
 }
 
 /** A page of the website as a message names it: its title and address, or its address alone. */

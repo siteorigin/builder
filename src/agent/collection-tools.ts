@@ -22,6 +22,7 @@ import { COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, entryT
 import { sha256Hex } from '@shared/sha256';
 import { libraryAlt } from '@shared/asset-alt';
 import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, normalizeLink, normalizeRichText } from '@engine/values';
+import { MAX_AUDIO_URL } from '@shared/audio';
 import { fieldError, type FieldIssue } from './macros';
 import type { JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
@@ -61,9 +62,12 @@ const LINK_OPTIONS = z
   })
   .strict();
 type LinkOptions = z.infer<typeof LINK_OPTIONS>;
-const FIELD_VALUE = z.union([z.string().max(MAX_ENTRY_CHARS), z.number(), z.boolean(), z.array(z.string().max(MAX_ENTRY_CHARS)).max(50), z.array(GALLERY_PHOTO).max(MAX_GALLERY_PHOTOS), LINK_OPTIONS, z.null()]);
+/** An audio field's value as values shows it, sent back as it is: a library recording's, or an address's. */
+const AUDIO_VALUE = z.union([z.object({ assetId: z.string().min(1).max(80) }).strict(), z.object({ url: z.string().max(MAX_AUDIO_URL) }).strict()]);
+type AudioArg = z.infer<typeof AUDIO_VALUE>;
+const FIELD_VALUE = z.union([z.string().max(MAX_ENTRY_CHARS), z.number(), z.boolean(), z.array(z.string().max(MAX_ENTRY_CHARS)).max(50), z.array(GALLERY_PHOTO).max(MAX_GALLERY_PHOTOS), LINK_OPTIONS, AUDIO_VALUE, z.null()]);
 const VALUE_FORMAT =
-  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" or "document:<assetId>", or { link, newTab? (not for a document), rel? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none). null goes back to the field\'s default.';
+  'Each value as its field\'s type takes it: text, number or true/false; an enum field one of its options; a date "YYYY-MM-DD" ("" for none); an image field a library image\'s assetId ("" for none; the one it shows, sent back, keeps its alt text); a link "https://…", a page route, "mailto:…", "tel:…", "entry:en_…", "collection:<ID>" or "document:<assetId>", or { link, newTab? (not for a document), rel? }; richtext Markdown; a reference an entry ID of its collection ("" for none), a list of them when it takes several; a gallery every photo in order, each { id?, assetId, alt?, caption? } ([] for none); an audio field a library recording\'s assetId or a recording\'s "https://…" address ("" for none), or { assetId } or { url } as values shows it, which the RSS feed carries as the entry\'s enclosure. null goes back to the field\'s default.';
 const entryId = z.string().min(1).max(40).describe('en_… from list_collection_entries.');
 const offset = z.number().int().min(0).optional().describe('Go on from the next a previous call returned.');
 
@@ -585,11 +589,15 @@ function termsValue(collection: Collection, categories: string[] | undefined, te
  * One custom field's value as the operation takes it, read as the field's type takes it: the engine checks the rest
  * (an enum's options, a reference's entries, an image in the library). Null goes back to the field's default.
  */
-function entryValue(field: string, schema: CollectionFieldSchema, v: string | number | boolean | string[] | GalleryPhoto[] | LinkOptions | null, issues: FieldIssue[], at: string, stored?: CollectionFieldValue, state?: ProjectState): unknown {
+function entryValue(field: string, schema: CollectionFieldSchema, v: string | number | boolean | string[] | GalleryPhoto[] | LinkOptions | AudioArg | null, issues: FieldIssue[], at: string, stored?: CollectionFieldValue, state?: ProjectState): unknown {
   if (v === null) return null;
   const library = state?.assets.assets;
-  // Only a link field takes a link's options.
-  if (schema.type !== 'link' && v && typeof v === 'object' && !Array.isArray(v)) return (issues.push({ field: at, message: `“${field}” is a ${schema.type} field: { link, newTab?, rel? } is a link field's value` }), undefined);
+  // Only a link field takes a link's options, and only an audio field a recording's { assetId } or { url }.
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    const recording = 'assetId' in v || 'url' in v;
+    if (schema.type === 'audio' && recording) return v;
+    if (schema.type !== 'link' || recording) return (issues.push({ field: at, message: `“${field}” is a ${schema.type} field: ${recording ? '{ assetId } or { url } is an audio field\'s value' : "{ link, newTab?, rel? } is a link field's value"}` }), undefined);
+  }
   const wrong = (wants: string) => (issues.push({ field: at, message: `“${field}” is a ${schema.type} field: ${wants}` }), undefined);
   switch (schema.type) {
     case 'number':
@@ -630,6 +638,12 @@ function entryValue(field: string, schema: CollectionFieldSchema, v: string | nu
       // the library still has it as a picture; otherwise the ID is checked as any other.
       const kept = !!stored && typeof stored === 'object' && 'assetId' in stored && stored.assetId === id && library?.[id]?.kind === 'image';
       return kept ? structuredClone(stored) : id;
+    }
+    case 'audio': {
+      if (typeof v !== 'string') return wrong('send a library recording\'s assetId or a recording\'s "https://…" address ("" for none)');
+      const t = v.trim();
+      // The engine checks the rest: that the ID is a library recording, or the address one a player takes.
+      return /^[a-z][a-z0-9+.-]*:/i.test(t) || !t ? { url: t } : { assetId: t };
     }
     default:
       return typeof v === 'string' ? v : wrong(schema.type === 'enum' ? `send one of its options (${schema.options.map((o) => o.value).join(', ')})` : schema.type === 'date' ? 'send a date written YYYY-MM-DD ("" for none)' : 'send text');

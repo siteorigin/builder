@@ -3704,7 +3704,7 @@ describe('a run limited to one page (#513)', () => {
     // Shown once, as the website reads it, so long facts do not crowd the page's sections out of the read.
     expect(pageDetail(now(), about.id)!.seo).not.toHaveProperty('structuredData');
     expect((projectSummary(now(), 1).pages as Array<{ id: string; seo?: Record<string, unknown> }>).find((p) => p.id === about.id)?.seo).toMatchObject({ structuredData: 'Event' });
-    const up = await runUpsert({ slug: '/about/', structuredData: { price: '12.50' } }, host, 'c2', newMacroMemory());
+    const up = await runUpsert({ slug: '/about/', structuredData: { serviceType: 'Pottery classes' } }, host, 'c2', newMacroMemory());
     expect(up.ok).toBe(false);
     const made = await runUpsert({ slug: 'launch', sections: [{ componentId: 'intro.page', props: { heading: 'Launch' } }], structuredData: { type: 'Product', price: '129.50', currency: 'ZAR' } }, host, 'c3', newMacroMemory());
     expect(made.ok).toBe(true);

@@ -74,7 +74,8 @@ export type StyleTokenRef = { token: string; alpha?: number };
 /**
  * A library image painted behind an element's content (a hero's photograph): how it fills the box (`cover`, the
  * default, or `contain`), the point that stays in view when it is cropped ("X% Y%", centred by default) and an
- * optional scrim, a colour or one gradient painted over it so text on top stays readable. Only the `backgroundImage`
+ * optional scrim, a colour (which may follow a site colour by its variable) or one gradient painted over it so text on
+ * top stays readable. Only the `backgroundImage`
  * style property holds one (see shared/background-image.ts); it never names a token.
  */
 export type BackgroundImageValue = { assetId: string; size?: 'cover' | 'contain' | 'tile'; tileSize?: number; position?: string; scrim?: string; token?: never };
@@ -1083,7 +1084,7 @@ export type PageStructuredData =
   | { type: 'ContactPage' }
   | { type: 'Service'; serviceType?: string; areaServed?: string }
   | { type: 'Product'; price?: string; currency?: string; availability?: ProductAvailability; offerUrl?: string }
-  | { type: 'Event'; startDate?: string; endDate?: string; venue?: string; address?: string };
+  | { type: 'Event'; startDate?: string; endDate?: string; venue?: string; address?: string; price?: string; currency?: string; availability?: ProductAvailability; offerUrl?: string };
 
 /** A page's structured type: a plain web page, or one a PageStructuredData record makes it. */
 export type PageStructuredType = 'WebPage' | PageStructuredData['type'];
@@ -1376,7 +1377,7 @@ export type EntityKind = 'Organization' | 'LocalBusiness' | 'Person';
 
 /**
  * The site's publisher. Every field is optional; one left out says nothing. Contact details are said of any kind;
- * opening hours, price range and map position only of a local business, and choosing another kind clears them.
+ * service areas, opening hours, price range and map position only of a local business, and choosing another kind clears them.
  */
 export interface SiteIdentity {
   /** Absent: not chosen yet, and the site is described as an organization. */
@@ -1395,6 +1396,8 @@ export interface SiteIdentity {
   address?: string;
   telephone?: string;
   email?: string;
+  /** Where a local business works, one area per line ("Cape Town Southern Suburbs"), for one with no street address to give. */
+  areaServed?: string[];
   /** When a local business is open, one Schema.org period per line ("Mo-Fr 09:00-17:00"). */
   openingHours?: string[];
   /** A local business's price range ("$$", "R100–R400"). */
@@ -1563,7 +1566,7 @@ export interface ProjectBriefDoc {
 }
 
 /** The site settings a project task can lead to, each opened in Site styles at its field (EditorDestination 'site'). */
-export type TaskSiteField = 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'search' | 'crawlerPolicy' | 'redirects';
+export type TaskSiteField = 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'search' | 'crawlerPolicy' | 'redirects';
 
 /**
  * Where a project task leads in the editor (#1927): a page, a section placed on a page (a node of the page's own
@@ -1653,10 +1656,13 @@ export interface GalleryFieldSchema extends PropBase {
 }
 /** The most photos one entry's gallery field holds: as many as a Gallery or a Carousel shows. */
 export const MAX_GALLERY_PHOTOS = 24;
-/** The kinds of custom field a collection's entries can fill in: one plain value, a picture, a link, rich text, a date, other entries or photos. */
-export type CollectionFieldSchema = StringProp | NumberProp | BooleanProp | EnumProp | ImageProp | LinkProp | RichTextProp | DateFieldSchema | ReferenceFieldSchema | GalleryFieldSchema;
-export const COLLECTION_FIELD_TYPES = ['string', 'number', 'boolean', 'enum', 'image', 'link', 'richtext', 'date', 'reference', 'gallery'] as const;
-export type CollectionFieldValue = string | number | boolean | ImageValue | LinkValue | RichText | string[] | GalleryItem[];
+/**
+ * The kinds of custom field a collection's entries can fill in: one plain value, a picture, a link, rich text, a date,
+ * other entries, photos or a recording (an episode's audio, which the RSS feed carries as its enclosure: #2207).
+ */
+export type CollectionFieldSchema = StringProp | NumberProp | BooleanProp | EnumProp | ImageProp | LinkProp | RichTextProp | DateFieldSchema | ReferenceFieldSchema | GalleryFieldSchema | AudioProp;
+export const COLLECTION_FIELD_TYPES = ['string', 'number', 'boolean', 'enum', 'image', 'link', 'richtext', 'date', 'reference', 'gallery', 'audio'] as const;
+export type CollectionFieldValue = string | number | boolean | ImageValue | LinkValue | RichText | string[] | GalleryItem[] | AudioValue;
 
 /** What a collection holds: dated articles (a blog, news) or structured records (team members, projects, events). */
 export type CollectionKind = 'editorial' | 'structured';
@@ -1763,10 +1769,20 @@ export interface SourceMapping {
   featuredImageUrl?: string;
   featuredImageAlt?: string;
   body?: string;
-  /** What the text at `body` is written in. Absent: plain text. */
-  bodyFormat?: 'text' | 'html' | 'markdown' | 'contentful';
+  /**
+   * What the text at `body` is written in: Sanity's Portable Text and Strapi 5's Blocks as the JSON their APIs send.
+   * Absent: plain text, or Contentful's, Sanity's or Strapi's own JSON when that is what it plainly is.
+   */
+  bodyFormat?: 'text' | 'html' | 'markdown' | 'contentful' | 'portabletext' | 'strapi-blocks';
+  /** The entry's search title, its description, the address search engines are told is its own, and whether they may list it. */
+  seoTitle?: string;
+  description?: string;
+  canonical?: string;
+  noindex?: string;
   /** Custom fields, by field name. */
   values?: Record<string, string>;
+  /** The terms an entry is filed under, by grouping ID: the terms' IDs or names, as a list or one alone. */
+  terms?: Record<string, string>;
 }
 
 /**

@@ -19,6 +19,7 @@ import { answered, applyFailure, toolError } from './result';
 import { repeatedPartList } from '@shared/item-styles';
 import { codePartReach, partReach, type CodePartTexts, type PartReach } from './scope';
 import { enclosingGroup, partInInteractionGroup } from '@shared/interaction-groups';
+import { isCarouselTrack } from '@generator/card-links';
 import { PLACEMENT_ARGS, placementBrief, placementFields, placementFieldsSchema, placementOps } from './placement-fields';
 
 type ContentField = Extract<EditOperation, { type: 'node.setContent' }>['field'];
@@ -136,6 +137,9 @@ export function nodeFields(node: GraphNode): Record<string, PropSchema> {
   const fields = { ...NODE_FIELDS[node.kind] };
   if (node.kind === 'text' && (node.rich || isBinding(node.tag))) delete fields.tag;
   if (node.kind === 'link' && isBinding(node.appearance)) delete fields.appearance;
+  // Only a plain bulleted list can be a carousel; one left with the mark can still have it taken off.
+  if (node.kind === 'element' && (node.carousel !== undefined || isCarouselTrack({ ...node, carousel: true })))
+    fields.carousel = { type: 'boolean', label: 'Carousel: the list scrolls sideways a slide at a time, with Previous and Next buttons', default: false };
   // Only an icon divider shows an icon: its shape is set first, then its icon.
   if (node.kind === 'divider' && node.shape === 'icon') fields.icon = { type: 'icon', label: 'Icon', default: DIVIDER_ICON };
   return fields;

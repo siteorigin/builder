@@ -12,7 +12,9 @@ import { getTheme, listThemes, registerPacks } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
 import { adviceValidation, blocksSaving, validateState, type Diagnostic } from '@engine/validate';
-import { bodyPaints, elementContrastDiagnostics } from '@engine/element-contrast';
+import { bodyPaints, elementContrastDiagnostics, scrimColor } from '@engine/element-contrast';
+import { effectiveTokens } from '@generator/index';
+import type { Rgba } from '@shared/color';
 import { ValidationCache } from '@engine/validation-cache';
 import { itemOverrideClass } from '@shared/item-styles';
 import { destinationForDiagnostic } from '../../src/renderer/src/lib/destinations';
@@ -284,6 +286,51 @@ describe('text over a background picture (#1489)', () => {
     expect(contrast(overGradient).map((d) => d.message.includes('with a gradient overlay'))).toEqual([true]);
     // A gradient overlay can't be measured.
     expect(contrast(photo('linear-gradient(to bottom, rgba(0, 0, 0, 0.1), rgba(0, 0, 0, 0.7))', '#ffffff'))[0].message).toContain('with a gradient overlay, so its contrast can’t be measured');
+  });
+});
+
+describe('text over a picture whose overlay follows a site colour (#2330)', () => {
+  const FADE = 'color-mix(in srgb, var(--so-color-background) 75%, transparent)';
+  const photo = (scrim: string, color: unknown) => page([el('n_hero', { base: { layout: 'stack', backgroundImage: { assetId: 'as_dark', scrim }, color } as never }, ['n_t']), text('n_t', 'Open late')], withPhoto(fresh()));
+  /** The picture with this overlay and the site's own text colour, on a site whose visitors can switch to dark. */
+  const switchable = (scrim: string) => {
+    const s = page([el('n_hero', { base: { layout: 'stack', backgroundImage: { assetId: 'as_dark', scrim }, color: { token: 'color.text' } } as never }, ['n_t']), text('n_t', 'Open late')], withPhoto(fresh()));
+    s.tokens.colorSchemeMode = 'toggle';
+    s.tokens.darkOverrides = { 'color.background': '#111111', 'color.text': '#f5f5f5' };
+    return s;
+  };
+
+  it('measures it in each palette, as that palette paints it', () => {
+    expect(contrast(switchable(FADE))).toEqual([]);
+    // The fixed white overlay it replaces reads in light, and fails once the dark palette turns the text light.
+    expect(contrast(switchable('rgba(255, 255, 255, 0.75)')).map((d) => d.message.replace(/^[^:]+: /, '').slice(0, 19))).toEqual(['In the dark palette']);
+  });
+
+  it('mixes as CSS Color 5 does: shares scaled to their total, alpha premultiplied, a total under 100% see-through', () => {
+    const tokens = effectiveTokens(fresh());
+    const near = (got: Rgba | null, want: Rgba) => expect(got && [got.r, got.g, got.b, got.a].map((v, i) => Math.abs(v - [want.r, want.g, want.b, want.a][i]) < 0.01)).toEqual([true, true, true, true]);
+    // 40% and 60% of the half: weights 0.2 and 0.15, red 4/7 and blue 3/7 of the mix, at 0.35 scaled by the 50% total.
+    near(scrimColor('color-mix(in srgb, rgb(255 0 0 / 0.5) 20%, rgb(0 0 255 / 0.25) 30%)', tokens), { r: (255 * 4) / 7, g: 0, b: (255 * 3) / 7, a: 0.175 });
+    // A missing share is what the other leaves; two over 100% scale down to it, with no alpha gained.
+    near(scrimColor('color-mix(in srgb, #ff0000 0%, #0000ff)', tokens), { r: 0, g: 0, b: 255, a: 1 });
+    near(scrimColor('color-mix(in srgb, #ff0000 80%, #0000ff 80%)', tokens), { r: 127.5, g: 0, b: 127.5, a: 1 });
+    near(scrimColor('color-mix(in oklch, transparent 30%, #000000)', tokens), { r: 0, g: 0, b: 0, a: 0.7 });
+    // A site colour as this palette has it, and nothing for one a scrim can't follow or a colour outside srgb's gamut.
+    near(scrimColor('color-mix(in srgb, var(--so-color-surface) 50%, transparent)', tokens), { r: 0xfa, g: 0xf9, b: 0xf5, a: 0.5 });
+    expect(scrimColor('var(--so-color-nowhere)', tokens)).toBeNull();
+    expect(scrimColor('color-mix(in srgb, oklch(65% 0.25 270), black)', tokens)).toBeNull();
+    expect(scrimColor('color-mix(in srgb, hsl(0 200% 50%), rgb(50% 50% 50%))', tokens)).toBeNull();
+    expect(scrimColor('color-mix(in srgb, rgb(300 0 0), black)', tokens)).toBeNull();
+    near(scrimColor('color-mix(in srgb, rgb(100% 0 0), black)', tokens), { r: 127.5, g: 0, b: 0, a: 1 });
+  });
+
+  it('works out a mix with transparent in any space and two colours in srgb, and leaves other mixes unmeasured', () => {
+    expect(contrast(photo('color-mix(in srgb, #000000 50%, #222222)', '#ffffff'))).toEqual([]);
+    expect(contrast(photo('color-mix(in oklab, transparent, #000000 65%)', '#ffffff'))).toEqual([]);
+    // Half black is Darken's 45% and a bit: light parts of the picture still show through.
+    expect(contrast(photo('color-mix(in srgb, #000000 50%, transparent)', '#ffffff')).map((d) => d.code)).toEqual([UNVERIFIED]);
+    expect(contrast(photo('color-mix(in oklch, #000000, #222222)', '#ffffff')).map((d) => d.code)).toEqual([UNVERIFIED]);
+    expect(contrast(photo('oklch(0.1 0 0)', '#ffffff'))).toEqual([]);
   });
 });
 

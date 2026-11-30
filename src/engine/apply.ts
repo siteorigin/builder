@@ -86,7 +86,7 @@ import { ICONS } from '@shared/icons';
 import { unknownIconMessage } from '@shared/icon-suggest';
 import { resolveFontStack } from '@catalogue/fonts';
 import { codeTakesBlocks, designHasMedia, effectiveTokens, generateStandaloneComponent, isDraftPage, variantProp, CUSTOM_DIR } from '@generator/index';
-import { slotsInsideCards } from '@generator/card-links';
+import { isCarouselTrack, slotsInsideCards } from '@generator/card-links';
 import { chosenUses, imageUses, variantBackgrounds } from './image-uses';
 import { isPictureAsset } from '@shared/background-image';
 import { NO_SHELL_IDS, labelKeyFor, pageIds, type CheckParts } from '@generator/checks';
@@ -106,7 +106,7 @@ import { clone, definitionHash, freshListIds, installComponent, makeInstance, pl
 import { normalizeImage, normalizeItem, normalizeLink, normalizeProp, normalizeRichText, normalizeScalar, itemPath, refuseTopLevelGrowth, requireValue, storedAlt, tableCell } from './values';
 import { editTable } from './table';
 import { acceptedTypes, bindingProblem, bindingSlots, boundSchema, checkPropName, enclosingList, isProtoKey, itemStateProblems, normalizeProperties, usesState } from './schema';
-import { darkBlocksKeep, declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, literalTokenUses, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
+import { darkBlocksKeep, declaredTokens, findTokenCycle, findTokenCycleIn, forEachTokenRef, literalTokenUses, missingScrimColor, tokenPropUsageCounts, tokenUsageCounts } from './tokens';
 import { deriveDarkPalette, hasDarkPalette } from '@shared/color-scheme';
 import { slotAccepts, slotDecl, slotFill, slotLandingProblem, takesComponent } from './slots';
 import { formDefaults, settleFormKeys } from './form-keys';
@@ -869,7 +869,7 @@ function walkValues(state: ProjectState, fn: (v: unknown) => void) {
 }
 
 /**
- * A value of a collection that can hold a picture or a link to a document: a custom field's default (no `entry`), an
+ * A value of a collection that can hold a picture, a recording or a link to a document: a custom field's default (no `entry`), an
  * entry's value of a field, or an entry's text (no `field`).
  */
 export type CollectionAssetValue = { value: unknown } & (
@@ -879,11 +879,11 @@ export type CollectionAssetValue = { value: unknown } & (
 );
 
 /**
- * Every such value of a collection: each picture, gallery, link or rich text field's default (only those hold one),
+ * Every such value of a collection: each picture, gallery, link, rich text or recording field's default (only those hold one),
  * then, entry by entry, its values of those fields and its text. What counts, replaces and lists uses all read it.
  */
 export function collectionAssetValues(c: Collection, entries: readonly EntryDoc[] = Object.values(c.entries)): CollectionAssetValue[] {
-  const holding = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'image' || f?.type === 'gallery' || f?.type === 'link' || f?.type === 'richtext');
+  const holding = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'image' || f?.type === 'gallery' || f?.type === 'link' || f?.type === 'richtext' || f?.type === 'audio');
   const out: CollectionAssetValue[] = holding.map(([name, field]) => ({ name, field, value: field.default }));
   for (const entry of entries) {
     for (const [name, field] of holding) if (Object.hasOwn(entry.values ?? {}, name)) out.push({ entry, name, field, value: entry.values[name] });
@@ -2535,13 +2535,13 @@ function unwrapProblem(state: ProjectState, def: ComponentDefinition | undefined
   if (n.kind === 'repeat') return `${name} shows what it holds once per list item, so it can’t be ungrouped.`;
   if (n.kind !== 'element') return `${name} holds nothing to ungroup. Pick a Stack, Row, Grid or Container.`;
   if (!n.children.length) return `${name} is empty, so there is nothing to ungroup. Delete it instead.`;
+  if (n.carousel) return `${name} is a carousel, so it can’t be ungrouped. Turn the carousel off first.`;
   if (isBinding(n.tag)) return `${name} takes its tag from a property, so it can’t be ungrouped.`;
   if (n.tag !== 'div') return `${name} is a ${n.tag} element, which gives what it holds its meaning, so it can’t be ungrouped. Change its tag to div first.`;
   if (n.link !== undefined || n.action !== undefined) return `${name} is a link or opens something when clicked, so it can’t be ungrouped. Remove its link first.`;
   if (n.when !== undefined || n.unless !== undefined) return `${name} shows only under a condition, which what it holds would lose, so it can’t be ungrouped. Remove the condition first.`;
   if (n.anchor) return `Links can jump to ${name} by its anchor “${n.anchor}”, so it can’t be ungrouped. Remove the anchor first.`;
   if (n.ariaLabel !== undefined) return `${name} has an accessible name, so it can’t be ungrouped. Remove it first.`;
-  if (n.carousel) return `${name} is a carousel, so it can’t be ungrouped.`;
   // What it holds would follow an outer group, or none, instead of this one.
   if (n.interactionGroup) return `${name} is an interaction group, whose hover and focus the elements inside it respond to, so it can’t be ungrouped. Turn the group off first.`;
   if (n.appear) return `${name} has an entrance effect, which what it holds would lose, so it can’t be ungrouped. Remove the effect first.`;
@@ -2860,6 +2860,22 @@ function nodePaste(state: ProjectState, op: Op<'node.paste'>, clip: Clipboard | 
   // Variant options and parts removed since copying are dropped, as they were from every live placement;
   // only then is what remains checked for site styles.
   const tree = clone(clip.tree);
+  // Text's links to entries and terms' archives (#2278): an entry removed since is said, and a term renamed or removed
+  // since leaves its link going to the collection's index, as the live links to it went.
+  const links = (v: unknown) => {
+    if (Array.isArray(v)) return v.forEach(links);
+    if (!v || typeof v !== 'object') return;
+    // Only a span's link: what text holds, never a property's own object that happens to read alike.
+    const o = v as { text?: unknown; link?: Partial<LinkValue> };
+    const l = typeof o.text === 'string' && o.link && typeof o.link === 'object' ? o.link : undefined;
+    if (l?.type === 'entry' && typeof l.target === 'string' && !findEntry(state, l.target)) gone('links to an entry');
+    if (l?.type === 'collection' && l.term && typeof l.target === 'string') {
+      const t = state.collections?.[l.target]?.settings.taxonomies?.[l.term.taxonomy];
+      if (!t || !Object.hasOwn(t.terms ?? {}, l.term.id)) delete l.term;
+    }
+    Object.values(v).forEach(links);
+  };
+  links(tree.nodes);
   const tokens = new Set(effectiveTokens(state).map((t) => t.id));
   for (const n of Object.values(tree.nodes)) {
     if (n.kind === 'instance') {
@@ -2921,6 +2937,10 @@ function checkBackgroundAsset(state: ProjectState, value: BackgroundImageValue) 
   const a = own(state.assets.assets, value.assetId);
   if (!a) fail(`Background image: asset "${value.assetId}" does not exist.`);
   if (!isPictureAsset(a)) fail(`Background image: "${a!.name}" is not an image.`);
+  // A scrim may follow a site colour by its variable, but only one the site has: one naming anything else would paint
+  // nothing (see the generator's SCRIM_PROPERTY_CSS).
+  const missing = typeof value.scrim === 'string' ? missingScrimColor(state, value.scrim) : undefined;
+  if (missing) fail(`Background image scrim names ${missing}, which is not one of the site's colors. Use a site color's variable, such as var(${tokenVar('color.background')}), or a color written out.`);
 }
 
 /** Style rules a definition's variant sets on one of its nodes. */
@@ -3332,6 +3352,17 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
       if (typeof v !== 'boolean') fail('interactionGroup is true or false.');
       if (v) node.interactionGroup = true;
       else delete node.interactionGroup;
+      return {};
+    }
+    case 'carousel': {
+      if (typeof v !== 'boolean') fail('carousel is true or false.');
+      // Turned off wherever the mark is, so one a retagged or hand-edited node was left with can be cleared.
+      if (!v) {
+        delete (node as { carousel?: unknown }).carousel;
+        return {};
+      }
+      if (node.kind !== 'element' || !isCarouselTrack({ ...node, carousel: true })) fail('Only a bulleted list (ul) that is not itself a link can be a carousel.');
+      node.carousel = true;
       return {};
     }
     case 'collapseEmpty': {
@@ -4784,7 +4815,7 @@ export function convertEditedDesign(state: ProjectState, definitionId: string, s
 }
 
 /** A link whose address the site works out as it is generated, so it follows a page or collection that moves. */
-const sitesLink = (l: LinkValue | undefined) => l?.type === 'page' || l?.type === 'collection';
+const sitesLink = (l: LinkValue | undefined) => l?.type === 'page' || l?.type === 'collection' || l?.type === 'entry';
 
 const holdsPageLink = (v: unknown): boolean => {
   if (Array.isArray(v)) return v.some(holdsPageLink);

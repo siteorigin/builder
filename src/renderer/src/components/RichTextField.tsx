@@ -12,7 +12,7 @@ import { DraftInput, SwitchRow, useLockedFields, type DraftHandle } from './ui';
 import { LinkRelControls } from './LinkRelControls';
 import { api, getState, markDraft, type PendingEdit } from '../store';
 import { shortcutLabel } from '../lib/shortcut-keys';
-import { collectionIndexRoutes } from '@shared/archives';
+import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import './RichTextField.css';
 
 type Command = 'bold' | 'italic' | 'link' | BlockKind | 'ul' | 'ol' | 'add' | 'remove' | 'up' | 'down';
@@ -484,7 +484,8 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
   /** A typed destination as Apply takes it: a page, web, email or phone address, or a collection's index by its address as the project has it now. */
   const destination = (target: string): LinkValue | null => {
     const live = getState().snapshot?.state;
-    return typedLink(target, pages) ?? (live ? linkFromTarget(target, pages, false, undefined, collectionIndexRoutes(live)) : null);
+    // An entry's page or a term's archive by its address too, as the page reads its links back (#2278).
+    return typedLink(target, pages) ?? (live ? linkFromTarget(target, pages, false, undefined, collectionIndexRoutes(live), linkRoutes(live)) : null);
   };
   const applyLink = () => {
     if (!link || stale(link)) return;

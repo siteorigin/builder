@@ -85,8 +85,9 @@ export interface SourcePost {
 }
 
 /**
- * An ordinary WordPress Page (#1847), read as a post's text is, to become a page of the site. A page's text holds no
- * pictures, and links to posts only by their old addresses: the plan says what that leaves out.
+ * An ordinary WordPress Page (#1847), read as a post's text is, to become a page of the site. Its pictures go between
+ * its text, in galleries of their own (#2230), and its text links to posts only by their old addresses: the plan says
+ * what that leaves out.
  */
 export interface SourcePage {
   /** Unique within the import, beside the posts' keys: `wp:<post ID>`. */
@@ -103,8 +104,13 @@ export interface SourcePage {
   draft: boolean;
   /** Why a page published at the source arrives as a draft (private, password-protected...). */
   draftReason?: string;
-  /** The text: a link to another imported page goes to `page:<key>`. */
+  /** The text: a picture's assetId is a media key, and a link to another imported page goes to `page:<key>`. */
   body: RichText;
+  /**
+   * The pictures it may be shared on social media with, as media keys, most wanted first (#2230): its SEO plugin's own,
+   * then its featured picture. The first found in the chosen folder is the one it is shared with.
+   */
+  socialImages?: string[];
   /** The address it had on the old site, when that was a path a static site can have. */
   oldPath?: string;
   /** It was the old site's front page, at the site's own address. */
@@ -157,6 +163,8 @@ export interface ParsedSource {
   site?: string;
   /** The old site as its posts' IDs belong to it (its address with its installation's path), when the export says. */
   siteKey?: string;
+  /** A WordPress export's categories' slugs by their IDs, which a link to a category's archive by its query names (`/?cat=3`). */
+  categorySlugs?: Record<string, string>;
   posts: SourcePost[];
   /**
    * A WordPress export's post types an import can bring as posts (#2132): `post` and the site's own custom types, each

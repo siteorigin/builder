@@ -8,6 +8,10 @@
  * variables (`paintDecls`). Variables inherit, so each such element also starts them unset at zero specificity
  * (`resetDecls`): a box inside a hero never takes the hero's photograph.
  *
+ * A scrim is its own layer, through a variable registered as an image (SCRIM_PROPERTY_CSS): one a browser can't paint
+ * (a site colour it follows set to something that is no colour, or a colour syntax a browser doesn't take) falls back
+ * to a transparent layer, rather than making the browser drop the whole background, picture and all.
+ *
  * A design's rules live in components.css, which every page loads, so they never name a file there: they name the
  * picture by a variable of its own (`fileVar`), which the design's .svelte file defines on :root. A design no published
  * page imports defines nothing, ships no picture, and its rules paint none; every rule keeps its place in the cascade.
@@ -19,6 +23,11 @@ import { copyMime } from '@shared/picture-formats';
 import type { AssetRecord, BackgroundImageValue, StyleValue } from '@shared/types';
 
 export const BG_VARS = { image: '--so-bg-image', size: '--so-bg-size', position: '--so-bg-position', repeat: '--so-bg-repeat' } as const;
+
+/** The scrim's layer, on the element that paints it; registered, so it doesn't inherit (see SCRIM_PROPERTY_CSS). */
+export const SCRIM_VAR = '--so-bg-scrim';
+/** The scrim's variable, registered as one image: a value a browser can't paint becomes a transparent layer instead. */
+export const SCRIM_PROPERTY_CSS = `@property ${SCRIM_VAR} {\n\tsyntax: '<image>';\n\tinherits: false;\n\tinitial-value: linear-gradient(transparent, transparent);\n}\n`;
 
 /** The widest a phone and a tablet screen can be, in CSS pixels (see MEDIA_QUERIES): the most a background spans there. */
 export const RANGE_WIDTHS = { phone: 768, tablet: 1024 } as const;
@@ -140,7 +149,7 @@ function layers(r: NonNullable<ReturnType<typeof resolve>>, screen: number | und
     image = `var(${name})`;
   }
   const scrim = typeof r.value.scrim === 'string' ? r.value.scrim.trim() : '';
-  return scrim ? `${scrimLayer(scrim)}, ${image}` : image;
+  return scrim ? `var(${SCRIM_VAR}), ${image}` : image;
 }
 
 /**
@@ -156,7 +165,7 @@ export function backgroundImageDecls(raw: StyleValue, assets: Record<string, Ass
   const own = placement(r.value, r.asset);
   // The scrim covers the whole box once, over the picture, whether the picture fills it, repeats or neither.
   const geometry = scrim ? { size: `100% 100%, ${own.size}`, position: `center, ${own.position}`, repeat: `no-repeat, ${own.repeat}` } : own;
-  return [`${BG_VARS.image}: ${layers(r, span, files)}`, `${BG_VARS.size}: ${geometry.size}`, `${BG_VARS.position}: ${geometry.position}`, `${BG_VARS.repeat}: ${geometry.repeat}`, ...paintDecls()];
+  return [...(scrim ? [`${SCRIM_VAR}: ${scrimLayer(r.value.scrim!.trim())}`] : []), `${BG_VARS.image}: ${layers(r, span, files)}`, `${BG_VARS.size}: ${geometry.size}`, `${BG_VARS.position}: ${geometry.position}`, `${BG_VARS.repeat}: ${geometry.repeat}`, ...paintDecls()];
 }
 
 /**

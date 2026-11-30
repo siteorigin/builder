@@ -111,11 +111,14 @@ function TaskList() {
   };
 
   const linkMenu = (current: ProjectTaskTarget | undefined, el: HTMLElement, choose: (t: ProjectTaskTarget | null) => void) => {
-    const { here, site } = taskLinkChoices();
+    const { here, pages, entries, site } = taskLinkChoices();
+    const pick = (c: { label: string; hint?: string; target: ProjectTaskTarget }): MenuItem => ({ label: c.label, hint: c.hint, onSelect: () => choose(c.target) });
     const items: MenuItem[] = [
-      ...(here.length ? [{ heading: 'Link to' } as MenuItem, ...here.map((c): MenuItem => ({ label: c.label, onSelect: () => choose(c.target) }))] : [{ label: 'Open a page or post to link to it', info: true } as MenuItem]),
+      ...(here.length ? [{ heading: 'Link to' } as MenuItem, ...here.map(pick)] : []),
+      ...(pages.length ? [{ heading: 'Pages' } as MenuItem, ...pages.map(pick)] : []),
+      ...entries.flatMap((g) => [{ heading: g.heading } as MenuItem, ...g.choices.map(pick)]),
       { heading: 'Site settings' },
-      ...site.map((c): MenuItem => ({ label: c.label, onSelect: () => choose(c.target) })),
+      ...site.map(pick),
       ...(current ? [{ separator: true } as MenuItem, { label: 'Remove link', icon: <Unlink />, onSelect: () => choose(null) }] : [])
     ];
     menu.openAt(el, items, 'Link the task');

@@ -763,25 +763,26 @@ const publisherAddresses: SeoAuditRule = {
 };
 
 /**
- * A local business that says neither where it is nor how to reach it: its structured data needs an address, and a
- * telephone number or opening hours, for search engines and maps to show it to people nearby. Only the author knows them.
+ * A local business that says neither where it is nor how to reach it: its structured data needs an address or the
+ * areas it serves (a plumber working from home gives no street address), and a telephone number or opening hours, for
+ * search engines and maps to show it to people nearby. Only the author knows them.
  */
 const localBusinessDetails: SeoAuditRule = {
   id: 'local-business-details',
   check({ state }) {
     const who = sitePublisher(state.site, isLibraryImage(state));
     if (!who.chosen || who.kind !== 'LocalBusiness') return [];
-    const address = !!seoText(who.address);
+    const address = !!seoText(who.address) || who.areaServed.length > 0;
     const contact = !!seoText(who.telephone) || who.openingHours.length > 0;
     if (address && contact) return [];
-    const missing = !address && !contact ? 'no address, and no telephone number or opening hours' : !address ? 'no address' : 'no telephone number or opening hours';
+    const missing = !address && !contact ? 'no address or service area, and no telephone number or opening hours' : !address ? 'no address or service area' : 'no telephone number or opening hours';
     return [
       finding('entity', {
         severity: 'warning',
         code: 'SEO_LOCAL_BUSINESS_DETAILS_MISSING',
         message: `The site is published by a local business with ${missing}.`,
         site: 'identity.local',
-        explanation: 'Search engines and maps show a local business to people nearby by its address, and say how to reach it by its telephone number or opening hours. Without them the site’s structured data names a business no one can find.',
+        explanation: 'The site’s structured data tells search engines and maps where a local business is, by its address or, for one that works at its customers’ homes, the areas it serves, and how to reach it, by its telephone number or opening hours. Without them it names a business no one can find. Some rich results, such as Google’s business details, still need a street address.',
         aiFixable: false,
         destination: { kind: 'site', field: 'identity' }
       })
