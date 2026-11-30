@@ -11,7 +11,8 @@ import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { XmlError, childElement, childElements, childText, parseXml, textOf, type XmlElement } from './xml';
 import { decodeEntities } from '@shared/html-entities';
 import { MAX_POST_GALLERY_PICTURES, autop, emptyReport, htmlToPlain, htmlToRichText, wordpressHtml, type Footnote, type GalleryPicture, type ReadHtmlOptions } from './html';
-import { MAX_LAYOUT_WIDGETS, pageBuilderParts, unsupportedWidgets, widgetHtml, widgetName, widgetSections, type SoPicture } from './siteorigin';
+import { MAX_LAYOUT_WIDGETS, pageBuilderParts, unsupportedWidgets, widgetHtml, widgetName, widgetSections, type SoPart, type SoPicture } from './siteorigin';
+import { ELEMENTOR, elementorParts, elementorWidgetName } from './elementor';
 import { MediaTable } from './media';
 import { readContained } from './files';
 import { MAX_EXPORT_BYTES, MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, type KnownPosts, type ParsedSource, type SourcePage, type SourcePost, type SourceTerm, type SourceWidget } from './source';
@@ -338,10 +339,11 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   };
   /**
    * An item's text as the project keeps it, with what reading it left out or changed, or why it could not be read. A
-   * page's text links to a post's entry as a post's does (#2278). A page's Page Builder widgets fill sections of the
-   * site's design where they can (#2154); a post's go into its text.
+   * page's text links to a post's entry as a post's does (#2278). A page's Page Builder or Elementor widgets fill
+   * sections of the site's design where they can (#2154, #2491); a post's go into its text. `builder` names the one that
+   * made its layout.
    */
-  const readText = (item: XmlElement, asPage = false): { body: RichText; widgets?: SourceWidget[]; notes: string[] } | { failed: string } => {
+  const readText = (item: XmlElement, asPage = false): { body: RichText; widgets?: SourceWidget[]; builder?: string; notes: string[] } | { failed: string } => {
     const report = emptyReport();
     // A relative address is read from the item's own address, as a browser on the old site read it.
     const ownLink = childText(item, 'link').trim();
@@ -409,28 +411,46 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const gallery = { picture: (id: string) => attachments.get(id) ?? null, attached: (post: string | null) => attachedIds.get(post ?? postId) ?? [] };
     const opts: ReadHtmlOptions = { image: (img) => media.key(img.src), link, autop: !blocks, shortcodes: true, gallery, wordpress: { footnotes: footnotesOf(item) } };
     const panels = metaValue(item, 'panels_data');
+    const meta = (key: string) => {
+      const m = metaValue(item, key);
+      return m ? childText(m, 'wp:meta_value') : undefined;
+    };
     let body: RichText;
     let widgets: SourceWidget[] = [];
     const layoutNotes: string[] = [];
+    // Built with Elementor (#2491): its layout, which its text is only a plain copy of, whatever Page Builder kept too.
+    // One that can't be read leaves that copy, said to be all the import could read.
+    const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'));
+    const builder = Array.isArray(elementor) ? ELEMENTOR : 'Page Builder';
     try {
-      const parts = pageBuilderParts(content, panels ? childText(panels, 'wp:meta_value') : undefined);
-      if (!parts) body = htmlToRichText(prose(content), opts, report);
-      else {
+      const parts: SoPart[] | null = elementor === 'damaged' || elementor === 'empty' ? null : (elementor ?? pageBuilderParts(content, panels ? childText(panels, 'wp:meta_value') : undefined));
+      if (!parts) {
+        body = htmlToRichText(prose(content), opts, report);
+        if (elementor === 'damaged') {
+          // Nothing read at all is never brought as an empty page or post.
+          if (!body.length) return { failed: 'its Elementor layout is damaged.' };
+          layoutNotes.push('Its Elementor layout could not be read: its text is the plain copy WordPress kept of it, without the layout’s sections.');
+        }
+      } else {
         // A Page Builder layout (#2154): its widgets read where they are among the text around them, as HTML. Each piece
         // has its shortcodes read and, a classic text's own, its paragraphs written (a widget's as the widget says), once;
         // the pieces are then read together with neither.
         const picture = (p: SoPicture) => {
           const listed = p.id ? attachments.get(p.id) : undefined;
           const src = listed?.src || p.url;
-          return src ? { src, alt: (p.alt || listed?.alt || '').slice(0, FIELD_CHARS) } : null;
+          return src ? { src, alt: (p.alt || listed?.alt || '').slice(0, FIELD_CHARS), ...(listed?.caption ? { caption: listed.caption } : {}) } : null;
         };
         const budget = { left: MAX_POST_GALLERY_PICTURES };
         const html = (part: string) => wordpressHtml(blocks ? part : prose(part), report, gallery, !blocks, budget);
-        // Its footnotes' shortcodes are read as its text's are.
-        const notes = footnotesOf(item).map((f) => ({ ...f, content: wordpressHtml(f.content, report, undefined, false) }));
+        // Its footnotes' shortcodes are read as its text's are. An Elementor layout's widgets are read one by one (#2491),
+        // so nothing one leaves open (a comment, a quote) takes the widgets after it; its footnotes are the block editor's,
+        // which it has none of.
+        const alone = builder === ELEMENTOR;
+        const notes = alone ? [] : footnotesOf(item).map((f) => ({ ...f, content: wordpressHtml(f.content, report, undefined, false) }));
         const written = { ...opts, autop: false, shortcodes: false, wordpress: { footnotes: notes } };
         const asHtml = (w: Parameters<typeof widgetHtml>[0], into = report) => wordpressHtml(widgetHtml(w, picture, autop), into, gallery, false, into === report ? budget : undefined);
-        if (!asPage) body = htmlToRichText(parts.map((p) => ('html' in p ? html(p.html) : p.widgets.map((w) => asHtml(w)).join('\n'))).join('\n'), written, report);
+        if (!asPage && alone) body = parts.flatMap((p) => ('html' in p ? [] : p.widgets.flatMap((w) => htmlToRichText(asHtml(w), written, report))));
+        else if (!asPage) body = htmlToRichText(parts.map((p) => ('html' in p ? html(p.html) : p.widgets.map((w) => asHtml(w)).join('\n'))).join('\n'), written, report);
         else {
           // A page's widgets fill sections of the site's design where they can, between its text.
           body = [];
@@ -454,7 +474,15 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
               return found ? { assetId: media.key(found.src), alt: found.alt } : null;
             },
             link: (href: string, newTab: boolean) => link(href, newTab),
-            plain: (h: string) => htmlToPlain(h, { autop: true, shortcodes: true }).replace(/\s+/g, ' ').trim()
+            plain: (h: string) => htmlToPlain(h, { autop: true, shortcodes: true }).replace(/\s+/g, ' ').trim(),
+            // A section's text holds words and links, never pictures: a widget's with any goes into the page's text.
+            // Nor a gallery or footnotes, which only the page's text brings whole.
+            rich: (h: string) => {
+              if (/<img\b|\[gallery\b|\bdata-fn\b|<!--\s*wp:footnotes\b/i.test(h)) return null;
+              const aside = emptyReport();
+              const text = htmlToRichText(wordpressHtml(h, aside, undefined, true), { ...written, wordpress: { footnotes: [] } }, aside);
+              return text.some((b) => 'assetId' in b) ? null : text;
+            }
           };
           for (const p of parts) {
             if ('html' in p) {
@@ -465,6 +493,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
               const sections = widgetSections(w, reader);
               if (!sections) {
                 pending += `${asHtml(w)}\n`;
+                if (alone) flush();
                 continue;
               }
               flush();
@@ -474,9 +503,9 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
           }
           flush(true);
         }
-        if (parts.some((p) => 'widgets' in p && p.widgets.some((w) => w.kind === 'more'))) layoutNotes.push(`Its Page Builder layout has more widgets than an import brings (${MAX_LAYOUT_WIDGETS}): the rest were left out.`);
-        const unsupported = unsupportedWidgets(parts).map((n) => `“${widgetName(n)}”`);
-        if (unsupported.length) layoutNotes.push(`${unsupported.length === 1 ? 'A Page Builder widget' : 'Page Builder widgets'} the import can’t bring ${unsupported.length === 1 ? 'was' : 'were'} left out: ${unsupported.slice(0, 10).join(', ')}${unsupported.length > 10 ? ` and ${unsupported.length - 10} more` : ''}.`);
+        if (parts.some((p) => 'widgets' in p && p.widgets.some((w) => w.kind === 'more'))) layoutNotes.push(`Its ${builder} layout has more widgets than an import brings (${MAX_LAYOUT_WIDGETS}): the rest were left out.`);
+        const unsupported = unsupportedWidgets(parts).map((n) => `“${builder === ELEMENTOR ? elementorWidgetName(n) : widgetName(n)}”`);
+        if (unsupported.length) layoutNotes.push(`${unsupported.length === 1 ? `A ${builder} widget` : `${builder} widgets`} the import can’t bring ${unsupported.length === 1 ? 'was' : 'were'} left out: ${unsupported.slice(0, 10).join(', ')}${unsupported.length > 10 ? ` and ${unsupported.length - 10} more` : ''}.`);
         if (parts.some((p) => 'widgets' in p && p.damaged)) {
           // A layout that can't be read, with nothing else to bring, is never brought as an empty page or post.
           if (!body.length && !widgets.length) return { failed: 'its Page Builder layout is damaged.' };
@@ -487,7 +516,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       return { failed: (e as Error).message };
     }
     report.droppedLinks = Math.max(0, report.droppedLinks - namedLost);
-    return { body, ...(widgets.length ? { widgets } : {}), notes: [...reportNotes(report), ...links.list(), ...layoutNotes] };
+    return { body, ...(widgets.length ? { widgets, ...(builder !== 'Page Builder' ? { builder } : {}) } : {}), notes: [...reportNotes(report), ...links.list(), ...layoutNotes] };
   };
 
   while (accepted.length) {
@@ -568,7 +597,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       draft: status.draft || failed,
       ...(status.reason ? { draftReason: status.reason } : failed ? { draftReason: 'its text could not be read' } : {}),
       body: failed ? [] : read.body,
-      ...(!failed && read.widgets ? { widgets: read.widgets } : {}),
+      ...(!failed && read.widgets ? { widgets: read.widgets, ...(read.builder ? { builder: read.builder } : {}) } : {}),
       ...(socialImages.length ? { socialImages } : {}),
       ...(oldPath ? { oldPath } : {}),
       ...(frontPage ? { frontPage: true } : {}),

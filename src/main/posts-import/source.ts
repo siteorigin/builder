@@ -107,8 +107,10 @@ export interface SourcePage {
   draftReason?: string;
   /** The text: a picture's assetId is a media key, and a link to another imported page goes to `page:<key>`. */
   body: RichText;
-  /** Its SiteOrigin Page Builder widgets that fill sections of the site's design (#2154), among its text. */
+  /** Its SiteOrigin Page Builder or Elementor widgets that fill sections of the site's design (#2154), among its text. */
   widgets?: SourceWidget[];
+  /** What made the layout its widgets come from, as the import's notes name it: Page Builder when left out (#2491). */
+  builder?: string;
   /**
    * The pictures it may be shared on social media with, as media keys, most wanted first (#2230): its SEO plugin's own,
    * then its featured picture. The first found in the chosen folder is the one it is shared with.
