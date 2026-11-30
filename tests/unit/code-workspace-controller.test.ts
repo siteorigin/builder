@@ -283,7 +283,9 @@ describe('the code workspace in the controller', () => {
     expect(await c.createCodeFile(opening, 'src/lib/helpers.test.ts')).toEqual({ ok: true, path: 'src/lib/helpers.test.ts' });
     // The test file imports Vitest, which the starter installs at the version its lock holds.
     expect(readFileSync(join(dir, 'src/lib/helpers.test.ts'), 'utf8')).toContain("from 'vitest'");
-    const wanted = (JSON.parse(pkg) as { devDependencies: Record<string, string> }).devDependencies.vitest;
+    const manifest = JSON.parse(pkg) as { scripts: Record<string, string>; devDependencies: Record<string, string> };
+    expect(manifest.scripts.test).toBe('vitest run');
+    const wanted = manifest.devDependencies.vitest;
     expect(wanted).toBeTruthy();
     expect((JSON.parse(lock) as { packages: Record<string, { version?: string }> }).packages['node_modules/vitest']?.version).toBe(wanted);
     let runs = 0;

@@ -56,6 +56,9 @@ export function declaredTestScript(packageJson: string | null): string | null {
 /** How long output may still arrive after npm exits, from something it started that still holds its output. */
 const DRAIN_MS = 1500;
 
+/** What a run that found no test files says: nothing failed, there is no test to run yet. */
+export const NO_TEST_FILES = 'No test files were found. Create one, such as src/lib/helpers.test.ts, to run it here.';
+
 /** A line worth keeping from early in a flood of output: a failure, an error, a stack. */
 const important = (line: string) => /\b(FAIL|failed|Error|ERR!|AssertionError|Expected|Received)\b|✗|×/.test(line);
 
@@ -189,6 +192,8 @@ export async function runProjectTests(opts: ProjectTestOptions): Promise<TestOut
         if (ending === 'cancelled') return finish({ status: 'cancelled', exitCode: code, summary: 'Stopped.' });
         if (ending === 'timed-out') return finish({ status: 'timed-out', exitCode: code, summary: `Stopped after ${Math.round(opts.timeoutMs / 60_000)} minutes: the tests were still running.` });
         if (code === 0) return finish({ status: 'passed', exitCode: 0, summary: 'The tests passed.' });
+        // Vitest (the starter's runner) fails a run that found no test files: no test failed, there is none yet.
+        if (code === 1 && tail.read().some((l) => /^No test files found\b/.test(l.trim()))) return finish({ status: 'not-started', exitCode: null, summary: NO_TEST_FILES });
         finish({ status: 'failed', exitCode: code, summary: code === null ? `The tests stopped (${sig ?? 'signal'}).` : `The tests failed (exit code ${code}).` });
       };
       const stop = (why: 'cancelled' | 'timed-out') => {
