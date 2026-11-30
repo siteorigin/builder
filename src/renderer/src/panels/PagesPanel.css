@@ -168,6 +168,7 @@
      collection whose entries have no pages says so in place of buttons it could not use. */
   .pages-collections { margin: 8px 6px 12px; padding-top: 10px; border-top: 1px solid var(--border); }
   .pages-collections h4 { margin: 0 8px 4px; font-size: 12px; font-weight: 600; line-height: 16px; color: var(--text-2); }
+  .pages-collections-note { margin: 0 8px 4px; font-size: 12px; line-height: 16px; color: var(--text-2); }
   .pages-collections ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
   .pages-collection { display: flex; align-items: flex-start; gap: 8px; padding: 6px 4px 6px 8px; border-radius: var(--r-sm); }
   .pages-collection-glyph { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: var(--r-xs); color: var(--text-3); }
