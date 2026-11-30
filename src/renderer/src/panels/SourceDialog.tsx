@@ -467,7 +467,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   const [sample, setSample] = useState<{ key: string; shape: SourceForm['shape']; where: string; paths?: Record<string, string>; result: SourceSampleResult } | null>(null);
   /** What the source sent at the last Test that passed: kept to read beside a script that then stops on a record. */
   /** The records as the source sent them at the last Test that read any, and that Test's result (`of`). */
-  const [lastRaw, setLastRaw] = useState<{ raw: unknown[]; where: string; of: SourceSampleResult } | null>(null);
+  const [lastRaw, setLastRaw] = useState<{ raw: unknown[]; where: string; of: SourceSampleResult; passed: boolean } | null>(null);
   /** The last Test stopped inside the script: those records stay on show while it is fixed, until a Test passes. */
   const [checkAgainst, setCheckAgainst] = useState(false);
   const recordsHead = useRef<HTMLHeadingElement>(null);
@@ -574,7 +574,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     // A Test that failed once the source answered still has its records to show: what the mapping or the script must
     // read. One that failed before then keeps the records an earlier Test read.
     const raw = 'raw' in result ? result.raw : undefined;
-    if (raw) setLastRaw({ raw, where: whereOf(form, secretsRead), of: result });
+    if (raw) setLastRaw({ raw, where: whereOf(form, secretsRead), of: result, passed: result.ok });
     // Kept through repair attempts (a slip while fixing it included), replaced by the next pass.
     const stopped = !result.ok && form.shape === 'converter' && !!scriptProblems(result.message)?.some((p) => p.ran);
     setCheckAgainst((was) => (result.ok ? false : stopped || was));
@@ -588,7 +588,12 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     setBusy('save');
     const r = await api.project.saveSource(draft, opening, base).catch((e: Error) => ({ ok: false as const, message: e.message }));
     setBusy(null);
-    if (!r.ok) return setSample({ key: key ?? '', shape: form.shape, where: whereOf(form, secretsRead), result: { ok: false, message: r.message } });
+    if (!r.ok) {
+      // The Test a save runs first may have failed on what the source sends now: those records are shown, as a Test's are.
+      const result: SourceSampleResult = { ok: false, message: r.message, ...(r.raw ? { raw: r.raw } : {}) };
+      if (r.raw) setLastRaw({ raw: r.raw, where: whereOf(form, secretsRead), of: result, passed: false });
+      return setSample({ key: key ?? '', shape: form.shape, where: whereOf(form, secretsRead), result });
+    }
     toast(`Saved “${draft.name}”. Sync now to bring its entries in.`, 'info');
     onClose();
   };
@@ -624,8 +629,13 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   const problemLine = problems?.find((p) => p.line)?.line;
   /** The records shown are those the failed Test itself read, rather than an earlier one's. */
   const freshRecords = !!sample && !!lastRaw && lastRaw.of === sample.result;
+  /**
+   * Records this failed Test read may no longer be what the source sends: a script's fetchAll can ask elsewhere, and a
+   * mapping reads what the kind of source asks for, not what the script did. A mapping's own paths ask nothing.
+   */
+  const recordsMoved = !!lastRaw && (lastRaw.where !== whereOf(form, secretsRead) || (freshRecords && (sample.shape !== form.shape || (form.shape === 'converter' && !current))));
   const showRecords = !!sample && !sample.result.ok && !!lastRaw?.raw.length && (freshRecords || (checkAgainst && form.shape === 'converter'));
-  const recordsLink = freshRecords ? 'See the records the source sent' : 'See records from the last passing test';
+  const recordsLink = freshRecords ? 'See the records the source sent' : lastRaw?.passed ? 'See records from the last passing test' : 'See records from an earlier test';
   const seeRecords = () => {
     recordsHead.current?.scrollIntoView({ block: 'start', behavior: scrollBehavior() });
     recordsHead.current?.focus({ preventScroll: true });
@@ -988,8 +998,8 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
               <span>
                 {freshRecords
                   ? `The first ${lastRaw.raw.length === 1 ? 'record' : `${lastRaw.raw.length} records`} the source sent at this test, each open, before they were refused. Read each detail from the names they have.`
-                  : 'What the source sent at the last test that passed, each open. The record the script stopped on may not be among them.'}
-                {lastRaw.where !== whereOf(form, secretsRead) && ' They were read with earlier settings for the source.'}
+                  : `What the source sent at ${lastRaw.passed ? 'the last test that passed' : 'an earlier test'}, each open. The record the script stopped on may not be among them.`}
+                {recordsMoved && ' They were read with earlier settings for the source.'}
               </span>
             </p>
             <div className="sd-records">

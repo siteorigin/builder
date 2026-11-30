@@ -228,7 +228,12 @@ export async function sampleSource(deps: Pick<SyncDeps, 'runner' | 'secrets' | '
     const message = e instanceof SyncError ? redactSecrets(e.message, values) : syncFailureMessage(source.name, 'failed');
     // What the source sent before its records were refused is shown, to write the mapping or converter against, unless
     // any of it is one of the user's secrets.
-    const raw = e instanceof SyncError && e.raw && !holdsSecret(textOf(e.raw), values) ? { raw: e.raw } : {};
+    let raw = {};
+    try {
+      if (e instanceof SyncError && e.raw && !holdsSecret(textOf(e.raw), values)) raw = { raw: e.raw };
+    } catch {
+      // Records too deep to look through are not shown; the reason the Test failed still is.
+    }
     return { ok: false, ...(e instanceof SyncError ? { code: e.code } : {}), message: message.replace('was not synced', 'could not be tested'), ...raw };
   }
   if (holdsSecret(textOf(result.records), values) || holdsSecret(textOf(result.raw ?? []), values))

@@ -5621,7 +5621,7 @@ export class Controller {
    * Save source settings `draft`, once a Test of them now passes: a source is never saved that its next sync would
    * refuse, so a bad converter or mapping never claims its collection. Saved against the project as it was tested.
    */
-  async saveSource(draft: SourceSettingsDraft, opening: string, base: string | null = null): Promise<{ ok: true; revision: number } | { ok: false; message: string }> {
+  async saveSource(draft: SourceSettingsDraft, opening: string, base: string | null = null): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[] }> {
     const s = this.session;
     if (!s || opening !== this.workspaceKey || this.closing) return { ok: false, message: 'The project was closed before the source was saved.' };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };

@@ -2129,7 +2129,8 @@ export interface BuilderApi {
      * Save an external source's settings, once a Test of them passes now, over `base` (sourceFingerprint of the settings
      * the dialog was opened on; null for a new source) and nothing later.
      */
-    saveSource(draft: SourceSettingsDraft, opening: string, base: string | null): Promise<{ ok: true; revision: number } | { ok: false; message: string }>;
+    /** A failure from the Test it runs first carries that Test's `raw`, as testSource's does. */
+    saveSource(draft: SourceSettingsDraft, opening: string, base: string | null): Promise<{ ok: true; revision: number } | { ok: false; message: string; raw?: unknown[] }>;
     /** Sync external source `sourceId` into its collection now. */
     syncSource(sourceId: string, opening: string): Promise<SourceSyncResult>;
     /** The names of the secrets the open project's sources can sign in with, never their values. */

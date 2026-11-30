@@ -465,12 +465,14 @@ describe('connecting a collection to an external source', () => {
   });
 
   it('never shows the records a failed Test read when they hold one of the user’s secrets (#2247)', async () => {
-    const api = await server(() => ({ json: [{ vendor_uuid: 'v-1', [SECRET]: 'echoed as a key' }] }));
-    const { test } = await setup();
-    const failed = await test({ sourceId: 'vendors', name: 'Vendors', adapter: 'rest', collectionId: 'team', config: { url: api.origin } });
-    expect(failed).toMatchObject({ ok: false });
-    expect(failed).not.toHaveProperty('raw');
-    expect(JSON.stringify(failed)).not.toContain(SECRET);
+    for (const echoed of [{ vendor_uuid: 'v-1', [SECRET]: 'echoed as a key' }, { vendor_uuid: 'v-1', note: `echoed ${SECRET} as a value` }]) {
+      const api = await server(() => ({ json: [echoed] }));
+      const { test } = await setup();
+      const failed = await test({ sourceId: 'vendors', name: 'Vendors', adapter: 'rest', collectionId: 'team', config: { url: api.origin } });
+      expect(failed).toMatchObject({ ok: false });
+      expect(failed).not.toHaveProperty('raw');
+      expect(JSON.stringify(failed)).not.toContain(SECRET);
+    }
   });
 
   it('detaches into a local collection: no source on the collection or its entries, which are edited as any other', async () => {

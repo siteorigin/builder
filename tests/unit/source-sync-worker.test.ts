@@ -51,7 +51,10 @@ describe('the sync worker client', () => {
     const refused = (raw: unknown, req: Partial<SyncRequest> = { mode: 'sample' }) =>
       createSyncRunner(fakeWorker((m, w) => w.reply({ id: m.id, ok: false, code: 'invalid', detail: 'a record has no ID', raw } as SyncReply)).spawn)
         .run('Team', { ...request, ...req })
-        .catch((e: unknown) => e as SyncError);
+        .then(
+          () => expect.unreachable('the sample was refused'),
+          (e: unknown) => e as SyncError
+        );
     const sample = await refused(sent);
     expect(sample).toBeInstanceOf(SyncError);
     expect(sample).toMatchObject({ code: 'invalid', raw: sent });
@@ -59,17 +62,26 @@ describe('the sync worker client', () => {
     expect((await refused([])).raw).toEqual([]);
     for (const wrong of [[1, 2, 3, 4], 'v-1', { 0: 'v-1' }]) expect((await refused(wrong)).raw).toBeUndefined();
     expect((await refused(sent, {})).raw).toBeUndefined();
+    expect((await refused(sent, { mode: 'sync' })).raw).toBeUndefined();
     expect((await refused(sent, { mode: 'inspect' })).raw).toBeUndefined();
   });
 
   it('sends a failed sample’s records as the source sent them, only once it answered (#2247)', async () => {
     const adapter = (items: () => Promise<unknown[]>): SourceAdapter => ({ origin: () => 'https://example.test', items } as unknown as SourceAdapter);
     const sent = [{ vendor_uuid: 'v-1' }, { vendor_uuid: 'v-2' }, { vendor_uuid: 'v-3' }, { vendor_uuid: 'v-4' }];
-    const sample = (items: () => Promise<unknown[]>, mode: SyncRequest['mode'] = 'sample') => runSync({ id: 1, adapter: 'fixture', config: {}, secrets: {}, known: {}, mode }, { adapters: { fixture: adapter(items) } });
+    const sample = (items: () => Promise<unknown[]>, mode: SyncRequest['mode'] = 'sample') => runSync({ id: 1, adapter: 'fixture', config: {}, secrets: {}, known: {}, mode }, { adapters: { fixture: adapter(items) }, fetchImage: async () => expect.unreachable('a sample fetches no picture') });
     expect(await sample(async () => sent)).toMatchObject({ ok: false, code: 'invalid', raw: sent.slice(0, 3) });
     expect(await sample(async () => sent, 'sync')).not.toHaveProperty('raw');
     expect(await sample(async () => [])).toMatchObject({ ok: true, raw: [] });
     expect(await sample(async () => { throw new AdapterError('network'); })).not.toHaveProperty('raw');
+    // A record nested deeper than a message can carry costs the reply its records, never its reason.
+    const deep: Record<string, unknown> = {};
+    let at = deep;
+    for (let i = 0; i < 4000; i++) at = (at.a = {}) as Record<string, unknown>;
+    const nested = await sample(async () => [deep]);
+    expect(nested).toMatchObject({ ok: false, code: 'invalid' });
+    expect(nested).not.toHaveProperty('raw');
+    expect(() => structuredClone(nested)).not.toThrow();
   });
 
   it('passes on the links whose words alone were kept, and refuses a report of them that is not one (#1426)', async () => {

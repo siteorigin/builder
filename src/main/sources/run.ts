@@ -163,7 +163,10 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   const fetchedView = (): { raw?: unknown[] } => {
     if (req.mode !== 'sample' || !fetched) return {};
     try {
-      return { raw: fetched.slice(0, SAMPLE_SIZE).map(sampleView) };
+      const raw = fetched.slice(0, SAMPLE_SIZE).map(sampleView);
+      // Sent only as a reply can carry it: a record nested past what a message holds would cost the failure its reason.
+      structuredClone(raw);
+      return { raw };
     } catch {
       return {};
     }
