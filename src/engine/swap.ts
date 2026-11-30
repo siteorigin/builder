@@ -87,13 +87,13 @@ const SECONDARY: Readonly<Record<string, string>> = { linklabel: 'secondarylabel
 /** Item field names that alone don't make two lists the same kind of thing: a tab's label is not a statistic's. */
 const WEAK_FIELDS: ReadonlySet<string> = new Set(['label', 'caption']);
 
-/** The alias group a property's name falls in, read with its design's other properties (`rec`). */
-function groupIn(rec: Record<string, unknown>, name: string, items: boolean): number | undefined {
+/** The alias group a property's name falls in, read with its design's other properties (`rec`) of the same kind. */
+function groupIn(rec: Record<string, PropSchema>, name: string, items: boolean): number | undefined {
   const groups = items ? ITEM_GROUP_OF : GROUP_OF;
   const key = name.toLowerCase();
   const g = groups.get(key);
   const second = Object.hasOwn(SECONDARY, key) ? SECONDARY[key] : undefined;
-  return second !== undefined && Object.keys(rec).some((o) => o !== name && groups.get(o.toLowerCase()) === g) ? groups.get(second) : g;
+  return second !== undefined && Object.entries(rec).some(([o, s]) => o !== name && s.type === rec[name]?.type && groups.get(o.toLowerCase()) === g) ? groups.get(second) : g;
 }
 
 /** Kinds that hold what a visitor reads or follows. Yes/no, number, choice and token settings are design choices, not content. */
@@ -552,11 +552,7 @@ function carryList(state: ProjectState, from: ListProp, to: ListProp, fields: Ma
         if (hasContent(fromField, raw)) lose(src, r.reason);
       }
     }
-    // Sample copy nobody changed (a tab still called "Tab") is not the author's to lose.
-    for (const [k, f] of Object.entries(from.fields)) {
-      const v = it && Object.hasOwn(it, k) ? it[k] : f.default;
-      if (!usedFrom.has(k) && CONTENT_TYPES.has(f.type) && it && hasContent(f, v) && !(f.sampleDefault && JSON.stringify(v) === JSON.stringify(f.default))) lose(k);
-    }
+    for (const [k, f] of Object.entries(from.fields)) if (!usedFrom.has(k) && CONTENT_TYPES.has(f.type) && it && hasContent(f, Object.hasOwn(it, k) ? it[k] : f.default)) lose(k);
     return item;
   });
   // A list that needs more items than it was given (a required list needs one) starts the rest from its own defaults.

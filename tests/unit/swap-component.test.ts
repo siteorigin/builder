@@ -237,8 +237,10 @@ describe('instance.swapComponent', () => {
     expect(r.results[0]).toMatchObject({ dropped: [] });
     expect(r.results[0].kept).toEqual(expect.arrayContaining(['Tabs']));
     expect(newErrors(placed.state, r.state)).toEqual([]);
-    // And back, with nothing to drop (each tab's untouched sample label is not the author's): the cards again.
-    const back = inst(swap(r.state, id, { componentId: 'features.grid' }).state, id).props.items as ListItem[];
+    // And back: the cards again, only the tabs' own labels left behind.
+    const returned = swap(r.state, id, { componentId: 'features.grid' }, true);
+    expect(returned.results[0].dropped).toEqual(['Tabs → Tab label']);
+    const back = inst(returned.state, id).props.items as ListItem[];
     expect(back.map((c) => c.id)).toEqual(cards.map((c) => c.id));
     for (const [i, c] of back.entries()) expect(c).toMatchObject({ title: `Card ${i}`, description: `About ${i}`, linkLabel: `More ${i}`, link: { type: 'url', target: `https://example.com/${i}` } });
 
@@ -276,6 +278,11 @@ describe('instance.swapComponent', () => {
     expect(card.props.linkLabel).not.toBe('Read more');
     const media = planFrom(s, 'content.media', { actionLabel: 'Book', actionLink: { type: 'url', target: 'https://example.com/book' }, linkLabel: 'See work', link: { type: 'url', target: 'https://example.com/work' } }, 'block.feature');
     expect(media.props).toMatchObject({ linkLabel: 'Book', link: { type: 'url', target: 'https://example.com/book' } });
+    // A link is a second action only beside another link: a plain-text property that shares an action's name doesn't make it one.
+    const tagged = structuredClone(catalogueComponent(s.site.themeId, 'block.feature')!);
+    tagged.properties.actionLink = { type: 'string', label: 'Analytics name', default: '' };
+    const plain = { ...tagged, id: 'foundation.block.feature-tagged' } as ComponentDefinition;
+    expect(planFrom(s, 'block.feature', { link: { type: 'url', target: 'https://example.com/more' } }, plain).props.link).toEqual({ type: 'url', target: 'https://example.com/more' });
   });
 
   it('carries gallery and carousel captions into the descriptions of steps with pictures (#2202)', () => {
@@ -296,7 +303,7 @@ describe('instance.swapComponent', () => {
       expect(steps.map((st) => st.image)).toEqual(items.map((it) => it.image));
       // And back: each step's description is its picture's caption again.
       const back = inst(swap(r.state, id, { componentId }, true).state, id).props[list] as ListItem[];
-      expect(back.map((it) => it.caption)).toEqual(items.map((it) => it.caption));
+      expect(back.map((it) => [it.id, it.caption])).toEqual(items.map((it) => [it.id, it.caption]));
     }
     // A section's caption (under a video) is not an item's: it never becomes another design's lead.
     const video = planFrom(s, 'block.video', { caption: 'Filmed at the studio' }, 'content.steps');
