@@ -99,6 +99,7 @@ describe('page.create starters', () => {
     expect(new Set([...first, ...second]).size).toBe(first.length + second.length);
   });
 
+  // Add page and the AI no longer offer it (#2318); the engine keeps it until the data model goes (#2320).
   it('keeps the dated article as it was: a header and a text body ready to write', () => {
     const { state, page } = created(blank(), 'article', 'Opening day');
     expect(componentIds(state, page)).toEqual(['content.article', 'content.text']);
@@ -124,7 +125,9 @@ describe('page.create starters', () => {
       return undefined;
     };
     const create = find(toolDefinitions().find((t) => t.name === 'apply_operations')!.parameters)!;
-    expect((create.properties as Record<string, { enum?: string[] }>).starter.enum).toEqual(['empty', 'intro', 'article']);
+    // News is posts (#2318): the AI makes no dated article page, and sets no article details.
+    expect((create.properties as Record<string, { enum?: string[] }>).starter.enum).toEqual(['empty', 'intro']);
+    for (const k of ['articleDate', 'byline', 'excerpt', 'newsHidden']) expect(create.properties).not.toHaveProperty(k);
   });
 });
 

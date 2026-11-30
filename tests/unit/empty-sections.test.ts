@@ -59,7 +59,7 @@ describe('sections with no content (#881)', () => {
       'Home: the Gallery “Recent projects” has no images to show visitors. Choose its images from Assets, or remove the section.',
       'Home: the Carousel “Featured projects” has no slides to show visitors. Choose its slides from Assets, or remove the section.',
       'Home: the Video “Take a look around” has no video to show visitors. Choose a video from Assets, or paste the address of one, or remove the section.',
-      'Home: the News list “Latest news” has no articles to show visitors. Publish a dated article that news lists show, or remove the section.',
+      'Home: the News list “Latest news” has no articles to show visitors. Replace it with a blog section that lists posts, or remove the section.',
       'Home: the Page list “Selected work” has no pages to show visitors. Choose the pages it links to, or remove the section.'
     ]);
     expect(emptySectionWarnings(s)).toEqual([
@@ -178,7 +178,7 @@ describe('shipped Foundation sections with an empty list (#1780)', () => {
     ['media.gallery', 'images', 'Home: the Gallery “Recent projects” has no images to show visitors. Choose its images from Assets, or remove the section.'],
     ['media.carousel', 'slides', 'Home: the Carousel “Featured projects” has no slides to show visitors. Choose its slides from Assets, or remove the section.'],
     ['logos.strip', 'logos', 'Home: the Logo strip “Cafés, clinics and homes we have designed for” has no logos to show visitors. Add its logos, or remove the section.'],
-    ['content.news', 'items', 'Home: the News list “Latest news” has no articles to show visitors. Publish a dated article that news lists show, or remove the section.'],
+    ['content.news', 'items', 'Home: the News list “Latest news” has no articles to show visitors. Replace it with a blog section that lists posts, or remove the section.'],
     ['content.pages', 'items', 'Home: the Page list “Selected work” has no pages to show visitors. Choose the pages it links to, or remove the section.'],
     ['blog.featured', 'items', 'Home: the Featured post has no featured entry to show visitors. It fills itself from the site’s featured entry: add some, or remove the section.'],
     ['blog.grid', 'items', 'Home: the Post grid “Latest articles” has no entries to show visitors. It fills itself from the site’s entries: add some, or remove the section.'],

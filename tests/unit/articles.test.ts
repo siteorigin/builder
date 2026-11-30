@@ -3,10 +3,10 @@
  * shows the site's articles newest first, worked out from the pages each time the site is generated. Adding,
  * backdating, renaming, hiding or deleting an article changes every News list without touching the list itself.
  */
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { ComponentDefinition, InstanceNode, ListProp, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { catalogueComponent } from '@catalogue/index';
+import { catalogueComponent, catalogueEntries, searchCatalogue } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
 import { normalizePropSchema } from '@engine/schema';
 import { contractConflicts } from '@engine/theme-updates';
@@ -24,7 +24,6 @@ import { compactPropsSchema, propsJsonSchema } from '@agent/propschema';
 import { selectionTools } from '@agent/selection';
 import { describeSelection } from '@agent/context';
 import { repeatedPartList } from '@shared/item-styles';
-import { isArticleHeader } from '@agent/macros';
 import { describeOps, pagesTouched } from '@agent/report';
 import { readField } from '../../src/renderer/src/lib/held';
 import { computedAt, shownValue } from '../../src/renderer/src/lib/model';
@@ -223,22 +222,16 @@ describe('dated articles', () => {
     expect(isArticleDate('')).toBe(false);
   });
 
-  it('keeps a duplicated article an article of its own', () => {
+  it('makes a duplicated article an ordinary page, out of News lists, and leaves the original as it was (#2318)', () => {
     const { s, home, nodeId } = market();
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2031, 4, 6, 12));
     const r = applyOperations(s, [{ type: 'page.duplicate', pageId: 'pg_winter', title: 'Winter opening hours (Saturdays)' }]);
-    vi.useRealTimers();
     const copy = r.results[0].pageId as string;
-    // A new piece, dated the day it is made, with the original's other details.
-    expect(r.state.pages[copy].article).toEqual({ ...s.pages.pg_winter.article, date: '2031-05-06' });
-    expect(cards(r.state, home, nodeId).map((c) => c.id)).toContain(copy);
-    // Each keeps its own details: redating the copy leaves the original as it was.
-    const redated = applyOperations(r.state, [{ type: 'page.update', pageId: copy, articleDate: '2026-12-01', byline: 'Copy desk' }]).state;
-    expect(redated.pages.pg_winter.article).toEqual({ date: '2026-11-14', excerpt: 'Shorter days from December.' });
-    // A copy of an article hidden from news lists stays hidden.
-    const hidden = applyOperations(s, [{ type: 'page.update', pageId: 'pg_winter', newsHidden: true }, { type: 'page.duplicate', pageId: 'pg_winter' }]);
-    expect(hidden.state.pages[hidden.results[1].pageId as string].article!.hidden).toBe(true);
+    // Dated articles are no longer made, so a copy takes none of the original's details.
+    expect(r.state.pages[copy].article).toBeUndefined();
+    expect(r.state.pages[copy].rootIds).toHaveLength(s.pages.pg_winter.rootIds.length);
+    expect(cards(r.state, home, nodeId).map((c) => c.id)).not.toContain(copy);
+    expect(r.state.pages.pg_winter.article).toEqual(s.pages.pg_winter.article);
+    expect(cards(r.state, home, nodeId).map((c) => c.id)).toContain('pg_winter');
   });
 
   it('makes a duplicate a draft on request, and otherwise keeps the original publication', () => {
@@ -502,26 +495,6 @@ describe('computed lists inside designs: further cases', () => {
     expect(renderedContent(s, home).filter((c) => c.nodeId === 'n_bylines' && c.value === 'Market team')).toEqual([]);
   });
 
-  it('counts a design’s Article header for a new article only while its condition holds for the props sent', () => {
-    const { s } = market();
-    const header = Object.values(s.components).find((d) => d.componentId === 'content.article')!;
-    const masthead: ComponentDefinition = {
-      ...structuredClone(header),
-      id: 'project.masthead',
-      componentId: 'project.masthead',
-      owner: 'project',
-      provenance: {},
-      properties: { show: { type: 'boolean', label: 'Show header', default: false } },
-      tree: { rootIds: ['root'], nodes: { root: { id: 'root', kind: 'element', tag: 'div', children: ['h'] }, h: { id: 'h', kind: 'instance', definitionId: header.id, props: {}, when: { $prop: 'show' } } } }
-    };
-    s.components[masthead.id] = masthead;
-    expect(isArticleHeader(s, masthead, { show: true })).toBe(true);
-    expect(isArticleHeader(s, masthead, { show: false })).toBe(false);
-    expect(isArticleHeader(s, masthead, {})).toBe(false);
-    expect(isArticleHeader(s, header)).toBe(true);
-    expect(isArticleHeader(s, Object.values(s.components).find((d) => d.componentId === 'content.news')!)).toBe(false);
-  });
-
   it('keeps each row’s own key when a computed list declares a field named id', () => {
     const { s } = market();
     const news = structuredClone(Object.values(s.components).find((d) => d.componentId === 'content.news')!);
@@ -663,16 +636,15 @@ describe('computed list contracts', () => {
 });
 
 describe('articles in the editor and the AI tools', () => {
-  it('is found in Insert by the words the issue searched for', () => {
-    const hay = (id: string) => {
-      const def = catalogueComponent('foundation', id)!;
-      return `${def.name} ${def.description} ${def.tags.join(' ')}`.toLowerCase();
-    };
-    for (const q of ['news', 'posts', 'articles', 'announcements', 'blog', 'latest']) expect(hay('content.news'), q).toContain(q);
-    for (const q of ['article', 'news', 'byline', 'announcement']) expect(hay('content.article'), q).toContain(q);
-    // A name that starts with the query ranks first: "article" finds the Article header before Text section.
-    expect(catalogueComponent('foundation', 'content.article')!.name.toLowerCase().startsWith('article')).toBe(true);
-    expect(catalogueComponent('foundation', 'content.news')!.name.toLowerCase().startsWith('news')).toBe(true);
+  it('is offered nowhere a section is placed, while a placed one still resolves (#2318)', () => {
+    const offered = catalogueEntries('foundation').map((e) => e.componentId);
+    expect(offered).toContain('blog.grid');
+    expect(offered).not.toContain('content.news');
+    expect(offered).not.toContain('content.article');
+    expect(searchCatalogue('foundation', 'news', 50).map((e) => e.componentId)).not.toContain('content.news');
+    // The definitions themselves stay, so a page that already places them opens and renders.
+    expect(catalogueComponent('foundation', 'content.news')).toBeDefined();
+    expect(catalogueComponent('foundation', 'content.article')).toBeDefined();
   });
 
   it('never offers the computed items as something to write', () => {
@@ -739,14 +711,15 @@ describe('articles in the editor and the AI tools', () => {
     expect(pagesTouched([{ type: 'page.create', title: 'Opening day', articleDate: '2027-01-01' }])).toBe('all');
     for (const field of ['articleDate', 'byline', 'excerpt', 'newsHidden', 'article'] as const)
       expect(pagesTouched([{ type: 'page.update', pageId: 'pg_winter', [field]: field === 'articleDate' ? '2027-01-01' : field === 'newsHidden' ? true : field === 'article' ? false : 'x' }], s), field).toBe('all');
-    // Publishing, drafting or copying an article changes the News lists; doing so to an ordinary page changes that page alone.
-    expect(pagesTouched([{ type: 'page.duplicate', pageId: 'pg_winter' }], s)).toBe('all');
+    // Publishing or drafting an article changes the News lists; doing so to an ordinary page changes that page alone.
+    // A copy is an ordinary page, even of an article (#2318), so copying changes no other page.
+    expect(pagesTouched([{ type: 'page.duplicate', pageId: 'pg_winter' }], s)).toEqual(new Set());
     expect(pagesTouched([{ type: 'page.update', pageId: 'pg_winter', draft: true }], s)).toBe('all');
     const about = s.site.pageOrder.find((id) => id !== home && !s.pages[id].article)!;
     expect(pagesTouched([{ type: 'page.duplicate', pageId: about }], s)).toEqual(new Set());
     expect(pagesTouched([{ type: 'page.update', pageId: about, draft: true }], s)).toEqual(new Set([about]));
     // Without the project to tell, any of them may be an article.
-    expect(pagesTouched([{ type: 'page.duplicate', pageId: about }])).toBe('all');
+    expect(pagesTouched([{ type: 'page.update', pageId: about, draft: true }])).toBe('all');
     // An ordinary page's settings still touch that page alone.
     expect(pagesTouched([{ type: 'page.update', pageId: home, noindex: true }], s)).toEqual(new Set([home]));
     expect(pagesTouched([{ type: 'page.update', pageId: home, noindex: true }])).toEqual(new Set([home]));
