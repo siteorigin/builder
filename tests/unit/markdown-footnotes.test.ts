@@ -1,0 +1,93 @@
+/** Markdown footnotes (#2242): GFM's `[^id]` markers and notes become numbered endnotes, never `^id` reference links. */
+import { describe, expect, it } from 'vitest';
+import { linkFromTarget } from '@shared/richtext';
+import { emptyReport, htmlToRichText } from '../../src/main/posts-import/html';
+import { markdownRichText } from '../../src/main/sources/richtext';
+import { looksLikeMarkdown, markdownToHtml, pastedMarkdownHtml } from '../../src/shared/markdown-html';
+
+const blocks = (md: string) => htmlToRichText(markdownToHtml(md), { image: () => null, link: (h, t) => linkFromTarget(h, {}, t) }, emptyReport());
+/** The endnotes' items, as HTML. */
+const items = (html: string) => [...(html.split('<h2>Footnotes</h2>\n<ol>')[1] ?? '').matchAll(/<li>([\s\S]*?)<\/li>/g)].map((m) => m[1]);
+
+describe('Markdown footnotes', () => {
+  it('numbers the markers and lists the notes at the end, a note that is only an address among them', () => {
+    const md = 'The kernel docs[^1] say so[^2].\n\n[^1]: See the scheduler chapter.\n[^2]: https://docs.kernel.org/scheduler/index.html';
+    const html = markdownToHtml(md);
+    expect(html).toContain('<p>The kernel docs[1] say so[2].</p>');
+    expect(html).toContain('<h2>Footnotes</h2>');
+    expect(items(html)).toEqual(['See the scheduler chapter.', '<a href="https://docs.kernel.org/scheduler/index.html">https://docs.kernel.org/scheduler/index.html</a>']);
+    expect(html).not.toContain('^');
+    expect(html).not.toContain('>^2</a>');
+  });
+
+  it('numbers by first marker, whatever the labels and wherever the notes are defined', () => {
+    const html = markdownToHtml('Early[^B], then[^a], again[^b].\n\n[^a]: Second.\n\n> Quoted.\n>\n> [^b]: First, from a quote.');
+    expect(html).toContain('<p>Early[1], then[2], again[1].</p>');
+    expect(items(html)).toEqual(['First, from a quote.', 'Second.']);
+    const listed = markdownToHtml('- one[^x]\n\n  [^x]: In a list.');
+    expect(listed).toContain('one[1]');
+    expect(items(listed)).toEqual(['In a list.']);
+  });
+
+  it('keeps a note of several paragraphs, a list and code as one item', () => {
+    const md = 'Text[^1] and[^2].\n\n[^1]: First *line*\nrun on lazily.\n\n    Second paragraph.\n\n    - a\n    - b\n\n    ```\n    x < 1\n      y\n    ```\n[^2]:\n    Starts below.\n\nAfter the notes.';
+    const html = markdownToHtml(md);
+    expect(html).toContain('<p>After the notes.</p>\n<h2>Footnotes</h2>');
+    expect(items(html)).toEqual(['First <em>line</em>\nrun on lazily.<br>Second paragraph.<br>a<br>b<br><code>x &lt; 1</code><br><code>  y</code>', 'Starts below.']);
+    const list = blocks(md).at(-1)!;
+    expect(list.type).toBe('ol');
+    expect('items' in list && list.items.length).toBe(2);
+  });
+
+  it('keeps the endnotes apart from a list that ends the text', () => {
+    const read = blocks('Steps[^a]:\n\n1. one\n2. two\n\n[^a]: Why.');
+    expect(read.map((b) => b.type)).toEqual(['p', 'ol', 'h2', 'ol']);
+  });
+
+  it('follows notes that mark notes, a cycle among them', () => {
+    const html = markdownToHtml('A[^a] B[^b]\n\n[^a]: Sees[^c] and itself[^a].\n[^b]: Bee.\n[^c]: Back[^a].');
+    expect(html).toContain('<p>A[1] B[2]</p>');
+    expect(items(html)).toEqual(['Sees[3] and itself[1].', 'Bee.', 'Back[1].']);
+  });
+
+  it('leaves a marker with no note as written, and shows no note nothing marks', () => {
+    expect(markdownToHtml('Pattern [^abc] stays.\n\n[^unused]: https://example.com/never')).toBe('<p>Pattern [^abc] stays.</p>');
+    // Never a reference link, however the marker is written.
+    expect(markdownToHtml('[words][^1] and [^1][]\n\n[^1]: https://example.com/n')).not.toContain('<a href="https://example.com/n">words');
+  });
+
+  it('keeps the first of two notes with one label, and holds the place of an empty one', () => {
+    const html = markdownToHtml('A[^a] B[^e] C[^c]\n\n[^a]: Kept.\n[^a]: Dropped.\n[^e]:\n[^c]: Third.');
+    expect(items(html)).toEqual(['Kept.', '—', 'Third.']);
+  });
+
+  it('reads no marker or note in code, nor an escaped or linked one', () => {
+    const md = 'Code `[^1]`, escaped \\[^1], a [^link](https://example.com/l).\n\n```\n[^1]: not a note\n```\n\n    [^1]: nor this';
+    expect(markdownToHtml(md)).toBe(
+      '<p>Code <code>[^1]</code>, escaped [^1], a <a href="https://example.com/l">^link</a>.</p>\n<pre>[^1]: not a note</pre>\n<pre>[^1]: nor this</pre>'
+    );
+  });
+
+  it('never takes a marker from a character a link or picture spells out', () => {
+    const html = markdownToHtml('[link](https://example.com/&#3;x&#3;) ![&#3;x&#3;](a.jpg) Claim[^y].\n\n[^x]: Unmarked.\n[^y]: Actual.');
+    expect(html).toContain('<a href="https://example.com/x">link</a> <img src="a.jpg" alt="x"> Claim[1].');
+    expect(items(html)).toEqual(['Actual.']);
+  });
+
+  it('reads them from a source’s Markdown and from Markdown pasted into the writer', () => {
+    const md = 'Claim[^1].\n\n[^1]:\n    The proof.';
+    expect(markdownRichText(md).map((b) => b.type)).toEqual(['p', 'h2', 'ol']);
+    expect(looksLikeMarkdown(md)).toBe(true);
+    expect(pastedMarkdownHtml(md)).toBe('<p>Claim[1].</p>\n<h2>Footnotes</h2>\n<ol><li>The proof.</li></ol>');
+  });
+
+  it('reads many markers and notes in reasonable time, within the text’s limit', () => {
+    const many = Array.from({ length: 5000 }, (_v, k) => `w[^${k}]`).join(' ') + '\n\n' + Array.from({ length: 5000 }, (_v, k) => `[^${k}]: note ${k}`).join('\n');
+    const start = performance.now();
+    expect(items(markdownToHtml(many))).toHaveLength(5000);
+    markdownToHtml('[^a]: x\n' + '\n'.repeat(100_000) + 'end');
+    markdownToHtml('[^'.repeat(100_000));
+    markdownToHtml(`A[^a]\n\n[^a]: ${'<pre>'.repeat(50_000)}`);
+    expect(performance.now() - start).toBeLessThan(5000);
+  });
+});

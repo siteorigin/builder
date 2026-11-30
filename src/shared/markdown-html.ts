@@ -1,7 +1,7 @@
 /**
  * Markdown as HTML: the common subset posts are written in (headings, paragraphs, quotes, lists, task lists, code,
- * tables, links, pictures, bold, italic and strikethrough), for the post import and for Markdown pasted into the
- * writer. Raw HTML in it is passed on for the HTML reader to clean.
+ * tables, links, pictures, bold, italic, strikethrough and footnotes), for the post import and for Markdown pasted into
+ * the writer. Raw HTML in it is passed on for the HTML reader to clean.
  */
 import { decodeEntities } from './html-entities';
 
@@ -17,10 +17,23 @@ const destination = (s: string) =>
     .join('');
 
 const escapeHtml = (s: string) => s.replace(/&(?!#?[A-Za-z0-9]{1,32};)/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-const escapeAttr = (s: string) => s.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+// An attribute never holds a waiting marker's character, which a reference (`&#3;`) read in an address could make.
+const escapeAttr = (s: string) => s.replace(/\u0003/g, '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
 /** Where `[label][ref]` and `[ref]` links go, by lowercased reference. */
 type Refs = Map<string, string>;
+
+/** Footnotes' text as Markdown, by lowercased label. Null while a note itself is read, which defines none. */
+type Notes = Map<string, string> | null;
+
+/** A footnote's label, as GFM writes one between `[^` and `]`: no spaces, no brackets. */
+const NOTE_LABEL = String.raw`[^\]\[\s\u0003]{1,200}`;
+/** `[^label]` in a line: a footnote's marker. */
+const NOTE_MARKER = new RegExp(`^\\[\\^(${NOTE_LABEL})\\]`);
+/** The line a footnote's text starts on: `[^label]: text`. */
+const NOTE_DEF = new RegExp(`^ {0,3}\\[\\^(${NOTE_LABEL})\\]:(.*)$`);
+/** A marker as it waits in the HTML until every note is known (see markdownToHtml). */
+const WAITING_MARKER = /\u0003([^\u0003]*)\u0003/g;
 
 /** The most text one paragraph's emphasis is looked for in: past this, its marks stay as written. */
 const MAX_EMPHASIS_TEXT = 10_000;
@@ -106,6 +119,13 @@ export function inlineHtml(input: string, refs: Refs, depth = 0, budget: Budget 
         i = link.end;
         continue;
       }
+    }
+    const marker = c === '[' && text[i + 1] === '^' ? NOTE_MARKER.exec(text.slice(i, i + 204)) : null;
+    if (marker) {
+      // Numbered once the whole text is read: its note may be defined anywhere.
+      out += keep(`\u0003${marker[1]}\u0003`);
+      i += marker[0].length;
+      continue;
     }
     if (c === '\n') {
       // Two spaces at a line's end is a break; otherwise lines of a paragraph run on.
@@ -202,13 +222,101 @@ interface ListItem {
 /** What closes a fence opened by `run`: a line of the same character, at least as many of them, and nothing else. */
 const fenceCloser = (run: string) => new RegExp(`^ {0,3}${run[0] === '`' ? '`' : '~'}{${run.length},}\\s*$`);
 
-/** A Markdown body as HTML. `depth` limits quotes and lists inside each other; `inList` is inside a list's item. */
-export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), budget: Budget = { left: MAX_HTML }, inList = false): string {
+/** A line that starts a block of its own, so it never runs on from a footnote's text. */
+const STARTS_BLOCK = /^ {0,3}(?:#{1,6}(?:\s|$)|>|`{3,}|~{3,}|(?:[-*+]|\d{1,9}[.)])(?: |$)|([-*_])(?: *\1){2,}\s*$|\[[^\]]{1,999}\]:)/;
+
+/**
+ * The footnote whose text starts on line `at` (matched by NOTE_DEF), and the line after its last. Its text goes on
+ * through lines indented four spaces, blank lines among them, and through a paragraph's lines not indented at all.
+ */
+function readNote(lines: string[], raw: string[], at: number, first: string, literalHtml: boolean): { text: string; end: number } {
+  const text = [first.trim()];
+  let blanks = 0;
+  let end = at + 1;
+  for (let k = at + 1; k < lines.length; k++) {
+    const line = lines[k];
+    if (!line.trim()) {
+      blanks++;
+      continue;
+    }
+    const indented = /^ {4}/.test(line);
+    if (!indented && (blanks || !text[text.length - 1] || STARTS_BLOCK.test(line) || (!literalHtml && BLOCK_TAGS.test(line.trim())))) break;
+    while (blanks) {
+      text.push('');
+      blanks--;
+    }
+    // A tab keeps its place in the note's own code.
+    text.push(indented ? (/^(?: {4}|\t)/.test(raw[k]) ? raw[k].replace(/^(?: {4}|\t)/, '') : line.slice(4)) : line.trimStart());
+    end = k + 1;
+  }
+  return { text: text.join('\n').replace(/^\n+/, ''), end };
+}
+
+/** Tags that make a line or block of their own: a footnote is one item of a list, so its lines are parted by breaks. */
+const NOTE_BREAKS = /<\/?(?:address|article|aside|blockquote|br|caption|dd|details|div|dl|dt|figcaption|figure|footer|h[1-6]|header|hr|li|main|nav|ol|p|section|summary|table|tbody|tfoot|thead|tr|ul)(?=[\s/>])[^<>]*>/gi;
+
+/** A note's HTML as one item's words: its paragraphs, list items, rows and lines of code each on a line of their own. */
+function noteLine(html: string): string {
+  const line = html
+    // Code first: its lines are its own, and its spaces stay.
+    // No further than the next <pre>, so many left open are read once.
+    .replace(/<pre>((?:(?!<pre>)[\s\S])*?)<\/pre>/g, (_m, code: string) =>
+      `<br>${code.split('\n').map((l) => (l ? `<code>${l}</code>` : '')).join('<br>')}<br>`
+    )
+    .replace(/<\/?t[dh](?=[\s/>])[^<>]*>/gi, ' ')
+    .split(NOTE_BREAKS)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join('<br>');
+  // A note with no words still holds its place, so the numbers after it stay theirs.
+  return line.replace(/<[^<>]*>/g, '').trim() ? line : `${line}—`;
+}
+
+/**
+ * A Markdown body as HTML. Its footnotes are numbered in the order its text first marks them, each marker reading
+ * "[1]", and listed at its end under a Footnotes heading, as a WordPress post's are. As GFM has it, a marker with no
+ * note stays as written and a note nothing marks is not shown.
+ */
+export function markdownToHtml(md: string, budget: Budget = { left: MAX_HTML }): string {
+  const refs: Refs = new Map();
+  const notes: Notes = new Map();
+  const body = blocksHtml(md.replace(/\u0003/g, ''), 0, refs, budget, false, notes);
+  const numbers = new Map<string, number>();
+  const listed: string[] = [];
+  const number = (html: string) =>
+    html.replace(WAITING_MARKER, (_m, label: string) => {
+      const name = label.toLowerCase();
+      if (!notes.has(name)) return escapeHtml(`[^${label}]`);
+      let n = numbers.get(name);
+      if (n === undefined) {
+        listed.push(name);
+        numbers.set(name, (n = listed.length));
+      }
+      return `[${n}]`;
+    });
+  const out = number(body);
+  if (!listed.length) return out;
+  const items: string[] = [];
+  // A note may mark further notes, which join the list as this reaches them.
+  for (let k = 0; k < listed.length; k++) {
+    const text = notes.get(listed[k])!;
+    // A note that is only an address links to it, as GFM links a bare one.
+    const source = /^https?:\/\/[^\s<>]+$/i.test(text) ? `<${text}>` : text;
+    const item = `<li>${noteLine(number(blocksHtml(source, 1, refs, budget, false, null)))}</li>`;
+    if ((budget.left -= item.length) < 0) throw new Error('its text is too long to read.');
+    items.push(item);
+  }
+  // Under a heading of their own: a list just before them would otherwise take them in, and renumber them.
+  return `${out}${out ? '\n' : ''}<h2>Footnotes</h2>\n<ol>${items.join('')}</ol>`;
+}
+
+/** The blocks of Markdown as HTML. `depth` limits quotes and lists inside each other; `inList` is inside a list's item. */
+function blocksHtml(md: string, depth: number, refs: Refs, budget: Budget, inList: boolean, notes: Notes): string {
   // A block of code keeps its tabs: only the lines read for their indentation have them as spaces.
   const raw = md.replace(/\r\n?/g, '\n').split('\n');
   const lines = raw.map((l) => l.replace(/\t/g, '    '));
-  // Link reference definitions are read first, wherever they are outside code, and leave no text. A fence is closed
-  // as the text below reads it: by a line of its character alone, at least as many.
+  // Footnotes and link reference definitions are read first, wherever they are outside code, and leave no text. A
+  // fence is closed as the text below reads it: by a line of its character alone, at least as many.
   let inFence: string | null = null;
   for (let k = 0; k < lines.length; k++) {
     const f = /^ {0,3}(`{3,}|~{3,})/.exec(lines[k]);
@@ -217,6 +325,17 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
       continue;
     }
     if (inFence) continue;
+    const note = NOTE_DEF.exec(lines[k]);
+    if (note) {
+      if (!notes) continue;
+      const name = note[1].toLowerCase();
+      const read = readNote(lines, raw, k, note[2], !!budget.literalHtml);
+      if (!notes.has(name)) notes.set(name, read.text);
+      // Its lines go from the text, the code's copy among them.
+      for (; k < read.end; k++) lines[k] = raw[k] = '';
+      k--;
+      continue;
+    }
     const def = /^ {0,3}\[([^\]]{1,999})\]:\s*<?(\S+?)>?(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*$/.exec(lines[k]);
     if (def) {
       const name = def[1].trim().toLowerCase().replace(/\s+/g, ' ');
@@ -277,7 +396,7 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
       endPara();
       const quoted: string[] = [];
       while (i < lines.length && lines[i].trim() && (/^ {0,3}>/.test(lines[i]) || quoted.length)) quoted.push(lines[i++].replace(/^ {0,3}> ?/, ''));
-      out.push(`<blockquote>${depth < 8 ? markdownToHtml(quoted.join('\n'), depth + 1, refs, budget, inList) : escapeHtml(quoted.join(' '))}</blockquote>`);
+      out.push(`<blockquote>${depth < 8 ? blocksHtml(quoted.join('\n'), depth + 1, refs, budget, inList, notes) : escapeHtml(quoted.join(' '))}</blockquote>`);
       continue;
     }
     if (!budget.literalHtml && BLOCK_TAGS.test(line.trim()) && !para.length) {
@@ -331,7 +450,7 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
         // An item of one paragraph holds its words; one with more holds blocks.
         if (depth >= 8) return escapeHtml(inner);
         // The item's first paragraph is its own words, as a tight list shows them.
-        return markdownToHtml(inner, depth + 1, refs, budget, true).replace(/^<p>([\s\S]*?)<\/p>(?=\n|$)/, '$1');
+        return blocksHtml(inner, depth + 1, refs, budget, true, notes).replace(/^<p>([\s\S]*?)<\/p>(?=\n|$)/, '$1');
       };
       const tag = ordered ? 'ol' : 'ul';
       out.push(`<${tag}${tasks ? ' class="so-task-list"' : ''}>${items.map((it, k) => `<li${done[k] ? ' class="so-task-done"' : ''}>${li(it)}</li>`).join('')}</${tag}>`);
@@ -408,6 +527,8 @@ export function looksLikeMarkdown(text: string): boolean {
     const line = lines[i];
     if (FENCE_LINE.test(line) && ++fences >= 2) return true;
     if (/^ {0,3}#{1,6}[ \t]+\S/.test(line) || /^ {0,3}>[ \t]+\S/.test(line) || TASK_LINE.test(line)) return true;
+    // A footnote may start on the line under its label.
+    if (/^ {0,3}\[\^[^\]\s]{1,200}\]:[ \t]*$/.test(line) && /^(?: {4}|\t)[ \t]*\S/.test(lines[i + 1] ?? '')) return true;
     if (/^ {0,3}\[[^\]\n]{1,200}\]:[ \t]*\S/.test(line) || (i > 0 && lines[i - 1].trim() && /^ {0,3}={3,}[ \t]*$/.test(line))) return true;
     if (LIST_LINE.test(line) && ++items >= 2) return true;
     // Indented four spaces, a table is code's words.
@@ -426,7 +547,7 @@ export function looksLikeMarkdown(text: string): boolean {
 export function pastedMarkdownHtml(text: string): string {
   if (!looksLikeMarkdown(text)) return '';
   try {
-    return markdownToHtml(text, 0, new Map(), { left: MAX_HTML, literalHtml: true });
+    return markdownToHtml(text, { left: MAX_HTML, literalHtml: true });
   } catch {
     return '';
   }
