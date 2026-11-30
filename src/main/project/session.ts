@@ -192,7 +192,7 @@ const MENTION_CACHE_LIMIT = 200_000;
 /** Project files are searched this much at a time, so a file of any size can be searched. */
 const SEARCH_CHUNK = 1024 * 1024;
 /** Top-level folders that are not the project's own work: tools, caches, history and builds. */
-const NOT_SEARCHED = new Set(['node_modules', '.git', LOCAL_DIR, '.svelte-kit', 'build']);
+const NOT_SEARCHED = new Set(['node_modules', '.git', LOCAL_DIR, '.svelte-kit', 'build', '.vercel', '.netlify', '.wrangler']);
 /** Folders never searched wherever they are: installed packages and version control. */
 const NEVER_SEARCHED = new Set(['node_modules', '.git']);
 /** Top-level folders searched even through a link, as the project's documents, source and public files. */

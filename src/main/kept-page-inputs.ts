@@ -53,7 +53,7 @@ const KEPT_FOLDERS = ['src', 'static', 'siteorigin'] as const;
  * What else may be at a project's top without changing its pages: its tools, the app's own folder, the dev server's
  * and builds' output, version control's and editors' folders, and the files a file browser leaves.
  */
-const OUTSIDE = new Set(['node_modules', '.siteorigin', '.svelte-kit', '.git', '.github', '.vercel', '.netlify', 'build', '.tmp', '.vscode', '.idea', '.DS_Store', 'Thumbs.db', 'desktop.ini']);
+const OUTSIDE = new Set(['node_modules', '.siteorigin', '.svelte-kit', '.git', '.github', '.vercel', '.netlify', '.wrangler', 'build', '.tmp', '.vscode', '.idea', '.DS_Store', 'Thumbs.db', 'desktop.ini']);
 
 /** The files at the project's top the page may be made from, or null when it has a folder there the inventory does not cover. */
 async function topFiles(dir: string): Promise<string[] | null> {

@@ -1,10 +1,17 @@
 node_modules
 /build
 /.svelte-kit
+# A server's build for a host (SITEORIGIN_ADAPTER) and Wrangler's local state
+/.vercel
+/.netlify
+.wrangler
 .DS_Store
 .[eE][nN][vV]
 .[eE][nN][vV].*
 !.env.example
+# Wrangler's local values for a Cloudflare Worker's variables, as private as .env
+.[dD][eE][vV].[vV][aA][rR][sS]
+.[dD][eE][vV].[vV][aA][rR][sS].*
 vite.config.js.timestamp-*
 
 # SiteOrigin Builder local state (history, saved versions, conversations, caches)

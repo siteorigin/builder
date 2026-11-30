@@ -120,7 +120,7 @@ describe('the deployment target', () => {
     expect(generateProject(back).has('src/routes/開館時間/+page.svelte')).toBe(true);
   });
 
-  it('builds with adapter-node from the starter’s own locked tools', () => {
+  it('builds with adapter-node, or a host’s own adapter, from the starter’s own locked tools', () => {
     const dir = join(process.cwd(), 'templates/sveltekit-brochure/files');
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
     const lock = JSON.parse(readFileSync(join(dir, 'package-lock.json'), 'utf8'));
@@ -128,9 +128,17 @@ describe('the deployment target', () => {
     expect(lock.packages[''].devDependencies['@sveltejs/adapter-node']).toBe('6.0.6');
     expect(lock.packages['node_modules/@sveltejs/adapter-node']).toMatchObject({ version: '6.0.6', dependencies: { '@sveltejs/adapter-server': '^0.2.0' } });
     expect(lock.packages['node_modules/@sveltejs/adapter-server']).toMatchObject({ version: '0.2.0' });
-    const config = readFileSync(join(dir, 'vite.config.js'), 'utf8');
-    expect(config).toContain("import nodeAdapter from '@sveltejs/adapter-node';");
-    expect(config).toContain("settings.deployTarget === 'node'");
+    // Each host's adapter (#2523), pinned, and in the lock as package.json asks.
+    const hosts = { '@sveltejs/adapter-vercel': '7.0.5', '@sveltejs/adapter-netlify': '7.1.0', '@sveltejs/adapter-cloudflare': '9.0.1', wrangler: '4.168.0' };
+    for (const [name, version] of Object.entries(hosts)) {
+      expect(pkg.devDependencies[name]).toBe(version);
+      expect(lock.packages[''].devDependencies[name]).toBe(version);
+      expect(lock.packages[`node_modules/${name}`]).toMatchObject({ version });
+    }
+    // Cloudflare's Vite plugin uses the project's own Wrangler, never a second copy with its own workerd.
+    expect(lock.packages['node_modules/@cloudflare/vite-plugin'].dependencies.wrangler).toBe(hosts.wrangler);
+    const copies = Object.keys(lock.packages).filter((p) => /node_modules\/(wrangler|workerd|miniflare)$/.test(p));
+    expect(copies.sort()).toEqual(['node_modules/miniflare', 'node_modules/workerd', 'node_modules/wrangler']);
   });
 });
 
@@ -263,5 +271,17 @@ describe('what a Node.js server goes out with', () => {
     expect(plain).toContain('keep the hidden `.nojekyll` file (`static/.nojekyll`, `build/.nojekyll` after a build) at the top of the folder it publishes');
     expect(node).not.toContain('.nojekyll');
     expect(isGeneratedReadme(plain)).toBe(true);
+    // #2523: how the same project builds for each host instead, and where each build goes; a static website's says none.
+    expect(node).toContain('### Building for Vercel, Netlify or Cloudflare');
+    for (const line of ['SITEORIGIN_ADAPTER=vercel npm run build      # .vercel/output/', 'SITEORIGIN_ADAPTER=netlify npm run build     # build/ and .netlify/', 'SITEORIGIN_ADAPTER=cloudflare npm run build  # .svelte-kit/cloudflare/, a Cloudflare Worker with static assets'])
+      expect(node).toContain(line);
+    for (const step of ['$env:SITEORIGIN_ADAPTER = "vercel"', 'Remove-Item Env:SITEORIGIN_ADAPTER', 'set SITEORIGIN_ADAPTER=vercel', 'set "SITEORIGIN_ADAPTER="', 'vercel deploy --prebuilt', 'npx wrangler deploy --keep-vars', 'give `--name`', 'symbolic links'])
+      expect(node, step).toContain(step);
+    expect(plain).not.toContain('SITEORIGIN_ADAPTER');
+    // A server's static/ has no hosts' caching rules (they are a static website's), so its README claims none.
+    expect(node).not.toContain('It always holds `_headers`');
+    expect(node).toContain('Markdown copies of pages.\n');
+    expect(plain).toContain('Markdown copies of pages and `_redirects`. It always holds');
+    expect(plain).toContain('It always holds `_headers`, the caching rules Cloudflare Pages and Netlify read (see Caching above).');
   });
 });
