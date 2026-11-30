@@ -21,7 +21,7 @@ import { MAX_CAPTION, MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, MAX_RICH_BLOCKS, MAX_RI
 import { catalogueComponent } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
-import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm } from './source';
+import { NOT_IN_FOLDER, PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm } from './source';
 import { redirectRecords, redirectSourceProblem } from '@shared/redirects';
 import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
@@ -1181,14 +1181,19 @@ function planBody(p: SourcePost, media: Map<string, SourceMedia>, missing: PostI
       return target ? { ...rest, link: { ...link, target } as LinkValue } : rest;
     });
   let lost = 0;
+  /** The pictures left out for another reason than not being there, by that reason. */
+  const skipped = new Map<string, string[]>();
   let shortened = 0;
   const out: RichBlock[] = [];
   for (const b of p.body) {
     if (isImageBlock(b)) {
       const m = media.get(b.assetId);
       if (!m?.path) {
-        lost++;
-        missing.push({ post: p.title, key: p.key, ref: m?.ref ?? b.assetId, problem: m?.problem ?? 'it was not found' });
+        const ref = m?.ref ?? b.assetId;
+        const problem = m?.problem ?? 'it was not found';
+        if (problem === NOT_IN_FOLDER) lost++;
+        else skipped.set(problem, [...(skipped.get(problem) ?? []), ref]);
+        missing.push({ post: p.title, key: p.key, ref, problem });
         continue;
       }
       const caption = b.caption ? clip(b.caption, MAX_CAPTION) : undefined;
@@ -1199,6 +1204,11 @@ function planBody(p: SourcePost, media: Map<string, SourceMedia>, missing: PostI
   }
   if (shortened) notes.push(`${shortened === 1 ? 'A picture’s description or caption was' : `${shortened} pictures’ descriptions or captions were`} shortened to ${MAX_CAPTION} characters.`);
   if (lost) notes.push(`${lost === 1 ? 'A picture it shows was' : `${lost} pictures it shows were`} not found in the chosen folder, so ${lost === 1 ? 'it was' : 'they were'} left out.`);
+  for (const [problem, [first, ...rest]] of skipped) {
+    // A `data:` address can be hundreds of characters long.
+    const named = first.length > 80 ? `${first.slice(0, 80)}…` : first;
+    notes.push(rest.length ? `${rest.length + 1} pictures it shows (${named} and ${rest.length} more) were left out, each because ${problem}.` : `A picture it shows (${named}) was left out: ${problem}.`);
+  }
   // An entry's text has room for a long read; anything past that is cut, and said.
   notes.push(...sections.list());
   let blocks = cleanBlocks(out);

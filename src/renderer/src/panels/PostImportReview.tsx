@@ -373,7 +373,7 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
       >
         <p className="import-result-lead" ref={resultRef} tabIndex={-1}>
           The posts are in, but {plural(notes.length, 'picture', 'pictures')} could not be added
-          {missing.length > 0 ? `, and ${missing.length.toLocaleString()} more ${missing.length === 1 ? 'was' : 'were'} already missing from the chosen folder` : ''}, so{' '}
+          {missing.length > 0 ? `, and ${missing.length.toLocaleString()} more ${missing.length === 1 ? 'was' : 'were'} left out during review` : ''}, so{' '}
           {notes.length + missing.length === 1 ? 'its post shows without it' : 'their posts show without them'}.
         </p>
         {(done.addedToNavigation !== undefined || done.addedToFooter !== undefined) && <p className="import-result-steps">{blogMenuSaid(done, offer)}</p>}

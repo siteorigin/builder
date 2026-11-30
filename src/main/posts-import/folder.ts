@@ -3,12 +3,13 @@
  * and so is each subfolder's `index.md` (a post kept with its pictures). The folder may also be the whole site's, whose
  * posts are then read from its `_posts`, `content/posts` or the like (POST_FOLDERS, findPosts). Files named with a leading `_` or `.`, and
  * a README, are not posts. Frontmatter gives the title, date, draft state, author, excerpt, categories, tags and
- * featured picture; a file without them is still a post, titled from its first heading or its name.
+ * featured picture; a file without them is still a post, titled from its first heading or its name. A post dated, or
+ * set to be published, after today arrives as a draft: the generators leave it out until then.
  */
 import { promises as fs } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
-import { isArticleDate } from '@shared/articles';
+import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { emptyReport, htmlToPlain, htmlToRichText } from './html';
 import { markdownToHtml, readFrontmatter, type FrontValue } from './markdown';
@@ -105,6 +106,8 @@ function day(v: FrontValue | undefined): string | null {
 
 /** The settings a post's date is read from, first to last. */
 const DATE_KEYS = ['date', 'pubdate', 'publishdate', 'published_at', 'published'] as const;
+/** The settings saying when a post is published, apart from its date (Hugo's `publishDate` and its other names). */
+const PUBLISH_KEYS = ['publishdate', 'pubdate', 'published_at', 'published'] as const;
 
 /**
  * Why a post whose settings give a date has none: the first date setting that is not a day of the calendar, quoted, or
@@ -157,6 +160,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
   const { found, over } = await findPosts(root, realRoot, skipped);
   if (!found.length) throw new Error(`${label} has no Markdown posts (.md files) in it. Choose the site’s folder, or the folder that holds its posts.`);
   const media = new MediaTable(root, realRoot);
+  const today = todayArticleDate();
   let total = 0;
   const read: Array<{ f: Found; key: string; text: string; notUtf8: boolean }> = [];
   for (const [n, f] of found.entries()) {
@@ -260,7 +264,13 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     notes.push(...reportNotes(report), ...links.list());
     const date = DATE_KEYS.map((k) => day(fm.data[k])).find((d) => d !== null) ?? dated;
     const badDate = date ? undefined : unreadDate(fm.data, fm.unreadable);
-    const { draft, reason } = unread ? { draft: true, reason: 'its text could not be read' } : draftOf(fm.data, fm.unreadable);
+    let { draft, reason }: { draft: boolean; reason?: string } = unread ? { draft: true, reason: 'its text could not be read' } : draftOf(fm.data, fm.unreadable);
+    // Calendar days only, as a post keeps them: one set for later today is published.
+    const publishDay = PUBLISH_KEYS.map((k) => day(fm.data[k])).find((d) => d !== null);
+    if (!draft && [date, publishDay].some((d) => d && d > today)) {
+      draft = true;
+      reason = 'it was scheduled, not yet published';
+    }
     const full = (v: FrontValue | undefined) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 20 * FIELD_CHARS) : undefined);
     const summary = full(fm.data.description) ?? full(fm.data.excerpt) ?? full(fm.data.summary);
     let excerpt: string | undefined;

@@ -113,6 +113,9 @@ export interface KnownPosts {
   mount: string;
 }
 
+/** Why a picture has no file when it was looked for in the chosen folder and was not there. */
+export const NOT_IN_FOLDER = 'it is not in the chosen folder';
+
 /** A picture a post shows: the file found for it inside the chosen folder, or why there is none. */
 export interface SourceMedia {
   key: string;

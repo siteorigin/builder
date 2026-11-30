@@ -5,7 +5,7 @@
  */
 import { extname } from 'node:path';
 import type { SourceMedia } from './source';
-import { MAX_PICTURE_BYTES, PICTURE_EXTENSIONS } from './source';
+import { MAX_PICTURE_BYTES, NOT_IN_FOLDER, PICTURE_EXTENSIONS } from './source';
 import { containedFile, safeSegments } from './files';
 
 /**
@@ -109,7 +109,7 @@ export class MediaTable {
         found = await containedFile(this.realRoot, this.root, c, MAX_PICTURE_BYTES);
         if (found) break;
       }
-      if (!found) p.media.problem = 'it is not in the chosen folder';
+      if (!found) p.media.problem = NOT_IN_FOLDER;
       else if (extname(found).toLowerCase() === '.svg') p.media.problem = 'it is an SVG drawing, which is added in Assets rather than with posts';
       else if (!PICTURE_EXTENSIONS.includes(extname(found).slice(1).toLowerCase())) p.media.problem = 'it is not a picture the library takes (JPEG, PNG, WebP, GIF or AVIF)';
       else p.media.path = found;
