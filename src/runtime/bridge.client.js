@@ -251,17 +251,24 @@ function selectedTexts(el) {
     if (out.length >= 20) break;
     const bind = t.getAttribute(TEXT_ATTR);
     if (!bind || bind.length > 600 || !(t instanceof HTMLElement) || partOwner(t) !== owner) continue;
-    const path = bind.split('#')[0];
-    if (paths.has(path)) continue;
-    if (Element.prototype.querySelector.call(t, `[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) || !shownText(t)) continue;
+    const rich = t.classList.contains('so-rich');
+    const path = `${bind.split('#')[0]} ${rich}`;
+    if (paths.has(path) || !typeableText(t)) continue;
     paths.add(path);
-    out.push({ ...descOf(owner), bind, rich: t.classList.contains('so-rich') });
+    out.push({ ...descOf(owner), bind, rich });
   }
   return out;
 }
 /** Whether text shows at this width, where an edit begun on it could take the keyboard's focus. */
 function shownText(el) {
   return !!rectOf(el) && getComputedStyle(el).visibility !== 'hidden';
+}
+/**
+ * Whether marked text can be typed over where it shows: HTML holding no other of the editor's elements or marked
+ * text, as beginTextEdit requires. Through the prototype: a form's control named "querySelector" would hide the form's own.
+ */
+function typeableText(el) {
+  return el instanceof HTMLElement && !Element.prototype.querySelector.call(el, `[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) && shownText(el);
 }
 /** The class prefix an item's own styles take, which the preview gives every item of a code placement's repeated parts. */
 const ITEM_CLASS = 'so-oi-';
@@ -2428,13 +2435,14 @@ function beginTextEdit(desc, editId, hitId, wantRich, copyOnly, within) {
   const all = clicked ? [] : findAll(desc);
   const scope = !clicked && within && typeof within === 'object' ? findAll(within) : [];
   const inScope = all.filter((e) => scope.some((s) => s === e || Node.prototype.contains.call(s, e)));
-  const el = clicked || inScope.find(shownText) || all.find(shownText) || all[0];
+  const ok = desc && desc.bind ? typeableText : shownText;
+  const el = clicked || inScope.find(ok) || all.find(ok) || all[0];
   // The editor is waiting for this edit to end: tell it there is nothing to edit.
   if (!el) return send('textCancel', { desc, editId });
   // Marked text is typed over only where it is the text alone, shown as its property is: rich text through RichText,
   // a line of text otherwise. An element holding the editor's own (content placed in a slot) or other marked text,
   // or one that is not HTML (an SVG's text), would store more, or other, than the property's words.
-  if (desc.bind && (!(el instanceof HTMLElement) || el.querySelector(`[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) || (typeof wantRich === 'boolean' && el.classList.contains('so-rich') !== wantRich))) return send('textCancel', { desc, editId });
+  if (desc.bind && (!(el instanceof HTMLElement) || Element.prototype.querySelector.call(el, `[data-so-node], [data-so-slot-empty], [${TEXT_ATTR}]`) || (typeof wantRich === 'boolean' && el.classList.contains('so-rich') !== wantRich))) return send('textCancel', { desc, editId });
   if (editing) commitEdit();
   // Typed text shown there from the inspector gives way to the page's own text, which the edit then works on.
   restoreDraft(el);
