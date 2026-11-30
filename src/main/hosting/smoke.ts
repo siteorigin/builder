@@ -89,7 +89,8 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
           if (verdict.ok) return void checks.push({ kind, result: 'passed', path });
           last = verdict.answer;
         } finally {
-          await res.body?.cancel().catch(() => undefined);
+          // Not waited for: a body that never ends its cancelling must not hold the check up.
+          void res.body?.cancel().catch(() => undefined);
         }
       } catch {
         if (signal.aborted) break;
@@ -139,7 +140,7 @@ export async function smokeCheck(opts: SmokeOptions): Promise<HostingSmoke> {
       const slashed = path.endsWith('/') ? path.slice(0, -1) : `${path}/`;
       if (!sameAddress(to, origin + slashed, asked)) return { ok: false, answer: 'a redirect elsewhere' };
       const again = await get(origin + slashed, { redirect: 'manual', headers: { 'cache-control': 'no-cache' }, signal: AbortSignal.any([signal, AbortSignal.timeout(attemptMs)]) });
-      await again.body?.cancel().catch(() => undefined);
+      void again.body?.cancel().catch(() => undefined);
       return answered(again);
     });
   } else checks.push({ kind: 'endpoint', result: 'skipped' });

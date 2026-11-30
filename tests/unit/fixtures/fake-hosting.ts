@@ -1,14 +1,13 @@
 /**
  * A fake hosting provider and a fixture full-site build, for every test of publishing straight to a host (#2492,
  * #2522): a provider adapter in place of Vercel, Netlify and Cloudflare that keeps the sites made in it, each
- * deployment it was handed with every file's bytes, and the variables set on each target; and a server builder in
- * place of the host's SvelteKit adapter (#2523, #2524) that writes a small full-site build, its pages, its server code
- * and the host's configuration, into the staged project. No network is used.
+ * deployment it was handed with every file's bytes, and the variables set on each target; a server builder in place
+ * of the host's SvelteKit adapter (#2523, #2524) that writes each host's own layout of a full site into the staged
+ * project; and a full site live at the host, for its check there. No network is used.
  */
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { dirname, join } from 'node:path';
-import { HostingError, type DeployRequest, type HostingProviderAdapter, type HostingServerBuilder, type ServerDeployRequest, type StagedServerBuild } from '../../../src/main/hosting/provider';
-import type { ExportBrowserCheck } from '@shared/api';
+import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { dirname, join, relative } from 'node:path';
+import { HostingError, type DeployRequest, type HostingProviderAdapter, type HostingServerBuilder, type ServerDeployRequest } from '../../../src/main/hosting/provider';
 import type { HostingCapabilities, HostingProviderId, HostingSite, HostingTargetKind } from '@shared/hosting';
 
 /** The token the fake host accepts. */
@@ -167,40 +166,111 @@ export function fakeHost(opts: { provider?: HostingProviderId; capabilities?: Ho
   return host;
 }
 
+/** Every file under `dir`, relative to it with forward slashes, sorted ([] when there is no such folder). */
+const filesUnder = (dir: string): string[] =>
+  existsSync(dir) ? readdirSync(dir, { recursive: true, withFileTypes: true }).filter((e) => e.isFile()).map((e) => relative(dir, join(e.parentPath, e.name)).split('\\').join('/')).sort() : [];
+
 /**
- * A server builder in place of the host's SvelteKit adapter: it writes a small full-site build into the staged
- * project (its home page and a client script, its server's entry and an endpoint's chunk, the host's configuration)
- * and says it checked it. `during` holds it until the test lets it go, `serverCode` is the endpoint chunk's text,
- * `fail` makes the build fail with that message, `build` changes what it says it built, and `browserCheck` is the
- * pages its check could not open.
+ * A server builder in place of the host's SvelteKit adapter (#2523, #2524): it writes the build each host's locked
+ * adapter writes, without SvelteKit, into the staged project. As SvelteKit would, it puts the site's client files (its
+ * static/ folder, and an app script) and its prerendered pages (one HTML file for each `+page.svelte`, as the export
+ * tests' build does) in `.svelte-kit/output`, then copies them under the site's base path into the host's served
+ * folder, beside the host's server code (an entry module, the server it imports, and an endpoint's chunk) and its
+ * configuration:
+ *
+ * - Vercel: `.vercel/output/` with `static/`, one function `functions/![-]/catchall.func` linked again as the endpoint's
+ *   route (`functions/api/hello.func`), and `config.json` routing to it;
+ * - Netlify: `build/` and `.netlify/v1/` (`functions/sveltekit-render.mjs`, `server/`, `serverless.js`, `config.json`);
+ * - Cloudflare: `.svelte-kit/cloudflare/client/` and `worker/` (`index.js`, `server.js`, `server/`, `wrangler.json` and a
+ *   `.dev.vars`), and `.wrangler/deploy/config.json` pointing at its configuration.
+ *
+ * `during` holds it until the test lets it go, `serverCode` is the endpoint chunk's text, `fail` makes the build fail
+ * with that error, and `after` changes what it wrote before the build settles.
  */
-export function fixtureServerBuilder(opts: { during?: (signal: AbortSignal) => Promise<void>; serverCode?: string; fail?: string; build?: (staged: StagedServerBuild) => StagedServerBuild; browserCheck?: ExportBrowserCheck } = {}) {
-  const calls: Array<{ provider: HostingProviderId; projectDir: string; pages: number }> = [];
-  const builder: HostingServerBuilder = async ({ projectDir, provider, live, signal, stage }) => {
-    calls.push({ provider, projectDir, pages: live.site.pageOrder.length });
+export function fixtureServerBuilder(opts: { during?: (signal: AbortSignal) => Promise<void>; serverCode?: string; fail?: string; after?: (projectDir: string, provider: HostingProviderId) => void } = {}) {
+  const calls: Array<{ provider: HostingProviderId; projectDir: string }> = [];
+  const builder: HostingServerBuilder = async ({ projectDir, provider, signal }) => {
+    calls.push({ provider, projectDir });
     await opts.during?.(signal);
-    if (signal.aborted) return { ok: false, message: 'The build was called off.', warnings: [] };
-    if (opts.fail) return { ok: false, message: opts.fail, warnings: ['adapter said no'] };
-    const root = join(projectDir, '.host-build');
+    if (signal.aborted) return { ok: false, cancelled: true, error: 'The build was called off.', logs: [], exited: true };
+    if (opts.fail) return { ok: false, error: opts.fail, logs: ['adapter said no'], exited: true };
     const write = (rel: string, text: string) => {
-      mkdirSync(dirname(join(root, rel)), { recursive: true });
-      writeFileSync(join(root, rel), text);
+      mkdirSync(dirname(join(projectDir, rel)), { recursive: true });
+      writeFileSync(join(projectDir, rel), text);
     };
-    write('static/index.html', `<!doctype html><html><body><main id="main"><h1>${live.site.name}</h1></main></body></html>`);
-    write('static/_app/immutable/app.js', 'export const start = () => {};\n');
-    write('functions/index.js', "export { handler } from './chunks/api.js';\n");
-    write('functions/chunks/api.js', opts.serverCode ?? 'export const handler = () => new Response(JSON.stringify({ ok: true }));\n');
-    write('config/routes.json', JSON.stringify({ version: 1, routes: [{ src: '/api/*', dest: 'functions/index.js' }] }));
-    stage({ phase: 'verify' });
-    stage({ phase: 'browser', done: 1, total: 1 });
-    const staged: StagedServerBuild = {
-      provider,
-      root,
-      assets: { dir: 'static', files: ['_app/immutable/app.js', 'index.html'] },
-      server: { dir: 'functions', entries: ['index.js'], files: ['chunks/api.js', 'index.js'] },
-      config: { dir: 'config', files: ['routes.json'] }
+    const paths = JSON.parse(readFileSync(join(projectDir, 'src/lib/siteorigin/paths.json'), 'utf8')) as { base?: string };
+    const base = (paths.base ?? '').replace(/^\//, '');
+    // SvelteKit's own output: the client files and the prerendered pages.
+    const output = '.svelte-kit/output';
+    for (const f of filesUnder(join(projectDir, 'static'))) write(`${output}/client/${f}`, readFileSync(join(projectDir, 'static', f), 'utf8'));
+    write(`${output}/client/_app/immutable/app.js`, 'export const start = () => {};\n');
+    write(`${output}/client/.vite/manifest.json`, '{}\n');
+    // A route that says it is not prerendered (an old address the server code redirects) is the server's to answer.
+    const served = (f: string) => !/export const prerender = false/.test(existsSync(join(projectDir, 'src/routes', dirname(f), '+page.js')) ? readFileSync(join(projectDir, 'src/routes', dirname(f), '+page.js'), 'utf8') : '');
+    for (const f of filesUnder(join(projectDir, 'src/routes')).filter((f) => f.endsWith('+page.svelte') && served(f))) {
+      const route = dirname(f) === '.' ? '' : dirname(f);
+      const html = route.endsWith('.html') ? route : route ? `${route}/index.html` : 'index.html';
+      write(`${output}/prerendered/pages/${html}`, `<!doctype html><html lang="en" dir="ltr"><head><meta charset="utf-8"></head><body><main id="main"><p>Built ${f}</p></main></body></html>`);
+    }
+    const copyServed = (dir: string) => {
+      const at = base ? `${dir}/${base}` : dir;
+      for (const f of filesUnder(join(projectDir, output, 'client')).filter((f) => !f.startsWith('.vite/'))) write(`${at}/${f}`, readFileSync(join(projectDir, output, 'client', f), 'utf8'));
+      for (const f of filesUnder(join(projectDir, output, 'prerendered/pages'))) write(`${at}/${f}`, readFileSync(join(projectDir, output, 'prerendered/pages', f), 'utf8'));
     };
-    return { ok: true, build: opts.build ? opts.build(staged) : staged, notes: [{ message: 'Built for the host.' }], ...(opts.browserCheck ? { browserCheck: opts.browserCheck } : {}) };
+    const chunk = opts.serverCode ?? 'export const handler = () => new Response(JSON.stringify({ ok: true }));\n';
+    if (provider === 'vercel') {
+      const out = '.vercel/output';
+      copyServed(`${out}/static`);
+      const fn = `${out}/functions/![-]/catchall.func`;
+      write(`${fn}/index.js`, "export default { fetch: (r) => import('./server/index.js').then((m) => m.respond(r)) };\n");
+      write(`${fn}/server/index.js`, "export { handler as respond } from './chunks/api.js';\n");
+      write(`${fn}/server/chunks/api.js`, chunk);
+      write(`${fn}/.vc-config.json`, JSON.stringify({ runtime: 'nodejs22.x', handler: 'index.js', launcherType: 'Nodejs', framework: { slug: 'sveltekit' } }));
+      // As adapter-vercel names each server-rendered route's function: a link to the one that runs them all.
+      mkdirSync(join(projectDir, out, 'functions/api/hello'), { recursive: true });
+      symlinkSync('../![-]/catchall.func', join(projectDir, out, 'functions/api/hello.func'));
+      symlinkSync('../../![-]/catchall.func', join(projectDir, out, 'functions/api/hello/__data.json.func'));
+      const mount = base ? `/${base}` : '';
+      write(`${out}/config.json`, JSON.stringify({ version: 3, routes: [{ handle: 'filesystem' }, { src: `^${mount}/api/hello/?(?:/__data.json)?$`, dest: '/api/hello' }, { src: '/.*', dest: '/![-]/catchall' }] }, null, '\t'));
+    } else if (provider === 'netlify') {
+      copyServed('build');
+      write('.netlify/v1/functions/sveltekit-render.mjs', "import { init } from '../serverless.js';\nexport default init();\nexport const config = { path: '/*', preferStatic: true };\n");
+      write('.netlify/v1/serverless.js', "export const init = () => (r) => import('./server/index.js').then((m) => m.respond(r));\n");
+      write('.netlify/v1/server/index.js', "export { handler as respond } from './chunks/api.js';\n");
+      write('.netlify/v1/server/chunks/api.js', chunk);
+      write('.netlify/v1/config.json', JSON.stringify({ headers: [] }));
+    } else {
+      const out = '.svelte-kit/cloudflare';
+      copyServed(`${out}/client`);
+      write(`${out}/client/_headers`, '/_app/immutable/*\n  Cache-Control: public, immutable, max-age=31536000\n');
+      write(`${out}/client/.assetsignore`, '_worker.js\n_routes.json\n_headers\n_redirects\n');
+      write(`${out}/worker/index.js`, "import { env } from 'cloudflare:workers';\nimport { respond } from './server.js';\nexport default { fetch: (r) => respond(r, env) };\n");
+      write(`${out}/worker/server.js`, "export { handler as respond } from './server/chunks/api.js';\n");
+      write(`${out}/worker/server/chunks/api.js`, chunk);
+      write(`${out}/worker/wrangler.json`, JSON.stringify({ name: 'siteorigin-site', main: 'index.js', compatibility_date: '2026-11-01', assets: { binding: 'ASSETS', directory: '../client' } }, null, 2));
+      // Wrangler's local values for the Worker's variables, which the adapter moves beside it: never published.
+      write(`${out}/worker/.dev.vars`, 'MAIL_KEY=local-only-value\n');
+      write('.wrangler/deploy/config.json', JSON.stringify({ configPath: '../../.svelte-kit/cloudflare/worker/wrangler.json' }));
+    }
+    opts.after?.(projectDir, provider);
+    return { ok: true, logs: [], exited: true };
   };
   return Object.assign(builder, { calls });
+}
+
+/**
+ * A full site live at the host, in place of the network for its check there (hosting/smoke.ts): `answer` gives the
+ * response to each request (by its path), and by default the site answers every address with a page but those the
+ * check makes up, which it does not have. Each request is kept, with its path.
+ */
+export function fakeLiveSite(answer?: (path: string, init?: RequestInit) => Response | Promise<Response>) {
+  const requests: string[] = [];
+  const page = () => new Response('<!doctype html><title>Page</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input)).pathname;
+    requests.push(path);
+    if (answer) return answer(path, init);
+    return path.includes('/siteorigin-check-') ? new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } }) : page();
+  }) as typeof globalThis.fetch;
+  return { fetch, requests, page };
 }

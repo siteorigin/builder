@@ -9116,12 +9116,12 @@ export class Controller {
     // A host's build (#2524) is found where its adapter wrote it (hosting/server-build.ts): its served files together
     // in one folder, the site's sub-path inside it, beside its server code and the host's configuration. Every file
     // SvelteKit built for visitors must be among them.
-    let located: LocatedServerBuild | null = null;
+    let hostBuild: LocatedServerBuild | null = null;
     const mount = basePath(state).split('/').filter(Boolean);
     if (host) {
       try {
-        located = await locateServerBuild(project, host);
-        const unserved = await unservedBuiltFile(project, join(located.assetsRoot, ...mount));
+        hostBuild = await locateServerBuild(project, host);
+        const unserved = await unservedBuiltFile(project, join(hostBuild.assetsRoot, ...mount));
         if (unserved) return { ok: false, message: `The website’s build for ${SERVER_HOST_NAMES[host]} is missing ${unserved}, which SvelteKit built for visitors, so it was not published. Publish again.`, warnings: [] };
       } catch (e) {
         if (e instanceof ServerBuildError) return { ok: false, message: e.message, warnings: [] };
@@ -9129,11 +9129,11 @@ export class Controller {
       }
       if ((off = calledOff())) return off;
     }
-    const out = located ? located.assetsRoot : join(project, 'build');
+    const out = hostBuild ? hostBuild.assetsRoot : join(project, 'build');
     // A Node.js server (shared/deploy-target.ts) keeps its prerendered pages and its assets in folders of their own,
     // each under the site's sub-path, beside the server that answers everything else (adapter-node).
-    const pagesRoot = located ? join(out, ...mount) : node ? join(out, 'prerendered', ...mount) : out;
-    const publicRoots = located ? [pagesRoot] : node ? [pagesRoot, join(out, 'client', ...mount)] : [out];
+    const pagesRoot = hostBuild ? join(out, ...mount) : node ? join(out, 'prerendered', ...mount) : out;
+    const publicRoots = hostBuild ? [pagesRoot] : node ? [pagesRoot, join(out, 'client', ...mount)] : [out];
     // Vercel's redirect rules go beside the website's files, where it reads them. A Node.js server reads none.
     const vercelStop = node ? null : await deliverVercelConfig(project, out, live);
     if (vercelStop) return { ok: false, message: vercelStop, warnings: [] };
@@ -9153,11 +9153,11 @@ export class Controller {
     // Spelled exactly: adapter-node keys its files by their names, case and all, whatever the disk compares. A host's
     // adapter writes the site's files and its pages into one folder, so the page's file is written over one of the
     // same name and the built folder cannot tell: the project's static/ is looked at instead.
-    const shadowRoot = located ? join(project, 'static') : node ? publicRoots[1] : null;
+    const shadowRoot = hostBuild ? join(project, 'static') : node ? publicRoots[1] : null;
     const shadowing = (route: string) => (shadowRoot ? [join(shadowRoot, route, 'index.html'), ...(route === '/' ? [] : [join(shadowRoot, `${route.replace(/\/$/, '')}.html`)])].find((f) => isPlainFile(f) && spelledExactly(shadowRoot, f)) : undefined);
     const shadowStop = (route: string, file: string) => ({
       ok: false as const,
-      message: located
+      message: hostBuild
         ? `The website has its own file ${file.slice(shadowRoot!.length + 1).split(sep).join('/')} in static/, at ${route}, the address of a page, so the host would serve only one of them. Remove or rename the file, then export again.`
         : `The website has its own file ${file.slice(shadowRoot!.length + 1).split(sep).join('/')} in static/, which the Node.js server would send at ${route} in place of the page there. Remove or rename the file, then export again.`,
       warnings: warnings()
@@ -9265,7 +9265,7 @@ export class Controller {
       if (/\.js$/.test(f) && (scripts.get(builtRel(join(out, f))) ?? editorScript(await readExportFile(join(out, f), 'utf8')))) return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
     }
     // A host's server code and configuration go out too, beside its served files.
-    for (const f of located?.code ?? []) {
+    for (const f of hostBuild?.code ?? []) {
       if (/\.(m?js|cjs)$/.test(f) && editorScript(await readExportFile(f, 'utf8'))) return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
     }
     perf.mark('export.verify.scriptsChecked');
@@ -9305,7 +9305,7 @@ export class Controller {
     let browserCheck: ExportBrowserCheck | undefined;
     // A host's build runs only at the host (a Cloudflare Worker, Vercel's and Netlify's functions): its pages are
     // checked there once it went live (hosting/smoke.ts).
-    if (!opts.review && !located) {
+    if (!opts.review && !hostBuild) {
       const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job))();
       // Called off while its pages were being opened: what was opened says nothing, and nothing goes on to be saved.
       if ((off = calledOff())) return off;
@@ -9317,7 +9317,7 @@ export class Controller {
     // local export (a folder, a preview, Recent exports) is made.
     if (opts.deploy) {
       try {
-        return await opts.deploy.handoff({ out, ...(located ? { server: { build: located.build, within: project } } : {}), live, state, revision, notes, warn, ...(browserCheck ? { browserCheck } : {}) });
+        return await opts.deploy.handoff({ out, ...(hostBuild ? { server: { build: hostBuild.build, within: project } } : {}), live, state, revision, notes, warn, ...(browserCheck ? { browserCheck } : {}) });
       } finally {
         if (node) await keepTools();
       }
