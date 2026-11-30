@@ -187,8 +187,15 @@ describe('copying, converting and packaging an SVG icon', () => {
     const { s, id } = insert(start, home, { primitive: 'icon' });
     const set = apply(s, [{ type: 'node.setContent', owner: home, nodeId: id, field: 'icon', value: MARK }]).state;
     const made = apply(set, [{ type: 'component.createFromNode', owner: home, nodeId: SECTION, name: 'Band' }]);
-    const placement = Object.values(made.state.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === made.results[0].definitionId)!;
-    expect(() => apply(made.state, [{ type: 'component.convertToCode', owner: home, nodeId: placement.id }])).toThrow(/"Client mark" from Assets as an icon in its design/);
+    const defId = made.results[0].definitionId as string;
+    const placement = Object.values(made.state.pages[home.id].nodes).find((n) => n.kind === 'instance' && n.definitionId === defId)!;
+    // Made from a page, the icon is a property the library counts, which a code copy keeps as one.
+    expect(() => apply(made.state, [{ type: 'component.convertToCode', owner: home, nodeId: placement.id }])).not.toThrow();
+    // Fixed in the design itself, it would be text in the code.
+    const fixed = structuredClone(made.state);
+    const iconNode = Object.values(fixed.components[defId].tree!.nodes).find((n) => n.kind === 'icon') as IconNode;
+    iconNode.icon = MARK;
+    expect(() => apply(fixed, [{ type: 'component.convertToCode', owner: home, nodeId: placement.id }])).toThrow(/"Client mark" from Assets as an icon in its design/);
   });
 });
 

@@ -507,8 +507,8 @@ export function iconSvelte(): string {
 {#if mask}
 	<span
 		class={['so-icon', 'so-icon--mask', className]}
-		style:-webkit-mask-image={`url(${JSON.stringify(mask)})`}
-		style:mask-image={`url(${JSON.stringify(mask)})`}
+		style:-webkit-mask-image={'url(' + JSON.stringify(mask) + ')'}
+		style:mask-image={'url(' + JSON.stringify(mask) + ')'}
 		role={label ? 'img' : undefined}
 		aria-label={label || undefined}
 		aria-hidden={label ? undefined : 'true'}
