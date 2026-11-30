@@ -447,6 +447,10 @@ describe('what keeps a page’s scripts', () => {
     };
     expect(blocked(connect(false))).toBeNull();
     expect(blocked(connect(true))).toMatchObject({ blocker: 'filter', name: 'Team' });
+    // One whose query compares a date with today is kept to each visitor's date by its script (#2266).
+    const upcoming = structuredClone(s);
+    (upcoming.pages[LANDING].nodes[team.id] as InstanceNode).listSources = { people: { query: { collectionId: 'c_team', where: [{ field: 'publishedAt', op: 'gte', value: 'today' }] }, fields: { name: 'title' } } } as unknown as InstanceNode['listSources'];
+    expect(blocked(upcoming)).toMatchObject({ blocker: 'today', name: 'Team' });
   });
 
   it('holds each checked component to the code the theme ships, with and without the editor’s markers', async () => {
@@ -517,6 +521,10 @@ describe('what keeps a page’s scripts', () => {
     const query = (browse: boolean) => design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'repeat', list: { $query: { collectionId: 'c_news' }, ...(browse ? { browse: true } : {}) }, children: [] } as unknown as ElementNode));
     expect(blocked(query(true))).toMatchObject({ blocker: 'filter', name: 'Note' });
     expect(blocked(query(false))).toBeNull();
+    // A loop over a query comparing a date with today, and one comparing with a fixed date (#2266).
+    const dated = (value: string) => design((d) => (d.tree!.nodes.list = { id: 'list', kind: 'repeat', list: { $query: { collectionId: 'c_news', where: [{ field: 'publishedAt', op: 'lt', value }] } }, children: [] } as unknown as ElementNode));
+    expect(blocked(dated('today'))).toMatchObject({ blocker: 'today', name: 'Note' });
+    expect(blocked(dated('2026-05-01'))).toBeNull();
     // A slot's fallback, shown while a placement gives it nothing.
     expect(
       blocked(
