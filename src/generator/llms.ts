@@ -22,8 +22,8 @@ import { isArticleDate } from '@shared/articles';
 import { entryRoute, isDraftEntry } from '@shared/collections';
 import { derived } from './cache';
 import { archiveMetadata, createSeoResolver } from './seo-metadata';
-import { entryMarkdown, escapeLineStart, inlineMarkdown, pageMarkdown, type MarkdownContext } from './markdown';
-import { showsEntryText } from './checks';
+import { escapeLineStart, inlineMarkdown, pageMarkdown, type MarkdownContext } from './markdown';
+import { entryArticle } from './checks';
 import { entrySummary } from './entry-summary';
 import { publishedState } from './index';
 
@@ -244,8 +244,12 @@ export function documentMarkdown(state: ProjectState, subject: ListedSubject, fr
     const collection = state.collections[subject.collectionId];
     const entry = collection.entries[subject.entryId];
     if (isArticleDate(entry.publishedAt)) lines.push('', `Published: ${entry.publishedAt}${isArticleDate(entry.updatedAt) && entry.updatedAt !== entry.publishedAt ? ` · Updated: ${entry.updatedAt}` : ''}`);
-    // Its text only where its page shows it: a layout without the entry's text leaves it off the website.
-    if (showsEntryText(state, collection, entry)) body = entryMarkdown(ctx, entry);
+    // What its page shows on the website: its collection's layout read for it, with its fields, its byline and
+    // groupings, and its text where the layout places it. Read in the published projection, so a field naming a draft
+    // entry shows nothing of it. The tree itself, as entryArticle makes it, so its feeds know which entry's page it is.
+    const live = publishedOnce(state);
+    const shown = live.collections[subject.collectionId];
+    body = pageMarkdown({ ...ctx, state: live }, entryArticle(live, shown, shown.entries[subject.entryId], { body: true }), { kind: 'template', id: subject.collectionId });
   }
   if (body) lines.push('', body);
   return lines.join('\n') + '\n';

@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { InstanceNode, ProjectState, RichText } from '@shared/types';
+import type { EditOperation } from '@shared/ops';
 import { generateProject, pageFile, entryFile } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
 import { documentMarkdown, generateLlmsTxt } from '@generator/llms';
@@ -524,7 +525,7 @@ describe('Markdown copies', () => {
     expect(full).toBe(['# Riverside Studio\n\n> A pottery studio by the river, with classes for beginners and a shop of handmade work.', ...copies].join('\n\n---\n\n') + '\n');
   });
 
-  it('writes an entry’s title, dates, excerpt and text, and a link to a draft entry as its words alone', () => {
+  it('writes an entry’s title, dates, excerpt and what its page shows, and a link to a draft entry as its words alone', () => {
     let s = discovery(seoSite().state);
     s = run(s, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', updatedAt: '2027-03-09' } as never);
     expect(files(s).get(`static${postRoute(s)}index.html.md`)).toContain('Published: 2027-03-02 · Updated: 2027-03-09');
@@ -546,15 +547,22 @@ describe('Markdown copies', () => {
         '',
         'Published: 2027-03-02',
         '',
+        // Its page, as its collection's layout shows it, headings one level below their own as a page's are.
+        '## Spring pottery classes',
+        '',
+        'Spring wheel classes open for bookings: six weeks of throwing, trimming and glazing.',
+        '',
+        'March 2, 2027 1 min read',
+        '',
         'Our spring classes open for bookings this week.',
         '',
-        '## What you will make',
+        '### What you will make',
         '',
-        '### Bowls and cups',
+        '#### Bowls and cups',
         '',
         'Every student leaves with a set.',
         '',
-        '## When',
+        '### When',
         ''
       ].join('\n')
     );
@@ -857,5 +865,89 @@ describe('a collection\'s index in the files for AI agents (#2323)', () => {
     expect(archivePages(s).some((a) => a.collectionId === 'posts')).toBe(false);
     expect(llmsTxt(s)).not.toContain('example.com/studio/blog/)');
     expect(files(s).has('static/blog/index.html.md')).toBe(false);
+  });
+});
+
+describe('a collection entry’s Markdown copy says what its page shows (#2152)', () => {
+  const opened = () =>
+    run(
+      createStarterState('business', 'Riverside Studio', false),
+      { type: 'site.update', baseUrl: 'https://example.com', llmsFull: true, markdownMirrors: true },
+      { type: 'collection.create', collectionId: 'team', kind: 'structured', singularName: 'Team member', hasBody: false, pages: { detail: false, archive: false } },
+      { type: 'entry.create', collectionId: 'team', entryId: 'en_draft', title: `Unpublished ${SECRET}`, draft: true },
+      {
+        type: 'collection.create',
+        collectionId: 'projects',
+        kind: 'structured',
+        singularName: 'Project',
+        route: '/work/',
+        pages: { detail: true, archive: false },
+        fields: {
+          client: { type: 'string', label: 'Client' },
+          website: { type: 'link', label: 'Website' },
+          summary: { type: 'richtext', label: 'Summary' },
+          completed: { type: 'date', label: 'Completed' },
+          lead: { type: 'reference', label: 'Lead', collection: 'team' }
+        }
+      },
+      {
+        type: 'entry.create',
+        collectionId: 'projects',
+        entryId: 'en_hall',
+        title: 'Town hall',
+        draft: false,
+        values: { client: 'Riverside Council', website: 'https://hall.example.com', summary: 'A **civic** hall by the water.', completed: '2026-04-30', lead: 'en_draft' }
+      } as EditOperation
+    );
+  const COPY = 'static/work/town-hall/index.html.md';
+  const nodeOf = (s: ProjectState, collectionId: string, field: string) => Object.values(s.collections[collectionId].settings.template!.nodes).find((n) => n.kind === 'text' && JSON.stringify(n.text) === JSON.stringify({ $entry: field }))!;
+
+  it('writes a record’s fields as its layout shows them, in its copy and in the full text, and leaves out what its page does not show', () => {
+    const s = opened();
+    const out = files(s);
+    const copy = out.get(COPY)!;
+    expect(copy).toContain('# Town hall');
+    expect(copy).toContain('Client\n\nRiverside Council');
+    expect(copy).toContain('Completed\n\nApril 30, 2026');
+    expect(copy).toContain('[Website](https://hall.example.com)');
+    expect(copy).toContain('### Summary\n\nA **civic** hall by the water.');
+    expect(out.get('static/llms-full.txt')).toContain(copy.trimEnd());
+    // A field naming a draft shows nothing of it, as the website's page does not.
+    expect(copy).not.toContain(SECRET);
+    expect(out.get('static/llms-full.txt')).not.toContain(SECRET);
+    // A field its layout hides at every size, or no longer shows, is left out.
+    const client = nodeOf(s, 'projects', 'field.client');
+    const hidden = run(s, { type: 'node.setStyle', owner: { kind: 'template', id: 'projects' }, nodeId: client.id, scope: 'base', property: 'hidden', value: true } as EditOperation);
+    expect(files(hidden).get(COPY)).not.toContain('Riverside Council');
+    const removed = run(s, { type: 'node.remove', owner: { kind: 'template', id: 'projects' }, nodeId: client.id });
+    expect(files(removed).get(COPY)).not.toContain('Riverside Council');
+    expect(files(removed).get(COPY)).toContain('A **civic** hall by the water.');
+  });
+
+  it('writes an article’s byline and groupings with its text', () => {
+    const s = run(
+      opened(),
+      { type: 'collection.create', collectionId: 'journal', name: 'Journal', route: '/journal/', taxonomies: { categories: { label: 'Categories', terms: { materials: { label: 'Materials' } } } } } as EditOperation,
+      { type: 'entry.create', collectionId: 'journal', entryId: 'en_glaze', title: 'Glazing at home', author: 'Mia Chen', publishedAt: '2026-04-01', draft: false, body: ['Mix the glaze thin.'], terms: { categories: ['materials'] } } as EditOperation
+    );
+    const copy = files(s).get('static/journal/glazing-at-home/index.html.md')!;
+    expect(copy).toContain('Mia Chen');
+    expect(copy).toContain('Materials');
+    expect(copy).toContain('Mix the glaze thin.');
+  });
+
+  it('gives a cached run the same copies as a fresh one as an entry, its layout and its neighbours change', () => {
+    const cache = new GenerationCache();
+    const s = opened();
+    const client = nodeOf(s, 'projects', 'field.client');
+    const steps = [
+      s,
+      run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', values: { client: 'Harbour Trust' } } as EditOperation),
+      run(s, { type: 'node.remove', owner: { kind: 'template', id: 'projects' }, nodeId: client.id }),
+      run(s, { type: 'entry.create', collectionId: 'projects', entryId: 'en_mill', title: 'Old mill', draft: false } as EditOperation),
+      run(s, { type: 'entry.update', collectionId: 'team', entryId: 'en_draft', draft: false } as EditOperation)
+    ];
+    for (const step of steps) expect([...generateProject(step, {}, cache).entries()].sort()).toEqual([...generateProject(step).entries()].sort());
+    expect(generateProject(steps[1], {}, cache).get(COPY)).toContain('Harbour Trust');
   });
 });
