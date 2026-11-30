@@ -13,7 +13,7 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { generateProject, publishedHead, STYLES_DIR } from '@generator/index';
-import { CONSENT_CSS, CONSENT_KEYS, CONSENT_TEMPLATE_ID, consentStorageKey, publishedHeadParts } from '@generator/privacy-consent';
+import { CONSENT_CSS, CONSENT_KEYS, CONSENT_TEMPLATE_ID, consentStorageKey, publishedHeadParts, showsConsent } from '@generator/privacy-consent';
 import { addedIntegrations, forgetOwnIntegrations, integrationHead, integrationProblem, integrationSettings, quietRequest, rememberOwnIntegrations } from '@shared/integrations';
 import { headCodeChange } from '@engine/head-code-review';
 import { headCodeByConsent } from '@shared/site-code';
@@ -252,6 +252,7 @@ describe('Builder’s hidden windows', () => {
 describe('asking visitors for consent', () => {
   const VERIFY = '<meta name="google-site-verification" content="abc">';
   const LD = '<script type="application/ld+json">{"@type":"Organization"}</script>';
+  const slot = (n: number) => `<meta name="so-consent-slot" content="${n}">`;
   const GTM = '<script>(function(w,d){w.dataLayer=w.dataLayer||[];})(window,document);</script>';
 
   it('holds back the head code’s scripts and early connections, and loads the rest at once', () => {
@@ -284,28 +285,72 @@ describe('asking visitors for consent', () => {
       VERIFY,
       LD,
       '<script type="importmap">{"imports":{}}</script>',
-      '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">',
+      slot(0),
       `<link rel="preload" as="style" href="/a.css" onload="this.rel='stylesheet'">`,
       '<style>body{margin:0}</style>',
+      slot(1),
       `<link rel="stylesheet" href="/c.css" media="print" onload="this.onload=null; this.media='all'">`,
-      '<link rel="preload" as="font" href="/f.woff2" crossorigin>'
+      '<link rel="preload" as="font" href="/f.woff2" crossorigin>',
+      slot(2)
     ]);
     expect(waits.split('\n')).toEqual([
+      '<link data-so-consent-slot="0" rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">',
       GTM,
       '<script type="module" src="/m.js"></script>',
       '<script type="speculationrules">{"prerender":[]}</script>',
       '<link rel="preconnect" href="https://www.googletagmanager.com">',
       '<link rel="dns-prefetch" href="//connect.facebook.net">',
       '<link rel="preload" as="script" href="https://www.googletagmanager.com/gtm.js">',
-      `<link rel="stylesheet" href="/b.css" onload="navigator.sendBeacon('/hit')">`,
+      `<link data-so-consent-slot="1" rel="stylesheet" href="/b.css" onload="navigator.sendBeacon('/hit')">`,
       '<link rel="preload" as="image" href="/hero.png" imagesrcset="https://px.example.net/i.gif 1x">',
       '<script type="text&sol;javascript">track()</script>',
       '<link rel="preload" as="fetch" href="https://px.example.net/hit" crossorigin>',
-      '<link rel="&Tab;preload" as="style" href="https://px.example.net/a.css">',
+      '<link data-so-consent-slot="2" rel="&Tab;preload" as="style" href="https://px.example.net/a.css">',
       '<script type="webbundle">{"source":"https://px.example.net/b.wbn","resources":[]}</script>',
       '<script language="vbscript" src="/old.vbs"></script>'
     ]);
     expect(headCodeByConsent('<div>')).toEqual({ now: '', waits: '' });
+  });
+
+  it('holds back every stylesheet and style or font preload from another server, however its address is written', () => {
+    const outside = [
+      'href="https://fonts.googleapis.com/css2?family=Inter&display=swap"',
+      'href="http://cdn.example.net/a.css"',
+      'href="//fonts.gstatic.com/a.css"',
+      'href=" HTTPS://cdn.example.net/a.css "',
+      'href="\\\\cdn.example.net\\a.css"',
+      'href="/\\cdn.example.net/a.css"',
+      'href="ht&#9;tps://cdn.example.net/a.css"',
+      'href="&#104;ttps://cdn.example.net/a.css"',
+      'href="https&colon;//cdn.example.net/a.css"',
+      'href="&sol;&sol;cdn.example.net/a.css"'
+    ];
+    for (const href of outside) {
+      for (const rel of ['rel="stylesheet"', 'rel="alternate STYLESHEET"', 'rel="preload" as="style"', 'rel="preload" as="font" crossorigin']) {
+        const link = `<link ${rel} ${href}>`;
+        expect(headCodeByConsent(link).waits, link).toContain(href);
+        expect(headCodeByConsent(link).now, link).not.toContain('cdn.example.net');
+      }
+    }
+    // The site's own files, and addresses that ask no server for anything, load at once.
+    for (const href of ['href="/a.css"', 'href="a.css"', 'href="../fonts/a.woff2"', 'href="/a.css?family=A&b;=1"', 'href="data:text/css,body{}"', 'href=""', 'href="?v=1"', 'media="print"']) {
+      for (const rel of ['rel="stylesheet"', 'rel="preload" as="font"']) {
+        const link = `<link ${rel} ${href}>`;
+        expect(headCodeByConsent(link), link).toEqual({ now: link, waits: '' });
+      }
+    }
+    // A link that fetches nothing early stays, wherever it points.
+    const canonical = '<link rel="canonical" href="https://example.com/">';
+    expect(headCodeByConsent(canonical)).toEqual({ now: canonical, waits: '' });
+  });
+
+  it('asks a site whose only third-party request is a font stylesheet', () => {
+    const s = run(fresh(), { type: 'site.update', headCode: '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">', privacyConsent: true });
+    expect(showsConsent(s.site)).toBe(true);
+    const head = publishedHead(s);
+    expect(head.slice(0, head.indexOf('<template'))).not.toContain('fonts.googleapis.com');
+    // Without the setting it loads where it stands, with no slot.
+    expect(publishedHead(run(s, { type: 'site.update', privacyConsent: false }))).toBe('<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter">');
   });
 
   it('puts what waits in an inert template, every integration in it, with the script that adds it once the visitor accepts', () => {

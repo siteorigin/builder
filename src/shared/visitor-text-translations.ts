@@ -115,7 +115,7 @@ export const ES: VisitorText = {
   notFoundMessage: 'Lo sentimos, no hay ninguna página en esta dirección. Puede que se haya movido o que la dirección esté mal escrita.',
   notFoundLinkLabel: 'Ir a la página de inicio',
   consentTitle: 'Opciones de privacidad',
-  consentMessage: '¿Podemos usar herramientas opcionales de análisis y marketing, que pueden guardar cookies? Puedes cambiar tu elección en cualquier momento.',
+  consentMessage: '¿Podemos usar servicios opcionales de otras empresas, como analítica, marketing y tipografías? Algunos pueden guardar cookies. Puedes cambiar tu elección en cualquier momento.',
   consentAccept: 'Aceptar',
   consentReject: 'Rechazar',
   consentSettings: 'Configuración de privacidad'
@@ -230,7 +230,7 @@ export const FR: VisitorText = {
   notFoundMessage: 'Désolé, il n’y a aucune page à cette adresse. Elle a peut-être été déplacée, ou l’adresse comporte une faute de frappe.',
   notFoundLinkLabel: 'Aller à la page d’accueil',
   consentTitle: 'Choix de confidentialité',
-  consentMessage: 'Pouvons-nous utiliser des outils facultatifs de mesure d’audience et de marketing, susceptibles de déposer des cookies ? Vous pouvez modifier votre choix à tout moment.',
+  consentMessage: 'Pouvons-nous utiliser des services facultatifs d’autres entreprises, comme la mesure d’audience, le marketing et les polices de caractères ? Certains peuvent déposer des cookies. Vous pouvez modifier votre choix à tout moment.',
   consentAccept: 'Accepter',
   consentReject: 'Refuser',
   consentSettings: 'Paramètres de confidentialité'
@@ -344,7 +344,7 @@ export const DE: VisitorText = {
   notFoundMessage: 'Leider gibt es unter dieser Adresse keine Seite. Sie wurde möglicherweise verschoben, oder die Adresse enthält einen Tippfehler.',
   notFoundLinkLabel: 'Zur Startseite',
   consentTitle: 'Datenschutz',
-  consentMessage: 'Dürfen wir optionale Analyse- und Marketing-Tools verwenden, die Cookies speichern können? Sie können Ihre Wahl jederzeit ändern.',
+  consentMessage: 'Dürfen wir optionale Dienste anderer Anbieter nutzen, etwa für Analyse, Marketing und Schriftarten? Einige können Cookies speichern. Sie können Ihre Wahl jederzeit ändern.',
   consentAccept: 'Akzeptieren',
   consentReject: 'Ablehnen',
   consentSettings: 'Datenschutzeinstellungen'
@@ -458,7 +458,7 @@ export const PT: VisitorText = {
   notFoundMessage: 'Desculpe, não há nenhuma página neste endereço. Ela pode ter sido movida ou o endereço pode estar digitado incorretamente.',
   notFoundLinkLabel: 'Ir para a página inicial',
   consentTitle: 'Opções de privacidade',
-  consentMessage: 'Podemos usar ferramentas opcionais de análise e marketing, que podem armazenar cookies? Você pode mudar sua escolha a qualquer momento.',
+  consentMessage: 'Podemos usar serviços opcionais de outras empresas, como análise, marketing e fontes? Alguns podem armazenar cookies. Você pode mudar sua escolha a qualquer momento.',
   consentAccept: 'Aceitar',
   consentReject: 'Recusar',
   consentSettings: 'Configurações de privacidade'
@@ -572,7 +572,7 @@ export const IT: VisitorText = {
   notFoundMessage: 'Spiacenti, a questo indirizzo non c’è nessuna pagina. Potrebbe essere stata spostata, oppure l’indirizzo potrebbe contenere un errore di battitura.',
   notFoundLinkLabel: 'Vai alla home page',
   consentTitle: 'Scelte sulla privacy',
-  consentMessage: 'Possiamo usare strumenti facoltativi di analisi e marketing, che possono salvare cookie? Puoi cambiare la tua scelta in qualsiasi momento.',
+  consentMessage: 'Possiamo usare servizi facoltativi di altre aziende, come analisi, marketing e font? Alcuni possono salvare cookie. Puoi cambiare la tua scelta in qualsiasi momento.',
   consentAccept: 'Accetta',
   consentReject: 'Rifiuta',
   consentSettings: 'Impostazioni privacy'
@@ -686,7 +686,7 @@ export const NL: VisitorText = {
   notFoundMessage: 'Sorry, op dit adres staat geen pagina. Mogelijk is de pagina verplaatst, of is het adres verkeerd getypt.',
   notFoundLinkLabel: 'Naar de homepage',
   consentTitle: 'Privacykeuzes',
-  consentMessage: 'Mogen we optionele analyse- en marketingtools gebruiken, die cookies kunnen opslaan? Je kunt je keuze altijd wijzigen.',
+  consentMessage: 'Mogen we optionele diensten van andere bedrijven gebruiken, zoals analyse, marketing en lettertypen? Sommige kunnen cookies opslaan. Je kunt je keuze altijd wijzigen.',
   consentAccept: 'Accepteren',
   consentReject: 'Weigeren',
   consentSettings: 'Privacy-instellingen'
@@ -800,7 +800,7 @@ export const JA: VisitorText = {
   notFoundMessage: '申し訳ありません。このアドレスにページはありません。移動されたか、アドレスが間違っている可能性があります。',
   notFoundLinkLabel: 'トップページへ',
   consentTitle: 'プライバシーの選択',
-  consentMessage: 'Cookie を保存する場合がある、任意の分析・マーケティングツールを使用してもよろしいですか？選択はいつでも変更できます。',
+  consentMessage: 'アクセス解析、マーケティング、フォントなど、他社の任意のサービスを使用してもよろしいですか？一部は Cookie を保存する場合があります。選択はいつでも変更できます。',
   consentAccept: '同意する',
   consentReject: '拒否する',
   consentSettings: 'プライバシー設定'
@@ -915,7 +915,7 @@ export const ZH: VisitorText = {
   notFoundMessage: '抱歉，找不到此地址对应的页面。页面可能已迁移，也可能是网址输入有误。',
   notFoundLinkLabel: '前往首页',
   consentTitle: '隐私选项',
-  consentMessage: '我们可以使用可能会存储 Cookie 的可选分析和营销工具吗？您可以随时更改您的选择。',
+  consentMessage: '我们可以使用其他公司提供的可选服务（例如分析、营销和字体）吗？其中一些可能会存储 Cookie。您可以随时更改您的选择。',
   consentAccept: '接受',
   consentReject: '拒绝',
   consentSettings: '隐私设置'
@@ -1030,7 +1030,7 @@ export const ZH_HANT: VisitorText = {
   notFoundMessage: '抱歉，找不到您要瀏覽的頁面。頁面可能已移至其他位置，或是網址輸入有誤。',
   notFoundLinkLabel: '前往首頁',
   consentTitle: '隱私選項',
-  consentMessage: '我們可以使用可能會儲存 Cookie 的選用分析和行銷工具嗎？您可以隨時變更您的選擇。',
+  consentMessage: '我們可以使用其他公司提供的選用服務（例如分析、行銷和字型）嗎？其中部分服務可能會儲存 Cookie。您可以隨時變更您的選擇。',
   consentAccept: '接受',
   consentReject: '拒絕',
   consentSettings: '隱私設定'
@@ -1144,7 +1144,7 @@ export const KO: VisitorText = {
   notFoundMessage: '죄송합니다. 이 주소에는 페이지가 없습니다. 페이지가 이동되었거나 주소가 잘못 입력되었을 수 있습니다.',
   notFoundLinkLabel: '홈페이지로 이동',
   consentTitle: '개인정보 선택',
-  consentMessage: '쿠키를 저장할 수 있는 선택적 분석 및 마케팅 도구를 사용해도 될까요? 선택은 언제든지 바꿀 수 있습니다.',
+  consentMessage: '분석, 마케팅, 글꼴 등 다른 회사의 선택적 서비스를 사용해도 될까요? 일부는 쿠키를 저장할 수 있습니다. 선택은 언제든지 바꿀 수 있습니다.',
   consentAccept: '수락',
   consentReject: '거부',
   consentSettings: '개인정보 설정'

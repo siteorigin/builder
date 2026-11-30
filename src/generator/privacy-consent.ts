@@ -1,18 +1,20 @@
 import type { ProjectState, SiteDoc } from '@shared/types';
 import { asksConsent, integrationHead } from '@shared/integrations';
 import { siteMount } from '@shared/crawler-policy';
-import { headCodeByConsent, headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
+import { CONSENT_SLOT_ATTR, CONSENT_SLOT_NAME, headCodeByConsent, headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { sha256Hex } from '@shared/sha256';
 
 /**
  * Asking visitors before analytics and marketing load (#1946), for a site that asks (SiteDoc.privacyConsent). The
- * published website's head then holds what may load at once (verification tags, stylesheets, structured data), and,
- * inert in a <template>, what waits: every integration's tags and the head code's scripts and early connections (see
- * headCodeByConsent). A small classic script after it decides, as the head is read, whether the page shows the
+ * published website's head then holds what may load at once (verification tags, the website's own stylesheets,
+ * structured data), and, inert in a <template>, what waits: every integration's tags and the head code's scripts,
+ * early connections and stylesheets and fonts from other servers (see headCodeByConsent). A small classic script after it decides, as the head is read, whether the page shows the
  * banner (no choice yet) or the Privacy settings button (a choice made), through one attribute on <html>, so neither
  * shows before the page is drawn, and nothing shows without JavaScript (and nothing loads). Once the visitor accepts,
- * and on every page they open while the choice holds, it adds fresh copies of what waits to the end of the head, after
- * the page has been read, in order: a script that blocks the page in the original loads before the next one runs.
+ * and on every page they open while the choice holds, it adds fresh copies of what waits to the head, after the page
+ * has been read, in order: a script that blocks the page in the original loads before the next one runs. Each goes to
+ * the end of the head but what may style the page, which goes back where it stood, before its slot, so the head
+ * code's later styles and the website's own stylesheets, which follow the head code, still win over it.
  *
  * The banner and the button are the layout's own markup, prerendered on every page in that page's language (visitor
  * text), so a page served as plain HTML has them too; the script answers their clicks wherever they are. A choice is
@@ -158,7 +160,10 @@ export function consentScript(key: string, policy: string): string {
 			if (choice !== 'accept') return;
 			const el = copy(source);
 			if (source.localName === 'script' && !source.hasAttribute('async')) el.async = false;
-			d.head.append(el);
+			// What kept its place goes back to it, so the styles after it still win.
+			const at = source.getAttribute(${scriptString(CONSENT_SLOT_ATTR)});
+			const slot = at === null ? null : d.querySelector('meta[name="${CONSENT_SLOT_NAME}"][content="' + Number(at) + '"]');
+			slot ? slot.before(el) : d.head.append(el);
 		};
 		const later = [];
 		for (const source of held ? [...held.content.children] : []) {
@@ -230,7 +235,8 @@ export function consentScript(key: string, policy: string): string {
 		if (!storable) return;
 		const now = read();
 		if (memory && now !== 'reject') return;
-		if (started && now !== 'accept') return location.reload();
+		// Held back at once: nothing still queued is added while the page reloads.
+		if (started && now !== 'accept') return (choice = now), location.reload();
 		if (now === choice) return;
 		choice = now;
 		memory = false;

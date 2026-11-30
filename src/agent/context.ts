@@ -420,7 +420,7 @@ function integrationsSummary(site: ProjectState['site']): { integrations?: Recor
   const verification = verificationCodes(site);
   return {
     ...(integrations.length ? { integrations: Object.fromEntries(integrations.map(({ integration, settings }) => [integration.id, settings])) } : {}),
-    // Whether visitors are asked before the integrations and the head code's scripts load (site.update privacyConsent).
+    // Whether visitors are asked before the integrations and the head code's scripts and outside resources load (site.update privacyConsent).
     ...(asksConsent(site) ? { privacyConsent: true as const } : {}),
     ...(verification ? { verification: { ...verification } } : {})
   };

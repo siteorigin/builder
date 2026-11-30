@@ -870,7 +870,7 @@ export const OPERATION_SCHEMAS = {
     privacyConsent: z
       .boolean()
       .optional()
-      .describe('Ask visitors before analytics load: every integration and head-code script waits until they Accept a banner on the published website (shown only while something waits). Its words are visitor text consent*. Default false.'),
+      .describe('Ask visitors before analytics load: every integration, and the head code’s scripts, preconnects and cross-server stylesheet/font links, wait until they Accept a banner on the published website (shown only while something waits). Its words are visitor text consent*. Default false.'),
     verification: SITE_VERIFICATION_PATCH.optional(),
     redirectHost: z
       .enum(['cloudflare', 'netlify', 'vercel'])

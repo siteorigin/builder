@@ -67,6 +67,8 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await context.route(`${TRACKER}/**`, async (route) => {
       const url = route.request().url();
       requests.push(url);
+      if (url.endsWith('.css')) return route.fulfill({ contentType: 'text/css', body: url.endsWith('/brand.css') ? 'h1, main, footer { color: rgb(255, 0, 0) }' : '' });
+      if (url.endsWith('.woff2')) return route.fulfill({ contentType: 'font/woff2', headers: { 'access-control-allow-origin': '*' }, body: '' });
       // A deferred initialiser arrives at once; everything else is slow, so a script after it that needs it would run
       // first if it were not waited for.
       if (url.endsWith('/init.js')) return route.fulfill({ contentType: 'text/javascript', body: `window.order.push(window.lib ? 'init after lib' : 'init too early');` });
@@ -177,6 +179,23 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect((await order()).filter((o) => o !== 'fathom')).toEqual(['slow', 'module after slow']);
     // Nothing after the slow script, whose own handler stops its load event, was held up for good.
     await expect.poll(() => requests.some((r) => r.endsWith('/m.js'))).toBe(true);
+  });
+
+  it('asks before a stylesheet or font from elsewhere loads, and puts the stylesheet where it stood', async () => {
+    const styled = applyOperations(state, [
+      { type: 'site.update', integrations: { fathom: null }, headCode: `<link rel="stylesheet" href="${TRACKER}/brand.css">\n<style>h1 { color: rgb(0, 128, 0) }</style>\n<link rel="preload" as="style" href="${TRACKER}/swap.css" onload="this.onload=null;this.rel='stylesheet'">\n<link rel="preload" as="font" href="${TRACKER}/f.woff2" crossorigin>` }
+    ]).state;
+    // The site's own stylesheet comes after the head code, as the website's build writes it.
+    await open({ head: `${publishedHead(styled)}\n<style>main { color: rgb(0, 0, 255) }</style>` });
+    await settle();
+    expect(requests).toEqual([]);
+    expect(await ui()).toBe('choose');
+    const styles = () => tab.evaluate<string[]>(`['h1', 'main'].map((s) => getComputedStyle(document.querySelector(s)).color).concat(getComputedStyle(document.querySelector('footer')).color)`);
+    await tab.getByRole('button', { name: 'Accept' }).click();
+    // The later head-code style and the site's own still win over the stylesheet; what only it sets applies.
+    await expect.poll(styles).toEqual(['rgb(0, 128, 0)', 'rgb(0, 0, 255)', 'rgb(255, 0, 0)']);
+    await expect.poll(() => [...new Set(requests)].sort()).toEqual([`${TRACKER}/brand.css`, `${TRACKER}/f.woff2`, `${TRACKER}/swap.css`]);
+    await expect.poll(() => tab.evaluate<number>(`document.querySelectorAll('link[rel="stylesheet"]').length`)).toBe(2);
   });
 
   it('follows a choice made in another tab, and asks again when it is cleared there', async () => {
