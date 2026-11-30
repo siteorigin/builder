@@ -271,6 +271,15 @@ describe('web font metadata', async () => {
     expect(await fontInfo(woff2([[5, nameTable('Brand Italic', { 2: 'Italic' })]]))).not.toHaveProperty('joins');
     // A variable font holds every weight, so a word in its name says nothing about one.
     expect(await fontInfo(woff2([[5, nameTable('Brand Medium')], [6, os2Table(500, false)], [47, fvarTable(100, 900)]]))).not.toHaveProperty('joins');
+    // Its legacy family names the default instance, so the family is the name without that word (#2208).
+    await expect(fontInfo(woff2([[5, nameTable('Meridian Sans Light', { 2: 'Light' })], [6, os2Table(300, false)], [47, fvarTable(300, 700)]]))).resolves.toEqual({ family: 'Meridian Sans', weight: '300 700', style: 'normal' });
+    // A word the default weight does not bear out stays, and so does a single-weight axis.
+    expect((await fontInfo(woff2([[5, nameTable('Meridian Sans Light')], [6, os2Table(400, false)], [47, fvarTable(300, 700)]]))).family).toBe('Meridian Sans Light');
+    expect((await fontInfo(woff2([[5, nameTable('Meridian Sans Light')], [6, os2Table(300, false)], [47, fvarTable(300, 300)]]))).family).toBe('Meridian Sans Light');
+    // Inherited object keys are no weight words, and a cut name does not hide or invent one.
+    expect((await fontInfo(woff2([[5, nameTable('Brand Constructor')], [6, os2Table(300, false)], [47, fvarTable(300, 700)]]))).family).toBe('Brand Constructor');
+    expect((await fontInfo(woff2([[5, nameTable(`${'A'.repeat(55)} Light`)], [6, os2Table(300, false)], [47, fvarTable(300, 700)]]))).family).toBe('A'.repeat(55));
+    expect((await fontInfo(woff2([[5, nameTable(`${'A'.repeat(54)} Black Display`)], [6, os2Table(900, false)], [47, fvarTable(300, 900)]]))).family).toBe(`${'A'.repeat(54)} Black`);
     // Even one whose weight axis is a single weight: its other axes (slant, width) still vary.
     expect(await fontInfo(woff2([[5, nameTable('Brand Medium')], [6, os2Table(500, false)], [47, fvarTable(500, 500)]]))).toMatchObject({ weight: '500' });
     expect(await fontInfo(woff2([[5, nameTable('Brand Medium')], [6, os2Table(500, false)], [47, fvarTable(500, 500)]]))).not.toHaveProperty('joins');
