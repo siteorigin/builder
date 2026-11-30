@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import type { Diagnostic } from '@shared/api';
-import { HOST_PATH_PLACEHOLDER as P, liveSnapshot, scrubHostPaths, withoutDiagnostics } from '../../src/shared/live/snapshot';
+import { HOST_PATH_PLACEHOLDER as P, liveSnapshot, scrubHostPaths, withFontNotices, withoutDiagnostics } from '../../src/shared/live/snapshot';
 
 const DIR = '/Users/ann/Sites/acme';
 const HOME = '/Users/ann';
@@ -167,5 +167,37 @@ describe('the project as guests are given it', () => {
     const before = JSON.stringify(state);
     share(state);
     expect(JSON.stringify(state)).toBe(before);
+  });
+});
+
+describe('a font family’s licence in a live snapshot (#2329)', () => {
+  const font = (id: string, pkg: string, notice: string): AssetRecord => ({
+    id,
+    name: id,
+    file: `static/assets/${id}-1a2b3c4d.woff2`,
+    mime: 'font/woff2',
+    bytes: 1000,
+    hash: `hash-${id}`,
+    kind: 'font',
+    createdAt: '2026-01-01T00:00:00.000Z',
+    font: { family: 'Test JP', weight: '200 900', style: 'normal', category: 'serif' },
+    fontSource: { package: pkg, license: 'OFL-1.1', notice, unicodeRange: 'U+3041-30FF' }
+  });
+
+  it('is sent once per package, and every file has it again on the guest’s side', () => {
+    const state = createStarterState('blank', 'Acme', false);
+    const licence = 'Copyright Test JP Authors\n\nSIL Open Font License, Version 1.1\n' + 'x'.repeat(4000);
+    for (let i = 0; i < 124; i++) state.assets.assets[`jp${i}`] = font(`jp${i}`, '@fontsource-variable/test-jp@2.0.0', licence);
+    state.assets.assets.mono = font('mono', '@fontsource-variable/test-mono@1.0.0', 'Mono licence');
+    const snap = liveSnapshot({ state, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: [] }, []);
+    const sent = JSON.parse(JSON.stringify(snap)) as typeof snap;
+    // On the wire: one copy of each package's licence.
+    expect(JSON.stringify(sent).split('Copyright Test JP Authors')).toHaveLength(2);
+    expect(sent.state.assets.assets.mono.fontSource!.notice).toBe('Mono licence');
+    const got = withFontNotices(sent);
+    for (let i = 0; i < 124; i++) expect(got.state.assets.assets[`jp${i}`].fontSource!.notice).toBe(licence);
+    expect(got.state.assets.assets.mono.fontSource!.notice).toBe('Mono licence');
+    // The host's own records keep theirs.
+    expect(state.assets.assets.jp5.fontSource!.notice).toBe(licence);
   });
 });

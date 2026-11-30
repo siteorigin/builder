@@ -5,7 +5,7 @@ import { NO_AI_ACCESS, readAiAccess, readAiTurnEvent, type LiveAiAccess, type Li
 import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { LIVE_PROTOCOL_VERSION, type GuestRole } from '@shared/live/limits';
 import { encodeFrame, normalizeDisplayName, parseFrame, readHistoryUndone, type Frame, type FrameOf, type GuestToRelay, type Presence, type RpcError } from '@shared/live/messages';
-import type { LiveApplyResult, LiveProjectChanged, LiveProjectSnapshot } from '@shared/live/snapshot';
+import { withFontNotices, type LiveApplyResult, type LiveProjectChanged, type LiveProjectSnapshot } from '@shared/live/snapshot';
 import { isLiveNotes, type LiveNoteResult, type LiveNotes } from '@shared/live/notes';
 import { parseInviteLink, relaySocketUrl, roomPreviewOrigin, roomSocketPath } from '@shared/live/relay-url';
 import { canCall, type LiveMethod } from '@shared/live/roles';
@@ -713,6 +713,7 @@ export class LiveGuestManager {
   private accept(join: Join, snapshot: LiveProjectSnapshot): void {
     if (join.ended || this.current !== join) return;
     if (join.latest && snapshot.revision < join.latest.revision) return;
+    withFontNotices(snapshot);
     const runtimeChanged = join.hostRuntime !== snapshot.runtime.state;
     const sizeChanged = join.tooLarge;
     join.latest = snapshot;

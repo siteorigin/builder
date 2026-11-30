@@ -24,8 +24,6 @@ export interface LibraryFamily {
   css: string[];
   /** The subsets that ship, by the name in each file (`jetbrains-mono-latin-wght-normal.woff2`). */
   subsets: string[];
-  /** A line in the script the family is for, when that is not Latin, shown in previews. */
-  sample?: string;
 }
 
 const variable = (id: string, version: string, italic: boolean) => ({
@@ -51,8 +49,8 @@ export const FONT_LIBRARY: readonly LibraryFamily[] = [
   { id: 'source-serif-4', name: 'Source Serif 4', category: 'serif', description: 'Sturdy text serif with optical sizes', ...variable('source-serif-4', '5.3.1', true), subsets: LATIN },
   { id: 'eb-garamond', name: 'EB Garamond', category: 'serif', description: 'Classic book Garamond', ...variable('eb-garamond', '5.3.0', true), subsets: LATIN },
   // Japanese ships as the static Regular and Bold faces: the variable package splits Japanese into over a hundred files.
-  { id: 'noto-sans-jp', name: 'Noto Sans JP', category: 'sans-serif', description: 'Japanese and Latin, Regular and Bold', package: '@fontsource/noto-sans-jp@5.3.1', css: ['400', '700'].flatMap((w) => ['japanese', ...LATIN].map((s) => `${s}-${w}.css`)), subsets: ['japanese', ...LATIN], sample: '日本語のウェブサイト' },
-  { id: 'noto-naskh-arabic', name: 'Noto Naskh Arabic', category: 'serif', description: 'Arabic and Latin, for right-to-left sites', ...variable('noto-naskh-arabic', '5.3.0', false), subsets: ['arabic', ...LATIN], sample: 'مرحبا بكم في موقعنا' }
+  { id: 'noto-sans-jp', name: 'Noto Sans JP', category: 'sans-serif', description: 'Japanese and Latin, Regular and Bold', package: '@fontsource/noto-sans-jp@5.3.1', css: ['400', '700'].flatMap((w) => ['japanese', ...LATIN].map((s) => `${s}-${w}.css`)), subsets: ['japanese', ...LATIN] },
+  { id: 'noto-naskh-arabic', name: 'Noto Naskh Arabic', category: 'serif', description: 'Arabic and Latin, for right-to-left sites', ...variable('noto-naskh-arabic', '5.3.0', false), subsets: ['arabic', ...LATIN] }
 ];
 
 /** A family of the library, by its ID. */
@@ -60,6 +58,36 @@ export const libraryFamily = (id: string): LibraryFamily | undefined => FONT_LIB
 
 /** The words a preview shows when the family has no script of its own. */
 export const LIBRARY_SAMPLE = 'The quick brown fox jumps over the lazy dog';
+
+/**
+ * A line to preview a family in, by the Fontsource subset of the script it is for. A script missing here previews in
+ * FONT_SCRIPTS' few letters of it.
+ */
+export const SCRIPT_SAMPLES: Readonly<Record<string, string>> = {
+  japanese: '日本語のウェブサイト',
+  korean: '우리 웹사이트에 오신 것을 환영합니다',
+  'chinese-simplified': '欢迎访问我们的网站',
+  'chinese-traditional': '歡迎瀏覽我們的網站',
+  'chinese-hongkong': '歡迎瀏覽我們的網站',
+  arabic: 'مرحبا بكم في موقعنا',
+  hebrew: 'ברוכים הבאים לאתר שלנו',
+  devanagari: 'हमारी वेबसाइट पर आपका स्वागत है',
+  thai: 'ยินดีต้อนรับสู่เว็บไซต์ของเรา',
+  bengali: 'বাংলা',
+  gujarati: 'ગુજરાતી',
+  gurmukhi: 'ਪੰਜਾਬੀ',
+  kannada: 'ಕನ್ನಡ',
+  malayalam: 'മലയാളം',
+  tamil: 'தமிழ்',
+  telugu: 'తెలుగు',
+  sinhala: 'සිංහල',
+  khmer: 'ភាសាខ្មែរ',
+  lao: 'ພາສາລາວ',
+  myanmar: 'မြန်မာဘာသာ',
+  ethiopic: 'አማርኛ',
+  cyrillic: 'Съешь же ещё этих мягких французских булок',
+  greek: 'Καλώς ήρθατε στον ιστότοπό μας'
+};
 
 /** A family to add from the library: one it ships, or any variable family on Fontsource, by Fontsource ID. */
 export type LibraryFontRef = { source: 'bundled' | 'fontsource'; id: string };

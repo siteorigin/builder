@@ -35,7 +35,7 @@ vi.mock('electron', () => ({
   utilityProcess: { fork: () => new FakeRuntime() }
 }));
 
-const { FONT_LIBRARY } = await import('@catalogue/font-library');
+const { FONT_LIBRARY, LIBRARY_SAMPLE, SCRIPT_SAMPLES } = await import('@catalogue/font-library');
 const lib = await import('../../src/main/font-library');
 const { fontInfo } = await import('../../src/main/project/media');
 const { sha } = await import('../../src/main/project/fsutil');
@@ -43,7 +43,7 @@ const { stopMediaWorker } = await import('../../src/main/project/assets');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { Controller } = await import('../../src/main/controller');
 const { createStarterState } = await import('@catalogue/starters');
-const { fontFaceCss, fontLicenseNotice, FONT_LICENSES_FILE } = await import('@shared/fonts');
+const { fontFaceCss, fontLicenseNotice, FONT_LICENSES_FILE, unicodeRangeHas } = await import('@shared/fonts');
 const { generateProject } = await import('@generator/index');
 const { applyOperations } = await import('@engine/apply');
 const { validateOperation } = await import('@shared/ops');
@@ -126,17 +126,19 @@ describe('the families the app ships', () => {
 describe('Fontsource stylesheets', () => {
   const rule = (file: string, range = 'U+0000-00FF') => `@font-face {\n  font-family: 'Test Variable';\n  font-style: normal;\n  font-weight: 100 900;\n  src: url(./files/${file}) format('woff2-variations');\n  unicode-range: ${range};\n}\n`;
 
-  it('give each subset by its exact name, and leave out numbered pieces', () => {
-    const css = rule('test-latin-ext-wght-normal.woff2') + rule('test-latin-wght-normal.woff2') + rule('test-0-wght-normal.woff2') + rule('test-1-wght-normal.woff2');
-    expect(lib.facesFromCss('test', css, ['latin']).faces.map((f) => f.file)).toEqual(['test-latin-wght-normal.woff2']);
+  it('give each subset by its exact name, and keep the numbered pieces CJK characters are split into (#2329)', () => {
+    const css = rule('test-latin-ext-wght-normal.woff2') + rule('test-latin-wght-normal.woff2') + rule('test-0-wght-normal.woff2', 'U+4E00-4FFF') + rule('test-1-wght-normal.woff2', 'U+3041-30FF');
+    expect(lib.facesFromCss('test', css, ['latin']).map((f) => f.file)).toEqual(['test-latin-wght-normal.woff2']);
     const all = lib.facesFromCss('test', css);
-    expect(all.faces.map((f) => f.file)).toEqual(['test-latin-ext-wght-normal.woff2', 'test-latin-wght-normal.woff2']);
-    expect(all.left).toBe(2);
-    expect(all.faces[0]).toEqual({ file: 'test-latin-ext-wght-normal.woff2', style: 'normal', weight: '100 900', unicodeRange: 'U+0000-00FF' });
+    expect(all.map((f) => f.file)).toEqual(['test-latin-ext-wght-normal.woff2', 'test-latin-wght-normal.woff2', 'test-0-wght-normal.woff2', 'test-1-wght-normal.woff2']);
+    expect(all[0]).toEqual({ file: 'test-latin-ext-wght-normal.woff2', style: 'normal', weight: '100 900', unicodeRange: 'U+0000-00FF' });
+    expect(all[3]).toEqual({ file: 'test-1-wght-normal.woff2', style: 'normal', weight: '100 900', unicodeRange: 'U+3041-30FF' });
   });
 
-  it('refuse a character range that is not one', () => {
+  it('refuse a character range that is not one, and a numbered piece without one', () => {
     expect(() => lib.facesFromCss('test', rule('test-latin-wght-normal.woff2', 'U+ZZZZ, url(x)'))).toThrow();
+    const bare = `@font-face {\n  font-family: 'Test';\n  font-style: normal;\n  font-weight: 100 900;\n  src: url(./files/test-0-wght-normal.woff2) format('woff2-variations');\n}\n`;
+    expect(() => lib.facesFromCss('test', bare)).toThrow('declares a character range the library cannot read');
   });
 });
 
@@ -233,6 +235,153 @@ describe('downloading a family from Fontsource', () => {
       { id: 'alpha-serif', family: 'Alpha Serif', category: 'serif', subsets: ['latin'], italic: false },
       { id: 'zeta-sans', family: 'Zeta Sans', category: 'sans-serif', subsets: ['latin'], italic: true }
     ]);
+  });
+});
+
+/**
+ * Fontsource as it serves "test-jp", a variable Japanese family: a Latin file and `pieces` numbered files, the first
+ * `pieces - 1` splitting U+4E00-9FFF between them and the last holding kana, as Noto Serif JP's do. `bytes(i)` is
+ * numbered file i's content.
+ */
+function testJp(pieces = 120, bytes: (i: number) => Buffer = () => readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', 'jetbrains-mono-latin-ext-wght-normal.woff2'))) {
+  const base = 'https://cdn.jsdelivr.net/npm/@fontsource-variable/test-jp@2.0.0/';
+  const hex = (n: number) => n.toString(16).toUpperCase();
+  const span = Math.floor((0xa000 - 0x4e00) / (pieces - 1));
+  const ranges = Array.from({ length: pieces }, (_, i) => (i === pieces - 1 ? 'U+3041-30FF' : `U+${hex(0x4e00 + i * span)}-${hex(Math.min(0x9fff, 0x4e00 + (i + 1) * span - 1))}`));
+  const latin = jetbrains.faces.find((f) => f.file === 'jetbrains-mono-latin-wght-normal.woff2')!;
+  const rule = (file: string, range: string) => `@font-face {\n  font-family: 'Test JP Variable';\n  font-style: normal;\n  font-weight: 200 900;\n  src: url(./files/${file}) format('woff2-variations');\n  unicode-range: ${range};\n}\n`;
+  const css = ranges.map((r, i) => rule(`test-jp-${i}-wght-normal.woff2`, r)).join('') + rule('test-jp-latin-wght-normal.woff2', latin.unicodeRange!);
+  const files: Record<string, Buffer | string | number> = {
+    'https://data.jsdelivr.com/v1/packages/npm/@fontsource-variable/test-jp/resolved': JSON.stringify({ version: '2.0.0' }),
+    // As Noto Serif JP's: Japanese among its subsets, though its default subset is Latin.
+    [`${base}metadata.json`]: JSON.stringify({ family: 'Test JP', category: 'serif', styles: ['normal'], subsets: ['cyrillic', 'japanese', 'latin', 'latin-ext', 'vietnamese'], defSubset: 'latin', license: { type: 'OFL-1.1' } }),
+    [`${base}index.css`]: css,
+    [`${base}LICENSE`]: 'Copyright Test JP Authors\n\nSIL Open Font License, Version 1.1',
+    [`${base}files/test-jp-latin-wght-normal.woff2`]: readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', latin.file)),
+    ...Object.fromEntries(ranges.map((_, i) => [`${base}files/test-jp-${i}-wght-normal.woff2`, bytes(i)]))
+  };
+  return { base, ranges, latinRange: latin.unicodeRange!, ...fakeFontsource(files) };
+}
+
+describe('a Chinese, Japanese or Korean family from Fontsource (#2329)', () => {
+  it('downloads every numbered piece of its characters, each for its own range, in the stylesheet’s order', async () => {
+    const { fetcher, asked, ranges } = testJp();
+    const got = await lib.acquireFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: fetcher });
+    expect(got.family).toBe('Test JP');
+    expect(got.files.map((f) => f.name)).toEqual([...ranges.map((_, i) => `test-jp-${i}-wght-normal.woff2`), 'test-jp-latin-wght-normal.woff2']);
+    expect(got.files.slice(0, -1).map((f) => f.fontSource.unicodeRange)).toEqual(ranges);
+    expect(got).not.toHaveProperty('note');
+    // Each file asked for once.
+    const woff2 = asked.map((a) => a.url).filter((u) => u.endsWith('.woff2'));
+    expect(woff2).toHaveLength(ranges.length + 1);
+    expect(new Set(woff2).size).toBe(woff2.length);
+  });
+
+  it('stops at the first file that fails, adding none of the family', async () => {
+    const { fetcher, asked, base } = testJp();
+    const failing = vi.fn(async (url: string, init: RequestInit) => (url === `${base}files/test-jp-5-wght-normal.woff2` ? new Response('gone', { status: 500 }) : fetcher(url, init)));
+    await expect(lib.acquireFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: failing })).rejects.toThrow('Fontsource could not send test-jp-5-wght-normal.woff2 (error 500).');
+    // The downloads after it were never started.
+    expect(asked.filter((a) => a.url.endsWith('.woff2')).length).toBeLessThan(20);
+  });
+
+  it('takes a family of up to 256 files, and refuses one of more', async () => {
+    // 255 numbered pieces and a Latin file.
+    expect((await lib.planFamily({ id: 'test-jp' }, testJp(255).fetcher)).faces).toHaveLength(256);
+    await expect(lib.planFamily({ id: 'test-jp' }, testJp(256).fetcher)).rejects.toThrow('Test JP has more files than the font library adds at once.');
+  });
+
+  it('previews in Japanese, from the pieces that have the sample’s characters and the Latin file', async () => {
+    const { fetcher, asked, ranges, latinRange } = testJp();
+    const r = await lib.previewFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: fetcher });
+    expect(r.sample).toBe('日本語のウェブサイト');
+    const piece = (ch: string) => ranges.findIndex((range) => unicodeRangeHas(range, ch.codePointAt(0)!));
+    const want = [...new Set(['日', '本', '語', 'の'].map(piece))];
+    expect(r.files.map((f) => f.unicodeRange)).toEqual([...want.map((i) => ranges[i]), latinRange]);
+    // Only those files were fetched.
+    expect(asked.filter((a) => a.url.endsWith('.woff2'))).toHaveLength(want.length + 1);
+  });
+
+  it('lands in a project whole, every piece served for its own characters', async () => {
+    const { c, key } = await openProject();
+    const s = c.session!;
+    // Three distinct real files, so the importer keeps each as its own asset.
+    const real = [join(LIBRARY_DIR, 'fira-code', 'fira-code-latin-wght-normal.woff2'), join(LIBRARY_DIR, 'fira-code', 'fira-code-latin-ext-wght-normal.woff2'), join(LIBRARY_DIR, 'jetbrains-mono', 'jetbrains-mono-latin-ext-wght-normal.woff2')];
+    const { fetcher, ranges } = testJp(3, (i) => readFileSync(real[i]));
+    vi.stubGlobal('fetch', fetcher);
+    const r = await c.addLibraryFont({ source: 'fontsource', id: 'test-jp' }, key);
+    expect(r).toMatchObject({ ok: true, family: 'Test JP' });
+    expect(r).not.toHaveProperty('note');
+    expect(r.assetIds).toHaveLength(4);
+    const css = fontFaceCss(s.state);
+    for (const range of ranges) expect(css).toContain(`unicode-range: ${range};`);
+  });
+});
+
+describe('font library previews (#2329)', () => {
+  it('draw a family in the script it is for, else in Latin', () => {
+    expect(lib.previewSample(['cyrillic', 'japanese', 'latin', 'latin-ext', 'vietnamese'])).toBe('日本語のウェブサイト');
+    // Each in its own script's characters.
+    expect(lib.previewSample(['cyrillic', 'korean', 'latin'])).toMatch(/^[\uAC00-\uD7AF ]+$/);
+    expect(lib.previewSample(['chinese-traditional', 'latin'])).toMatch(/^[\u4E00-\u9FFF]+$/);
+    expect(lib.previewSample(['chinese-traditional', 'latin'])).not.toBe(lib.previewSample(['chinese-simplified', 'latin']));
+    expect(lib.previewSample(['cyrillic-ext', 'greek-ext', 'hebrew', 'latin', 'latin-ext'])).toMatch(/^[\u0590-\u05FF ]+$/);
+    expect(lib.previewSample(['arabic', 'latin'])).toMatch(/^[\u0600-\u06FF ]+$/);
+    expect(lib.previewSample(['devanagari', 'latin', 'latin-ext'])).toMatch(/^[\u0900-\u097F ]+$/);
+    expect(lib.previewSample(['bengali', 'latin', 'latin-ext'])).toMatch(/^[\u0980-\u09FF]+$/);
+    expect(lib.previewSample(['cyrillic', 'cyrillic-ext'])).toMatch(/^[\u0400-\u04FF ]+$/);
+    // A script with no line of its own draws in FONT_SCRIPTS' letters of it.
+    expect(lib.previewSample(['armenian', 'latin'])).toBe('Աա Բբ Գգ');
+    expect(lib.previewSample(['cyrillic', 'greek', 'latin', 'latin-ext'])).toBe(LIBRARY_SAMPLE);
+    expect(lib.previewSample([])).toBe(LIBRARY_SAMPLE);
+  });
+
+  it('draw a shipped family from its own files: Japanese for Noto Sans JP, Latin for JetBrains Mono', async () => {
+    const jp = await lib.previewFamily({ source: 'bundled', id: 'noto-sans-jp' }, { resources: process.cwd() });
+    expect(jp.sample).toBe('日本語のウェブサイト');
+    const faces = library['noto-sans-jp'].faces;
+    const japanese = faces.filter((f) => f.style === 'normal' && lib.subsetOf('noto-sans-jp', f.file) === 'japanese');
+    // A file with the sample's characters, and the Latin one.
+    expect(jp.files.length).toBeGreaterThanOrEqual(2);
+    expect(japanese.map((f) => f.unicodeRange)).toContain(jp.files[0].unicodeRange);
+    expect(jp.files.at(-1)!.unicodeRange).toBe(faces.find((f) => f.style === 'normal' && lib.subsetOf('noto-sans-jp', f.file) === 'latin')!.unicodeRange);
+    const arabic = await lib.previewFamily({ source: 'bundled', id: 'noto-naskh-arabic' }, { resources: process.cwd() });
+    expect(arabic.sample).toBe(SCRIPT_SAMPLES.arabic);
+    const mono = await lib.previewFamily({ source: 'bundled', id: 'jetbrains-mono' }, { resources: process.cwd() });
+    expect(mono.sample).toBe(LIBRARY_SAMPLE);
+    expect(mono.files).toHaveLength(1);
+    expect(mono.files[0].bytes.equals(readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', 'jetbrains-mono-latin-wght-normal.woff2')))).toBe(true);
+  });
+
+  it('bring the files the author’s own words need, Latin Extended for “Łódź”', async () => {
+    const r = await lib.previewFamily({ source: 'bundled', id: 'fira-code' }, { resources: process.cwd(), text: 'Łódź 2026' });
+    expect(r.sample).toBe(LIBRARY_SAMPLE);
+    expect(r.files.map((f) => f.file).sort()).toEqual(['fira-code-latin-ext-wght-normal.woff2', 'fira-code-latin-wght-normal.woff2']);
+    const ext = readFileSync(join(LIBRARY_DIR, 'fira-code', 'fira-code-latin-ext-wght-normal.woff2'));
+    expect(r.files.find((f) => f.file === 'fira-code-latin-ext-wght-normal.woff2')!.bytes.equals(ext)).toBe(true);
+    // Words Latin covers need nothing more.
+    expect((await lib.previewFamily({ source: 'bundled', id: 'fira-code' }, { resources: process.cwd(), text: 'Acme 2026' })).files.map((f) => f.file)).toEqual(['fira-code-latin-wght-normal.woff2']);
+  });
+
+  it('draw with the files that arrive when one of them fails', async () => {
+    const { fetcher, base } = testJp();
+    const failing = vi.fn(async (url: string, init: RequestInit) => (url === `${base}files/test-jp-0-wght-normal.woff2` ? new Response('gone', { status: 500 }) : fetcher(url, init)));
+    // U+4E00 is in piece 0, U+4EB0 in piece 1.
+    const r = await lib.previewFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: failing, text: '\u4e00\u4eb0' });
+    expect(r.files.map((f) => f.file)).toEqual(['test-jp-1-wght-normal.woff2', 'test-jp-latin-wght-normal.woff2']);
+    // Nothing arriving is a failure the author can retry.
+    lib.resetFontLibraryCaches();
+    const offline = vi.fn(async (url: string, init: RequestInit) => (url.endsWith('.woff2') ? new Response('gone', { status: 500 }) : fetcher(url, init)));
+    await expect(lib.previewFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: offline })).rejects.toThrow('Fontsource could not send');
+  });
+
+  it('draw the author’s words with up to twelve files, eleven for their characters and the Latin one', async () => {
+    const { fetcher } = testJp(120);
+    // Kanji from forty pieces, the first eleven of which are drawn: the sample's own pieces take no room.
+    const text = Array.from({ length: 40 }, (_, i) => String.fromCodePoint(0x4e00 + i * 176)).join('');
+    const r = await lib.previewFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: fetcher, text });
+    expect(r.sample).toBe('日本語のウェブサイト');
+    expect(r.files.map((f) => f.file)).toEqual([...Array.from({ length: 11 }, (_, i) => `test-jp-${i}-wght-normal.woff2`), 'test-jp-latin-wght-normal.woff2']);
   });
 });
 

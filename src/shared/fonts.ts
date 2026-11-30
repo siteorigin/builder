@@ -25,6 +25,17 @@ export function isUnicodeRange(range: string): boolean {
     return start <= end && end <= MAX;
   });
 }
+/** Does a unicode-range (one `isUnicodeRange` takes) include this code point? */
+export function unicodeRangeHas(range: string, codePoint: number): boolean {
+  return range.split(',').some((part) => {
+    const m = part.trim().match(/^U\+([0-9A-Fa-f?]{1,6})(?:-([0-9A-Fa-f]{1,6}))?$/);
+    if (!m) return false;
+    const start = parseInt(m[1].replace(/\?/g, '0'), 16);
+    const end = m[2] ? parseInt(m[2], 16) : parseInt(m[1].replace(/\?/g, 'F'), 16);
+    return codePoint >= start && codePoint <= end;
+  });
+}
+
 /** Where a font's file may be: a name the importer could have given it, in static/assets/. */
 export const FONT_FILE_RE = /^static\/assets\/[a-z0-9][a-z0-9-]*\.woff2?$/;
 

@@ -4642,18 +4642,18 @@ export class Controller {
       const fonts = s.state.assets.assets;
       const family = r.assetIds.map((id) => (Object.hasOwn(fonts, id) ? fonts[id]?.font?.family : undefined)).find((f): f is string => !!f);
       if (!family) return { ok: false, message: `${got.family} could not be added.` };
-      return { ok: true, family, stack: projectFontStack(s.state, family), assetIds: r.assetIds, ...(got.note || r.note ? { note: [got.note, r.note].filter(Boolean).join(' ') } : {}) };
+      return { ok: true, family, stack: projectFontStack(s.state, family), assetIds: r.assetIds, ...(r.note ? { note: r.note } : {}) };
     } finally {
       await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
   }
 
-  /** A file of a font library family to preview it with, and the words to show (#1916). */
-  async fontLibraryPreview(ref: LibraryFontRef): Promise<{ ok: true; bytes: Uint8Array; sample: string; note?: string } | { ok: false; message: string }> {
+  /** The files of a font library family to preview it with, and the words to show (#1916). */
+  async fontLibraryPreview(ref: LibraryFontRef, text = ''): Promise<{ ok: true; files: Array<{ file: string; bytes: Uint8Array; unicodeRange?: string }>; sample: string } | { ok: false; message: string }> {
     if ((ref.source !== 'bundled' && ref.source !== 'fontsource') || typeof ref.id !== 'string' || !FONTSOURCE_ID_RE.test(ref.id)) return { ok: false, message: 'That font is not in the font library.' };
     try {
-      const { bytes, sample, note } = await previewFamily(ref, { resources: resourcesDir() });
-      return { ok: true, bytes: new Uint8Array(bytes), sample, ...(note ? { note } : {}) };
+      const { files, sample } = await previewFamily(ref, { resources: resourcesDir(), text });
+      return { ok: true, files: files.map((f) => ({ file: f.file, bytes: new Uint8Array(f.bytes), ...(f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}) })), sample };
     } catch (e) {
       return { ok: false, message: e instanceof FontLibraryError ? e.message : 'The preview could not be loaded.' };
     }

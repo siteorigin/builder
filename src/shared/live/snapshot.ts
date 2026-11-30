@@ -206,11 +206,42 @@ function shareComponent(def: ComponentDefinition): LiveProjectState['components'
   return rest;
 }
 
-// A cropped picture's source (#1932) is the host's to go back to: a guest sees the picture every use shows.
-const shareAssets = (doc: AssetsDoc): LiveProjectState['assets'] => ({
-  ...doc,
-  assets: Object.fromEntries(Object.entries(doc.assets).map(([id, { originalName: _name, edit: _edit, ...asset }]) => [id, asset]))
-});
+/**
+ * A cropped picture's source (#1932) is the host's to go back to: a guest sees the picture every use shows. A font
+ * family's licence is sent once: each of its files carries the same notice, and a Japanese family's hundred-odd files
+ * would fill a frame with copies of it (#2329). The guest puts it back (withFontNotices).
+ */
+const shareAssets = (doc: AssetsDoc): LiveProjectState['assets'] => {
+  const sent = new Map<string, string>();
+  return {
+    ...doc,
+    assets: Object.fromEntries(
+      Object.entries(doc.assets).map(([id, { originalName: _name, edit: _edit, ...asset }]) => {
+        const source = asset.fontSource;
+        if (!source || typeof source.package !== 'string' || typeof source.notice !== 'string' || !source.notice) return [id, asset];
+        if (sent.get(source.package) === source.notice) return [id, { ...asset, fontSource: { ...source, notice: '' } }];
+        if (!sent.has(source.package)) sent.set(source.package, source.notice);
+        return [id, asset];
+      })
+    )
+  };
+};
+
+/** A snapshot's font notices as the host has them: each file sent without one takes its package's (shareAssets). */
+export function withFontNotices<T extends Pick<LiveProjectSnapshot, 'state'>>(snapshot: T): T {
+  const assets = snapshot.state.assets?.assets;
+  if (!assets || typeof assets !== 'object') return snapshot;
+  const notices = new Map<string, string>();
+  for (const a of Object.values(assets)) {
+    const source = a?.fontSource;
+    if (source && typeof source.package === 'string' && typeof source.notice === 'string' && source.notice && !notices.has(source.package)) notices.set(source.package, source.notice);
+  }
+  for (const a of Object.values(assets)) {
+    const source = a?.fontSource;
+    if (source && source.notice === '' && notices.has(source.package)) source.notice = notices.get(source.package)!;
+  }
+  return snapshot;
+}
 
 // Where an entry was synced or imported from (a Markdown file's name in the host's folder) is the host's own.
 const shareCollection = (c: Collection): LiveProjectState['collections'][string] => ({
