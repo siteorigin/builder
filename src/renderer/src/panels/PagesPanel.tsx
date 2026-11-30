@@ -18,6 +18,7 @@ import { goToShellPart, openArchiveLayout, openLayout, openSeoChat, selectPage, 
 import { viewIndex } from './collection-preview';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenus } from '@engine/tree';
 import { pageLanguage } from '@shared/languages';
+import { translationsToReview } from '@shared/translation-review';
 import { isDraftPage } from '@generator/index';
 import { pageArticle } from '@shared/articles';
 import { catalogueComponent } from '@catalogue/index';
@@ -1004,7 +1005,9 @@ export function PagesPanel() {
               ]
                 .filter(Boolean)
                 .join(' ');
-              const status = [isHome && 'home page', draft && 'draft, left out of the website', article && `article dated ${date}`].filter(Boolean).join(', ');
+              // Versions in other languages that changed since this one was last updated (#2127).
+              const behind = p.translationReview ? translationsToReview(st, p) : [];
+              const status = [isHome && 'home page', draft && 'draft, left out of the website', article && `article dated ${date}`, behind.length && 'translation needs review'].filter(Boolean).join(', ');
               const section = d > 0 ? place.get(id)?.parent : undefined;
               // A page listed away from the section its address belongs to says so (Move under puts it back).
               const homeSection = finding ? undefined : sectionFor(st, order, id);
@@ -1097,6 +1100,11 @@ export function PagesPanel() {
                     </span>
                     <span className="page-meta">
                       {draft && <span className="badge amber page-draft">Draft</span>}
+                      {behind.length > 0 && (
+                        <span className="badge amber page-review" title={`${behind.map((b) => b.title).join(', ')} changed since this version was last updated`}>
+                          Needs review
+                        </span>
+                      )}
                       <RouteText route={p.route} words={words} within={section ? st.pages[section].route : undefined} />
                       {isHome && <span className="page-note">Home page</span>}
                       {/* At the end of the address line, so the title keeps the row's whole width. */}

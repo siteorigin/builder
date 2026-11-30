@@ -14,6 +14,7 @@ import { requiredSite } from '@engine/required';
 import { CONTRAST_CODE, contrastPlaceOf } from '@engine/accessibility';
 import { getTheme } from '@catalogue/index';
 import { samplePlace, type SamplePlace } from '@engine/sample-content';
+import { TRANSLATION_REVIEW_CODE } from '@shared/translation-review';
 
 type FormDestination = Extract<EditorDestination, { kind: 'form' }>;
 
@@ -55,6 +56,8 @@ export function destinationForDiagnostic(state: ProjectState, d: Diagnostic): Ed
   }
   // Text made hard to read by a colour set on the element itself (or a part of it, or an element around it): its Style.
   if ((d.code === 'TEXT_CONTRAST_LOW' || d.code === 'TEXT_CONTRAST_UNVERIFIED') && d.nodeId && d.owner && (d.owner.kind === 'page' || d.owner.kind === 'shell')) return styleDestination(state, d.owner as OwnerRef, d.nodeId, d.site);
+  // A page behind a newer version of it in another language: its Translation review, with the versions to check.
+  if (d.code === TRANSLATION_REVIEW_CODE && d.owner?.kind === 'page' && Object.hasOwn(state.pages, d.owner.id)) return { kind: 'pageSeo', pageId: d.owner.id, field: 'translationReview' };
   // An image with no description, a button with no link, a link to a draft: the field that holds it, in the Inspector.
   const field = fieldDestination(state, d);
   if (field) return field;
@@ -255,7 +258,7 @@ export function destinationLabel(dest: EditorDestination): string {
     case 'siteSection':
       return dest.section === 'site-deployment' ? 'Go to Deployment' : 'Go to API endpoints';
     case 'pageSeo':
-      return dest.field === 'structuredData' ? 'Go to Structured data' : dest.field === 'pageTitle' ? 'Go to page title' : dest.field === 'canonical' ? 'Go to canonical URL' : 'Go to Search & sharing';
+      return dest.field === 'translationReview' ? 'Go to Translation review' : dest.field === 'structuredData' ? 'Go to Structured data' : dest.field === 'pageTitle' ? 'Go to page title' : dest.field === 'canonical' ? 'Go to canonical URL' : 'Go to Search & sharing';
     case 'entry':
       return dest.field === 'body' && dest.picture ? 'Go to picture' : dest.field === 'canonical' ? 'Go to canonical URL' : dest.field === 'structuredType' ? 'Go to Search & sharing' : 'Open post';
     case 'colors':

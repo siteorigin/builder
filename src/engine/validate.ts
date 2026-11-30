@@ -20,6 +20,7 @@ import { galleryFitProblem } from '@shared/gallery-field';
 import { validateRoute } from '@shared/routes';
 import { libraryFileAt, loopText, redirectRecord, redirectSourceProblem, redirectTargetProblem, resolveRedirects, type RedirectProblem } from '@shared/redirects';
 import { isLanguageCode, languageKey, pageLanguage, shownValue, translationClashMessage, translationClashes, translationMembers } from '@shared/languages';
+import { TRANSLATION_REVIEW_CODE, translationsToReview } from '@shared/translation-review';
 import { codeAxisProblems, variantIdsValid, variantOptions } from '@shared/variants';
 import { EngineError, allTrees, childLists, displayName, instancesOf, subtreeIds, templateTrees } from './tree';
 import { isShellLanguageMark } from '@shared/shell-languages';
@@ -807,7 +808,7 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
     links.push({ severity: 'error', code: 'LINK_SECTION_MISSING', message, owner: i.owner, nodeId: i.nodeId || undefined, site: JSON.stringify([i.nodeId ?? null, ...which, i.pageId ?? null, i.fragment]) });
   }
   append(links, draftLinkDiagnostics(state, keep));
-  const rest: Diagnostic[] = [...blankPageDiagnostics(state), ...headingDiagnostics(state, keep), ...unfilledImageDiagnostics(state, keep), ...formNameDiagnostics(state, keep), ...runtimeFontDiagnostics(state)];
+  const rest: Diagnostic[] = [...blankPageDiagnostics(state), ...translationReviewDiagnostics(state), ...headingDiagnostics(state, keep), ...unfilledImageDiagnostics(state, keep), ...formNameDiagnostics(state, keep), ...runtimeFontDiagnostics(state)];
   append(rest, keep.shared('paletteContrast', () => paletteContrastDiagnostics(state)));
   append(rest, pageAccessibilityDiagnostics(state, keep));
   for (const d of layoutGuardrailDiagnostics(state, undefined, keep)) rest.push(d);
@@ -869,6 +870,27 @@ function blankPageDiagnostics(state: ProjectState): Diagnostic[] {
     message: `${p.title}: this page has nothing on it, so visitors find it blank. ${p.id === state.site.homePageId ? 'Add content to it.' : 'Add content to it, keep it as a draft, or remove it.'}`,
     owner: { kind: 'page', id: p.id }
   }));
+}
+
+/**
+ * Pages whose versions in other languages changed since they were last edited or marked up to date (#2127), drafts
+ * too: a translation being readied for the website is worth keeping in step. Each names the versions it is behind.
+ */
+function translationReviewDiagnostics(state: ProjectState): Diagnostic[] {
+  return Object.values(state.pages).flatMap((p): Diagnostic[] => {
+    const newer = p && p.translationReview !== undefined ? translationsToReview(state, p) : [];
+    if (!newer.length) return [];
+    const names = listed(newer.map((n) => `${n.title} (${pageLanguage(state.site, n)})`));
+    return [
+      {
+        severity: 'warning',
+        code: TRANSLATION_REVIEW_CODE,
+        message: `${p.title}: ${names} changed since this ${pageLanguage(state.site, p)} version was last updated. Check that it still says the same, then mark it up to date.`,
+        owner: { kind: 'page', id: p.id },
+        site: 'translationReview'
+      }
+    ];
+  });
 }
 
 /** How reusable each of the project's own components is, as adviceValidation reports it last. */

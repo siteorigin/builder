@@ -7,6 +7,9 @@
 import type { PageDoc, ProjectState, TranslationReviewState } from './types';
 import { translationPeers } from './languages';
 
+/** Project health's finding for a page behind a newer version of it in another language. */
+export const TRANSLATION_REVIEW_CODE = 'TRANSLATION_REVIEW';
+
 /** One other version of a page and where this page stands with its changes. */
 export interface TranslationReviewEntry {
   page: PageDoc;

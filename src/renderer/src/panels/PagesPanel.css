@@ -74,9 +74,10 @@
   .pages-list .page-row.selected .page-aside { color: var(--text-2); }
   /* The badge size (11px, 600) on the meta line's 16px. Its amber sits on an opaque ground, so a hovered row's tint
      cannot thin it. */
-  .page-draft.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; border-radius: var(--r-sm); background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel); }
+  .page-draft.badge,
+  .page-review.badge { flex: none; height: auto; min-height: 16px; padding: 0 5px; border-radius: var(--r-sm); background: linear-gradient(var(--amber-soft), var(--amber-soft)), var(--panel); }
   /* On the selected row's tint the badge keeps a solid fill, so its small text stays readable. */
-  .pages-list .page-row.selected .page-draft { background: var(--panel); box-shadow: inset 0 0 0 1px currentColor; }
+  .pages-list .page-row.selected :is(.page-draft, .page-review) { background: var(--panel); box-shadow: inset 0 0 0 1px currentColor; }
   .pages-list mark { background: none; color: inherit; font-weight: 600; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 2px; }
   /* A row draws one guide per level it sits under, from --from to --to: the levels that go on past it run its full
      height and meet the next row's across the 2px gap without overlapping; a section's guide stops halfway down its last
