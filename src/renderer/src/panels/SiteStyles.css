@@ -109,7 +109,7 @@
   .ss-review li.ss-review-all { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 6px 0 2px; }
   .ss-review-all .btn { margin-left: -8px; }
   .ss-review-all .btn svg { width: 13px; height: 13px; }
-  .ss-review-undo { color: var(--text-3); white-space: nowrap; }
+  .ss-review-undo { color: var(--text-3); }
   .ss-review-vals { grid-column: 1; color: var(--text-2); overflow-wrap: anywhere; }
   .ss-review-was { color: var(--text-3); }
   .ss-review-vals .ss-chip { display: inline-block; width: 10px; height: 10px; margin-right: 4px; vertical-align: -1px; }

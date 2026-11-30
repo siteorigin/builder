@@ -117,6 +117,7 @@ const LOOK: Record<OperationType, Look> = {
   'instance.swapComponent': 'owner',
   'token.set': 'shared',
   'token.setColorScheme': 'shared',
+  'token.resetAll': 'shared',
   'token.create': 'shared',
   'token.rename': 'none',
   'token.remove': 'shared',

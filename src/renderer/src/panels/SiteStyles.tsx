@@ -12,7 +12,7 @@ import { comparePackVersions, PACK_VERSION_RE } from '@catalogue/pack';
 import { usePackPreview } from '../components/PackPreview';
 import { installedFonts } from '@catalogue/fonts';
 import { activePairing, activeTypeScale, availablePairings, pairingOps, scaleRoles, sizeAtWidth, typeScale, typeScaleOps, TYPE_SCALE_CHOICES, type TypeScaleChoice } from '@shared/type-scale';
-import { tokenResetOrder, tokenUsePlaces, type TokenUsePlaces } from '@engine/tokens';
+import { tokenUsePlaces, type TokenUsePlaces } from '@engine/tokens';
 import { api, applyOps, claimRefusals, commitOps, dismissToast, getState, setState, shownAt, toast, undoAction, undoAvailable, useStore } from '../store';
 import { openSiteStyles } from '../lib/actions';
 import { afterEditsSettle } from '../lib/pending';
@@ -1273,14 +1273,15 @@ export function SiteStyles() {
   const urlSinceExport = !!publicUrl(site) && !!lastSite?.notes?.some((n) => n.destination?.kind === 'site' && n.destination.field === 'baseUrl');
   const updSite = (patch: Record<string, unknown>) => void applyOps([{ type: 'site.update', ...patch }], 'Update site settings');
   const changedIds = tokens.map((t) => t.id).filter(changed);
-  // Theme styles only: an override on one of your own styles is its value in use, with no theme value under it.
-  const savedIds = Object.keys(overrides).filter((id) => theme.tokens.some((t) => t.id === id));
+  // A dark palette that was made (shown, or kept while the site has one palette) is made again by Reset all. Colours
+  // only brought by imported components, for a palette never turned on, are not one.
+  const remakesDark = !!st.tokens.darkOverrides && !st.tokens.darkPending;
   const resetAll = (e: React.MouseEvent<HTMLButtonElement>) => {
     const panel = e.currentTarget.closest('.ss');
     const trigger = e.currentTarget;
     const n = changedIds.length;
-    // In an order that never passes through a loop: each reset is checked as it is made.
-    void applyOps(tokenResetOrder(st, savedIds).map((id) => ({ type: 'token.set' as const, tokenId: id, value: null })), 'Use theme defaults').then((ok) => ok && say(`${plural(n, 'change', 'changes')} put back to ${theme.name}. You can undo this.`));
+    // It resets whatever the project holds, so it is refused if that moved on from what Review listed.
+    void applyOps([{ type: 'token.resetAll' }], 'Use theme defaults', undefined, snap.revision).then((ok) => ok && say(`${plural(n, 'change', 'changes')} put back to ${theme.name}.${remakesDark ? ' Dark colors remade from the light ones.' : ''} You can undo this.`));
     // The changes bar goes with the reset: focus moves to the theme, the next thing down, not back to the top.
     refocus(trigger, null, null, () => panel?.querySelector<HTMLElement>('.ss-theme-change, .ss-color.compact input.ss-hex') ?? panel?.querySelector<HTMLElement>('.insp-jump button') ?? null);
   };
@@ -2075,11 +2076,13 @@ export function SiteStyles() {
               {reviewing && (
                 <li className="ss-review-all">
                   {/* The bulk reset lives with the list it acts on, and names the values it goes back to. */}
-                  <button className="btn btn-sm btn-ghost" onClick={resetAll}>
+                  <button className="btn btn-sm btn-ghost" aria-describedby={`${reviewId}-undo`} onClick={resetAll}>
                     <RotateCcw />
                     Reset all to {theme.name}
                   </button>
-                  <span className="ss-review-undo">You can undo this.</span>
+                  <span className="ss-review-undo" id={`${reviewId}-undo`}>
+                    {remakesDark ? `Also remakes the ${dual ? '' : 'saved '}dark colors, including ones you changed. ` : ''}You can undo this.
+                  </span>
                 </li>
               )}
             </ul>

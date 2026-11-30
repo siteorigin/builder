@@ -410,6 +410,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
           op.mode === 'single' ? 'Gave the site one color palette' : `Gave the site a dark palette${op.mode === 'toggle' ? ' with a Light/Dark switch in the header' : ' that follows the visitor\'s device'}${op.regenerate ? ', made afresh' : ''}`,
           view({ kind: 'siteStyles', section: 'tok-color', ...(op.mode === 'single' ? {} : { scheme: 'dark' as const }) })
         );
+      case 'token.resetAll':
+        return plain(op, 'Put the site styles back to the theme', view({ kind: 'siteStyles', section: 'tok-basics' }));
       case 'token.create':
         return plain(op, `Added the site style ${quoted(op.label)}`, typeof res.tokenId === 'string' ? styleView(res.tokenId) : view({ kind: 'siteStyles', section: 'tok-custom' }));
       case 'token.rename':

@@ -150,7 +150,7 @@ const LABELS: { [K in ToolName]: (args: Args, ctx: LabelContext) => string } = {
     const created = ops.find((o) => o.type === 'page.create');
     if (created) return `Adding ${text(created.title) || 'a'} page`;
     if (ops.some((o) => o.owner?.kind === 'shell')) return 'Updating shared navigation';
-    if (ops.some((o) => o.type === 'token.set')) return 'Updating site styles';
+    if (ops.some((o) => o.type === 'token.set' || o.type === 'token.resetAll')) return 'Updating site styles';
     if (ops.some((o) => o.type === 'node.insert')) return 'Adding sections';
     if (ops.some((o) => o.type === 'node.setStyle')) return 'Adjusting styles';
     return 'Updating content';

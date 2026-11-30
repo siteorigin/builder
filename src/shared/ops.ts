@@ -780,6 +780,9 @@ export const OPERATION_SCHEMAS = {
       regenerate: z.boolean().optional().describe('Make the dark palette afresh from the light one, replacing its colors. It is made automatically the first time it is turned on.')
     })
     .describe('Choose whether the website has a dark palette for visitors. Edit its colors with token.set and scheme "dark".'),
+  'token.resetAll': z
+    .object({ type: z.literal('token.resetAll') })
+    .describe('Put every theme style back to its theme value in one step. A dark palette that has been made is made afresh from the restored light colors, replacing all of its colors. Your own styles keep their light values.'),
   'token.create': z.object({
     type: z.literal('token.create'),
     group: z.enum(['color', 'font', 'text', 'space', 'container', 'radius', 'shadow', 'border']),

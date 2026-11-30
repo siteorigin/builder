@@ -65,6 +65,7 @@ export const COLLABORATOR_OPERATIONS = [
   'instance.swapComponent',
   'token.set',
   'token.setColorScheme',
+  'token.resetAll',
   'token.create',
   'token.rename',
   'token.remove',
