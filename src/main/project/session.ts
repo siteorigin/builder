@@ -4404,9 +4404,13 @@ export class ProjectSession extends EventEmitter {
       // Any authored code that is new or changed must pass the safety checks before it can be saved. Imports
       // are followed into the components as they will be once this batch is saved, whichever order it made them in.
       const resolve = componentSources(next.components);
-      // A package's code was written by someone else, for another project: it is held to the assistant's policy, and may
-      // import only what the package brought (as saved, or as the app generates it here) and the runtime the site has.
+      // A package's code was written by someone else, for another project. Brought in by the editor with Developer mode on,
+      // once the author has said to let its code in (#2233), it is held to the rules a developer's own code is; any other
+      // way (an AI run's insert) to the assistant's policy. Either way it may import only what the package brought (its
+      // components as saved, or as the app generates them here, and its helper files) and the runtime the site has.
       const brought = importing ? this.importedComponents(next, ops, results) : null;
+      const strictCode = opts.source === 'ai' || (importing && (opts.codeAllowed !== true || !!opts.runId));
+      const helpers = new Set(importing ? (opts.componentImport?.pkg.files ?? []).map((f) => f.path) : []);
       let built: Map<string, string> | null = null;
       if (brought) {
         try {
@@ -4430,7 +4434,7 @@ export class ProjectSession extends EventEmitter {
         // theme refresh among them), or code the app ships.
         const manifest = designCalled(next, def) ? { ...def, designFile: true } : def;
         const axesOnly = async () => {
-          const errors = [...((await codeAxisPropProblems(def.source!, def.variantAxes)) ?? []), ...((await codeManifestProblems(def.source!, manifest, opts.source === 'ai' || importing)) ?? [])].filter((p) => p.severity === 'error');
+          const errors = [...((await codeAxisPropProblems(def.source!, def.variantAxes)) ?? []), ...((await codeManifestProblems(def.source!, manifest, strictCode)) ?? [])].filter((p) => p.severity === 'error');
           return errors.length ? ({ ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: `The code for "${def.name}" has problems: ${errors.map((e) => (e.line ? `line ${e.line}: ` : '') + e.message).join(' ')}`, recoverable: true, details: errors } } as const) : null;
         };
         if (was?.source === def.source) {
@@ -4467,11 +4471,11 @@ export class ProjectSession extends EventEmitter {
           continue;
         }
         // Code the AI writes is held to a stricter policy than code a developer writes, and so is an installed pack's
-        // own code, which nobody here wrote or reviewed.
+        // own code, which nobody here wrote or reviewed, and a package's brought in any other way than the editor's (above).
         const installed = def.owner === 'theme' && listThemes().some((t) => t.source === 'user' && t.components.some((c) => c.id === def.id));
         const errors = (
           await checkSvelteSource(def.source, {
-            strict: opts.source === 'ai' || installed || importing,
+            strict: strictCode || installed,
             filename: def.sourcePath,
             tokens: projectTokenVars(next),
             packages: await declared(),
@@ -4482,7 +4486,7 @@ export class ProjectSession extends EventEmitter {
             resolve: files ? (p: string) => (files.has(p) ? resolve(p) : undefined) : resolve,
             // Every file it imports is there once the change lands: compiling it alone never notices one missing.
             ...(files && built
-              ? { author: 'Code in a component package', generated: (p: string) => files.has(p), modules: (p: string) => files.has(p) || (p.startsWith('src/lib/siteorigin/runtime/') && built!.has(p)) }
+              ? { author: 'Code in a component package', generated: (p: string) => files.has(p), modules: (p: string) => files.has(p) || helpers.has(p) || (p.startsWith('src/lib/siteorigin/runtime/') && built!.has(p)) }
               : { modules: (modules ??= this.projectModules(next)) })
           })
         ).filter((p) => p.severity === 'error');

@@ -449,6 +449,66 @@ async function replaced(abs: string, was: FileId): Promise<boolean> {
   }
 }
 
+/** What landPackageFiles made, for an import that does not land to take away again. */
+export interface LandedFiles {
+  /** The paths it made, which were not in the project before. */
+  made: string[];
+  /** Take away what it made, while each file still holds what it wrote and each folder is still empty. */
+  discard: () => Promise<void>;
+}
+
+/**
+ * Bring a component package's helper files into the project (#2233), each at its own path, never over anything there:
+ * one already there holding the same text is the package's file already, and one holding other text refuses the lot
+ * before anything is written. Every path is checked as the workspace checks a new file's, folders reached without
+ * links and spelled as the disk spells them. A write that fails part way takes away what it made.
+ */
+export async function landPackageFiles(dir: string, files: ReadonlyArray<{ path: string; text: string }>, fence: (write: () => Promise<void>) => Promise<boolean>): Promise<({ ok: true } & LandedFiles) | Refused> {
+  const mine = () => false;
+  const fresh: Array<{ path: string; data: Buffer }> = [];
+  for (const f of files) {
+    const refused = namePolicy(f.path, mine);
+    if (refused) return refused;
+    const found = await checkedFile(dir, f.path);
+    if (found.ok) {
+      const read = await readChecked(f.path, found.abs, found.st);
+      if (!read.ok) return read;
+      if (editorText(read.bytes) !== f.text.replace(/\r\n?/g, '\n')) return refuse('exists', `${f.path} is already in this project, with other code. Rename or remove it, then import again.`);
+      continue;
+    }
+    if (found.reason !== 'gone') return found;
+    fresh.push({ path: f.path, data: Buffer.from(f.text, 'utf8') });
+  }
+  const made: Array<{ abs: string; id: FileId }> = [];
+  const folders: string[] = [];
+  const discard = async () => {
+    for (const m of made.splice(0).reverse()) if (await stillThere(m.abs, m.id)) await fs.rm(m.abs, { force: true }).catch(() => undefined);
+    await unmake(folders.splice(0));
+  };
+  let outcome: Refused | null = refuse('closed', 'The project was closed before the component could be imported.');
+  const fenced = await fence(async () => {
+    try {
+      for (const f of fresh) {
+        const folder = await folderFor(dir, f.path, folders);
+        if (!folder.ok) return void (outcome = folder);
+        const abs = join(folder.abs, f.path.slice(f.path.lastIndexOf('/') + 1));
+        const id = await writeNew(abs, f.data);
+        if (!id) return void (outcome = refuse('exists', `${f.path} was made in this project while the component was being imported. Import it again.`));
+        made.push({ abs, id });
+        await syncDir(folder.abs).catch(() => undefined);
+      }
+      outcome = null;
+    } catch (e) {
+      outcome = refuse('refused', `its files could not be written: ${(e as Error).message}`);
+    }
+  });
+  if (!fenced || outcome) {
+    await discard();
+    return outcome ?? refuse('closed', 'The project was closed before the component could be imported.');
+  }
+  return { ok: true, made: fresh.map((f) => f.path), discard };
+}
+
 /**
  * Create one of the project's own code files at `path`, never over anything there, in folders made as needed. It starts
  * as starterText says. Checked again inside the fence, just before anything is made: the opening, and that the app

@@ -9,6 +9,7 @@
 import { z } from 'zod';
 import type { ComponentDefinition, TextStyleValue, TokenGroup, TokenValue } from './types';
 import { FONT_FAMILY_RE } from './fonts';
+import { MAX_CODE_FILE_BYTES, codePathProblem } from './code-workspace';
 
 export const COMPONENT_PACKAGE_FORMAT = 'siteorigin.component';
 /** The package format. A newer one is refused by name, so an older app never misreads it. */
@@ -27,6 +28,10 @@ const MAX_PACKAGE_TOKENS = 400;
 const MAX_PACKAGE_IMAGES = 100;
 /** Font families one package names. */
 export const MAX_PACKAGE_FONTS = 100;
+/** Helper files one package carries (#2233): the project's own modules under src/lib/ its code imports. */
+export const MAX_PACKAGE_FILES = 100;
+/** All of a package's helper files together, in UTF-8 bytes. */
+export const MAX_PACKAGE_FILES_BYTES = 4 * 1024 * 1024;
 /** How deep a package's JSON may nest. Real definitions stay far shallower; this only stops a runaway file. */
 const MAX_DEPTH = 64;
 
@@ -77,6 +82,26 @@ export interface PackageImage {
   altSuggestion?: string;
 }
 
+/**
+ * One of the project's own code files the package's code imports (#2233): a helper under src/lib/, outside the folder
+ * the app keeps, with its text as the code workspace reads it. It lands at the same path wherever the package goes.
+ */
+export interface PackageFile {
+  /** Project-relative, under src/lib/. */
+  path: string;
+  text: string;
+}
+
+/** Why `path` can never be a helper file a package carries, or null when it may be. */
+export function packageFilePathProblem(path: string): string | null {
+  if (!path.startsWith('src/lib/')) return `${path} is not under src/lib/`;
+  const problem = codePathProblem(path);
+  if (problem) return `${path}: ${problem}`;
+  // A package.json would change how every file beside it is resolved.
+  if (/(^|\/)package\.json$/i.test(path)) return `${path} would change how the project's other files load`;
+  return null;
+}
+
 export interface ComponentPackage {
   format: typeof COMPONENT_PACKAGE_FORMAT;
   version: number;
@@ -94,6 +119,8 @@ export interface ComponentPackage {
    * importing it is told which of them it doesn't have. Absent when it uses none.
    */
   fonts?: string[];
+  /** The project's own helper files its code imports (#2233), each once. Absent when it imports none. */
+  files?: PackageFile[];
 }
 
 /** The names a package may never use as keys, anywhere: they would reach object prototypes. */
@@ -182,8 +209,14 @@ const packageSchema = z.object({
       })
     )
     .max(MAX_PACKAGE_IMAGES),
-  fonts: z.array(z.string().regex(FONT_FAMILY_RE)).max(MAX_PACKAGE_FONTS).optional()
+  fonts: z.array(z.string().regex(FONT_FAMILY_RE)).max(MAX_PACKAGE_FONTS).optional(),
+  files: z
+    .array(z.object({ path: z.string().max(1024), text: z.string().max(MAX_CODE_FILE_BYTES) }))
+    .max(MAX_PACKAGE_FILES)
+    .optional()
 });
+
+const utf8Bytes = (s: string) => new TextEncoder().encode(s).length;
 
 /** A package file that cannot be imported, with the reason in words the author can act on. */
 export class PackageError extends Error {}
@@ -229,7 +262,21 @@ export function decodeComponentPackage(text: string): ComponentPackage {
   unique(pkg.tokens.map((t) => t.id), 'site style');
   unique(pkg.images.map((i) => i.id), 'image');
   unique((pkg.fonts ?? []).map((f) => f.toLowerCase()), 'font');
+  unique((pkg.files ?? []).map((f) => f.path.toLowerCase()), 'file');
   if (!pkg.definitions.some((d) => d.id === pkg.rootId)) refuse('the component it is for is missing from it.');
+  let codeBytes = 0;
+  const folded = new Set((pkg.files ?? []).map((f) => f.path.toLowerCase()));
+  for (const f of pkg.files ?? []) {
+    const problem = packageFilePathProblem(f.path);
+    if (problem) refuse(`it carries a file a package can't bring (${problem}).`);
+    const bytes = utf8Bytes(f.text);
+    if (f.text.includes('\0') || bytes > MAX_CODE_FILE_BYTES) refuse(`it carries ${f.path}, which is not a code file a package can bring.`);
+    codeBytes += bytes;
+    // A file and a folder of the same name can't both land.
+    const parts = f.path.toLowerCase().split('/');
+    for (let i = 3; i < parts.length; i++) if (folded.has(parts.slice(0, i).join('/'))) refuse(`it carries ${parts.slice(0, i).join('/')} both as a file and as a folder.`);
+  }
+  if (codeBytes > MAX_PACKAGE_FILES_BYTES) refuse(`its code files add up to more than ${MAX_PACKAGE_FILES_BYTES / 1024 / 1024} MB.`);
   let bytes = 0;
   for (const img of pkg.images) bytes += Math.floor((img.data.length * 3) / 4) - (img.data.endsWith('==') ? 2 : img.data.endsWith('=') ? 1 : 0);
   if (bytes > MAX_PACKAGE_IMAGES_BYTES) refuse(`its images add up to more than ${MAX_PACKAGE_IMAGES_BYTES / 1024 / 1024} MB.`);

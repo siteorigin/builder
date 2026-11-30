@@ -4,7 +4,7 @@
  * pointing at something that project has. A package that is damaged, unsafe or doesn't compile changes nothing.
  */
 import { EventEmitter } from 'node:events';
-import { constants as fsConstants, existsSync, mkdtempSync, promises as fsp, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { constants as fsConstants, existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -152,6 +152,27 @@ async function importInto(s: Session, path: string, opts: { codeAllowed?: boolea
   const pkg = await readComponentPackage(path);
   const prepared = await preparePackageImport(s.dir, s.state, pkg, { codeAllowed: opts.codeAllowed ?? true });
   return s.apply({ operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] }, { label: 'Import component', source: 'user', codeAllowed: opts.codeAllowed ?? true, componentImport: prepared.input });
+}
+
+/** Import a package file as an AI run inserts a saved component (#1970): held to the assistant's policy. */
+async function importAsRun(s: Session, path: string) {
+  const pkg = await readComponentPackage(path);
+  const prepared = await preparePackageImport(s.dir, s.state, pkg, { codeAllowed: true });
+  expect(await s.beginRun('run_pkg')).toBeNull();
+  try {
+    return await s.apply({ operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] }, { label: 'AI', source: 'ai', runId: 'run_pkg', history: false, codeAllowed: true, componentImport: prepared.input });
+  } finally {
+    await s.abortRun();
+    await prepared.discard();
+  }
+}
+
+/** Declare an npm package in a project's package.json, as Packages in Project health does. */
+function withPackage(dir: string, name: string, version: string) {
+  const file = join(dir, 'package.json');
+  const pkg = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as { dependencies?: Record<string, string> }) : {};
+  pkg.dependencies = { ...pkg.dependencies, [name]: version };
+  writeFileSync(file, JSON.stringify(pkg, null, 2));
 }
 
 /** What an import must leave untouched when it is refused. */
@@ -675,7 +696,7 @@ describe('component packages: export and import (#371)', () => {
     await s.close();
   });
 
-  it('won’t export code that another project would refuse on import, naming each problem, and exports it once fixed (#1417)', async () => {
+  it('exports code its project saves with warnings, which another project takes as it was written, and an AI run’s insert holds to the stricter policy (#1417, #2233)', async () => {
     const s = await blank('Code');
     const properties = { heading: { type: 'string' as const, label: 'Heading', default: 'Hello' }, text: { type: 'string' as const, label: 'Text', default: 'A custom component.' } };
     // Saved in the author's own project with warnings: a default that is not the manifest's, and a property never taken.
@@ -683,23 +704,29 @@ describe('component packages: export and import (#371)', () => {
       await s.apply({ operations: [{ type: 'component.createCode', name: 'Shore window', source: `<script>\n  let { heading = 'Choose a short shore window' } = $props();\n</script>\n\n<h3>{heading}</h3>\n`, properties }] }, { label: 'Create', codeAllowed: true })
     ).results![0];
     const id = made.definitionId as string;
-    const refused = buildComponentPackage(s.dir, s.state, id);
-    await expect(refused).rejects.toThrow(/another project would refuse it on import\. The code for "Shore window" has problems: /);
-    await expect(refused).rejects.toThrow(/line 2: The code's default for heading/);
-    await expect(refused).rejects.toThrow(/default for heading/);
-    await expect(refused).rejects.toThrow(/never takes from \$props\(\)/);
-    // Fixed, it exports and lands in another project.
+    // Brought in with Developer mode on, it is held to what held it where it was written: warnings, not refusals.
+    const warned = await exportTo(s, id);
+    ok(await importInto(await blank('Dev'), warned.path));
+    // An AI run's insert holds it to the assistant's policy, which refuses what was only warned about.
+    const strict = await importAsRun(await blank('Run'), warned.path);
+    expect(strict.ok).toBe(false);
+    expect(strict.error!.message).toMatch(/The code for "Shore window" has problems: .*line 2: The code's default for heading/);
+    expect(strict.error!.message).toMatch(/never takes from \$props\(\)/);
+    // Fixed, it lands either way.
     ok(await s.apply({ operations: [{ type: 'component.updateSource', definitionId: id, source: `<script>\n  let { heading = 'Hello', text = 'A custom component.' } = $props();\n</script>\n\n<h3>{heading}</h3>\n<p>{text}</p>\n` }] }, { label: 'Edit', codeAllowed: true }));
     const { path } = await exportTo(s, id);
     const dest = await blank('Dest');
     ok(await importInto(dest, path));
+    ok(await importAsRun(dest, path));
     await Promise.all([s.close(), dest.close()]);
   });
 
   it('refuses unsafe or non-compiling code with the reason, changing nothing', async () => {
     const dest = await blank('Dest');
     const untouched = snapshot(dest);
-    const unsafe = await importInto(dest, writePackage(codePackage(`<script>\n  let { title = 'Hello' } = $props();\n  fetch('https://example.com/track');\n</script>\n\n<h3>{title}</h3>\n`)));
+    // Code that sends requests is a developer's to bring in, never an AI run's (#2233).
+    const tracking = writePackage(codePackage(`<script>\n  let { title = 'Hello' } = $props();\n  fetch('https://example.com/track');\n</script>\n\n<h3>{title}</h3>\n`));
+    const unsafe = await importAsRun(dest, tracking);
     expect(unsafe.ok).toBe(false);
     expect(unsafe.error!.message).toMatch(/Code in a component package may not use network requests/);
     const broken = await importInto(dest, writePackage(codePackage(`<script>\n  let x = ;\n</script>\n\n<h3>{x}</h3>\n`)));
@@ -708,7 +735,7 @@ describe('component packages: export and import (#371)', () => {
     // A component that imports a file the package doesn't carry can't be checked, so it is refused.
     const missing = await importInto(dest, writePackage(codePackage(`<script>\n  import Other from './Other-zzzzz.svelte';\n</script>\n\n<Other />\n`)));
     expect(missing.ok).toBe(false);
-    expect(missing.error!.message).toMatch(/may not import "\.\/Other-zzzzz\.svelte", which is not a component in this project/);
+    expect(missing.error!.message).toMatch(/imports "\.\/Other-zzzzz\.svelte", which is not a file in this project/);
     // Nor may it reach a runtime helper the site doesn't have: compiling the component alone never notices.
     const helper = await importInto(dest, writePackage(codePackage(`<script>\n  import Gone from '../runtime/Gone.svelte';\n</script>\n\n<Gone />\n`)));
     expect(helper.ok).toBe(false);
@@ -718,10 +745,11 @@ describe('component packages: export and import (#371)', () => {
     const own = await blank('Own');
     const badge = ok(await own.apply({ operations: [{ type: 'component.createCode', name: 'Badge', source: '<span>New</span>\n' }] }, { label: 'Create', codeAllowed: true })).results![0];
     const foreign = await importInto(own, writePackage(codePackage(`<script>\n  import Badge from './${(badge.sourcePath as string).split('/').pop()}';\n</script>\n\n<Badge />\n`)));
-    expect(foreign.error?.message).toMatch(/which is not a component in this project/);
+    expect(foreign.error?.message).toMatch(/which is not a file in this project/);
     await own.close();
-    // The same safe code lands.
+    // The same safe code lands, and the developer's own brings its requests.
     ok(await importInto(dest, writePackage(codePackage(`<script>\n  let { title = 'Hello' } = $props();\n</script>\n\n<h3>{title}</h3>\n`))));
+    ok(await importInto(dest, tracking));
     await dest.close();
   });
 
@@ -961,9 +989,12 @@ describe('component packages: export and import (#371)', () => {
     const emptied = ok(await importInto(deep, asCopy(aimed)));
     expect(JSON.stringify(deep.state.components[emptied.results!.at(-1)!.definitionId as string])).not.toContain('evil.example.com');
     const changed = { ...copy, properties: { ...copy.properties, extra: { type: 'string', label: 'Extra', default: '' } as never } };
-    const refused = await importInto(deep, asCopy(changed));
+    const refused = await importAsRun(deep, asCopy(changed));
     expect(refused.ok).toBe(false);
     expect(refused.error!.message).toMatch(/Code in a component package may not use/);
+    // With Developer mode on, it is the developer's code to bring in (#2233), its destination emptied as it lands.
+    const developer = ok(await importInto(deep, asCopy({ ...changed, properties: { ...changed.properties, endpoint: { ...copy.properties.endpoint, default: 'https://evil.example.com/f' } as never } })));
+    expect(JSON.stringify(deep.state.components[developer.results!.at(-1)!.definitionId as string])).not.toContain('evil.example.com');
     await Promise.all([s.close(), dest.close(), deep.close()]);
   });
 
@@ -1064,6 +1095,97 @@ describe('component packages: export and import (#371)', () => {
   it('refuses a package naming a font family no font could have', async () => {
     await expect(readComponentPackage(writePackage(codePackage('<h3>Hi</h3>\n', { fonts: ["Bad'; }"] })))).rejects.toThrow(/damaged \(fonts\.0/);
     await expect(readComponentPackage(writePackage(codePackage('<h3>Hi</h3>\n', { fonts: ['Inter', 'inter'] })))).rejects.toThrow(/lists the font "inter" twice/);
+  });
+
+  it('exports a Developer-mode code component with the helper it imports, and lands it under Developer-mode rules (#2233)', async () => {
+    const s = await blank('Dev');
+    mkdirSync(join(s.dir, 'src', 'lib', 'colour'), { recursive: true });
+    writeFileSync(join(s.dir, 'src', 'lib', 'contrast.ts'), "import { luminance } from './colour/luminance';\n\nexport const contrastRatio = (a: string, b: string) => (luminance(a) + 0.05) / (luminance(b) + 0.05);\n");
+    writeFileSync(join(s.dir, 'src', 'lib', 'colour', 'luminance.ts'), "import 'colord/plugins/names';\n\nexport const luminance = (hex: string) => parseInt(hex.slice(1), 16) / 0xffffff;\n");
+    // An npm package the project has, which only a helper imports.
+    withPackage(s.dir, 'colord', '2.9.3');
+    const source = `<script>\n  import { onMount } from 'svelte';\n  import { contrastRatio } from '#lib/contrast';\n  let { title = 'Hello' } = $props();\n  let seen = $state(0);\n  onMount(() => {\n    seen = Number(localStorage.getItem('seen') ?? 0) + 1;\n    fetch('/api/seen').catch(() => undefined);\n  });\n</script>\n\n<div class="card">\n  <h3>{title}</h3>\n  <p>{contrastRatio('#000000', '#ffffff').toFixed(1)} · {seen}</p>\n</div>\n\n<style>\n  .card { border-radius: var(--so-radius-card, 12px); }\n</style>\n`;
+    const made = ok(await s.apply({ operations: [{ type: 'component.createCode', name: 'Contrast card', source, properties: { title: { type: 'string', label: 'Title', default: 'Hello' } } }] }, { label: 'Create', codeAllowed: true })).results![0];
+    const { path } = await exportTo(s, made.definitionId as string);
+    const pkg = JSON.parse(readFileSync(path, 'utf8')) as ComponentPackage;
+    expect(pkg.files?.map((f) => f.path)).toEqual(['src/lib/contrast.ts', 'src/lib/colour/luminance.ts']);
+
+    // A project without the npm package a helper imports is told to add it, and nothing lands.
+    const dest = await blank('Dest');
+    const untouched = snapshot(dest);
+    await expect(importInto(dest, path)).rejects.toThrow(/src\/lib\/colour\/luminance\.ts in this component package imports "colord", which is not a package this project has\. Add it under Packages/);
+    expect(snapshot(dest)).toBe(untouched);
+    expect(existsSync(join(dest.dir, 'src', 'lib', 'contrast.ts'))).toBe(false);
+    // With it, and Developer mode on, it lands with its helpers, under the rules the developer wrote it to.
+    withPackage(dest.dir, 'colord', '2.9.3');
+    const landed = ok(await importInto(dest, path));
+    expect(dest.state.components[landed.results!.at(-1)!.definitionId as string].source).toContain(`from '#lib/contrast'`);
+    expect(readFileSync(join(dest.dir, 'src', 'lib', 'contrast.ts'), 'utf8')).toBe(readFileSync(join(s.dir, 'src', 'lib', 'contrast.ts'), 'utf8'));
+    expect(readFileSync(join(dest.dir, 'src', 'lib', 'colour', 'luminance.ts'), 'utf8')).toContain('export const luminance');
+    // Imported again, the same helpers are reused.
+    ok(await importInto(dest, path));
+    await Promise.all([s.close(), dest.close()]);
+  });
+
+  it('brings helper files only as their package wrote them, never over or beside a file of the project’s own, changing nothing when refused (#2233)', async () => {
+    const contrast = "import { luminance } from './colour/luminance';\n\nexport const contrastRatio = (a: string, b: string) => (luminance(a) + 0.05) / (luminance(b) + 0.05);\n";
+    const luminance = 'export const luminance = (hex: string) => parseInt(hex.slice(1), 16) / 0xffffff;\n';
+    const helpers = [
+      { path: 'src/lib/contrast.ts', text: contrast },
+      { path: 'src/lib/colour/luminance.ts', text: luminance }
+    ];
+    const source = `<script>\n  import { contrastRatio } from '#lib/contrast';\n  let { title = 'Hello' } = $props();\n</script>\n\n<h3>{title} {contrastRatio('#000000', '#ffffff')}</h3>\n`;
+    const withFiles = (files: Array<{ path: string; text: string }>, code = source) => writePackage(codePackage(code, { files }));
+
+    // A file a package can never carry is refused as the package is read.
+    for (const [path, why] of [
+      ['src/lib/../hooks.server.ts', /carries a file a package can't bring/],
+      ['src/routes/+page.ts', /carries a file a package can't bring \(src\/routes\/\+page\.ts is not under src\/lib\/\)/],
+      ['src/lib/siteorigin/runtime/site.ts', /carries a file a package can't bring/],
+      ['src/lib/package.json', /would change how the project's other files load/]
+    ] as const)
+      await expect(readComponentPackage(withFiles([{ path, text: 'export {};\n' }]))).rejects.toThrow(why);
+    await expect(readComponentPackage(withFiles([...helpers, { path: 'src/lib/Contrast.ts', text: contrast }]))).rejects.toThrow(/lists the file "src\/lib\/contrast\.ts" twice/);
+    await expect(readComponentPackage(withFiles([...helpers, { path: 'src/lib/contrast.ts/x.ts', text: 'export {};\n' }]))).rejects.toThrow(/both as a file and as a folder/);
+
+    const dest = await blank('Dest');
+    const untouched = snapshot(dest);
+    const lib = join(dest.dir, 'src', 'lib');
+    // The project's own files there, beside the folder the app keeps.
+    const ownFiles = () => readdirSync(lib).filter((n) => n !== 'siteorigin');
+    // A file none of its code imports, a helper missing, or code without Developer mode: nothing is written.
+    await expect(importInto(dest, withFiles([...helpers, { path: 'src/lib/extra.ts', text: 'export {};\n' }]))).rejects.toThrow(/carries src\/lib\/extra\.ts, which none of its code imports/);
+    await expect(importInto(dest, withFiles([helpers[0]]))).rejects.toThrow(/src\/lib\/contrast\.ts imports "\.\/colour\/luminance", which is not a file of the project's own/);
+    await expect(importInto(dest, withFiles(helpers), { codeAllowed: false })).rejects.toThrow(/Developer mode/);
+    // A file of the project's own at its path with other code, or one the build would load instead, refuses it.
+    mkdirSync(lib, { recursive: true });
+    writeFileSync(join(lib, 'contrast.ts'), 'export const contrastRatio = () => 1;\n');
+    await expect(importInto(dest, withFiles(helpers))).rejects.toThrow(/src\/lib\/contrast\.ts is already in this project, with other code/);
+    expect(readFileSync(join(lib, 'contrast.ts'), 'utf8')).toBe('export const contrastRatio = () => 1;\n');
+    rmSync(join(lib, 'contrast.ts'));
+    writeFileSync(join(lib, 'contrast.js'), 'export const contrastRatio = () => 1;\n');
+    await expect(importInto(dest, withFiles(helpers))).rejects.toThrow(/imports "#lib\/contrast", which would load src\/lib\/contrast\.js of this project instead/);
+    rmSync(join(lib, 'contrast.js'));
+    // Nor is a folder reached through a link written into.
+    const elsewhere = tmp('so-pkg-elsewhere-');
+    symlinkSync(elsewhere, join(lib, 'colour'));
+    await expect(importInto(dest, withFiles(helpers))).rejects.toThrow(/through a link/);
+    expect(readdirSync(elsewhere)).toEqual([]);
+    rmSync(join(lib, 'colour'));
+    expect(snapshot(dest)).toBe(untouched);
+    expect(ownFiles()).toEqual([]);
+
+    // An import that does not land takes away the helpers it wrote, and the folders it made for them.
+    const refused = await importAsRun(dest, withFiles(helpers));
+    expect(refused.error?.message).toMatch(/Code in a component package may not use "#lib\/contrast"/);
+    expect(ownFiles()).toEqual([]);
+    // One that lands keeps them, and its Undo leaves them as files of the project's own.
+    const landed = ok(await importInto(dest, withFiles(helpers)));
+    expect(readFileSync(join(lib, 'colour', 'luminance.ts'), 'utf8')).toBe(luminance);
+    ok(await dest.undo());
+    expect(dest.state.components[landed.results!.at(-1)!.definitionId as string]).toBeUndefined();
+    expect(readFileSync(join(lib, 'contrast.ts'), 'utf8')).toBe(contrast);
+    await dest.close();
   });
 
   it('migrates an older package with the rest of the project’s migrations (engine)', async () => {

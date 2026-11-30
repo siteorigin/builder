@@ -343,7 +343,7 @@ describe('the library through the app (#372)', () => {
     return c;
   }
 
-  it('neither exports nor saves code another project would refuse, keeping the copy saved before (#1417)', async () => {
+  it('neither exports nor saves code another project could not take, keeping the copy saved before (#1417, #2233)', async () => {
     env.userData = tmp('so-lib-userdata-');
     await updateSettings({ developerMode: true });
     const properties = { heading: { type: 'string', label: 'Heading', default: 'Hello' } };
@@ -356,17 +356,20 @@ describe('the library through the app (#372)', () => {
     const files = () => readdirSync(library, { recursive: true }).map(String).sort().map((f) => [f, readFileSync(join(library, f), 'utf8')]);
     const before = await store.listSaved(library);
     const kept = files();
-    // A default the author's project only warns about: a project importing the package refuses it.
-    ok(await a.session!.apply({ operations: [{ type: 'component.updateSource', definitionId: id, source: `<script>\n  let { heading = 'Choose a short shore window' } = $props();\n</script>\n\n<h3>{heading}</h3>\n` }] }, { label: 'Edit', codeAllowed: true }));
+    // A helper that imports a code component by the name it has here, which it takes a new one of wherever it lands.
+    const dir = a.session!.dir;
+    const target = a.session!.state.components[id].sourcePath!.split('/').pop()!;
+    writeFileSync(join(dir, 'src', 'lib', 'shore.ts'), `export { default as Shore } from '#lib/siteorigin/custom/${target}';\nexport const tagline = 'Shore';\n`);
+    ok(await a.session!.apply({ operations: [{ type: 'component.updateSource', definitionId: id, source: `<script>\n  import { tagline } from '#lib/shore';\n  let { heading = 'Hello' } = $props();\n</script>\n\n<h3>{heading} {tagline}</h3>\n` }] }, { label: 'Edit', codeAllowed: true }));
     const resaved = await a.saveComponentToLibrary(id, a.openingKey!);
     expect(resaved.ok).toBe(false);
-    expect(resaved.message).toMatch(/^“Shore window” was not saved to your library: another project would refuse it on import\. .*line 2: The code's default for heading/);
+    expect(resaved.message).toMatch(/^“Shore window” was not saved to your library: src\/lib\/shore\.ts imports the code component .*which takes a new name wherever the package lands/);
     expect(await store.listSaved(library)).toEqual(before);
     expect(files()).toEqual(kept);
     const file = join(tmp('so-lib-export-'), 'shore.socomponent.json');
     const exported = await a.exportComponent(id, file);
     expect(exported.ok).toBe(false);
-    expect(exported.message).toMatch(/^“Shore window” was not exported: another project would refuse it on import\. .*line 2: The code's default for heading/);
+    expect(exported.message).toMatch(/^“Shore window” was not exported: src\/lib\/shore\.ts imports the code component/);
     expect(readdirSync(join(file, '..'))).toEqual([]);
     await a.close();
   });

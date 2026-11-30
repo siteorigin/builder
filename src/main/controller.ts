@@ -4905,54 +4905,64 @@ export class Controller {
         } catch (e) {
           return { ok: false, message: (e as Error).message };
         }
-        // Asked again now the images are in: Developer mode or the assistant may have changed meanwhile.
-        if (!current()) return closed;
-        const busyNow = held();
-        if (busyNow) return busyNow;
-        const nodeId = opts.place ? newId('n') : undefined;
-        if (opts.place) prepared.input.place = { ...opts.place, nodeId: nodeId! };
-        const codeAllowed = (await loadSettings()).settings.developerMode;
-        // The code asked about is the code that lands: the project may have changed (another theme, say) while this
-        // waited, so code the author wasn't asked about stops it, and the change lands on the project as checked here.
-        const asked = new Set(code.map((d) => d.id));
-        if (opts.ask && importedCode(s.state, prepared.input).some((d) => !asked.has(d.id))) return stale;
-        const operations: EditOperation[] = [...prepared.assets, { type: 'component.import', importId: prepared.input.id }];
-        // An AI run's batch is one of its own changes, which the run's one History step takes back; it lands only while
-        // that run still holds the project, asked again as the batch gets its turn.
-        const asRun = run ? { source: 'ai' as const, runId: run.id, history: false, guard: () => (run.signal.aborted || this.aiRunId() !== run.id ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false } : null) } : { source: 'user' as const };
-        const r = await s.apply(
-          // A placement lands only on the revision its place was worked out on; a file, on the project as just checked.
-          { operations, expectedRevision: opts.revision ?? s.revision },
-          { label: opts.label ?? `Import ${name}`, ...asRun, codeAllowed, componentImport: prepared.input }
-        );
-        if (!r.ok) {
-          if (r.error?.code === 'STALE_REVISION') return stale;
-          if (r.error?.code === 'CANCELLED') return { ok: false, message: r.error.message };
-          // Where a contact form sends its messages is the author's to decide: an AI run's insert never decides it.
-          if (run && formRoutingReview(r.error)) return { ok: false, message: `“${name}” would change where a contact form sends its messages, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.` };
-          // Refused for what it is or where it goes; a conflict with the files on disk is no fault of the place.
-          const rejected = r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT';
-          return { ok: false, ...(rejected ? { rejected: true } : {}), message: `“${name}” was not ${verb}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
+        // The helper files it brought (#2233) stay only with an import that lands.
+        let landed = false;
+        try {
+          const result = await (async (): Promise<ComponentImportResult & LandingFailure & { nodeId?: string; ops?: EditOperation[]; results?: unknown[] }> => {
+          // Asked again now the images are in: Developer mode or the assistant may have changed meanwhile.
+          if (!current()) return closed;
+          const busyNow = held();
+          if (busyNow) return busyNow;
+          const nodeId = opts.place ? newId('n') : undefined;
+          if (opts.place) prepared.input.place = { ...opts.place, nodeId: nodeId! };
+          const codeAllowed = (await loadSettings()).settings.developerMode;
+          // The code asked about is the code that lands: the project may have changed (another theme, say) while this
+          // waited, so code the author wasn't asked about stops it, and the change lands on the project as checked here.
+          const asked = new Set(code.map((d) => d.id));
+          if (opts.ask && importedCode(s.state, prepared.input).some((d) => !asked.has(d.id))) return stale;
+          const operations: EditOperation[] = [...prepared.assets, { type: 'component.import', importId: prepared.input.id }];
+          // An AI run's batch is one of its own changes, which the run's one History step takes back; it lands only while
+          // that run still holds the project, asked again as the batch gets its turn.
+          const asRun = run ? { source: 'ai' as const, runId: run.id, history: false, guard: () => (run.signal.aborted || this.aiRunId() !== run.id ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false } : null) } : { source: 'user' as const };
+          const r = await s.apply(
+            // A placement lands only on the revision its place was worked out on; a file, on the project as just checked.
+            { operations, expectedRevision: opts.revision ?? s.revision },
+            { label: opts.label ?? `Import ${name}`, ...asRun, codeAllowed, componentImport: prepared.input }
+          );
+          if (!r.ok) {
+            if (r.error?.code === 'STALE_REVISION') return stale;
+            if (r.error?.code === 'CANCELLED') return { ok: false, message: r.error.message };
+            // Where a contact form sends its messages is the author's to decide: an AI run's insert never decides it.
+            if (run && formRoutingReview(r.error)) return { ok: false, message: `“${name}” would change where a contact form sends its messages, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.` };
+            // Refused for what it is or where it goes; a conflict with the files on disk is no fault of the place.
+            const rejected = r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT';
+            return { ok: false, ...(rejected ? { rejected: true } : {}), message: `“${name}” was not ${verb}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
+          }
+          const last = r.results?.at(-1);
+          const definitionId = last?.definitionId;
+          const notes = Array.isArray(last?.notes) ? last.notes.filter((n): n is string => typeof n === 'string') : [];
+          // The package's own fonts stay with the project it came from: one this project lacks is named (#1418).
+          const fontAssets = Object.fromEntries(Object.entries(s.state.assets.assets).filter(([, a]) => a?.kind === 'font'));
+          const gone = new Set((await findMissingAssetFiles(s.dir, fontAssets).catch(() => [])).map((m) => m.assetId));
+          const fonts = missingFontNote(s.state, pkg, name, gone);
+          if (fonts) notes.push(fonts);
+          return {
+            ok: true,
+            definitionId: typeof definitionId === 'string' ? definitionId : undefined,
+            name,
+            entryId: r.entryId,
+            revision: r.revision,
+            ...(notes.length ? { notes } : {}),
+            ...(nodeId && last?.nodeId === nodeId ? { nodeId } : {}),
+            // What a run landed, for its report of the change.
+            ...(run ? { ops: operations, results: r.results ?? [] } : {})
+          };
+          })();
+          landed = result.ok;
+          return result;
+        } finally {
+          if (!landed) await prepared.discard();
         }
-        const last = r.results?.at(-1);
-        const definitionId = last?.definitionId;
-        const notes = Array.isArray(last?.notes) ? last.notes.filter((n): n is string => typeof n === 'string') : [];
-        // The package's own fonts stay with the project it came from: one this project lacks is named (#1418).
-        const fontAssets = Object.fromEntries(Object.entries(s.state.assets.assets).filter(([, a]) => a?.kind === 'font'));
-        const gone = new Set((await findMissingAssetFiles(s.dir, fontAssets).catch(() => [])).map((m) => m.assetId));
-        const fonts = missingFontNote(s.state, pkg, name, gone);
-        if (fonts) notes.push(fonts);
-        return {
-          ok: true,
-          definitionId: typeof definitionId === 'string' ? definitionId : undefined,
-          name,
-          entryId: r.entryId,
-          revision: r.revision,
-          ...(notes.length ? { notes } : {}),
-          ...(nodeId && last?.nodeId === nodeId ? { nodeId } : {}),
-          // What a run landed, for its report of the change.
-          ...(run ? { ops: operations, results: r.results ?? [] } : {})
-        };
       })
     );
   }
