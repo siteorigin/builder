@@ -216,7 +216,7 @@ describe('SEO template placeholders filled from the item (#2231)', () => {
       'en-US',
       post(1, 'Marked', filed, meta('_yoast_wpseo_primary_category', '3'), meta('_yoast_wpseo_metadesc', '%%primary_category%%')),
       post(2, 'Unmarked', filed, meta('_seopress_titles_desc', '%%post_category%%')),
-      post(3, 'Unlisted', filed, meta('_seopress_robots_primary_cat', '99'), meta('_seopress_titles_desc', '%%post_category%%')),
+      post(3, 'Unlisted', category('rye', 'Rye'), category('spelt', 'Spelt'), meta('_seopress_robots_primary_cat', '99'), meta('_seopress_titles_desc', '%%post_category%%')),
       post(4, 'Only', category('oats', 'Oats'), meta('_yoast_wpseo_primary_category', '99'), meta('_yoast_wpseo_metadesc', '%%primary_category%%')),
       post(5, 'Namesakes', category('bread', 'News'), category('grain', 'News'), meta('_yoast_wpseo_primary_category', '4'), meta('_yoast_wpseo_metadesc', '%%primary_category%%: %%category%%'))
     );
@@ -224,10 +224,24 @@ describe('SEO template placeholders filled from the item (#2231)', () => {
     expect(source.posts[4].categories.map((c) => c.label)).toEqual(['News']);
   });
 
+  it('takes SEOPress’s first category past a stale mark where the export lists the post’s categories', async () => {
+    const source = await readSite('en-US', post(1, 'Stale', filed, meta('_seopress_robots_primary_cat', '99'), meta('_seopress_titles_desc', '%%post_category%%')));
+    expect(source.posts[0].seo).toEqual({ description: 'Bread' });
+  });
+
+  it('reads a page whose excerpt holds a tag named like a part of every object', async () => {
+    const page = post(1, 'Odd', meta('_yoast_wpseo_metadesc', '%%excerpt%%'))
+      .replace('<wp:post_type>post</wp:post_type>', '<wp:post_type>page</wp:post_type>')
+      .replace('A short excerpt for Odd.', '<constructor>Odd</constructor> words');
+    const source = await readSite('en-US', page);
+    expect(source.pages![0].seo).toEqual({ description: 'Odd words' });
+  });
+
   it('leaves out a Rank Math field with term options or an overlong date format', async () => {
-    const source = await readSite('en-US', post(1, 'Options', filed, meta('rank_math_title', '%categories(limit=1)%'), meta('rank_math_description', `%date(${'F'.repeat(61)})%`)));
+    const source = await readSite('en-US', post(1, 'Options', filed, meta('rank_math_title', '%categories(limit=1)%'), meta('rank_math_description', `%date(${'F'.repeat(61)})%`)), post(2, 'Longest', meta('rank_math_title', `%date(${'-'.repeat(59)}Y)%`)));
     expect(source.posts[0].seo).toBeUndefined();
     expect(source.posts[0].notes).toHaveLength(2);
+    expect(source.posts[1].seo).toEqual({ title: `${'-'.repeat(59)}2019` });
   });
 
   it('gives Rank Math’s singular placeholders the first term, and writes a date as its format and the site’s language say', async () => {

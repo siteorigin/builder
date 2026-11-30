@@ -90,6 +90,27 @@ function primaryCategory(item: XmlElement, key: string, about: SeoItem): SourceT
   return slug ? about.categories.find((c) => c.slug === slug) : undefined;
 }
 
+/** Date formatters by language and shape: making one costs far more than writing with it, and an export asks for many. */
+const FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+function dateFormatter(language: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${language} ${JSON.stringify(options)}`;
+  let made = FORMATTERS.get(key);
+  if (!made) {
+    const all: Intl.DateTimeFormatOptions = { ...options, timeZone: 'UTC', calendar: 'gregory', numberingSystem: 'latn' };
+    try {
+      made = new Intl.DateTimeFormat([language || 'en-US', 'en-US'], all);
+    } catch {
+      // A language tag that is none.
+      made = new Intl.DateTimeFormat('en-US', all);
+    }
+    // One export has one language and a few shapes: more than that is some other export's.
+    if (FORMATTERS.size >= 32) FORMATTERS.clear();
+    FORMATTERS.set(key, made);
+  }
+  return made;
+}
+
 /**
  * `day` (`2019-03-01`) in the site's `language`: written out in full, or as a PHP date `format` says. Undefined for a
  * format that asks for more than the day.
@@ -97,15 +118,7 @@ function primaryCategory(item: XmlElement, key: string, about: SeoItem): SourceT
 function writeDay(day: string, language: string, format: string | undefined): string | undefined {
   if (format && format.length > FORMAT_CHARS) return undefined;
   const at = new Date(`${day}T00:00:00Z`);
-  const parts = (options: Intl.DateTimeFormatOptions) => {
-    const all: Intl.DateTimeFormatOptions = { ...options, timeZone: 'UTC', calendar: 'gregory', numberingSystem: 'latn' };
-    try {
-      return new Intl.DateTimeFormat([language || 'en-US', 'en-US'], all);
-    } catch {
-      // A language tag that is none.
-      return new Intl.DateTimeFormat('en-US', all);
-    }
-  };
+  const parts = (options: Intl.DateTimeFormatOptions) => dateFormatter(language, options);
   const full = parts({ year: 'numeric', month: 'long', day: 'numeric' });
   if (!format) return full.format(at);
   const [year, month, date] = day.split('-');
@@ -166,9 +179,11 @@ function valueOf(value: Value, item: XmlElement, about: SeoItem, format: string 
     case 'primary':
       return (only ?? primaryCategory(item, '_yoast_wpseo_primary_category', about))?.label;
     case 'chosen': {
-      // A marked category the export doesn't identify (a Posts export lists no categories' IDs) is never guessed at.
+      // A mark the export can't place (a Posts export lists no categories' IDs) is never guessed past. Where it lists
+      // every category the post is in, a mark naming none of them is stale, and the first stands.
+      const listed = new Set(about.categorySlugs.values());
       const marked = metaText(item, '_seopress_robots_primary_cat');
-      if (!only && /^[1-9]\d*$/.test(marked) && !about.categorySlugs.has(marked)) return undefined;
+      if (!only && /^[1-9]\d*$/.test(marked) && !about.categorySlugs.has(marked) && !about.categories.every((c) => c.slug && listed.has(c.slug))) return undefined;
       return (only ?? primaryCategory(item, '_seopress_robots_primary_cat', about) ?? about.categories[0])?.label;
     }
     case 'tags':
