@@ -543,7 +543,8 @@ export function pageBuilderParts(content: string, panelsMeta: string | undefined
   // A block-editor post may hold a widget's shortcode between its blocks too.
   if (blocks) return blocks.flatMap((p) => ('html' in p ? (shortcodeParts(p.html) ?? [p]) : [p]));
   const meta = panelsMeta ? panelsMetaLayout(panelsMeta) : null;
-  if (Array.isArray(meta) && meta.length) return [{ widgets: meta }];
+  // A layout with nothing it can bring (all of it past the most a layout brings) leaves the text Page Builder wrote.
+  if (Array.isArray(meta) && meta.some((w) => w.kind !== 'more')) return [{ widgets: meta }];
   const shortcodes = shortcodeParts(content);
   // A layout that can't be read leaves the text Page Builder wrote from it, said to be incomplete.
   if (meta === 'damaged') return [...(shortcodes ?? (content.trim() ? [{ html: content }] : [])), { widgets: [], damaged: true }];
@@ -611,7 +612,8 @@ export function widgetHtml(w: SoWidget, src: PictureSource, autop: (html: string
       return heading(3, w.title) + `<p>${w.href ? `<a href="${esc(w.href)}"${w.newTab ? ' target="_blank"' : ''}>${shown}</a>` : shown}</p>`;
     }
     case 'video': {
-      const url = w.url || (w.file ? (src({ id: w.file, url: '', alt: '' })?.src ?? '') : '');
+      // Its own file when the export lists it, else its address.
+      const url = (w.file ? (src({ id: w.file, url: '', alt: '' })?.src ?? '') : '') || w.url;
       return url ? `<p><a href="${esc(url)}">${esc(w.title || url)}</a></p>` : '';
     }
     case 'unsupported':

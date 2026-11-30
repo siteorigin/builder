@@ -173,6 +173,12 @@ describe('reading Page Builder’s serialized layouts', () => {
     expect(parts).toEqual([{ widgets: [{ kind: 'video', title: '', url: 'https://cdn.example/tour.mp4', file: '90' }] }]);
   });
 
+  it('leaves the text Page Builder wrote when its layout brings nothing but what it had too many of', () => {
+    let deep: Record<string, unknown> = layout(['SiteOrigin_Widget_Editor_Widget', { text: 'Too deep' }]);
+    for (let i = 0; i < 5; i++) deep = layout(['SiteOrigin_Panels_Widgets_Layout', { panels_data: deep }]);
+    expect(pageBuilderParts('<p>Copy</p>', ser(deep))).toBeNull();
+  });
+
   it('reads no further than the last closing shortcode, however many open ones follow it', () => {
     expect(shortcodeParts('[siteorigin_widget class="X"]'.repeat(5000))).toBeNull();
     // Nor an unfinished tag further than the next.
@@ -372,6 +378,14 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     const source = await read(wxr([entry('page', 20, 'Notes', 'notes', body, meta('footnotes', notes))]), site());
     expect(JSON.stringify(source.pages![0].body)).toContain('Baked at dawn.');
     expect(source.pages![0].notes).toEqual(['Its footnote is under a Footnotes heading, and its number no longer links to it.']);
+  });
+
+  it('links a self-hosted video to its own file when the export lists it, else to its address', async () => {
+    const video = layout(['SiteOrigin_Widget_Video_Widget', { title: 'Tour', host_type: 'self', video: { self_sources: [{ self_video: 50 }, { self_video_fallback: 'https://stale.example/tour.mp4' }] } }]);
+    const listed = await read(wxr([entry('post', 1, 'Tour', 'tour', '', meta('panels_data', ser(video))), attachment(50, '2020/01/tour.mp4', '')]), site());
+    expect(JSON.stringify(listed.posts[0].body)).toContain('https://old.example/wp-content/uploads/2020/01/tour.mp4');
+    const unlisted = await read(wxr([entry('post', 1, 'Tour', 'tour', '', meta('panels_data', ser(video)))]), site());
+    expect(JSON.stringify(unlisted.posts[0].body)).toContain('https://stale.example/tour.mp4');
   });
 
   it('keeps a video only its address can show, and words in brackets, as text', async () => {

@@ -10,7 +10,7 @@ import { isArticleDate } from '@shared/articles';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { XmlError, childElement, childElements, childText, parseXml, textOf, type XmlElement } from './xml';
 import { decodeEntities } from '@shared/html-entities';
-import { autop, emptyReport, htmlToPlain, htmlToRichText, wordpressHtml, type Footnote, type GalleryPicture, type ReadHtmlOptions } from './html';
+import { MAX_POST_GALLERY_PICTURES, autop, emptyReport, htmlToPlain, htmlToRichText, wordpressHtml, type Footnote, type GalleryPicture, type ReadHtmlOptions } from './html';
 import { MAX_LAYOUT_WIDGETS, pageBuilderParts, unsupportedWidgets, widgetHtml, widgetName, widgetSections, type SoPicture } from './siteorigin';
 import { MediaTable } from './media';
 import { readContained } from './files';
@@ -424,9 +424,12 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
           const src = listed?.src || p.url;
           return src ? { src, alt: (p.alt || listed?.alt || '').slice(0, FIELD_CHARS) } : null;
         };
-        const html = (part: string) => wordpressHtml(blocks ? part : prose(part), report, gallery, !blocks);
-        const written = { ...opts, autop: false, shortcodes: false };
-        const asHtml = (w: Parameters<typeof widgetHtml>[0], into = report) => wordpressHtml(widgetHtml(w, picture, autop), into, gallery, false);
+        const budget = { left: MAX_POST_GALLERY_PICTURES };
+        const html = (part: string) => wordpressHtml(blocks ? part : prose(part), report, gallery, !blocks, budget);
+        // Its footnotes' shortcodes are read as its text's are.
+        const notes = footnotesOf(item).map((f) => ({ ...f, content: wordpressHtml(f.content, report, undefined, false) }));
+        const written = { ...opts, autop: false, shortcodes: false, wordpress: { footnotes: notes } };
+        const asHtml = (w: Parameters<typeof widgetHtml>[0], into = report) => wordpressHtml(widgetHtml(w, picture, autop), into, gallery, false, into === report ? budget : undefined);
         if (!asPage) body = htmlToRichText(parts.map((p) => ('html' in p ? html(p.html) : p.widgets.map((w) => asHtml(w)).join('\n'))).join('\n'), written, report);
         else {
           // A page's widgets fill sections of the site's design where they can, between its text.
