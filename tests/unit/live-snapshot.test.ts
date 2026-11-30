@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { AssetRecord, ComponentDefinition, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import type { Diagnostic } from '@shared/api';
-import { HOST_PATH_PLACEHOLDER as P, liveSnapshot, scrubHostPaths, withFontNotices, withoutDiagnostics } from '../../src/shared/live/snapshot';
+import { HOST_PATH_PLACEHOLDER as P, liveSnapshot, scrubHostPaths, smallerSnapshots, withFontNotices, withoutDiagnostics } from '../../src/shared/live/snapshot';
 
 const DIR = '/Users/ann/Sites/acme';
 const HOME = '/Users/ann';
@@ -84,7 +84,7 @@ describe('the project as guests are given it', () => {
     expect(Object.keys(snap.state.site)).toContain(`${P}/note`);
     expect(JSON.stringify(snap).toLowerCase()).not.toContain(`${DIR}`.toLowerCase());
     // What a copy editor may change names properties as the shared designs do (#1318).
-    const named = liveSnapshot({ state: project(), revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: { theme_form: [`${DIR}/heading`] }, diagnostics: [] }, [DIR, HOME]);
+    const named = liveSnapshot({ state: project(), revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: { theme_form: [`${DIR}/heading`] }, shipped: {}, diagnostics: [] }, [DIR, HOME]);
     expect(named.copyEditable).toEqual({ theme_form: [`${P}/heading`] });
   });
 
@@ -109,6 +109,12 @@ describe('the project as guests are given it', () => {
     const { diagnostics: _d, ...rest } = snap;
     expect(withoutDiagnostics(snap)).toEqual(rest);
     expect(withoutDiagnostics(snap)).not.toHaveProperty('diagnostics');
+    // Too large still: without the sections the host vouches for either (#2184), but never without the documents.
+    const [lighter, lightest] = smallerSnapshots(snap);
+    expect(lighter).toEqual(rest);
+    const { shipped: _shipped, ...documents } = rest;
+    expect(lightest).toEqual(documents);
+    expect(smallerSnapshots(withoutDiagnostics(snap))).toEqual([documents]);
   });
 
   it('replaces a Windows host folder in a finding that quotes a document as JSON (#1797)', () => {
@@ -116,7 +122,7 @@ describe('the project as guests are given it', () => {
     const label = `Notes in ${win}\\client`;
     const found: Diagnostic = { severity: 'error', code: 'LINK_SECTION_MISSING', message: `Home: the “${label}” link goes to #plans.`, owner: { kind: 'page', id: 'pg_home' }, site: JSON.stringify(['n1', 'rt', label, null, 'plans']) };
     expect(found.site).toContain('C:\\\\Users\\\\Ann');
-    const snap = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: [found] }, [win]);
+    const snap = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped: {}, diagnostics: [found] }, [win]);
     expect(snap.diagnostics![0].message).toBe(`Home: the “Notes in ${P}\\client” link goes to #plans.`);
     expect(snap.diagnostics![0].site).toBe(JSON.stringify(['n1', 'rt', `Notes in ${P}\\client`, null, 'plans']));
     expect(JSON.stringify(snap.diagnostics).toLowerCase()).not.toContain('users');
@@ -132,16 +138,16 @@ describe('the project as guests are given it', () => {
       { ...at('n2'), code: 'HEADING_EMPTY', message: `Home: the heading “Notes in ${win}…” is skipped.` },
       at('n3')
     ];
-    const snap = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: found }, [win]);
+    const snap = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped: {}, diagnostics: found }, [win]);
     expect(snap.diagnostics).toEqual([found[2]]);
     // A POSIX home folder cut short the same way.
-    const posix = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: [{ ...found[1], message: `Home: the heading “See ${HOME}…” is skipped.` }, found[2]] }, [DIR, HOME]);
+    const posix = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped: {}, diagnostics: [{ ...found[1], message: `Home: the heading “See ${HOME}…” is skipped.` }, found[2]] }, [DIR, HOME]);
     expect(posix.diagnostics).toEqual([found[2]]);
     // Never a finding that only names a longer folder, or a web address holding the same words.
     const others = [at('n4', 'Home: the “/Users/anna” link goes to #plans.'), at(JSON.stringify(['n5', 'https://example.org/Users/ann/plans'])), at('n6', `Home: see ${HOME.toUpperCase()}-archive.`)];
-    expect(liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: others }, [DIR, HOME]).diagnostics).toEqual(others);
+    expect(liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped: {}, diagnostics: others }, [DIR, HOME]).diagnostics).toEqual(others);
     // A host folder named as Windows writes it in any case is still found.
-    const upper = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: [{ ...found[1], message: `Home: the heading “NOTES IN C:\\USERS\\ANN…” is skipped.` }] }, [win]);
+    const upper = liveSnapshot({ state: createStarterState('blank', 'Acme', false), revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped: {}, diagnostics: [{ ...found[1], message: `Home: the heading “NOTES IN C:\\USERS\\ANN…” is skipped.` }] }, [win]);
     expect(upper.diagnostics).toEqual([]);
   });
 

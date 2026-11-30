@@ -77,7 +77,7 @@ export interface LiveSnapshotSource {
   runtime: RuntimeState['state'];
   copyEditable: Record<string, string[]>;
   /** The definitions exactly as the app bundles them, by the hash of each (LiveProjectSnapshot.shipped). */
-  shipped?: Record<string, string>;
+  shipped: Record<string, string>;
   /** What Project health finds wrong with `state`'s documents: none of the host's disk checks, nor its file conflicts. */
   diagnostics: readonly Diagnostic[];
 }
@@ -209,6 +209,21 @@ export function withoutDiagnostics(snapshot: LiveProjectSnapshot): LiveProjectSn
   return rest;
 }
 
+/**
+ * Smaller snapshots to send in turn when the whole one would not fit in one frame: without the findings, then without
+ * the sections the host vouches for too (#2184), which leaves a copy editor's words in them to the host alone, but the
+ * documents shared.
+ */
+export function smallerSnapshots(snapshot: LiveProjectSnapshot): LiveProjectSnapshot[] {
+  const out: LiveProjectSnapshot[] = [];
+  if (snapshot.diagnostics) out.push(withoutDiagnostics(snapshot));
+  if (snapshot.shipped) {
+    const { shipped: _shipped, ...rest } = withoutDiagnostics(snapshot);
+    out.push(rest);
+  }
+  return out;
+}
+
 function shareComponent(def: ComponentDefinition): LiveProjectState['components'][string] {
   const { sourcePath: _path, source: _source, ...rest } = def;
   return rest;
@@ -283,7 +298,7 @@ export function liveSnapshot(source: LiveSnapshotSource, hostPaths: readonly str
     // Named as the documents are: a property's name holding a host path is scrubbed in both.
     copyEditable: pattern ? (scrub(source.copyEditable, pattern) as Record<string, string[]>) : source.copyEditable,
     // Named as the documents are, and hashes of what the app bundles, never of the author's own code.
-    ...(source.shipped ? { shipped: pattern ? (scrub(source.shipped, pattern) as Record<string, string>) : source.shipped } : {}),
+    shipped: pattern ? (scrub(source.shipped, pattern) as Record<string, string>) : source.shipped,
     // A finding's text can quote a document, or a path the host typed into one: scrubbed as the documents are.
     diagnostics: shareFindings(source.diagnostics, hostPaths)
   };

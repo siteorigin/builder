@@ -338,7 +338,7 @@ describe('the host’s project as the editor shows it', () => {
   it('shows Project health as the host found it for the documents it shares (#1797)', () => {
     const host = createStarterState('showcase', 'Harbour', false);
     const found = validateState(host);
-    const shared = liveSnapshot({ state: host, revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: found }, ['/Users/ann/Sites/harbour', '/Users/ann']);
+    const shared = liveSnapshot({ state: host, revision: 7, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped: {}, diagnostics: found }, ['/Users/ann/Sites/harbour', '/Users/ann']);
     // What only the code guests are never sent shows: an empty picture, a form that goes nowhere.
     for (const role of ['collaborator', 'copy-editor', 'viewer'] as const) {
       const snap = snapshots.remoteSnapshot(admitted({ role }), shared);

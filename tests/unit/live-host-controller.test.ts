@@ -62,6 +62,7 @@ const { copyProjectSource } = await import('../../src/main/export');
 const { HERO, SECTION, heroDesign, sectionDesign } = await import('./fixtures/live-copy-editor-designs');
 const { installComponent } = await import('@engine/install');
 const { catalogueComponent } = await import('@catalogue/index');
+const { definitionHash } = await import('@shared/migrations');
 
 let relay: Relay;
 let vite: Server;
@@ -527,6 +528,11 @@ describe('a live session hosted by the open project', () => {
     const before = c.session!.revision;
     expect(await rpc(guest, 'project.apply', [{ operations: [{ type: 'node.setContent', owner, nodeId: paragraph, field: 'text', value: 'Open every day.' }], expectedRevision: before }])).toMatchObject({ ok: true, result: { revision: before + 1 } });
     expect(c.session!.state.pages[owner.id].nodes[paragraph]).toMatchObject({ text: 'Open every day.' });
+    // The guests are sent the Section without its code, vouched for by the hash of what the app bundles (#2184).
+    const defId = (c.session!.state.pages[owner.id].nodes[section] as { definitionId: string }).definitionId;
+    const shared = (await rpc(guest, 'project.snapshot', [])) as { ok: true; result: LiveProjectSnapshot };
+    expect(shared.result.state.components[defId]).not.toHaveProperty('source');
+    expect(shared.result.shipped).toMatchObject({ [defId]: definitionHash(catalogueComponent('foundation', 'layout.section')!) });
   });
 
   it('holds a copy editor made a collaborator to its new grant only once its edits are a collaborator’s', async () => {

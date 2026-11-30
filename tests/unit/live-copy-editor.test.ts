@@ -18,6 +18,7 @@ import { remoteSnapshot } from '../../src/renderer/src/lib/remote-snapshot';
 import { liveSnapshot, type LiveProjectSnapshot } from '@shared/live/snapshot';
 import { makeInstance } from '@engine/install';
 import { shippedHashes } from '@engine/shipped-copy';
+import { definitionHash } from '@shared/migrations';
 import { normalizePropSchema } from '@engine/schema';
 import { FOUNDATION_AUTHOR, ROOT, restorePacks } from './fixtures/packs';
 import { HERO, SECTION, heroDesign, sectionDesign } from './fixtures/live-copy-editor-designs';
@@ -725,18 +726,27 @@ describe('what a copy editor’s editor offers (#1318)', () => {
       return remoteSnapshot({ phase: 'admitted', role: 'copy-editor', hostConnected: true, reconnecting: false, tooLarge: false, joinId: 'join-1', hostRuntime: 'ready', previewUrl: null, previewProblem: null } as never, live).state;
     };
     const editable = (s: ProjectState) => texts.map((nodeId) => copyEditableText(s, at(owner, nodeId)));
+    // The host vouches for each layout by the hash of the whole definition the app bundles, and for nothing of its own.
+    const defOf = (nodeId: string) => (state.pages[owner.id].nodes[nodeId] as InstanceNode).definitionId;
+    const hashes = shippedHashes(state);
+    expect(hashes).toMatchObject({ [defOf(section)]: definitionHash(catalogueComponent('foundation', 'layout.section')!), [defOf(split)]: definitionHash(catalogueComponent('foundation', 'layout.split')!) });
+    expect(Object.keys(hashes).every((id) => state.components[id].owner === 'theme')).toBe(true);
     expect(editable(state)).toEqual([true, true, true, true]);
     expect(editable(guest(state))).toEqual([true, true, true, true]);
     // A batch rewording them goes to the host, which takes it.
     const ops: EditOperation[] = texts.map((nodeId) => ({ type: 'node.setContent', owner, nodeId, field: 'text', value: 'Reworded.' }));
     expect(copyBatchProblem(guest(state), grantOf(state), ops)).toBeNull();
-    expect(copyEdit(state, ops).problem).toBeNull();
+    const made = copyEdit(state, ops);
+    expect(made.problem).toBeNull();
+    for (const nodeId of texts) expect(JSON.stringify(node<TextNode>(made.after, owner, nodeId).text)).toContain('Reworded.');
 
     // A Split layout whose code the host changed to show a column twice: neither the host nor the guest offers its words.
     const defId = (state.pages[owner.id].nodes[split] as InstanceNode).definitionId;
     const changed = structuredClone(state);
     changed.components[defId] = { ...changed.components[defId], source: changed.components[defId].source!.replace('{@render slot_secondary?.()}', '{@render slot_secondary?.()}{@render slot_secondary?.()}') };
     expect(changed.components[defId].source).not.toBe(state.components[defId].source);
+    expect(shippedHashes(changed)).not.toHaveProperty(defId);
+    expect(shippedHashes(changed)).toHaveProperty(defOf(section));
     expect(editable(changed)).toEqual([true, true, false, false]);
     expect(editable(guest(changed))).toEqual([true, true, false, false]);
   });
