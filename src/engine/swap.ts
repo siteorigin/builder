@@ -64,18 +64,40 @@ export interface SwapPlan {
  */
 const ALIAS_GROUPS: readonly (readonly string[])[] = [
   ['heading', 'title', 'name', 'question', 'headline'],
-  ['lead', 'subheading', 'subtitle', 'description', 'body', 'text', 'summary', 'answer', 'bio', 'quote', 'excerpt'],
+  ['lead', 'subheading', 'subtitle', 'description', 'body', 'text', 'copy', 'summary', 'answer', 'bio', 'quote', 'excerpt'],
   ['eyebrow', 'kicker', 'overline'],
   ['primaryLabel', 'actionLabel', 'ctaLabel', 'buttonLabel', 'linkLabel'],
   ['primaryLink', 'actionLink', 'ctaLink', 'buttonLink', 'link'],
+  ['secondaryLabel'],
+  ['secondaryLink'],
   ['image', 'portrait', 'photo', 'picture', 'logo', 'media'],
-  ['items', 'cards', 'plans', 'people', 'members', 'slides', 'images', 'logos', 'features', 'services', 'steps', 'entries']
+  ['items', 'cards', 'plans', 'people', 'members', 'slides', 'images', 'logos', 'features', 'services', 'steps', 'entries', 'tabs', 'points']
 ];
 const GROUP_OF = new Map(ALIAS_GROUPS.flatMap((g, i) => g.map((name) => [name.toLowerCase(), i] as const)));
-const groupOf = (name: string) => GROUP_OF.get(name.toLowerCase());
+/**
+ * An item's caption is what the item says about itself, as a card's description: an item field only, since a
+ * section's caption (under a video or a map) is not its lead.
+ */
+const ITEM_GROUP_OF = new Map([...GROUP_OF, ['caption', GROUP_OF.get('description')!]]);
+/**
+ * A text link beside a design's main action (Content with image's `linkLabel` beside its `actionLabel`) is its second
+ * action, as a hero's secondary one. Alone (a card's only link), it is the main one.
+ */
+const SECONDARY: Readonly<Record<string, string>> = { linklabel: 'secondarylabel', link: 'secondarylink' };
+/** Item field names that alone don't make two lists the same kind of thing: a tab's label is not a statistic's. */
+const WEAK_FIELDS: ReadonlySet<string> = new Set(['label', 'caption']);
+
+/** The alias group a property's name falls in, read with its design's other properties (`rec`). */
+function groupIn(rec: Record<string, unknown>, name: string, items: boolean): number | undefined {
+  const groups = items ? ITEM_GROUP_OF : GROUP_OF;
+  const key = name.toLowerCase();
+  const g = groups.get(key);
+  const second = Object.hasOwn(SECONDARY, key) ? SECONDARY[key] : undefined;
+  return second !== undefined && Object.keys(rec).some((o) => o !== name && groups.get(o.toLowerCase()) === g) ? groups.get(second) : g;
+}
 
 /** Kinds that hold what a visitor reads or follows. Yes/no, number, choice and token settings are design choices, not content. */
-const CONTENT_TYPES: ReadonlySet<string> = new Set(['string', 'richtext', 'link', 'image', 'video', 'icon', 'choices', 'table', 'list', 'object']);
+const CONTENT_TYPES: ReadonlySet<string> = new Set(['string', 'richtext', 'link', 'image', 'video', 'audio', 'icon', 'choices', 'table', 'list', 'object']);
 
 const FEED_WORDS: Record<NonNullable<ListProp['feed']>, string> = { articles: 'dated articles', currentPage: 'page it is on', entries: 'published posts' };
 
@@ -128,7 +150,7 @@ function scalarFits(from: ScalarPropSchema | PropSchema, to: ScalarPropSchema | 
  * Which field of `from` each field of `to` takes its value from: the same name first, then a name of the same alias
  * group, each used once.
  */
-function matchNames<S extends PropSchema>(from: Record<string, S>, to: Record<string, S>, fits: (a: S, b: S) => boolean): Map<string, string> {
+function matchNames<S extends PropSchema>(from: Record<string, S>, to: Record<string, S>, fits: (a: S, b: S) => boolean, items: boolean): Map<string, string> {
   const out = new Map<string, string>();
   const used = new Set<string>();
   for (const k of Object.keys(to)) {
@@ -139,9 +161,9 @@ function matchNames<S extends PropSchema>(from: Record<string, S>, to: Record<st
     }
   }
   for (const k of Object.keys(to)) {
-    const g = groupOf(k);
+    const g = groupIn(to, k, items);
     if (out.has(k) || g === undefined) continue;
-    const src = Object.keys(from).find((f) => !used.has(f) && groupOf(f) === g && fits(from[f], to[k]));
+    const src = Object.keys(from).find((f) => !used.has(f) && groupIn(from, f, items) === g && fits(from[f], to[k]));
     if (src === undefined) continue;
     out.set(k, src);
     used.add(src);
@@ -152,10 +174,10 @@ function matchNames<S extends PropSchema>(from: Record<string, S>, to: Record<st
 /** Item fields of one list matched with another's: at least one field that holds content must match. */
 function listFields(from: ListProp, to: ListProp): Map<string, string> | null {
   if (from.feed || to.feed || !!from.pageTeaser !== !!to.pageTeaser) return null;
-  const map = matchNames<ScalarPropSchema>(from.fields, to.fields, scalarFits);
+  const map = matchNames<ScalarPropSchema>(from.fields, to.fields, scalarFits, true);
   // Cards of pages show the linked page's own title while theirs is empty: only where both lists read the same fields so.
   if (from.pageTeaser && to.pageTeaser && (map.get(to.pageTeaser.link) !== from.pageTeaser.link || map.get(to.pageTeaser.title) !== from.pageTeaser.title)) return null;
-  return [...map.keys()].some((k) => CONTENT_TYPES.has(to.fields[k].type)) ? map : null;
+  return [...map].some(([k, f]) => CONTENT_TYPES.has(to.fields[k].type) && !WEAK_FIELDS.has(k.toLowerCase()) && !WEAK_FIELDS.has(f.toLowerCase())) ? map : null;
 }
 
 function propFits(from: PropSchema, to: PropSchema): boolean {
@@ -174,6 +196,16 @@ function sameShape(from: PropSchema, to: PropSchema): boolean {
   if ((from.type === 'list' && to.type === 'list') || (from.type === 'object' && to.type === 'object')) return fields(from.fields) === fields(to.fields);
   if (from.type === 'token' && to.type === 'token') return from.tokenGroup === to.tokenGroup;
   return true;
+}
+
+/**
+ * A setting (a yes/no, a number, a choice) changed from its design's default, in words for the list of what a change
+ * of design leaves behind: on or off, a choice by its label. Undefined for content, a connected value, or a default.
+ */
+function changedSetting(schema: PropSchema, v: unknown): string | undefined {
+  if (CONTENT_TYPES.has(schema.type) || v === undefined || isBinding(v) || JSON.stringify(v) === JSON.stringify(schema.default ?? null)) return undefined;
+  const words = schema.type === 'boolean' ? (v ? 'on' : 'off') : schema.type === 'enum' ? (schema.options.find((o) => o.value === v)?.label ?? String(v)) : typeof v === 'object' ? JSON.stringify(v) : String(v);
+  return `${schema.label}: ${words}`;
 }
 
 const reasonOf = (e: unknown) => (e instanceof EngineError || e instanceof Error ? e.message : String(e));
@@ -270,7 +302,7 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
   // Properties: each of the new design's takes the content of the old one it matches, or starts at its default.
   const sourceProps = Object.fromEntries(Object.entries(source.properties).filter(([, s]) => !(s.type === 'list' && s.feed)));
   const targetProps = Object.fromEntries(Object.entries(target.properties).filter(([, s]) => !(s.type === 'list' && s.feed)));
-  const map = matchNames<PropSchema>(sourceProps, targetProps, (a, b) => propFits(a, b));
+  const map = matchNames<PropSchema>(sourceProps, targetProps, (a, b) => propFits(a, b), false);
   const carried = new Set<string>();
   /** Which list of the new design each list of the old one went to, for the styles of single items. */
   const listTo = new Map<string, string>();
@@ -319,7 +351,9 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
       if (content) kept.push({ from: fromSchema.label, to: schema.label });
     } else {
       props[key] = freshDefault(schema);
+      const setting = changedSetting(fromSchema, v);
       if (content) dropped.push({ label: fromSchema.label, reason: r.reason });
+      else if (setting) restyled.push(setting);
     }
   }
   for (const [key, schema] of Object.entries(source.properties)) {
@@ -334,6 +368,12 @@ export function planSwap(state: ProjectState, owner: OwnerRef, tree: NodeTree, n
     const v = effectiveValue(node, key, schema);
     // A setting (a yes/no, a number, a choice) is the design's; one connected to the enclosing design is content.
     if (CONTENT_TYPES.has(schema.type) ? hasContent(schema, v) : isBinding(v)) dropped.push({ label: schema.label });
+    else {
+      // A setting changed from its default goes without a refusal, but said, so the author knows to set it again
+      // (FAQ structured data turned off for drawers that hold no questions, #2202).
+      const setting = changedSetting(schema, v);
+      if (setting) restyled.push(setting);
+    }
   }
 
   // Style choices the new design also offers stay chosen (a tone it has by the same name); the rest go.
@@ -445,14 +485,14 @@ function planListSources(state: ProjectState, owner: OwnerRef, node: InstanceNod
     // then one filled by hand that shows the same fields.
     const taken = new Set([...listTo.values(), ...Object.keys(planned)]);
     const free = Object.entries(target.properties).filter(([k, t]) => t.type === 'list' && !taken.has(k)) as Array<[string, ListProp]>;
-    const showsFields = (t: ListProp) => matchNames<ScalarPropSchema>(fromSchema.fields, t.fields, scalarFits).size > 0;
+    const showsFields = (t: ListProp) => matchNames<ScalarPropSchema>(fromSchema.fields, t.fields, scalarFits, true).size > 0;
     const to = listTo.get(prop) ?? (fromSchema.feed ? (free.find(([k, t]) => k === prop && showsFields(t)) ?? free.find(([, t]) => t.feed === fromSchema.feed) ?? free.find(([, t]) => !t.feed && showsFields(t)))?.[0] : undefined);
     const toSchema = to === undefined ? undefined : own(target.properties, to);
     if (to === undefined || toSchema?.type !== 'list' || Object.hasOwn(planned, to)) {
       lose('the new design has no list to show the collection');
       continue;
     }
-    const fieldMap = (listTo.has(prop) ? listFields(fromSchema, toSchema) : null) ?? matchNames<ScalarPropSchema>(fromSchema.fields, toSchema.fields, scalarFits);
+    const fieldMap = (listTo.has(prop) ? listFields(fromSchema, toSchema) : null) ?? matchNames<ScalarPropSchema>(fromSchema.fields, toSchema.fields, scalarFits, true);
     // An entry field the new item field cannot show (a choice it no longer offers) goes alone, the rest staying connected.
     const collection = queryCollectionOf(state, owner, connection.query);
     const fields: Record<string, string> = {};

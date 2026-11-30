@@ -273,6 +273,22 @@ describe('instance.swapComponent', () => {
     }
   });
 
+  it('says when a setting changed from its default has no place in the new design (#2202)', () => {
+    const { s } = project();
+    const placed = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId: 'faq.list' }]);
+    const id = placed.results[0].nodeId as string;
+    expect(swap(placed.state, id, { componentId: 'content.steps' }, true).results[0].restyled).not.toEqual(expect.arrayContaining([expect.stringMatching(/structured data/)]));
+    inst(placed.state, id).props.structuredData = false;
+    const r = swap(placed.state, id, { componentId: 'content.steps' }, true);
+    expect(r.results[0].restyled).toEqual(expect.arrayContaining(['Include in FAQ structured data: off']));
+    // A setting the new design has by name and takes as it is carries, and is not said to go.
+    const twin = applyOperations(placed.state, [{ type: 'component.duplicate', definitionId: 'foundation.faq.list', name: 'Syllabus' }]);
+    const copy = Object.values(twin.state.components).find((c) => c.name === 'Syllabus')!;
+    const kept = swap(twin.state, id, { definitionId: copy.id });
+    expect(inst(kept.state, id).props.structuredData).toBe(false);
+    expect(kept.results[0].restyled).toEqual([]);
+  });
+
   it('moves a list’s collection connection to the list its items go to, and names the connection it drops (#2199)', () => {
     const { s: base, find } = project();
     const id = find('features.grid');
