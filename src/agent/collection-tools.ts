@@ -592,9 +592,12 @@ function termsValue(collection: Collection, categories: string[] | undefined, te
 function entryValue(field: string, schema: CollectionFieldSchema, v: string | number | boolean | string[] | GalleryPhoto[] | LinkOptions | AudioArg | null, issues: FieldIssue[], at: string, stored?: CollectionFieldValue, state?: ProjectState): unknown {
   if (v === null) return null;
   const library = state?.assets.assets;
-  // Only a link field takes a link's options.
-  if (schema.type === 'audio' && v && typeof v === 'object' && !Array.isArray(v) && ('assetId' in v || 'url' in v)) return v;
-  if (schema.type !== 'link' && v && typeof v === 'object' && !Array.isArray(v)) return (issues.push({ field: at, message: `“${field}” is a ${schema.type} field: { link, newTab?, rel? } is a link field's value` }), undefined);
+  // Only a link field takes a link's options, and only an audio field a recording's { assetId } or { url }.
+  if (v && typeof v === 'object' && !Array.isArray(v)) {
+    const recording = 'assetId' in v || 'url' in v;
+    if (schema.type === 'audio' && recording) return v;
+    if (schema.type !== 'link' || recording) return (issues.push({ field: at, message: `“${field}” is a ${schema.type} field: ${recording ? '{ assetId } or { url } is an audio field\'s value' : "{ link, newTab?, rel? } is a link field's value"}` }), undefined);
+  }
   const wrong = (wants: string) => (issues.push({ field: at, message: `“${field}” is a ${schema.type} field: ${wants}` }), undefined);
   switch (schema.type) {
     case 'number':

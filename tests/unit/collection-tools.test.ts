@@ -411,6 +411,13 @@ describe('collection tools for every model', () => {
     expect(entry(now(), 'en_spring').values.episode).toEqual({ url: '' });
     expect((await set('http://cdn.example.com/ep1.mp3')).ok).toBe(false);
     expect((await set('img_missing')).ok).toBe(false);
+    // A recording sent to a field of another kind is said, never a failed run; and the other way round.
+    const start2 = applyOperations(now(), [{ type: 'collection.update', collectionId: 'posts', fields: { episode: { type: 'audio', label: 'Episode' }, more: { type: 'link', label: 'More' } } } as EditOperation]).state;
+    const two = host(start2).h;
+    for (const [field, value] of [['more', { assetId: 'a_rec' }], ['more', { url: 'https://cdn.example.com/ep1.mp3' }], ['episode', { link: 'https://example.com/' }]] as const) {
+      const r = await tool(two, 'upsert_collection_entry', { collectionId: 'posts', entryId: 'en_spring', values: [{ field, value }] });
+      expect(r.content, `${field} ${JSON.stringify(value)}`).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining(`is a ${field === 'more' ? 'link' : 'audio'} field`) } });
+    }
   });
 });
 
