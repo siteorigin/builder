@@ -5,6 +5,9 @@ import { feedLimit } from '@shared/articles';
 import { entryQuery, feedRows } from '@shared/entry-feed';
 import { isBinding, isEntryBinding, refKey } from '@shared/types';
 import { displayName, enclosingRepeatProp, findParent, isEmptyLayout } from '@engine/tree';
+import { definitionRole } from '@engine/insert-role';
+import { contentModeOn } from '@shared/content-mode';
+import { isRemoteOpening } from './remote-snapshot';
 import { effectiveItem, followsPage, inheritedValue } from '@shared/page-teasers';
 import type { InspectionDesc, InspectionRef } from '@shared/inspection';
 import { placementItems, repeatedPartList } from '@shared/item-styles';
@@ -408,14 +411,17 @@ export function boundaryOf(state: ProjectState, ref: ElementRef): ElementRef {
 
 /**
  * What Create component… turns into a component, if anything: one element or basic element of a page, or of a
- * project component being edited everywhere (not its root, which is the component itself), or a placed section
- * whose slots hold content, which goes into the component together with that content. Never a slot or a repeat, the
- * shared header or footer, a part inside a placed component, a plain or empty placement (nothing of its own to
- * package), or anything while the project is read-only. Canvas, Layers and the inspector all ask this, so the
- * command is offered on the same things everywhere.
+ * project component being edited everywhere (not its root, which is the component itself), a placed section whose
+ * slots hold content, which goes into the component together with that content, or a theme's configured section
+ * (configuredThemeSection). Never a slot or a repeat, the shared header or footer, a part inside a placed component,
+ * any other plain or empty placement (nothing of its own to package), or anything while the project is read-only or
+ * in Content mode.
+ * Canvas, Layers and the inspector all ask this, so the command is offered on the same things everywhere.
  */
-export function createComponentTarget(snap: { state: ProjectState; readOnly?: unknown } | null | undefined, ref: ElementRef | null): ElementRef | null {
+export function createComponentTarget(snap: { state: ProjectState; readOnly?: unknown; workspaceKey?: string | null } | null | undefined, ref: ElementRef | null): ElementRef | null {
   if (!snap || !ref || snap.readOnly || ref.instancePath.length || ref.slot !== undefined || ref.owner.kind === 'shell') return null;
+  // Content mode (#2403) protects how the site is built: the project would refuse the change, so it is not offered.
+  if (contentModeOn(snap.state) && !isRemoteOpening(snap.workspaceKey)) return null;
   const { state } = snap;
   const tree = treeFor(state, ref.owner);
   if (!tree) return null;
@@ -428,9 +434,20 @@ export function createComponentTarget(snap: { state: ProjectState; readOnly?: un
   if (node.kind === 'instance') {
     const def = own(state.components, node.definitionId);
     const declared = def?.slots ?? {};
-    if (!Object.entries(node.slots ?? {}).some(([slot, ids]) => Object.hasOwn(declared, slot) && ids.length > 0)) return null;
+    if (!configuredThemeSection(state, def) && !Object.entries(node.slots ?? {}).some(([slot, ids]) => Object.hasOwn(declared, slot) && ids.length > 0)) return null;
   }
   return { owner: ref.owner, instancePath: [], nodeId: node.id };
+}
+
+/**
+ * Whether a placement of `def` is a theme's section written as code with no slots (Foundation's Call to action,
+ * Services grid, FAQ): all it shows is the placement's own configuration (its copy, list items, design choices and
+ * styles), which Create component… packages as a project component around it, the theme's code used as it is. So it
+ * needs no Developer mode, unlike Make unique, which copies the code (#2148). A project's own component is a component
+ * already, a theme's design can be made unique, and a theme's block goes inside a layout, not on its own.
+ */
+export function configuredThemeSection(state: ProjectState, def: ComponentDefinition | undefined): boolean {
+  return !!def && def.owner === 'theme' && def.kind === 'code' && def.category !== 'shell' && !Object.keys(def.slots ?? {}).length && definitionRole(state, def.id) === 'section';
 }
 
 /**

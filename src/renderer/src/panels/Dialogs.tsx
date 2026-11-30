@@ -19,7 +19,7 @@ import { applyOps, api, commitOps, errorText, getState, projectHistory, revertAi
 import { Field, Modal, openMenus, openSection, Tabs } from '../components/ui';
 import { BlockedNote, BlockedStatus, aiRunning, projectBlock, readOnlyBlock, useProjectBlock, type Blocked } from '../components/BlockedNote';
 import { isImeComposing } from '../lib/ime';
-import { createComponentTarget, resolveRef, treeFor } from '../lib/model';
+import { configuredThemeSection, createComponentTarget, resolveRef, treeFor } from '../lib/model';
 import { goToShellPart, insertionPoint, openComponentStudio, selectPage, setMode } from '../lib/actions';
 import { duplicateName, duplicateOperation } from '../lib/duplicate-component';
 import { componentRequest, componentRequestContext, newComponentPlace, startBlankOps } from '../lib/new-component';
@@ -245,6 +245,13 @@ export function CreateComponentModal({ target }: { target: ElementRef }) {
   const wait: Blocked | null = busy || gone || hold || unfit ? null : projectBlock({ aiBusy: snap?.aiBusy }, 'create the component', runStatus);
   const [targetName] = useState(() => (st && targetNode ? displayName(st, targetNode) : null));
   const [where] = useState(() => (st ? `${placeOf(st, target.owner)}${whereItShows(st, target.owner)}` : ''));
+  // A theme's configured section goes into the component as it is set up: its copy is the design's, not each placement's.
+  // Read from the element as it is now (another change can swap it while the dialog is open), and kept once it is
+  // replaced by its component, while the form stays up.
+  const configuredNow = !!st && targetNode?.kind === 'instance' && configuredThemeSection(st, Object.hasOwn(st.components, targetNode.definitionId) ? st.components[targetNode.definitionId] : undefined);
+  const lastConfigured = useRef(configuredNow);
+  if (targetNode) lastConfigured.current = configuredNow;
+  const configured = lastConfigured.current;
   const input = useRef<HTMLInputElement>(null);
   useHeldFocus(input);
   const [name, setName] = useState('');
@@ -313,7 +320,17 @@ export function CreateComponentModal({ target }: { target: ElementRef }) {
             This element becomes the component’s first placement. Its layout and style then stay in step wherever you place it.
           </p>
           <Subject id="create-component-subject" icon={<Box />} name={targetName ?? 'This element'} note={where} />
-          <Details id="create-component-details" items={[{ kind: 'keep', icon: <ShieldCheck />, text: 'Each placement keeps its own text, images and buttons.' }]} />
+          <Details
+            id="create-component-details"
+            items={
+              configured
+                ? [
+                    { kind: 'keep', icon: <ShieldCheck />, text: 'Keeps its text, items, design and styles, the same in every placement.' },
+                    { kind: 'note', icon: <Info />, text: 'Change its text, items and design choices everywhere with Edit everywhere, or use Make unique on one placement.' }
+                  ]
+                : [{ kind: 'keep', icon: <ShieldCheck />, text: 'Each placement keeps its own text, images and buttons.' }]
+            }
+          />
           <Field label="Component name" hint={nameHint(name, WHERE_NAMES_SHOW)} error={nameError} extra={<Count length={name.length} max={NAME_MAX} />}>
             <input
               ref={input}
