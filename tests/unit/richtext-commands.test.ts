@@ -159,6 +159,17 @@ describe('Inspector link commands', () => {
     expect(after(a, removeLink(a, pages))).toBe('See «**the** team» now');
   });
 
+  it('opens a link in a new tab, or stops it, when asked, across every part of it and keeping what it tells search engines (#2326)', () => {
+    const words = at('Read «about us» today');
+    expect(after(words, setLink(words, pages, typedLink('/about/', pages)!, undefined, true))).toBe('Read «[about us](/about/ "new tab")» today');
+    // One link over words with different marks is written as one link each: all of them change.
+    const run = at('See [**the**](https://example.com "new tab rel=ugc")[ te|am](https://example.com "new tab rel=ugc") now');
+    expect(linkAt(run, pages)).toMatchObject({ kind: 'link', tokens: [{ newTab: true }, { newTab: true }] });
+    expect(after(run, setLink(run, pages, typedLink('https://example.com', pages)!, undefined, false))).toBe('See «[**the**](https://example.com "rel=ugc")[ team](https://example.com "rel=ugc")» now');
+    // Without it, a re-pointed link keeps its own.
+    expect(after(run, setLink(run, pages, typedLink('https://example.com', pages)!))).toBe('See «[**the**](https://example.com "new tab rel=ugc")[ team](https://example.com "new tab rel=ugc")» now');
+  });
+
   it('reads escaped brackets as text, not as a link', () => {
     const a = at('A \\[no|t\\](/about/) link');
     expect(linkAt(a, pages)).toBeNull();
