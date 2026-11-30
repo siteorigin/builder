@@ -634,7 +634,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
           <button className="btn btn-ghost" disabled={!!opening} onClick={() => setState({ modal: { kind: 'settings' } })}>
             <Settings /> Settings
           </button>
-          <p>Free and open source, from the makers of Page Builder by SiteOrigin.</p>
+          <p>Free and open source, from the makers of SiteOrigin Page Builder.</p>
         </footer>
       </aside>
       <main className={`welcome-main${sparse.current === 'one' || sparse.current === 'few' ? ` sparse ${sparse.current}` : ''}`}>
