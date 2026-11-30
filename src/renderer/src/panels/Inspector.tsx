@@ -46,7 +46,7 @@ import type { CopyOnlyGrant } from '@shared/api';
 import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageValue, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveScope, ResponsiveStyles, ScalarPropSchema, StyleState, StyleValue, TextNode } from '@shared/types';
 import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { followNote } from '@shared/site-name';
-import { headerHiddenProps } from '@shared/header-logo';
+import { contentHiddenProps } from '@shared/hidden-fields';
 import { isShellPart, showsPart, type ShellPart } from '@shared/page-shell';
 import { englishLanguageName, shellLanguage, shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf, shownShellRoots } from '@shared/shell-languages';
 import { pageParents, pageRows, pagesWithin, planRouteMove, routeLeaf } from '@shared/page-tree';
@@ -1347,15 +1347,17 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
           { label: plan?.several ? `Delete ${groupCount(plan.group)}` : 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: asPlanned(plan, deleteLayers) }
         ]
   );
-  // A contact form shows only the setting its service needs. The others keep their values for a switch back.
+  // A contact form shows only the setting its service needs.
   const service = formServiceSetup(def, node.props, state.site);
-  // A header without a logo leaves out the logo's size; it keeps its value for the next logo.
-  const headerHidden = headerHiddenProps(state, def, node.props);
+  // Settings that change nothing as the others stand are left out, keeping their values for a switch back: a contact
+  // form's unused services, a header's logo size without a logo, an embed's height with an aspect ratio, a video's
+  // playback unless it is a file (#2176).
+  const hidden = contentHiddenProps(state, def, node.props);
   // A heading level changes the page outline, not the look: it comes after the content rather than between a
   // heading and the words under it.
   const fields = groupFields(
     placementOrder(def)
-      .filter((key) => !service?.hidden.includes(key) && !headerHidden.includes(key))
+      .filter((key) => !hidden.includes(key))
       .map((key) => ({ key, schema: def.properties[key], data: null }))
   );
   // Buttons with no link are left out of the site: flag each at the field that sets its link. Hide is offered there

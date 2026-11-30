@@ -364,8 +364,7 @@ describe('what the inspector says at a video’s fields', () => {
 
   it('says where a playable video loads from, and asks for a title when it has none', () => {
     expect(videoFieldNotes({ url: { url: TOUR }, title: 'Tour' }, assets)).toEqual({
-      url: { hint: expect.stringMatching(/A YouTube video\..*from www\.youtube-nocookie\.com only when they press Play/) },
-      playback: { hint: expect.stringMatching(/plays in YouTube’s own player.*applies to video files/) }
+      url: { hint: expect.stringMatching(/A YouTube video\..*from www\.youtube-nocookie\.com only when they press Play/) }
     });
     const vimeo = videoFieldNotes({ url: { url: 'https://vimeo.com/76979871' }, title: ' ' }, assets);
     expect(vimeo.url?.hint).toMatch(/A Vimeo video\..*from player\.vimeo\.com/);
@@ -376,7 +375,6 @@ describe('what the inspector says at a video’s fields', () => {
     const file = videoFieldNotes({ url: { url: 'https://media.example.com/tour.mp4?sig=1' }, title: '' }, assets);
     expect(file.url?.hint).toMatch(/video file, played in the site’s own player\. Visitors’ browsers load it from media\.example\.com\./);
     expect(file.title?.error).toMatch(/Add a title.*Screen readers announce it/);
-    expect(file.playback).toBeUndefined();
     expect(videoFieldNotes({ url: { assetId: 'v1' }, title: 'Tour' }, assets)).toEqual({ url: { hint: '“Studio tour” from Assets, played in the site’s own player.' } });
     expect(videoFieldNotes({ url: { assetId: 'v1' }, title: ' ' }, assets).title?.error).toMatch(/Screen readers announce it as the video’s name/);
   });

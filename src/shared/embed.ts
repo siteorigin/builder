@@ -5,6 +5,7 @@
  * visitor's browser loads it only when the visitor presses Show. The editor reads addresses here; the exported site
  * runs its own copy of this reader (EMBED_JS in src/generator/embed.ts), which tests keep in step with this one.
  */
+import { isBinding } from './types';
 
 /** Embedded content, as its address names it. */
 export interface EmbedSource {
@@ -133,3 +134,16 @@ export function embedFieldNotes(props: Record<string, unknown>): EmbedFieldNotes
 
 /** The theme's embeds: the Embed section and the Compact embed block, which show the same frame. */
 export const isEmbedContract = (componentId: string | undefined): boolean => componentId === 'media.embed' || componentId === 'block.embed';
+
+/**
+ * The embed properties its Content leaves out: the height, while the frame keeps an aspect ratio, since only a fixed
+ * height reads it (embedFrameStyle). The height keeps its value for a switch back, and a shape bound to data, only
+ * known where the page renders, leaves it in.
+ */
+export function embedHiddenProps(def: { componentId?: string; properties: Record<string, { default?: unknown }> } | undefined, props: Record<string, unknown>): string[] {
+  if (!def || !isEmbedContract(def.componentId) || !Object.hasOwn(def.properties, 'height') || !Object.hasOwn(def.properties, 'size')) return [];
+  const size = props.size ?? def.properties.size.default;
+  if (isBinding(size)) return [];
+  const ratio = typeof size === 'string' && Object.hasOwn(EMBED_SIZES, size) ? EMBED_SIZES[size] : EMBED_SIZES['16:9'];
+  return ratio ? ['height'] : [];
+}
