@@ -1248,6 +1248,7 @@ export async function openArchiveLayout(collectionId: string) {
  * shown: a destination (a form, a link to a draft) leads to what is there and never starts a layout. False otherwise.
  */
 export function showArchiveLayout(collectionId: string): boolean {
+  if (designHeld('A collection’s layout is part of the site’s design.')) return false;
   const st = getState().snapshot?.state;
   // Shown on the collection's index: one whose archive pages are turned off has nowhere to show it (template-view.ts).
   const settings = st && Object.hasOwn(st.collections ?? {}, collectionId) ? st.collections[collectionId].settings : undefined;

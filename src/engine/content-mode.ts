@@ -72,8 +72,11 @@ const SHOWN_KEPT = 'Words and pictures can be changed, but clearing them takes a
  */
 function shows(value: unknown): boolean {
   if (typeof value === 'string') return value.trim().length > 0;
-  if (Array.isArray(value)) return toRichText(value).length > 0;
-  if (value && typeof value === 'object' && 'assetId' in value) return typeof value.assetId === 'string' && value.assetId !== '';
+  // A number is written as its digits; rich text sent as plain lines is made blocks as it is saved.
+  if (typeof value === 'number') return true;
+  if (Array.isArray(value)) return toRichText(value).length > 0 || value.some(shows);
+  // A picture is the library image it names: one with only a description shows none.
+  if (value && typeof value === 'object') return 'assetId' in value && typeof value.assetId === 'string' && value.assetId !== '';
   return !!value;
 }
 

@@ -79,6 +79,13 @@ describe('Content mode’s check', () => {
     expect(contentModeRefusal(announced, [notice('Closed for the holidays')])).toBeNull();
     expect(contentModeRefusal(announced, [notice(' ')])?.message).toMatch(/clearing them/);
     expect(refused([{ type: 'instance.setProp', ...cta, prop: 'primaryLabel', value: '' }])?.message).toMatch(/clearing them/);
+    // Written as it is saved: a number is its digits, a picture with only a description shows none.
+    expect(refused([{ type: 'instance.setProp', ...cta, prop: 'primaryLabel', value: 2027 }])).toBeNull();
+    expect(refused([{ type: 'instance.setProp', ...cta, prop: 'heading', value: [2027] }])).toBeNull();
+    const media = placed(state, 'foundation.content.media');
+    const pictured = { ...state, pages: { ...state.pages, [home]: { ...state.pages[home], nodes: { ...state.pages[home].nodes, [media.nodeId]: { ...(state.pages[home].nodes[media.nodeId] as InstanceNode), props: { ...(state.pages[home].nodes[media.nodeId] as InstanceNode).props, image: { assetId: 'a_photo', alt: 'The studio' } } } } } } } as ProjectState;
+    expect(contentModeRefusal(pictured, [{ type: 'instance.setProp', ...media, prop: 'image', value: { assetId: 'a_other', alt: 'The workshop' } }])).toBeNull();
+    expect(contentModeRefusal(pictured, [{ type: 'instance.setProp', ...media, prop: 'image', value: { alt: 'Only a description' } }])?.message).toMatch(/clearing them/);
     // Words given to what shows none are content too.
     expect(contentModeRefusal(state, [notice('Closed for the holidays')])).toBeNull();
   });
