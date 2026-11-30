@@ -283,7 +283,7 @@ function dropMenuLinks(menu: ReturnType<typeof headerMenu>, pageId: string, dupl
   if (menu.schema.min !== undefined && kept.length < menu.schema.min) return [];
   const under = menuGroups(menu.schema) ? shownUnder(items) : items.map(() => false);
   const out = structuredClone(kept);
-  // The first link left of a submenu whose link went leads it now, so the rest never join the submenu above.
+  // Every link left of a submenu whose link went is top-level now, so none of them joins the submenu above.
   let headGone = false;
   let k = 0;
   items.forEach((it, i) => {
@@ -293,7 +293,6 @@ function dropMenuLinks(menu: ReturnType<typeof headerMenu>, pageId: string, dupl
     if (under[i] && headGone) {
       // Said outright: a list whose rows sit under the one above by default would keep it there.
       row.sub = false;
-      headGone = false;
     }
   });
   menu.node.props.links = out;

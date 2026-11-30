@@ -271,13 +271,13 @@ describe('the header menu order setting (#749)', () => {
       expect(s.site.homePageId).not.toBe(home);
     });
 
-    it('keeps a deleted page’s submenu whole, under the first link that was in it', () => {
+    it('promotes every link of a deleted page’s submenu to the top level', () => {
       let s = following();
       s = apply(s, [{ type: 'page.update', pageId: 'pg_kitchens', route: '/kitchens/' }, { type: 'page.update', pageId: 'pg_baths001', route: '/baths/' }]);
       s = apply(s, [{ type: 'page.remove', pageId: 'pg_lookbook' }]);
-      expect(rows(s)).toEqual(['Home', 'About', 'Shop', 'Contact', 'Services', 'Kitchens', '  Baths']);
+      expect(rows(s)).toEqual(['Home', 'About', 'Shop', 'Contact', 'Services', 'Kitchens', 'Baths']);
       // Said outright, so a list whose rows go under the one above by default still shows it at the top level.
-      expect(links(s).find((l) => l.label === 'Kitchens')!.sub).toBe(false);
+      for (const label of ['Kitchens', 'Baths']) expect(links(s).find((l) => l.label === label)!.sub).toBe(false);
     });
 
     it('refuses a link moved by hand, which the next reorder would put back', () => {
