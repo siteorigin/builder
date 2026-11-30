@@ -105,6 +105,9 @@ describe('a sync, and detaching', () => {
     expect(syncSummary('Team CMS', { ...base, created: 3, images: 1, unchanged: 2 })).toBe('Synced “Team CMS”: 3 added, 1 picture added to the library; 2 unchanged.');
     expect(syncSummary('Team CMS', { ...base, updated: 1, unpublished: 2 })).toBe('Synced “Team CMS”: 1 changed, 2 made drafts.');
     expect(syncSummary('Team CMS', { ...base, unchanged: 1 })).toBe('“Team CMS” is up to date: 1 entry unchanged.');
+    // Only the order changed (#2245); with anything else, what else changed says it.
+    expect(syncSummary('Team CMS', { ...base, unchanged: 3, reordered: true })).toBe('Synced “Team CMS”: its entries now follow the source’s order; 3 unchanged.');
+    expect(syncSummary('Team CMS', { ...base, created: 1, unchanged: 3, reordered: true })).toBe('Synced “Team CMS”: 1 added; 3 unchanged.');
     expect(syncSummary('Team CMS', { ...base, removed: 2, kept: 1, images: 2 })).toBe('Synced “Team CMS”: 2 deleted, 1 kept that the source no longer has, 2 pictures added to the library.');
     // Then the links that kept only their words, whether or not the sync changed anything (#1426).
     expect(syncSummary('Old blog', { ...base, unchanged: 4, droppedLinks: { count: 1, records: 1, titles: ['Tickets'] } })).toBe(

@@ -588,7 +588,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
     case 'entry.update':
       return entryUpdate(state, op, ctx.entryAddressesAtStart, ctx.sourceSync);
     case 'entry.reorder':
-      return entryReorder(state, op);
+      return entryReorder(state, op, ctx.sourceSync);
     case 'entry.remove':
       return entryRemove(state, op, ctx.entryAddressesAtStart, ctx.sourceSync);
     case 'source.upsert':

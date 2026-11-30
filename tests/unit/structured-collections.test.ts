@@ -496,7 +496,9 @@ describe('a synced collection', () => {
     for (const op of [
       { type: 'entry.create', collectionId: 'team', title: 'Cara' },
       { type: 'entry.update', collectionId: 'team', entryId: 'en_okafor', title: 'Ben O.' },
-      { type: 'entry.remove', collectionId: 'team', entryId: 'en_okafor' }
+      { type: 'entry.remove', collectionId: 'team', entryId: 'en_okafor' },
+      // Its order is its source's, which the next sync would put back (#2245).
+      { type: 'entry.reorder', collectionId: 'team', entryIds: ['en_okafor', 'en_ruiz'] }
     ] as EditOperation[]) {
       const refused = refusal(s, [op]);
       expect(refused.code, op.type).toBe('VALIDATION_FAILED');
@@ -504,7 +506,6 @@ describe('a synced collection', () => {
     }
     // Everything else stays editable, its settings included.
     expect(run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', title: 'Old town hall' }).collections.projects.entries.en_hall.title).toBe('Old town hall');
-    expect(run(s, { type: 'entry.reorder', collectionId: 'team', entryIds: ['en_okafor', 'en_ruiz'] }).collections.team.settings.entryOrder).toEqual(['en_okafor', 'en_ruiz']);
     // Detached, in the same change: its entries are local again, and say nothing of the source any more (#678).
     const local = run(s, { type: 'collection.update', collectionId: 'team', sourceId: null }, { type: 'entry.update', collectionId: 'team', entryId: 'en_okafor', title: 'Ben O.' });
     expect(local.collections.team.settings).not.toHaveProperty('sourceId');

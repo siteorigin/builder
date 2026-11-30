@@ -77,6 +77,7 @@ const counts = (p: SyncPlan, revision: number, images: number, links: { droppedL
   removed: p.remove.length,
   kept: p.kept,
   images,
+  ...(p.order ? { reordered: true } : {}),
   ...links
 });
 

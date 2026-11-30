@@ -418,12 +418,13 @@ describe('syncing from chat, beside the author’s own syncs', () => {
     expect(await syncSource(p.deps(), 'team')).toMatchObject({ ok: true, created: 1, unchanged: 1 });
     const undone = await p.s.undoGroup(out.runId);
     expect(undone.ok).toBe(false);
-    expect(undone.error?.message).toMatch(/would leave “Ben Okafor”, which a sync of its source brought in/);
+    // The sync wrote the collection's order with Ben in it (#2245), so the collection the run attached has changed since.
+    expect(undone.error?.message).toMatch(/team\/collection\.json has changed since/);
     // Nor taken back on its own, keeping what came after it.
     const step = p.s.historyInfo().entries.find((e) => e.runId === out.runId)!;
     const reverted = await p.s.revertAiEntry(step.id);
     expect(reverted.ok).toBe(false);
-    expect(reverted.error?.message).toMatch(/would leave “Ben Okafor”/);
+    expect(reverted.error?.message).toMatch(/team\/collection\.json has changed since/);
     expect(Object.keys(p.s.state.collections.team.entries)).toHaveLength(2);
   });
 

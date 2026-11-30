@@ -8,7 +8,7 @@
 import { createHash } from 'node:crypto';
 import type { Collection, EntrySource, ProjectState, SourceDoc } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { findEntry } from '@shared/collections';
+import { findEntry, orderedEntries } from '@shared/collections';
 import { sourceRemoval } from '@shared/sources';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { recordHash } from './hash';
@@ -42,10 +42,15 @@ export interface SyncPlan {
   images: Map<string, SourceImage>;
   /** Where each entry the sync writes came from, by entry ID. */
   provenance: Record<string, EntrySource>;
+  /**
+   * The collection's order once the sync is done, or null when it already is: its entries in the order the source gave
+   * their records, then those it no longer has but keeps, in the order they had.
+   */
+  order: string[] | null;
 }
 
 /** Whether the plan changes nothing at all. */
-export const planIsEmpty = (p: SyncPlan) => !p.attach && !p.creates.length && !p.updates.length && !p.republish.length && !p.unpublish.length && !p.remove.length;
+export const planIsEmpty = (p: SyncPlan) => !p.attach && !p.creates.length && !p.updates.length && !p.republish.length && !p.unpublish.length && !p.remove.length && !p.order;
 
 /**
  * A new entry's ID for a record: the same for the same source and record every time (so two syncs of one source plan
@@ -89,7 +94,7 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
   const rival = Object.values(state.sources ?? {}).find((s) => s.id !== source.id && s.collectionId === source.collectionId);
   if (rival) throw new SyncPlanError(`“${rival.name}” syncs into the ${c.settings.name} collection too. Remove one of them before syncing.`);
   const index = syncedIndex(c, source);
-  const plan: SyncPlan = { sourceId: source.id, collectionId: c.settings.id, attach: !attached, creates: [], updates: [], republish: [], unpublish: [], remove: [], unchanged: 0, kept: 0, images: new Map(), provenance: {} };
+  const plan: SyncPlan = { sourceId: source.id, collectionId: c.settings.id, attach: !attached, creates: [], updates: [], republish: [], unpublish: [], remove: [], unchanged: 0, kept: 0, images: new Map(), provenance: {}, order: null };
   const planned = new Set<string>();
   const seen = new Set<string>();
   const stamp = (entryId: string, externalId: string, hash: string) => (plan.provenance[entryId] = { sourceId: source.id, externalId, syncedAt, contentHash: hash });
@@ -130,6 +135,16 @@ export function planSourceSync(state: ProjectState, source: SourceDoc, records: 
     else if (c.entries[entryId].draft) plan.kept++;
     else plan.unpublish.push(entryId);
   }
+  // The source's own order, as a converter or API gave it (#2245): planned above by external ID, so the same records
+  // plan the same IDs, and only now put back in the order they came in.
+  const byRecord = new Map<string, string>([...index, ...plan.creates.map((p): [string, string] => [p.record.externalId, p.entryId])]);
+  const removed = new Set(plan.remove);
+  const listed = records.map((r) => byRecord.get(r.externalId)!);
+  // Each once, however a hand-edited order lists them.
+  const kept = [...new Set(orderedEntries(c).map((e) => e.id))].filter((id) => !removed.has(id) && !seen.has(c.entries[id].source!.externalId));
+  const order = [...listed, ...kept];
+  const now = c.settings.entryOrder;
+  if (!Array.isArray(now) || now.length !== order.length || now.some((id, i) => id !== order[i])) plan.order = order;
   return plan;
 }
 
@@ -187,6 +202,8 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
   for (const id of plan.unpublish) ops.push({ type: 'entry.update', collectionId, entryId: id, draft: true });
   for (const id of plan.remove) ops.push({ type: 'entry.remove', collectionId, entryId: id });
   for (const p of plan.creates) ops.push({ type: 'entry.create', collectionId, entryId: p.entryId, ...fields(p.record) } as EditOperation);
+  // Last, once every entry it lists is there and every one it leaves out is gone.
+  if (plan.order) ops.push({ type: 'entry.reorder', collectionId, entryIds: plan.order });
   return ops;
 }
 
