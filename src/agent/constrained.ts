@@ -66,9 +66,9 @@ export function stripThinking(text: string): string {
 
 const THINK_END = '</think>';
 
-/** Where the text after the first `</think>` begins, or -1 when none has arrived. `from` skips text already searched. */
-export function afterThinking(text: string, from = 0): number {
-  const end = text.indexOf(THINK_END, from);
+/** Where the text after the first `</think>` begins, or -1 when none has arrived. */
+export function afterThinking(text: string): number {
+  const end = text.indexOf(THINK_END);
   return end < 0 ? -1 : end + THINK_END.length;
 }
 
@@ -77,9 +77,13 @@ export function afterThinking(text: string, from = 0): number {
  * code fence is the answer itself, so a `</think>` inside its strings stays put. Anything else is reasoning up to
  * the first `</think>`, with or without its opening tag: Qwen3 and DeepSeek-R1 templates put `<think>` in the prompt.
  */
-export function answerStart(text: string, from = 0): number {
-  if (/^\s*(?:\{|```)/.test(text)) return 0;
-  return afterThinking(text, from);
+export function answerStart(text: string): number {
+  return opensWithAnswer(text) ? 0 : afterThinking(text);
+}
+
+/** A reply that opens with an object or a code fence is the answer itself. */
+export function opensWithAnswer(text: string): boolean {
+  return /^\s*(?:\{|```)/.test(text);
 }
 
 /**

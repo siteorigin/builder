@@ -941,6 +941,8 @@ describe('capability profiles', () => {
     ['deepseek-r1:7b', true],
     ['DeepSeek-R1-Distill-Qwen-7B', true],
     ['qwen3-coder:30b', false],
+    ['Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf', false],
+    ['qwen3.5:coder-tuned', true],
     ['Qwen3-4B-Instruct-2507-Q4_K_M.gguf', false],
     ['notqwen3:8b', false],
     ['qwen2.5:7b', false],
@@ -1178,6 +1180,13 @@ describe('constrained JSON', () => {
     server.script(textReply(`{"brief_status":"Drafting a long plan of edits","action":{}}\nNo, read it first.\n</think>\n${env}`, { size: 5 }));
     const events = await run(adapter({ model: 'qwen3.5:0.8b' }), { model: 'qwen3.5:0.8b' });
     expect(textOf(events)).toBe('Reading the home page');
+    expect(doneOf(events).toolCalls[0]).toMatchObject({ name: 'read_page' });
+  });
+
+  it('shows the status of a direct answer that opens after blank lines, in small chunks', async () => {
+    server.script(textReply(`\n\n   ${JSON.stringify({ brief_status: 'Reading', action: { tool: 'read_page', args: { pageId: 'p' } } })}`, { size: 1 }));
+    const events = await run(adapter());
+    expect(textOf(events)).toBe('Reading');
     expect(doneOf(events).toolCalls[0]).toMatchObject({ name: 'read_page' });
   });
 

@@ -5,7 +5,7 @@ import { checkLocalBaseURL, localContextWindow, localKeyProblem, type LocalToolM
 import type { AdapterNote, AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelCapabilities, ModelErrorCode, ModelEvent, StopReason, ToolCall, ToolDefinition } from './types';
 import type { JsonSchema } from './strict-schema';
 import { redact } from './types';
-import { afterThinking, answerStart, envelopeInstructions, envelopeSchema, FINISH_ACTION, parseEnvelope, partialStatus, stripThinking } from './constrained';
+import { afterThinking, envelopeInstructions, envelopeSchema, FINISH_ACTION, opensWithAnswer, parseEnvelope, partialStatus, stripThinking } from './constrained';
 import { localModelProfile, localWindow, thinksInPrompt, type LocalModelProfile } from '@shared/local-models';
 import { MIN_OUTPUT_TOKENS, WORKING_WINDOW_TOKENS } from './budget';
 
@@ -788,10 +788,13 @@ export class LocalAdapter implements AgentModelAdapter {
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
     const implicit = thinksInPrompt(model);
     const think = new ThinkFilter(implicit);
-    // Where the JSON answer begins in `raw`, once reasoning before it has closed: the status shows only from there. A
-    // model that opens its reasoning in the prompt may begin it with a draft object, so its answer waits for the close.
-    let answerAt = -1;
-    let searched = 0;
+    // The JSON answer, once reasoning before it has closed: the status shows only from there. A model that opens its
+    // reasoning in the prompt may begin it with a draft object, so its answer waits for the close. Each chunk is
+    // searched with only the tail before it, never the whole reply, which would copy the growing string every time.
+    let answer: string | null = null;
+    let tail = '';
+    // Until the reply shows a few characters, it may still open with an object or a fence.
+    let opening = !implicit;
     const calls = new ToolCallAssembler();
 
     arm(firstMs, 'first');
@@ -849,12 +852,17 @@ export class LocalAdapter implements AgentModelAdapter {
               const visible = think.push(content);
               if (visible) yield { type: 'text', delta: visible };
             } else if (statusOpen) {
-              if (answerAt < 0) {
-                answerAt = implicit ? afterThinking(raw, searched) : answerStart(raw, searched);
-                searched = Math.max(0, raw.length - '</think>'.length);
+              if (answer !== null) answer += content;
+              else if (opening && opensWithAnswer(raw)) answer = raw;
+              else {
+                const seen = tail + content;
+                const end = afterThinking(seen);
+                if (end >= 0) answer = seen.slice(end);
+                else tail = seen.slice(1 - '</think>'.length);
               }
-              if (answerAt >= 0 && raw.length - answerAt < 2000) {
-                const status = partialStatus(raw, answerAt);
+              if (opening) opening = raw.trimStart().length < 3;
+              if (answer !== null && answer.length < 2000) {
+                const status = partialStatus(answer, 0);
                 if (status && status.text.length > shown.length) {
                   yield { type: 'text', delta: status.text.slice(shown.length) };
                   shown = status.text;
