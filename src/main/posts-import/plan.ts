@@ -692,7 +692,9 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     }
     const notes: string[] = [];
     const linked = pageLinksOf(p.body);
-    const text = planPageText(p, pageIds, notes, gallerySection ? { media, missing, ...gallerySection } : null);
+    // A page already here takes the source's text alone: its pictures are as the author has them (#2230).
+    const here = pagesHere.has(p.key);
+    const text = planPageText(p, pageIds, notes, gallerySection && !here ? { media, missing, ...gallerySection } : null, here ? 'updating a page already here changes only its text' : undefined);
     if (opts.consume) (p as { body: RichText }).body = [];
     return { ...text, notes, linked };
   });
@@ -1575,9 +1577,15 @@ function pageSocialImage(p: SourcePage, media: Map<string, SourceMedia>, missing
  * text keeps them (a section heading a heading of the next level, a table its rows as lines, a block of code its lines;
  * rules left out), each said, and split into text sections that each hold what one can. Its pictures found in the
  * chosen folder go between them (#2230), each run of them in a gallery of its own (as many as `gallery.max` a gallery),
- * or are left out where the design has no gallery. Past the most sections a page is given, the rest is cut, and said.
+ * or are left out (`noGallery` says why, when not for want of one). Past the most sections a page is given, the rest is cut, and said.
  */
-function planPageText(p: SourcePage, pageIds: Map<string, string>, notes: string[], gallery: { media: Map<string, SourceMedia>; missing: PostImportPlan['missing']; max: number; min: number; captions: number } | null): { sections: RichText[]; cut: boolean } {
+function planPageText(
+  p: SourcePage,
+  pageIds: Map<string, string>,
+  notes: string[],
+  gallery: { media: Map<string, SourceMedia>; missing: PostImportPlan['missing']; max: number; min: number; captions: number } | null,
+  noGallery?: string
+): { sections: RichText[]; cut: boolean } {
   const relink = pageRelinker(pageIds, notes);
   const pictures = gallery ? pictureKeeper(p, gallery.media, gallery.missing) : null;
   let unplaced = 0;
@@ -1591,6 +1599,8 @@ function planPageText(p: SourcePage, pageIds: Map<string, string>, notes: string
     const last = runs[runs.length - 1];
     if (isImageBlock(b)) {
       if (!pictures) unplaced++;
+      // Updating a page, its text still parts where its pictures were, as the galleries already there part it.
+      if (!pictures && noGallery && last && 'text' in last) runs.push({ pictures: [] });
       const kept = pictures?.keep(b);
       if (!kept) continue;
       if (last && 'pictures' in last) last.pictures.push(kept);
@@ -1623,7 +1633,7 @@ function planPageText(p: SourcePage, pageIds: Map<string, string>, notes: string
         }
   );
   pictures?.noted(notes);
-  if (unplaced) notes.push(`${unplaced === 1 ? 'A picture in its text was' : `${unplaced} pictures in its text were`} left out: the site’s design has no gallery to show ${unplaced === 1 ? 'it' : 'them'} in.`);
+  if (unplaced) notes.push(`${unplaced === 1 ? 'A picture in its text was' : `${unplaced} pictures in its text were`} left out: ${noGallery ?? `the site’s design has no gallery to show ${unplaced === 1 ? 'it' : 'them'} in`}.`);
   if (tables) notes.push(`${tables === 1 ? 'Its table' : `Its ${tables} tables`} became lines of text, one a row: a page’s text holds no tables.`);
   if (code) notes.push(`${code === 1 ? 'Its block of code' : `Its ${code} blocks of code`} became ordinary text.`);
   if (nested) notes.push('Lists inside its lists became items of the lists around them.');
@@ -1631,12 +1641,12 @@ function planPageText(p: SourcePage, pageIds: Map<string, string>, notes: string
   if (parted) notes.push(`${parted === 1 ? 'A paragraph or list' : `${parted} paragraphs or lists`} longer than a text section holds ${parted === 1 ? 'was' : 'were'} parted in two or more: check where.`);
   if (renumbered) notes.push(`${renumbered === 1 ? 'A numbered list' : `${renumbered} numbered lists`} longer than a text section holds ${renumbered === 1 ? 'was' : 'were'} parted, so ${renumbered === 1 ? 'its' : 'their'} numbers start again in the next section.`);
   const total = parts.reduce((n, r) => n + ('text' in r ? r.text.length : r.pictures.length), 0);
-  const withPictures = parts.some((r) => 'pictures' in r);
+  const withPictures = parts.some((r) => 'pictures' in r && r.pictures.length);
   // Each run of pictures in as few galleries as hold it, shared out evenly; one with fewer than the gallery shows is left out.
   let few = 0;
   let captioned = 0;
   const shares = parts.map((r) => {
-    if (!('pictures' in r)) return [];
+    if (!('pictures' in r) || !r.pictures.length) return [];
     const pics = r.pictures.map((b) => {
       if (!b.caption || b.caption.length <= gallery!.captions) return b;
       captioned++;
@@ -1650,12 +1660,12 @@ function planPageText(p: SourcePage, pageIds: Map<string, string>, notes: string
   });
   if (few) notes.push(`${few === 1 ? 'A picture in its text was' : `${few} pictures in its text were`} left out: the site’s gallery shows at least ${gallery!.min} pictures together.`);
   if (captioned) notes.push(`${captioned === 1 ? 'A picture’s caption was' : `${captioned} pictures’ captions were`} ${gallery!.captions ? `shortened to the ${gallery!.captions} characters the site’s gallery takes` : 'left out: the site’s gallery shows none'}.`);
-  // The text either side of pictures left out goes on as one.
+  // The text either side of pictures left out goes on as one, but where a page being updated had them.
   const laid: Array<{ text: RichBlock[] } | { galleries: ImageBlock[][] }> = [];
   for (const [at, r] of parts.entries()) {
     const last = laid[laid.length - 1];
     if ('pictures' in r) {
-      if (shares[at].length) laid.push({ galleries: shares[at] });
+      if (shares[at].length || !r.pictures.length) laid.push({ galleries: shares[at] });
     } else if (last && 'text' in last) last.text.push(...r.text);
     else laid.push({ text: [...r.text] });
   }

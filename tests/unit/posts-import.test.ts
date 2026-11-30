@@ -3038,6 +3038,25 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       }
     });
 
+    it('updates a page already here with its text alone, around the galleries it has', async () => {
+      const s = site();
+      const visit = (body: string) => withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), body)]), ['a.jpg']);
+      const first = commit(s, await read(visit(`<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><p>Bye.</p>`), s)).after;
+      const made = pageAt(first, '/visit/');
+      expect(made.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery', 'content.text']);
+      const { plan, after } = commit(first, await read(visit(`<p>Hello.</p><img src="${upload('a.jpg')}" alt="A"><p>Later.</p>`), first), 'update');
+      expect([plan.pages[0].sections.map((x) => text(x)), plan.pages[0].notes, plan.media]).toEqual([[['Hello.'], ['Later.']], ['A picture in its text was left out: updating a page already here changes only its text.'], []]);
+      const updated = pageAt(after, '/visit/');
+      expect(updated.map((x) => [x.componentId, Array.isArray(x.props.body) ? text(x.props.body as RichText) : null])).toEqual([
+        ['intro.page', null],
+        ['content.text', ['Hello.']],
+        ['media.gallery', null],
+        ['content.text', ['Later.']]
+      ]);
+      // The gallery is the one the first import made.
+      expect(updated[2].props.images).toEqual(made[2].props.images);
+    });
+
     it('leaves a page’s pictures out, and says so, where the design has no gallery', async () => {
       const s = site();
       const gallery = Object.values(s.components).find((c) => c.componentId === 'media.gallery');
