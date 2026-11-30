@@ -31,7 +31,8 @@ void _methodsExist;
  * of components already in the project (detaching one into the page), and the site's style tokens. Everything else
  * is refused: code (writing source, converting to code, and forking, duplicating or making unique the copies that can
  * carry source), component definitions and theme installs, imports, site settings and the project brief, redirects,
- * collections and their entries, the asset library, and pasting from a host clipboard a guest cannot fill.
+ * collections and their entries, the asset library, locking or unlocking a section (#2404), and pasting from a host
+ * clipboard a guest cannot fill.
  */
 export const COLLABORATOR_OPERATIONS = [
   'page.create',

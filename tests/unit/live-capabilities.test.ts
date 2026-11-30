@@ -17,6 +17,8 @@ const updateSource = { type: 'component.updateSource', definitionId: 'cmp_hero',
  */
 const REFUSED_OPERATIONS = [
   'node.paste',
+  // Locking a section against changes is the host's alone (#2404).
+  'node.setLocked',
   'site.update',
   'brief.update',
   // The project's to-do list is the host's alone (#1927).
