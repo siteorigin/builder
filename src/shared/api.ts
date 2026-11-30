@@ -1514,9 +1514,13 @@ export interface PostImportPreviewPage {
   redirectFrom?: string;
   /** That old address can't keep working (a note says why). */
   lostAddress?: string;
-  /** It was imported before and is still in the project: skipped, or updated in place (#2276). `unread`: its text could not be read, so it is only ever skipped. */
+  /**
+   * It was imported before and is still in the project: skipped, or updated in place (#2276). `unread`: its text could
+   * not be read, and `kept`: it is the Home page, which the export has as a draft; either way it is only ever skipped.
+   */
   existing?: boolean;
   unread?: boolean;
+  kept?: boolean;
   /** What reading it left out or changed, in plain words. */
   notes: string[];
 }

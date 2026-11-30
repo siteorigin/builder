@@ -3243,21 +3243,38 @@ describe('updating the posts and pages of a WordPress export imported before (#2
     expect(short.draft).toBeFalsy();
   });
 
-  it('keeps the Home page published, and its heading as the author wrote it', async () => {
+  it('updates the Home page keeping its heading as the author wrote it, and never puts over it what the export keeps private', async () => {
     const s = site();
-    const first = commit(s, await read(wxr([page(20, { title: 'Welcome', 'wp:post_name': 'welcome', link: 'https://old.example/welcome/', 'wp:status': 'publish' }, '<p>Hi.</p>')]), s)).after;
+    const welcome = (title: string, status: string, body: string) => page(20, { title, 'wp:post_name': 'welcome', link: 'https://old.example/welcome/', 'wp:status': status }, body);
+    const first = commit(s, await read(wxr([welcome('Welcome', 'publish', '<p>Hi.</p>')]), s)).after;
     const id = importedPageId('https://old.example', '20');
     const intro = first.pages[id].rootIds[0];
     const home = applyOperations(first, [
       { type: 'page.setHome', pageId: id },
       { type: 'instance.setProp', owner: { kind: 'page', id }, nodeId: intro, prop: 'heading', value: 'Hand-written' }
     ] as EditOperation[]).state;
-    const again = await read(wxr([page(20, { title: 'Welcome back', 'wp:post_name': 'welcome', link: 'https://old.example/welcome/', 'wp:status': 'private' }, '<p>Hi.</p>')]), home);
-    const plan = planPostImport(home, again, '2026-11-24');
-    expect(plan.pages[0].notes).toEqual(['It is the website’s Home page, which can’t be a draft, so updating leaves it published.']);
-    expect([plan.pages[0].draft, plan.pages[0].draftReason]).toEqual([false, undefined]);
-    const p = commit(home, again, 'update').after.pages[id];
-    expect([p.title, !!p.draft, (p.nodes[intro] as unknown as { props: { heading: string } }).props.heading]).toEqual(['Welcome back', false, 'Hand-written']);
+    const heading = (state: ProjectState) => (state.pages[id].nodes[intro] as unknown as { props: { heading: string } }).props.heading;
+    const body = (state: ProjectState) => text((state.pages[id].nodes.n_wptext1 as unknown as { props: { body: RichText } }).props.body);
+    const updated = commit(home, await read(wxr([welcome('Welcome back', 'publish', '<p>Hello again.</p>')]), home), 'update').after;
+    expect([updated.pages[id].title, heading(updated), body(updated)]).toEqual(['Welcome back', 'Hand-written', ['Hello again.']]);
+    // Made private at the source: its secret text is never published as the Home page.
+    const hidden = await read(wxr([welcome('Members only', 'private', '<p>Secret.</p>')]), updated);
+    const plan = planPostImport(updated, hidden, '2026-11-24');
+    expect(plan.pages[0].notes).toEqual([`It is the website’s Home page, which can’t be a draft, and ${hidden.pages![0].draftReason}: updating leaves it as it is.`]);
+    expect(postImportPreview('r', plan).update).toMatchObject({ pages: 0 });
+    expect(commit(updated, hidden, 'update').after.pages[id]).toEqual(updated.pages[id]);
+  });
+
+  it('keeps a page’s new permalink deeper than a page can be, and at the blog’s address when the export brings no posts', async () => {
+    const s = site();
+    const story = (link: string) => page(25, { title: 'Story', 'wp:post_name': 'story', link, 'wp:status': 'publish' }, '<p>Words.</p>');
+    const first = commit(s, await read(wxr([story('https://old.example/story/')]), s)).after;
+    for (const at of ['/company/about/regions/africa/team/', '/blog/']) {
+      const again = await read(wxr([story(`https://old.example${at}`)]), first);
+      const plan = planPostImport(first, again, '2026-11-24');
+      expect(plan.pages[0].redirectFrom).toBe(at);
+      expect(redirectRecords(commit(first, again, 'update').after).map((r) => r.from)).toContain(at);
+    }
   });
 
   it('leaves a text section the author wrapped or changed into another kind of section, and names new ones apart from every node', async () => {

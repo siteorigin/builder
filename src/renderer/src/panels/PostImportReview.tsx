@@ -294,7 +294,7 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
   });
   const updating = existing === 'update' && preview.update ? preview.update : null;
   // A post or page already here shows as the chosen way leaves it: as it is now, or as updating it makes it (#2276).
-  const asChosen = <T extends { draft: boolean; draftHere?: boolean; unread?: boolean }>(p: T): T => (!updating || p.unread ? { ...p, draft: p.draftHere ?? p.draft } : p);
+  const asChosen = <T extends { draft: boolean; draftHere?: boolean; unread?: boolean; kept?: boolean }>(p: T): T => (!updating || p.unread || p.kept ? { ...p, draft: p.draftHere ?? p.draft } : p);
   const fresh = preview.posts.filter((p) => !p.existing);
   const already = preview.posts.filter((p) => p.existing).map(asChosen);
   // A WordPress export's pages (#1847): those imported before are skipped or updated with the posts (#2276).
@@ -431,26 +431,28 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
   const hereCount = already.length + pagesHere.length;
   const hereAll = pagesHere.length ? `${updatedNames(already.length, pagesHere.length)} ${hereCount === 1 ? 'is' : 'are'} already in the project` : here;
   const unreadAll = unread + pagesHere.filter((p) => p.unread).length;
+  // The Home page, which the export has as a draft, is never updated.
+  const homeKept = pagesHere.some((p) => p.kept && !p.unread);
   const updatesAll = pagesHere.length ? updatedNames(updates, pageUpdates) || 'none' : updates.toLocaleString();
   const alreadyLabel = !updating
     ? `${hereAll}, so ${hereCount === 1 ? 'it' : 'they'} will be ${leftAs(hereCount)}`
-    : !unreadAll
+    : !unreadAll && !homeKept
       ? `${hereAll}, so ${hereCount === 1 ? 'it' : 'they'} will be updated from ${fromSource}`
-      : `${hereAll}: ${updatesAll} will be updated from ${fromSource}, and ${unreadAll.toLocaleString()} whose text could not be read will be ${leftAs(unreadAll)}`;
+      : `${hereAll}: ${[`${updatesAll} will be updated from ${fromSource}`, unreadAll ? `${unreadAll.toLocaleString()} whose text could not be read will be ${leftAs(unreadAll)}` : '', homeKept ? 'the Home page will be left as it is' : ''].filter(Boolean).join(', and ')}`;
   // A page kept as a draft, its old address lost, or changed on the way is shown in full; the rest one line each.
   const pagesToCheck = newPages.filter(pageNeedsCheck);
   const routinePages = newPages.filter((p) => !pagesToCheck.includes(p));
   // Updating a post puts what reading it changed over the one already here: those are shown in full.
   const updatedToCheck = updating ? already.filter((p) => !p.unread && needsCheck(p)) : [];
-  // An unread page shows why updating leaves it as it is.
-  const updatedPagesToCheck = updating ? pagesHere.filter((p) => p.unread || pageNeedsCheck(p)) : [];
+  // A page updating leaves as it is shows why.
+  const updatedPagesToCheck = updating ? pagesHere.filter((p) => p.unread || p.kept || pageNeedsCheck(p)) : [];
   const unreadPages = pagesHere.filter((p) => p.unread).length;
   const pagesHereLabel = `${plural(pagesHere.length, 'page is', 'pages are')} already in the project${
     !updating
       ? `, so ${pagesHere.length === 1 ? 'it' : 'they'} will be ${leftAs(pagesHere.length)}`
-      : !unreadPages
+      : !unreadPages && !homeKept
         ? `, so ${pagesHere.length === 1 ? 'it' : 'they'} will be updated from ${fromSource}`
-        : `: ${pageUpdates.toLocaleString()} will be updated from ${fromSource}, and ${unreadPages.toLocaleString()} whose text could not be read will be ${leftAs(unreadPages)}`
+        : `: ${[`${pageUpdates.toLocaleString()} will be updated from ${fromSource}`, unreadPages ? `${unreadPages.toLocaleString()} whose text could not be read will be ${leftAs(unreadPages)}` : '', homeKept ? 'the Home page will be left as it is' : ''].filter(Boolean).join(', and ')}`
   }`;
   const posts = (
     <>

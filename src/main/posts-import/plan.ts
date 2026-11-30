@@ -117,10 +117,10 @@ export interface PlannedPage {
    * It was imported before and is still in the project, at `route`: skipped, or updated in place (#2276, see
    * selectPlan). `draft` is the page's own. `textNodes`: the text sections the import made that it still has, in
    * order, and `textIndex` where on the page more go, named `newTextNodes`; `introNodeId`: the introduction that shows
-   * its title, while it still shows the page's own. `unread`: its text could not be read this time, so it is never put
-   * over the page.
+   * its title, while it still shows the page's own. `unread`: its text could not be read this time, and `kept`: it is
+   * the Home page, which the source has as a draft; either way it is never put over the page.
    */
-  existing?: { draft: boolean; textNodes: string[]; newTextNodes: string[]; textIndex: number; introNodeId?: string; unread?: true };
+  existing?: { draft: boolean; textNodes: string[]; newTextNodes: string[]; textIndex: number; introNodeId?: string; unread?: true; kept?: true };
   notes: string[];
 }
 
@@ -385,7 +385,7 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
   if (!plan.posts.some((p) => p.existing) && !plan.pages.some((p) => p.existing)) return plan;
   const posts = plan.posts.filter((p) => !p.existing || (existing === 'update' && !p.existing.unread));
   // The pages already here are updated with the posts (#2276), but one whose text could not be read.
-  const pages = plan.pages.filter((p) => !p.existing || (existing === 'update' && !p.existing.unread));
+  const pages = plan.pages.filter((p) => !p.existing || (existing === 'update' && !p.existing.unread && !p.existing.kept));
   const keys = new Set(posts.map((p) => p.key));
   const used = new Set<string>();
   for (const p of posts) {
@@ -1002,12 +1002,13 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const held = taken.get(k);
     if (k === lower(own) || dropped || (held && kept(held))) return;
     const device = at.slice(1, -1).split('/').find(isDeviceName);
+    // Checked as a new page's old address is (an old address may be deeper than a page's can be).
     const why =
-      at === '/' || validateRoute(at)
-        ? `${validateRoute(at) ?? 'it is the Home page'}`
+      at === '/'
+        ? 'it is the Home page'
         : normalizeRoute(at) !== at
-          ? `it is not spelled as the website’s addresses are (${normalizeRoute(at)})`
-          : archived && k === lower(route)
+          ? `${validateRoute(at) ?? `it is not spelled as the website’s addresses are (${normalizeRoute(at)})`}`
+          : withPosts && archived && k === lower(route)
             ? `it is the address of the ${name} collection`
             : held
               ? heldBy(held)
@@ -1017,7 +1018,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
                   ? 'an imported page has that address'
                   : redirects.has(k) || pageRedirects.has(k) || aliases.has(k)
                     ? 'another imported post or page had it too'
-                    : (archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at)
+                    : (withPosts && archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at)
                       ? 'it is kept for a collection’s archive pages'
                       : device
                         ? `“${device}” can’t be the name of a folder on every computer`
@@ -1040,9 +1041,9 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     alias(at, post.route, { post }, (o) => (o.kind === 'redirect' && o.entryId === was!.id) || sentTo(o, post.route), isDroppedAddress(state, at, { entryId: was!.id }));
   });
   sourcePages.forEach((p, i) => {
-    const at = pagesHere.has(p.key) && !p.unread ? oldAt(p) : null;
-    if (at === null) return;
     const page = pages[i];
+    const at = pagesHere.has(p.key) && !page.existing!.unread && !page.existing!.kept ? oldAt(p) : null;
+    if (at === null) return;
     alias(at, page.route, { page }, (o) => (o.kind === 'redirect' && o.pageId === page.pageId) || sentTo(o, page.route), isDroppedAddress(state, at, { pageId: page.pageId }));
   });
   // The old addresses kept working for a post, by the website's route: the new posts' own, then any an earlier import
@@ -1230,13 +1231,12 @@ function plannedPageHere(state: ProjectState, p: SourcePage, pageId: string, tex
   if (title.cut) notes.push(`Its title was shortened to ${PAGE_TITLE_MAX} characters.`);
   const seo = p.seo ? plannedSeo(p.seo, notes) : undefined;
   notes.push(...text.notes);
-  let draft = p.draft || text.cut;
-  let draftReason = p.draftReason ?? (text.cut ? 'its text was longer than a page holds, so it was cut' : undefined);
-  if (draft && pageId === state.site.homePageId) {
-    notes.push('It is the website’s Home page, which can’t be a draft, so updating leaves it published.');
-    draft = false;
-    draftReason = undefined;
-  }
+  const draft = p.draft || text.cut;
+  const draftReason = p.draftReason ?? (text.cut ? 'its text was longer than a page holds, so it was cut' : undefined);
+  // The Home page can't be a draft: what the source keeps out of its website (private, protected, cut short) is never
+  // put over it, published.
+  if (draft && pageId === state.site.homePageId)
+    return { ...base, title: here.title, draft: !!here.draft, sections: [], existing: { ...existing, kept: true }, notes: [`It is the website’s Home page, which can’t be a draft, and ${draftReason ?? 'the export has it as one'}: updating leaves it as it is.`] };
   if (!draft) notes.push(...draftPageNotes(text.linked));
   return { ...base, title: title.text, draft, ...(draftReason ? { draftReason } : {}), sections: text.sections, ...(seo && Object.keys(seo).length ? { seo } : {}), existing, notes };
 }
@@ -1622,7 +1622,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
   }
   // The pages already here, in a plan that updates them: their title, status and search settings the source's. Their
   // address and old addresses stay.
-  const pagesHere = plan.pages.filter((p) => p.existing && !p.existing.unread);
+  const pagesHere = plan.pages.filter((p) => p.existing && !p.existing.unread && !p.existing.kept);
   for (const p of pagesHere) {
     ops.push({ type: 'page.update', pageId: p.pageId, title: p.title, ...(p.draft !== p.existing!.draft ? { draft: p.draft } : {}), ...seoFields(p.seo, true) } as EditOperation);
     if (p.existing!.introNodeId) ops.push({ type: 'instance.setProp', owner: { kind: 'page', id: p.pageId }, nodeId: p.existing!.introNodeId, prop: 'heading', value: p.title } as EditOperation);

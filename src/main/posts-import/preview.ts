@@ -66,7 +66,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
       ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),
       ...(p.lostAddress ? { lostAddress: p.lostAddress } : {}),
-      ...(p.existing ? { existing: true, ...(p.existing.unread ? { unread: true } : {}) } : {}),
+      ...(p.existing ? { existing: true, ...(p.existing.unread ? { unread: true } : {}), ...(p.existing.kept ? { kept: true } : {}) } : {}),
       notes: p.notes
     })),
     pageAddresses: pageAddresses(plan),
