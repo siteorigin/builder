@@ -7,7 +7,7 @@
  * set to be published, after today arrives as a draft, as the generators leave such a post out of the site.
  */
 import { promises as fs } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, join, posix } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
 import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
@@ -18,6 +18,7 @@ import { MediaTable, segmentsWithin } from './media';
 import { isInsideRoot, readContained } from './files';
 import { MAX_EXPORT_BYTES, MAX_IMPORT_POSTS, MAX_MARKDOWN_FILE_BYTES, POSTS_PER_BATCH, type ParsedSource, type SourcePost, type SourceTerm } from './source';
 import { linkNotes, pageLink, postLink, reportNotes, splitHref } from './notes';
+import { readTemplates, templateNotes } from './templates';
 
 const MARKDOWN = /\.(md|markdown)$/i;
 /** Jekyll names a post's file after its date: `2019-03-01-winter-workshop.md`. */
@@ -183,6 +184,13 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
   }
   // Every post's file and slug first, so a post can link to one read after it.
   const byFile = new Map(read.map((r) => [r.f.rel.toLowerCase(), r.key]));
+  // And by its name alone, as a generator's ref names a post from wherever its files are kept (`{{< ref "winter.md" >}}`,
+  // `{% post_url 2019-03-01-winter %}`): only a name one post has. A bundle's `index.md` is named by its folder.
+  const byStem = new Map<string, string | null>();
+  for (const r of read) {
+    const s = r.f.stem.toLowerCase();
+    byStem.set(s, byStem.has(s) ? null : r.f.rel);
+  }
   const slugs = new Map<string, string | null>();
   const fronts = read.map((r) => {
     const fm = readFrontmatter(r.text);
@@ -207,6 +215,20 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     const report = emptyReport();
     const notes: string[] = notUtf8 ? ['It is not saved as UTF-8 text, so some of its letters may have come out wrong. Check its text, or save the file as UTF-8 and import it again.'] : [];
     if (fm.problems.length) notes.push(`Some of its settings could not be read (${fm.problems.slice(0, 3).join('; ')}).`);
+    // A ref's post, by its path from the post, or else by its name alone (a section's `_index.md` is no post). Only
+    // the address a ref becomes is read this way: a link written as an address is read by its path alone.
+    const ref = (path: string): string | null => {
+      const segs = segmentsWithin(f.dir, path);
+      if (segs && byFile.has(segs.join('/').toLowerCase())) return path;
+      const names = path.split('/').filter(Boolean);
+      if (/^index\.(md|markdown)$/i.test(names.at(-1) ?? '')) names.pop();
+      const stem = names.at(-1)?.replace(MARKDOWN, '').toLowerCase();
+      const rel = stem && stem !== '_index' ? byStem.get(stem) : null;
+      return rel ? posix.relative(f.dir.join('/'), rel) : null;
+    };
+    const templates = readTemplates(fm.body, ref);
+    report.embedLinks += templates.embedLinks;
+    notes.push(...templateNotes(templates));
     const links = linkNotes();
     /** Links named above whose words alone are kept, which the report's count then leaves out. */
     let namedLost = 0;
@@ -239,15 +261,19 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       const post = last ? slugs.get(last) : undefined;
       return post ? toPost(post) : gone();
     };
-    let body = fm.body;
+    let body = templates.text;
     let title = text(fm.data.title);
     if (!title) {
       // A file without a title in its settings is titled by its first heading, which then leaves the text.
-      const h1 = /^\s*#\s+(.+?)\s*#*\s*$/m.exec(body);
-      if (h1 && !body.slice(0, h1.index).trim()) {
+      // Its words are read to the line's end, less any closing hashes: one pass, however many spaces the line holds.
+      const start = body.search(/\S/);
+      const h1 = start < 0 ? null : /^#[ \t]+(\S[^\n\r\u2028\u2029]*)/.exec(body.slice(start));
+      if (h1) {
         try {
-          title = htmlToPlain(markdownToHtml(h1[1])).slice(0, FIELD_CHARS);
-          body = body.slice(h1.index + h1[0].length);
+          const words = h1[1].trimEnd();
+          const hashes = /\s#+$/.exec(words);
+          title = htmlToPlain(markdownToHtml(hashes ? words.slice(0, hashes.index) : words)).slice(0, FIELD_CHARS);
+          body = body.slice(start + h1[0].length);
         } catch {
           // Titled by its name instead, the heading left in its text.
         }
