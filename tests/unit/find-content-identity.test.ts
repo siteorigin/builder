@@ -188,3 +188,25 @@ describe('Find and replace in Published by (#2172)', () => {
     expect(publishedBy(findContent(s, 'Quill'))).toEqual([]);
   });
 });
+
+describe('Find and replace in a local business’s service area (#2161)', () => {
+  const areas = () => applyOperations(business(), [{ type: 'site.update', identity: { areaServed: ['Oslo Sentrum', 'Bærum'] } }]).state;
+
+  it('finds each area on its own, named Service area, and replaces it so the structured data names the new area', () => {
+    const s = areas();
+    expect(publishedBy(findContent(s, 'Bærum')).map((m) => [m.field.section, m.field.label, m.match])).toEqual([['Published by', 'Service area', 'Bærum']]);
+    expect(publishedBy(findContent(s, 'Sentrum Bærum'))).toEqual([]);
+    const { plan, after } = replaced(s, publishedBy(findContent(s, 'Bærum')), 'Asker\nBærum');
+    expect(plan.operations).toEqual([{ type: 'site.update', identity: { areaServed: ['Oslo Sentrum', 'Asker', 'Bærum'] } }]);
+    expect(plan.changes.filter((c) => !c.knockOn).map((c) => [c.field.label, c.before, c.after])).toEqual([['Service area', 'Oslo Sentrum / Bærum', 'Oslo Sentrum / Asker / Bærum']]);
+    expect(sitePublisher(after.site, () => true).areaServed).toEqual(['Oslo Sentrum', 'Asker', 'Bærum']);
+    // An area replaced with nothing is removed, as Site details removes an empty line.
+    expect(replaced(s, publishedBy(findContent(s, 'Bærum')), '').after.site.identity?.areaServed).toEqual(['Oslo Sentrum']);
+  });
+
+  it('does not find areas another kind of publisher keeps from a hand edit, which the website does not publish', () => {
+    const s = areas();
+    s.site.identity = { kind: 'Organization', areaServed: ['Bærum'] };
+    expect(publishedBy(findContent(s, 'Bærum'))).toEqual([]);
+  });
+});

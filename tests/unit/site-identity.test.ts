@@ -17,6 +17,8 @@ import { GenerationCache } from '@generator/cache';
 import { createSeoResolver } from '@generator/seo-metadata';
 import { buildSeoGraph, type GraphContributor, type GraphNode, type SeoGraph } from '@generator/seo-graph';
 import { documentGraph, searchPageUrl } from '@generator/structured-data';
+import { validateOperation } from '@shared/ops';
+import { SITE_SEO_ARGS } from '../../src/agent/seo-tools';
 import { checkAreaList, checkCoordinates, checkEmail, checkOpeningHours, checkProfileUrl, checkTwitterHandle, coordinatesText, sitePublisher } from '@shared/site-identity';
 import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
@@ -563,5 +565,19 @@ describe('the areas a local business serves (#2161)', () => {
     expect(homeGraph(handEdited)['@graph'][0].areaServed).toBe('Cape Town');
     handEdited.site.identity = { kind: 'LocalBusiness', areaServed: [42, 'Line\nbreak'] } as never;
     expect(homeGraph(handEdited)['@graph'][0].areaServed).toBe('Line break');
+    // Blank and repeated lines are dropped, and no more areas are said than Site details keeps.
+    handEdited.site.identity = { kind: 'LocalBusiness', areaServed: [' ', 'Area 0', ' Area  0 ', ...Array.from({ length: 25 }, (_, i) => `Area ${i}`)] } as never;
+    expect(homeGraph(handEdited)['@graph'][0].areaServed).toEqual(Array.from({ length: 20 }, (_, i) => `Area ${i}`));
+    // A person says none.
+    handEdited.site.identity = { kind: 'Person', areaServed: ['Cape Town'] } as never;
+    expect(homeGraph(handEdited)['@graph'][0]).not.toHaveProperty('areaServed');
+  });
+
+  it('is taken by site.update as validated, and by the assistant’s update_site_seo', () => {
+    const parsed = validateOperation({ type: 'site.update', identity: { kind: 'LocalBusiness', areaServed: ['Cape Town'] } });
+    expect(parsed.ok && parsed.op).toMatchObject({ identity: { areaServed: ['Cape Town'] } });
+    expect(validateOperation({ type: 'site.update', identity: { areaServed: ['x'.repeat(101)] } }).ok).toBe(false);
+    expect(validateOperation({ type: 'site.update', identity: { areaServed: Array.from({ length: 21 }, (_, i) => `Area ${i}`) } }).ok).toBe(false);
+    expect(SITE_SEO_ARGS.safeParse({ identity: { kind: 'LocalBusiness', areaServed: ['Cape Town', 'Atlantic Seaboard'] } }).success).toBe(true);
   });
 });

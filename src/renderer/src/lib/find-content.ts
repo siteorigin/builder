@@ -53,9 +53,17 @@ export type ContentSetting =
 
 /**
  * The publisher's details Find reads as text: its name and contact details, each one line, and a local business's
- * opening periods, one per line. The rest are addresses, images and positions.
+ * service areas and opening periods, one per line. The rest are addresses, images and positions.
  */
-export type IdentityTextField = 'name' | 'address' | 'telephone' | 'email' | 'openingHours';
+export type IdentityTextField = 'name' | 'address' | 'telephone' | 'email' | IdentityListField;
+
+/** The publisher's details kept as lists of lines: a local business's service areas and opening periods. */
+type IdentityListField = 'areaServed' | 'openingHours';
+const IDENTITY_LISTS: Array<[IdentityListField, string]> = [
+  ['areaServed', 'Service area'],
+  ['openingHours', 'Opening hours']
+];
+const isIdentityList = (field: IdentityTextField): field is IdentityListField => field === 'areaServed' || field === 'openingHours';
 
 /** The fields of an entry Find reads: its title, excerpt and text, and its own search title and description. */
 export type EntryField = 'title' | 'author' | 'excerpt' | 'body' | 'seoTitle' | 'seoDescription' | 'value';
@@ -269,7 +277,7 @@ function siteFields(state: ProjectState): ContentField[] {
 }
 
 /** The publisher's details as Site details names them, in its order. */
-const IDENTITY_TEXT: Array<[Exclude<IdentityTextField, 'openingHours'>, string]> = [
+const IDENTITY_TEXT: Array<[Exclude<IdentityTextField, IdentityListField>, string]> = [
   ['name', 'Name'],
   ['address', 'Address'],
   ['telephone', 'Telephone'],
@@ -277,10 +285,10 @@ const IDENTITY_TEXT: Array<[Exclude<IdentityTextField, 'openingHours'>, string]>
 ];
 
 /**
- * The publisher's name and contact details, and a local business's opening periods, as stored: a file edited by hand
- * can hold anything, and only text is read. The periods are one field holding the list (each searched on its own),
- * so a period removed or merged is reviewed as a change of the hours, not of the next period. Hours another kind of
- * publisher keeps are not published, so not found.
+ * The publisher's name and contact details, and a local business's service areas and opening periods, as stored: a
+ * file edited by hand can hold anything, and only text is read. Each list is one field (each line searched on its
+ * own), so a period removed or merged is reviewed as a change of the hours, not of the next period. Lists another
+ * kind of publisher keeps are not published, so not found.
  */
 function identityFields(state: ProjectState, owner: SiteOwner): ContentField[] {
   const raw: unknown = state.site.identity;
@@ -293,9 +301,12 @@ function identityFields(state: ProjectState, owner: SiteOwner): ContentField[] {
     const value = identity[name];
     if (typeof value === 'string' && value.trim()) out.push(field(name, value, label));
   }
-  // One period written by hand as text, not a list, is published as the list of it.
-  const hours: unknown[] = identity.kind !== 'LocalBusiness' ? [] : Array.isArray(identity.openingHours) ? identity.openingHours : typeof identity.openingHours === 'string' ? [identity.openingHours] : [];
-  if (hours.some((v) => typeof v === 'string' && v.trim())) out.push(field('openingHours', hours, 'Opening hours'));
+  // One line written by hand as text, not a list, is published as the list of it.
+  for (const [name, label] of IDENTITY_LISTS) {
+    const stored = identity[name];
+    const lines: unknown[] = identity.kind !== 'LocalBusiness' ? [] : Array.isArray(stored) ? stored : typeof stored === 'string' ? [stored] : [];
+    if (lines.some((v) => typeof v === 'string' && v.trim())) out.push(field(name, lines, label));
+  }
   return out;
 }
 
@@ -1021,7 +1032,7 @@ function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[]
   }
   if (!f.rich && Array.isArray(f.value)) {
     const lines = f.value;
-    // A replacement on several lines makes as many periods, as Site details takes one to a line.
+    // A replacement on several lines makes as many lines (periods, areas), as Site details takes one to a line.
     const next = lines.flatMap((line, i) => {
       const ms = byPart.get(`h${i}`);
       return ms && typeof line === 'string' ? spliceText(line, ms, replacement).split(/\r?\n/) : [line];
@@ -1142,7 +1153,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   const patches = new Map<string, { owner: OwnerRef; nodeId: string; prop: string; itemId: string; value: Record<string, unknown> }>();
   const entryEdits = new Map<string, { collectionId: string; entryId: string; value: Partial<Record<Exclude<EntryField, 'body' | 'value'>, string>> & { body?: RichText }; values?: Record<string, unknown> }>();
   const siteEdit: { name?: string; description?: string } = {};
-  const identityEdit: Partial<Record<Exclude<IdentityTextField, 'openingHours'>, string>> & { openingHours?: unknown[] } = {};
+  const identityEdit: Partial<Record<Exclude<IdentityTextField, IdentityListField>, string>> & Partial<Record<IdentityListField, unknown[]>> = {};
   const pageEdits = new Map<string, { seoTitle?: string; description?: string }>();
   for (const ms of groups.values()) {
     const f = ms[0].field;
@@ -1159,7 +1170,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       const st = f.setting;
       if (st.kind === 'site') siteEdit[st.field] = next.value as string;
       else if (st.kind === 'identity') {
-        if (st.field === 'openingHours') identityEdit.openingHours = next.value as unknown[];
+        if (isIdentityList(st.field)) identityEdit[st.field] = next.value as unknown[];
         else identityEdit[st.field] = next.value as string;
       }
       else pageEdits.set(st.pageId, { ...pageEdits.get(st.pageId), [st.field]: next.value as string });
@@ -1213,11 +1224,13 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
     site.description = siteEdit.description.trim() ? siteEdit.description : '';
   }
   // The publisher's details, checked as Published by checks them (by the edit itself, below).
-  const { openingHours: hours, ...texts } = identityEdit;
+  const { openingHours: hours, areaServed: areas, ...texts } = identityEdit;
   const identity: IdentityPatch = { ...texts };
-  // The whole list, a period left empty removed as Site details removes it. Anything but text a hand edit left in it
+  // The whole list, a line left empty removed as Site details removes it. Anything but text a hand edit left in it
   // stays, so the edit refuses it rather than dropping it unseen.
-  if (hours !== undefined) identity.openingHours = hours.filter((line) => typeof line !== 'string' || line.trim()) as string[];
+  const kept = (lines: unknown[]) => lines.filter((line) => typeof line !== 'string' || line.trim()) as string[];
+  if (hours !== undefined) identity.openingHours = kept(hours);
+  if (areas !== undefined) identity.areaServed = kept(areas);
   // A detail Published by would store as it is (spaced differently, say) changes nothing, and is not listed.
   const asStored = patchIdentity(state.site.identity, identity, () => true);
   if (asStored.ok) {
@@ -1230,6 +1243,7 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
   // Stored as Published by keeps them: each period checked once, so a period split in two never takes the list past
   // what it holds while the periods it keeps fit.
   if (identity.openingHours && asStored.ok) identity.openingHours = asStored.value?.openingHours ?? [];
+  if (identity.areaServed && asStored.ok) identity.areaServed = asStored.value?.areaServed ?? [];
   // The header and footer follow the site's name and description, and the sections showing a detail follow it. A
   // name or description that reads as a detail changing with it (old or new) would be carried on as the other, and
   // stop following its own: refused, to be replaced one at a time.

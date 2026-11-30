@@ -639,6 +639,8 @@ describe('issue 1635: placeholder addresses, canonical URLs, collection indexes 
     expect(local({ telephone: '+27 21 555 0134', openingHours: ['Mo-Fr 09:00-17:00'] }).map((f) => f.message)).toEqual(['The site is published by a local business with no address or service area.']);
     // A business that works where its customers are names the areas it serves instead of a street address (#2161).
     expect(local({ telephone: '+27 21 555 0134', areaServed: ['Cape Town Southern Suburbs', 'Atlantic Seaboard'] })).toEqual([]);
+    expect(local({ areaServed: ['Cape Town Southern Suburbs'], openingHours: ['Mo-Fr 08:00-17:00'] })).toEqual([]);
+    expect(local({ address: '12 River Road, Riverside', areaServed: ['Riverside'], telephone: '+27 21 555 0134' })).toEqual([]);
     expect(local({ areaServed: ['Cape Town Southern Suburbs'] }).map((f) => f.message)).toEqual(['The site is published by a local business with no telephone number or opening hours.']);
     // A service area edited into the file in a shape the website can't use says nothing of where the business works.
     const unusableArea = copy(state);
