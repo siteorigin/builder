@@ -11,6 +11,7 @@ import { isRemoteShell } from '../lib/remote-session';
 import { refLabel } from '../lib/model';
 import { refreshNotes } from '../lib/notes-feed';
 import { registerUnsent } from '../lib/pending';
+import { jumpToCollectionNote } from './collection-preview';
 import { addNote, deleteNote, jumpToNote, noteAge, notePlaceLabel, notePlaceNow, noteRights, openNotes, resolveNote } from '../lib/notes';
 import { noteHandoff } from '../lib/noteHandoff';
 import { AiHandoffButton } from '../components/AiHandoff';
@@ -263,7 +264,9 @@ function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; on
         title={`Go to ${place}`}
         onClick={() => {
           onJump();
-          jumpToNote(getState().notes?.notes.find((n) => n.id === note.id) ?? note);
+          const now = getState().notes?.notes.find((n) => n.id === note.id) ?? note;
+          if (now.pageId === undefined) jumpToCollectionNote(now);
+          else jumpToNote(now);
         }}
       >
         <span className="notes-body">{note.text}</span>
@@ -272,7 +275,8 @@ function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; on
         </span>
       </button>
       {/* Fix with AI (#2000): the AI panel opens on the note's element or page with a request about it, never sent. */}
-      {!note.resolved && (
+      {/* Not on a collection's page (#2186), which is no page of the editor's for the AI panel to open on. */}
+      {!note.resolved && note.pageId !== undefined && (
         <AiHandoffButton
           label="Fix with AI"
           iconOnly

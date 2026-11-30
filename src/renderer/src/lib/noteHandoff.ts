@@ -7,7 +7,7 @@ import type { SeoHandoff } from './seoHandoff';
 /** Whether a note's element is still on its page as the page shows it: there, and in a header or footer it shows. */
 export function noteTargetShown(state: ProjectState, note: Pick<LiveNote, 'pageId' | 'target'>): boolean {
   const target = note.target;
-  if (!target || !refExists(state, target)) return false;
+  if (!target || note.pageId === undefined || !refExists(state, target)) return false;
   if (target.owner.kind !== 'shell') return true;
   const page = Object.hasOwn(state.pages, note.pageId) ? state.pages[note.pageId] : null;
   if (!page) return false;
@@ -24,10 +24,11 @@ export const NOTE_ROLE_WORDS: Readonly<Record<NoteAuthorRole, string>> = { host:
  * (quoteNoteFeedback, which the AI takes back out before it chooses its tools), and asks for the change only where it
  * fits the site. The host's request names the note by its ID and asks for that note alone to be resolved once it is
  * addressed, which the AI's note tools do; a guest's request (`guest`) goes to the host's AI about the page alone
- * (guestCanSend), and resolving notes is the host's. Null for a resolved note, or one whose page has gone.
+ * (guestCanSend), and resolving notes is the host's. Null for a resolved note, one whose page has gone, or one on a collection's page (#2186), which is no page of the
+ * editor's to ask about.
  */
 export function noteHandoff(state: ProjectState, note: LiveNote, guest = false): SeoHandoff | null {
-  if (note.resolved || !Object.hasOwn(state.pages, note.pageId)) return null;
+  if (note.resolved || note.pageId === undefined || !Object.hasOwn(state.pages, note.pageId)) return null;
   const page = state.pages[note.pageId];
   const target = !guest && note.target && noteTargetShown(state, note) ? note.target : null;
   const where = target ? `the ${refLabel(state, target)} on the ${pageName(state, page)} page` : `the ${pageName(state, page)} page`;
