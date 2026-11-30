@@ -25,22 +25,22 @@ export type PastedRows = { ok: true; format: PasteFormat; rows: string[][] } | {
 
 const SEPARATOR = { tab: '\t', comma: ',', semicolon: ';' } as const;
 
-/** The line under a Markdown table's header: `| --- | :--: |`. */
-const DELIMITER_ROW = /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
-
 const textLines = (text: string) => text.split(/\r\n|\r|\n/).filter((l) => l.trim() !== '');
 
-/** The lines of the table `text` starts with: it ends at a blank line or one without a pipe. */
+/** The line under a Markdown table's header: `| --- | :--: |`. Read cell by cell, so a long line costs no more than its length. */
+const isDelimiterRow = (line: string) => line.includes('-') && markdownCells(line).every((c) => /^:?-+:?$/.test(c.trim()));
+
+/** The lines of the table `text` starts with, which a blank line ends. */
 function markdownLines(text: string): string[] {
   const lines = text.trim().split(/\r\n|\r|\n/);
-  const end = lines.findIndex((l) => !l.includes('|'));
+  const end = lines.findIndex((l) => !l.trim());
   return end < 0 ? lines : lines.slice(0, end);
 }
 
 /** Whether `text` is a Markdown table: a row of cells with pipes, then the line that sets its header apart. */
 function isMarkdown(text: string): boolean {
   const [first, second] = textLines(text);
-  return !!second && first.includes('|') && second.includes('|') && DELIMITER_ROW.test(second);
+  return !!second && first.includes('|') && second.includes('|') && isDelimiterRow(second);
 }
 
 /** A Markdown row's cells: split at each pipe not written `\|`, the pipes at its two ends being its frame. */
@@ -51,20 +51,22 @@ function markdownCells(line: string): string[] {
   return cells.map((c) => c.replace(/\\\|/g, '|'));
 }
 
-/**
- * The format text is read as unless the author says otherwise: a Markdown table; tabs, which spreadsheets copy; commas
- * or semicolons only when two rows or more split into the same number of cells, so a list of sentences with commas in
- * them stays one column.
- */
 export function pasteFormat(text: string): PasteFormat {
   if (isMarkdown(text)) return 'markdown';
-  // A tab inside a CSV file's quoted field is part of that field.
-  if (text.replace(QUOTED_FIELD, '$1').includes('\t')) return 'tab';
-  return (['comma', 'semicolon'] as const).find((format) => splitsAlike(text, format)) ?? 'lines';
+  const alike = (['comma', 'semicolon'] as const).filter((format) => splitsAlike(text, format));
+  // A tab parts spreadsheet cells, unless every one is inside a quoted field of a file split another way.
+  if (text.includes('\t')) return alike.find((format) => !text.replace(QUOTED_FIELD[format], '$1').includes('\t')) ?? 'tab';
+  return preferred(text, alike) ?? 'lines';
 }
 
-/** A whole quoted field of a comma or semicolon file: what opens it, and a separator or line end after its quote. */
-const QUOTED_FIELD = /(^|[,;\r\n])"(?:[^"]|"")*"(?=[,;\r\n]|$)/g;
+/** A whole quoted field of a comma or semicolon file: what opens it, and the quote that its separator or line end follows. */
+const QUOTED_FIELD = { comma: /(^|[,\r\n])"(?:[^"]|"")*"(?=[,\r\n]|$)/g, semicolon: /(^|[;\r\n])"(?:[^"]|"")*"(?=[;\r\n]|$)/g };
+
+/** Of the formats every row agrees on, the one the first row splits into the most cells with (see csvSeparator). */
+function preferred<T extends keyof typeof SEPARATOR>(text: string, alike: T[]): T | undefined {
+  const separator = csvSeparator(text);
+  return alike.find((format) => SEPARATOR[format] === separator) ?? alike[0];
+}
 
 /** Whether two rows or more of `text` split into the same number of cells, more than one, with this separator. */
 function splitsAlike(text: string, format: keyof typeof SEPARATOR): boolean {
@@ -80,7 +82,7 @@ function splitsAlike(text: string, format: keyof typeof SEPARATOR): boolean {
 /** What parts the cells of a .csv file: a comma, or the semicolon or tab some spreadsheets save one with. */
 export function csvFileFormat(text: string): PasteFormat {
   // The one every row agrees on, before what the first row alone suggests.
-  const alike = (['comma', 'semicolon', 'tab'] as const).find((format) => splitsAlike(text, format));
+  const alike = preferred(text, (['comma', 'semicolon', 'tab'] as const).filter((format) => splitsAlike(text, format)));
   if (alike) return alike;
   const separator = csvSeparator(text);
   return separator === ';' ? 'semicolon' : separator === '\t' ? 'tab' : 'comma';
@@ -98,12 +100,14 @@ const tidy = (cell: string) =>
  * The rows of `text` read as `format` (chosen from the text when not given). Rows with nothing in them are left out.
  * At most `max` rows are read, so a caller asking for one more than it takes can tell there are too many.
  */
-export function readPastedRows(text: string, format: PasteFormat = pasteFormat(text), max = Infinity): PastedRows {
-  if (text.length > MAX_PASTE_CHARS) return { ok: false, format, message: 'That is more text than a table can hold. Paste fewer rows.' };
+export function readPastedRows(text: string, chosen?: PasteFormat, max = Infinity): PastedRows {
+  // Refused before anything reads it through.
+  if (text.length > MAX_PASTE_CHARS) return { ok: false, format: chosen ?? 'lines', message: 'That is more text than a table can hold. Paste fewer rows.' };
+  const format = chosen ?? pasteFormat(text);
   const src = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
   let rows: string[][];
   if (format === 'lines') rows = textLines(src).map((l) => [l]);
-  else if (format === 'markdown') rows = markdownLines(src).filter((l, i) => !(i === 1 && DELIMITER_ROW.test(l))).map(markdownCells);
+  else if (format === 'markdown') rows = markdownLines(src).filter((l, i) => !(i === 1 && isDelimiterRow(l))).map(markdownCells);
   else {
     try {
       rows = parseCsv(src, { separator: SEPARATOR[format] });

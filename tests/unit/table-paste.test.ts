@@ -33,12 +33,21 @@ describe('reading pasted rows', () => {
   it('keeps a tab inside a quoted CSV field, and drops the empty cells past a row’s last', () => {
     expect(rows('Name,Note\nBook,"one\ttwo"')).toEqual([['Name', 'Note'], ['Book', 'one\ttwo']]);
     expect(rows('"a\tb",C\nD,E')).toEqual([['a\tb', 'C'], ['D', 'E']]);
+    // Quotes in the middle of a spreadsheet's cell never hide the tabs that part it from the next.
+    expect(rows('Stock,"large\t100"; per box\nOther,"small\t200"; per box')).toEqual([['Stock,"large', '100"; per box'], ['Other,"small', '200"; per box']]);
     expect(rows(`x${'\t'.repeat(70)}\n\ty`)).toEqual([['x'], ['', 'y']]);
     expect(rows(`a${' '.repeat(100_000)}b`, 'lines')).toEqual([[`a${' '.repeat(100_000)}b`]]);
   });
 
-  it('ends a Markdown table at the first line that is not part of it', () => {
+  it('ends a Markdown table at a blank line, keeping a row written without pipes', () => {
     expect(rows('| a | b |\n|---|---|\n| 1 | 2 |\n\nPrices include tax.')).toEqual([['a', 'b'], ['1', '2']]);
+    expect(rows('| Item |\n| --- |\n| Apple |\nPear\n| Orange |')).toEqual([['Item'], ['Apple'], ['Pear'], ['Orange']]);
+  });
+
+  it('reads a long line without stalling', () => {
+    const started = Date.now();
+    expect(pasteFormat(`a|b\n${' '.repeat(100_000)}x|`)).not.toBe('markdown');
+    expect(Date.now() - started).toBeLessThan(2000);
   });
 
   it('reads a Markdown table without its delimiter line, keeping escaped pipes and marks as words', () => {
@@ -60,6 +69,9 @@ describe('reading pasted rows', () => {
     expect(csvFileFormat('a\tb\n1\t2')).toBe('tab');
     expect(csvFileFormat('Name; category; size,Price\nBook,5\nTea,3')).toBe('comma');
     expect(csvFileFormat('Day;Price\nMonday;1,50')).toBe('semicolon');
+    // Both split every row alike: the one the header splits furthest is the file's.
+    expect(csvFileFormat('Day;Time;Price, incl. VAT\nMon;09:00;1,50\nTue;10:00;2,50')).toBe('semicolon');
+    expect(pasteFormat('Day;Time;Price, incl. VAT\nMon;09:00;1,50\nTue;10:00;2,50')).toBe('semicolon');
   });
 
   it('reads a chosen file as UTF-8 or UTF-16, and says why another can’t be read', async () => {
