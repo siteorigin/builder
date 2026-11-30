@@ -13,6 +13,9 @@ import type { ComponentDefinition, ElementNode, InstanceNode, ProjectState } fro
 import { createStarterState } from '@catalogue/starters';
 import { CATEGORY_LABELS, catalogueComponent, catalogueEntries, getTheme, searchCatalogue } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
+import { introducedDiagnostics } from '@engine/validate';
+import { validateOperation, type EditOperation } from '@shared/ops';
+import { nodeFields } from '../../src/agent/selection';
 import { validateState } from '@engine/validate';
 import { RUNTIME_DIR, defFile, generateProject, generateVisitorTextJs } from '@generator/index';
 import { CAROUSEL_JS, CAROUSEL_SVELTE } from '@generator/carousel';
@@ -457,5 +460,69 @@ describe('what may be a carousel', () => {
     const s = ownCopy((t) => ((t.nodes.inner as ElementNode).link = { type: 'url', target: 'https://example.com' }));
     const cards = validateState(s).filter((d) => d.code === 'CARD_LINK_INTERACTIVE' && d.nodeId === 'inner');
     expect(cards.map((d) => d.message)).toEqual([expect.stringMatching(/the “Slides” element sits inside a card that links somewhere/)]);
+  });
+});
+
+describe('turning a list into a carousel (node.setContent "carousel")', () => {
+  const seed = () => {
+    const s = createStarterState('business', 'Kloof', false);
+    const def = projectDesign(s, CAROUSEL);
+    return { s, id: def.id, owner: { kind: 'component' as const, id: def.id } };
+  };
+  /** The edit as it arrives from the editor or the assistant: through the operation's schema. */
+  const set = (nodeId: string, value: unknown, owner: ReturnType<typeof seed>['owner']): EditOperation => {
+    const parsed = validateOperation({ type: 'node.setContent', owner, nodeId, field: 'carousel', value });
+    if (!parsed.ok) throw new Error(parsed.message);
+    return parsed.op;
+  };
+  const trackOf = (s: ProjectState, id: string) => s.components[id].tree!.nodes.track as ElementNode;
+
+  it('turns it off, leaving the list, its styles and its slides, and on again', () => {
+    const { s, id, owner } = seed();
+    const before = trackOf(s, id);
+    const off = applyOperations(s, [set('track', false, owner)]).state;
+    const { carousel: _, ...plain } = before;
+    expect(trackOf(off, id)).toStrictEqual(plain);
+    expect(generateProject(off).get(defFile(off.components[id]))).not.toContain('SoCarousel');
+    const on = applyOperations(off, [set('track', true, owner)]).state;
+    expect(trackOf(on, id)).toStrictEqual(before);
+    expect(generateProject(on).get(defFile(on.components[id]))).toContain('<SoCarousel');
+  });
+
+  it('turns it on only for a bulleted list that is not itself a link, and only by true or false', () => {
+    const { s, owner } = seed();
+    for (const nodeId of ['inner', 'slide-card', 'caption']) expect(() => applyOperations(s, [set(nodeId, true, owner)]), nodeId).toThrow(/Only a bulleted list \(ul\) that is not itself a link can be a carousel/);
+    const linked = structuredClone(s);
+    (linked.components[owner.id].tree!.nodes.track as ElementNode).link = { type: 'url', target: 'https://example.com' };
+    delete (linked.components[owner.id].tree!.nodes.track as ElementNode).carousel;
+    expect(() => applyOperations(linked, [set('track', true, owner)])).toThrow(/not itself a link/);
+    for (const value of ['yes', null, 1]) expect(() => applyOperations(s, [set('track', value, owner)])).toThrow(/carousel is true or false/);
+  });
+
+  it('takes the mark off a node that can no longer be one, so it can be repaired', () => {
+    const { s, id, owner } = seed();
+    (s.components[id].tree!.nodes.track as ElementNode).tag = 'div';
+    (s.components[id].tree!.nodes.caption as { carousel?: boolean }).carousel = true;
+    const fixed = applyOperations(s, [set('track', false, owner), set('caption', false, owner)]).state;
+    expect(validateState(fixed).filter((d) => d.code === 'CAROUSEL_INVALID')).toEqual([]);
+  });
+
+  it('keeps a carousel’s list a bulleted list until it is turned off, in the same batch or before', () => {
+    const { s, owner } = seed();
+    const retag: EditOperation = { type: 'node.setContent', owner, nodeId: 'track', field: 'tag', value: 'ol' };
+    // What the project's save refuses: a problem the edit brings in.
+    const introduced = (ops: EditOperation[]) => introducedDiagnostics(validateState(s), validateState(applyOperations(s, ops).state)).map((d) => d.code);
+    expect(introduced([retag])).toContain('CAROUSEL_INVALID');
+    expect(introduced([set('track', false, owner), retag])).not.toContain('CAROUSEL_INVALID');
+  });
+
+  it('is a content field the focused design tool offers on a list, or on a node left with the mark', () => {
+    const { s, id } = seed();
+    const nodes = s.components[id].tree!.nodes;
+    expect(nodeFields(nodes.track).carousel).toMatchObject({ type: 'boolean' });
+    expect(nodeFields({ ...(nodes.track as ElementNode), carousel: undefined }).carousel).toMatchObject({ type: 'boolean' });
+    expect(nodeFields({ ...(nodes.track as ElementNode), tag: 'div' }).carousel).toMatchObject({ type: 'boolean' });
+    expect(nodeFields(nodes.inner).carousel).toBeUndefined();
+    expect(nodeFields(nodes.caption).carousel).toBeUndefined();
   });
 });
