@@ -6,7 +6,7 @@
  */
 import { type BigIntStats, existsSync, lstatSync, mkdtempSync, readlinkSync, realpathSync, promises as fs } from 'node:fs';
 import { dirname, isAbsolute, join, relative, sep } from 'node:path';
-import { copyFresh, copyProjectSource, copyTree, type EntryType, inBatches, inProjectSource, isPrivateProjectFile, isSourcesFolder } from '../export';
+import { copyFresh, copyProjectSource, copyTree, type EntryType, inBatches, inProjectSource, isHandoverNote, isPrivateProjectFile, isSourcesFolder } from '../export';
 import { perf } from '../perf';
 import { stampOf, statTrusted } from '../project/stable-read';
 import { realFileInside } from '../../runtime/policy';
@@ -287,7 +287,8 @@ export async function syncPreviewStage(project: string, stage: string): Promise<
   // The project brief and to-do list stay out of the copy, as they do from the first one (copyProjectSource), and only
   // they: a folder is neither, whatever its name.
   // So do external sources' settings (#676), which the site never reads (see copyProjectSource).
-  const privateFile = (root: string, p: string) => isPrivateProjectFile(root, p) && !lstatSync(p, { throwIfNoEntry: false })?.isDirectory();
+  // And the handover note (#2406), which is no part of the website.
+  const privateFile = (root: string, p: string) => (isPrivateProjectFile(root, p) || isHandoverNote(root, p)) && !lstatSync(p, { throwIfNoEntry: false })?.isDirectory();
   const sources = await mirror(project, stage, (root, p) => inProjectSource(root, p) && !privateFile(root, p) && !isSourcesFolder(root, p) && !(dirname(p) === root && BUILD_CONFIG.has(relative(root, p).toLowerCase())));
   const now = new Date();
   const touched: string[] = [];

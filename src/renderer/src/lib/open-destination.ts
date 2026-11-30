@@ -31,6 +31,7 @@ const SITE_FIELDS: Record<Extract<EditorDestination, { kind: 'site' }>['field'],
   sameAs: { section: 'site-settings', focus: '#site-identity-profiles' },
   llmsTxt: { section: 'site-agents', focus: '#site-llms-txt' },
   webmcp: { section: 'site-agents', focus: '#site-webmcp' },
+  noindex: { section: 'site-visibility', focus: '#site-noindex' },
   crawlerPolicy: { section: 'site-crawlers', focus: '#site-crawler-preset' },
   // The first redirect with a problem, by its Edit button.
   redirects: { section: 'site-redirects', focus: '.so-redirect:is(.has-error, .has-warning) .so-redirect-edit' },

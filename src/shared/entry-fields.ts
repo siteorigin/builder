@@ -35,7 +35,7 @@ import type { AudioValue, Collection, CollectionFieldSchema, EntryDoc, ImageValu
 import { collectionHasBody, hasDetailPages } from './collections';
 import { libraryAlt } from './asset-alt';
 import { formatArticleDate, isArticleDate } from './articles';
-import { siteLanguage } from './languages';
+import { collectionLanguage } from './languages';
 import { richTextToPlain, isRichBlock } from './richtext';
 import { visitorTextFor } from './visitor-text';
 import { galleryListProp, galleryRows } from './gallery-field';
@@ -236,7 +236,7 @@ export interface EntryNeighbours {
 
 /** Everything a template's binding reads beyond the entry itself. */
 export interface EntryReadContext {
-  state: Pick<ProjectState, 'site' | 'assets' | 'collections'>;
+  state: Pick<ProjectState, 'site' | 'pages' | 'assets' | 'collections'>;
   collection: Collection;
   entry: EntryDoc;
   neighbours: EntryNeighbours;
@@ -288,7 +288,8 @@ export function featuredPicture(state: Pick<ProjectState, 'assets'>, entry: Pick
 
 const entryLink = (e: EntryDoc | undefined): LinkValue => (e ? { type: 'entry', target: e.id } : { type: 'none', target: '' });
 const str = (v: unknown) => (typeof v === 'string' ? v.trim() : '');
-const siteWords = (state: Pick<ProjectState, 'site'>) => visitorTextFor(state.site, siteLanguage(state.site));
+/** What the site says on its own, in the language of the collection an entry is in. */
+const entryWords = (state: Pick<ProjectState, 'site' | 'pages'>, collection: Collection) => visitorTextFor(state.site, collectionLanguage(state, collection.settings));
 
 /** A neighbour's title in the site's wording for its link; wording that leaves the title out has it after. */
 function neighbourLabel(wording: string, neighbour: EntryDoc | undefined): string {
@@ -351,7 +352,7 @@ function linkedReferenceValue(state: Pick<ProjectState, 'collections'>, schema: 
 export function entryFieldValue(ctx: EntryReadContext, field: string, form: EntryValueForm = 'shown'): unknown {
   const { state, collection, entry, neighbours } = ctx;
   if (typeof field !== 'string') return undefined;
-  const date = (d: unknown) => (typeof d === 'string' && isArticleDate(d) ? (form === 'raw' ? d : formatArticleDate(d, siteLanguage(state.site))) : '');
+  const date = (d: unknown) => (typeof d === 'string' && isArticleDate(d) ? (form === 'raw' ? d : formatArticleDate(d, collectionLanguage(state, collection.settings))) : '');
   switch (field) {
     case 'title':
       return str(entry.title);
@@ -380,7 +381,7 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
       const minutes = readingMinutes(entry.body);
       if (form === 'raw') return minutes;
       if (!minutes) return '';
-      const wording = siteWords(state).readingTime;
+      const wording = entryWords(state, collection).readingTime;
       return wording.replaceAll('{count}', String(minutes));
     }
     case 'prevEntry':
@@ -392,11 +393,11 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
     case 'nextEntry.title':
       return str(neighbours.next?.title);
     case 'prevEntry.label':
-      return neighbourLabel(siteWords(state).entryPrevious, neighbours.prev);
+      return neighbourLabel(entryWords(state, collection).entryPrevious, neighbours.prev);
     case 'nextEntry.label':
-      return neighbourLabel(siteWords(state).entryNext, neighbours.next);
+      return neighbourLabel(entryWords(state, collection).entryNext, neighbours.next);
     case 'entryNavLabel':
-      return neighbours.prev || neighbours.next ? siteWords(state).entryNav : '';
+      return neighbours.prev || neighbours.next ? entryWords(state, collection).entryNav : '';
   }
   if (field.startsWith('terms.')) {
     const linked = linkedTermsGrouping(field);
@@ -422,7 +423,7 @@ export function entryFieldValue(ctx: EntryReadContext, field: string, form: Entr
     if (schema.type === 'reference') return referenceValue(state, schema, v, form);
     // A number reads as the site's language writes it, every decimal kept, grouped from five digits up so a year stays
     // a year ("1785", "4,200,000"); its value only raw.
-    if (schema.type === 'number' && form === 'shown') return typeof value === 'number' && Number.isFinite(value) ? shownNumber(value, siteLanguage(state.site)) : value;
+    if (schema.type === 'number' && form === 'shown') return typeof value === 'number' && Number.isFinite(value) ? shownNumber(value, collectionLanguage(state, collection.settings)) : value;
     // A choice reads as its option's label, as the author named it; its stored value (a condition's, a placed
     // section's choice) only raw.
     if (schema.type === 'enum' && form === 'shown') {

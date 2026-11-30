@@ -1,7 +1,8 @@
 /**
- * Vercel's hosting adapter (#2496): an access token checked against the user it belongs to, the personal account and
- * teams it reaches and their projects, a project made in one of them, and a built static website published to
- * production through Vercel's deployments API.
+ * Vercel's hosting adapter (#2496, #2527): an access token checked against the user it belongs to, the personal account
+ * and teams it reaches and their projects, a project made in one of them, and a built website published to production
+ * through Vercel's deployments API: a static site's files, or a full site's build (SvelteKit's adapter-vercel) with its
+ * endpoints run as Vercel Functions, and the production environment variables those read.
  *
  * A deployment names every file by its SHA1. Vercel answers `missing_files` with the contents it does not have yet,
  * which are uploaded to its files endpoint, and the deployment is asked for again; only an answer that is not
@@ -16,12 +17,16 @@
  * The token is sent only in the Authorization header of a request to Vercel's API, never kept, and no message this
  * adapter throws holds anything Vercel sent back but the few fields it reads, with the token taken out.
  *
+ * A full site goes as `vercel deploy --prebuilt` sends one: its Build Output API folder as `.vercel/output/`, every file
+ * named by its SHA1 and uploaded as a static site's are, a function's second name as the link it is, and `prebuilt=1`,
+ * so Vercel serves the build as it is and builds nothing. Its variables are only ever named and set, never read back.
+ *
  * What a stop is reported as (provider.ts) follows from when the deployment can go live: nothing uploaded can until a
  * deployment is asked for, so a stop before that is `cancelled`. Once it was asked for, only Vercel's refusal, or its
  * word that it called the deployment off, makes it definite; anything short of that is `outcome-unknown`.
  */
 import type { HostingAccount, HostingSite } from '@shared/hosting';
-import { HostingError, type DeployFile, type DeployOutcome, type DeployRequest, type HostingProviderAdapter } from './provider';
+import { HostingError, type DeployFile, type DeployOutcome, type DeployRequest, type EnvTarget, type HostingProviderAdapter } from './provider';
 import { DeployListError } from './publish';
 
 export const VERCEL_API = 'https://api.vercel.com';
@@ -190,6 +195,7 @@ const MESSAGES = {
   projectGone: 'Vercel no longer has this project, or the token cannot reach it. Choose the project again.',
   teamGone: 'This Vercel token cannot reach that team. Choose another team, or connect with a token that can.',
   personalGone: 'Your Vercel account now keeps its projects in a team. Choose the project again from that team.',
+  envForbidden: 'Vercel did not let this token read or set the project’s environment variables: its scope may not include this team, or your role in the team may not allow it. Connect Vercel with a token that can, or ask a team owner.',
   deployTooLong: 'Vercel took too long, so publishing was stopped before the new version went live. Try publishing again in a few minutes.',
   unreadable: 'Vercel’s answer could not be read. Try again in a few minutes.'
 };
@@ -398,8 +404,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
 
   return {
     id: 'vercel',
-    // Static sites for now: a full site and its variables come with Vercel's full-site deploy (#2527).
-    capabilities: { targets: { site: { modes: ['static'], env: false } } },
+    // A project takes either: a static site's files, or a full site's build with its production variables (#2527).
+    capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } },
 
     async verifyToken(token, signal) {
       try {
@@ -474,12 +480,168 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
     },
 
     deployFiles(token, request) {
-      return deploy(token, request);
+      return deploy(token, request, { full: false, pathOf: (f) => deployedPath(f.path) });
+    },
+
+    async deployServer(token, request) {
+      if (request.signal.aborted) throw new HostingError('cancelled', CALLED_OFF);
+      if (request.kind !== 'site') throw new HostingError('unsupported-target', 'A Vercel project is the only kind of target a full site goes to.');
+      const artifact = request.artifact;
+      if (!artifact || artifact.provider !== 'vercel') throw new HostingError('failed', 'The website’s server was not built for Vercel, so nothing was published.');
+      // Each file at its place in the Build Output API folder: `.vercel/output/<its part's folder>/<its path>`, and each
+      // part where Vercel reads it as that part: never server code, or the host's settings, among the files it serves.
+      const at = new Map<DeployFile, string>();
+      const put = (dir: string, files: readonly DeployFile[], fits: (path: string) => boolean) => {
+        for (const f of files) {
+          const path = [dir, f.path].filter(Boolean).join('/');
+          if (!fits(path)) throw new HostingError('failed', `The website’s server build for Vercel has ${path} where Vercel would not read it as that part of the build, so nothing was published.`);
+          at.set(f, path);
+        }
+      };
+      put(artifact.assets.dir, artifact.assets.files, (p) => p.startsWith('static/'));
+      put(artifact.server.dir, artifact.server.files, (p) => p.startsWith('functions/'));
+      put(artifact.server.dir, artifact.server.links ?? [], (p) => p.startsWith('functions/'));
+      put(artifact.config.dir, artifact.config.files, (p) => !p.startsWith('static/'));
+      const files = [...at.keys()];
+      return deploy(token, { accountId: request.accountId, siteId: request.siteId, files, signal: request.signal, onProgress: request.onProgress }, { full: true, pathOf: (f) => `${PREBUILT_DIR}/${at.get(f)!}`, output: (f) => at.get(f)! });
+    },
+
+    async listEnv(token, target, names, signal) {
+      const project = envProject(target);
+      const wanted = [...new Set(Array.isArray(names) ? names.filter((n) => typeof n === 'string' && n) : [])];
+      if (!wanted.length) return [];
+      try {
+        const scope = await scopeOf(token, target.accountId, signal);
+        const set = new Set((await envRecords(token, project, scope, signal)).filter((e) => onProduction(e)).map((e) => e.key));
+        return wanted.filter((n) => set.has(n));
+      } catch (e) {
+        throw envFailure(e, null);
+      }
+    },
+
+    async setEnv(token, target, name, value, signal) {
+      const project = envProject(target);
+      if (typeof name !== 'string' || !name || typeof value !== 'string') throw new HostingError('invalid', 'A variable needs a name and a value.');
+      const track: Track = { sent: false };
+      try {
+        const scope = await scopeOf(token, target.accountId, signal);
+        const named = (await envRecords(token, project, scope, signal)).filter((e) => e.key === name);
+        // A record whose environments could not be read is not guessed at: it may be production's.
+        if (named.some((e) => e.target === null)) throw new HostingError('failed', MESSAGES.unreadable);
+        const records = named.filter(onProduction);
+        // A record production shares with other environments would carry the new value to them too: a live credential
+        // into every preview, or into what `vercel env pull` hands a teammate. Nothing is written; the author splits it.
+        if (records.length > 1 || (records[0] && !productionOnly(records[0]))) throw new HostingError('unsupported-target', ENV_SHARED);
+        const once = { attempts: 1, once429: true, track };
+        const own = records[0];
+        if (own) {
+          // One Vercel provides itself takes no value from anyone.
+          if (own.type === 'system') throw new HostingError('failed', 'Vercel provides this variable itself, so it cannot be set. Rename it in the site’s endpoints.');
+          if (!own.id) throw new HostingError('failed', MESSAGES.unreadable);
+          // Replaced in place, keeping its type (Vercel's sensitive or encrypted). Its environments are said again as
+          // production's alone, so one added to it since it was read never gets the value; and it is sent at once, with
+          // no wait to try again, so as little as possible can change in between.
+          let got: unknown;
+          try {
+            got = await api(token, withScope(`/v9/projects/${encodeURIComponent(project)}/env/${encodeURIComponent(own.id)}`, scope), signal, { attempts: 1, track, method: 'PATCH', json: { value, target: ['production'] } });
+          } catch (e) {
+            // Gone since it was read: nothing was set, and the project is still there.
+            if (e instanceof VercelHttpError && e.status === 404) throw new HostingError('failed', ENV_CHANGED);
+            throw e;
+          }
+          if (!isRecord(got) || got.id !== own.id || (got.key !== undefined && got.key !== name)) throw new HostingError('outcome-unknown', ENV_UNKNOWN);
+          return;
+        }
+        // New: sensitive, so Vercel never shows its value again to anyone, and production's alone.
+        let got: unknown;
+        try {
+          got = await api(token, withScope(`/v10/projects/${encodeURIComponent(project)}/env`, scope), signal, { ...once, method: 'POST', json: { key: name, value, type: 'sensitive', target: ['production'] } });
+        } catch (e) {
+          // Made by someone else since the project's variables were read (Vercel says so with a 403 as well as a 400 or
+          // 409): nothing was set, and no token or permission is at fault.
+          if (e instanceof VercelHttpError && e.status < 500 && e.status !== 429 && ENV_EXISTS_CODES.has(errorOf(e.body).code ?? '')) throw new HostingError('failed', ENV_CHANGED);
+          throw e;
+        }
+        // A `failed` in a shape not known here settles nothing.
+        if (isRecord(got) && got.failed !== undefined && got.failed !== null && !Array.isArray(got.failed)) throw new HostingError('outcome-unknown', ENV_UNKNOWN);
+        const failed = isRecord(got) && Array.isArray(got.failed) ? got.failed : [];
+        const created = isRecord(got) ? (Array.isArray(got.created) ? got.created : [got.created]) : [];
+        const made = created.some((c) => isRecord(c) && c.key === name);
+        // Refused in its answer, as Vercel does a variable of a batch it could not set: nothing was set. An answer that
+        // says both, or neither, settles nothing.
+        if (failed.length && !made) throw new HostingError('failed', envRefused(failed[0]));
+        if (!made || failed.length) throw new HostingError('outcome-unknown', ENV_UNKNOWN);
+      } catch (e) {
+        throw envFailure(e, track.sent ? name : null);
+      }
     }
   };
 
-  /** See provider.ts for what each way it ends means. */
-  async function deploy(token: string, request: DeployRequest): Promise<DeployOutcome> {
+  /**
+   * Every variable record of the project, as its key and where it applies: never a value (decrypt=false, and nothing
+   * else read). Followed page by page while Vercel names a next one, and refused when a page does not move on, rather
+   * than read as a list cut short.
+   */
+  async function envRecords(token: string, project: string, scope: string, signal?: AbortSignal): Promise<EnvRecord[]> {
+    const records: EnvRecord[] = [];
+    const seen = new Set<number>();
+    let until: number | null = null;
+    for (let page = 0; ; page++) {
+      if (page >= MAX_PAGES) throw new HostingError('failed', MESSAGES.unreadable);
+      const got = await api(token, withScope(`/v10/projects/${encodeURIComponent(project)}/env?decrypt=false${until === null ? '' : `&until=${until}`}`, scope), signal);
+      const envs = isRecord(got) ? got.envs : null;
+      if (!Array.isArray(envs)) throw new HostingError('failed', MESSAGES.unreadable);
+      for (const e of envs) {
+        if (!isRecord(e) || !str(e.key)) continue;
+        // Environments said in a shape not known here are kept as unknown (null), never as fewer than they are.
+        const target = Array.isArray(e.target) ? (e.target.every((t) => typeof t === 'string') ? (e.target as string[]) : null) : typeof e.target === 'string' ? [e.target] : null;
+        const ids = e.customEnvironmentIds;
+        records.push({ id: str(e.id), key: e.key as string, type: str(e.type), target, gitBranch: str(e.gitBranch), custom: ids !== undefined && ids !== null && !(Array.isArray(ids) && ids.length === 0) });
+      }
+      const pagination = isRecord(got) ? got.pagination : null;
+      if (pagination !== undefined && pagination !== null && !isRecord(pagination)) throw new HostingError('failed', MESSAGES.unreadable);
+      const next = pagination ? pagination.next : null;
+      if (next === null || next === undefined) return records;
+      if (typeof next !== 'number' || !Number.isFinite(next) || seen.has(next) || !envs.length) throw new HostingError('failed', MESSAGES.unreadable);
+      seen.add(next);
+      until = next;
+    }
+  }
+
+  /** The project a variable is read or set on: a Vercel project is a target of kind `site` alone. */
+  function envProject(target: EnvTarget): string {
+    if (!target || target.kind !== 'site' || typeof target.siteId !== 'string' || !target.siteId || typeof target.accountId !== 'string' || !target.accountId)
+      throw new HostingError('unsupported-target', 'Variables are set on a Vercel project.');
+    return target.siteId;
+  }
+
+  /**
+   * What a refused or failed variable request tells the author, as a HostingError that never holds what Vercel said: its
+   * words could quote the value. `sentName` is the variable being set once its request was sent, when anything short of
+   * Vercel's refusal leaves it open whether Vercel took the value.
+   */
+  function envFailure(e: unknown, sentName: string | null): HostingError {
+    if (e instanceof HostingError) return e;
+    if (e instanceof VercelHttpError) {
+      if (e.status === 401) return new HostingError('auth-rejected', MESSAGES.authRejected);
+      if (e.status === 403) return new HostingError('auth-rejected', MESSAGES.envForbidden);
+      if (e.status === 404) return new HostingError('not-found', MESSAGES.projectGone);
+      if (e.status === 429) return new HostingError('failed', MESSAGES.rateLimited);
+      if (e.status >= 500 && sentName) return new HostingError('outcome-unknown', ENV_UNKNOWN);
+      const { code } = errorOf(e.body);
+      if (e.status === 402 || code === 'payment_required' || code === 'feature_blocked') return new HostingError('failed', 'Vercel refused because of the team’s plan or its limits.');
+      return new HostingError('failed', `Vercel could not do that (error ${e.status}). Try again in a few minutes.`);
+    }
+    if (e instanceof Stopped) return e.by === 'caller' && !sentName ? new HostingError('cancelled', 'Called off before Vercel was asked.') : new HostingError('outcome-unknown', ENV_UNKNOWN);
+    if (e instanceof VercelTransportError) return sentName ? new HostingError('outcome-unknown', ENV_UNKNOWN) : new HostingError('failed', e.timedOut ? MESSAGES.slow : MESSAGES.unreachable);
+    return new HostingError('failed', MESSAGES.unreadable);
+  }
+
+  /**
+   * A static site's files, or a full site's Build Output API folder (`how.full`), deployed to production: see
+   * provider.ts for what each way it ends means. `how.pathOf` names each file as the deployment has it.
+   */
+  async function deploy(token: string, request: DeployRequest, how: DeployHow): Promise<DeployOutcome> {
     const { files, signal: caller } = request;
     if (caller.aborted) throw new HostingError('cancelled', CALLED_OFF);
     if (!files.length) throw new HostingError('failed', 'The built website has no files, so nothing was published.');
@@ -492,7 +654,8 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       let scope: string;
       let project: { id: string; name: string };
       try {
-        await checkConfig(files);
+        if (how.full) await checkOutput(files, how.output);
+        else await checkConfig(files);
         scope = await scopeOf(token, request.accountId, signal, deadline.signal);
         const got = await call(token, withScope(`/v9/projects/${encodeURIComponent(request.siteId)}`, scope), base);
         if (!isRecord(got) || !str(got.id) || !str(got.name)) throw new HostingError('failed', MESSAGES.unreadable);
@@ -513,10 +676,16 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         name: project.name,
         project: project.id,
         target: 'production',
-        files: files.map((f) => ({ file: deployedPath(f.path), sha: f.sha1, size: f.size })),
-        // A folder of plain files: nothing to install or build, and only the site/ folder served.
-        projectSettings: { framework: null, installCommand: '', buildCommand: '', devCommand: null, outputDirectory: VERCEL_OUTPUT_DIR, rootDirectory: null }
+        // A link (a full site's function under a second name) as Vercel's CLI sends one: its mode says so.
+        // A full site's program a function runs keeps the right to be run.
+        files: files.map((f) => ({ file: how.pathOf(f), sha: f.sha1, size: f.size, ...(f.link ? { mode: LINK_MODE } : how.full && f.executable ? { mode: RUN_MODE } : {}) })),
+        // A static site is a folder of plain files: nothing to install or build, and only the site/ folder served. A full
+        // site is built already (`prebuilt=1`), so the project's build settings play no part and are left as they are.
+        ...(how.full ? {} : { projectSettings: { framework: null, installCommand: '', buildCommand: '', devCommand: null, outputDirectory: VERCEL_OUTPUT_DIR, rootDirectory: null } })
       };
+      // A full site is always a new deployment, never one Vercel already has of the same files: its functions read the
+      // project's variables as they are when it is made, and one set since must reach them.
+      const create = how.full ? '/v13/deployments?skipAutoDetectionConfirmation=1&prebuilt=1&forceNew=1' : '/v13/deployments?skipAutoDetectionConfirmation=1';
       const total = files.length;
       const uploaded = new Set<string>();
       let deployment: Deployment | null = null;
@@ -524,12 +693,14 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
         const track: Track = { sent: false };
         let missing: string[] | null = null;
         try {
-          const made = await call(token, withScope('/v13/deployments?skipAutoDetectionConfirmation=1', scope), { ...base, method: 'POST', json: body, attempts: 1, once429: true, track });
+          const made = await call(token, withScope(create, scope), { ...base, method: 'POST', json: body, attempts: 1, once429: true, track });
           deployment = deploymentOf(made);
           if (!deployment) throw unknownOutcome();
         } catch (e) {
           if (e instanceof VercelHttpError && e.status === 400 && errorOf(e.body).code === 'missing_files') missing = missingOf(e.body, bySha);
-          // Refused outright, or stopped before it went: Vercel has no deployment.
+          // Refused outright, or stopped before it went: Vercel has no deployment. A full site's build it cannot take is
+          // said as that.
+          else if (how.full && e instanceof VercelHttpError && e.status === 400) throw new HostingError('failed', `Vercel did not accept the website’s server build, so nothing was published: its functions or routes may be ones Vercel cannot run.${said(errorOf(e.body).message, token)}`);
           else if (e instanceof VercelHttpError && e.status < 500) throw failure(e, token);
           else if (e instanceof Stopped && !track.sent) throw failure(e, token);
           else if (e instanceof HostingError) throw e;
@@ -542,7 +713,7 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
       request.onProgress?.(total, total);
 
       // 3. Follow it until it is ready and its production domains point at it.
-      return await follow(token, scope, project.name, deployment!, base, caller);
+      return await follow(token, scope, project.name, deployment!, base, caller, how.full);
     } finally {
       clearTimeout(timer);
     }
@@ -566,6 +737,76 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
     if (!isRecord(config)) throw new HostingError('failed', 'The website’s vercel.json is not a JSON object, so Vercel could not read it. Fix static/vercel.json, then publish again.');
     const set = BUILD_SETTINGS.find((key) => Object.hasOwn(config, key));
     if (set) throw new HostingError('failed', `The website’s vercel.json sets ${set}, which would change what Vercel serves, so nothing was published. Take it out of static/vercel.json, then publish again.`);
+  }
+
+  /**
+   * A full site's build, read before anything is sent: Vercel's Build Output API folder, its routes in `config.json`
+   * (version 3), the files it serves as they are in `static/`, and its functions in `functions/`, each a `.func` folder
+   * whose `.vc-config.json` names a handler among the folder's own files, or a link to such a folder. Only what Vercel
+   * needs to run it is looked at: what the routes and functions do is Vercel's to say.
+   */
+  async function checkOutput(files: readonly DeployFile[], output: (f: DeployFile) => string): Promise<void> {
+    const refuse = (why: string) => new HostingError('failed', `The website’s server build for Vercel ${why}, so nothing was published.`);
+    const read = async (f: DeployFile, what: string): Promise<Record<string, unknown>> => {
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse((await f.read()).toString('utf8'));
+      } catch (e) {
+        if (e instanceof DeployListError) throw new HostingError('failed', e.message);
+        throw refuse(`has a ${what} that is not valid JSON`);
+      }
+      if (!isRecord(parsed)) throw refuse(`has a ${what} that is not a JSON object`);
+      return parsed;
+    };
+    const byPath = new Map(files.map((f) => [output(f), f]));
+    for (const path of byPath.keys()) if (path !== 'config.json' && !path.startsWith('static/') && !path.startsWith('functions/')) throw refuse(`has ${path}, which is no part of Vercel’s build output`);
+    const config = byPath.get('config.json');
+    if (!config || config.link) throw refuse('has no config.json');
+    if ((await read(config, 'config.json')).version !== 3) throw refuse('is not of the version Vercel reads (config.json’s version is not 3)');
+    // Each function folder: the first `.func` folder on a path in functions/.
+    const funcs = new Map<string, string[]>();
+    const links: Array<[string, DeployFile]> = [];
+    for (const [path, f] of byPath) {
+      if (!path.startsWith('functions/')) continue;
+      const parts = path.split('/');
+      const at = parts.findIndex((p, i) => i > 0 && p.endsWith('.func'));
+      if (f.link) {
+        if (at !== parts.length - 1) throw refuse(`has ${path}, a link that is not a function`);
+        links.push([path, f]);
+        continue;
+      }
+      if (at < 0 || at === parts.length - 1) continue;
+      const dir = parts.slice(0, at + 1).join('/');
+      funcs.set(dir, [...(funcs.get(dir) ?? []), parts.slice(at + 1).join('/')]);
+    }
+    if (!funcs.size) throw refuse('has no functions');
+    for (const [dir, inside] of funcs) {
+      const vc = byPath.get(`${dir}/.vc-config.json`);
+      if (!vc || vc.link) throw refuse(`has ${dir} without its .vc-config.json`);
+      const settings = await read(vc, `${dir}/.vc-config.json`);
+      const handler = str(settings.handler) ?? str(settings.entrypoint);
+      if (!str(settings.runtime) || !handler) throw refuse(`has ${dir}, whose .vc-config.json names no runtime or handler`);
+      if (!inside.includes(handler.replace(/^\.\//, ''))) throw refuse(`has ${dir}, whose handler ${handler.slice(0, 200)} is not among its files`);
+    }
+    // A function's second name leads to one of those functions: steps up from its folder, then names down.
+    for (const [path, f] of links) {
+      let target: string;
+      try {
+        target = (await f.read()).toString('utf8');
+      } catch (e) {
+        throw new HostingError('failed', e instanceof DeployListError ? e.message : MESSAGES.unreadable);
+      }
+      const at = path.split('/').slice(0, -1);
+      let down = false;
+      for (const part of target.replace(/\/+$/, '').split('/')) {
+        if (part === '..' && !down && at.length > 1) at.pop();
+        else if (part && part !== '.' && part !== '..') {
+          down = true;
+          at.push(part);
+        } else throw refuse(`has ${path}, a link that does not lead to one of its functions`);
+      }
+      if (!funcs.has(at.join('/'))) throw refuse(`has ${path}, a link that does not lead to one of its functions`);
+    }
   }
 
   /** The contents Vercel says it is missing, each one a file of the website's. */
@@ -627,13 +868,14 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
   }
 
   /** A deployment Vercel has, followed until it is live, or called off when it is stopped first. */
-  async function follow(token: string, scope: string, projectName: string, first: Deployment, base: Run, caller: AbortSignal): Promise<DeployOutcome> {
+  async function follow(token: string, scope: string, projectName: string, first: Deployment, base: Run, caller: AbortSignal, full: boolean): Promise<DeployOutcome> {
     const deployId = first.id;
     const path = withScope(`/v13/deployments/${encodeURIComponent(deployId)}`, scope);
     let current = first;
     try {
       for (;;) {
-        if (failedState(current.readyState)) throw new Final('failed', `Vercel could not publish the new version.${said(current.errorMessage, token)}`);
+        if (failedState(current.readyState))
+          throw new Final('failed', full ? `Vercel could not set up the website’s server functions, so the new version did not go live.${said(current.errorMessage, token)} Its deployment’s logs at Vercel say more.` : `Vercel could not publish the new version.${said(current.errorMessage, token)}`);
         if (current.readyState === 'CANCELED') throw new Final('failed', 'Vercel called the deployment off before it went live. Try publishing again.');
         if (current.readyState === 'READY') {
           if (current.aliasAssigned) {
@@ -707,6 +949,17 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
   }
 }
 
+/** How a deployment names its files: a static site's under site/, a full site's as Vercel's Build Output API folder. */
+type DeployHow = { full: false; pathOf(f: DeployFile): string } | { full: true; pathOf(f: DeployFile): string; output(f: DeployFile): string };
+
+/** The folder of a prebuilt deployment Vercel reads a full site's build from, at the deployment's root. */
+export const PREBUILT_DIR = '.vercel/output';
+
+/** The mode a link is sent with, as `lstat` says it of one: S_IFLNK, and every permission. */
+const LINK_MODE = 0o120777;
+/** The mode a full site's file its owner may run is sent with: a plain file anyone may read and run. */
+const RUN_MODE = 0o100755;
+
 /** Run options every request of one deployment shares. */
 type Run = CallOptions & { signal: AbortSignal; deadline: AbortSignal };
 
@@ -723,6 +976,40 @@ const BUILD_SETTINGS = ['outputDirectory', 'buildCommand', 'installCommand', 'de
 export const deployedPath = (path: string) => (path === VERCEL_CONFIG ? path : `${VERCEL_OUTPUT_DIR}/${path}`);
 
 const CALLED_OFF = 'Called off before Vercel published anything.';
+
+const ENV_UNKNOWN = 'Vercel stopped answering while the variable was set, so it may or may not have the new value. Check it in the project’s settings at Vercel, or set it again.';
+
+/** Whether a variable record applies to production deployments: every one, not only a Git branch's. */
+const onProduction = (e: EnvRecord) => !!e.target?.includes('production') && !e.gitBranch;
+
+/** Whether a production record applies to production alone. */
+const productionOnly = (e: EnvRecord) => e.target?.length === 1 && !e.custom;
+
+/** Why Vercel refused a variable in its answer, in the app's words alone: its own, even its code, could quote the value. */
+function envRefused(failed: unknown): string {
+  const code = isRecord(failed) && isRecord(failed.error) ? str(failed.error.code) : null;
+  if (code && ENV_EXISTS_CODES.has(code)) return ENV_CHANGED;
+  return 'Vercel did not set the variable. Try again, or set it in the project’s settings at Vercel.';
+}
+
+/** A variable record of a project, as much as is read of it: never its value. */
+interface EnvRecord {
+  /** Null when Vercel did not say. */
+  id: string | null;
+  key: string;
+  type: string | null;
+  /** The environments it applies to, or null when Vercel said them in a shape not known here. */
+  target: string[] | null;
+  gitBranch: string | null;
+  /** Whether it applies to any of the project's custom environments. */
+  custom: boolean;
+}
+
+const ENV_CHANGED = 'The variable changed at Vercel while it was being set, so nothing was set. Try again.';
+/** Vercel's codes for a variable that is there already. */
+const ENV_EXISTS_CODES = new Set(['ENV_ALREADY_EXISTS', 'env_already_exists', 'ENV_CONFLICT', 'env_conflict', 'conflict']);
+
+const ENV_SHARED = 'Vercel has this variable for production together with Preview, Development or another environment, so a new value would reach them too. Give production its own variable in the project’s settings at Vercel, then set it here.';
 
 function unknownOutcome(): HostingError {
   return new HostingError('outcome-unknown', 'Vercel may or may not have the new version. Check the project at Vercel before publishing again.');

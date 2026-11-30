@@ -403,7 +403,7 @@ const DESCRIPTIONS: Record<ToolName, string> = {
   restore_version: RESTORE_VERSION_DESCRIPTION,
   ...NOTE_TOOL_DESCRIPTIONS,
   list_review_editions:
-    "List the project's client review editions, newest first: each one's ID, when it was captured, its pages and widths, and how many of its pictures were taken. Use it when the author asks which review editions there are. It changes nothing.",
+    "List the project's client review editions, newest first: each one's ID, when it was captured, the author's name for the round when it has one, its pages and widths, and how many of its pictures were taken. Use it when the author asks which review editions there are. It changes nothing.",
   capture_review_edition:
     'Capture a new client review edition (#1984): pictures of the pages at routes, at each of widths, kept in the project for a client to approve, which the author can save as one HTML review sheet. Use it only when the author asks for a review edition, client review or sign-off snapshots. It is captured after your reply, once every change this request makes is kept, and the card then offers "Save HTML review sheet…". One edition per request. Call it once with every page and width, and never say it was captured: say it will be once your changes are kept.',
   upsert_page_with_sections: UPSERT_DESCRIPTION,
@@ -567,6 +567,8 @@ const NEVER_OFFERED = new Set<OperationType>([
   // The project brief is the author's own (#518): a run changes it only with update_project_brief, offered when the
   // author asks (#1407), and session.apply refuses any other brief change from a run.
   'brief.update',
+  // The handover note (#2406) is the author's word to whoever the project goes to: the editor's alone.
+  'handover.update',
   // The project's to-do list is the author's (#1927): a run changes it only with update_project_tasks, offered when the
   // author asks (#1928), and session.apply refuses any other task change from a run.
   'task.add',
@@ -2773,6 +2775,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
           editions: editions.slice(0, 50).map((m) => ({
             editionId: m.editionId,
             createdAt: m.createdAt,
+            // The author's name for the round; their note to the reviewer stays out of the model's context.
+            ...(m.round ? { round: m.round } : {}),
             pages: m.routes.map((p) => `${p.title || p.route} (${p.route})`),
             widths: m.widths.map((w) => `${w.label} ${w.width}px`),
             pictures: `${m.captures.filter((c) => c.status === 'captured').length} of ${m.captures.length} taken`

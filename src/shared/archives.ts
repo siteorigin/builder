@@ -12,7 +12,7 @@ import type { RichRoutes } from './richtext';
 import { ARCHIVE_FOLDERS, archivePageSize, findEntry, groupingFolder, hasArchivePages, hasTermArchives, isArchiveGrouping, isDraftEntry, isTermId, siteEntries } from './collections';
 import { hasTerm, publishedEntries } from './entry-feed';
 import { validateRoute } from './routes';
-import { siteLanguage } from './languages';
+import { collectionLanguage } from './languages';
 import { visitorTextFor } from './visitor-text';
 
 /** Whether a collection's archive pages show its own layout (`archiveTemplate`) in place of the ready-made cards. */
@@ -191,10 +191,10 @@ const ownText = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : 
  * description, else a sentence naming the collection and the site; a term a sentence naming it (and its grouping, for
  * one of the collection's own), the collection and the site, in the site's language.
  */
-export function defaultArchiveDescription(state: Pick<ProjectState, 'site' | 'collections'>, collectionId: string, term?: ArchiveTerm): string {
+export function defaultArchiveDescription(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>, collectionId: string, term?: ArchiveTerm): string {
   const site = state.site;
-  const words = visitorTextFor(site, siteLanguage(site));
   const collection = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
+  const words = visitorTextFor(site, collectionLanguage(state, collection?.settings));
   const fills = { collection: ownText(collection?.settings?.name) || collectionId, site: typeof site.name === 'string' ? site.name : '' };
   if (!term) return ownText(site.description) || fillWords(words.archiveDescription, fills);
   const found = collection ? archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id) : undefined;
@@ -220,10 +220,10 @@ export function archiveNoindex(state: Pick<ProjectState, 'collections'>, archive
  * and the site's), and its description for search engines and link previews: the collection's or the term's own,
  * else the default (defaultArchiveDescription). Every page of a series says the same.
  */
-export function archiveWords(state: Pick<ProjectState, 'site' | 'collections'>, archive: Pick<ArchivePage, 'collectionId' | 'term' | 'page' | 'pages'>): { heading: string; name: string; title: string; description: string } {
+export function archiveWords(state: Pick<ProjectState, 'site' | 'pages' | 'collections'>, archive: Pick<ArchivePage, 'collectionId' | 'term' | 'page' | 'pages'>): { heading: string; name: string; title: string; description: string } {
   const site = state.site;
-  const words = visitorTextFor(site, siteLanguage(site));
   const collection = Object.hasOwn(state.collections ?? {}, archive.collectionId) ? state.collections[archive.collectionId] : undefined;
+  const words = visitorTextFor(site, collectionLanguage(state, collection?.settings));
   const settings = collection?.settings;
   const term = archive.term;
   const found = term && collection ? archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id) : undefined;

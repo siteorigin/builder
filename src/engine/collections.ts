@@ -40,6 +40,7 @@ import { checkCanonicalUrl, storedCanonical } from '@shared/seo';
 import { addressSlug, normalizeRoute, numberedSlug, validateRoute, validateSegment } from '@shared/routes';
 import { articleOnly, isImageBlock, isRichBlock } from '@shared/richtext';
 import { newId } from '@shared/ids';
+import { LANGUAGE_CODE_ERROR, collectionTranslationMembers, entryTranslationMembers, isLanguageCode, translationGroup } from '@shared/languages';
 import { TEXT_LIMITS, tooLongMessage } from '@shared/text-limits';
 import { EngineError, allTrees, fail } from './tree';
 import { starterArchiveLayout } from './collection-sources';
@@ -741,8 +742,12 @@ export function collectionCreate(state: ProjectState, op: Op<'collection.create'
   if (op.browse) setBrowse(settings, browseOf(settings, op.browse));
   if (op.structuredData) setStructuredData(settings, op.structuredData);
   if (op.cardFields) settings.cardFields = cardFieldsOf(settings, op.cardFields);
+  if (op.language !== undefined) setCollectionLanguage(settings, op.language);
   state.collections[op.collectionId] = { settings, entries: {} };
   if (op.archiveTemplate) setArchiveLayout(state, state.collections[op.collectionId], op.archiveTemplate);
+  // Two versions in one language are refused once the batch is applied (applyOperations), so one batch can link and
+  // give its versions their languages in any order.
+  if (op.linkTranslationTo) linkCollectionTranslation(state, state.collections[op.collectionId], op.linkTranslationTo);
   return { collectionId: op.collectionId, ...(route !== undefined ? { route } : {}) };
 }
 
@@ -944,7 +949,84 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     terms[termId] = next;
   }
   keepArchive?.();
+  if (op.language !== undefined) setCollectionLanguage(c.settings, op.language);
+  if (op.linkTranslationTo === null) leaveCollectionTranslations(state, c);
+  else if (op.linkTranslationTo !== undefined) linkCollectionTranslation(state, c, op.linkTranslationTo);
   return { collectionId: c.settings.id, ...(c.settings.route !== undefined ? { route: c.settings.route } : {}) };
+}
+
+// ---------------------------------------------------------------------------
+// Languages and translations (#2126)
+// ---------------------------------------------------------------------------
+
+/** A collection's own language: a code, or "" to follow the address it is under (shared/languages.ts collectionLanguage). */
+function setCollectionLanguage(settings: CollectionDoc, input: string) {
+  const language = input.trim();
+  if (language && !isLanguageCode(language)) fail(LANGUAGE_CODE_ERROR);
+  if (language) settings.language = language;
+  else delete settings.language;
+}
+
+/** The set a collection or an entry is in: its key, when another member shares it (a key left on one alone is none). */
+const linkedSet = (key: string | undefined, members: number) => (key && members > 1 ? key : undefined);
+
+/** Link a collection with another, as a version of it in another language: it joins the other's set, or they start one. */
+function linkCollectionTranslation(state: ProjectState, c: Collection, otherId: string) {
+  if (otherId === c.settings.id) fail('Choose another collection as its translation.');
+  const other = own(state.collections, otherId)?.settings ?? fail(`The collection "${otherId.slice(0, 60)}" to link as a translation does not exist.`);
+  const setOf = (s: CollectionDoc) => {
+    const key = translationGroup(s);
+    return linkedSet(key, key ? collectionTranslationMembers(state, key).length : 0);
+  };
+  const mine = setOf(c.settings);
+  const theirs = setOf(other);
+  if (mine && theirs && mine !== theirs) fail(`${c.settings.name} and ${other.name} each already have other translations. Unlink one of them first.`);
+  const group = mine ?? theirs ?? newId('tr');
+  c.settings.translationGroup = group;
+  other.translationGroup = group;
+}
+
+/** Take a collection out of its translations. One left on its own is no longer a translation of anything. */
+function leaveCollectionTranslations(state: ProjectState, c: Collection) {
+  const group = translationGroup(c.settings);
+  delete c.settings.translationGroup;
+  if (!group) return;
+  const rest = collectionTranslationMembers(state, group);
+  if (rest.length === 1) delete rest[0].settings.translationGroup;
+}
+
+/** Link an entry with another, as a version of it in another language (its collection's). */
+function linkEntryTranslation(state: ProjectState, entry: EntryDoc, otherId: string) {
+  if (otherId === entry.id) fail('Choose another entry as its translation.');
+  const other = findEntry(state, otherId) ?? fail(`The entry "${otherId.slice(0, 60)}" to link as a translation does not exist.`);
+  // A synced entry is the source's: nothing here writes to it.
+  if (isSyncedCollection(other.collection.settings)) fail(`“${other.entry.title}” is synced from an external source, so it can't be linked as a translation until the ${other.collection.settings.name} collection is detached from it.`);
+  const setOf = (e: EntryDoc) => {
+    const key = translationGroup(e);
+    return linkedSet(key, key ? entryTranslationMembers(state, key).length : 0);
+  };
+  const mine = setOf(entry);
+  const theirs = setOf(other.entry);
+  if (mine && theirs && mine !== theirs) fail(`“${entry.title}” and “${other.entry.title}” each already have other translations. Unlink one of them first.`);
+  const group = mine ?? theirs ?? newId('tr');
+  entry.translationGroup = group;
+  other.entry.translationGroup = group;
+}
+
+/** Take an entry out of its translations. One left on its own (and not the source's) is no longer a translation. */
+function leaveEntryTranslations(state: ProjectState, entry: EntryDoc) {
+  const group = translationGroup(entry);
+  delete entry.translationGroup;
+  if (!group) return;
+  const rest = entryTranslationMembers(state, group);
+  if (rest.length === 1 && !isSyncedCollection(rest[0].collection.settings)) delete rest[0].entry.translationGroup;
+}
+
+/** An entry's link to its versions in other languages, as entry.create and entry.update take it. */
+function applyEntryTranslation(state: ProjectState, entry: EntryDoc, to: string | null | undefined) {
+  if (to === undefined) return;
+  if (to === null) return leaveEntryTranslations(state, entry);
+  linkEntryTranslation(state, entry, to);
 }
 
 /** The entry fields a collection's layout shows or tests, by the name a binding gives them. */
@@ -982,6 +1064,9 @@ export function collectionRemove(state: ProjectState, op: Op<'collection.remove'
     const n = outside.length;
     throw new EngineError('VALIDATION_FAILED', `${n} link${n === 1 ? '' : 's'} outside the ${c.settings.name} collection point to ${toIndex.length ? 'its list or its entries' : 'its entries'} (in ${[...new Set(outside.map((u) => u.where))].slice(0, 3).join(', ')}). Point them elsewhere first.`, { references: n });
   }
+  // Its versions in other languages, and its entries', are no longer translations of it.
+  leaveCollectionTranslations(state, c);
+  for (const e of Object.values(c.entries)) leaveEntryTranslations(state, e);
   delete state.collections[c.settings.id];
   retireDeliveredAddresses(state, members);
   // Their old addresses go with them: nothing is left there to send visitors on to.
@@ -1349,6 +1434,7 @@ export function entryCreate(state: ProjectState, op: Op<'entry.create'>, sync?: 
   if (op.redirectFrom !== undefined) keepOldAddress(state, c, entry, op.redirectFrom);
   if (op.imported !== undefined) setImported(entry, op.imported);
   if (Array.isArray(c.settings.entryOrder)) c.settings.entryOrder.push(id);
+  applyEntryTranslation(state, entry, op.linkTranslationTo);
   return entryResult(c, entry);
 }
 
@@ -1357,6 +1443,7 @@ export function entryUpdate(state: ProjectState, op: Op<'entry.update'>, atStart
   const entry = getEntry(c, op.entryId);
   refuseSynced(c, 'changed', sync);
   applyEntryFields(state, c, entry, op, atStart);
+  applyEntryTranslation(state, entry, op.linkTranslationTo);
   return entryResult(c, entry);
 }
 
@@ -1443,6 +1530,7 @@ export function entryRemove(state: ProjectState, op: Op<'entry.remove'>, atStart
     if (Array.isArray(v)) holder.values[field] = [...new Set(v.map((id) => (id === entry.id ? op.replacementEntryId! : id)))] as string[];
     else holder.values[field] = op.replacementEntryId!;
   }
+  leaveEntryTranslations(state, entry);
   delete c.entries[entry.id];
   retireDeliveredAddresses(state, new Set([entry.id]));
   if (Array.isArray(c.settings.entryOrder)) c.settings.entryOrder = c.settings.entryOrder.filter((id) => id !== entry.id);

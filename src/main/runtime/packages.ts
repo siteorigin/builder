@@ -9,9 +9,9 @@ import type { ProjectPackage } from '@shared/api';
 import { PACKAGE_SECTIONS, packageOf } from '../codecheck';
 import { NETWORK_CODES } from './availability';
 import { npmModule } from './manager';
+import { STARTER_PACKAGES } from '@shared/starter-packages';
 
-/** The packages a new project is made with (templates/sveltekit-brochure): the website's own tools. */
-export const STARTER_PACKAGES: ReadonlySet<string> = new Set(['@sveltejs/adapter-cloudflare', '@sveltejs/adapter-netlify', '@sveltejs/adapter-node', '@sveltejs/adapter-static', '@sveltejs/adapter-vercel', '@sveltejs/kit', '@sveltejs/vite-plugin-svelte', 'svelte', 'vite', 'vitest', 'wrangler']);
+export { STARTER_PACKAGES };
 
 type Section = ProjectPackage['section'];
 

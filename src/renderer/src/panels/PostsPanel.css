@@ -58,6 +58,10 @@
      in the details it takes the whole row, so its library grid has room. */
   .post-page .insp-image { padding: 0; border: 0; background: none; }
   .post-fields > .insp-image, .post-fields > .post-fields-lock > .insp-image { grid-column: 1 / -1; }
+  /* A post's language and each linked version, a row each across the details. */
+  .post-translations .post-fields > .field-hint, .post-translation { grid-column: 1 / -1; margin: 0; }
+  .post-translation { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; }
+  .post-translation > span { min-width: 0; overflow-wrap: anywhere; }
   /* Its name reads as a field's label, as its neighbours' do, not as a heading. */
   .post-page .insp-image > .insp-group-title { font-weight: 500; color: var(--text-2); }
   /* Its background bleeds past the column so text scrolls cleanly under it; its rule stays the column's width, as the

@@ -495,6 +495,7 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   'token.replace': 'wider',
   'site.update': 'wider',
   'brief.update': 'wider',
+  'handover.update': 'wider',
   'task.add': 'wider',
   'task.update': 'wider',
   'task.setDone': 'wider',
@@ -1054,6 +1055,8 @@ function checkEntryAuthority(state: ProjectState, ops: EditOperation[], authorit
     if (op.type !== 'entry.update' || op.collectionId !== authority.collectionId || op.entryId !== authority.entryId) return `${op.type} changes something outside ${label}.`;
     // A new address keeps the old one working site-wide: the post tool sends one only once the request is widened.
     if (op.slug !== undefined) return `A new address for ${label} changes the site's addresses: more than the post.`;
+    // Linking a translation writes to the other version too.
+    if (op.linkTranslationTo !== undefined) return `Linking ${label} to its translation changes the other version too: more than the post.`;
   }
   return null;
 }

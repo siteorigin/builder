@@ -8,9 +8,10 @@ import { createHash, randomBytes } from 'node:crypto';
 import { promises as fs } from 'node:fs';
 import { join } from 'node:path';
 import { routeUrl } from '@shared/routes';
-import { MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, REVIEW_MANIFEST, REVIEWS_DIR, isReviewCopy, isReviewEditionId, reviewDigestInput, reviewEditionId, type ReviewCapture, type ReviewCaptureReason, type ReviewCopy, type ReviewEditionManifest, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
+import { MAX_REVIEW_WIDTH, MIN_REVIEW_WIDTH, REVIEW_MANIFEST, REVIEWS_DIR, isReviewCopy, isReviewEditionId, reviewDigestInput, reviewEditionId, reviewRoundWords, type ReviewCapture, type ReviewCaptureReason, type ReviewCopy, type ReviewEditionManifest, type ReviewPage, type ReviewRoundWords, type ReviewWidth } from '@shared/review-edition';
 import { openRegularFile, readAtMost } from './regular-file';
 import { replaceEmptyFolder } from './export';
+import { renameReplacing } from './project/fsutil';
 import type { ReviewShot } from './review-shot';
 
 /** Photographs one page of the served review build at one width. */
@@ -47,6 +48,8 @@ export interface ReviewEditionInput {
   server: string;
   /** The site's name when the edition was made, as its offline sheet is titled. */
   siteName: string;
+  /** The round's name and the note to the reviewer, already checked (reviewRoundWords). */
+  words?: ReviewRoundWords;
   basePath: string;
   revision: number;
   pages: ReviewPage[];
@@ -106,7 +109,7 @@ export async function writeReviewEdition(input: ReviewEditionInput): Promise<{ m
   }
   signal?.throwIfAborted();
   input.onProgress?.({ step: 'saving', done: captures.length, total });
-  const body = { siteName: input.siteName, siteDigest, basePath: input.basePath, routes: input.pages.map((p) => ({ ...p })), widths: input.widths.map((w) => ({ ...w })), captures };
+  const body = { siteName: input.siteName, ...input.words, siteDigest, basePath: input.basePath, routes: input.pages.map((p) => ({ ...p })), widths: input.widths.map((w) => ({ ...w })), captures };
   const manifest: ReviewEditionManifest = { editionId, createdAt: createdAt.toISOString(), revision: input.revision, ...body, contentDigest: sha256(reviewDigestInput(body)) };
   await fs.writeFile(join(assembled, REVIEW_MANIFEST), `${JSON.stringify(manifest, null, 2)}\n`, { flag: 'wx' });
   const reviews = await reviewsFolder(input.projectDir, true);
@@ -195,6 +198,12 @@ export async function listReviewEditions(projectDir: string): Promise<ReviewEdit
 
 const REASONS: readonly string[] = ['navigation', 'fonts', 'assets', 'too-tall', 'timeout', 'failed'] satisfies readonly ReviewCaptureReason[];
 
+/** Whether a manifest's round name and note are as an edition records them: checked and tidied, or absent. */
+function isRoundWords(round: unknown, note: unknown): boolean {
+  const words = reviewRoundWords(round, note);
+  return !('error' in words) && words.round === round && words.note === note;
+}
+
 /** Whether `m` is a whole manifest of the edition `id`: every field there, each capture naming a picture in its folder. */
 function isManifest(m: unknown, id: string): m is ReviewEditionManifest {
   const o = m as Partial<ReviewEditionManifest> | null;
@@ -206,6 +215,7 @@ function isManifest(m: unknown, id: string): m is ReviewEditionManifest {
     o.editionId === id &&
     text(o.createdAt) &&
     text(o.siteName) &&
+    isRoundWords(o.round, o.note) &&
     typeof o.revision === 'number' &&
     text(o.basePath) &&
     hex(o.siteDigest) &&
@@ -247,13 +257,77 @@ type Captured = Extract<ReviewCapture, { status: 'captured' }>;
 /** An edition opened for its sheet: its manifest, and each captured picture, and its text, read when it is needed. */
 export type OpenEdition = { ok: true; manifest: ReviewEditionManifest; picture: (c: Captured) => Promise<Buffer>; copy: (c: Captured) => Promise<ReviewCopy | null> } | { ok: false; message: string };
 
-/** Whether the project has edition `id`, whole: read without its pictures, as the chooser is about to open. */
-export async function hasReviewEdition(projectDir: string, id: string): Promise<boolean> {
+/** The manifest of the project's edition `id`, if it is whole: read without its pictures. */
+export async function readReviewEdition(projectDir: string, id: string): Promise<ReviewEditionManifest | null> {
   try {
-    return !!(await readManifest(await reviewsFolder(projectDir, false), id));
+    return await readManifest(await reviewsFolder(projectDir, false), id);
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** A deleted edition's folder on its way out (removeReviewEdition). */
+const DELETED = /^\.\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z-[0-9a-f]{8}\.[0-9a-f]{8}\.deleted$/;
+
+/**
+ * Remove what deleted editions left in the reviews folder, this one's and earlier ones'; true unless all of it is known
+ * to be gone. The folders over each are looked at again before every try, so a removal is never led out of the project
+ * through one swapped for a link.
+ */
+async function removeDeleted(projectDir: string): Promise<boolean> {
+  let held = false;
+  try {
+    const reviews = await reviewsFolder(projectDir, false);
+    for (const name of await fs.readdir(reviews)) {
+      if (!DELETED.test(name)) continue;
+      const left = join(reviews, name);
+      // Tried a few times: Windows can hold a file a moment.
+      for (let tries = 1; ; tries++) {
+        await reviewsFolder(projectDir, false);
+        try {
+          if ((await fs.lstat(left)).isDirectory()) await fs.rm(left, { recursive: true, force: true });
+          break;
+        } catch {
+          if (tries === 4) {
+            held = true;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, tries * 100));
+        }
+      }
+    }
+  } catch {
+    return true;
+  }
+  return held;
+}
+
+/**
+ * Take edition `id` out of the project for good; null when the project lists no such edition. Its folder is first
+ * moved, in one step, to a name no edition is read under, so it is never listed or saved half removed, and nothing is
+ * moved once `stillOpen` says no. What cannot then be removed (a file Windows still holds) is left under that name,
+ * said (`held`), and tried again with the next edition deleted. A link in an edition's place is not an edition, and
+ * is never followed.
+ */
+export async function removeReviewEdition(projectDir: string, id: string, stillOpen: () => boolean = () => true): Promise<{ held: boolean } | null> {
+  let reviews: string;
+  try {
+    reviews = await reviewsFolder(projectDir, false);
+  } catch {
+    return null;
+  }
+  if (!(await readManifest(reviews, id))) return null;
+  const going = join(reviews, `.${id}.${randomBytes(4).toString('hex')}.deleted`);
+  await renameReplacing(join(reviews, id), going, {
+    // Asked again before each try: Windows can hold the folder a moment, and meanwhile the project can close, or a
+    // folder over the edition be swapped for a link out of the project.
+    rename: async (from, to) => {
+      await reviewsFolder(projectDir, false);
+      if (!stillOpen()) throw new Error('The project was closed.');
+      await fs.rename(from, to);
+    }
+  });
+  return { held: await removeDeleted(projectDir) };
 }
 
 /**

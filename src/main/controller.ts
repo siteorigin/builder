@@ -42,11 +42,11 @@ import { markHandover } from './project/handover-marker';
 import { notAProject, NOT_A_PROJECT } from './near-project';
 import { expectedFolder, filesToWrite, NOT_A_PROJECT_ZIP, readProjectZip, unpackProject, WEBSITE_ZIP, ZipError } from './unzip';
 import { StaticPreviews } from './static-preview';
-import { hasReviewEdition, listReviewEditions, openReviewEdition, ReviewEditionChanged, writeReviewEdition } from './review-edition';
-import { reviewSheet, writeReviewSheet } from './review-sheet';
+import { listReviewEditions, openReviewEdition, readReviewEdition, removeReviewEdition, ReviewEditionChanged, writeReviewEdition } from './review-edition';
+import { reviewSheet, reviewSheetName, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
-import { pickReviewPages, reviewDraftsAsked, reviewPages, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
+import { pickReviewPages, REVIEWS_DIR, reviewDraftsAsked, reviewPages, reviewRoundWords, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewDeleteResult, type ReviewDrafts, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult, type ReviewShown } from '@shared/review-edition';
 import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
@@ -66,8 +66,10 @@ import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, writeDeployBin
 import { HostingError, type EnvTarget, type HostingProviders, type HostingServerBuilder, type StagedServerBuild } from './hosting/provider';
 import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
-import { createCloudflarePagesAdapter } from './hosting/cloudflare';
+import { createCloudflareAdapter } from './hosting/cloudflare';
 import { deployBuilt, hostingStageOf } from './hosting/publish';
+import { locateServerBuild, ServerBuildError, SERVER_HOST_NAMES, unservedBuiltFile, type LocatedServerBuild } from './hosting/server-build';
+import { smokeCheck, smokeMessage, type SmokeOptions } from './hosting/smoke';
 import {
   HOSTING_KIND_LABELS,
   HOSTING_KIND_MODES,
@@ -97,6 +99,7 @@ import {
   type HostingPublishRequest,
   type HostingPublishResult,
   type HostingReceipt,
+  type HostingSmoke,
   type HostingSite,
   type HostingSiteResult,
   type HostingSitesResult,
@@ -105,6 +108,7 @@ import {
 } from '@shared/hosting';
 import { httpsGitTransport, type RemotePushTransport } from './remote/transport';
 import { GENERATED_MANIFEST, listSnapshotFiles, SNAPSHOT_ROOT_FILES } from './project/snapshot-inventory';
+import { trustSummary } from './project/trust-summary';
 import { commitPublication, credentialProblem, projectPublication, projectPublishedOnly, publishedTree, treeOid, type PreparedPublication, type Projection, type PublicationStatus } from './publication';
 import { redactSecrets } from './sources/redact';
 import { sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from './sources/sync';
@@ -140,7 +144,7 @@ import { FONTSOURCE_ID_RE, libraryFamily, type FontsourceListing, type LibraryFo
 import { LibraryImageReader } from './project/library-image';
 import { watchTree, type FolderWatch } from './folder-watch';
 import { importSamples, type SampleCache } from './project/starter-samples';
-import { DevServer, buildProject, dependenciesReady, npmCliPath, prepareDependencies, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
+import { DevServer, buildProject, dependenciesReady, npmCliPath, prepareDependencies, projectEnv, resolvePackageFiles, serveBuiltServer, stageDependencies, starterTools, type BuildOutcome, type PackageFiles, type RuntimeStatus, type StagedDependencies } from './runtime/manager';
 import { declaredVersion, listPackages, packageFailure, packageRequest, placeOf } from './runtime/packages';
 import { declaredTestScript, runProjectTests } from './runtime/project-tests';
 import { codeFilePath, createCodeFile, deleteCodeFile, listCodeFiles, projectFile, readCodeFile, renameCodeFile, saveCodeFile, type CodeChangeOptions } from './project/code-files';
@@ -1983,11 +1987,11 @@ export class Controller {
    * Open a project folder, or a project ZIP file (#263). With no path, the author chooses one (`folder`: a folder).
    * `replaces` is the missing recent entry the author is finding this project for (#217): see addRecent.
    */
-  open(dirArg?: string, opts: { folder?: boolean; replaces?: string } = {}): Promise<OpenResult> {
+  open(dirArg?: string, opts: { folder?: boolean; replaces?: string; dropped?: boolean } = {}): Promise<OpenResult> {
     return timed('controller.open', () => this.openNow(dirArg, opts), (r) => ({ ok: r?.ok ?? false }))();
   }
 
-  private async openNow(dirArg: string | undefined, opts: { folder?: boolean; replaces?: string }): Promise<OpenResult> {
+  private async openNow(dirArg: string | undefined, opts: { folder?: boolean; replaces?: string; dropped?: boolean }): Promise<OpenResult> {
     // Called off from the start, so a window that goes while its picker is up never gets a ZIP file unpacked for it.
     const abort = new AbortController();
     this.openAborts.add(abort);
@@ -1996,7 +2000,7 @@ export class Controller {
     const warm = this.takeWarm(dirArg, opts);
     // Every exit is a structured result: a thrown error would reject the IPC call and leave the Welcome screen busy.
     try {
-      return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces, warm);
+      return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces, warm, opts.dropped === true);
     } catch (e) {
       return { ok: false, message: openFailure(e, dirArg) ?? `Could not open the project: ${(e as Error).message}` };
     } finally {
@@ -2006,7 +2010,7 @@ export class Controller {
     }
   }
 
-  private async openChosen(dirArg: string | undefined, folder: boolean, abort: AbortController, replaces?: string, warm?: WarmRuntime | null): Promise<OpenResult> {
+  private async openChosen(dirArg: string | undefined, folder: boolean, abort: AbortController, replaces?: string, warm?: WarmRuntime | null, dropped = false): Promise<OpenResult> {
     let dir = dirArg;
     if (!dir) {
       const win = this.getWindow();
@@ -2022,7 +2026,8 @@ export class Controller {
     }
     if (!existsSync(join(dir, MANIFEST_FILE))) {
       // A chosen folder that is not a project is most often one beside it: the project is named and offered (#1433).
-      if (dirArg === undefined) return { ok: false, ...(await notAProject(dir)) };
+      // A folder or file dropped on Welcome (#2406) was chosen too, by hand rather than in the picker.
+      if (dirArg === undefined || dropped) return { ok: false, ...(await notAProject(dir)) };
       return { ok: false, message: projectNotFound(dir) };
     }
     // A project reached through a link (macOS: /var is /private/var) is opened by its real path. Trust is never
@@ -2034,7 +2039,9 @@ export class Controller {
       const manifest = await readManifestSummary(dir);
       trace('open', `not trusted: ${manifest.ok ? 'asking to trust it' : manifest.message}`);
       if (!manifest.ok) return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
-      return { ok: false, needsTrust: { dir, name: manifest.name, reason: (await wasTrusted(dir)) ? 'changed' : 'new' } };
+      // What it holds is said beside the warning (#2406), read without running anything.
+      const [reason, summary] = await Promise.all([wasTrusted(dir).then((was): TrustRequest['reason'] => (was ? 'changed' : 'new')), trustSummary(dir)]);
+      return { ok: false, needsTrust: { dir, name: manifest.name, reason, summary } };
     }
     return this.openTrusted(dir, { replaces, warm });
   }
@@ -2114,7 +2121,8 @@ export class Controller {
       if (this.unpacking === abort) this.unpacking = null;
       this.send('projects:unpacking', null);
     }
-    return { ok: false, needsTrust: { dir: canonicalDir(dir), name, reason: 'unpacked' } };
+    const unpacked = canonicalDir(dir);
+    return { ok: false, needsTrust: { dir: unpacked, name, reason: 'unpacked', summary: await trustSummary(unpacked) } };
   }
 
   /** The unpacking dialog's Cancel: call off the ZIP file being unpacked (any other open waiting goes on). */
@@ -7208,6 +7216,7 @@ export class Controller {
   cancelSiteExports() {
     for (const e of this.siteExports) if (!e.committed) e.abort.abort();
     this.hostingRun?.abort.abort();
+    this.hostingRun?.closed.abort();
     this.gitPublishRun?.abort();
   }
 
@@ -7582,10 +7591,11 @@ export class Controller {
    * Capture a review edition (#1133): build the site for review (stageReviewBuild), serve it over loopback, photograph
    * each of `request.routes` at each of `request.widths` (a desktop and a phone width when none are given), and keep
    * the pictures and their manifest as a new edition in the project's private reviews folder. A page that could not
-   * be pictured faithfully at a width is recorded as unavailable there; the edition is kept all the same. Nothing is
+   * be pictured faithfully at a width is recorded as unavailable there; the edition is kept all the same. The
+   * author's `round` name and `note` to the reviewer, when given, are kept with it. Nothing is
    * kept when the build fails, the project closes or changes hands, or the edition cannot be written.
    */
-  async captureReviewEdition(request: { routes: unknown; widths?: unknown; id?: unknown; drafts?: unknown; draftEntries?: unknown }, run?: { runId: string; signal: AbortSignal }): Promise<ReviewEditionResult> {
+  async captureReviewEdition(request: { routes: unknown; widths?: unknown; id?: unknown; drafts?: unknown; draftEntries?: unknown; round?: unknown; note?: unknown }, run?: { runId: string; signal: AbortSignal }): Promise<ReviewEditionResult> {
     const shoot = this.reviewShoot;
     if (!shoot) return { ok: false, message: 'Review pages cannot be captured here.' };
     // The AI request it is captured for (#1984): only while that request is the one running.
@@ -7599,6 +7609,8 @@ export class Controller {
     if ('error' in widths) return { ok: false, message: widths.error };
     const routes = reviewRoutes(request.routes);
     if ('error' in routes) return { ok: false, message: routes.error };
+    const words = reviewRoundWords(request.round, request.note);
+    if ('error' in words) return { ok: false, message: words.error };
     // The draft pages and draft entries the author chose to show the client (#1848, #2327), by ID, each one of the
     // pages asked for.
     const drafts = reviewDraftsAsked(request.drafts, request.draftEntries);
@@ -7666,6 +7678,7 @@ export class Controller {
             site,
             server,
             siteName,
+            words,
             basePath: base,
             revision: built.revision ?? s.revision,
             pages,
@@ -7719,6 +7732,34 @@ export class Controller {
   /** The open project's review editions, newest first. */
   async reviewEditions(): Promise<ReviewEditionManifest[]> {
     return this.session ? listReviewEditions(this.session.dir) : [];
+  }
+
+  /**
+   * Delete review edition `editionId` of the open project, at the author's word: its pictures and manifest leave the
+   * project's private reviews folder for good. A file already saved from it stays where it was saved. Written as every
+   * write into the project is (writeFence), so never while the project is read-only or another app's. `opening` names
+   * the opening of the project the author was asked in: nothing is deleted from another.
+   */
+  async deleteReviewEdition(editionId: unknown, opening: unknown): Promise<ReviewDeleteResult> {
+    const s = this.session;
+    const closed = 'The project was closed before the review edition was deleted.';
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: closed };
+    if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    const gone = 'That review edition is no longer in this project.';
+    if (typeof editionId !== 'string') return { ok: false, message: gone };
+    const open = () => this.session === s && !this.closing;
+    try {
+      let removed: { held: boolean } | null = null as { held: boolean } | null;
+      const wrote = await this.writeFence(s)(async () => {
+        removed = await removeReviewEdition(s.dir, editionId, open);
+      });
+      // Refused with the project still open: it was taken over meanwhile.
+      if (!wrote) return { ok: false, message: open() ? (this.session?.readOnly?.reason ?? READ_ONLY) : closed };
+      if (!removed) return { ok: false, message: gone };
+      return { ok: true, message: removed.held ? `Deleted the review edition. Some of its files could not be removed from ${REVIEWS_DIR} yet.` : 'Deleted the review edition.' };
+    } catch (e) {
+      return { ok: false, message: open() ? `The review edition was not deleted: ${e instanceof Error ? e.message : String(e)}` : closed };
+    }
   }
 
   /** The versions repository of the project in a folder (#1152): the Git worker's. Tests give one of their own. */
@@ -8198,19 +8239,23 @@ export class Controller {
   // -------------------------------------------------------------------------
 
   /** The providers' adapters (main/hosting/provider.ts), one for each provider the app can publish to; tests give fakes. */
-  hostingProviders: HostingProviders = { vercel: createVercelAdapter(), netlify: createNetlifyAdapter(), cloudflare: createCloudflarePagesAdapter() };
+  hostingProviders: HostingProviders = { vercel: createVercelAdapter(), netlify: createNetlifyAdapter(), cloudflare: createCloudflareAdapter() };
 
   /**
-   * What builds and checks a full site with the host's own SvelteKit adapter (#2523, #2524): none until it lands, and
-   * until then no host is offered a full site. Tests give a fixture builder.
+   * What builds a full site with the host's own SvelteKit adapter (#2523): the project's own build with
+   * SITEORIGIN_ADAPTER set. Its output is then found and checked as every published website is (#2524). A host is
+   * offered a full site only while there is one, and its adapter can deploy one. Tests give a fixture builder.
    */
-  hostingServerBuilder: HostingServerBuilder | null = null;
+  hostingServerBuilder: HostingServerBuilder | null = ({ projectDir, provider, signal }) => buildProject(projectDir, signal, { host: provider });
+
+  /** How a full site is checked at the host once it went live (hosting/smoke.ts): tests give their own fetch and timings. */
+  hostingSmoke: Pick<SmokeOptions, 'fetch' | 'budgetMs' | 'attemptMs' | 'backoffMs'> = {};
 
   /** The providers' API tokens: the user's own file in the app's data folder, never a project. */
   hostingCredentials: HostingCredentialStore = createHostingCredentialStore(() => join(app.getPath('userData'), HOSTING_CREDENTIALS_FILE));
 
   /** The publish to a host under way, one at a time: its ID, how to call it off, and whether it is being recorded. */
-  private hostingRun: { id: string; abort: AbortController; provider: HostingProviderId | null; finalizing: boolean } | null = null;
+  private hostingRun: { id: string; abort: AbortController; closed: AbortController; provider: HostingProviderId | null; finalizing: boolean } | null = null;
   /**
    * The variables being set on a host (#2522), by the project they were set from (its ID, in its folder): no publish
    * of that project starts, and no target is chosen for it, meanwhile, even once it is closed and opened again. Another
@@ -8471,7 +8516,8 @@ export class Controller {
     if (this.settingEnv(s)) return fail('busy', 'A variable is being set on the host. Publish once it is set.');
     if (!s || this.closing) return fail('closed', 'No project open.');
     // Registered before anything is waited for, so calling it off, or the project closing, stops it at any point.
-    const run: { id: string; abort: AbortController; provider: HostingProviderId | null; finalizing: boolean } = { id: (r.id as string | undefined) ?? '', abort: new AbortController(), provider: null, finalizing: false };
+    // `closed` ends what is still done once the host has the deployment (its check there): only the project closing does.
+    const run: { id: string; abort: AbortController; closed: AbortController; provider: HostingProviderId | null; finalizing: boolean } = { id: (r.id as string | undefined) ?? '', abort: new AbortController(), closed: new AbortController(), provider: null, finalizing: false };
     this.hostingRun = run;
     const { signal } = run.abort;
     // Every value it must never say: the user's secrets, the provider's token among them, once they are read.
@@ -8560,15 +8606,37 @@ export class Controller {
         }
         // Confirmed by the provider: from here on it is recorded, whatever is asked of it since.
         run.finalizing = true;
-        say('finalize');
-        const receipt: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode };
-        const receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, receipt);
+        const confirmed: HostingReceipt = { url: d.outcome.url, revision, publishedAt: new Date().toISOString(), deployId: d.outcome.deployId, kind: bound.kind, mode: bound.mode };
+        let receipt = confirmed;
+        let receiptSaved: boolean;
+        // A full site is checked where it now runs (#2524): how the host routes requests to its files and its server
+        // code shows only there. A check that fails never takes the deployment back; its receipt says so. Its receipt
+        // is kept as soon as the host confirms it, as not checked yet (interrupted), so a project closed during the
+        // check, which calls the check off, still knows what went live; it is kept again with the check's answer.
+        let smoke: HostingSmoke | undefined;
+        if (built) {
+          receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, { ...confirmed, smoke: { status: 'interrupted', checks: [] } });
+          say('smoke');
+          const endpoints = await listEndpoints(built.within).catch(() => []);
+          smoke = await timed('hosting.smoke', () => smokeCheck({ ...this.hostingSmoke, url: d.outcome.url, live, endpoints, signal: run.closed.signal }), (r) => ({ status: r?.status ?? 'failed' }))();
+          receipt = { ...confirmed, smoke };
+          say('finalize');
+          // A project closed during the check keeps the receipt kept as the host confirmed it, which says just that; any
+          // other answer that could not be kept is said, as a receipt that could not be.
+          receiptSaved = (await this.recordHostingReceipt(s, owner, sameTarget, receipt)) || (receiptSaved && smoke.status === 'interrupted');
+        } else {
+          say('finalize');
+          receiptSaved = await this.recordHostingReceipt(s, owner, sameTarget, receipt);
+        }
         if (!receiptSaved) warn('The host has the new version, but the project could not record it. It shows the last publish it recorded until the next one.');
         // The addresses visitors now reach are the project's published ones, as a website export records them.
         await this.notePublished(s, live, warn);
         const shown = clean(notes);
         const checked = browserCheck && { ...browserCheck, unchecked: browserCheck.unchecked.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })), failed: browserCheck.failed.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })) };
-        outcome.result = { ok: true, receipt, receiptSaved, warnings: shown.map((n) => n.message), notes: shown, ...(checked ? { browserCheck: checked } : {}), ...this.laterEdits(s, state) };
+        outcome.result =
+          smoke && smoke.status !== 'passed'
+            ? { ok: false, code: 'smoke-failed', message: smokeMessage(smoke), receipt, receiptSaved, warnings: shown.map((n) => n.message), notes: shown, ...this.laterEdits(s, state) }
+            : { ok: true, receipt, receiptSaved, warnings: shown.map((n) => n.message), notes: shown, ...(checked ? { browserCheck: checked } : {}), ...this.laterEdits(s, state) };
         return { ok: true, message: '', warnings: [] };
       };
       say('prepare');
@@ -8640,6 +8708,9 @@ export class Controller {
         return { ok: false, code, message: 'The host refused the saved API token. Connect to it again.' };
       case 'not-found':
         return { ok: false, code, message: 'The site this project publishes to is not at the host any more. Choose its site again.' };
+      case 'unsupported-target':
+        // The host keeps the variable for the live site together with other environments: a new value would reach them.
+        return { ok: false, code, message: name ? `The host has ${name} for the live site together with other environments, so a new value would reach them too. Give the live site its own ${name} in the host’s settings, then set it here.` : 'The host could not say which variables are set on the site. Try again.' };
       case 'cancelled':
         return { ok: false, code, message: name ? `${name} was not set on the host.` : 'The host was not asked.' };
       case 'invalid':
@@ -8771,14 +8842,15 @@ export class Controller {
     const s = this.session;
     if (!s) return { ok: false, message: 'Open a project to save its review pages.' };
     const gone = 'That review edition is no longer in this project.';
-    if (typeof editionId !== 'string' || !(await hasReviewEdition(s.dir, editionId))) return { ok: false, message: gone };
+    const kept = typeof editionId === 'string' ? await readReviewEdition(s.dir, editionId) : null;
+    if (typeof editionId !== 'string' || !kept) return { ok: false, message: gone };
     let file = dest;
     // A name typed without ".html": the file is named here, never landing on one the chooser did not ask about.
     let typed: string | null = null;
     if (!file) {
       const r = await dialog.showSaveDialog(this.getWindow()!, {
         title: 'Save the review pages as one file',
-        defaultPath: join(app.getPath('documents'), `${exportBaseName(s.state.site.name)}-review-${editionId}.html`),
+        defaultPath: join(app.getPath('documents'), reviewSheetName(s.state.site.name, kept)),
         filters: [{ name: 'Web page', extensions: ['html'] }],
         buttonLabel: 'Save',
         properties: ['showOverwriteConfirmation', 'createDirectory']
@@ -8919,7 +8991,8 @@ export class Controller {
           unsaved = `This export couldn’t be saved in Saved versions as “${opts.milestone}”: ${(e as Error).message}`;
         }
       }
-      await timed('export.copySource', () => copyProjectSource(s.dir, dest))();
+      // The handover note (#2406) goes with an editable project, never into what builds the website.
+      await timed('export.copySource', () => copyProjectSource(s.dir, dest, { handover: !opts.forBuild }))();
       // The files the fingerprints don't cover (the project's own setup files) are copied as the milestone holds them.
       if (milestone?.version.git && !(await copiedAsCaptured(s.dir, dest, milestone.files, new Set(Object.keys(milestone.version.docs))))) return stop('The project changed on disk while it was being exported. Export again.');
       await writeExportedSources(dest, s.state, { keep: !opts.forBuild });
@@ -8979,40 +9052,6 @@ export class Controller {
         { path: homedir(), label: '~' }
       ]
     };
-  }
-
-  /**
-   * A full site's build (#2522), once the snapshot and the checks every published website gets have passed: the app's
-   * server builder (#2523, #2524) builds and checks it in the staged project with the host's own adapter, and the
-   * build goes to the publish run's handoff with its server code. Nothing of a local export is made.
-   */
-  private async buildServerSite(project: string, deploy: DeployRun, at: { state: ProjectState; live: ProjectState; revision: number; unsaved?: string | null; tools: BuildTools; job?: SiteExportJob; calledOff: () => ExportResult | null }): Promise<ExportResult> {
-    const { job } = at;
-    if (!deploy.server || !job) return { ok: false, message: 'Publishing a full site is not available yet.', warnings: [] };
-    const builder = deploy.server;
-    let built: Awaited<ReturnType<HostingServerBuilder>>;
-    try {
-      built = await timed('export.serverBuild', () => builder({ projectDir: project, provider: deploy.provider, state: at.state, live: at.live, signal: job.signal, stage: (stage) => job.stage(stage) }), (b) => ({ ok: b?.ok ?? false }))();
-    } catch (e) {
-      built = { ok: false, message: `The website’s server could not be built: ${e instanceof Error ? e.message : String(e)}`, warnings: [] };
-    }
-    // The builder settles once nothing it started still runs; the tools copied for it are kept for the next build once
-    // the build has been handed over too, as a Node.js server's are once its pages were opened.
-    const keepTools = () => timed('export.keepTools', () => at.tools.keep())().catch(() => undefined);
-    const off = at.calledOff();
-    if (off || !built.ok) {
-      await keepTools();
-      return off ?? (built.ok ? { ok: false, message: '', warnings: [] } : { ok: false, message: built.message, warnings: built.warnings, ...(built.details ? { details: built.details } : {}) });
-    }
-    const notes: ExportNote[] = [];
-    const warn = (...messages: string[]) => void notes.push(...messages.map((message) => ({ message })));
-    if (at.unsaved) warn(at.unsaved);
-    notes.push(...built.notes);
-    try {
-      return await deploy.handoff({ out: built.build.root, server: { build: built.build, within: project }, live: at.live, state: at.state, revision: at.revision, notes, warn, ...(built.browserCheck ? { browserCheck: built.browserCheck } : {}) });
-    } finally {
-      await keepTools();
-    }
   }
 
   private async buildFromStaging(s: ProjectSession, staging: string, dest: string, format: ExportFormat, shown?: string[], opts: { review?: boolean; reviewDrafts?: ReviewDraftRoutes; held?: Array<() => void>; job?: SiteExportJob; aiRun?: string; deploy?: DeployRun; update?: boolean } = {}): Promise<ExportResult> {
@@ -9110,26 +9149,48 @@ export class Controller {
     // Called off meanwhile (#1413, #1891), no build starts; one under way is stopped, its worker ended.
     if ((off = calledOff())) return off;
     job?.stage({ phase: 'build' });
-    // A full site (#2522) is built with the host's own SvelteKit adapter, and checked, by the app's server builder in
-    // place of the website export's build and checks, then handed over with its server code.
-    if (opts.deploy?.mode === 'full') return this.buildServerSite(project, opts.deploy, { state, live, revision, unsaved: snap.unsaved, tools, job, calledOff });
-    const build = await timed('export.build', () => buildProject(project, job?.signal), (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) }))();
+    // A full site (#2522, #2524) is built with the host's own SvelteKit adapter (hostingServerBuilder) in place of
+    // adapter-node, then checked below as every website is, in the folders that adapter writes, and handed over with
+    // its server code.
+    const host = opts.deploy?.mode === 'full' ? opts.deploy.provider : null;
+    const serverBuilder = opts.deploy?.server;
+    if (host && !serverBuilder) return { ok: false, message: 'Publishing a full site is not available yet.', warnings: [] };
+    const build =
+      host && serverBuilder
+        ? await timed('export.serverBuild', () => serverBuilder({ projectDir: project, provider: host, signal: job?.signal ?? new AbortController().signal }).catch((e: unknown): BuildOutcome => ({ ok: false, error: e instanceof Error ? e.message : String(e), logs: [], exited: true })), (b) => ({ ok: b?.ok ?? false }))()
+        : await timed('export.build', () => buildProject(project, job?.signal), (b) => ({ ok: b?.ok ?? false, ...(b?.cancelled ? { cancelled: true } : {}) }))();
     // Kept for the next export only once the build's worker is gone, so nothing it ran is still writing in the copy. A
     // Node.js server keeps them until its pages have been opened: the packages its server code imports at run time
-    // (the project's own dependencies, which adapter-node leaves out of its bundle) are loaded from them.
+    // (the project's own dependencies, which adapter-node leaves out of its bundle) are loaded from them. A host's
+    // build keeps them until it has been handed over, for the same packages.
     const keepTools = () => (build.exited ? timed('export.keepTools', () => tools.keep())() : Promise.resolve());
-    if (!runsOnNode(live.site)) await keepTools();
+    const node = runsOnNode(live.site);
+    if (!node) await keepTools();
     // Called off, the build is not explained as a failure, nor used if it finished just as the word came.
     if ((off = calledOff())) return off;
     if (!build.ok) return { ok: false, ...explainBuildFailure(live, build, this.buildFailureContext(staging, project, s.dir)) };
     job?.stage({ phase: 'verify' });
-    const out = join(project, 'build');
+    // A host's build (#2524) is found where its adapter wrote it (hosting/server-build.ts): its served files together
+    // in one folder, the site's sub-path inside it, beside its server code and the host's configuration. Every file
+    // SvelteKit built for visitors must be among them.
+    let hostBuild: LocatedServerBuild | null = null;
+    const mount = basePath(state).split('/').filter(Boolean);
+    if (host) {
+      try {
+        hostBuild = await locateServerBuild(project, host);
+        const unserved = await unservedBuiltFile(project, join(hostBuild.assetsRoot, ...mount), host);
+        if (unserved) return { ok: false, message: `The website’s build for ${SERVER_HOST_NAMES[host]} is missing ${unserved}, which SvelteKit built for visitors, so it was not published. Publish again.`, warnings: [] };
+      } catch (e) {
+        if (e instanceof ServerBuildError) return { ok: false, message: e.message, warnings: [] };
+        throw e;
+      }
+      if ((off = calledOff())) return off;
+    }
+    const out = hostBuild ? hostBuild.assetsRoot : join(project, 'build');
     // A Node.js server (shared/deploy-target.ts) keeps its prerendered pages and its assets in folders of their own,
     // each under the site's sub-path, beside the server that answers everything else (adapter-node).
-    const node = runsOnNode(live.site);
-    const mount = basePath(state).split('/').filter(Boolean);
-    const pagesRoot = node ? join(out, 'prerendered', ...mount) : out;
-    const publicRoots = node ? [pagesRoot, join(out, 'client', ...mount)] : [out];
+    const pagesRoot = hostBuild ? join(out, ...mount) : node ? join(out, 'prerendered', ...mount) : out;
+    const publicRoots = hostBuild ? [pagesRoot] : node ? [pagesRoot, join(out, 'client', ...mount)] : [out];
     // Vercel's redirect rules go beside the website's files, where it reads them. A Node.js server reads none.
     const vercelStop = node ? null : await deliverVercelConfig(project, out, live);
     if (vercelStop) return { ok: false, message: vercelStop, warnings: [] };
@@ -9146,9 +9207,26 @@ export class Controller {
     const pageFile = (route: string) => join(pagesRoot, route === '/' ? 'index.html' : join(route, 'index.html'));
     const notFoundRel = builtRel(join(pagesRoot, NOT_FOUND_FILE));
     // A file of the site's own (static/) that adapter-node would send at a page's address in place of the page.
-    // Spelled exactly: adapter-node keys its files by their names, case and all, whatever the disk compares.
-    const shadowing = (route: string) => (node ? [join(publicRoots[1], route, 'index.html'), ...(route === '/' ? [] : [join(publicRoots[1], `${route.replace(/\/$/, '')}.html`)])].find((f) => isPlainFile(f) && spelledExactly(publicRoots[1], f)) : undefined);
-    const shadowStop = (route: string, file: string) => ({ ok: false as const, message: `The website has its own file ${file.slice(publicRoots[1].length + 1).split(sep).join('/')} in static/, which the Node.js server would send at ${route} in place of the page there. Remove or rename the file, then export again.`, warnings: warnings() });
+    // Spelled exactly: adapter-node keys its files by their names, case and all, whatever the disk compares. A host's
+    // adapter writes the site's files and its pages into one folder, so the page's file is written over one of the
+    // same name and the built folder cannot tell: the project's static/ is looked at instead.
+    const shadowRoot = hostBuild ? join(project, 'static') : node ? publicRoots[1] : null;
+    // A host serves `about.html` and `about/index.html` apart, so only the page's own file can clash there; on a disk
+    // that ignores case, its adapter writes the page over a file spelled otherwise and keeps that spelling
+    // (static/about/Index.html), so any spelling of it counts.
+    const shadowing = (route: string) =>
+      hostBuild
+        ? [join(shadowRoot!, route, 'index.html')].find((f) => isPlainFile(f))
+        : shadowRoot
+          ? [join(shadowRoot, route, 'index.html'), ...(route === '/' ? [] : [join(shadowRoot, `${route.replace(/\/$/, '')}.html`)])].find((f) => isPlainFile(f) && spelledExactly(shadowRoot, f))
+          : undefined;
+    const shadowStop = (route: string, file: string) => ({
+      ok: false as const,
+      message: hostBuild
+        ? `The website has its own file ${file.slice(shadowRoot!.length + 1).split(sep).join('/')} in static/, at ${route}, the address of a page, so the host would serve only one of them. Remove or rename the file, then export again.`
+        : `The website has its own file ${file.slice(shadowRoot!.length + 1).split(sep).join('/')} in static/, which the Node.js server would send at ${route} in place of the page there. Remove or rename the file, then export again.`,
+      warnings: warnings()
+    });
     // What a Node.js server's build would need rewritten to be cleaned: it records every file's size and hash as it
     // is built, so nothing is rewritten in it, and the export stops instead.
     const unrewritten: string[] = [];
@@ -9223,7 +9301,9 @@ export class Controller {
       const shadow = shadowing(from);
       if (shadow) return shadowStop(from, shadow);
       if (node) {
-        if (existsSync(file)) return { ok: false, message: `The build has a page at ${from}, an old address the Node.js server should answer with a ${temporary ? 'temporary' : 'permanent'} redirect. Remove what puts the page there, then export again.`, warnings: warnings() };
+        // A host also serves `old.html` at `old/` before its server code is asked (Cloudflare moves one address to the other).
+        const asHtml = hostBuild && from !== '/' ? join(pagesRoot, `${from.replace(/\/$/, '')}.html`) : null;
+        if (existsSync(file) || (asHtml && isPlainFile(asHtml))) return { ok: false, message: `The build has a page at ${from}, an old address ${hostBuild ? 'the website’s server code' : 'the Node.js server'} should answer with a ${temporary ? 'temporary' : 'permanent'} redirect. Remove what puts the page there, then export again.`, warnings: warnings() };
         continue;
       }
       if (!existsSync(file)) return { ok: false, message: `The build is missing ${from}, an old address that should send visitors on.`, warnings: warnings() };
@@ -9249,12 +9329,16 @@ export class Controller {
     if (notFoundStop || notFound === null) return { ok: false, message: notFoundStop ?? '', warnings: warnings() };
     perf.mark('export.verify.pagesChecked');
     for (const f of await listFiles(out)) {
-      if (/\.js$/.test(f) && (scripts.get(builtRel(join(out, f))) ?? editorScript(await readExportFile(join(out, f), 'utf8')))) return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
+      if (/\.(m?js|cjs)$/.test(f) && (scripts.get(builtRel(join(out, f))) ?? editorScript(await readExportFile(join(out, f), 'utf8')))) return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
+    }
+    // A host's server code and configuration go out too, beside its served files.
+    for (const f of hostBuild?.code ?? []) {
+      if (/\.(m?js|cjs)$/.test(f) && editorScript(await readExportFile(f, 'utf8'))) return { ok: false, message: 'Editor-only code was found in the build. Export aborted.', warnings: warnings() };
     }
     perf.mark('export.verify.scriptsChecked');
     if (cleaningFailed) throw (cleaningFailed as { error: unknown }).error;
     if (unchecked.length) return { ok: false, message: builtPhotosMessage(unchecked), warnings: warnings() };
-    if (unrewritten.length) return { ok: false, message: nodeUncleanedMessage(unrewritten), warnings: warnings() };
+    if (unrewritten.length) return { ok: false, message: nodeUncleanedMessage(unrewritten, host ? SERVER_HOST_NAMES[host] : undefined), warnings: warnings() };
     // A form visitors cannot send leads the notes: enquiries that fail are what the author most needs to know about.
     // So does a Site search whose every search fails: SearchSocket chosen with no address that works (#1903).
     const searchFails = searchSocketNote(state);
@@ -9286,7 +9370,9 @@ export class Controller {
     // was delivered, and lists every one of them, to check again or by hand (#1890).
     let measured: PerformanceReport | null = null;
     let browserCheck: ExportBrowserCheck | undefined;
-    if (!opts.review) {
+    // A host's build runs only at the host (a Cloudflare Worker, Vercel's and Netlify's functions): its pages are
+    // checked there once it went live (hosting/smoke.ts).
+    if (!opts.review && !hostBuild) {
       const opened = await timed('export.verify.browser', () => this.openBuiltPages(s, out, live, node, job))();
       // Called off while its pages were being opened: what was opened says nothing, and nothing goes on to be saved.
       if ((off = calledOff())) return off;
@@ -9296,7 +9382,13 @@ export class Controller {
     }
     // Published straight to a host (#2492): the checked build is handed over from the staging copy, and nothing of a
     // local export (a folder, a preview, Recent exports) is made.
-    if (opts.deploy) return opts.deploy.handoff({ out, live, state, revision, notes, warn, ...(browserCheck ? { browserCheck } : {}) });
+    if (opts.deploy) {
+      try {
+        return await opts.deploy.handoff({ out, ...(hostBuild ? { server: { build: hostBuild.build, within: project } } : {}), live, state, revision, notes, warn, ...(browserCheck ? { browserCheck } : {}) });
+      } finally {
+        if (node) await keepTools();
+      }
+    }
     job?.stage({ phase: 'package' });
     if (node) await keepTools();
     // A Node.js server goes out ready to start: the package file that runs it, and how. Its package files (the

@@ -4,7 +4,7 @@ import type { EndpointEnvironment, EnvChange } from './endpoint-env';
 import type { KeptFrame, KeptPageInfo, KeptPlace } from './kept-page';
 import type { PerformanceStatus } from './performance';
 import type { RecordTable } from './record-table';
-import type { ReviewCaptureProgress, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
+import type { ReviewCaptureProgress, ReviewDeleteResult, ReviewEditionManifest, ReviewEditionResult, ReviewPage, ReviewSheetResult } from './review-edition';
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
@@ -610,7 +610,26 @@ export type DuplicateProjectResult = { ok: true; dir: string; name: string } | {
  * (`new`), trusted it here before its setup files changed (`changed`), or has just unpacked it from a ZIP file into a
  * new folder (`unpacked`).
  */
-export type TrustRequest = { dir: string; name: string; reason: 'new' | 'changed' | 'unpacked' };
+/**
+ * What a project asked about holds (#2406), read before it is trusted (main/project/trust-summary.ts): its page
+ * documents, and the code of its own it brings. Each is null when it could not be read, never a guess.
+ */
+export interface ProjectTrustSummary {
+  pages: number | null;
+  /** Code components the project owns (a theme's own are not counted). */
+  codeComponents: number | null;
+  /** API endpoints: +server.js or +server.ts files under src/routes. */
+  endpoints: number | null;
+  /** External sources with a converter of their own. */
+  converters: number | null;
+  /** The site's own <head> markup: none, markup without scripts, or scripts. */
+  headCode: 'none' | 'markup' | 'scripts' | null;
+  /** npm packages beyond the website's own tools. */
+  packages: number | null;
+}
+
+/** A project to trust before it opens: `summary` says what it holds, when it could be read. */
+export type TrustRequest = { dir: string; name: string; reason: 'new' | 'changed' | 'unpacked'; summary?: ProjectTrustSummary };
 
 /** A project beside a chosen folder that is not one (the project it is inside, or the one it holds), which Open project offers to open instead (#1433). */
 export type NearbyProject = { dir: string; name: string };
@@ -729,7 +748,7 @@ export interface ExportNotesConsent extends ExportNotesChoice {
  */
 export type EditorDestination =
   | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
-  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' }
+  | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' | 'noindex' }
   /**
    * A section of Site styles that shows only with Developer mode (or, for Deployment, a site built as a Node.js server):
    * reached by turning Developer mode on first when it is off (#2141).
@@ -1090,6 +1109,7 @@ export type SiteStylesSection =
   | 'tok-layout'
   | 'tok-custom'
   | 'site-settings'
+  | 'site-visibility'
   | 'site-search'
   | 'site-agents'
   | 'site-crawlers'
@@ -2112,8 +2132,10 @@ export interface BuilderApi {
      * Linux). `replaces` is a missing recent entry's folder: once the chosen project opens, the entry is dropped if it
      * listed the same project (#217). Pass it on to trustAndOpen when the project asks for trust first. A chosen folder
      * that is not a project comes back with `nearby` when a project beside it is the one most likely meant (#1433).
+     * `dropped`: `dir` was dragged onto Welcome (#2406), so it was chosen by hand, and a folder or file that is not a
+     * project is answered as one chosen in the picker is, rather than as a listed project that has gone.
      */
-    open(dir?: string, opts?: { folder?: boolean; replaces?: string }): Promise<{ ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject; damaged?: DamagedProject }>;
+    open(dir?: string, opts?: { folder?: boolean; replaces?: string; dropped?: boolean }): Promise<{ ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject; damaged?: DamagedProject }>;
     /**
      * The picture kept of the first page of the project at `dir` (#1766), as it is on disk, to have ready while it
      * opens: shown only once the opening's snapshot names it (`keptPage`). Asking also begins the check of it.
@@ -2441,13 +2463,16 @@ export interface BuilderApi {
      * Build the site for review and picture each page at `routes` at each of `widths` (a desktop and a phone width when
      * none are given), keeping the pictures as a new review edition in the project. Its `review:progress` events carry
      * `id` (#1413). `drafts` names, by their page IDs, the draft pages among `routes` the review shows (#1848), and
-     * `draftEntries`, by their IDs, the draft collection entries among them (#2327).
+     * `draftEntries`, by their IDs, the draft collection entries among them (#2327). `round` and `note` are the round's
+     * name and the note to the reviewer, kept with the edition.
      */
-    captureReviewEdition(request: { routes: string[]; widths?: Array<{ label: string; width: number }>; id?: string; drafts?: string[]; draftEntries?: string[] }): Promise<ReviewEditionResult>;
+    captureReviewEdition(request: { routes: string[]; widths?: Array<{ label: string; width: number }>; id?: string; drafts?: string[]; draftEntries?: string[]; round?: string; note?: string }): Promise<ReviewEditionResult>;
     /** Stop the review edition being captured with `id`, if it is still being captured (#1413): nothing of it is kept, and its capture answers `stopped`. */
     stopReviewCapture(id: string): Promise<void>;
     /** Save review edition `editionId` as one HTML file that opens from disk with no Builder, server or network (#1134); the chooser says where. */
     exportReviewSheet(editionId: string): Promise<ReviewSheetResult>;
+    /** Delete review edition `editionId` from the project for good, if the project open is still the opening the author was asked in (`opening`, the snapshot's workspaceKey). */
+    deleteReviewEdition(editionId: string, opening: string): Promise<ReviewDeleteResult>;
     retryPreview(): Promise<void>;
     /**
      * Prepare an isolated preview of one component (a definition of the project, or a component of the theme's

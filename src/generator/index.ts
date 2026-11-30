@@ -97,7 +97,7 @@ import { sha256Hex } from '@shared/sha256';
 import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, NOT_FOUND_ROUTE, notFoundEnglish, notFoundLinkLabel, notFoundLinks, notFoundSearch } from '@shared/not-found';
 import { pickImagesField } from '@shared/image-lists';
 import { dialString } from '@shared/contact-links';
-import { HTML_ATTR, HTML_START, languageDirection, languageKey, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, translationGroup, translationMembers, type TextDirection } from '@shared/languages';
+import { collectionDirection, collectionLanguage, homeSections, HTML_ATTR, HTML_START, languageDirection, languageKey, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, translationGroup, translationMembers, type TextDirection } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
 import { resolveVisitorText, siteVisitorText, visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
 import { stableHash } from '@shared/ids';
@@ -132,7 +132,7 @@ import { crawlerRules, NOAI_META, siteMount, siteRobotsTxt } from '@shared/crawl
 import { runsOnNode } from '@shared/deploy-target';
 import { derived, isTracked, type GenerationCache } from './cache';
 import { createSeoResolver, entryMetadata, pageMetadata, routeClosed, sameAddress, type SeoMetadata } from './seo-metadata';
-import { ogLocale, twitterHandle, type EffectiveSeo } from '@shared/seo';
+import { ogLocale, siteNoindex, twitterHandle, type EffectiveSeo } from '@shared/seo';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerSvelte } from './video';
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
 import { EMBED_FRAME_FILE, EMBED_HELPER_FILE, EMBED_JS, embedFrameSvelte, usesEmbed } from './embed';
@@ -4799,7 +4799,8 @@ export function seoHead(state: ProjectState, meta: Omit<SeoMetadata, 'subject'>,
     head.push(`\t<meta name="twitter:image" content={${js(meta.imageUrl)}} />`);
     if (meta.imageAlt) head.push(`\t<meta name="twitter:image:alt" content={${js(meta.imageAlt)}} />`);
   }
-  if (meta.noindex) head.push(`\t<meta name="robots" content="noindex" />`);
+  // The document's own setting, or the whole site hidden from search engines (shared/seo.ts siteNoindex).
+  if (meta.noindex || siteNoindex(state.site)) head.push(`\t<meta name="robots" content="noindex" />`);
   // Left out of site search: search services that index the built site leave the page out too.
   if (meta.searchHidden) head.push(`\t${SEARCH_NOINDEX_META}`);
   return head;
@@ -5343,7 +5344,25 @@ export function routeLanguages(state: ProjectState): Array<[string, string]> {
     const language = pageLanguage(state.site, page);
     if (!sameLanguage(language, site)) out.push([routeId(page.route), language]);
   }
+  for (const [id, language] of collectionRouteLanguages(state)) if (!sameLanguage(language, site)) out.push([id, language]);
   return out.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+}
+
+/**
+ * The route ID of every page a collection has (each page of its index and its terms' archives, and each entry's), with
+ * the collection's language and the way its text runs (shared/languages.ts collectionLanguage).
+ */
+function collectionRouteLanguages(state: ProjectState): Array<[string, string, TextDirection]> {
+  const of = new Map<string, [string, TextDirection]>();
+  const locale = (c: Collection): [string, TextDirection] => {
+    let found = of.get(c.settings.id);
+    if (!found) of.set(c.settings.id, (found = [collectionLanguage(state, c.settings), collectionDirection(state, c.settings)]));
+    return found;
+  };
+  const out: Array<[string, string, TextDirection]> = [];
+  for (const a of siteArchives(state)) out.push([routeId(a.route), ...locale(state.collections[a.collectionId])]);
+  for (const { collection, route } of siteEntries(state)) out.push([routeId(route), ...locale(collection)]);
+  return out;
 }
 
 /** The languages of pages in another language than the site's, by route ID, as a script expression. */
@@ -5371,6 +5390,7 @@ export function routeDirections(state: ProjectState): Array<[string, string]> {
     const dir = pageDirection(state.site, page);
     if (dir !== site) out.push([routeId(page.route), dir]);
   }
+  for (const [id, , dir] of collectionRouteLanguages(state)) if (dir !== site) out.push([id, dir]);
   return out.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 }
 
@@ -5415,9 +5435,6 @@ export interface LanguageSection {
   dir: TextDirection;
 }
 
-/** The segments of a route, as an address under it starts with them. */
-const routeSegments = (route: string) => route.split('/').filter(Boolean);
-
 /**
  * The website's language sections (LanguageSection), deepest first, so the first one an address is under is the one it
  * belongs to: a missing address there gets the not-found page in the section's language, leading to its Home (#1910).
@@ -5425,12 +5442,7 @@ const routeSegments = (route: string) => route.split('/').filter(Boolean);
  * a version of Home at the root is the default Home's own place, which every other address is under.
  */
 export function notFoundLanguageSections(state: ProjectState): LanguageSection[] {
-  const home = Object.hasOwn(state.pages, state.site.homePageId) ? state.pages[state.site.homePageId] : undefined;
-  if (!home) return [];
-  return translationVersions(state, home)
-    .filter((v) => v.route !== home.route && routeSegments(v.route).length > 0)
-    .map((v) => ({ route: v.route, language: v.language, dir: pageDirection(state.site, state.pages[v.pageId]) }))
-    .sort((a, b) => routeSegments(b.route).length - routeSegments(a.route).length || (a.route < b.route ? -1 : a.route > b.route ? 1 : 0));
+  return homeSections(state).map((s) => ({ route: s.route, language: s.language, dir: pageDirection(state.site, state.pages[s.pageId]) }));
 }
 
 /** notFoundLanguageSections as a file depends on it: on the list alone. */
@@ -5684,12 +5696,91 @@ export function pageAlternates(state: ProjectState, page: PageDoc): Array<{ lang
   const searchable = (id: string) => {
     const meta = pageMetadata(state, id);
     // A version under a path robots.txt closes is one no crawler may fetch, so no other version points crawlers to it.
-    return !!meta && !meta.noindex && (!meta.url || sameAddress(meta.canonical, meta.url)) && !routeClosed(state, meta.route);
+    return !!meta && !meta.noindex && !siteNoindex(state.site) && (!meta.url || sameAddress(meta.canonical, meta.url)) && !routeClosed(state, meta.route);
   };
   if (!searchable(page.id)) return [];
   const members = distinctVersions(publishedVersions(state, page).filter((m) => searchable(m.pageId)));
   const fallback = members.find((m) => languageKey(m.language) === languageKey(siteLanguage(state.site)));
   return fallback ? [...members, { ...fallback, language: 'x-default' }] : members;
+}
+
+/** One version, in one language, of a collection's index or of an entry's page. */
+export interface CollectionVersion {
+  language: string;
+  route: string;
+  /** What it is a version of: `collection:<id>` for a collection's index, `entry:<id>` for an entry's page. */
+  key: string;
+}
+
+/**
+ * The published versions of each linked collection's index and of each linked entry's page, by the key of each version
+ * (CollectionVersion): every version of its set, itself among them, in the order of the collections' IDs. A collection
+ * without an index, a draft entry and an entry without a page of its own are none, and a set left without two versions
+ * that can name each other (as for pages, no two in one language) has none.
+ */
+export function collectionVersions(state: ProjectState): Record<string, CollectionVersion[]> {
+  // Most sites link none: nothing to work out, and an index is looked for only where a collection is linked.
+  const collections = Object.values(state.collections ?? {});
+  const linkedCollections = collections.some((c) => !!c?.settings && !!translationGroup(c.settings));
+  const linkedEntries = collections.some((c) => Object.values(c?.entries ?? {}).some((e) => !!e && typeof e === 'object' && !!translationGroup(e)));
+  if (!linkedCollections && !linkedEntries) return {};
+  const sets = new Map<string, CollectionVersion[]>();
+  const add = (set: string, v: CollectionVersion) => sets.set(set, [...(sets.get(set) ?? []), v]);
+  if (linkedCollections) {
+    const indexes = collectionIndexRoutes(state);
+    for (const id of Object.keys(state.collections).sort()) {
+      const settings = state.collections[id]?.settings;
+      const group = settings && translationGroup(settings);
+      if (group && Object.hasOwn(indexes, id)) add(`collection\n${group}`, { language: collectionLanguage(state, settings), route: indexes[id], key: `collection:${id}` });
+    }
+  }
+  if (linkedEntries)
+    for (const { collection, entry, route } of siteEntries(state)) {
+      const group = translationGroup(entry);
+      if (group && !isDraftEntry(entry)) add(`entry\n${group}`, { language: collectionLanguage(state, collection.settings), route, key: `entry:${entry.id}` });
+    }
+  const out: Record<string, CollectionVersion[]> = {};
+  for (const members of sets.values()) {
+    const versions = distinctVersions(members);
+    for (const m of versions) out[m.key] = versions;
+  }
+  return out;
+}
+
+/** collectionVersions as a file depends on it: on the sets alone, not on every entry that goes into them. */
+export const collectionVersionsOf = (state: ProjectState): Record<string, CollectionVersion[]> => derived(state, 'collectionVersions', collectionVersions);
+
+/**
+ * The versions a collection's index (`collection:<id>`) or an entry's page (`entry:<id>`) names in its alternate-language
+ * links, in its head and in the sitemap alike, as pageAlternates has them for a page: the versions search engines may
+ * list, then `x-default` naming the one in the site's language when that one is among them.
+ */
+export function collectionAlternates(state: ProjectState, key: string): CollectionVersion[] {
+  const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)];
+  // One that is linked to nothing names nothing: the site's versions are not worked out for it.
+  const found = kind === 'entry' ? findEntry(state, id) : undefined;
+  const linked = kind === 'entry' ? !!found && !!translationGroup(found.entry) : Object.hasOwn(state.collections ?? {}, id) && !!translationGroup(state.collections[id].settings);
+  if (!linked) return [];
+  const versions = collectionVersionsOf(state);
+  const all = Object.hasOwn(versions, key) ? versions[key] : undefined;
+  if (!all) return [];
+  const searchable = (v: CollectionVersion) => {
+    if (v.key.startsWith('collection:')) return !routeClosed(state, v.route);
+    const entryId = v.key.slice('entry:'.length);
+    const at = v.key === key ? found : findEntry(state, entryId);
+    const meta = at && entryMetadata(state, at.collection.settings.id, entryId, v.route);
+    return !!meta && !meta.noindex && (!meta.url || sameAddress(meta.canonical, meta.url)) && !routeClosed(state, meta.route);
+  };
+  if (!searchable(all.find((v) => v.key === key)!)) return [];
+  const members = distinctVersions(all.filter(searchable));
+  const fallback = members.find((m) => languageKey(m.language) === languageKey(siteLanguage(state.site)));
+  return fallback ? [...members, { ...fallback, language: 'x-default' }] : members;
+}
+
+/** A collection's index's or an entry's alternate-language links, as its head names them while the site has a public URL. */
+export function collectionAlternateTags(state: ProjectState, key: string): string[] {
+  const base = publicUrl(state.site);
+  return base ? collectionAlternates(state, key).map((alt) => `\t<link rel="alternate" hreflang=${js(alt.language)} href={${js(base + routeUrl(alt.route))}} />`) : [];
 }
 
 export type { LiveRedirect } from '@shared/redirects';
@@ -5758,7 +5849,10 @@ export function generateEntry(state: ProjectState, collectionId: string, entryId
   ctx.firstSection = false;
   // What the entry says about itself to search engines and link previews: its own search settings, else its title,
   // excerpt and featured image, as the SEO audit reads them.
-  const head = seoHead(state, entryMetadata(state, collectionId, entryId, route)!, { article: true, alternates: [] });
+  // Open Graph names every published language of the entry; search engines are led to the versions they may list.
+  const versions = translationGroup(entry) ? (collectionVersionsOf(state)[`entry:${entryId}`] ?? []) : [];
+  const head = seoHead(state, entryMetadata(state, collectionId, entryId, route)!, { article: true, alternates: versions.map((v) => v.language) });
+  head.push(...collectionAlternateTags(state, `entry:${entryId}`));
   const hero = heroPreload(eager.hero);
   if (hero) head.splice(1, 0, hero);
   // The same connected graph as a page's: who publishes the site, the website, this entry and its trail from Home.
@@ -6233,7 +6327,8 @@ export function generateRobots(state: ProjectState): string {
 
 export function generateSitemap(state: ProjectState): string | null {
   const base = publicUrl(state.site);
-  if (!base) return null;
+  // A site hidden from search engines as a whole has no sitemap: it would list nothing.
+  if (!base || siteNoindex(state.site)) return null;
   // The pages and entries the sitemap lists by the shared visibility rule: published, not hidden from search engines,
   // and their own canonical address. Pages come first in site order, then entries. Each says the day it last changed when that is known: its
   // revision date, or else the day it was published (an entry's, or a dated article's).
@@ -6241,10 +6336,15 @@ export function generateSitemap(state: ProjectState): string | null {
     .published()
     .filter((meta): meta is EffectiveSeo & { url: string } => meta.visibility.sitemap && !!meta.url);
   const alternates = sitemapAlternates(state, listed);
+  // A linked entry's and a linked collection's index's, as their heads name them.
+  const fullLinks = (key: string) => collectionAlternates(state, key).map((a) => ({ language: a.language, url: base + routeUrl(a.route) }));
+  const entryLinks = (entryId: string) => fullLinks(`entry:${entryId}`);
+  let linked = alternates.size > 0;
   const urls: string[] = [];
   for (const meta of listed) {
     const changed = meta.modified ?? meta.published;
-    const links = (meta.subject.kind === 'page' && alternates.get(meta.subject.pageId)) || [];
+    const links = (meta.subject.kind === 'page' ? alternates.get(meta.subject.pageId) : meta.subject.kind === 'entry' ? entryLinks(meta.subject.entryId) : undefined) || [];
+    if (links.length) linked = true;
     const inner = [`<loc>${escapeHtmlAttr(meta.url)}</loc>`, changed ? `<lastmod>${changed}</lastmod>` : '', ...links.map((l) => `\n\t\t<xhtml:link rel="alternate" hreflang="${escapeHtmlAttr(l.language)}" href="${escapeHtmlAttr(l.url)}"/>`)];
     urls.push(`\t<url>${inner.join('')}${links.length ? '\n\t' : ''}</url>`);
   }
@@ -6252,9 +6352,12 @@ export function generateSitemap(state: ProjectState): string | null {
   for (const archive of siteArchives(state)) {
     if (archiveNoindex(state, archive) || routeClosed(state, archive.route)) continue;
     const { route } = archive;
-    urls.push(`\t<url><loc>${escapeHtmlAttr(base + routeUrl(route))}</loc></url>`);
+    const links = !archive.term && archive.page === 1 ? fullLinks(`collection:${archive.collectionId}`) : [];
+    if (links.length) linked = true;
+    const inner = links.map((l) => `\n\t\t<xhtml:link rel="alternate" hreflang="${escapeHtmlAttr(l.language)}" href="${escapeHtmlAttr(l.url)}"/>`).join('');
+    urls.push(`\t<url><loc>${escapeHtmlAttr(base + routeUrl(route))}</loc>${inner}${links.length ? '\n\t' : ''}</url>`);
   }
-  const xhtml = alternates.size ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : '';
+  const xhtml = linked ? ' xmlns:xhtml="http://www.w3.org/1999/xhtml"' : '';
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9"${xhtml}>\n${urls.join('\n')}\n</urlset>\n`;
 }
 

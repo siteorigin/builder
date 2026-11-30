@@ -512,10 +512,14 @@ export function siteMount(site: Pick<SiteDoc, 'baseUrl'>): string {
   return url ? new URL(url).pathname.replace(/\/+$/, '') : '';
 }
 
-/** The site's robots.txt: its policy (or `rules`, for a preview), its sub-path and its sitemap. */
-export function siteRobotsTxt(site: Pick<SiteDoc, 'crawlerPolicy' | 'baseUrl'>, rules: CrawlerRules = crawlerRules(site)): string {
+/**
+ * The site's robots.txt: its policy (or `rules`, for a preview), its sub-path and its sitemap. A site hidden from
+ * search engines as a whole (SiteDoc.noindex) has no sitemap to name, and is not closed here: crawlers must reach its
+ * pages to read their noindex.
+ */
+export function siteRobotsTxt(site: Pick<SiteDoc, 'crawlerPolicy' | 'baseUrl' | 'noindex'>, rules: CrawlerRules = crawlerRules(site)): string {
   const base = publicUrl(site);
-  return robotsTxt(rules, { mount: siteMount(site), sitemap: base ? `${base}/sitemap.xml` : undefined });
+  return robotsTxt(rules, { mount: siteMount(site), sitemap: base && site.noindex !== true ? `${base}/sitemap.xml` : undefined });
 }
 
 /** The meta tag that asks AI services not to train on a page's words or images. */

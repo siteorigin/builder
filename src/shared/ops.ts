@@ -337,6 +337,16 @@ const COLLECTION_SETTINGS = {
     .optional()
     .describe('The pages the website has for it: one per entry (detail) and an index with category archives at its address (archive, which needs detail). Default both. Neither makes it data only: records other pages show, with no address of their own.'),
   route: z.string().max(1100).optional().describe('Address prefix every entry\'s address starts with, such as "/blog/" or "/お知らせ/". At most three levels deep. With an archive, the collection owns this address too. A data-only collection needs none.'),
+  language: z
+    .string()
+    .max(20)
+    .optional()
+    .describe('Language code such as "ar" its index, archives and entries are written in. "" (the default) uses the language of the translated Home its address is under (a collection at /ar/news/ under an Arabic Home at /ar/), else the site language.'),
+  linkTranslationTo: z
+    .string()
+    .nullable()
+    .optional()
+    .describe('ID of this collection in another language: links them, joining any versions the other has, so each index names the others for search engines and the language switcher. Each version must be in its own language. null unlinks.'),
   taxonomies: z
     .record(
       z.string(),
@@ -445,7 +455,12 @@ const ENTRY_FIELDS = {
   canonical: z.string().max(CANONICAL_URL_MAX).optional().describe(CANONICAL_DESCRIPTION),
   noindex: z.boolean().optional().describe('true asks search engines not to list it and leaves it out of the sitemap; it stays published.'),
   searchHidden: z.boolean().optional().describe("Leave it out of the site's own Site search results. Independent of noindex."),
-  structuredType: ENTRY_STRUCTURED_TYPE
+  structuredType: ENTRY_STRUCTURED_TYPE,
+  linkTranslationTo: z
+    .string()
+    .nullable()
+    .optional()
+    .describe("ID of this entry in another language (an entry of a collection in that language): links them, joining any versions the other has, so each page names the others for search engines and the language switcher. Each version must be in its own language. null unlinks.")
 };
 
 /** Where a posts import made an entry from (see EntryImport). */
@@ -857,6 +872,7 @@ export const OPERATION_SCHEMAS = {
       .strict()
       .optional()
       .describe('Relabel one of those links.'),
+    noindex: z.boolean().optional().describe('Hide the whole site from search engines, as for a staging site or an intranet: every page, entry and archive asks not to be listed, and the sitemap, llms.txt, llms-full.txt and Markdown copies are left out. Each page\'s own setting is kept. It never keeps visitors out. Default false.'),
     llmsTxt: z.boolean().optional().describe('llms.txt, the index of listed pages for AI agents. Default true; false while crawlerPolicy keeps AI search and AI assistant crawlers out.'),
     llmsFull: z.boolean().optional().describe('llms-full.txt, every listed page in one file. Default false.'),
     markdownMirrors: z.boolean().optional().describe('A Markdown copy beside each listed page. Default false.'),
@@ -1036,6 +1052,9 @@ export const OPERATION_SCHEMAS = {
     description: limited(TEXT_LIMITS.projectDescription).optional(),
     notes: limited(TEXT_LIMITS.projectNotes).optional()
   }),
+  // Editor only: the client handover note (#2406), which travels with the project but never reaches the website. "" or
+  // only spaces removes it.
+  'handover.update': z.object({ type: z.literal('handover.update'), note: limited(TEXT_LIMITS.handoverNote) }),
   // The project's private to-do list (#1927), which never reaches the website. Tasks are named by their IDs, which the
   // editor, or the assistant's update_project_tasks (#1928), makes when it adds one; never offered to a run as operations.
   'task.add': z

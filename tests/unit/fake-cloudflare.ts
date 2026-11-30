@@ -1,11 +1,13 @@
 /**
- * A fake Cloudflare API for the Cloudflare Pages adapter (src/main/hosting/cloudflare.ts), handed to it as its fetch:
- * accounts, their Pages projects, the assets it keeps by key, and the deployments made, answered as Cloudflare's v4
- * API answers them (an unknown token is a 403 with code 9109; a token without the permission, a 403 with code 10000;
+ * A fake Cloudflare API for the Cloudflare adapter (src/main/hosting/cloudflare.ts), handed to it as its fetch:
+ * accounts, their Pages projects, the assets it keeps by key, and the deployments made; and their Workers, with the
+ * assets a Worker's upload sessions take, each version uploaded and deployed, the workers.dev route and the secrets,
+ * answered as Cloudflare's v4 API answers them (an unknown token is a 403 with code 9109; a token without the permission, a 403 with code 10000;
  * accounts are paged by count, projects by pages). Every request is kept, with the bearer it carried. A test changes
  * one answer with `hook`, which sees each request first and answers it by returning a Response (or throwing, as a
  * dropped connection does). As a real fetch does, a request still waiting when its signal is aborted is rejected.
  */
+import { createHash } from 'node:crypto';
 import { CLOUDFLARE_API } from '../../src/main/hosting/cloudflare';
 
 export interface FakeRequest {
@@ -18,6 +20,14 @@ export interface FakeRequest {
   json?: unknown;
   form?: FormData;
   signal?: AbortSignal | null;
+}
+
+/** A Worker: each version uploaded (its settings and modules), its deployments newest first, its route and secrets. */
+export interface FakeWorker {
+  versions: { id: string; metadata: Record<string, unknown>; modules: Record<string, { type: string; text: string }>; assets: Record<string, string> | null; secrets: Record<string, string> }[];
+  deployments: { id: string; created_on: string; source: string; strategy: string; versions: { version_id: string; percentage: number }[] }[];
+  route: { enabled: boolean; previews_enabled: boolean };
+  secrets: Map<string, string>;
 }
 
 export interface FakeProject {
@@ -58,6 +68,20 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     /** The upload tokens given, and how long each is good for (seconds). */
     jwts: [] as string[],
     jwtLife: 300,
+    /** Each account's Workers, by name. */
+    workers: new Map<string, Map<string, FakeWorker>>(),
+    /** Accounts whose Workers the token may not read or change (no Workers Scripts permission). */
+    workersDenied: new Set<string>(),
+    /** Each account's workers.dev subdomain: one without has none registered yet. */
+    workerSubdomains: new Map<string, string>(),
+    /** Assets Workers' upload sessions took, by key: their bytes and type. */
+    workerAssets: new Map<string, { bytes: Buffer; contentType: string }>(),
+    /** How many keys Cloudflare puts in a bucket it asks for. */
+    bucketSize: 2,
+    /** Modules the Workers runtime does not have: a version importing one is refused as Cloudflare refuses it. */
+    missingModules: new Set<string>(),
+    /** The completion tokens given, with the manifest each names. */
+    completions: new Map<string, Record<string, { hash: string; size: number }>>(),
     requests: [] as FakeRequest[],
     hook: null as null | ((req: FakeRequest) => Response | undefined | Promise<Response | undefined>),
     fetch: null as unknown as typeof fetch
@@ -81,13 +105,14 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     cf.requests.push(req);
     const signal = init?.signal;
     if (signal?.aborted) throw aborted();
-    const answering = (async () => (await cf.hook?.(req)) ?? answer(req))();
-    if (!signal) return answering;
-    // A request waiting on an answer is cut off when it is called off, as a real fetch's is.
+    if (!signal) return (async () => (await cf.hook?.(req)) ?? answer(req))();
+    // A request waiting on an answer is cut off when it is called off, as a real fetch's is: even by the hook answering it.
     return new Promise<Response>((resolve, reject) => {
       const stop = () => reject(aborted());
       signal.addEventListener('abort', stop, { once: true });
-      answering.then(resolve, reject).finally(() => signal.removeEventListener('abort', stop));
+      (async () => (await cf.hook?.(req)) ?? answer(req))()
+        .then(resolve, reject)
+        .finally(() => signal.removeEventListener('abort', stop));
     });
   }) as typeof fetch;
 
@@ -109,10 +134,101 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
     aliases: null
   });
   const denied = () => refusal(403, 10000, 'Authentication error');
+  const noScript = () => refusal(404, 10007, 'This Worker does not exist on your account.');
+
+  /** Each upload session's token, with the keys it still waits for and the manifest it was opened with. */
+  const sessions = new Map<string, { pending: Set<string>; manifest: Record<string, { hash: string; size: number }> }>();
+  let made = 0;
+  const hex = () => createHash('sha256').update(`fake-${++made}`).digest('hex').slice(0, 32);
+  const uuid = (h: string) => `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+  /** A new version of `w` live at once, as Cloudflare deploys a script's upload and a secret's change. */
+  const deploy = (w: FakeWorker, version: FakeWorker['versions'][number]) => {
+    w.versions.push(version);
+    w.deployments.unshift({ id: uuid(hex()), created_on: new Date(now() + w.deployments.length).toISOString(), source: 'api', strategy: 'percentage', versions: [{ version_id: version.id, percentage: 100 }] });
+  };
+  const readForm = async (form: FormData) => {
+    // As sent over the wire: serialized as multipart and read back.
+    const read = await new Request('https://api.cloudflare.com/', { method: 'POST', body: form }).formData();
+    const parts: Record<string, { type: string; text: string }> = {};
+    for (const [k, v] of read.entries()) parts[k] = typeof v === 'string' ? { type: '', text: v } : { type: v.type, text: await v.text() };
+    return parts;
+  };
+
+  async function workersAnswer(req: FakeRequest, account: string, rest: string): Promise<Response> {
+    if (cf.workersDenied.has(account)) return denied();
+    const scripts = cf.workers.get(account) ?? new Map<string, FakeWorker>();
+    cf.workers.set(account, scripts);
+    if (rest === '/subdomain' && req.method === 'GET') {
+      const sub = cf.workerSubdomains.get(account);
+      return sub ? envelope({ subdomain: sub }) : refusal(404, 10007, 'workers.api.error.subdomain_not_found');
+    }
+    if (rest === '/scripts' && req.method === 'GET') return envelope([...scripts.keys()].map((id) => ({ id, created_on: '2026-11-01T00:00:00Z', modified_on: '2026-11-02T00:00:00Z', etag: `etag-${id}` })));
+    const m = rest.match(/^\/scripts\/([^/]+)(\/.*)?$/);
+    if (!m) return refusal(404, 7003, `No route for ${req.method} ${rest}`);
+    const [, name, sub = ''] = m;
+    const worker = scripts.get(name);
+    if (!sub && req.method === 'PUT') {
+      if (!req.form) return refusal(400, 10000, 'Expected a multipart form.');
+      const parts = await readForm(req.form);
+      const metadata = JSON.parse(parts.metadata?.text ?? 'null') as Record<string, unknown> | null;
+      if (!metadata || typeof metadata.main_module !== 'string' || !parts[metadata.main_module]) return refusal(400, 10021, 'No such module: the main module is missing.');
+      const modules = Object.fromEntries(Object.entries(parts).filter(([k]) => k !== 'metadata'));
+      for (const [path, mod] of Object.entries(modules))
+        for (const [, spec] of mod.text.matchAll(/(?:from|import)\s*\(?\s*["']([^"']+)["']/g))
+          if (cf.missingModules.has(spec)) return refusal(400, 10021, `Uncaught Error: No such module "${spec}".\n  imported from "${path}"`);
+      let assets: Record<string, string> | null = null;
+      const a = metadata.assets as { jwt?: unknown } | undefined;
+      if (a) {
+        const manifest = typeof a.jwt === 'string' ? cf.completions.get(a.jwt) : undefined;
+        if (!manifest) return refusal(400, 10200, 'The assets upload token is not valid.');
+        assets = Object.fromEntries(Object.entries(manifest).map(([p, e]) => [p, e.hash]));
+      }
+      const w = worker ?? { versions: [], deployments: [], route: { enabled: false, previews_enabled: false }, secrets: new Map() };
+      scripts.set(name, w);
+      const keep = Array.isArray(metadata.keep_bindings) && metadata.keep_bindings.includes('secret_text');
+      if (!keep) w.secrets.clear();
+      const id = hex();
+      deploy(w, { id: uuid(id), metadata, modules, assets, secrets: Object.fromEntries(w.secrets) });
+      return envelope({ id: name, etag: `etag-${id}`, deployment_id: id, startup_time_ms: 12, has_assets: !!assets });
+    }
+    if (sub === '/assets-upload-session' && req.method === 'POST') {
+      const manifest = (req.json as { manifest?: Record<string, { hash: string; size: number }> })?.manifest;
+      if (!manifest || typeof manifest !== 'object') return refusal(400, 10000, 'Expected a manifest.');
+      const missing = [...new Set(Object.values(manifest).map((e) => e.hash))].filter((h) => !cf.workerAssets.has(h));
+      const jwt = uploadToken(1000 + sessions.size + cf.completions.size, Math.floor(now() / 1000) + 3600);
+      sessions.set(jwt, { pending: new Set(missing), manifest });
+      if (!missing.length) cf.completions.set(jwt, manifest);
+      const buckets: string[][] = [];
+      for (let i = 0; i < missing.length; i += cf.bucketSize) buckets.push(missing.slice(i, i + cf.bucketSize));
+      return envelope({ jwt, buckets });
+    }
+    if (!worker) return noScript();
+    if (sub === '/subdomain') {
+      if (req.method === 'GET') return envelope(worker.route);
+      const b = req.json as { enabled: boolean; previews_enabled: boolean };
+      worker.route = { enabled: b.enabled === true, previews_enabled: b.previews_enabled === true };
+      return envelope(worker.route);
+    }
+    if (sub === '/deployments' && req.method === 'GET') return envelope({ deployments: worker.deployments });
+    if (sub === '/secrets') {
+      if (req.method === 'GET') return envelope([...worker.secrets.keys()].map((n) => ({ name: n, type: 'secret_text' })));
+      if (req.method === 'PUT') {
+        const b = req.json as { name: string; text: string; type: string };
+        if (b.type !== 'secret_text' || typeof b.text !== 'string') return refusal(400, 10000, 'Invalid secret.');
+        const latest = worker.versions[worker.versions.length - 1];
+        if (latest && worker.deployments[0]?.versions[0]?.version_id !== latest.id) return refusal(400, 10214, 'You attempted to deploy the latest version with modified settings, but the latest version isn\'t currently deployed.');
+        worker.secrets.set(b.name, b.text);
+        deploy(worker, { ...latest, id: uuid(hex()), secrets: Object.fromEntries(worker.secrets) });
+        return envelope({ name: b.name, type: 'secret_text' });
+      }
+    }
+    return refusal(404, 7003, `No route for ${req.method} ${rest}`);
+  }
 
   async function answer(req: FakeRequest): Promise<Response> {
     const [path, q = ''] = req.path.split('?');
     const query = new URLSearchParams(q);
+    let m0: RegExpMatchArray | null;
     if (path.startsWith('/pages/assets/')) {
       if (req.method !== 'POST' || req.contentType !== 'application/json') return refusal(400, 8000000, 'Expected a JSON POST.');
       const jwt = cf.jwts.find((j) => j === req.auth);
@@ -128,10 +244,29 @@ export function fakeCloudflare(opts: { token: string; now?: () => number }) {
       }
       if (path === '/pages/assets/upsert-hashes') return envelope(true);
     }
+    if ((m0 = path.match(/^\/accounts\/([^/]+)\/workers\/assets\/upload$/))) {
+      const session = req.auth ? sessions.get(req.auth) : undefined;
+      if (!session) return refusal(401, 10000, 'Authentication error: the upload session token is not valid.');
+      if (query.get('base64') !== 'true' || !req.form) return refusal(400, 10000, 'Expected base64 files in a multipart form.');
+      const parts = await readForm(req.form);
+      for (const [key, part] of Object.entries(parts)) {
+        if (!session.pending.has(key)) return refusal(400, 10000, `${key} was not asked for.`);
+        cf.workerAssets.set(key, { bytes: Buffer.from(part.text, 'base64'), contentType: part.type });
+        session.pending.delete(key);
+      }
+      if (session.pending.size) return envelope({ jwt: null }, undefined, 202);
+      const jwt = uploadToken(5000 + cf.completions.size, Math.floor(now() / 1000) + 3600);
+      cf.completions.set(jwt, session.manifest);
+      return envelope({ jwt }, undefined, 201);
+    }
     if (req.auth !== cf.token) return refusal(403, 9109, 'Invalid access token');
 
     let m: RegExpMatchArray | null;
     if (path === '/accounts' && req.method === 'GET') return page(cf.accounts, query, false);
+    if ((m = path.match(/^\/accounts\/([^/]+)\/workers(\/.*)$/))) {
+      if (!cf.accounts.some((a) => a.id === m![1])) return refusal(404, 7003, 'Could not route to /accounts, perhaps your object identifier is invalid?');
+      return workersAnswer(req, m[1], m[2]);
+    }
     if ((m = path.match(/^\/accounts\/([^/]+)\/pages\/projects$/))) {
       const account = cf.accounts.find((a) => a.id === m![1]);
       if (!account) return refusal(404, 7003, 'Could not route to /accounts, perhaps your object identifier is invalid?');

@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HOSTING_CANCELLED } from '@shared/hosting';
-import { CLOUDFLARE_CAPABILITIES, FAKE_HOST_TOKEN, fakeHost, fixtureServerBuilder, STATIC_ONLY_CAPABILITIES } from './fixtures/fake-hosting';
+import { CLOUDFLARE_CAPABILITIES, FAKE_HOST_TOKEN, fakeHost, fakeLiveSite, fixtureServerBuilder, STATIC_ONLY_CAPABILITIES } from './fixtures/fake-hosting';
 
 const env = vi.hoisted(() => ({
   userData: '',
@@ -62,10 +62,12 @@ const { HOSTING_CREDENTIALS_FILE } = await import('../../src/main/hosting/creden
 const { DEPLOY_STATE_FILE } = await import('../../src/main/hosting/binding');
 const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { writeDeployBinding } = await import('../../src/main/hosting/binding');
-const { secretInFile } = await import('../../src/main/hosting/publish');
+const { deployBuilt, secretInFile } = await import('../../src/main/hosting/publish');
+const { applyOperations } = await import('@engine/apply');
 const { fakeCloudflare } = await import('./fake-cloudflare');
 type HostingProgress = import('@shared/hosting').HostingProgress;
 type HostingPublishMode = import('@shared/hosting').HostingPublishMode;
+type StagedServerBuild = import('../../src/main/hosting/provider').StagedServerBuild;
 
 const TOKEN = FAKE_HOST_TOKEN;
 
@@ -93,17 +95,21 @@ const stagingLeft = () => (existsSync(join(env.userData, 'build-staging')) ? rea
 /** Every file under `dir` holding `needle`. */
 const holds = (dir: string, needle: string) => filesIn(dir).filter((f) => readFileSync(join(dir, f)).includes(needle));
 
-/** A business site, open in a controller with the fake host; the hosting events it sends are kept. */
-async function site(opts: { node?: boolean } = {}) {
+/**
+ * A business site, open in a controller with the fake host; the hosting events it sends are kept. `base` publishes it
+ * under a sub-path, and `redirect` keeps an old address working (/old/ to /contact/).
+ */
+async function site(opts: { node?: boolean; base?: string; redirect?: boolean } = {}) {
   const dir = temp('project');
-  const state = createStarterState('business', 'Bookshop', false);
-  state.site.baseUrl = 'https://books.example';
+  let state = createStarterState('business', 'Bookshop', false);
+  state.site.baseUrl = `https://books.example${opts.base ?? ''}`;
   if (opts.node) state.site.deployTarget = 'node';
+  if (opts.redirect) state = applyOperations(state, [{ type: 'redirect.add', from: '/old/', to: '/contact/' }]).state;
   await (await ProjectSession.create(dir, state)).close();
   return open(dir);
 }
 
-async function open(dir: string, host = fakeHost(), builder = fixtureServerBuilder()) {
+async function open(dir: string, host = fakeHost(), builder = fixtureServerBuilder(), live = fakeLiveSite()) {
   const c = new Controller(() => null);
   const progress: HostingProgress[] = [];
   const sent: unknown[] = [];
@@ -114,11 +120,13 @@ async function open(dir: string, host = fakeHost(), builder = fixtureServerBuild
   c.startRuntime = async () => undefined;
   c.hostingProviders = { netlify: host.adapter };
   c.hostingServerBuilder = builder;
+  // The full site live at the host is the fake's, answered at once: no request leaves the machine.
+  c.hostingSmoke = { fetch: live.fetch, budgetMs: 0, backoffMs: [0] };
   c.pageCheck = async () => ({ status: 'working' });
   controllers.push(c);
   expect((await c.trustAndOpen(dir)).ok).toBe(true);
   await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
-  return { c, dir, host, builder, progress, sent };
+  return { c, dir, host, builder, live, progress, sent };
 }
 
 /** Publish to the target the project has now, as the editor confirms it (a made-up binding when it has none), the way it was chosen for. */
@@ -132,7 +140,7 @@ async function publish(c: InstanceType<typeof Controller>, id: string, mode?: Ho
 const netlifySite = (siteId: string, siteName: string, mode: HostingPublishMode = 'static') => ({ provider: 'netlify' as const, accountId: 'team_books', kind: 'site' as const, siteId, siteName, mode });
 
 /** Connected to the fake host, with a site made and chosen as the project's target: a full site's for a server site. */
-async function bound(opts: { node?: boolean; mode?: HostingPublishMode } = {}) {
+async function bound(opts: { node?: boolean; mode?: HostingPublishMode; base?: string; redirect?: boolean } = {}) {
   const at = await site(opts);
   expect(await at.c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true });
   const made = await at.c.hostingCreateSite('netlify', 'team_books', 'bookshop');
@@ -225,6 +233,9 @@ describe('connecting to a hosting provider', () => {
     const c = new Controller(() => null);
     expect(c.hostingProviders.vercel?.id).toBe('vercel');
     expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static'], env: false } } } }]) });
+    // A full site and its variables, once the app can build one (#2527).
+    c.hostingServerBuilder = fixtureServerBuilder();
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false, capabilities: { targets: { site: { modes: ['static', 'full'], env: true } } } }]) });
   });
 
   it('has Netlify’s own adapter, which takes a full site and its variables once the app can build one', async () => {
@@ -479,8 +490,10 @@ describe('publishing straight to a host', () => {
 describe('publishing to Cloudflare Pages through the controller (#2494)', () => {
   const CF_TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
   const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';
-  /** What the app's Cloudflare adapter claims: static sites in Pages projects, and no Worker yet. */
+  /** What the app offers at Cloudflare with no full-site builder yet (#2524): static sites in Pages projects alone. */
   const CF_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false } } };
+  /** With one: full sites in Workers too (#2529), whose variables are the Worker's secrets. */
+  const CF_FULL_CAPABILITIES = { targets: { pages: { modes: ['static'], env: false }, worker: { modes: ['full'], env: true } } };
 
   it('is available in a new controller, without a request to Cloudflare', async () => {
     const requests: string[] = [];
@@ -509,12 +522,15 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
     controllers.push(fresh);
     c.hostingProviders = { cloudflare: fresh.hostingProviders.cloudflare! };
     try {
-      expect(await c.hostingConnect('cloudflare', CF_TOKEN)).toEqual({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, capabilities: CF_CAPABILITIES }, accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }] });
+      expect(await c.hostingConnect('cloudflare', CF_TOKEN)).toEqual({ ok: true, connection: { provider: 'cloudflare', available: true, connected: true, capabilities: CF_FULL_CAPABILITIES }, accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }] });
       const made = await c.hostingCreateSite('cloudflare', ACCOUNT, 'Bookshop', 'pages');
       expect(made).toEqual({ ok: true, site: { id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-7qx.pages.dev/' } });
       expect(await c.hostingListSites('cloudflare')).toEqual({ ok: true, accounts: [{ id: ACCOUNT, name: 'Bookshop Ltd' }], sites: [{ id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'pages', url: 'https://bookshop-7qx.pages.dev/' }] });
-      // A Worker, for a full site, is not one the app can make there yet.
-      expect(await c.hostingCreateSite('cloudflare', ACCOUNT, 'Bookshop', 'worker')).toMatchObject({ ok: false, code: 'unsupported-target' });
+      // A Worker, for a full site, is made beside it under the same name: its own kind of target.
+      cf.workerSubdomains.set(ACCOUNT, 'bookshop-team');
+      expect(await c.hostingCreateSite('cloudflare', ACCOUNT, 'Bookshop', 'worker')).toEqual({ ok: true, site: { id: 'bookshop', name: 'bookshop', accountId: ACCOUNT, kind: 'worker', url: null } });
+      // Listed apart from the project of the same name: each is its own kind of target.
+      expect(await c.hostingListSites('cloudflare')).toMatchObject({ ok: true, sites: [{ id: 'bookshop', kind: 'pages' }, { id: 'bookshop', kind: 'worker' }] });
       const set = await c.hostingSetBinding({ provider: 'cloudflare', accountId: ACCOUNT, kind: 'pages', siteId: 'bookshop', siteName: 'bookshop', mode: 'static' });
       if (!set.ok || !set.binding) throw new Error('not bound');
 
@@ -544,43 +560,275 @@ describe('publishing to Cloudflare Pages through the controller (#2494)', () => 
   });
 });
 
-describe('publishing a full site (#2522)', () => {
-  it('builds the server site with the host’s builder, hands over its assets, server code and configuration with their digests, says each stage, and keeps a full site’s receipt', async () => {
-    const { c, dir, host, builder, progress, sent, binding } = await bound({ node: true });
-    expect(binding).toMatchObject({ kind: 'site', mode: 'full' });
-    const revision = c.snapshot()!.revision;
-    const r = await publish(c, 'full-1');
-    if (!r.ok) throw new Error(r.message);
-    expect(r).toMatchObject({ ok: true, receiptSaved: true, receipt: { url: 'https://bookshop.netlify.app/', revision, deployId: 'dpl_1', kind: 'site', mode: 'full' }, warnings: ['Built for the host.'] });
+describe('publishing a full site (#2522, #2524)', () => {
+  /** A server site under /venue, connected to a fake `provider` with a target made for a full site, and bound to it. */
+  async function boundAt(provider: 'netlify' | 'vercel' | 'cloudflare', opts: { redirect?: boolean; builder?: ReturnType<typeof fixtureServerBuilder>; live?: ReturnType<typeof fakeLiveSite> } = {}) {
+    const at = await site({ node: true, base: '/venue', ...(opts.redirect ? { redirect: true } : {}) });
+    const host = fakeHost({ provider });
+    at.c.hostingProviders = { [provider]: host.adapter };
+    if (opts.builder) at.c.hostingServerBuilder = opts.builder;
+    const live = opts.live ?? at.live;
+    at.c.hostingSmoke = { fetch: live.fetch, budgetMs: 0, backoffMs: [0] };
+    expect(await at.c.hostingConnect(provider, TOKEN)).toMatchObject({ ok: true });
+    const kind = provider === 'cloudflare' ? 'worker' : 'site';
+    const made = await at.c.hostingCreateSite(provider, 'team_books', 'bookshop', kind);
+    if (!made.ok) throw new Error(made.message);
+    const set = await at.c.hostingSetBinding({ provider, accountId: 'team_books', kind, siteId: made.site.id, siteName: 'bookshop', mode: 'full' });
+    if (!set.ok || !set.binding) throw new Error('not bound');
+    return { ...at, host, live, binding: set.binding, builder: (opts.builder ?? at.builder) as ReturnType<typeof fixtureServerBuilder> };
+  }
 
-    // Built by the host's builder in the staged copy, never by the website export's own build, and never uploaded as plain files.
-    expect(builder.calls).toEqual([{ provider: 'netlify', projectDir: expect.any(String), pages: c.snapshot()!.state.site.pageOrder.length }]);
-    expect(builder.calls[0].projectDir.startsWith(dir)).toBe(false);
-    expect(env.builds).toBe(0);
-    expect(host.deploys).toEqual([]);
-    expect(host.servers).toHaveLength(1);
-    const [deploy] = host.servers;
-    expect(deploy).toMatchObject({ token: TOKEN, kind: 'site', siteId: 'site-1', provider: 'netlify' });
-    expect(deploy.assets.files.map((f) => f.path)).toEqual(['_app/immutable/app.js', 'index.html']);
-    expect(deploy.server).toMatchObject({ dir: 'functions', entries: ['index.js'] });
-    expect(deploy.server.files.map((f) => f.path)).toEqual(['chunks/api.js', 'index.js']);
-    expect(deploy.config.files.map((f) => f.path)).toEqual(['routes.json']);
-    for (const f of [...deploy.assets.files, ...deploy.server.files, ...deploy.config.files]) {
-      expect(f.size).toBe(f.bytes.length);
-      expect(f.sha256).toBe(createHash('sha256').update(f.bytes).digest('hex'));
-      expect(f.sha1).toBe(createHash('sha1').update(f.bytes).digest('hex'));
+  /** What each host's adapter writes, as the runner is handed it: each part's folder, its entries and its files. */
+  const LAYOUTS = {
+    netlify: {
+      assets: 'build',
+      server: { dir: '.netlify/v1', entries: ['functions/sveltekit-render.mjs'], files: ['functions/sveltekit-render.mjs', 'server/chunks/api.js', 'server/index.js', 'serverless.js'] },
+      config: { dir: '.netlify/v1', files: ['config.json'] },
+      extraAssets: [] as string[]
+    },
+    vercel: {
+      assets: 'static',
+      server: { dir: 'functions', entries: ['![-]/catchall.func/index.js'], files: ['![-]/catchall.func/index.js', '![-]/catchall.func/server/chunks/api.js', '![-]/catchall.func/server/index.js'] },
+      config: { dir: '', files: ['config.json', 'functions/![-]/catchall.func/.vc-config.json'] },
+      extraAssets: [] as string[]
+    },
+    cloudflare: {
+      assets: '.svelte-kit/cloudflare/client',
+      server: { dir: '.svelte-kit/cloudflare/worker', entries: ['index.js'], files: ['index.js', 'server.js', 'server/chunks/api.js'] },
+      config: { dir: '', files: ['.svelte-kit/cloudflare/worker/wrangler.json', '.wrangler/deploy/config.json'] },
+      extraAssets: ['.assetsignore', '_headers']
     }
-    expect(deploy.assets.files.find((f) => f.path === 'index.html')!.bytes.toString()).toContain('Bookshop');
+  } as const;
 
-    // prepare → build → verify → upload → finalize, each carrying the run's ID; the upload counts every part's files.
-    expect(progress.every((p) => p.id === 'full-1')).toBe(true);
-    expect(progress.map((p) => p.stage).filter((st, i, all) => st !== all[i - 1])).toEqual(['prepare', 'build', 'verify', 'upload', 'finalize']);
-    expect(progress.filter((p) => p.stage === 'upload').at(-1)).toEqual({ id: 'full-1', stage: 'upload', done: 5, total: 5 });
+  for (const provider of ['netlify', 'vercel', 'cloudflare'] as const) {
+    it(`builds the server site with ${provider}’s adapter, checks it, hands over its assets, server code and configuration with their digests, checks it live, and keeps its receipt`, async () => {
+      const { c, dir, host, builder, live, progress, sent, binding } = await boundAt(provider);
+      const revision = c.snapshot()!.revision;
+      const r = await publish(c, 'full-1');
+      if (!r.ok) throw new Error(r.message);
+      expect(r).toMatchObject({ ok: true, receiptSaved: true, receipt: { url: host.sites[0].url, revision, deployId: 'dpl_1', kind: binding.kind, mode: 'full' } });
 
-    expect(await c.hostingBinding()).toEqual({ ok: true, binding: { ...binding, receipt: r.receipt } });
-    expect(holds(dir, TOKEN)).toEqual([]);
-    expect(JSON.stringify([r, sent])).not.toContain(TOKEN);
+      // Built with the host's adapter in the staged copy, never by the website export's own build, and never uploaded as plain files.
+      expect(builder.calls).toEqual([{ provider, projectDir: expect.any(String) }]);
+      expect(builder.calls[0].projectDir.startsWith(dir)).toBe(false);
+      expect(env.builds).toBe(0);
+      expect(host.deploys).toEqual([]);
+      expect(host.servers).toHaveLength(1);
+      const [deploy] = host.servers;
+      const layout = LAYOUTS[provider];
+      expect(deploy).toMatchObject({ token: TOKEN, kind: binding.kind, siteId: binding.siteId, provider });
+      // Every page under the site's sub-path, with SvelteKit's client files, and nothing of Vite's own.
+      const assets = deploy.assets.files.map((f) => f.path);
+      const pages = Object.values(c.snapshot()!.state.pages).map((p) => (p.route === '/' ? 'venue/index.html' : `venue${p.route}index.html`));
+      expect(deploy.assets.dir).toBe(layout.assets);
+      expect(assets).toEqual(expect.arrayContaining([...pages, 'venue/404.html', 'venue/_app/immutable/app.js', ...layout.extraAssets]));
+      expect(assets.some((f) => f.includes('.vite'))).toBe(false);
+      expect(deploy.server).toMatchObject({ dir: layout.server.dir, entries: layout.server.entries });
+      expect(deploy.server.files.map((f) => f.path)).toEqual(layout.server.files);
+      expect(deploy.config).toMatchObject({ dir: layout.config.dir });
+      expect(deploy.config.files.map((f) => f.path)).toEqual(layout.config.files);
+      for (const f of [...deploy.assets.files, ...deploy.server.files, ...deploy.config.files]) {
+        expect(f.size).toBe(f.bytes.length);
+        expect(f.sha256).toBe(createHash('sha256').update(f.bytes).digest('hex'));
+        expect(f.sha1).toBe(createHash('sha1').update(f.bytes).digest('hex'));
+      }
+      // Vercel's link for the endpoint's route is gone, and its route leads to the one function that runs it.
+      if (provider === 'vercel') {
+        const routes = JSON.parse(deploy.config.files.find((f) => f.path === 'config.json')!.bytes.toString()).routes as Array<{ src?: string; dest?: string }>;
+        expect(routes.filter((r) => r.dest).map((r) => r.dest)).toEqual(['/![-]/catchall', '/![-]/catchall']);
+      }
+      // Wrangler's local values for the Worker's variables never go out.
+      expect(JSON.stringify(host.servers)).not.toContain('local-only-value');
+
+      // Checked where it now runs: its home page, and an address it does not have; nothing else to ask of this site.
+      expect(r.receipt.smoke).toEqual({
+        status: 'passed',
+        checks: [
+          { kind: 'page', result: 'passed', path: '/venue/' },
+          { kind: 'not-found', result: 'passed', path: expect.stringMatching(/^\/venue\/siteorigin-check-[0-9a-f]{12}\/$/) },
+          { kind: 'redirect', result: 'skipped' },
+          { kind: 'endpoint', result: 'skipped' }
+        ]
+      });
+      expect(live.requests).toEqual(['/venue/', r.receipt.smoke!.checks[1].path]);
+
+      // prepare → build → verify → upload → smoke → finalize, each carrying the run's ID; the upload counts every part's files.
+      expect(progress.every((p) => p.id === 'full-1')).toBe(true);
+      expect(progress.map((p) => p.stage).filter((st, i, all) => st !== all[i - 1])).toEqual(['prepare', 'build', 'verify', 'upload', 'smoke', 'finalize']);
+      const total = deploy.assets.files.length + deploy.server.files.length + deploy.config.files.length;
+      expect(progress.filter((p) => p.stage === 'upload').at(-1)).toEqual({ id: 'full-1', stage: 'upload', done: total, total });
+
+      expect(await c.hostingBinding()).toEqual({ ok: true, binding: { ...binding, receipt: r.receipt } });
+      expect(holds(dir, TOKEN)).toEqual([]);
+      expect(JSON.stringify([r, sent])).not.toContain(TOKEN);
+      expect(stagingLeft()).toEqual([]);
+    });
+  }
+
+  it('stops on a host’s build that fails a check, before anything is uploaded, as a Node.js export would', async () => {
+    const remove = (rel: string) => (projectDir: string) => rmSync(join(projectDir, rel), { force: true });
+    for (const [label, provider, setup, expected] of [
+      ['a build that failed', 'netlify', { builder: fixtureServerBuilder({ fail: 'Could not resolve "node:fs" imported by src/routes/api/+server.ts' }) }, { message: expect.stringContaining('build failed'), details: expect.stringContaining('Could not resolve "node:fs"') }],
+      ...(['vercel', 'netlify', 'cloudflare'] as const).map(
+        (provider) =>
+          [
+            `a page SvelteKit prerendered that ${provider}’s build does not serve`,
+            provider,
+            { builder: fixtureServerBuilder({ after: remove(`${{ vercel: '.vercel/output/static', netlify: 'build', cloudflare: '.svelte-kit/cloudflare/client' }[provider]}/venue/about/index.html`) }) },
+            { message: `The website’s build for ${{ vercel: 'Vercel', netlify: 'Netlify', cloudflare: 'Cloudflare Workers' }[provider]} is missing about/index.html, which SvelteKit built for visitors, so it was not published. Publish again.` }
+          ] as const
+      ),
+      ['a client file SvelteKit built that the host would not serve', 'netlify', { builder: fixtureServerBuilder({ after: remove('build/venue/_app/immutable/app.js') }) }, { message: 'The website’s build for Netlify is missing _app/immutable/app.js, which SvelteKit built for visitors, so it was not published. Publish again.' }],
+      ['a page the build did not make', 'vercel', { builder: fixtureServerBuilder({ after: (d) => ['.svelte-kit/output/prerendered/pages/about/index.html', '.vercel/output/static/venue/about/index.html'].forEach((f) => rmSync(join(d, f), { force: true })) }) }, { message: 'The build is missing /about/.' }],
+      ['editor-only code in its server code', 'cloudflare', { builder: fixtureServerBuilder({ serverCode: "export const bridge = 'siteorigin-bridge';\n" }) }, { message: 'Editor-only code was found in the build. Export aborted.' }],
+      [
+        'a Vercel function linked from outside its build',
+        'vercel',
+        {
+          builder: fixtureServerBuilder({
+            after: (d) => {
+              const outside = temp('outside-function');
+              mkdirSync(join(outside, 'elsewhere.func'));
+              rmSync(join(d, '.vercel/output/functions/api/hello.func'));
+              symlinkSync(join(outside, 'elsewhere.func'), join(d, '.vercel/output/functions/api/hello.func'));
+            }
+          })
+        },
+        { message: expect.stringContaining('functions/api/hello.func, which does not lead to one of its functions') }
+      ],
+      ['a Worker whose configuration names other assets', 'cloudflare', { builder: fixtureServerBuilder({ after: (d) => writeFileSync(join(d, '.svelte-kit/cloudflare/worker/wrangler.json'), JSON.stringify({ main: 'index.js', assets: { directory: '../elsewhere' } })) }) }, { message: expect.stringContaining('does not name the Worker and its assets') }],
+      ['Netlify’s configuration missing', 'netlify', { builder: fixtureServerBuilder({ after: remove('.netlify/v1/config.json') }) }, { message: expect.stringContaining('no .netlify/v1/config.json') }]
+    ] as const) {
+      const { c, host, live, binding } = await boundAt(provider, setup);
+      const r = await publish(c, 'p');
+      expect(r, label).toMatchObject({ ok: false, code: 'build-failed', ...expected });
+      expect(host.servers, label).toEqual([]);
+      expect(host.deploys, label).toEqual([]);
+      expect(live.requests, label).toEqual([]);
+      expect(await c.hostingBinding(), label).toEqual({ ok: true, binding });
+      await c.close();
+    }
     expect(stagingLeft()).toEqual([]);
+  }, 120_000);
+
+  it('stops on a file of the site’s own in static/ at a page’s address, which the host’s build cannot tell from the page', async () => {
+    const { c, dir, host } = await boundAt('netlify');
+    mkdirSync(join(dir, 'static/about'), { recursive: true });
+    writeFileSync(join(dir, 'static/about/index.html'), '<p>An old page of mine</p>');
+    expect(await publish(c, 'p')).toMatchObject({ ok: false, code: 'build-failed', message: 'The website has its own file about/index.html in static/, at /about/, the address of a page, so the host would serve only one of them. Remove or rename the file, then export again.' });
+    expect(host.servers).toEqual([]);
+  });
+
+  it('stops on a file of the site’s own in static/ that the host would serve at an old address in place of its redirect', async () => {
+    const { c, dir, host } = await boundAt('cloudflare', { redirect: true });
+    writeFileSync(join(dir, 'static/old.html'), '<p>The old page</p>');
+    expect(await publish(c, 'p')).toMatchObject({ ok: false, code: 'build-failed', message: 'The build has a page at /old/, an old address the website’s server code should answer with a permanent redirect. Remove what puts the page there, then export again.' });
+    expect(host.servers).toEqual([]);
+  });
+
+  it('checks an old address and an endpoint at the host too, and says on the receipt when the live site does not answer as it should', async () => {
+    const answers = new Map<string, () => Response>();
+    const live = fakeLiveSite((path) => answers.get(path)?.() ?? (path.includes('/siteorigin-check-') ? new Response('', { status: 404 }) : live.page()));
+    const { c, dir, host } = await boundAt('vercel', { redirect: true, live });
+    mkdirSync(join(dir, 'src/routes/api/hello'), { recursive: true });
+    writeFileSync(join(dir, 'src/routes/api/hello/+server.js'), "import { json } from '@sveltejs/kit';\nexport const prerender = false;\nexport function GET() {\n\treturn json({ ok: true });\n}\n");
+    answers.set('/venue/old/', () => new Response(null, { status: 301, headers: { location: '/venue/contact/' } }));
+    answers.set('/venue/api/hello', () => Response.json({ ok: true }));
+    const passed = await publish(c, 'p1');
+    if (!passed.ok) throw new Error(passed.message);
+    expect(passed.receipt.smoke).toMatchObject({
+      status: 'passed',
+      checks: [
+        { kind: 'page', result: 'passed' },
+        { kind: 'not-found', result: 'passed' },
+        { kind: 'redirect', result: 'passed', path: '/venue/old/' },
+        { kind: 'endpoint', result: 'passed', path: '/venue/api/hello' }
+      ]
+    });
+
+    // The host answers the old address with the page, and the endpoint not at all: live, recorded, and not a success.
+    answers.set('/venue/old/', () => live.page());
+    answers.set('/venue/api/hello', () => new Response('Not found', { status: 404 }));
+    const failed = await publish(c, 'p2');
+    expect(failed).toMatchObject({
+      ok: false,
+      code: 'smoke-failed',
+      message: 'The new version is live at the host, but it does not answer as it should: the old address /venue/old/ answered HTTP 200 instead of a permanent redirect to where it leads now; the API endpoint at /venue/api/hello answered HTTP 404. Check the site at the host, then publish again.',
+      receiptSaved: true,
+      receipt: { deployId: 'dpl_2', mode: 'full', smoke: { status: 'failed' } }
+    });
+    if (failed.ok || failed.code !== 'smoke-failed') throw new Error('not a failed check');
+    expect(failed.receipt.smoke!.checks.filter((x) => x.result === 'failed')).toEqual([
+      { kind: 'redirect', result: 'failed', path: '/venue/old/', answer: 'HTTP 200' },
+      { kind: 'endpoint', result: 'failed', path: '/venue/api/hello', answer: 'HTTP 404' }
+    ]);
+    // The host has it: the receipt is the new deployment's, with its check.
+    expect(host.servers).toHaveLength(2);
+    expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: failed.receipt } });
+  });
+
+  it('settles with the check interrupted when the project closes while the live site is checked', async () => {
+    let asked!: () => void;
+    const reached = new Promise<void>((r) => (asked = r));
+    // A host that never answers until the request is called off.
+    const live = fakeLiveSite(
+      (_path, init) =>
+        new Promise<Response>((_resolve, reject) => {
+          asked();
+          init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true });
+        })
+    );
+    const { c, dir, host } = await boundAt('netlify', { live });
+    c.hostingSmoke = { fetch: live.fetch, budgetMs: 60_000, attemptMs: 60_000 };
+    const run = publish(c, 'p');
+    await reached;
+    // Too late to call off: the host has it.
+    expect(c.hostingCancel('p')).toBe('too-late');
+    await c.close();
+    const r = await run;
+    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', message: expect.stringContaining('closed before it could be checked'), receipt: { deployId: 'dpl_1', smoke: { status: 'interrupted', checks: [] } }, receiptSaved: true });
+    expect(host.servers).toHaveLength(1);
+    // Opened again, the project knows what went live, kept as the host confirmed it, before it was checked.
+    const again = await open(dir);
+    expect(await again.c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { deployId: 'dpl_1', mode: 'full', smoke: { status: 'interrupted', checks: [] } } } });
+  });
+
+  it('still checks a full site the host confirmed although the publish was called off just before', async () => {
+    const { c, host, live } = await boundAt('netlify');
+    const site = host.sites[0];
+    // The host takes the deployment whatever is asked meanwhile, as one may once the upload is done.
+    c.hostingProviders = {
+      netlify: {
+        ...host.adapter,
+        deployServer: async () => {
+          expect(c.hostingCancel('p')).toBe('requested');
+          return { deployId: 'dpl_late', url: site.url! };
+        }
+      }
+    };
+    const r = await publish(c, 'p');
+    expect(r).toMatchObject({ ok: true, receipt: { deployId: 'dpl_late', smoke: { status: 'passed' } } });
+    expect(live.requests).toHaveLength(2);
+  });
+
+  it('ends the check within its budget when the live site never answers, and keeps the deployment’s receipt', async () => {
+    const live = fakeLiveSite((_path, init) => new Promise<Response>((_resolve, reject) => init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })));
+    const { c } = await boundAt('netlify', { live });
+    c.hostingSmoke = { fetch: live.fetch, budgetMs: 50, attemptMs: 300, backoffMs: [10] };
+    const began = Date.now();
+    const r = await publish(c, 'p');
+    // Each kind of request is asked once with its own time, and none again once the budget is spent.
+    expect(Date.now() - began).toBeLessThan(10_000);
+    expect(r).toMatchObject({ ok: false, code: 'smoke-failed', receiptSaved: true, receipt: { smoke: { status: 'failed', checks: [{ kind: 'page', result: 'failed', answer: 'no answer' }, { kind: 'not-found', result: 'failed', answer: 'no answer' }, { kind: 'redirect', result: 'skipped' }, { kind: 'endpoint', result: 'skipped' }] } } });
+    expect(await c.hostingBinding()).toMatchObject({ ok: true, binding: { receipt: { smoke: { status: 'failed' } } } });
+  }, 30_000);
+
+  it('checks no static site at the host', async () => {
+    const { c, live } = await bound();
+    const r = await publish(c, 's');
+    if (!r.ok) throw new Error(r.message);
+    expect(r.receipt.smoke).toBeUndefined();
+    expect(live.requests).toEqual([]);
   });
 
   it('offers a full site only where the host’s adapter and the app can take one', async () => {
@@ -633,57 +881,88 @@ describe('publishing a full site (#2522)', () => {
     expect(env.builds).toBe(0);
   });
 
-  it('stops on a build that failed, was made for another host, leads out of itself, or holds a secret in its server code, uploading nothing', async () => {
+  it('stops on a host’s build that failed, or holds a secret in its server code, uploading nothing', async () => {
     const failing = await bound({ node: true });
-    failing.c.hostingServerBuilder = fixtureServerBuilder({ fail: 'The endpoint src/routes/api/+server.ts imports node:fs, which the host cannot run.' });
-    expect(await publish(failing.c, 'p')).toMatchObject({ ok: false, code: 'build-failed', message: 'The endpoint src/routes/api/+server.ts imports node:fs, which the host cannot run.', warnings: ['adapter said no'] });
+    failing.c.hostingServerBuilder = fixtureServerBuilder({ fail: 'Could not resolve "node:fs" imported by src/routes/api/+server.ts' });
+    expect(await publish(failing.c, 'p')).toMatchObject({ ok: false, code: 'build-failed' });
+    expect(failing.host.servers).toEqual([]);
     await failing.c.close();
 
-    for (const [label, builder, expected] of [
-      ['another host', fixtureServerBuilder({ build: (b) => ({ ...b, provider: 'vercel' }) }), { code: 'failed', message: expect.stringContaining('built for another host') }],
-      ['an entry that is not its own', fixtureServerBuilder({ build: (b) => ({ ...b, server: { ...b.server, entries: ['missing.js'] } }) }), { code: 'failed', message: expect.stringContaining('could not be read') }],
-      ['an entry list with a hole', fixtureServerBuilder({ build: (b) => ({ ...b, server: { ...b.server, entries: new Array<string>(1) } }) }), { code: 'failed', message: expect.stringContaining('could not be read') }],
-      ['server code listed as an asset under another case', fixtureServerBuilder({ build: (b) => ({ ...b, assets: { dir: '', files: [...b.assets.files.map((f) => `static/${f}`), 'Functions/index.js'] } }) }), { code: 'failed', message: expect.stringContaining('twice') }],
-      ['server code listed as an asset under a letter with two lower-case forms', fixtureServerBuilder({ build: (b) => ({ ...b, server: { ...b.server, files: [...b.server.files, 'ς.js'] }, assets: { dir: '', files: [...b.assets.files.map((f) => `static/${f}`), 'functions/Σ.js'] } }) }), { code: 'failed', message: expect.stringContaining('twice') }],
-      ['a file among the kept build tools, spelled in capitals', fixtureServerBuilder({ build: (b) => ({ ...b, root: dirname(b.root), server: { ...b.server, dir: 'Node_Modules/.cache/host' } }) }), { code: 'failed', message: expect.stringContaining('could not be read') }],
-      ['server code listed as an asset too', fixtureServerBuilder({ build: (b) => ({ ...b, assets: { dir: '', files: [...b.assets.files.map((f) => `static/${f}`), 'functions/index.js'] } }) }), { code: 'failed', message: expect.stringContaining('lists functions/index.js twice') }],
+    const leaking = await bound({ node: true });
+    leaking.c.hostingServerBuilder = fixtureServerBuilder({ serverCode: `export const key = "${TOKEN}";\n` });
+    const r = await publish(leaking.c, 'p');
+    expect(r).toEqual({ ok: false, code: 'secret', message: '.netlify/v1/server/chunks/api.js holds one of your secrets. Take it out, then publish again.', warnings: [] });
+    expect(JSON.stringify(r)).not.toContain(TOKEN);
+    expect(leaking.host.servers).toEqual([]);
+    expect(stagingLeft()).toEqual([]);
+  });
+
+  it('hands the runner no build that was made for another host, leads out of itself, or lists a file twice', async () => {
+    /** A small full-site build in its own staged project: its pages, server code and configuration, each part in a folder. */
+    const staged = (): { build: StagedServerBuild; within: string } => {
+      const within = temp('staged');
+      const root = join(within, '.host-build');
+      const write = (rel: string, text: string) => {
+        mkdirSync(dirname(join(root, rel)), { recursive: true });
+        writeFileSync(join(root, rel), text);
+      };
+      write('static/index.html', '<!doctype html><html><body><main id="main"><h1>Bookshop</h1></main></body></html>');
+      write('static/_app/immutable/app.js', 'export const start = () => {};\n');
+      write('functions/index.js', "export { handler } from './chunks/api.js';\n");
+      write('functions/chunks/api.js', 'export const handler = () => new Response(JSON.stringify({ ok: true }));\n');
+      write('config/routes.json', JSON.stringify({ version: 1, routes: [{ src: '/api/*', dest: 'functions/index.js' }] }));
+      return {
+        within,
+        build: {
+          provider: 'netlify',
+          root,
+          assets: { dir: 'static', files: ['_app/immutable/app.js', 'index.html'] },
+          server: { dir: 'functions', entries: ['index.js'], files: ['chunks/api.js', 'index.js'] },
+          config: { dir: 'config', files: ['routes.json'] }
+        }
+      };
+    };
+    const host = fakeHost();
+    const made = await host.adapter.createSite(TOKEN, { accountId: 'team_books', name: 'bookshop', kind: 'site' });
+    const deploy = (build: StagedServerBuild, within: string) => deployBuilt({ root: build.root, server: { build, within, kind: 'site' }, adapter: host.adapter, token: TOKEN, accountId: 'team_books', siteId: made.id, secrets: [], signal: new AbortController().signal, stage: () => undefined });
+    // As it is, it goes out.
+    const fine = staged();
+    expect(await deploy(fine.build, fine.within)).toMatchObject({ ok: true, files: 5 });
+    for (const [label, change, expected] of [
+      ['another host', ((b: StagedServerBuild) => ({ ...b, provider: 'vercel' })), { code: 'failed', message: expect.stringContaining('built for another host') }],
+      ['an entry that is not its own', ((b: StagedServerBuild) => ({ ...b, server: { ...b.server, entries: ['missing.js'] } })), { code: 'failed', message: expect.stringContaining('could not be read') }],
+      ['an entry list with a hole', ((b: StagedServerBuild) => ({ ...b, server: { ...b.server, entries: new Array<string>(1) } })), { code: 'failed', message: expect.stringContaining('could not be read') }],
+      ['server code listed as an asset under another case', ((b: StagedServerBuild) => ({ ...b, assets: { dir: '', files: [...b.assets.files.map((f) => `static/${f}`), 'Functions/index.js'] } })), { code: 'failed', message: expect.stringContaining('twice') }],
+      ['server code listed as an asset under a letter with two lower-case forms', ((b: StagedServerBuild) => ({ ...b, server: { ...b.server, files: [...b.server.files, 'ς.js'] }, assets: { dir: '', files: [...b.assets.files.map((f) => `static/${f}`), 'functions/Σ.js'] } })), { code: 'failed', message: expect.stringContaining('twice') }],
+      ['a file among the kept build tools, spelled in capitals', ((b: StagedServerBuild) => ({ ...b, root: dirname(b.root), server: { ...b.server, dir: 'Node_Modules/.cache/host' } })), { code: 'failed', message: expect.stringContaining('could not be read') }],
+      ['server code listed as an asset too', ((b: StagedServerBuild) => ({ ...b, assets: { dir: '', files: [...b.assets.files.map((f) => `static/${f}`), 'functions/index.js'] } })), { code: 'failed', message: expect.stringContaining('lists functions/index.js twice') }],
       [
         'a root reached through a link',
-        fixtureServerBuilder({
-          build: (b) => {
+        (b: StagedServerBuild) => {
             const outside = temp('outside-build');
             cpSync(b.root, join(outside, 'build'), { recursive: true });
             symlinkSync(outside, join(dirname(b.root), 'output'));
             return { ...b, root: join(dirname(b.root), 'output', 'build') };
-          }
-        }),
+        },
         { code: 'failed', message: expect.stringContaining('a folder on the way to it, which is not a plain folder') }
       ],
-      ['a file among the kept build tools', fixtureServerBuilder({ build: (b) => ({ ...b, root: dirname(b.root), server: { ...b.server, dir: 'node_modules/.cache/host' } }) }), { code: 'failed', message: expect.stringContaining('could not be read') }],
-      ['a path out of its part', fixtureServerBuilder({ build: (b) => ({ ...b, config: { dir: 'config', files: ['../functions/index.js'] } }) }), { code: 'failed', message: expect.stringContaining('could not be read') }],
+      ['a file among the kept build tools', ((b: StagedServerBuild) => ({ ...b, root: dirname(b.root), server: { ...b.server, dir: 'node_modules/.cache/host' } })), { code: 'failed', message: expect.stringContaining('could not be read') }],
+      ['a path out of its part', ((b: StagedServerBuild) => ({ ...b, config: { dir: 'config', files: ['../functions/index.js'] } })), { code: 'failed', message: expect.stringContaining('could not be read') }],
       [
         'a link',
-        fixtureServerBuilder({
-          build: (b) => {
+        (b: StagedServerBuild) => {
             symlinkSync(join(b.root, 'functions'), join(b.root, 'linked'));
             return { ...b, server: { ...b.server, dir: 'linked' } };
-          }
-        }),
+        },
         { code: 'failed', message: expect.stringContaining('linked, which is not a plain folder') }
-      ],
-      ['the token in its server code', fixtureServerBuilder({ serverCode: `export const key = "${TOKEN}";\n` }), { code: 'secret', message: 'functions/chunks/api.js holds one of your secrets. Take it out, then publish again.' }]
+      ]
     ] as const) {
-      const { c, host } = await bound({ node: true });
-      c.hostingServerBuilder = builder;
-      const r = await publish(c, 'p');
+      const { build, within } = staged();
+      const r = await deploy(change(build) as StagedServerBuild, within);
       expect(r, label).toMatchObject({ ok: false, ...expected });
-      expect(JSON.stringify(r)).not.toContain(TOKEN);
-      expect(host.servers, label).toEqual([]);
-      await c.close();
     }
-    expect(stagingLeft()).toEqual([]);
-    // One project per case, each built and refused: more than the default timeout on a busy machine.
-  }, 120_000);
+    expect(host.servers).toHaveLength(1);
+  });
 
   it('publishes a full site to a Cloudflare Worker, never a Pages project, and refuses one where the adapter takes Pages alone', async () => {
     const { c } = await site({ node: true });
@@ -877,7 +1156,17 @@ describe('a full site’s variables on its host (#2522)', () => {
       throw new HostingError('auth-rejected', `Token ${TOKEN} refused`);
     };
     expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'local' })).toEqual({ ok: false, code: 'auth-rejected', message: 'The host refused the saved API token. Connect to it again.' });
-    const said = JSON.stringify([definite, listed, unknown, sent, logged]);
+    // A variable the host keeps for the live site together with other environments: said as that, and nothing set.
+    host.duringEnv = async (call) => {
+      if (call.name) throw new HostingError('unsupported-target', `SEARCH_KEY=${call.value} is shared with preview`);
+    };
+    const shared = await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'local' });
+    expect(shared).toEqual({ ok: false, code: 'unsupported-target', message: expect.stringContaining('together with other environments') });
+    host.duringEnv = async (call) => {
+      if (!call.name) throw new HostingError('unsupported-target', 'not here');
+    };
+    expect(await c.hostingEnv(binding.id)).toEqual({ ok: false, code: 'unsupported-target', message: 'The host could not say which variables are set on the site. Try again.' });
+    const said = JSON.stringify([definite, listed, unknown, shared, sent, logged]);
     for (const v of [value, SEARCH_KEY, btoa(SEARCH_KEY), TOKEN, HOST_SECRET]) expect(said).not.toContain(v);
   });
 

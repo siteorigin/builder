@@ -14,7 +14,8 @@ describe('the client review’s IPC', () => {
     ['reviewEditions', 'controller.reviewEditions()'],
     ['captureReviewEdition', 'controller.captureReviewEdition('],
     ['stopReviewCapture', 'controller.stopReviewCapture(id)'],
-    ['exportReviewSheet', 'controller.exportReviewSheet(']
+    ['exportReviewSheet', 'controller.exportReviewSheet('],
+    ['deleteReviewEdition', 'readOnlyReason() ? { ok: false, message: readOnlyReason() } : controller.deleteReviewEdition(editionId, opening)']
   ])('project.%s invokes project:%s, which the main process hands to the controller', (method, call) => {
     expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
     const at = main.indexOf(`handle('project:${method}'`);
@@ -29,6 +30,13 @@ describe('the client review’s IPC', () => {
     expect(preload).toMatch(/ALLOWED_EVENTS = new Set\(\[[^\]]*'review:progress'/);
     const at = main.indexOf(`handle('project:captureReviewEdition'`);
     expect(main.slice(at, main.indexOf('handle(', at + 1))).toContain('{ id: r.id }');
+  });
+
+  it('hands the controller the round and note a capture is given (#2138)', () => {
+    const at = main.indexOf(`handle('project:captureReviewEdition'`);
+    const body = main.slice(at, main.indexOf('handle(', at + 1));
+    expect(body).toContain('{ round: r.round }');
+    expect(body).toContain('{ note: r.note }');
   });
 
   it('hands the controller the draft pages and draft entries a capture shows (#1848, #2327)', () => {

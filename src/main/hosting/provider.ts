@@ -11,9 +11,8 @@
  * A HostingError from deployFiles is the provider's definite answer (`auth-rejected`, `not-found`, `failed`: nothing
  * went live); anything else it throws is read as `outcome-unknown`, since the deployment may have gone live.
  */
-import type { ExportBrowserCheck, ExportNote, ExportStage } from '@shared/api';
 import type { HostingAccount, HostingCapabilities, HostingErrorCode, HostingProviderId, HostingSite, HostingTargetKind } from '@shared/hosting';
-import type { ProjectState } from '@shared/types';
+import type { BuildOutcome } from '../runtime/manager';
 
 /** A file of the built website, as it is uploaded. */
 export interface DeployFile {
@@ -25,6 +24,13 @@ export interface DeployFile {
   sha256: string;
   /** Its bytes, read when the adapter uploads it: refused when they are no longer the bytes listed. */
   read(): Promise<Buffer>;
+  /**
+   * A symbolic link of a full site's server code (ServerBuildParts.server.links) rather than a file: its bytes are the
+   * relative path it leads to, as the host takes a link.
+   */
+  link?: true;
+  /** A file its owner may run (a program a function starts), as its mode said when it was listed. */
+  executable?: true;
 }
 
 export interface DeployRequest {
@@ -43,7 +49,7 @@ export interface DeployRequest {
 }
 
 /**
- * A host adapter's build of a full site (#2522, built by #2523 and checked by #2524), in three parts, each in a folder
+ * A host adapter's build of a full site (#2522, built by #2523, found and checked by #2524: server-build.ts), in three parts, each in a folder
  * of its own below the build's root and with its paths relative to that folder: the files served as they are
  * (prerendered pages, client assets: each path is the address it is served at), the server code (its entry modules
  * among its files), and the host's configuration (routes, functions, the Worker's settings).
@@ -52,7 +58,12 @@ export interface ServerBuildParts<F> {
   /** The provider whose SvelteKit adapter built it. */
   provider: HostingProviderId;
   assets: { dir: string; files: readonly F[] };
-  server: { dir: string; entries: readonly string[]; files: readonly F[] };
+  /**
+   * `links`: the server code's symbolic links, each leading to a folder of its own files by a relative path, which the
+   * host serves as that folder under a second name (Vercel's adapter makes one for each route group's function). A link
+   * anywhere else, or leading anywhere else, is refused.
+   */
+  server: { dir: string; entries: readonly string[]; files: readonly F[]; links?: readonly F[] };
   config: { dir: string; files: readonly F[] };
 }
 
@@ -63,20 +74,13 @@ export type StagedServerBuild = ServerBuildParts<string> & { root: string };
 export type ServerBuildArtifact = ServerBuildParts<DeployFile>;
 
 /**
- * Builds a full site for a host in the staged copy of the project, and checks the build before anything is uploaded
- * (#2523, #2524). Asked in place of the website export's own build, once the snapshot and its checks have passed. It
- * says the `verify` stage (and the browser check's progress) itself, settles only once nothing it started is still
- * running, and leaves its build inside `projectDir`, which is removed when the publish ends.
+ * Builds a full site for a host in the staged copy of the project with the host's own SvelteKit adapter (#2523): by
+ * default the project's own build (runtime/manager.ts, buildProject) with SITEORIGIN_ADAPTER set. Asked in place of
+ * the website export's own build, once the snapshot and its checks have passed, and settles as that build does. The
+ * controller then finds the adapter's output (server-build.ts) and checks it as it checks every website it publishes,
+ * before anything is uploaded (#2524). Tests give one that writes each host's layout without SvelteKit.
  */
-export type HostingServerBuilder = (input: {
-  projectDir: string;
-  provider: HostingProviderId;
-  state: Readonly<ProjectState>;
-  /** What visitors get: the published pages and the old addresses that lead to them. */
-  live: Readonly<ProjectState>;
-  signal: AbortSignal;
-  stage(stage: Extract<ExportStage, { phase: 'verify' | 'browser' }>): void;
-}) => Promise<{ ok: true; build: StagedServerBuild; notes: ExportNote[]; browserCheck?: ExportBrowserCheck } | { ok: false; message: string; warnings: string[]; details?: string }>;
+export type HostingServerBuilder = (input: { projectDir: string; provider: HostingProviderId; signal: AbortSignal }) => Promise<BuildOutcome>;
 
 /** What a full site's deployment is asked to do: as a static site's, with the build's parts in place of its files. */
 export interface ServerDeployRequest extends Omit<DeployRequest, 'files'> {

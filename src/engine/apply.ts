@@ -46,7 +46,7 @@ import { normalizeFileAddress, normalizeRoute, slugify, suggestRoute, validateRo
 import { pageParents, pageRows, planRouteMove, routeFolder, routeWithin, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { settleTranslationReview } from './translation-review';
-import { LANGUAGE_CODE_ERROR, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
+import { LANGUAGE_CODE_ERROR, collectionClashMessage, collectionLanguage, collectionTranslationClashes, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
 import { englishLanguageName, isShellLanguageMark, shellLanguage, shellLanguageMark, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
 import { defaultAssetName } from '@shared/asset-name';
@@ -429,6 +429,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       return shellUnlocalize(state, op);
     case 'brief.update':
       return briefUpdate(state, op);
+    case 'handover.update':
+      return handoverUpdate(state, op);
     case 'task.add':
     case 'task.update':
     case 'task.setDone':
@@ -1816,7 +1818,10 @@ function shellLocalize(state: ProjectState, op: Op<'shell.localize'>): OpResult 
   const name = languageLabel(language);
   if (languageKey(language) === languageKey(siteLanguage(state.site)))
     fail(`Pages in the site's language (${siteLanguage(state.site)}) show the ${what} every language without one of its own shows: change that one instead.`);
-  if (!Object.values(state.pages).some((p) => shellMarkFor([language], pageLanguage(state.site, p), siteLanguage(state.site)) === language)) fail(`No page is in ${name} yet: set a page's language to it first (page.update language).`);
+  const inLanguage = (code: string) => shellMarkFor([language], code, siteLanguage(state.site)) === language;
+  // A collection's pages show it too, in the collection's language.
+  if (!Object.values(state.pages).some((p) => inLanguage(pageLanguage(state.site, p))) && !Object.values(state.collections ?? {}).some((c) => c?.settings && inLanguage(collectionLanguage(state, c.settings))))
+    fail(`No page or collection is in ${name} yet: set a page's language to it first (page.update language).`);
   if (shellLanguages(tree).includes(language)) fail(`The ${what} already has a version of its own for ${name}. Edit that one.`);
   const shown = shownShellRoots(tree, language, siteLanguage(state.site));
   if (!shown.length) fail(`The ${what} has nothing for ${name} pages to show yet.`);
@@ -3974,6 +3979,13 @@ function briefUpdate(state: ProjectState, op: Op<'brief.update'>): OpResult {
   return {};
 }
 
+/** The client handover note (#2406), kept as typed. A note of nothing but spaces is no document at all. */
+function handoverUpdate(state: ProjectState, op: Op<'handover.update'>): OpResult {
+  if (!op.note.trim()) delete state.handover;
+  else state.handover = { schemaVersion: state.handover?.schemaVersion ?? SCHEMA_VERSION, note: op.note };
+  return {};
+}
+
 /**
  * The project's private to-do list (#1927). Each operation names its task by ID; the list keeps the author's order, done
  * and to-do together, and is no document at all once it holds no task, as for a project that never had one.
@@ -4182,6 +4194,11 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
   }
   if (op.notFoundLinks !== undefined) setNotFoundLinks(state, op.notFoundLinks);
   if (op.notFoundLinkText) relabelNotFoundLink(state, op.notFoundLinkText);
+  // The site-wide Hide from search engines (shared/seo.ts siteNoindex) is stored only while on; pages keep their own.
+  if (op.noindex !== undefined) {
+    if (op.noindex) s.noindex = true;
+    else delete s.noindex;
+  }
   // Agentic discovery (shared/llms.ts): each setting is stored only while it differs from its default (llmsTxt below).
   if (op.llmsFull !== undefined) {
     if (op.llmsFull) s.llmsFull = true;
@@ -5433,6 +5450,17 @@ export function applyOperations(state: ProjectState, given: EditOperation[], ctx
   step = span('apply.syncedEntries');
   const synced = syncedEntryChange(state, draft, ctx.sourceSync?.collectionId);
   if (synced) throw new EngineError('VALIDATION_FAILED', `This ${synced}`);
+  step();
+  // Linked collections, and linked entries, stay one version a language, whichever operation would put two in one: a
+  // collection's own language or address, or a translated Home (whose language collections under it take) drafted,
+  // moved or relinked, or the site's language. Clashes the project already had (a hand edit) are left to validation.
+  step = span('apply.collectionLanguages');
+  const languageClashes = collectionTranslationClashes(draft);
+  if (languageClashes.length) {
+    const before = new Set(collectionTranslationClashes(state).map((c) => c.key));
+    const added = languageClashes.find((c) => !before.has(c.key));
+    if (added) throw new EngineError('VALIDATION_FAILED', collectionClashMessage(added.clash));
+  }
   step();
   // Retagged nodes must fit where they render once the batch is done (a list item in a list, say), and so must every
   // node of a design built whole, what a wrap, an ungroup or a removal that keeps content put in a new place (list items

@@ -17,7 +17,7 @@ import { featuredPicture } from '@shared/entry-fields';
 import { publicUrl } from '@shared/public-url';
 import { crawlerPathClosed, crawlerRules } from '@shared/crawler-policy';
 import { routeUrl } from '@shared/routes';
-import { pageLanguage, siteLanguage } from '@shared/languages';
+import { collectionLanguage, pageLanguage } from '@shared/languages';
 import { isArticleDate, pageArticle } from '@shared/articles';
 import { entryRoute, isDraftEntry, siteEntries } from '@shared/collections';
 import { entryTermLabels } from '@shared/entry-fields';
@@ -155,7 +155,7 @@ export function entryMetadata(state: ProjectState, collectionId: string, entryId
     title: ownTitle || `${title} · ${text(site.name)}`,
     socialTitle: ownTitle || title,
     description: set(seo.description) || text(entry.excerpt) || text(site.description),
-    language: siteLanguage(site),
+    language: collectionLanguage(state, collection.settings),
     imageId,
     image,
     imageSource,
@@ -197,7 +197,7 @@ export function archiveMetadata(state: ProjectState, archive: ArchivePage): Arch
     title,
     socialTitle: title,
     description,
-    language: siteLanguage(site),
+    language: collectionLanguage(state, own(state.collections, archive.collectionId)?.settings),
     imageId: siteImage,
     image,
     imageSource: siteImage ? 'site' : 'none',

@@ -1319,6 +1319,13 @@ export interface SiteDoc {
    */
   search?: SiteSearchSettings;
   /**
+   * Whether the whole site asks search engines not to list it (Site visibility, src/shared/seo.ts `siteNoindex`), as a
+   * staging site or an intranet does: every page, entry and archive says noindex, the host is sent `X-Robots-Tag:
+   * noindex` for every file, and the sitemap and the files for AI agents are left out. robots.txt stays open, so crawlers
+   * read the noindex. Each page's and entry's own setting is kept as it is. Stored only while on.
+   */
+  noindex?: boolean;
+  /**
    * Which crawlers the website's robots.txt asks to stay away, and whether its pages ask AI services not to train on
    * them (src/shared/crawler-policy.ts). Absent: every crawler is let in, as the website always did.
    */
@@ -1605,6 +1612,17 @@ export interface ProjectBriefDoc {
   description?: string;
   /** Free-form working notes: the client, the audience, what the site should achieve. */
   notes?: string;
+}
+
+/**
+ * The client handover note (#2406): `siteorigin/handover.json` (shared/handover-note.ts), what the author leaves for
+ * whoever the project is handed to. It travels with the project and editable project exports, never reaches the
+ * website, and is absent while empty.
+ */
+export interface ProjectHandoverDoc {
+  schemaVersion: number;
+  /** As typed, line breaks kept. */
+  note: string;
 }
 
 /** The site settings a project task can lead to, each opened in Site styles at its field (EditorDestination 'site'). */
@@ -1911,6 +1929,17 @@ export interface CollectionDoc {
    */
   route?: string;
   /**
+   * The language its index, archives and entries are written in, as a code such as "ar" or "en-AU". Absent: the
+   * language of the translated Home its address is under (a collection at /ar/news/ under an Arabic Home at /ar/),
+   * else the site's (see shared/languages.ts collectionLanguage).
+   */
+  language?: string;
+  /**
+   * Collections sharing this key are the same collection in different languages: each index lists every other as an
+   * alternate version. No two collections of one group are in the same language. The key means nothing beyond that.
+   */
+  translationGroup?: string;
+  /**
    * The external source its entries are synced from. While set, its entries are read-only to manual edits: detaching
    * (removing it) makes them local entries, edited as any other.
    */
@@ -2011,6 +2040,11 @@ export interface EntryDoc {
   /** Custom field values by field name. A field left out shows its default. */
   values: Record<string, CollectionFieldValue>;
   body: RichText;
+  /**
+   * Entries sharing this key are the same entry in different languages, each in its collection's: each page lists
+   * every other as an alternate version. No two entries of one group are in the same language.
+   */
+  translationGroup?: string;
   /** Where it was synced from, for an entry written by a sync. Detaching its collection clears it: the entry is local. */
   source?: EntrySource;
   /** The post it was imported from, so importing that site's later export or that folder again knows it (#1519, #2241). */
@@ -2049,6 +2083,8 @@ export interface ProjectState {
   brief?: ProjectBriefDoc;
   /** The private project to-do list. Absent while it has no tasks. */
   tasks?: ProjectTasksDoc;
+  /** The client handover note (#2406). Absent while it is empty. */
+  handover?: ProjectHandoverDoc;
   /** External sources by ID. Absent or empty for a project without any. */
   sources?: Record<string, SourceDoc>;
   /** The page addresses the website has been exported with (see shared/published). Absent until the first export. */

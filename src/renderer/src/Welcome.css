@@ -335,4 +335,9 @@
   .welcome-packs-icon { flex: none; width: 14px; height: 14px; color: var(--text-2); }
   .welcome-packs ul { margin: 0; padding-left: 34px; max-height: 160px; overflow: auto; }
   .welcome-packs li { margin: 2px 0; overflow-wrap: anywhere; }
+  /* A project folder or ZIP file dragged over the window (#2406): the whole window takes the drop, the side rail too. */
+  .welcome-drop { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; padding: 24px; background: color-mix(in srgb, var(--bg) 72%, transparent); outline: 2px dashed var(--accent); outline-offset: -12px; border-radius: 14px; -webkit-app-region: no-drag; }
+  .welcome-drop-card { display: grid; justify-items: center; gap: 6px; padding: 22px 28px; border-radius: 12px; background: var(--panel); box-shadow: var(--shadow-md, 0 8px 24px rgb(0 0 0 / 0.16)); color: var(--text-2); text-align: center; pointer-events: none; }
+  .welcome-drop-card svg { color: var(--accent); }
+  .welcome-drop-card strong { font-size: 15px; color: var(--text); }
 }

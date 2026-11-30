@@ -15,8 +15,11 @@ import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { RECORD_CARD_FACTS, isFactField } from '@shared/entry-feed';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
 import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
-import { FIELD_TYPE_LABELS, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldSchema, retypeField, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CollectionFieldType, type FieldRow, type SchemaDraft } from '../lib/content';
+import { FIELD_TYPE_LABELS, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldSchema, normalizePrefix, retypeField, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CollectionFieldType, type FieldRow, type SchemaDraft } from '../lib/content';
 import { isImeComposing } from '../lib/ime';
+import { collectionLanguage, collectionTranslationMembers, inheritedCollectionLanguage, sameLanguage, siteLanguage, translationGroup } from '@shared/languages';
+import { hasArchivePages, hasDetailPages } from '@shared/collections';
+import { languageName } from './VisitorText';
 import './CollectionSchemaDialog.css';
 
 const KIND_HINTS: Record<CollectionKind, string> = {
@@ -219,6 +222,7 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
               <Field label="Address" controlId={`${uid}-route`} hint={`Each entry’s address starts with it, such as ${draft.route.replace(/\/?$/, '/')}an-entry/.`}>
                 <input id={`${uid}-route`} className="input" maxLength={200} spellCheck={false} value={draft.route} onChange={(e) => set({ route: e.target.value })} />
               </Field>
+              <CollectionLanguage collection={collection} draft={draft} set={set} uid={uid} />
               {/* Records such as staff or listings stay out of the blog's feed unless the author puts them in. */}
               <SwitchRow
                 checked={draftInFeed(draft)}
@@ -617,5 +621,46 @@ function FieldSettings({
         </div>
       )}
     </div>
+  );
+}
+
+/**
+ * The language a collection's pages are in, and its versions in other languages (#2126): its own language, or the one
+ * its address gives it; linked with the collections it is a translation of, or a collection to link it with.
+ */
+function CollectionLanguage({ collection, draft, set, uid }: { collection: Collection; draft: SchemaDraft; set: (patch: Partial<SchemaDraft>) => void; uid: string }) {
+  const state = useStore((s) => s.snapshot?.state);
+  if (!state) return null;
+  const own = collection.settings;
+  const group = translationGroup(own);
+  const peers = group ? collectionTranslationMembers(state, group).filter((c) => c.settings.id !== own.id) : [];
+  // What it is in while it names no language: the translated Home's its address (as typed) is under, else the site's.
+  const inherited = inheritedCollectionLanguage(state, { route: normalizePrefix(draft.route) });
+  const typed = draft.language.trim();
+  const where = sameLanguage(inherited, siteLanguage(state.site)) ? 'the site’s language' : 'the language of the Home its address is under';
+  const named = (c: Collection) => `${c.settings.name} (${languageName(collectionLanguage(state, c.settings))})`;
+  const candidates = Object.values(state.collections)
+    .filter((c) => c.settings.id !== own.id && (hasDetailPages(c.settings) || hasArchivePages(c.settings)))
+    .sort((a, b) => a.settings.name.localeCompare(b.settings.name));
+  return (
+    <>
+      <Field label="Language" controlId={`${uid}-language`} hint={typed ? `Its pages are in ${languageName(typed)}. Empty, they are in ${languageName(inherited)}, ${where}.` : `Empty, its pages are in ${languageName(inherited)}, ${where}. A code such as “ar” or “en-AU” sets one of its own.`}>
+        <input id={`${uid}-language`} className="input" maxLength={20} spellCheck={false} placeholder={inherited} value={draft.language} onChange={(e) => set({ language: e.target.value })} />
+      </Field>
+      {peers.length ? (
+        <SwitchRow checked={!draft.unlink} onChange={(on) => set({ unlink: !on })} label={`Linked with ${peers.map(named).join(', ')}`} hint="Its index names each version for search engines, and the language switcher leads between them. Off, it is unlinked." />
+      ) : (
+        <Field label="Translation of" controlId={`${uid}-translation`} hint="The same collection in another language: each index names the other for search engines, and the language switcher leads between them.">
+          <select id={`${uid}-translation`} className="select" value={draft.linkTo} onChange={(e) => set({ linkTo: e.target.value })}>
+            <option value="">None</option>
+            {candidates.map((c) => (
+              <option key={c.settings.id} value={c.settings.id}>
+                {named(c)}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
+    </>
   );
 }

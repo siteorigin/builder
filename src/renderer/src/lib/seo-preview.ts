@@ -9,7 +9,7 @@
  * is published and its structured data read the whole website, so the editor works them out only while they show.
  */
 import type { AssetRecord, Collection, EntrySeo, PageSeo, ProjectState } from '@shared/types';
-import { seoText, type SeoFinding, type SeoSubject } from '@shared/seo';
+import { seoText, siteNoindex, type SeoFinding, type SeoSubject } from '@shared/seo';
 import { lengthStatus, rangeFor, serpAddress, serpLength, serpSnippet, type SerpAddress, type SerpDevice, type SerpResult } from '@shared/serp';
 import { publicUrl } from '@shared/public-url';
 import { agentDiscovery, LLMS_TXT_FILE } from '@shared/llms';
@@ -267,6 +267,9 @@ export function structuredPreview(state: ProjectState, subject: SeoSubject): Str
   const closed = 'No: a closed path in Crawlers keeps crawlers off it';
   const unlisted = routeClosed(state, meta.route) ? (elsewhere ? `${closed}, and its canonical URL names another address` : closed) : copy;
   const llms = agentDiscovery(state.site).llmsTxt;
+  // The whole site hidden from search engines (Site visibility): every page says noindex, and there is no sitemap or llms.txt.
+  const hidden = siteNoindex(state.site);
+  const siteWide = 'No: Site visibility hides the whole site from search engines';
   const offSite = meta.draft ? 'Not while it is a draft' : 'Not on the website';
   /** Why it is not in an output that lists what search engines may list; `last` when nothing else stands in the way. */
   const why = (last: string) => (!v.website ? offSite : meta.noindex ? 'No: it is hidden from search engines' : !meta.url ? 'No: the site has no public URL' : last);
@@ -277,14 +280,14 @@ export function structuredPreview(state: ProjectState, subject: SeoSubject): Str
       value: meta.canonical ? (elsewhere ? `${meta.canonical} (another address)` : meta.canonical) : 'None: the site has no public URL',
       on: !!meta.canonical && !elsewhere
     },
-    { id: 'search', label: 'Search engines', value: !v.website ? (meta.draft ? 'Not while it is a draft: the export leaves drafts out' : offSite) : meta.noindex ? 'Asked not to list it' : 'May list it', on: v.indexable },
-    { id: 'sitemap', label: 'Sitemap', value: v.sitemap ? 'Listed' : why(unlisted), on: v.sitemap },
+    { id: 'search', label: 'Search engines', value: !v.website ? (meta.draft ? 'Not while it is a draft: the export leaves drafts out' : offSite) : meta.noindex ? 'Asked not to list it' : hidden ? 'Asked not to list it: Site visibility hides the whole site' : 'May list it', on: v.indexable && !hidden },
+    { id: 'sitemap', label: 'Sitemap', value: v.sitemap && hidden ? siteWide : v.sitemap ? 'Listed' : why(unlisted), on: v.sitemap && !hidden },
     { id: 'structured', label: 'Structured data', value: v.jsonLd ? 'Written into its page' : why('No'), on: v.jsonLd },
     {
       id: 'llms',
       label: `AI agents (${LLMS_TXT_FILE})`,
-      value: !llms ? `The site writes no ${LLMS_TXT_FILE}` : v.llms ? 'Listed' : !v.website ? offSite : meta.noindex ? 'No: it is hidden from search engines' : unlisted,
-      on: llms && v.llms
+      value: !llms ? `The site writes no ${LLMS_TXT_FILE}` : v.llms && hidden ? siteWide : v.llms ? 'Listed' : !v.website ? offSite : meta.noindex ? 'No: it is hidden from search engines' : unlisted,
+      on: llms && v.llms && !hidden
     },
     {
       id: 'siteSearch',

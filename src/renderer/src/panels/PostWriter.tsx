@@ -4,7 +4,9 @@ import { Bold, Check, CircleAlert, Clock, Code, Eye, FileText, FileX, Heading2, 
 import type { Collection, EntryDoc, ImageValue, LinkRel, LinkValue, ProjectState, RichText } from '@shared/types';
 import { copiesWrong, type ProjectSnapshot } from '@shared/api';
 import type { SeoSubject } from '@shared/seo';
-import { collectionHasBody, collectionKind, entryRoute, hasDetailPages } from '@shared/collections';
+import { collectionHasBody, collectionKind, entryRoute, hasDetailPages, isSyncedCollection, orderedEntries } from '@shared/collections';
+import { collectionLanguage, entryTranslationMembers, languageKey, translationGroup } from '@shared/languages';
+import { languageName } from './VisitorText';
 import { formatArticleDate, isArticleDate, todayArticleDate } from '@shared/articles';
 import { COLLECTION_LINK_PREFIX, ENTRY_LINK_PREFIX, entryTarget, linkFromTarget, linkToTarget, sameRichText } from '@shared/richtext';
 import { linkIndexes } from '../lib/link-indexes';
@@ -1347,7 +1349,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     setFieldEditing(true);
   };
   // A short scope for the closed details: when, by whom, and what it is filed under. The address is inside.
-  const detailsScope = [formatArticleDate(entry.publishedAt, state.site.language), entry.author || '', filedUnder.join(', ')].filter(Boolean).join(' · ');
+  const detailsScope = [formatArticleDate(entry.publishedAt, collectionLanguage(state, collection.settings)), entry.author || '', filedUnder.join(', ')].filter(Boolean).join(' · ');
   const hasFields = Object.keys(collection.settings.fields ?? {}).length > 0;
 
   return (
@@ -1507,6 +1509,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               </Section>
             </div>
             {paged && <PostSearchSettings state={state} post={post} collection={collection} entry={entry} update={update} off={readOnly || gone} hidden={hidden} />}
+            {paged && <PostTranslations state={state} collection={collection} entry={entry} off={readOnly || gone} />}
           </div>
           <fieldset className="post-fieldset" disabled={readOnly || gone}>
           {bodyOn && structured && <div className="post-record-section field-label">Text</div>}
@@ -2222,6 +2225,62 @@ function PostSearchSettings({ state, post, collection, entry, update, off, hidde
               <SeoInlineActions subject={seoSubject} overlay={seoOverlay} typed={seoTyped} />
             </Hideable>
             <PostSearchFields state={state} collection={collection} entry={entry} doc={seoDoc} on={seoOn} save={(edit) => update(edit.fields, edit.label)} />
+          </div>
+        </fieldset>
+      </Section>
+    </div>
+  );
+}
+
+/**
+ * The language an entry is in (its collection's) and its versions in other languages (#2126): entries of collections in
+ * other languages, linked so each page names the others for search engines and the language switcher leads between them.
+ */
+function PostTranslations({ state, collection, entry, off }: { state: ProjectState; collection: Collection; entry: EntryDoc; off?: boolean }) {
+  const uid = useId();
+  const own = collectionLanguage(state, collection.settings);
+  const group = translationGroup(entry);
+  const peers = group ? entryTranslationMembers(state, group).filter((m) => m.entry.id !== entry.id) : [];
+  const languageOf = (c: Collection) => languageName(collectionLanguage(state, c.settings));
+  // Entries with pages of their own in another language than this one's and its versions': one version a language.
+  const taken = new Set([languageKey(own), ...peers.map((p) => languageKey(collectionLanguage(state, p.collection.settings)))]);
+  const candidates = Object.keys(state.collections)
+    .sort()
+    .map((id) => state.collections[id])
+    // A synced entry is its source's: nothing here links it.
+    .filter((c) => c.settings.id !== collection.settings.id && hasDetailPages(c.settings) && !isSyncedCollection(c.settings) && !taken.has(languageKey(collectionLanguage(state, c.settings))))
+    .flatMap((c) => orderedEntries(c).map((e) => ({ collection: c, entry: e })));
+  const link = (to: string | null, collectionId: string, entryId: string, label: string) => void applyOps([{ type: 'entry.update', collectionId, entryId, linkTranslationTo: to }], label);
+  const scope = peers.length ? `${languageName(own)} · ${peers.length} translation${peers.length === 1 ? '' : 's'}` : languageName(own);
+  return (
+    <div className="post-details post-translations">
+      <Section id="post-translations" title="Language" scope={scope} defaultOpen={false}>
+        <fieldset className="post-fieldset" disabled={off}>
+          <div className="post-fields">
+            <p className="field-hint">In {languageName(own)}, as the {collection.settings.name} collection is. Its settings change the language.</p>
+            {peers.map((p) => (
+              <div key={p.entry.id} className="post-translation">
+                <span>
+                  {p.entry.title} · {languageOf(p.collection)} ({p.collection.settings.name})
+                </span>
+                {/* A synced version is its source's: this entry leaves the set instead. */}
+                <button type="button" className="btn btn-sm" onClick={() => (isSyncedCollection(p.collection.settings) ? link(null, collection.settings.id, entry.id, 'Unlink its translations') : link(null, p.collection.settings.id, p.entry.id, `Unlink “${p.entry.title}”`))}>
+                  {isSyncedCollection(p.collection.settings) ? 'Unlink this post from all' : 'Unlink'}
+                </button>
+              </div>
+            ))}
+            {candidates.length > 0 && (
+              <Field label={peers.length ? 'Link another translation' : 'Translation of'} controlId={`${uid}-translation`}>
+                <select id={`${uid}-translation`} className="select" value="" onChange={(e) => e.target.value && link(e.target.value, collection.settings.id, entry.id, 'Link a translation')}>
+                  <option value="">Choose an entry…</option>
+                  {candidates.map((c) => (
+                    <option key={c.entry.id} value={c.entry.id}>
+                      {c.entry.title} · {languageOf(c.collection)} ({c.collection.settings.name})
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
           </div>
         </fieldset>
       </Section>
