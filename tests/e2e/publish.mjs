@@ -1,10 +1,12 @@
 // The Publish dialog (#2497): the toolbar's Publish opens it on Publish to web for a static website, with the readiness
 // checks above both tabs. A publish to the project's site goes through the real controller, build and checks to a fake
 // Netlify the test stands in for the provider (src/main/hosting/test-hook.ts), so its stages, Cancel publish (and
-// Escape) and the live address's receipt are the app's own. Export files still saves the website as before, and a
-// Node.js server opens there, with Publish to web saying to export it.
+// Escape) and the live address's receipt are the app's own. Export files still saves the website as before. Publish to
+// web chooses Static site or Full site (#2525), the same setting as Site settings › Deployment: Full site only at a host
+// that takes one, Static site not while an endpoint needs a server, and a full site built with Netlify's own adapter
+// goes to a target chosen for one, checked at the host (answered by the test) to a receipt.
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MOD, answerChoosers, createProject, desktopCursor, desktopIntents, eventually, launch, scratch, step, withTimeout } from './harness.mjs';
 
@@ -16,7 +18,7 @@ const LIVE = 'https://harbour-lane.netlify.app/';
 
 const hosting = (method, ...args) => win.evaluate(([m, a]) => window.builder.project[m](...a), [method, args]);
 /** What the fake host has seen: how many deployments it confirmed, and whether one is held at its upload now. */
-const fake = () => app.evaluate(() => ({ held: globalThis.__fakeNetlify.held, deploys: globalThis.__fakeNetlify.deploys, files: globalThis.__fakeNetlify.files }));
+const fake = () => app.evaluate(() => ({ held: globalThis.__fakeNetlify.held, deploys: globalThis.__fakeNetlify.deploys, files: globalThis.__fakeNetlify.files, server: globalThis.__fakeNetlify.server }));
 
 try {
   await createProject(win, { name: 'Harbour Lane Studio', parentDir: join(WORK, 'sites'), starter: 'business', sampleImages: false });
@@ -25,11 +27,12 @@ try {
   await app.evaluate(() => {
     const hook = globalThis[Symbol.for('siteorigin.hostingTestHook')];
     if (!hook) throw new Error('an automated run has the hosting test hook');
-    const host = (globalThis.__fakeNetlify = { held: false, deploys: 0, files: 0, release: null });
+    const host = (globalThis.__fakeNetlify = { held: false, deploys: 0, files: 0, release: null, server: null });
     const account = { id: 'acc-1', name: 'Harbour Lane' };
     const site = { id: 'site-1', name: 'harbour-lane', accountId: 'acc-1', kind: 'site', url: 'https://harbour-lane.netlify.app' };
     hook.use('netlify', {
-      capabilities: { targets: { site: { modes: ['static'], env: false } } },
+      // A Netlify site takes a static site or a full site (#2525).
+      capabilities: { targets: { site: { modes: ['static', 'full'], env: false } } },
       verifyToken: async () => ({ accounts: [account] }),
       listSites: async () => ({ accounts: [account], sites: [site] }),
       createSite: async () => site,
@@ -45,6 +48,22 @@ try {
         onProgress?.(files.length, files.length);
         host.deploys++;
         return { deployId: `dep-${host.deploys}`, url: site.url };
+      },
+      // A full site: the build of Netlify's own SvelteKit adapter, its server code among it.
+      deployServer: async (_token, { kind, artifact }) => {
+        host.server = { kind, provider: artifact.provider, entries: artifact.server.entries.length, serverFiles: artifact.server.files.length, assets: artifact.assets.files.map((f) => f.path) };
+        host.deploys++;
+        return { deployId: `dep-${host.deploys}`, url: site.url };
+      }
+    });
+    // Cloudflare as a host that takes a static site alone, in a Pages project.
+    hook.use('cloudflare', {
+      capabilities: { targets: { pages: { modes: ['static'], env: false } } },
+      verifyToken: async () => ({ accounts: [account] }),
+      listSites: async () => ({ accounts: [account], sites: [] }),
+      createSite: async () => ({ ...site, kind: 'pages' }),
+      deployFiles: async () => {
+        throw new hook.HostingError('failed', 'Not in this test.');
       }
     });
   });
@@ -150,19 +169,86 @@ try {
   await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
   await dialog.waitFor({ state: 'hidden' });
 
-  step('a Node.js server opens on Export files, and Publish to web says to export it');
-  const node = await win.evaluate(() => window.builder.project.apply({ operations: [{ type: 'site.update', deployTarget: 'node' }] }, { label: 'Run as a Node.js server' }));
-  assert.equal(node.ok, true, `the site runs as a Node.js server: ${node.error?.message}`);
+  step('Publish to web chooses Static site or Full site; a host that takes static sites only offers no Full site, and says why');
   await publishButton.click();
   await dialog.waitFor();
-  assert.equal(await tab('Export files').getAttribute('aria-selected'), 'true', 'a Node.js server opens on Export files');
-  assert.equal(await dialog.getByRole('button', { name: /Node\.js server, ready to run/ }).count(), 1, 'its card exports the server');
-  await tab('Publish to web').click();
-  const guidance = dialog.getByTestId('publish-node');
-  assert.match(await guidance.innerText(), /This website runs as a Node\.js server\./);
-  assert.equal(await target.count(), 0, 'no publish is offered for it');
-  await guidance.getByRole('button', { name: 'Go to Export files' }).click();
-  await eventually(async () => assert.equal(await tab('Export files').getAttribute('aria-selected'), 'true'));
+  const mode = dialog.getByTestId('publish-mode');
+  const radio = (name) => mode.getByRole('radio', { name });
+  const siteSettings = async () => (await win.evaluate(() => window.builder.project.snapshot())).state.site.deployTarget ?? 'static';
+  assert.equal(await tab('Publish to web').getAttribute('aria-selected'), 'true');
+  await eventually(async () => assert.equal(await radio('Static site').getAttribute('aria-checked'), 'true', 'a static site'));
+  const hosts = dialog.getByTestId('publish-hosts');
+  await hosts.getByRole('radio', { name: 'Cloudflare' }).click();
+  await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-disabled'), 'true', 'Cloudflare offers no Full site'));
+  assert.match(await dialog.getByTestId('publish-full-unavailable').innerText(), /Full site isn’t available at Cloudflare: it takes a static site only/);
+  await radio('Full site').click({ force: true });
+  assert.equal(await siteSettings(), 'static', 'an unavailable Full site changes nothing');
+  await hosts.getByRole('radio', { name: 'Netlify' }).click();
+  await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-disabled'), null, 'Netlify takes one'));
+
+  step('choosing Full site is Site settings › Deployment, an edit undone like any other, and never publishes to the static site’s target');
+  await radio('Full site').click();
+  await eventually(async () => assert.equal(await siteSettings(), 'node', 'the site is set to run as a server'));
+  await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-checked'), 'true'));
+  await eventually(async () => assert.match(await target.innerText(), /This site was chosen for a static site\. Choose a site for the full site below to publish it\./));
+  const goButton = target.getByRole('button', { name: 'Publish' });
+  assert.equal(await goButton.getAttribute('aria-disabled'), 'true', 'the static site’s target takes no full site');
+  await goButton.click({ force: true });
+  assert.equal((await fake()).deploys, 1, 'nothing more went to the host');
+  const undone = await win.evaluate(() => window.builder.project.undo());
+  assert.equal(undone.ok, true, `the choice is undone: ${undone.error?.message}`);
+  await eventually(async () => assert.equal(await radio('Static site').getAttribute('aria-checked'), 'true', 'the dialog follows the undo'));
+  assert.equal(await siteSettings(), 'static');
+  await radio('Full site').click();
+  await eventually(async () => assert.equal(await siteSettings(), 'node'));
+
+  step('an endpoint that needs a server makes Static site unavailable, naming it');
+  const sitesDir = join(WORK, 'sites');
+  const [projectFolder] = readdirSync(sitesDir);
+  const endpointDir = join(sitesDir, projectFolder, 'src/routes/api/hello');
+  mkdirSync(endpointDir, { recursive: true });
+  writeFileSync(join(endpointDir, '+server.js'), "import { json } from '@sveltejs/kit';\n\nexport function GET() {\n  return json({ hello: 'world' });\n}\n");
+  // Asked again as the app comes back into focus, as for an endpoint made in another editor.
+  await win.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await eventually(async () => assert.equal(await radio('Static site').getAttribute('aria-disabled'), 'true', 'Static site is unavailable'), 30000);
+  assert.match(await dialog.getByTestId('publish-static-blocked').innerText(), /the API endpoint \/api\/hello isn’t set to prerender, so it needs a server/);
+  await radio('Static site').click({ force: true });
+  assert.equal(await siteSettings(), 'node', 'Static site can’t be chosen');
+  await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
+  await dialog.waitFor({ state: 'hidden' });
+
+  step('a full site goes to a target chosen for one, built with Netlify’s adapter and checked at the host, to a receipt');
+  const fullBound = await hosting('hostingSetBinding', { provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'harbour-lane', mode: 'full' });
+  assert.equal(fullBound.ok, true, `the project publishes its full site there: ${fullBound.message}`);
+  // The host's address is the fake's: the check there is answered by the test, as the host would answer it.
+  await app.evaluate(() =>
+    globalThis[Symbol.for('siteorigin.hostingTestHook')].smokeFetch(async (url) => {
+      const path = new URL(url).pathname;
+      if (path === '/') return new Response('<!doctype html><title>Harbour Lane</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
+      if (path === '/api/hello') return Response.json({ hello: 'world' });
+      return new Response('Not found', { status: 404, headers: { 'content-type': 'text/html' } });
+    })
+  );
+  await publishButton.click();
+  await dialog.waitFor();
+  await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-checked'), 'true'));
+  await eventually(async () => assert.match(await target.innerText(), /Not published from this project yet\./, 'the full site’s target is a new one'));
+  await eventually(async () => assert.equal(await goButton.getAttribute('aria-disabled'), null, 'Publish is offered'));
+  await goButton.click();
+  const fullOutcome = dialog.getByTestId('publish-outcome');
+  await eventually(async () => assert.equal(await fullOutcome.getAttribute('data-outcome'), 'live', `the full site went live: ${await fullOutcome.innerText().catch(() => '')}`), 600000, 500);
+  assert.equal(await fullOutcome.getByTestId('publish-receipt-url').innerText(), LIVE);
+  const server = (await fake()).server;
+  assert.equal(server?.provider, 'netlify', 'built with Netlify’s adapter');
+  assert.equal(server.kind, 'site');
+  assert.ok(server.entries > 0 && server.serverFiles > 0, 'its server code went to the host');
+  const fullReceipt = (await hosting('hostingBinding')).binding.receipt;
+  assert.equal(fullReceipt?.mode, 'full', 'its receipt is a full site’s');
+  assert.equal(fullReceipt.smoke?.status, 'passed', `checked at the host: ${JSON.stringify(fullReceipt.smoke)}`);
+  assert.ok(fullReceipt.smoke.checks.some((c) => c.kind === 'endpoint' && c.result === 'passed' && c.path === '/api/hello'), 'its endpoint answered there');
+  await app.evaluate(() => globalThis[Symbol.for('siteorigin.hostingTestHook')].smokeFetch(null));
+  await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
+  await dialog.waitFor({ state: 'hidden' });
 
   assert.deepEqual(errors, [], 'no page errors');
   console.log('\nPublish dialog e2e passed');
