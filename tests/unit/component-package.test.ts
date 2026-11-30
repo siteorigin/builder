@@ -1393,6 +1393,22 @@ describe('updating a component from a newer package (#2204)', () => {
     expect(r.results!.at(-1)).toMatchObject({ definitionId: defId, updated: true });
     expect(formNode().props.endpoint).toBe('https://client.example.com/f');
     expect(JSON.stringify(client.state.components[defId])).not.toContain('studio.example.com');
+
+    // Switched to another service since, its old endpoint kept for a switch back: the service chosen here stays, so the
+    // package's own choice of an endpoint never puts the old one back into use.
+    ok(
+      await client.apply(
+        {
+          operations: [
+            { type: 'instance.setProp', owner: { kind: 'component', id: defId }, nodeId: formNode().id, prop: 'provider', value: 'web3forms' },
+            { type: 'instance.setProp', owner: { kind: 'component', id: defId }, nodeId: formNode().id, prop: 'accessKey', value: 'client-key' }
+          ]
+        },
+        { label: 'Switch' }
+      )
+    );
+    ok(await importInto(client, (await exportTo(studio, band)).path, { replace: defId }));
+    expect(formNode().props).toMatchObject({ provider: 'web3forms', accessKey: 'client-key' });
     if (hasSlot) {
       expect(client.state.components[defId].slots!.extras.componentIds).toContain(oldBadge);
       expect((client.state.pages[cOwner.id].nodes[placed] as InstanceNode).slots?.extras).toHaveLength(1);

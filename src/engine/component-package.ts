@@ -23,7 +23,7 @@ import { CUSTOM_DIR, defFile, defKey, effectiveTokens } from '@generator/index';
 import { getTheme } from '@catalogue/index';
 import { directDependencies } from './definitions';
 import { codeImports } from './code-imports';
-import { childLists, fail, instancesOf } from './tree';
+import { childLists, fail, getTree, instancesOf } from './tree';
 import { FORM_DESTINATIONS, sendsFormMessages } from '@shared/form-contract';
 import { clone, installComponent } from './install';
 import { replaceDefinition } from './upsert';
@@ -687,38 +687,50 @@ function tokenShapeOk(t: PackageToken): boolean {
 }
 
 /**
- * What the author chose here for the component an import updates (#2204), carried into its new version `next`: where
- * each contact form in its design sends messages (which the package always leaves empty), for a form placed in the
- * same place of both versions, and the components of an earlier import of the package each slot still takes beside
- * the ones this import brings, so content placed in the slot stays where it is.
+ * What the author chose here for the component an import updates (#2204), carried into its new version `next`: how each
+ * contact form in its design sends messages (which the package always leaves unset), for a form placed in the same
+ * place of both versions, taken whole (the service and its settings together) so a setting kept for another service is
+ * never brought back into use; and the components of an earlier import of the package that placements hold in a slot,
+ * which the slot still takes beside the ones this import brings.
  */
 function keepLocalChoices(state: ProjectState, was: ComponentDefinition, next: ComponentDefinition, ids: ReadonlyMap<string, string>, destinations: ReadonlyMap<string, Set<string>>) {
   const origin = (id: string) => own(state.components, id)?.provenance?.importedFrom;
-  const sameComponent = (before: string, after: string) => before === after || (!!origin(before) && origin(before) === [...ids].find(([, to]) => to === after)?.[0]);
-  const keys = destinations.get(next.id) ?? new Set<string>();
-  for (const k of keys) {
-    const prop = own(next.properties, k);
-    const mine = own(was.properties, k);
-    if (prop && mine && 'default' in mine && 'default' in prop) (prop as { default: unknown }).default = clone(mine.default);
-  }
+  const from = new Map([...ids].map(([source, to]) => [to, source]));
+  const sameComponent = (before: string, after: string) => before === after || (!!origin(before) && origin(before) === from.get(after));
   for (const n of Object.values(next.tree?.nodes ?? {})) {
     if (n.kind !== 'instance') continue;
+    const keys = destinations.get(n.definitionId);
     const before = own(was.tree?.nodes ?? {}, n.id);
-    if (!before || before.kind !== 'instance' || !sameComponent(before.definitionId, n.definitionId)) continue;
-    for (const k of destinations.get(n.definitionId) ?? []) {
-      const v = own(before.props, k);
-      if (v === undefined || isRecord(v) || own(n.props, k) !== undefined) continue;
-      n.props = { ...n.props, [k]: clone(v) };
-    }
+    if (!keys?.size || !before || before.kind !== 'instance' || !sameComponent(before.definitionId, n.definitionId)) continue;
+    // Only literal settings: one the design passes on from a property of its own is the placements' to choose.
+    const settings = ['provider', ...keys].filter((k) => own(before.props, k) !== undefined && !isRecord(own(before.props, k)));
+    if (!settings.some((k) => keys.has(k))) continue;
+    const props: Record<string, unknown> = { ...n.props };
+    for (const k of ['provider', ...keys]) if (!isRecord(props[k])) delete props[k];
+    for (const k of settings) props[k] = clone(own(before.props, k));
+    n.props = props;
   }
-  const from = new Map([...ids].map(([source, to]) => [to, source]));
   for (const [slot, decl] of Object.entries(next.slots ?? {})) {
     const earlier = own(was.slots ?? {}, slot)?.componentIds;
     if (!Array.isArray(decl.componentIds) || !Array.isArray(earlier)) continue;
     const sources = new Set(decl.componentIds.map((c) => from.get(c) ?? c));
-    const kept = earlier.filter((c) => !decl.componentIds!.includes(c) && Object.hasOwn(state.components, c) && sources.has(origin(c) ?? ''));
+    const used = placedInSlot(state, was.id, slot);
+    const kept = earlier.filter((c) => !decl.componentIds!.includes(c) && used.has(c) && sources.has(origin(c) ?? ''));
     if (kept.length) decl.componentIds = [...decl.componentIds, ...kept];
   }
+}
+
+/** The components placed directly in `slot` of each placement of `defId`. */
+function placedInSlot(state: ProjectState, defId: string, slot: string): Set<string> {
+  const out = new Set<string>();
+  for (const { node, owner } of instancesOf(state, defId)) {
+    const nodes = getTree(state, owner).nodes;
+    for (const id of node.slots?.[slot] ?? []) {
+      const child = own(nodes, id);
+      if (child?.kind === 'instance') out.add(child.definitionId);
+    }
+  }
+  return out;
 }
 
 /** A packaged definition's name as two names are told apart: case and spacing aside. */
