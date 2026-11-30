@@ -53,7 +53,11 @@ export function siteDirection(site: Pick<SiteDoc, 'language' | 'direction'>): Te
  * another language runs the way that language is written.
  */
 export function pageDirection(site: Pick<SiteDoc, 'language' | 'direction'>, page: Pick<PageDoc, 'language'>): TextDirection {
-  const language = pageLanguage(site, page);
+  return directionIn(site, pageLanguage(site, page));
+}
+
+/** The way text in a language runs on this site: the site's own way for its language, that language's way otherwise. */
+export function directionIn(site: Pick<SiteDoc, 'language' | 'direction'>, language: string): TextDirection {
   return sameLanguage(language, siteLanguage(site)) ? siteDirection(site) : languageDirection(language);
 }
 

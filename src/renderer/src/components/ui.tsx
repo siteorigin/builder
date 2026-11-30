@@ -1246,6 +1246,10 @@ interface DraftInputProps {
   readOnly?: boolean;
   /** false for text the spelling checker should leave alone, such as code. */
   spellCheck?: boolean;
+  /** The language of prose the field holds (a page's, or a wording's), so the spelling checker and screen readers read it as that. */
+  lang?: string;
+  /** The way the field's text runs: a right-to-left language's prose keeps its clause order as it is typed. */
+  dir?: 'ltr' | 'rtl' | 'auto';
 }
 
 /** Text input that commits on blur/Enter and keeps a local draft while focused. `onCommit` returns false when
@@ -1305,7 +1309,9 @@ function DraftField({
   handle,
   inputRef,
   readOnly: ownReadOnly,
-  spellCheck
+  spellCheck,
+  lang,
+  dir
 }: DraftInputProps) {
   const readOnly = useContext(LockedFieldsContext) || !!ownReadOnly;
   // Text this field refused, kept while it was off screen (another page was open, or the same page's settings showed in
@@ -1655,6 +1661,8 @@ function DraftField({
     readOnly: readOnly || undefined,
     'aria-readonly': readOnly || undefined,
     spellCheck,
+    lang,
+    dir,
     placeholder,
     'aria-label': ariaLabel,
     'aria-describedby': [describedBy, note ? noteId : null].filter(Boolean).join(' ') || undefined,

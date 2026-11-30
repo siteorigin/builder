@@ -1,7 +1,7 @@
 import { useCallback, useId, useRef, useState } from 'react';
 import { RotateCcw, Search } from 'lucide-react';
 import type { ProjectState, SiteDoc } from '@shared/types';
-import { isLanguageCode, pageLanguage, siteLanguage } from '@shared/languages';
+import { directionIn, isLanguageCode, pageLanguage, siteLanguage, type TextDirection } from '@shared/languages';
 import { VISITOR_TEXT_GROUPS, VISITOR_TEXT_LIMIT, clipText, isNotFoundTextKey, ownVisitorTextFor, visitorTextFor, visitorTextLanguage, type VisitorTextField, type VisitorTextKey } from '@shared/visitor-text';
 import { DraftInput, Field, Segmented, type DraftHandle } from '../components/ui';
 
@@ -64,7 +64,7 @@ export type Wording = Pick<VisitorTextField, 'label' | 'hint' | 'fills' | 'optio
  * One wording: its label (with a reset while it is the author's own), the field, and what it is and holds. Visitor
  * text and the not-found page share it, so a wording of the author's own looks and resets the same in both.
  */
-export function WordingField({ f, own, fallback, onCommit, limit = VISITOR_TEXT_LIMIT }: { f: Wording; own: string; fallback: string; onCommit: (v: string) => unknown; limit?: number }) {
+export function WordingField({ f, own, fallback, onCommit, limit = VISITOR_TEXT_LIMIT, lang, dir }: { f: Wording; own: string; fallback: string; onCommit: (v: string) => unknown; limit?: number; /** The wording's language and the way it runs, so right-to-left wording reads in order as it is typed. */ lang: string; dir: TextDirection }) {
   const id = useId();
   const input = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const handle = useRef<DraftHandle | null>(null);
@@ -96,7 +96,7 @@ export function WordingField({ f, own, fallback, onCommit, limit = VISITOR_TEXT_
           </button>
         )}
       </div>
-      <DraftInput id={id} inputRef={input} handle={handle} wrap className="textarea vt-input" quietCount aria-describedby={`${id}-note`} value={own} placeholder={fallback} limit={limit} onDirty={onDirty} onCommit={onCommit} />
+      <DraftInput id={id} inputRef={input} handle={handle} wrap className="textarea vt-input" quietCount aria-describedby={`${id}-note`} lang={lang} dir={dir} value={own} placeholder={fallback} limit={limit} onDirty={onDirty} onCommit={onCommit} />
       <div className="field-hint" id={`${id}-note`}>
         {f.hint}
         {f.fills && (
@@ -109,7 +109,7 @@ export function WordingField({ f, own, fallback, onCommit, limit = VISITOR_TEXT_
             view once the field holds wording of its own, typed or saved. */}
         {text.trim() !== '' && (
           <span className="vt-fallback">
-            When empty: <span className="vt-fallback-text">{fallback}</span>
+            When empty: <span className="vt-fallback-text" dir={dir}>{fallback}</span>
           </span>
         )}
         {missing.length > 0 && (
@@ -149,6 +149,8 @@ export function VisitorTextFields({ state, onCommit }: { state: Pick<ProjectStat
   };
   const language = languages.find((l) => visitorTextLanguage(l) === visitorTextLanguage(chosen)) ?? languages[0];
   const code = visitorTextLanguage(language);
+  // The way the language's wording runs, as its pages run: Arabic and Hebrew wording is typed right to left.
+  const dir = directionIn(state.site, language);
   // The author's wording as the site uses it, and what each field says while it is empty: the wording for the
   // language without the author's own for it (their wording for its primary language, or the built-in wording).
   const own = panelWording(state.site, code);
@@ -254,6 +256,8 @@ export function VisitorTextFields({ state, onCommit }: { state: Pick<ProjectStat
               f={f}
               own={own[f.key] ?? ''}
               fallback={fallback[f.key]}
+              lang={language}
+              dir={dir}
               onCommit={(v) => {
                 const text = clipText(v.trim(), VISITOR_TEXT_LIMIT);
                 // A row saved in while a filter shows it (put back, cleared or reworded) stays, with focus in it, until the

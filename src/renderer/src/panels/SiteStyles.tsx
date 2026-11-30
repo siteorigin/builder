@@ -640,6 +640,8 @@ function NotFoundFields({ state, onCommit }: { state: ProjectState; onCommit: (l
           limit={NOT_FOUND_LIMITS[f.key]}
           own={own[f.key] ?? ''}
           fallback={fallback[f.key]}
+          lang={language}
+          dir={choice.dir}
           onCommit={(v) => {
             const text = clipText(v.trim(), NOT_FOUND_LIMITS[f.key]);
             const saved = onCommit(language, f.key, text);
