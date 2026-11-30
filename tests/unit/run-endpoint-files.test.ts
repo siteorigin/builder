@@ -400,14 +400,32 @@ describe('an AI run’s endpoint files', () => {
   });
 
   it('are never taken back on their own from the turn review, which would leave the endpoint behind', async () => {
-    const { s } = await make();
+    const { dir, s } = await make();
     await s.beginRun('run_review');
     await rename(s, 'run_review', 'AI name');
     await s.writeRunFiles('run_review', [{ path: LEAD, expected: null, next: 'ai lead' }]);
     await s.completeRun('AI: lead');
     const id = historyOf(s).entries.at(-1)!.id;
-    expect(await s.reviewAiEntry(id)).toMatchObject({ ok: false, message: expect.stringContaining('API endpoints') });
-    expect(await s.revertAiEntry(id)).toMatchObject({ ok: false });
+    // Reviewed in full (#2274), with the reason it can only be undone whole.
+    expect(await s.reviewAiEntry(id)).toMatchObject({ ok: true, review: { revert: { ok: false, reason: expect.stringContaining('API endpoints') } } });
+    expect(await s.revertAiEntry(id)).toMatchObject({ ok: false, error: { code: 'CONFLICT', message: expect.stringContaining('API endpoints') } });
     expect(s.state.site.name).toBe('AI name');
+    expect(has(dir, LEAD)).toBe(true);
+  });
+
+  it('are named in the review of a turn that changed only them, which is never taken back on its own (#2274)', async () => {
+    const { dir, s } = await make();
+    await s.beginRun('run_files_only');
+    await s.writeRunFiles('run_files_only', [{ path: LEAD, expected: null, next: 'ai lead' }]);
+    expect(await s.completeRun('AI: lead only')).toBe(true);
+    const id = historyOf(s).entries.at(-1)!.id;
+    const { review } = await s.reviewAiEntry(id);
+    expect(review).toMatchObject({ label: 'AI: lead only', changes: [{ owner: 'API endpoint /api/lead', property: 'Code', change: 'added' }], revert: { ok: false, reason: expect.stringContaining('API endpoints') } });
+    expect(await s.revertAiEntry(id, { revision: review!.revision, history: review!.history })).toMatchObject({ ok: false, error: { code: 'CONFLICT' } });
+    expect(text(dir, LEAD)).toBe('ai lead');
+    // Undone whole, it says so, and still names what it changed.
+    expect((await s.undoGroup('run_files_only')).ok).toBe(true);
+    expect(has(dir, LEAD)).toBe(false);
+    expect((await s.reviewAiEntry(id)).review).toMatchObject({ applied: false, changes: [{ owner: 'API endpoint /api/lead' }], revert: { ok: false, reason: 'It is already undone.' } });
   });
 });

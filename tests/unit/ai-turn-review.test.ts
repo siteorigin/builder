@@ -536,6 +536,7 @@ describe('reviewing an AI turn that changed more than documents (#2274)', () => 
 
   it('names the notes a note-only turn pinned and resolved, and takes them back on its own', async () => {
     const { s } = await make();
+    const earlier = await addStaffPicks(s);
     const runId = 'run_notes';
     const changes: NoteChange[] = [
       { kind: 'pin', note: note('n-pinned01', 'Check the hours') },
@@ -548,11 +549,11 @@ describe('reviewing an AI turn that changed more than documents (#2274)', () => 
     expect(review!.changes.map(stepChangeText)).toEqual(['Pinned notes · Note: added', 'Pinned notes · Resolved: 1 note resolved']);
     expect(review!.revert).toEqual({ ok: true });
     await ok(s.revertAiEntry(entryId, { revision: review!.revision, history: review!.history }));
-    // The step that took it back names the notes it takes back.
-    const back = s.historyInfo().entries.at(-1)!;
-    expect(sideChanges((s as unknown as { history: { entries: Array<Parameters<typeof sideChanges>[0] & { id: string }> } }).history.entries.find((e) => e.id === back.id)!).map(stepChangeText)).toEqual([
-      'Pinned notes · Note: removed',
-      'Pinned notes · Resolved: 1 note reopened'
+    // An earlier turn's review names the notes the later steps changed: the turn, then the step that took it back.
+    const later = (await s.reviewAiEntry(earlier)).review!.later;
+    expect(later.map((l) => [l.label, l.changes.map(stepChangeText)])).toEqual([
+      ['AI: Tidy the notes', ['Pinned notes · Note: added', 'Pinned notes · Resolved: 1 note resolved']],
+      ['Undo AI turn: Tidy the notes', ['Pinned notes · Note: removed', 'Pinned notes · Resolved: 1 note reopened']]
     ]);
   });
 

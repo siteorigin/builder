@@ -2179,14 +2179,18 @@ function TurnReview({
             {review.revertedBy ? `Undone on its own by “${review.revertedBy.label}”.` : review.applied ? 'In the site now.' : 'Undone.'}
           </p>
           <h4>What it changed</h4>
-          {review.changes.length ? (
+          {review.changes.length > 0 && (
             <ul className="turn-review-changes" aria-label="What this turn changed">
               {review.changes.map((c, i) => (
                 <li key={i}>{stepChangeText(c)}</li>
               ))}
             </ul>
+          )}
+          {/* Its notes and files can still be named when History has lost the versions of its documents. */}
+          {review.detailsLost ? (
+            <p className="muted">{review.changes.length ? 'History no longer holds what it changed in its documents.' : 'History no longer holds what it changed.'}</p>
           ) : (
-            <p className="muted">{review.detailsLost ? 'History no longer holds what it changed.' : 'Nothing it changed can be described here.'}</p>
+            !review.changes.length && <p className="muted">Nothing it changed can be described here.</p>
           )}
           {review.later.length > 0 && (
             <>
