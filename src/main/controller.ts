@@ -350,10 +350,6 @@ function previewUnavailable(s: ProjectSession): boolean {
 /** An export called off part way through: the project was taken over or closed, or the author stopped it. */
 class ExportStopped extends Error {}
 
-/**
- * A website export the author can call off (#1891) until the moment its files are put in place: the signal that calls
- * it off, a way to say which stage it has reached, and that moment.
- */
 /** What a posts review read (#2132): its source, the collection it goes into, and the post types it offers. */
 interface PostReviewRead {
   kind: PostImportKind;
@@ -371,6 +367,10 @@ type DeployHandoff = (built: { out: string; live: ProjectState; state: ProjectSt
 /** Why a Node.js server is not published straight to a host (#2492). */
 const HOSTING_NODE_UNSUPPORTED = 'This website is built as a Node.js server, which static hosts cannot run. Change it to a static website in Site settings to publish it here, or export it and deploy it to a host that runs Node.js.';
 
+/**
+ * A website export the author can call off (#1891) until the moment its files are put in place: the signal that calls
+ * it off, a way to say which stage it has reached, and that moment.
+ */
 interface SiteExportJob {
   signal: AbortSignal;
   stage(stage: ExportStage): void;
