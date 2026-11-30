@@ -1,0 +1,122 @@
+/**
+ * Where a project publishes its static website directly (#2492): `.siteorigin/deploy.json`, the editor's own state,
+ * which no snapshot, publication, export, duplicate or ZIP file carries. It names the provider, the account and the
+ * site, and what the provider last said of a publish that went live (the receipt), never a token (credentials.ts keeps
+ * those, by provider, outside every project).
+ *
+ * The file also names the project and the folder it was chosen in. A copy of the folder made outside the app carries
+ * the file but is in another folder, so it reads as having no target: it never publishes over the original's site with
+ * the user's token until its author chooses a site for it.
+ */
+import { promises as fs } from 'node:fs';
+import { dirname, isAbsolute } from 'node:path';
+import { atomicWrite, safeJoin } from '../project/fsutil';
+import { opaqueOk } from '../remote/binding';
+import { isHostingProvider, type HostingBinding, type HostingReceipt } from '@shared/hosting';
+
+/** The file, relative to the project's folder. */
+export const DEPLOY_STATE_FILE = '.siteorigin/deploy.json';
+/** Larger than any the app writes. */
+const MAX_BYTES = 64 * 1024;
+
+/** A binding's ID: random, and nothing else. */
+export const DEPLOY_BINDING_ID_RE = /^hb_[0-9a-f]{24}$/;
+
+/** Which project, in which folder (canonical), a binding was chosen for. */
+export interface DeployOwner {
+  projectId: string;
+  dir: string;
+}
+
+/** The file as stored: the binding, and who it is for. */
+interface Stored extends HostingBinding {
+  owner: DeployOwner;
+}
+
+export class DeployBindingError extends Error {}
+
+const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+const isTime = (v: unknown): v is string => typeof v === 'string' && v.length <= 40 && !Number.isNaN(Date.parse(v));
+
+/** A public HTTPS address with nothing signed into it: what a deployment is served at. */
+export function publicHttpsUrl(v: unknown): v is string {
+  if (typeof v !== 'string' || v.length > 2048) return false;
+  try {
+    const u = new URL(v);
+    return u.protocol === 'https:' && !u.username && !u.password && !!u.hostname && u.href === v;
+  } catch {
+    return false;
+  }
+}
+
+export function receiptOk(r: unknown): r is HostingReceipt {
+  return isRecord(r) && publicHttpsUrl(r.url) && Number.isSafeInteger(r.revision) && (r.revision as number) >= 0 && isTime(r.publishedAt) && opaqueOk(r.deployId);
+}
+
+const ownerOk = (o: unknown): o is DeployOwner => isRecord(o) && typeof o.projectId === 'string' && o.projectId !== '' && typeof o.dir === 'string' && isAbsolute(o.dir);
+
+/** Whether `v` is a binding as the app writes it, without its owner. */
+export function bindingOk(v: unknown): v is HostingBinding {
+  return (
+    isRecord(v) &&
+    typeof v.id === 'string' &&
+    DEPLOY_BINDING_ID_RE.test(v.id) &&
+    isHostingProvider(v.provider) &&
+    opaqueOk(v.accountId) &&
+    opaqueOk(v.siteId) &&
+    opaqueOk(v.siteName) &&
+    (v.receipt === null || receiptOk(v.receipt))
+  );
+}
+
+/** Only the fields a binding has, so nothing else read or given is ever written or sent. */
+const plain = (b: HostingBinding): HostingBinding => ({
+  id: b.id,
+  provider: b.provider,
+  accountId: b.accountId,
+  siteId: b.siteId,
+  siteName: b.siteName,
+  receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId }
+});
+
+/**
+ * The project's deployment target, or null when it has none, or has one chosen for another project or folder (a copy).
+ * A file there that is not one the app writes stops the read.
+ */
+export async function readDeployBinding(dir: string, owner: DeployOwner): Promise<HostingBinding | null> {
+  // Never through a link out of the project: `.siteorigin` made a link elsewhere is refused.
+  const path = deployPath(dir);
+  const st = await fs.lstat(path).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' || e.code === 'ENOTDIR' ? null : Promise.reject(e)));
+  if (!st) return null;
+  const damaged = () => new DeployBindingError('Where this project publishes to could not be read. Choose its site again.');
+  if (!st.isFile() || st.size > MAX_BYTES) throw damaged();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(await fs.readFile(path, 'utf8'));
+  } catch {
+    throw damaged();
+  }
+  if (!bindingOk(parsed) || !ownerOk((parsed as Stored).owner)) throw damaged();
+  const stored = parsed as Stored;
+  if (stored.owner.projectId !== owner.projectId || stored.owner.dir !== owner.dir) return null;
+  return plain(stored);
+}
+
+/** Write the project's deployment target, for `owner`, or remove it (null). */
+export async function writeDeployBinding(dir: string, owner: DeployOwner, binding: HostingBinding | null): Promise<void> {
+  if (binding === null) return fs.rm(deployPath(dir), { force: true });
+  if (!bindingOk(binding) || !ownerOk(owner)) throw new DeployBindingError('That is not a deployment target the app writes.');
+  const path = deployPath(dir);
+  await fs.mkdir(dirname(path), { recursive: true });
+  const stored: Stored = { ...plain(binding), owner: { projectId: owner.projectId, dir: owner.dir } };
+  await atomicWrite(path, `${JSON.stringify(stored, null, 2)}\n`);
+}
+
+/** The file's path in the project at `dir`, or throws when a link on the way leads out of it. */
+function deployPath(dir: string): string {
+  try {
+    return safeJoin(dir, DEPLOY_STATE_FILE);
+  } catch {
+    throw new DeployBindingError('Where this project publishes to is kept in a folder outside the project, so it was not used.');
+  }
+}
