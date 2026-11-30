@@ -37,7 +37,9 @@ async function writer(content: { body?: RichText; html?: string }, at?: string) 
   document.execCommand('defaultParagraphSeparator', false, 'p');
   // As PostWriter's beforeinput handler.
   el.addEventListener('beforeinput', (e) => {
-    const run = postDom.codeTyping(el, e) ?? postDom.spaceShortcut(el, e);
+    const typing = postDom.codeTyping(el, e);
+    if (typing) return void (e.preventDefault(), typing());
+    const run = postDom.backtickShortcut(el, e) ?? postDom.spaceShortcut(el, e);
     if (run) return void (e.preventDefault(), run());
   });
   const body = ${JSON.stringify(content.body ?? null)};
@@ -243,8 +245,8 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     await writer({ html: '<p><code>abcd</code></p>' });
     await page.evaluate(`getSelection().collapse(document.querySelector('#body code').firstChild, 2)`);
     expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
-    await page.keyboard.type(' ');
-    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'ab', code: true }, { text: ' ' }, { text: 'cd', code: true }] }]);
+    await page.keyboard.type('+-');
+    expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'ab', code: true }, { text: '+-' }, { text: 'cd', code: true }] }]);
     // At its start, the words go before it.
     await writer({ html: '<p>x <code>cmd</code></p>' });
     await page.evaluate(`getSelection().collapse(document.querySelector('#body code').firstChild, 0)`);
@@ -258,6 +260,20 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     // The spaces at code's edges are read as the words' own, as ever.
     expect(await read()).toEqual([{ type: 'p', spans: [{ text: 'npm', code: true }, { text: ' run ' }, { text: 'build', code: true }] }]);
     expect(await page.evaluate('getSelection().toString()')).toBe('run');
+  });
+
+  it('keeps code started at the caret when the block becomes a heading, and reads a fence with a space before its language', async () => {
+    await writer({ html: '<p>Intro</p><p><br></p>' });
+    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
+    expect(await run('setBlock(document.getElementById("body"), "h2")')).toBe(true);
+    expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(true);
+    await page.keyboard.type('xy');
+    expect(await read()).toEqual([p('Intro'), { type: 'h2', spans: [{ text: 'xy', code: true }] }]);
+    await writer({ html: '<p><br></p>' });
+    await page.keyboard.type('``` c++');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('int a;');
+    expect(await read()).toEqual([{ type: 'pre', spans: [{ text: 'int a;' }], lang: 'c++' }]);
   });
 
   it('forgets code started at the caret once the caret moves', async () => {

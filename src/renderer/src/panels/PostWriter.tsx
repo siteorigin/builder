@@ -29,7 +29,7 @@ import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../
 import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
 import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
-import { articleProblem, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, codeEnter, codeTyping, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pastedClipboard, pasteArticle, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
+import { articleProblem, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pastedClipboard, pasteArticle, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
 import { MAX_POST_TITLE, futureDateWarning, futurePublishChoice, futurePublishQuestion, listedCollection, postAt } from '../lib/posts';
 import { PostTermFields } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
@@ -434,9 +434,18 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (!el) return;
     rootEl.current = el;
     const onBeforeInput = (e: InputEvent) => {
-      // A space typed after `##`, `-` and the like at the start of a paragraph makes it a heading or a list; words typed
-      // where code was started or left go into it or after it, and a closing backtick makes code of the words before it.
-      const shortcut = draft.isComposing ? null : (codeTyping(el, e) ?? spaceShortcut(el, e));
+      // Words typed where code was just started or left go into it or after it, typed as ever (one undo step with the
+      // typing after them).
+      const typing = draft.isComposing ? null : codeTyping(el, e);
+      if (typing) {
+        e.preventDefault();
+        typing();
+        draft.input();
+        return;
+      }
+      // A space typed after `##`, `-` and the like at the start of a paragraph makes it a heading or a list, and a
+      // closing backtick makes code of the words since the opening one.
+      const shortcut = draft.isComposing ? null : (backtickShortcut(el, e) ?? spaceShortcut(el, e));
       if (shortcut) {
         e.preventDefault();
         commandRef.current(() => void shortcut());
