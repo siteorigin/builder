@@ -473,6 +473,13 @@ describe('groupings, dates, authors and status (#2129)', () => {
     const p = plan(s, rows);
     expect(Date.now() - started).toBeLessThan(1000);
     expect(p.problems).toEqual(['Row 5, tags: “n199” would be a new term, and Tags can have at most 200 terms.', 'Row 6, tags: “n200” would be a new term, and Tags can have at most 200 terms.', 'Row 7, tags: “n250” would be a new term, and Tags can have at most 200 terms.']);
+    // Across groupings too, one import adds two hundred new terms at most, and the same name in other cases counts once.
+    const spread = plan(s, [['title', 'categories', 'tags'], ...Array.from({ length: 3 }, (_, r) => [`S${r}`, Array.from({ length: 40 }, (_, i) => `c${r * 40 + i}`).join(', '), Array.from({ length: 40 }, (_, i) => `t${r * 40 + i}`).join(', ')])]);
+    expect(spread.problems).toEqual(['Row 4, tags: “t80” would be a new term, and one import can add at most 200: import the rest in another file.']);
+    const cases = Array.from({ length: 101 }, (_, i) => [...'abcdefg'].map((ch, k) => ((i >> k) & 1 ? ch.toUpperCase() : ch)).join(''));
+    const once = json(s, JSON.stringify([{ title: 'A', tags: cases }]), ['title', 'terms:tags']);
+    expect(once.problems).toEqual([]);
+    expect(once.newTerms).toBe(1);
   });
 
   it('writes the groupings and publishing details, and reads them back changing nothing (the counterexample)', () => {

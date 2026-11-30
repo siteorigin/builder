@@ -555,6 +555,8 @@ export function planRecordImport(
     if (name.includes(',')) return refuse(`“${name.slice(0, 40)}” has a comma in it, which a term’s name can’t have`);
     // A grouping holds so many terms: a file naming more is said at once, never planned term by term.
     if (l.byId.size + l.added.size >= MAX_TERMS) return refuse(`“${name.slice(0, 40)}” would be a new term, and ${t.label} can have at most ${MAX_TERMS} terms`);
+    // Each new term is checked against every list of entries in the project: one import adds a grouping's worth at most.
+    if (termOps.length >= MAX_TERMS) return refuse(`“${name.slice(0, 40)}” would be a new term, and one import can add at most ${MAX_TERMS}: import the rest in another file`);
     const termId = termIdFor({}, name, undefined, l.taken);
     l.added.set(key, termId);
     l.addedIds.add(termId);
@@ -648,7 +650,9 @@ export function planRecordImport(
       const ids = isBlank(v)
         ? []
         : reading(column, () => {
-            const names = [...new Set(termNames(v, taxonomy.label))];
+            // Each name once, in its first spelling: lookups ignore case.
+            const seen = new Set<string>();
+            const names = termNames(v, taxonomy.label).filter((n) => !seen.has(lower(n)) && !!seen.add(lower(n)));
             const tooMany = () => refuse(`it names more than ${ENTRY_TERMS_MAX} terms, the most an entry can have in ${taxonomy.label}`);
             // A term may be named twice (by its name and its ID): a cell of many more names than that is refused before any is looked up.
             if (names.length > ENTRY_TERMS_MAX * 2) tooMany();
