@@ -2490,7 +2490,8 @@ export class Orchestrator {
     const requestFiles = messageTextFiles(userMsg);
     const attachedFiles = attachedFileMap([...earlier, userMsg]);
     /** The run's tools, with update_project_brief when the author's message asked to change the brief. A narrower scope
-     *  keeps it: the project's scope check asks the author to widen before it changes anything. */
+     *  keeps it: the brief and the to-do list are the author's private notes, so the tools' own grants pass a page's or a
+     *  selection's scope check without widening it (#2272). */
     const withBriefTool = (t: RunTools): RunTools => {
       if (t.mode === 'layout' || (!briefAllowance && !taskAllowance && !tasksAsked)) return t;
       const tools = [...t.tools, ...(briefAllowance && t.mode !== 'ask' ? [updateBriefTool(briefAllowance.actions)] : [])];
