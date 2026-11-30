@@ -98,6 +98,7 @@ function textOf(schema: PropSchema, what: string): CodeTextField | { problem: st
  */
 export function codePartTextProps(source: string, partId: string): string[] {
   const out: string[] = [];
+  source = source.replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
   const esc = partId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const isPart = new RegExp(`data-so-part\\s*=\\s*["']${esc}["']|\\bso_o\\??\\.${esc}\\b|\\bso_o\\??\\.\\[\\s*["']${esc}["']\\s*\\]`);
   for (let i = 0; i < source.length; i++) {
@@ -117,7 +118,9 @@ export function codePartTextProps(source: string, partId: string): string[] {
     }
     const tag = source.slice(i, j + 1);
     i = j;
-    if (!isPart.test(tag)) continue;
+    // A written-out part marker names the tag's part, whatever class it also takes.
+    const written = /data-so-part\s*=\s*["']([^"']*)["']/.exec(tag);
+    if (written ? written[1] !== partId : !isPart.test(tag)) continue;
     for (const m of tag.matchAll(/data-so-text\s*=\s*\{\s*so_text\?\.\(\s*(['"])([A-Za-z][A-Za-z0-9_]*)\1\s*\)\s*\}/g)) if (!out.includes(m[2])) out.push(m[2]);
   }
   return out;
