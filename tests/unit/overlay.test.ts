@@ -20,6 +20,7 @@ import { P, eq, prop, uiState, type ComponentSpec } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR } from './fixtures/packs';
 import { MIGRATIONS } from '@shared/migrations';
 import { executeTool } from '@agent/tools';
+import { turnIntoSlotOp, turnIntoSlotPreflight } from '../../src/renderer/src/lib/turn-into-slot';
 
 const { managed } = FOUNDATION_AUTHOR;
 /** The stylesheet the shipped Foundation gives every page. */
@@ -140,6 +141,15 @@ describe('where a dialog or drawer can be', () => {
       /inside content shown only on a condition/
     ],
     [
+      'a slot’s fallback (#2311)',
+      (def) => {
+        def.slots = { extra: { label: 'Extra' } };
+        tree(def).nodes.outlet = { id: 'outlet', kind: 'slot', slot: 'extra', children: ['dialog'] };
+        (tree(def).nodes.root as ElementNode).children = (tree(def).nodes.root as ElementNode).children.map((c) => (c === 'dialog' ? 'outlet' : c));
+      },
+      /in what a slot shows while it is empty/
+    ],
+    [
       'a second dialog on the same state',
       (def) => {
         tree(def).nodes.again = { id: 'again', kind: 'element', tag: 'div', children: [], when: uiState('booking'), overlay: 'drawer-end' } as ElementNode;
@@ -159,6 +169,18 @@ describe('where a dialog or drawer can be', () => {
     const out = generateProject(s).get(defFile(def))!;
     expect(out).not.toContain('<dialog');
     expect(out).not.toContain('so-overlay');
+  });
+
+  it('keeps Turn into slot from leaving a dialog in a slot’s fallback, where it would stop working (#2311)', () => {
+    const s = fresh();
+    const def = bookingDef(s);
+    tree(def).nodes.holder = { id: 'holder', kind: 'element', tag: 'div', name: 'Holder', children: ['dialog'] } as ElementNode;
+    (tree(def).nodes.root as ElementNode).children = (tree(def).nodes.root as ElementNode).children.map((c) => (c === 'dialog' ? 'holder' : c));
+    place(s, def);
+    expect(overlayErrors(s)).toEqual([]);
+    const preflight = (keep: 'fallback' | 'none') => turnIntoSlotPreflight(s, turnIntoSlotOp(s, def, 'holder', 'Holder', keep)!);
+    expect(preflight('fallback')).toMatch(/reads or changes the UI state of “Booking”/);
+    expect(preflight('none')).toBeNull();
   });
 
   it('keeps one marked but refused an ordinary container in the page only while its condition holds', () => {

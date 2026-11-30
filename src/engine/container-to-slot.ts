@@ -2,8 +2,8 @@
  * Turn into slot (#659): a container of a project component's design becomes the place where each placement puts
  * content of its own. The container stays where it is, with its tag, layout and styles; its children give way to the
  * outlet of a new slot that takes anything, all in one change. They either move into that slot of every placement,
- * each getting its own copy as it shows them now (its values, its look, its own style changes), or go, leaving the
- * slot empty everywhere.
+ * each getting its own copy as it shows them now (its values, its look, its own style changes), stay as what the slot
+ * shows while a placement leaves it empty, or go, leaving the slot empty everywhere.
  */
 import type { ComponentDefinition, ElementNode, GraphNode, NodeTree, ProjectState, SlotNode } from '@shared/types';
 import { conditionRef, isBinding, isBindingRef } from '@shared/types';
@@ -124,7 +124,7 @@ function moveProblem(state: ProjectState, def: RenderedDesign, node: ElementNode
       const ref = slot.field === 'when' || slot.field === 'unless' ? conditionRef(slot.value) : slot.value;
       const schema = isBinding(ref) && '$prop' in ref ? own(def.properties, ref.$prop) : undefined;
       if (schema?.type === 'list' && (schema.feed || schema.pageTeaser))
-        return `${name} shows “${schema.label}”, which the site fills in wherever “${def.name}” is placed, so a fixed copy of it can’t stand in each placement. Choose an empty slot instead.`;
+        return `${name} shows “${schema.label}”, which the site fills in wherever “${def.name}” is placed, so a fixed copy of it can’t stand in each placement. Keep it as the slot’s default content instead.`;
     }
   // Group states follow the nearest interaction group around an element. A group around the container stays in the
   // design, which never reaches a placement's content: what follows it would no longer show.
@@ -144,16 +144,28 @@ function moveProblem(state: ProjectState, def: RenderedDesign, node: ElementNode
       (n.kind === 'instance' &&
         Object.entries(n.overrides ?? {}).some(([pid, o]) => hasGroupStyles(o) && partInInteractionGroup(inner, pid, group !== null, lookups) && !partInInteractionGroup(inner, pid, group !== null && inside.has(group), lookups)));
     if (lost)
-      return `“${displayName(state, n, def)}” has styles for while its card is hovered or has focus, from an interaction group around ${name}, which its content in each placement would no longer follow. Choose an empty slot, or reset those styles first.`;
+      return `“${displayName(state, n, def)}” has styles for while its card is hovered or has focus, from an interaction group around ${name}, which its content in each placement would no longer follow. Keep it as the slot’s default content, or reset those styles first.`;
   }
   for (const { owner, node: p, label } of placements) {
     if (owner.kind === 'component')
-      return `“${label}” places “${def.name}” in its design, where one copy of the content would show for every placement of “${label}”. Choose an empty slot, or move that placement first.`;
+      return `“${label}” places “${def.name}” in its design, where one copy of the content would show for every placement of “${label}”. Keep it as the slot’s default content, or move that placement first.`;
     const bound = Object.values(p.props).some((v) => isBinding(v)) || Object.values(p.variants ?? {}).some((v) => isBindingRef(v));
-    if (bound) return `${label} fills “${def.name}” from each entry it shows, so one copy of the content can’t stand for all of them. Choose an empty slot instead.`;
+    if (bound) return `${label} fills “${def.name}” from each entry it shows, so one copy of the content can’t stand for all of them. Keep it as the slot’s default content instead.`;
   }
   const code = dependentsOf(state, def.id)[0];
-  if (code) return `“${code.name}” places “${def.name}” in its code, which can’t be given the content. Choose an empty slot instead.`;
+  if (code) return `“${code.name}” places “${def.name}” in its code, which can’t be given the content. Keep it as the slot’s default content instead.`;
+  return null;
+}
+
+/**
+ * Why a container's content can't stay as its new slot's default content, or null when it can: content that reads or
+ * changes the component's UI state. The site works out its dialogs, tabs, choices and disclosures from the buttons
+ * and what they show in the design, never through a slot, so those would lose their roles and keys there (#2311).
+ */
+function fallbackProblem(state: ProjectState, def: RenderedDesign, node: ElementNode): string | null {
+  const nodes = heldIds(def.tree, node).flatMap((id) => (own(def.tree.nodes, id) ? [def.tree.nodes[id]] : []));
+  if (usesState(nodes))
+    return `“${displayName(state, node, def)}” holds content that reads or changes the UI state of “${def.name}”, which stops working as one with the rest of the design inside a slot’s default content. Choose an empty slot, or remove those conditions and button actions first.`;
   return null;
 }
 
@@ -171,8 +183,9 @@ function slotNameProblem(state: ProjectState, def: RenderedDesign, slot: string)
 /**
  * The operation: the container's children give way to a new slot's outlet, and the slot is declared, taking anything.
  * With `keep: 'placements'`, each placement first gets its own copy of the children as it shows them, in its new slot,
- * rendered as detaching renders a design; with `keep: 'none'`, the children go, and the slot starts empty everywhere.
- * Their parts and variant rules go with them, and so do the placements' own style changes to those parts (each
+ * rendered as detaching renders a design; with `keep: 'fallback'`, the children stay in the design as what the slot
+ * shows wherever a placement leaves it empty, with their parts and variant rules; with `keep: 'none'`, the children go,
+ * and the slot starts empty everywhere. Moved or removed, their parts and variant rules go with them, and so do the placements' own style changes to those parts (each
  * copy carries them already). The component's properties stay, though nothing in the design may show some of them
  * any more: placements keep their values.
  */
@@ -223,16 +236,23 @@ export function containerToSlot(state: ProjectState, op: Op<'component.container
       filled++;
     }
   }
-  // The container keeps everything of its own; what it held goes, with the parts and variant rules on it.
-  const removed = new Set(held);
-  for (const id of removed) delete tree.nodes[id];
-  for (const [pid, part] of Object.entries(def.parts))
-    if (pid !== 'root' && removed.has(part.nodeId)) {
-      delete def.parts[pid];
-      dropPartOverrides(state, def.id, pid);
-    }
-  for (const { option } of variantOptions(def)) for (const nid of Object.keys(option.styles ?? {})) if (removed.has(nid)) delete option.styles![nid];
   const outlet: SlotNode = { id: newId('n'), kind: 'slot', slot: op.slot };
+  if (op.keep === 'fallback') {
+    const problem = children.length ? fallbackProblem(state, design, node) : null;
+    if (problem) fail(problem);
+    // What it held stays in the design, with its parts and variant rules, as what the slot shows while it is empty.
+    if (children.length) outlet.children = children;
+  } else {
+    // The container keeps everything of its own; what it held goes, with the parts and variant rules on it.
+    const removed = new Set(held);
+    for (const id of removed) delete tree.nodes[id];
+    for (const [pid, part] of Object.entries(def.parts))
+      if (pid !== 'root' && removed.has(part.nodeId)) {
+        delete def.parts[pid];
+        dropPartOverrides(state, def.id, pid);
+      }
+    for (const { option } of variantOptions(def)) for (const nid of Object.keys(option.styles ?? {})) if (removed.has(nid)) delete option.styles![nid];
+  }
   tree.nodes[outlet.id] = outlet;
   node.children = [outlet.id];
   setSlot(state, { type: 'component.setSlot', definitionId: def.id, slot: op.slot, label });

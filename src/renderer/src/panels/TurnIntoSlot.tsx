@@ -15,12 +15,19 @@ const placementsWord = (n: number) => (n === 1 ? '1 placement' : `${n} placement
 const placedWord = (n: number) => (n ? placementsWord(n) : 'Not placed anywhere');
 const itemsWord = (n: number) => (n === 1 ? '1 item' : `${n} items`);
 
+/** The ways what the container holds can go, in the order the dialog offers them, and how each is named. */
+const WAYS: ReadonlyArray<{ keep: SlotKeep; text: string }> = [
+  { keep: 'placements', text: 'Move it into each placement' },
+  { keep: 'fallback', text: 'Keep it as the slot’s default content' },
+  { keep: 'none', text: 'Leave the slot empty' }
+];
+
 /**
  * Turn into slot… (#659): one container of a component's design becomes the place where each placement puts content of
- * its own. The dialog names the slot and, while the container holds something and the component is placed, asks
- * whether that moves into every placement or goes. Moving is the choice while it can be done; when it can't, the
- * dialog says why and the author picks the empty slot themselves, since that removes what the container holds. The
- * whole change is one, so one Undo puts the container's content back.
+ * its own. The dialog names the slot and, while the container holds something, asks whether that moves into every
+ * placement, stays as what the slot shows while a placement leaves it empty (#2311), or goes. Moving is the choice
+ * while it can be done, then keeping it as the slot's default content; the author picks the empty slot themselves,
+ * since that removes what the container holds. The whole change is one, so one Undo puts the container's content back.
  */
 export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef; workspaceKey?: string }) {
   const snap = useStore((s) => s.snapshot);
@@ -37,16 +44,15 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
   const [name] = useState(() => (st && def && node ? displayName(st, node, def) : 'This container'));
   const [label, setLabel] = useState(() => (def ? defaultSlotLabel(def, target.nodeId) : 'Content'));
   const [choice, setChoice] = useState<SlotKeep | null>(null);
+  // The items a way was chosen for: a choice never carries over to other items put in their place.
+  const [choiceFor, setChoiceFor] = useState<string | null>(null);
   // Said when a confirmation met a project that had changed since the dialog showed it, so nothing was sent.
   const [notice, setNotice] = useState<string | null>(null);
   const scope = useMemo(() => (st && def ? turnIntoSlotScope(st, def, target.nodeId) : { children: 0, placements: 0, code: [] }), [st, def, target.nodeId]);
-  // Only content shown somewhere is a choice; otherwise the slot starts empty. Once the dialog has offered to move it,
-  // it keeps asking: a change under it (an Undo, the AI) that leaves nowhere to move it never turns that into removing
-  // it unasked.
-  const choosable = scope.children > 0 && scope.placements + scope.code.length > 0;
-  const offeredMove = useRef(false);
-  if (choosable) offeredMove.current = true;
-  const asking = scope.children > 0 && (choosable || offeredMove.current);
+  // Whatever the container holds is a choice, placed or not: an empty container simply becomes an empty slot.
+  const asking = scope.children > 0;
+  // Moving needs somewhere to move to: a placement, or code that shows the component (which refuses it, saying why).
+  const placed = scope.placements + scope.code.length > 0;
   // Each way is tried on a copy of the project once for each version of it: the slot's name never decides whether it lands.
   const tried = useMemo(() => {
     if (!st || !def) return null;
@@ -54,19 +60,38 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
       const op = turnIntoSlotOp(st, def, target.nodeId, defaultSlotLabel(def, target.nodeId), keep);
       return op ? turnIntoSlotPreflight(st, op) : null;
     };
-    return { placements: choosable ? attempt('placements') : null, none: attempt('none') };
-  }, [st, def, target.nodeId, choosable]);
-  const moveRefused = !asking ? null : !choosable ? `${def ? `“${def.name}”` : 'The component'} isn’t placed anywhere now, so there is nowhere to move what it holds.` : (tried?.placements ?? null);
+    return { placements: asking && placed ? attempt('placements') : null, fallback: asking ? attempt('fallback') : null, none: attempt('none') };
+  }, [st, def, target.nodeId, asking, placed]);
+  // Why each way can't be taken now, or null where it can.
+  const refusals: Record<SlotKeep, string | null> = {
+    placements: !asking ? null : !placed ? `${def ? `“${def.name}”` : 'The component'} isn’t placed anywhere yet, so there is nowhere to move what it holds.` : (tried?.placements ?? null),
+    fallback: asking ? (tried?.fallback ?? null) : null,
+    none: tried?.none ?? null
+  };
   // A way chosen that can't be taken now is let go rather than kept: the author picks again, told which way is open, and
-  // it stays let go if the way opens again, so a removal is never confirmed without a fresh choice.
-  const invalidated = (choice === 'placements' && !!moveRefused) || (choice === 'none' && !!tried?.none);
+  // it stays let go if the way opens again, so a removal is never confirmed without a fresh choice. So is a way chosen
+  // for items the container no longer holds: what it holds next is asked about afresh.
+  const held = node?.kind === 'element' ? node.children.join(' ') : '';
+  const invalidated = !!choice && (!asking || !!refusals[choice] || choiceFor !== held);
+  // Once a way is let go, nothing is chosen for the author again: a change under the dialog never picks another way.
+  const [letGo, setLetGo] = useState(false);
   useEffect(() => {
-    if (invalidated && !busy) setChoice(null);
+    if (invalidated && !busy) {
+      setChoice(null);
+      setLetGo(true);
+    }
   }, [invalidated, busy]);
-  const keep: SlotKeep | null = !asking ? 'none' : invalidated ? null : (choice ?? (moveRefused ? null : 'placements'));
+  // Unchosen, the first way that keeps what it holds, as the dialog first offered it: a change under the dialog (a
+  // placement added or removed) never swaps it for another, it only lets it go. Removing it is never the way unless
+  // the author picks it.
+  const firstWay: SlotKeep | null = !refusals.placements ? 'placements' : !refusals.fallback ? 'fallback' : null;
+  const firstOffered = useRef<SlotKeep | null>(null);
+  if (asking && !firstOffered.current && !letGo) firstOffered.current = firstWay;
+  const unchosen = letGo || !firstOffered.current || refusals[firstOffered.current] ? null : firstOffered.current;
+  const keep: SlotKeep | null = !asking ? 'none' : invalidated ? null : (choice ?? unchosen);
   // While the change is saving, the dialog stays as it was confirmed: the project it lands in has the slot already.
-  const confirmed = useRef({ scope, asking, moveRefused, keep, component: def?.name });
-  if (!busy) confirmed.current = { scope, asking, moveRefused, keep, component: def?.name };
+  const confirmed = useRef({ scope, asking, refusals, keep, choice, component: def?.name });
+  if (!busy) confirmed.current = { scope, asking, refusals, keep, choice, component: def?.name };
   const shown = confirmed.current;
   // Read as an editable project would be, so a read-only one says so rather than calling the container gone.
   const offered = st && node ? turnIntoSlotTarget({ state: st }, target) : null;
@@ -77,7 +102,7 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
   // The AI at work only holds the change: the form stays as it is, with why under it.
   const runStatus = useStore((s) => s.runStatus);
   const wait: Blocked | null = busy || gone || hold ? null : projectBlock({ aiBusy: snap?.aiBusy }, 'turn it into a slot', runStatus);
-  const why = busy ? null : refused && refused.state === st ? refused.why : keep === 'none' ? (tried?.none ?? null) : null;
+  const why = busy ? null : refused && refused.state === st ? refused.why : keep && keep !== 'placements' ? (tried?.[keep] ?? null) : null;
   const input = useSelectedOnOpen();
   const close = () => {
     if (getState().modal === own) setState({ modal: null });
@@ -85,12 +110,15 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
   const labelError = label.trim() ? undefined : 'Enter a name for the slot.';
   // The way chosen removes what the container holds: the confirmation then says so, in the loss face.
   const removes = shown.keep === 'none' && shown.scope.children > 0;
-  // Moving was the way and can't be now: nothing is chosen until the author picks the empty slot, and this says so.
-  // The empty slot is checked the same way, so the dialog never points the author at a way that would be refused too.
-  const emptyRefused = shown.asking && !busy ? (tried?.none ?? null) : null;
-  const nextStep = !shown.asking || shown.keep ? null : shown.moveRefused && !emptyRefused ? 'Choose Leave the slot empty to continue.' : emptyRefused && !shown.moveRefused ? 'Choose Move it into each placement to continue.' : shown.moveRefused && emptyRefused ? 'Neither way can be taken now: cancel, and change the design first.' : null;
-  // The note that says the next step: on the way that can't be taken.
-  const nextNote = nextStep ? (shown.moveRefused ? 'turn-into-slot-placements-note' : 'turn-into-slot-none-note') : undefined;
+  // No way is chosen (the ways that keep what it holds are refused, or the way chosen was let go): this says which ways
+  // are open, each checked the same way, so the dialog never points the author at a way that would be refused too.
+  const stuck = shown.asking && !shown.keep;
+  const open = WAYS.filter((w) => !shown.refusals[w.keep]);
+  const nextStep = !stuck ? null : open.length ? `Choose ${open.length > 2 ? `${open.slice(0, -1).map((w) => w.text).join(', ')}, or ${open[open.length - 1].text}` : open.map((w) => w.text).join(' or ')} to continue.` : 'None of these can be taken now: cancel, and change the design first.';
+  // The note that says the next step: on the way chosen that was let go, else the first that can't be taken.
+  const nextAt = !stuck ? undefined : shown.choice && shown.refusals[shown.choice] ? shown.choice : WAYS.find((w) => shown.refusals[w.keep])?.keep;
+  // With no way refused (a choice let go when the items changed), the next step is said under the ways instead.
+  const nextNote = nextAt ? `turn-into-slot-${nextAt}-note` : nextStep ? 'turn-into-slot-next' : undefined;
   const turn = async () => {
     if (!keep || busy || labelError || problem || hold || wait || gone || why) return;
     setNotice(null);
@@ -117,10 +145,11 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
   };
   const choose = (value: SlotKeep) => {
     setChoice(value);
+    setChoiceFor(held);
     setRefused(null);
     setNotice(null);
   };
-  const option = (value: SlotKeep, text: string, note: string, off?: string | null) => (
+  const option = (value: SlotKeep, text: string, note: string, off: string | null) => (
     // The whole card picks its way, not only its first line. An unavailable way is drawn off, not as a fault: its
     // reason is information, and the way that removes content is the one marked as a loss.
     <div
@@ -146,7 +175,7 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
         <span>{text}</span>
       </label>
       <p id={`turn-into-slot-${value}-note`} className="page-dialog-option-note" data-kind={!off && value === 'none' ? 'lose' : undefined}>
-        {off ? <Info /> : value === 'placements' ? <ShieldCheck /> : <CircleMinus />}
+        {off ? <Info /> : value === 'none' ? <CircleMinus /> : <ShieldCheck />}
         <span>{off ? `${off}${nextStep && nextNote === `turn-into-slot-${value}-note` ? ` ${nextStep}` : ''}` : note}</span>
       </p>
     </div>
@@ -182,7 +211,7 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
         <GoneNotice refused>{problem}</GoneNotice>
       ) : (
         <div className="authoring-form" data-testid="turn-into-slot-dialog">
-          <FormStatus text={busy ? 'Turning into a slot' : (labelError ?? notice ?? (nextStep ? `${shown.moveRefused ?? emptyRefused} ${nextStep}` : limitSaid(label.length, SLOT_LABEL_MAX, 'Names')))} />
+          <FormStatus text={busy ? 'Turning into a slot' : (labelError ?? notice ?? (nextStep ? `${nextAt ? shown.refusals[nextAt] : ''} ${nextStep}`.trim() : limitSaid(label.length, SLOT_LABEL_MAX, 'Names')))} />
           <p id="turn-into-slot-desc" className="confirm-lead">
             This container becomes a slot: the place where each placement of the component puts content of its own.
           </p>
@@ -197,9 +226,6 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
             id="turn-into-slot-details"
             items={[
               { kind: 'keep', icon: <ShieldCheck />, text: 'It keeps its place, its layout and its styles.' },
-              ...(shown.scope.children && !shown.asking
-                ? [{ kind: 'lose' as const, icon: <CircleMinus />, text: `${shown.scope.children === 1 ? 'Its 1 item is' : `Its ${itemsWord(shown.scope.children)} are`} removed: ${shown.component ? `“${shown.component}”` : 'the component'} isn’t placed anywhere yet, so there is nowhere to move ${shown.scope.children === 1 ? 'it' : 'them'}.` }]
-                : []),
               ...(!shown.scope.children ? [{ kind: 'change' as const, icon: <SquareDashed />, text: 'It holds nothing yet, so every placement starts with the slot empty.' }] : []),
               { kind: 'keep', icon: <ShieldCheck />, text: shown.scope.children ? 'Undo turns it back into a container, with what it holds.' : 'Undo turns it back into a container.' }
             ]}
@@ -223,12 +249,18 @@ export function TurnIntoSlotModal({ target, workspaceKey }: { target: ElementRef
           {shown.asking && (
             <fieldset className="slot-keep">
               <legend>What it holds now</legend>
-              {option('placements', 'Move it into each placement', `${shown.scope.placements === 1 ? 'The one placement keeps' : `Each of the ${placementsWord(shown.scope.placements)} keeps`} its own copy of ${shown.scope.children === 1 ? 'this item' : `these ${itemsWord(shown.scope.children)}`}. New placements start with the slot empty.`, shown.moveRefused)}
-              {option('none', 'Leave the slot empty', `${shown.scope.children === 1 ? 'Its 1 item is' : `Its ${itemsWord(shown.scope.children)} are`} removed from the design, and every placement starts with the slot empty.`, emptyRefused)}
+              {option('placements', WAYS[0].text, `${shown.scope.placements === 1 ? 'The one placement keeps' : `Each of the ${placementsWord(shown.scope.placements)} keeps`} its own copy of ${shown.scope.children === 1 ? 'this item' : `these ${itemsWord(shown.scope.children)}`}. New placements start with the slot empty.`, shown.refusals.placements)}
+              {option('fallback', WAYS[1].text, `${shown.scope.children === 1 ? 'This item stays' : `These ${itemsWord(shown.scope.children)} stay`} in the component, and ${shown.scope.children === 1 ? 'shows' : 'show'} wherever a placement leaves the slot empty.`, shown.refusals.fallback)}
+              {option('none', WAYS[2].text, `${shown.scope.children === 1 ? 'Its 1 item is' : `Its ${itemsWord(shown.scope.children)} are`} removed from the design, and every placement starts with the slot empty.`, shown.refusals.none)}
             </fieldset>
           )}
-          {/* Said on its card when it is the empty slot's own refusal. */}
-          {why && why !== emptyRefused && (
+          {nextStep && !nextAt && (
+            <p id="turn-into-slot-next" className="field-hint">
+              {nextStep}
+            </p>
+          )}
+          {/* Said on its card when it is that way's own refusal. */}
+          {why && !(shown.asking && Object.values(shown.refusals).includes(why)) && (
             <p className="field-error" role="alert">
               {why}
             </p>

@@ -547,7 +547,7 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         return plain(op, `${how} the content area ${quoted(label)} ${how === 'Removed' ? 'from' : 'of'} the ${quoted(componentName(op.definitionId))} component`, designLink(op.definitionId));
       }
       case 'component.containerToSlot': {
-        const kept = op.keep === 'placements' ? ', moving what it held into each placement' : '';
+        const kept = op.keep === 'placements' ? ', moving what it held into each placement' : op.keep === 'fallback' ? ', keeping what it held as what the slot shows while it is empty' : '';
         return plain(op, `Turned ${name({ kind: 'component', id: op.definitionId }, op.nodeId)} into the content area ${quoted(op.label)} of the ${quoted(componentName(op.definitionId))} component${kept}`, linkTo({ kind: 'component', id: op.definitionId }, res.nodeId));
       }
       case 'theme.apply': {

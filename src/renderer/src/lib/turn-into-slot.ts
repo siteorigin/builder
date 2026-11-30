@@ -1,7 +1,8 @@
 /**
  * Turn into slot… (#659): a container of a project component's design becomes a slot in one change, and so one Undo.
  * The container stays, with its layout and styles; what it holds either moves into every placement's new slot, each
- * keeping what it shows now, or goes, leaving the slot empty. Every helper plans the operation; the engine
+ * keeping what it shows now, stays as what the slot shows while a placement leaves it empty, or goes, leaving the slot
+ * empty. Every helper plans the operation; the engine
  * (component.containerToSlot) checks it and refuses what it can't do safely, naming why.
  */
 import type { ComponentDefinition, ElementRef, ProjectState } from '@shared/types';
@@ -13,7 +14,8 @@ import { instancesOf } from '@engine/tree';
 import { blocksSaving, introducedDiagnostics, validateState } from '@engine/validate';
 import { SLOT_LABEL_MAX, newSlotName } from './slot-contract';
 
-export type SlotKeep = 'placements' | 'none';
+/** Where what the container holds goes: into each placement, into the slot's fallback, or nowhere. */
+export type SlotKeep = Op<'component.containerToSlot'>['keep'];
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
 
