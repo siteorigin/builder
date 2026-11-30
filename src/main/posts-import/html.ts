@@ -735,6 +735,6 @@ function postPlaces(tree: HNode[], footnotes: Footnote[], report: HtmlReport, sc
 }
 
 /** HTML as one line of plain text (a title, an excerpt): tags gone, references read, spaces collapsed. */
-export function htmlToPlain(html: string): string {
-  return oneLine(richTextToPlain(htmlToRichText(html, { image: () => null, link: () => null, autop: true })));
+export function htmlToPlain(html: string, opts: Pick<ReadHtmlOptions, 'autop' | 'shortcodes'> = { autop: true }): string {
+  return oneLine(richTextToPlain(htmlToRichText(html, { image: () => null, link: () => null, ...opts })));
 }

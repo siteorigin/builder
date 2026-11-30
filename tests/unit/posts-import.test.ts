@@ -2157,6 +2157,33 @@ describe('last review: what a draft setting, an address or a name can hide', () 
     expect(source.posts[0].excerpt).toBe('The words.');
   });
 
+  it('takes a post’s excerpt from its teaser before a “more” marker when the export gives none (#2279)', async () => {
+    const day = { 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' };
+    const source = await readWordPress(
+      wxr([
+        // A classic post: the teaser, the marker (with its own link words), then the rest.
+        item(1, { title: 'Classic', ...day }, 'Our <strong>winter</strong> menu is here.\n\n[caption id="a"]A loaf[/caption]\n<!--more Keep reading-->\nThe full menu.'),
+        // A block-editor post: WordPress wraps the classic marker in its More block.
+        item(2, { title: 'Blocks', ...day }, '<!-- wp:paragraph -->\n<p>Spring opening hours.</p>\n<!-- /wp:paragraph -->\n\n<!-- wp:more {"customText":"Hours"} -->\n<!--more Hours-->\n<!-- /wp:more -->\n\n<!-- wp:paragraph -->\n<p>Every day but Monday.</p>\n<!-- /wp:paragraph -->'),
+        // The export’s own excerpt comes first.
+        item(3, { title: 'Written', ...day, 'excerpt:encoded': 'The written excerpt.' }, 'Teaser.<!--more-->Rest.'),
+        // No marker, or nothing but markup before it: no excerpt.
+        item(4, { title: 'Plain', ...day }, '<p>Just text.</p>'),
+        item(5, { title: 'Picture', ...day }, '<p><img src="https://old.example/a.jpg"></p><!--more-->Rest.')
+      ]),
+      {}
+    );
+    expect(source.posts.map((p) => [p.title, p.excerpt])).toEqual([
+      ['Classic', 'Our winter menu is here. A loaf'],
+      ['Blocks', 'Spring opening hours.'],
+      ['Written', 'The written excerpt.'],
+      ['Plain', undefined],
+      ['Picture', undefined]
+    ]);
+    // The marker takes nothing out of the post’s own text.
+    expect(text(source.posts[0].body).join(' ')).toContain('The full menu.');
+  });
+
   it('maps a link with a tracking query by its path, and reads no RSS date whose time is not one', async () => {
     const source = await readWordPress(
       wxr([
@@ -2587,7 +2614,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const { plan, after } = commit(s, source);
     const rows = plan.pages.map((p) => [p.title, p.route, p.redirectFrom ?? null, p.lostAddress ?? null]);
     expect(rows).toEqual([
-      ['Welcome', '/home/', null, '/'],
+      ['Welcome', '/home/', null, null],
       ['About us', '/about-2/', null, '/about/'],
       ['Team', '/about/team/', null, null],
       ['Visit', '/old-visit-2/', null, '/old-visit/'],
@@ -2596,7 +2623,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       ['Staff', '/about/staff-2/', null, '/about/staff/']
     ]);
     const notes = Object.fromEntries(plan.pages.map((p) => [p.title, p.notes]));
-    expect(notes['Welcome']).toEqual(['Its old address (/) can’t keep working, because it is the Home page.']);
+    // WordPress's front page (#2279): its old address is still the website's own, at Home, so nothing is lost.
+    expect(notes['Welcome']).toEqual(['It was the old website’s front page. Its old address (/) stays with the Home page, so this page is at /home/.']);
+    expect(plan.pages.find((p) => p.title === 'Welcome')!.frontPage).toBe(true);
     expect(notes['About us']).toEqual([`Its old address (/about/) can’t keep working, because it is the address of the page “${about.title}”.`]);
     expect(notes['Visit']).toEqual(['Its old address (/old-visit/) can’t keep working, because it is already a redirect to /contact/.']);
     expect(notes['Blog']).toEqual(['Its old address (/blog/) can’t keep working, because it is the address of the Posts collection.']);
@@ -2614,7 +2643,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(at(after, '/about/')!.id).toBe(about.id);
     expect(after.site.redirects).toContainEqual({ from: '/old-visit/', to: '/contact/', custom: true });
     const preview = postImportPreview('r', plan);
-    expect(preview.pageAddresses).toEqual({ kept: 2, pending: 0, lost: 5 });
+    expect(preview.pageAddresses).toEqual({ kept: 2, pending: 0, lost: 4 });
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
   });
 

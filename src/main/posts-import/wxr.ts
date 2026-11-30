@@ -397,7 +397,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       ...(status.reason ? { draftReason: status.reason } : !date && !status.draft ? { draftReason: 'it has no publication date' } : {}),
       ...(login ? { author: (authors.get(login) || login).slice(0, FIELD_CHARS) } : {}),
       ...(() => {
-        const excerpt = htmlToPlain(childText(item, 'excerpt:encoded').slice(0, 200 * FIELD_CHARS));
+        const excerpt = htmlToPlain(childText(item, 'excerpt:encoded').slice(0, 200 * FIELD_CHARS)) || teaser(childText(item, 'content:encoded'));
         return excerpt ? { excerpt } : {};
       })(),
       categories: terms(item, 'category'),
@@ -453,6 +453,22 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
 }
 
 /** The post's ID on its site, when the export gives a real one. */
+/**
+ * The words before a post's “more” marker (`<!--more-->`, or the block editor's `<!-- wp:more -->` around it), which
+ * WordPress showed as the post's teaser when it had no excerpt of its own: empty without one.
+ */
+function teaser(content: string): string {
+  const marker = /<!--\s*(?:wp:)?more\b/i.exec(content);
+  if (!marker) return '';
+  const lead = content.slice(0, Math.min(marker.index, 200 * FIELD_CHARS));
+  try {
+    return htmlToPlain(lead, { autop: !lead.includes('<!-- wp:'), shortcodes: true });
+  } catch {
+    // Too long or too deep to read: the post goes without, as one with no marker does.
+    return '';
+  }
+}
+
 function postIdOf(item: XmlElement): { postId?: string } {
   const id = childText(item, 'wp:post_id').trim();
   return /^\d{1,20}$/.test(id) ? { postId: id } : {};

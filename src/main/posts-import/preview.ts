@@ -13,9 +13,12 @@ const archiveRedirects = (plan: PostImportPlan) => ({
   lost: plan.archiveRedirectsLost.map(({ from, reason }) => ({ from, reason }))
 });
 
-/** The new pages' old addresses: kept at the page itself or sent on to it (pending while it is a draft), or lost. */
+/**
+ * The new pages' old addresses: kept at the page itself or sent on to it (pending while it is a draft), or lost. The old
+ * front page's is neither: it stays the website's own, with its Home page.
+ */
 function pageAddresses(plan: PostImportPlan): PostImportPreview['pageAddresses'] {
-  const fresh = plan.pages.filter((p) => !p.existing && p.oldPath);
+  const fresh = plan.pages.filter((p) => !p.existing && p.oldPath && !p.frontPage);
   const kept = fresh.filter((p) => !p.lostAddress);
   return { kept: kept.length, pending: kept.filter((p) => p.draft).length, lost: fresh.length - kept.length };
 }
