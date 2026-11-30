@@ -1,10 +1,10 @@
-import type { AudioValue, ChoiceOption, ImageValue, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema, VideoValue } from '@shared/types';
+import type { AudioValue, ChoiceOption, Collection, ImageValue, LinkRel, LinkValue, ListItem, ProjectState, PropSchema, RichBlock, RichListType, RichSpan, RichText, ScalarPropSchema, VideoValue } from '@shared/types';
 import { MAX_FILE_URL } from '@shared/video';
 import { canonicalRels } from '@shared/link-rel';
 import { MAX_AUDIO_URL, audioUrlProblem } from '@shared/audio';
-import { asPlainLine, articleLines, articleOnly, cleanBlocks, cleanSpans, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, isTableBlock, startsAfresh, tableFits, type ArticleLinesState, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns } from '@shared/richtext';
-import { collectionRoutes, findEntry } from '@shared/collections';
-import { collectionIndexRoutes } from '@shared/archives';
+import { asPlainLine, articleLines, articleOnly, cleanBlocks, cleanSpans, MAX_TABLE_CELLS, MAX_TABLE_COLUMNS, isTableBlock, startsAfresh, tableFits, type ArticleLinesState, COLLECTION_LINK_PREFIX, DOCUMENT_LINK_PREFIX, ENTRY_LINK_PREFIX, linkQuery, entryTarget, MAX_LINK_QUERY, isImageBlock, isListBlock, isRichBlock, isTelephone, linkFromTarget, mergeLists, parseRichText, spanRuns, type RichRoutes } from '@shared/richtext';
+import { collectionRoutes, findEntry, isArchiveGrouping, isTermId } from '@shared/collections';
+import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { readablePath } from '@shared/routes';
 import { newId } from '@shared/ids';
 import { fail, topLevelCount } from './tree';
@@ -18,11 +18,18 @@ import { REQUIRED_REFUSAL, isEmptyPropValue, requiredMessage, shownValue } from 
 const own = <T>(rec: Record<string, T>, key: string): T | undefined => (Object.hasOwn(rec, key) ? rec[key] : undefined);
 
 /**
- * Where a link is stored decides what it may go to. Links to collection entries are kept only in entries' own text and
- * custom fields (`entries`) until entries are pages of the website: anywhere else nothing could show them yet.
+ * Where a link is stored decides what it may go to. Links to collection entries are kept in any rich text, and in
+ * entries' own custom fields (`entries`); a link field elsewhere (a button) has no way to choose one yet.
  */
 export interface LinkScope {
   entries?: boolean;
+  /**
+   * Whether the link is in rich text, which page text reads back by its address (see linkRoutes): an entry's page, or
+   * a category's or tag's archive (#2278).
+   */
+  text?: boolean;
+  /** The collections' index addresses (collectionIndexRoutes), worked out once for a whole text rather than per link. */
+  indexRoutes?: () => Record<string, string>;
   /**
    * Whether rich text is an article (an entry's own text): section headings, pictures between paragraphs, and an
    * article's length. Absent: it is wherever entry links are kept. An entry's rich text field is not.
@@ -45,6 +52,19 @@ function indexAt(state: ProjectState, path: string): string | undefined {
 function anchorOf(anchor: string, label: string): string {
   if (!/^[A-Za-z][\w-]*$/.test(anchor)) fail(`${label}: "${anchor.slice(0, 40)}" is not a valid anchor.`);
   return anchor;
+}
+
+/**
+ * A link's term of `c`'s groupings, as text keeps one: undefined when it names none, or one the collection no longer
+ * has (renamed or removed while a copy of the text was elsewhere), whose link then goes to the index as the live links
+ * to it went (see settleTermLinks).
+ */
+function collectionTerm(c: Collection, raw: unknown, label: string): { taxonomy: string; id: string } | undefined {
+  if (raw === undefined || raw === null) return undefined;
+  const { taxonomy, id } = (raw && typeof raw === 'object' ? raw : {}) as { taxonomy?: unknown; id?: unknown };
+  if (typeof taxonomy !== 'string' || typeof id !== 'string') fail(`${label}: a link to a term's archive names its grouping and term as { taxonomy, id }.`);
+  const t = isArchiveGrouping(taxonomy) && c.settings.taxonomies && Object.hasOwn(c.settings.taxonomies, taxonomy) ? c.settings.taxonomies[taxonomy] : undefined;
+  return t?.terms && Object.hasOwn(t.terms, id as string) && isTermId(id) ? { taxonomy: taxonomy as string, id: id as string } : undefined;
 }
 
 export function normalizeLink(v: unknown, state: ProjectState, label: string, scope: LinkScope = {}): LinkValue {
@@ -113,12 +133,15 @@ export function normalizeLink(v: unknown, state: ProjectState, label: string, sc
       const c = own(state.collections ?? {}, target);
       if (!c) fail(`${label}: collection "${target.slice(0, 60)}" does not exist.`);
       // Only an index the website has is somewhere to go: not a collection of records alone, nor one with its index off.
-      if (!Object.hasOwn(collectionIndexRoutes(state), target)) fail(`${label}: the ${c!.settings.name} collection has no index on the website to link to.`);
+      if (!Object.hasOwn(scope.indexRoutes ? scope.indexRoutes() : collectionIndexRoutes(state), target)) fail(`${label}: the ${c!.settings.name} collection has no index on the website to link to.`);
+      // Text may go to one of its terms' archive instead, which shows the term's words alone while it has no published
+      // entry: the term must be one of the collection's.
+      const term = scope.text ? collectionTerm(c!, l.term, label) : undefined;
       // An index is one list from its top: it has no sections to jump to, and opens a tab of its own when asked to.
-      return l.newTab ? { type, target, newTab: true } : { type, target };
+      return { type, target, ...(term ? { term } : {}), ...(l.newTab ? { newTab: true } : {}) };
     }
     case 'entry': {
-      if (!scope.entries) fail(`${label}: links to collection entries can only be made in an entry's text or fields for now.`);
+      if (!scope.entries && !scope.text) fail(`${label}: links to collection entries can only be made in text, or in an entry's fields, for now.`);
       if (!findEntry(state, target)) fail(`${label}: entry "${target.slice(0, 60)}" does not exist.`);
       // An entry has no sections to jump to yet.
       const raw: unknown = l.query ?? '';
@@ -263,8 +286,12 @@ export const MAX_CAPTION = 300;
  * [label](/route/), and "- ", "1. ", "- [x] ", "### ", "#### " and "> " line markers), an array of such strings, or
  * structured blocks. Every link is validated, and a link to a page stores the page's ID.
  */
-export function normalizeRichText(v: unknown, state: ProjectState, label: string, plainAs?: RichListType, scope: LinkScope = {}): RichText {
+export function normalizeRichText(v: unknown, state: ProjectState, label: string, plainAs?: RichListType, textScope: LinkScope = {}): RichText {
+  // Any text can link to an entry's page or a term's archive (#2278); only an article has an article's forms.
+  const isArticle = textScope.article ?? !!textScope.entries;
   let indexes: Record<string, string> | undefined;
+  const scope: LinkScope = { ...textScope, text: true, indexRoutes: () => (indexes ??= collectionIndexRoutes(state)) };
+  let routes: RichRoutes | undefined;
   const link = (target: string, newTab: boolean, rel: LinkRel[] = []): LinkValue | null => {
     const t = target.trim();
     // A download as a link field writes it (#1924): text cannot keep one, and it never stays behind as plain text.
@@ -272,21 +299,21 @@ export function normalizeRichText(v: unknown, state: ProjectState, label: string
     // An entry by its ID, refused where entry links are not kept, so it never stays behind as plain text.
     if (t.startsWith(ENTRY_LINK_PREFIX)) return normalizeLink({ type: 'entry', ...entryTarget(t.slice(ENTRY_LINK_PREFIX.length)), newTab }, state, label, scope);
     // Or by its address (a path of this site, never a //host one), while no page has it.
-    if (scope.entries && /^\/(?!\/)/.test(t)) {
+    if (/^\/(?!\/)/.test(t)) {
       const route = `/${readablePath(t).replace(/^\/+|\/+$/g, '')}/`;
       const owner = collectionRoutes(state).find((o) => o.kind === 'entry' && o.route === route);
       if (owner?.kind === 'entry') return normalizeLink({ type: 'entry', target: owner.entryId, newTab }, state, label, scope);
     }
     // The indexes' addresses are worked out only for a link to an address of this site, once per text.
-    const found = linkFromTarget(target, state.pages, newTab, rel, /^\/(?!\/)/.test(t) ? (indexes ??= collectionIndexRoutes(state)) : {});
-    // A collection named by its ID is checked as any other link to one: it must be in the project.
-    const out = found?.type === 'collection' ? normalizeLink(found, state, label, scope) : found;
-    if (!out && target.startsWith('/')) fail(`${label}: no page${scope.entries ? ' or entry' : ''} has the route "${target.slice(0, 60)}".`);
+    const local = /^\/(?!\/)/.test(t);
+    const found = linkFromTarget(target, state.pages, newTab, rel, local ? (indexes ??= collectionIndexRoutes(state)) : {}, local ? (routes ??= linkRoutes(state)) : {});
+    // A collection or entry named by its ID is checked as any other link to one: it must be in the project.
+    const out = found?.type === 'collection' || found?.type === 'entry' ? normalizeLink(found, state, label, scope) : found;
+    if (!out && target.startsWith('/')) fail(`${label}: no page or entry has the route "${target.slice(0, 60)}".`);
     // A number that dials nothing (one saved before numbers needed three digits) is refused, never kept as its markup.
     if (!out && /^tel:/i.test(t)) fail(`${label}: "${t.slice(4, 44)}" is not a valid telephone number.`);
     return out;
   };
-  const isArticle = scope.article ?? !!scope.entries;
   const fromText = (s: string) => parseRichText(s, { markdown: true, link, plainAs, articles: isArticle });
   const span = (raw: unknown): RichSpan => {
     if (typeof raw === 'string') return { text: raw };

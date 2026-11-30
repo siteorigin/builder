@@ -44,7 +44,7 @@ import { starterArchiveLayout } from './collection-sources';
 import { normalizeImage, normalizeLink, normalizeRichText, normalizeScalar } from './values';
 import { GALLERY_CAPTION_MAX, GALLERY_ITEM_ID, galleryRows } from '@shared/gallery-field';
 import { bindingSlots, checkPropName, normalizePropSchema } from './schema';
-import { collectionLinkUses, entryLinkUses, type LinkHolder, type PageLinkUse } from './page-links';
+import { collectionLinkUses, entryLinkUses, settleTermLinks, type LinkHolder, type PageLinkUse } from './page-links';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 
 type OpResult = Record<string, unknown>;
@@ -822,7 +822,15 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
       if (added.length) releaseArchiveAddresses(state, c.settings.id, c.settings.route, archiveFolders({ taxonomies }), added);
       refuseFolderClash(state, c.settings.route, c.settings.id, added, 'Choose another ID for the grouping, or move that first.');
     }
-    const fields = op.fields !== undefined ? normalizeFields(op.fields, state, c.settings.id) : c.settings.fields;
+    // Read against the groupings it will have: a default's text may link to a term this very change adds (#2278).
+    const had = c.settings.taxonomies;
+    c.settings.taxonomies = taxonomies;
+    let fields: typeof c.settings.fields;
+    try {
+      fields = op.fields !== undefined ? normalizeFields(op.fields, state, c.settings.id) : c.settings.fields;
+    } finally {
+      c.settings.taxonomies = had;
+    }
     // A custom field the layout shows can't go, or become another kind, while it does: every entry's value would be
     // dropped below, even if a later change in the same batch brought the field back. A layout that follows the
     // collection drops it along with the field.
@@ -844,6 +852,8 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     settleEntries(state, c, taxonomies, fields);
     c.settings.taxonomies = taxonomies;
     c.settings.fields = fields;
+    // Text linking to the archive of a term it no longer has goes to its index, its new fields' defaults included.
+    settleTermLinks(state, c.settings.id);
     // A filter or sort whose field has gone, or no longer gives that control, goes with it.
     if (op.browse === undefined && c.settings.browse !== undefined) setBrowse(c.settings, storedBrowse(c.settings));
     // So does a fact read from such a field: it is read from nothing, and the type stays.

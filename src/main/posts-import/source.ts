@@ -163,6 +163,8 @@ export interface ParsedSource {
   site?: string;
   /** The old site as its posts' IDs belong to it (its address with its installation's path), when the export says. */
   siteKey?: string;
+  /** A WordPress export's categories' slugs by their IDs, which a link to a category's archive by its query names (`/?cat=3`). */
+  categorySlugs?: Record<string, string>;
   posts: SourcePost[];
   /**
    * A WordPress export's post types an import can bring as posts (#2132): `post` and the site's own custom types, each

@@ -47,6 +47,20 @@ export function collectionLinkUses(state: ProjectState, collectionId: string): P
   return linkUses(state, 'collection', collectionId);
 }
 
+/**
+ * Text's links to the archives of `collectionId`'s terms, kept to the terms it has (#2278): one to `renamed`'s old ID
+ * follows it to its new one, and one to a term it no longer has goes to its index instead.
+ */
+export function settleTermLinks(state: ProjectState, collectionId: string, renamed?: { taxonomy: string; from: string; to: string }): void {
+  const taxonomies = state.collections?.[collectionId]?.settings.taxonomies ?? {};
+  for (const { link } of collectionLinkUses(state, collectionId)) {
+    const term = link.term;
+    if (!term) continue;
+    if (renamed && term.taxonomy === renamed.taxonomy && term.id === renamed.from) link.term = { taxonomy: term.taxonomy, id: renamed.to };
+    else if (!Object.hasOwn(taxonomies, term.taxonomy) || !Object.hasOwn(taxonomies[term.taxonomy].terms ?? {}, term.id)) delete link.term;
+  }
+}
+
 function linkUses(state: ProjectState, kind: 'page' | 'entry' | 'collection', target: string | ReadonlySet<string>): PageLinkUse[] {
   const out: PageLinkUse[] = [];
   const seen = new Set<object>();

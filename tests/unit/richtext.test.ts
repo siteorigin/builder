@@ -109,7 +109,7 @@ describe('rich text input', () => {
   });
 
   it('refuses a route with no page, and leaves anything else in brackets as text', () => {
-    expect(() => norm('[x](/no-such-page/)')).toThrow(/no page has the route/);
+    expect(() => norm('[x](/no-such-page/)')).toThrow(/no page or entry has the route/);
     expect(norm('[x](javascript:alert(1))')[0]).toEqual(p('[x](javascript:alert(1))'));
     expect(norm('[1](see note)')).toEqual([p('[1](see note)')]);
   });
@@ -373,7 +373,7 @@ describe('links inside rich text are real links', () => {
     const owner = { kind: 'page' as const, id: s.site.homePageId };
     const set = applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: 'body', value: `**New** [link](${about.route})` }]).state;
     expect((set.pages[s.site.homePageId].nodes[node.id] as InstanceNode).props.body).toEqual([p({ text: 'New', strong: true }, ' ', { text: 'link', link: { type: 'page', target: about.id } })]);
-    expect(() => applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: 'body', value: '[x](/missing/)' }])).toThrow(/no page has/);
+    expect(() => applyOperations(s, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: 'body', value: '[x](/missing/)' }])).toThrow(/no page or entry has/);
     const inserted = applyOperations(s, [{ type: 'node.insert', owner, primitive: 'richtext', text: 'One **two**' }]);
     const id = inserted.results[0].nodeId as string;
     expect(inserted.state.pages[s.site.homePageId].nodes[id]).toMatchObject({ rich: true, text: [p('One ', { text: 'two', strong: true })] });

@@ -124,11 +124,10 @@ async function exportText(realRoot: string, file: string, label: string): Promis
   return bytes.toString('utf8');
 }
 
-/** A post or page of the export a link can go to: its key, and its own old address in full when it has a path. */
+/** A post or page of the export a link can go to, by its key. */
 interface LinkTarget {
   kind: 'post' | 'page';
   key: string;
-  url?: string;
 }
 
 /**
@@ -265,14 +264,13 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   const byPath = new Map<string, LinkTarget>();
   const byId = new Map<string, LinkTarget>();
   const keys = new Set<string>();
-  /** The item's own old address in full, when it is a path of the site (no query): what a page's link to a post keeps. */
-  const ownUrl = (item: XmlElement): { url?: URL; full?: string } => {
+  /** The item's own old address. */
+  const ownUrl = (item: XmlElement): { url?: URL } => {
     // No link is no address: read against the site's own, it would be taken for the Home page's.
     const link = childText(item, 'link').trim();
     if (!link) return {};
     try {
-      const url = new URL(link, siteOrigin ? `${siteOrigin}/` : undefined);
-      return { url, ...(!url.search && /^https?:$/.test(url.protocol) ? { full: `${url.origin}${url.pathname}` } : {}) };
+      return { url: new URL(link, siteOrigin ? `${siteOrigin}/` : undefined) };
     } catch {
       return {};
     }
@@ -296,8 +294,8 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     if (keys.has(key)) continue;
     keys.add(key);
     accepted.push({ item, key, status });
-    const { url, full } = ownUrl(item);
-    const target: LinkTarget = { kind: 'post', key, ...(full ? { url: full } : {}) };
+    const { url } = ownUrl(item);
+    const target: LinkTarget = { kind: 'post', key };
     if (id) byId.set(id, target);
     if (url && !url.search) byPath.set(sitePath(url.pathname).toLowerCase(), target);
   }
@@ -320,8 +318,8 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     if (keys.has(key)) continue;
     keys.add(key);
     acceptedPages.push({ item, key, status });
-    const { url, full } = ownUrl(item);
-    const target: LinkTarget = { kind: 'page', key, ...(full ? { url: full } : {}) };
+    const { url } = ownUrl(item);
+    const target: LinkTarget = { kind: 'page', key };
     if (id && !byId.has(id)) byId.set(id, target);
     // The front page's address is the site's own: a link there goes to the project's Home, never to the imported page.
     const path = url && !url.search ? sitePath(url.pathname) : null;
@@ -339,10 +337,9 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   };
   /**
    * An item's text as the project keeps it, with what reading it left out or changed, or why it could not be read. A
-   * page's text links to a post by the post's old address (a page's text holds no links to entries), which the import
-   * keeps working for it.
+   * page's text links to a post's entry as a post's does (#2278).
    */
-  const readText = (item: XmlElement, asPage: boolean): { body: RichText; notes: string[] } | { failed: string } => {
+  const readText = (item: XmlElement): { body: RichText; notes: string[] } | { failed: string } => {
     const report = emptyReport();
     // A relative address is read from the item's own address, as a browser on the old site read it.
     const ownLink = childText(item, 'link').trim();
@@ -385,12 +382,10 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       const query = p === null ? url.search : `?${url.search.slice(1).split('&').filter((pair) => !new URLSearchParams(`&${pair}`).has(selector)).join('&')}`;
       const rest = query.length > 1 ? query : '';
       if (found?.kind === 'page') return importedPageLink(found.key, t, rest, section, newTab, links);
-      if (found && !asPage) return postLink(found.key, t, query, section, newTab, links);
-      // A page's link to a post goes to the post's own old address, kept working for it, whatever the link named it by.
-      if (found?.url) return linkFromTarget(`${found.url}${rest}${section}`, pages, newTab, rel);
+      if (found) return postLink(found.key, t, query, section, newTab, links);
       // A post this export leaves out that the project already has: its entry, its query going with it as a post's does.
       const route = websitePath(url.pathname);
-      const earlier = asPage || !inSite(url) ? undefined : p !== null ? (atHome(url) && earlierIds && Object.hasOwn(earlierIds, p) ? earlierIds[p] : undefined) : selected || route === null ? undefined : earlierPath(route.toLowerCase());
+      const earlier = !inSite(url) ? undefined : p !== null ? (atHome(url) && earlierIds && Object.hasOwn(earlierIds, p) ? earlierIds[p] : undefined) : selected || route === null ? undefined : earlierPath(route.toLowerCase());
       if (earlier) return entryLink(earlier, t, query, section, newTab, links);
       // A page an earlier import of this site brought, still in the project, by its ID: wherever it is now.
       const earlierPage = p !== null && siteKey && inSite(url) && atHome(url) ? importedPageId(siteKey, p) : undefined;
@@ -427,7 +422,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const title = htmlToPlain(childText(item, 'title').slice(0, FIELD_CHARS)) || 'Untitled post';
     const about = seoItem(item, title);
     const search = wordpressSeo(item, about, ownLink, siteOrigin);
-    const read = readText(item, false);
+    const read = readText(item);
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
       add({ ...failed, ...(search.seo ? { seo: search.seo } : {}), notes: [...failed.notes, ...search.notes] });
@@ -476,7 +471,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const frontPage = !!oldPath && !!url && !url.search && sitePath(url.pathname) === sitePath(`${home}/`);
     const title = htmlToPlain(childText(item, 'title').slice(0, FIELD_CHARS)) || 'Untitled page';
     const search = wordpressSeo(item, seoItem(item, title), ownLink, siteOrigin);
-    const read = readText(item, true);
+    const read = readText(item);
     const failed = 'failed' in read;
     // The pictures it is shared with (#2230): its SEO plugin's, by the attachment the export lists or else the address
     // the plugin kept, then its featured picture. Each is looked for in the chosen folder with the text's pictures.
@@ -524,7 +519,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   if (unpublishedPages.length) out.push(`${unpublishedPages.length} ${unpublishedPages.length === 1 ? 'page' : 'pages'}${namesOf(unpublishedPages)} in the trash or never started.`);
   if (over) out.push(`${over} more ${over === 1 ? 'post' : 'posts'}: an import brings at most ${MAX_IMPORT_POSTS}.`);
   if (overPages) out.push(`${overPages} more ${overPages === 1 ? 'page' : 'pages'}: an import brings at most ${MAX_IMPORT_PAGES}.`);
-  return { kind: 'wordpress', label, root, realRoot, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), media: media.items, skipped: out };
+  return { kind: 'wordpress', label, root, realRoot, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), ...(categorySlugs.size ? { categorySlugs: Object.fromEntries(categorySlugs) } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), media: media.items, skipped: out };
 }
 
 /** An item's own excerpt as plain text; empty when it has none. */

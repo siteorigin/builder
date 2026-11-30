@@ -1159,14 +1159,12 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     );
     expect(source.posts.flatMap((p) => p.notes)).toEqual([]);
     const { plan, after } = commit(s, source);
+    // The archives of the categories the import brings are the website's own now (#2278), so they are not listed.
     const rows = [
       { url: 'https://old.example/about/team/', posts: 2 },
       { url: 'https://old.example/?cat=8', posts: 1 },
       { url: 'https://old.example/category/Soil-Science/', posts: 1 },
-      { url: 'https://old.example/category/clay/', posts: 1, to: '/blog/category/clay/', pending: true },
-      { url: 'https://old.example/category/page/', posts: 1, to: '/blog/category/page/' },
       { url: 'https://old.example/category/rain/', posts: 1 },
-      { url: 'https://old.example/category/soil-science/', posts: 1, to: '/blog/category/soil-science/' },
       { url: 'https://old.example/category/soil-science/page/2/', posts: 1 }
     ];
     expect(postImportPreview('r', plan).oldSiteLinks).toEqual(rows);
@@ -1177,6 +1175,14 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     const first = Object.values(after.collections.posts.entries).find((e) => e.title === 'First')!;
     const second = Object.values(after.collections.posts.entries).find((e) => e.title === 'Second')!;
     expect(JSON.stringify(second.body)).toContain(`{"text":"the first","link":{"type":"entry","target":"${first.id}","query":"?m=spring&s="}}`);
+    // A category's archive on the website, wherever it is published: its own while a published post is filed under it,
+    // else the collection's index (#2278).
+    const linksOf = (title: string) => Object.values(after.collections.posts.entries).find((e) => e.title === title)!.body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [[sp.text, sp.link]] : []));
+    expect(linksOf('First')).toContainEqual(['Soil', { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil-science' } }]);
+    expect(linksOf('First')).toContainEqual(['pages', { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'page' } }]);
+    expect(linksOf('Third')).toContainEqual(['clay', { type: 'collection', target: 'posts' }]);
+    expect(linksOf('Third')).toContainEqual(['Rain', { type: 'url', target: 'https://old.example/category/rain/' }]);
+    expect(resolveLink({ type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil-science' } }, { state: after } as never)).toEqual({ href: '/blog/category/soil-science/' });
     expect(after.site.redirects?.filter((r) => 'to' in r)).toEqual([
       { from: '/category/soil-science/', custom: true, to: '/blog/category/soil-science/', archiveOf: 'posts' },
       { from: '/category/page/', custom: true, to: '/blog/category/page/', archiveOf: 'posts' },
@@ -1197,7 +1203,6 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     expect(own(moved).map((f) => [f.severity, f.message])).toEqual([
       ['warning', expect.stringMatching(/^“(First|Second)” and 1 other place link to https:\/\/old\.example\/about\/team\/, where the website has no page\.$/)],
       ['warning', '“Third” links to https://old.example/?cat=8, where the website has no page.'],
-      ['warning', '“Third” links to https://old.example/category/clay/, where the website has no page.'],
       ['warning', '“Third” links to https://old.example/category/rain/, where the website has no page.'],
       ['warning', '“Second” links to https://old.example/category/soil-science/page/2/, where the website has no page.']
     ]);
@@ -1209,7 +1214,9 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     flat.collections.posts.settings.termArchives = false;
     const unarchived = planPostImport(flat, source, '2026-11-24');
     expect(unarchived.archiveRedirects).toEqual([]);
-    expect(unarchived.oldSiteLinks.find((l) => l.url.endsWith('/category/soil-science/'))).toEqual({ url: 'https://old.example/category/soil-science/', posts: 1 });
+    // Its links to the category go to the collection's index instead.
+    expect(unarchived.oldSiteLinks.find((l) => l.url.endsWith('/category/soil-science/'))).toBeUndefined();
+    expect(unarchived.posts[0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((sp) => sp.text === 'Soil')?.link).toEqual({ type: 'collection', target: 'posts' });
     // Into a collection that already has the category under another ID, the old address goes to that one's archive.
     const named = applyOperations(s, [{ type: 'collection.create', collectionId: 'posts', taxonomies: { categories: { label: 'Categories', terms: { soils: { label: 'Soil science' } } } } }]).state;
     expect(planPostImport(named, source, '2026-11-24').archiveRedirects).toContainEqual({ from: '/category/soil-science/', to: '/blog/category/soils/' });
@@ -1224,18 +1231,25 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     const again = await readWordPress(
       wxr([
         post(1, 'Old', '<p><a href="https://old.example/about/team/">The team</a> and <a href="https://old.example/category/rain/">rain</a>.</p>', cat('rain')),
-        post(2, 'New', '<p><a href="https://old.example/category/clay/">Clay</a>.</p>', cat('clay'))
+        post(2, 'New', '<p><a href="https://old.example/category/clay/">Clay</a> and <a href="https://old.example/category/rain/">Rain</a>.</p>', cat('clay'))
       ]),
       pages(first)
     );
     const plan = planPostImport(first, again, '2026-11-24');
     expect(plan.posts.map((p) => [p.title, !!p.existing])).toEqual([['Old', true], ['New', false]]);
-    const clay = { url: 'https://old.example/category/clay/', posts: 1, to: '/blog/category/clay/' };
+    // The links to the categories' archives go to the website's own (#2278): clay's, which a new post brings whichever
+    // is chosen, and rain's, which is there only when the post already here is updated: skipping it, the index.
+    const clayLink = { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'clay' } };
+    const rainLink = { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'rain' } };
+    const linksIn = (chosen: typeof plan, title: string) => chosen.posts.find((p) => p.title === title)!.body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [sp.link] : []));
+    expect(linksIn(selectPlan(plan, 'skip'), 'New')).toEqual([clayLink, { type: 'collection', target: 'posts' }]);
+    expect(linksIn(selectPlan(plan, 'update'), 'New')).toEqual([clayLink, rainLink]);
+    expect(linksIn(selectPlan(plan, 'update'), 'Old')).toEqual([{ type: 'url', target: 'https://old.example/about/team/' }, rainLink]);
     const skip = selectPlan(plan, 'skip');
-    expect(skip.oldSiteLinks).toEqual([clay]);
+    expect(skip.oldSiteLinks).toEqual([]);
     expect(skip.archiveRedirects).toEqual([{ from: '/category/clay/', to: '/blog/category/clay/' }]);
     const update = selectPlan(plan, 'update');
-    expect(update.oldSiteLinks).toEqual([{ url: 'https://old.example/about/team/', posts: 1 }, clay, { url: 'https://old.example/category/rain/', posts: 1, to: '/blog/category/rain/' }]);
+    expect(update.oldSiteLinks).toEqual([{ url: 'https://old.example/about/team/', posts: 1 }]);
     expect(update.archiveRedirects).toEqual([
       { from: '/category/rain/', to: '/blog/category/rain/' },
       { from: '/category/clay/', to: '/blog/category/clay/' }
@@ -1379,11 +1393,12 @@ describe('reading a WordPress export: statuses, dates and links', () => {
       { from: '/category/events/programmes/', to: '/blog/category/programmes/' }
     ]);
     expect(plan.archiveRedirectsLost).toEqual([]);
-    // The link to a category under another is sent on too, as the review lists it, skipping or updating.
-    const linked = [{ url: 'https://old-poolside.example/reading/category/events/programmes/', posts: 1, to: '/blog/category/programmes/' }];
-    expect(plan.oldSiteLinks).toEqual(linked);
-    expect(selectPlan(plan, 'skip').oldSiteLinks).toEqual(linked);
-    expect(selectPlan(plan, 'update').oldSiteLinks).toEqual(linked);
+    // The old address of a category under another is sent on too, and the post's link to it goes to the category's
+    // archive on the website (#2278), so the review no longer lists it, skipping or updating.
+    expect(plan.posts[0].body).toEqual([{ type: 'p', spans: [{ text: 'See ' }, { text: 'the programmes', link: { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'programmes' } } }, { text: '.' }] }]);
+    expect(plan.oldSiteLinks).toEqual([]);
+    expect(selectPlan(plan, 'skip').oldSiteLinks).toEqual([]);
+    expect(selectPlan(plan, 'update').oldSiteLinks).toEqual([]);
     expect(postImportPreview('r', plan)).toMatchObject({ redirects: 1, redirectsLost: 0, archiveRedirects: { kept: 3, pending: 0, lost: [] } });
     const rules = generateHostRedirects(publishedState(after))!;
     const route = plan.posts[0].route;
@@ -1419,15 +1434,16 @@ describe('reading a WordPress export: statuses, dates and links', () => {
       ])
     });
     // With the earlier post read again alongside a new one, skipping or updating, every archive link the new post keeps
-    // (the category's own, met twice, and the one under another) is sent on.
+    // (the category's own, met twice, and the one under another) goes to the category's archive on the website.
     const again = planPostImport(after, await readWordPress(wxr([export_item, linking('')], installed), pages(after), undefined, known), '2026-11-24');
-    const sentOn = [
-      { url: 'https://old-poolside.example/reading/category/events/workshops/', posts: 1, to: '/blog/category/workshops/' },
-      { url: 'https://old-poolside.example/reading/category/workshops/', posts: 1, to: '/blog/category/workshops/' }
-    ];
     expect(again.posts.map((pp) => !!pp.existing)).toEqual([true, false]);
-    expect(selectPlan(again, 'skip').oldSiteLinks).toEqual(sentOn);
-    expect(selectPlan(again, 'update').oldSiteLinks).toEqual(expect.arrayContaining(sentOn));
+    const workshops = { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'workshops' } };
+    expect(again.posts[1].body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((sp) => (sp.link ? [[sp.text, sp.link]] : []))).toEqual([
+      ['workshops', workshops],
+      ['events', workshops]
+    ]);
+    expect(selectPlan(again, 'skip').oldSiteLinks.filter((l) => l.url.includes('/category/'))).toEqual([]);
+    expect(selectPlan(again, 'update').oldSiteLinks.filter((l) => l.url.includes('/category/'))).toEqual([]);
 
     // Published in another folder, the old addresses are outside the website: the review says none can be kept.
     const elsewhere = at('https://old-poolside.example/library');
@@ -1440,7 +1456,9 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     );
     expect(away.posts[0].notes).toContain('Its old address (/reading/2025/12/december-reading-list/) can’t keep working, because it is outside /library/, where the website is published.');
     expect(postImportPreview('r', away)).toMatchObject({ redirects: 0, redirectsLost: 1, archiveRedirects: { kept: 0, lost: expect.arrayContaining([{ from: '/reading/tag/night-reading/', reason: expect.any(String) }]) } });
-    expect(selectPlan(away, 'skip').oldSiteLinks).toEqual([{ url: 'https://old-poolside.example/reading/category/events/programmes/', posts: 1 }]);
+    // The post's link to the category goes to its archive on the website all the same, in the folder it is in (#2278).
+    expect(selectPlan(away, 'skip').oldSiteLinks).toEqual([]);
+    expect(away.posts[0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((sp) => sp.link)?.link).toEqual({ type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'programmes' } });
     // Read again with a new post, skipping lists only the addresses the new post's terms can't keep.
     const { after: awayAfter } = commit(elsewhere, await readWordPress(export_, pages(elsewhere)));
     const awayAgain = planPostImport(awayAfter, await readWordPress(wxr([export_item, linking('')], installed), pages(awayAfter), undefined, knownPosts(awayAfter)), '2026-11-24');
@@ -2710,7 +2728,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(after.collections).toEqual(s.collections);
   });
 
-  it('links pages and posts each way: a page’s link to a post goes to the post’s own old address, kept working for it', async () => {
+  it('links pages and posts each way: a page’s link to a post goes to the post’s entry, wherever the website is (#2278)', async () => {
     const s = site();
     const source = await read(
       wxr([
@@ -2731,38 +2749,103 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       { type: 'page', target: hours.id }
     ]);
     expect(plan.posts[0].notes).toEqual(['It links to the page “Hours”, which arrives as a draft: publish that page, or change the link, before the website is exported.']);
+    const winter = Object.values(after.collections.posts.entries).find((e) => e.title === 'Winter menu')!;
     const visitBody = (visit.nodes[visit.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
+    // The page's links to the posts go to their entries, by ID and by address, a query going with one as a post's does.
     expect(visitBody.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((x) => (x.link ? [x.link] : []))).toEqual([
-      { type: 'url', target: 'https://old.example/2020/spring-menu/?utm_source=page' },
-      { type: 'url', target: 'https://old.example/2020/winter-menu/' },
+      { type: 'entry', target: spring.id, query: '?utm_source=page' },
+      { type: 'entry', target: winter.id },
       { type: 'page', target: hours.id }
     ]);
+    // The website sends them to the posts' pages, under the folder it is published in too, never to the old site.
+    expect(resolveLink({ type: 'entry', target: spring.id, query: '?utm_source=page' }, { state: after } as never)).toEqual({ href: '/blog/spring-menu/?utm_source=page' });
     const visitPlan = plan.pages.find((p) => p.title === 'Visit')!;
     expect(visitPlan.notes).toEqual([
       'The link “/?page_id=21#times” opens its page at the top: an imported page has no section “#times” to go to.',
-      'It links to the page “Hours”, which arrives as a draft: publish that page, or change the link, before the website is exported.'
+      'It links to the page “Hours”, which arrives as a draft: publish that page, or change the link, before the website is exported.',
+      'It links to “Winter menu”, which arrives as a draft: publish that post, or change the link, before the website is exported.'
     ]);
-    // The pages' links to the posts' old addresses are named in the review, with where each sends visitors.
-    expect(plan.oldSiteLinks).toEqual([
-      { url: 'https://old.example/2020/spring-menu/?utm_source=page', posts: 0, pages: 1, to: '/blog/spring-menu/', post: true },
-      { url: 'https://old.example/2020/winter-menu/', posts: 0, pages: 1, to: '/blog/winter-menu/', post: true, pending: true }
-    ]);
+    // Nothing of the pages' links is left on the old site.
+    expect(plan.oldSiteLinks).toEqual([]);
     // What each note warned of: the website can't be exported until Hours is published or the links change.
     expect(validateState(after).filter((d) => d.severity === 'error').map((d) => [d.code, d.owner])).toEqual([
+      ['LINK_TO_DRAFT', { kind: 'page', id: visit.id }],
       ['LINK_TO_DRAFT', { kind: 'page', id: visit.id }],
       ['LINK_TO_DRAFT', { kind: 'entry', id: spring.id }]
     ]);
   });
 
-  it('says a page’s link to a post already here waits once updating makes that post a draft, at its own old address too', async () => {
+  it('links a page to the categories’ and tags’ archives on the website, by their old addresses and queries (#2278)', async () => {
+    // Published under a folder of another host: nothing may lead back to the old site.
+    const s = applyOperations(site(), [{ type: 'site.update', baseUrl: 'https://new.example/staging' }]).state;
+    const terms = '<category domain="category" nicename="soil"><![CDATA[Soil]]></category><category domain="post_tag" nicename="nitrogen"><![CDATA[Nitrogen]]></category>';
+    const channel = '<wp:category><wp:term_id>3</wp:term_id><wp:category_nicename>soil</wp:category_nicename><wp:cat_name><![CDATA[Soil]]></wp:cat_name></wp:category>';
+    const source = await read(
+      wxr(
+        [
+          item(1, { title: 'Soil notes', link: 'https://old.example/2020/soil-notes/', 'wp:status': 'publish', 'wp:post_date': '2020-03-01 00:00:00' }, '<p>Notes.</p>') + terms,
+          page(
+            20,
+            live('Visit', 'visit', 'https://old.example/visit/'),
+            '<p><a href="/?cat=3">Soil</a>, <a href="https://old.example/tag/nitrogen/">nitrogen</a>, <a href="/?p=1">the notes</a>, <a href="/?cat=99">another</a>, <a href="/?cat=3&amp;paged=2">older soil</a> and <a href="https://partner.example/category/soil/">a partner</a>.</p>'
+          )
+        ],
+        channel
+      ),
+      s
+    );
+    // The reader keeps the address as written: only the plan knows whether the website has the archive.
+    expect(source.pages![0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.text === 'Soil')!.link).toEqual({ type: 'url', target: 'https://old.example/?cat=3' });
+    const { plan, after } = commit(s, source);
+    const visit = at(after, '/visit/')!;
+    const notes = Object.values(after.collections.posts.entries)[0];
+    const body = (visit.nodes[visit.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
+    expect(body.flatMap((b) => ('spans' in b ? b.spans : [])).flatMap((x) => (x.link ? [[x.text, x.link]] : []))).toEqual([
+      ['Soil', { type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil' } }],
+      ['nitrogen', { type: 'collection', target: 'posts', term: { taxonomy: 'tags', id: 'nitrogen' } }],
+      ['the notes', { type: 'entry', target: notes.id }],
+      // A category the export doesn't name, and a later page of an archive, stay the old site's.
+      ['another', { type: 'url', target: 'https://old.example/?cat=99' }],
+      ['older soil', { type: 'url', target: 'https://old.example/?cat=3&paged=2' }],
+      // Another site's archive at the same path is that site's.
+      ['a partner', { type: 'url', target: 'https://partner.example/category/soil/' }]
+    ]);
+    expect(resolveLink({ type: 'collection', target: 'posts', term: { taxonomy: 'tags', id: 'nitrogen' } }, { state: after } as never)).toEqual({ href: '/blog/tag/nitrogen/' });
+    expect(plan.oldSiteLinks.map((l) => l.url)).toEqual(['https://old.example/?cat=3&paged=2', 'https://old.example/?cat=99']);
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('links a later export’s page to the archive of a category an earlier import brought (#2278)', async () => {
+    const s = site();
+    const soil = '<category domain="category" nicename="soil"><![CDATA[Soil]]></category>';
+    const first = commit(s, await read(wxr([item(1, { title: 'Soil notes', link: 'https://old.example/2020/soil-notes/', 'wp:status': 'publish', 'wp:post_date': '2020-03-01 00:00:00' }, '<p>Notes.</p>') + soil]), s)).after;
+    const { after } = commit(first, await read(wxr([page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="https://old.example/category/soil/">soil</a>.</p>')]), first));
+    const visit = at(after, '/visit/')!;
+    const body = (visit.nodes[visit.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
+    expect(body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'collection', target: 'posts', term: { taxonomy: 'categories', id: 'soil' } });
+    // Another site's category of the same name is another category: its link stays that site's.
+    const other = commit(first, await read(wxr([page(30, live('Partners', 'partners', 'https://second.example/partners/'), '<p>See <a href="https://second.example/category/soil/">soil</a>.</p>')], '<wp:base_blog_url>https://second.example</wp:base_blog_url>'), first)).after;
+    const partners = at(other, '/partners/')!;
+    const theirs = (partners.nodes[partners.rootIds[1]] as unknown as { props: { body: RichText } }).props.body;
+    expect(theirs.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'url', target: 'https://second.example/category/soil/' });
+  });
+
+  it('says a page’s link to a post already here waits once updating makes that post a draft (#2278)', async () => {
     const s = site();
     const post = (status: string) => item(1, { title: 'News', 'wp:post_name': 'news', link: 'https://old.example/blog/news/', 'wp:status': status, 'wp:post_date': '2020-01-01 00:00:00' }, '<p>Hello.</p>');
     const first = commit(s, await read(wxr([post('publish')]), s)).after;
     expect(Object.values(first.collections.posts.entries)[0].slug).toBe('news');
     const plan = planPostImport(first, await read(wxr([post('private'), page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="/blog/news/">the news</a>.</p>')]), first), '2026-11-24');
-    const row = (existing: 'skip' | 'update') => selectPlan(plan, existing).oldSiteLinks;
-    expect(row('skip')).toEqual([{ url: 'https://old.example/blog/news/', posts: 0, pages: 1, to: '/blog/news/', post: true }]);
-    expect(row('update')).toEqual([{ url: 'https://old.example/blog/news/', posts: 0, pages: 1, to: '/blog/news/', post: true, pending: true }]);
+    const news = Object.values(first.collections.posts.entries)[0];
+    // The page links to the post's entry, wherever the website is published, never the old site's address.
+    expect(plan.pages[0].sections.flat().flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'entry', target: news.id });
+    expect(selectPlan(plan, 'skip').oldSiteLinks).toEqual([]);
+    expect(selectPlan(plan, 'update').oldSiteLinks).toEqual([]);
+    expect(plan.pages[0].notes).toEqual(['It links to “News”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.']);
+    // A page already here, updated, is told so too.
+    const both = commit(first, await read(wxr([post('publish'), page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>Hello.</p>')]), first)).after;
+    const again = planPostImport(both, await read(wxr([post('private'), page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="/blog/news/">the news</a>.</p>')]), both), '2026-11-24');
+    expect(selectPlan(again, 'update').pages[0]).toMatchObject({ existing: expect.anything(), notes: expect.arrayContaining(['It links to “News”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.']) });
   });
 
   it('knows the pages of an export imported before, wherever they are now, and skipping them leaves them as they are', async () => {
@@ -2830,7 +2913,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
       s
     );
     expect(source.posts[0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'page', target: s.site.homePageId });
-    expect(source.pages![0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'url', target: 'https://old.example/?p=7' });
+    expect(source.pages![0].body.flatMap((b) => ('spans' in b ? b.spans : [])).find((x) => x.link)!.link).toEqual({ type: 'entry', target: 'post:wp:7' });
   });
 
   it('keeps a long page’s text in sections that each hold it, says what a page’s text can’t keep, and cuts what is past them', async () => {

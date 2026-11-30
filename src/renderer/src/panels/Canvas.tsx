@@ -19,7 +19,7 @@ import { appliedSteps, errorComponent, revertStep, stillNewest } from '../lib/pr
 import { acceptMessage, newSessionId, postToFrame, staleFor, viewAfter, type BridgeMessage, type FrameView } from '../lib/bridge';
 import { bindDescOf, chainOf, descOrNull, selectedTextsOf, emptyAreaOf, measuredRects, pointedAt, rectList, sameRects, slotBoxes, spaceSizes, spacingOf, type FrameEmptyArea, type FrameSpacing, type SlotBox } from '../lib/payload';
 import { blocksFromDom, richDom } from '../lib/richtext';
-import { collectionIndexRoutes } from '@shared/archives';
+import { collectionIndexRoutes, linkRoutes } from '@shared/archives';
 import { dropAt, dropReaches, moveIndex, shownOrder } from '../lib/reorder';
 import { dropLineBox, edgeSpeed, type EdgeView } from '../lib/edge-scroll';
 import { createPageGate, failedWithRevision, gatedPick, PAGE_CATCH_UP_MS, type PageGate, type SeenFailure } from '../lib/page-gate';
@@ -1437,7 +1437,8 @@ export function Canvas() {
           // Rich text arrives as a copy of its structure (marks, lists and links included), plain text as a string.
           const dom = p.rich !== undefined ? richDom(p.rich) : null;
           const live = getState().snapshot?.state;
-          const rich = dom ? blocksFromDom(dom, live?.pages ?? {}, undefined, live ? collectionIndexRoutes(live) : {}) : null;
+          // Links to entries' pages and terms' archives read back as what they were stored as (#2278).
+          const rich = dom ? blocksFromDom(dom, live?.pages ?? {}, undefined, live ? collectionIndexRoutes(live) : {}, live ? linkRoutes(live) : {}) : null;
           // Plain text of any length the page could send is held to its field's own limit when it is saved (#1447).
           const value = rich ? rich.blocks : p.rich === undefined && typeof p.text === 'string' ? p.text : null;
           if (rich?.droppedLinks) {
@@ -1476,7 +1477,7 @@ export function Canvas() {
           // linked: the field keeps it, and says what is wrong, until it names somewhere the site can link to.
           if (!pendingEdits.current.has(String(p.editId)) || typeof p.href !== 'string') break;
           const live = getState().snapshot?.state;
-          const problem = inlineLinkProblem(p.href.slice(0, 2000), live?.pages ?? {}, live ? collectionIndexRoutes(live) : {});
+          const problem = inlineLinkProblem(p.href.slice(0, 2000), live?.pages ?? {}, live ? collectionIndexRoutes(live) : {}, live ? linkRoutes(live) : {});
           post('linkChecked', { check: p.check, ...(problem ? { problem } : {}) });
           break;
         }
