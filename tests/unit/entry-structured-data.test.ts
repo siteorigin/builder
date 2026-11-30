@@ -10,7 +10,7 @@ import { publishedState } from '@generator/index';
 import type { GraphNode, SeoGraph } from '@generator/seo-graph';
 import { applyOperations } from '@engine/apply';
 import { runSeoAudit } from '@engine/seo-audit';
-import { inspectEntryStructuredData } from '@shared/entry-structured-data';
+import { typePhrase, inspectEntryStructuredData } from '@shared/entry-structured-data';
 import { run, seoSite } from './fixtures/seo-site';
 
 const ROOT = 'https://example.com/studio/';
@@ -261,6 +261,24 @@ describe('what an entry’s page is about', () => {
     const back = run(as('Event'), { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', structuredType: null } as EditOperation);
     expect(back.collections.products.entries.en_bowl.seo?.structuredType).toBeUndefined();
     expect(entityOf(back, 'person')).toBeDefined();
+  });
+
+  it('describes a record as a creative work by its own words and no facts, claiming no creator', () => {
+    const s = run(products({ type: 'CreativeWork', byPublisher: true }), { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', excerpt: 'A bowl thrown for a harbour kitchen.' } as EditOperation);
+    expect(entities(s)).toEqual([
+      { '@type': 'CreativeWork', '@id': `${BOWL}#creativework`, name: 'Large serving bowl', description: 'A bowl thrown for a harbour kitchen.', mainEntityOfPage: { '@id': `${BOWL}#webpage` } }
+    ]);
+    expect(runSeoAudit(s).filter((f) => f.code.startsWith('SEO_ENTRY_STRUCTURED_DATA'))).toEqual([]);
+    expect(typePhrase('CreativeWork')).toBe('a creative work');
+    expect(() => fail(s, { type: 'collection.update', collectionId: 'products', structuredData: { type: 'CreativeWork', fields: { CreativeWork: {} } } } as unknown as EditOperation)).toThrow(/not a type whose facts are read from fields/);
+    // One product among the works is still sold by the publisher, and goes back to a creative work.
+    const mixed = run(s, { type: 'collection.update', collectionId: 'products', structuredData: { type: 'CreativeWork', byPublisher: true, currency: 'USD', fields: { Product: { price: 'retailPrice' } } } } as EditOperation);
+    const product = run(mixed, { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', structuredType: 'Product' } as EditOperation);
+    expect(entityOf(product, 'product')).toMatchObject({ offers: { seller: { '@id': `${ROOT}#organization` } } });
+    expect(entityOf(run(product, { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', structuredType: null } as EditOperation), 'creativework')).toBeDefined();
+    // And one work among products is a creative work by its own choice.
+    const own = run(products({ type: 'Product' }), { type: 'entry.update', collectionId: 'products', entryId: 'en_bowl', structuredType: 'CreativeWork' } as EditOperation);
+    expect(entities(own)).toEqual([expect.objectContaining({ '@type': 'CreativeWork', name: 'Large serving bowl' })]);
   });
 
   it('keeps an event out until it says when and where it is, and one that ends before it starts', () => {

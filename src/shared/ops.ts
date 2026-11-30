@@ -312,7 +312,7 @@ export const COLLECTION_STRUCTURED_DATA = z
   .nullable()
   .optional()
   .describe(
-    `What each entry's page is about for search engines and AI answer engines (JSON-LD): type is one of ${ENTRY_STRUCTURED_TYPES.join(', ')} (default: BlogPosting for posts, Article for another editorial collection, WebPage for a structured one, which claims no entity). The entity is named by the entry's title. fields names, for each type, the custom field (by name) each of its facts is read from: ${MAPPED_TYPES.map((t) => `${t} ${ENTRY_TYPE_FACTS[t].join('/')}`).join('; ')}. A price is a number or text field, availability an enum or text field holding a Schema.org availability (InStock, OutOfStock, PreOrder...), offerUrl a link or text field, startDate/endDate date or text fields, the rest text fields. currency is the three-letter code every price is in. byPublisher true says the entries are the site's publisher's own: it sells the products, provides the services and courses and organizes the events; only when the author says so, since a collection may list other people's. A Product needs a price and currency, a Service its service type, an Event its start and a venue or address, a LocalBusiness its address; until then only the web page is described. Replaces the whole setting; null removes it.`
+    `What each entry's page is about for search engines and AI answer engines (JSON-LD): type is one of ${ENTRY_STRUCTURED_TYPES.join(', ')} (default: BlogPosting for posts, Article for another editorial collection, WebPage for a structured one, which claims no entity; CreativeWork suits portfolio works and case studies, and takes no fields or publisher role). The entity is named by the entry's title. fields names, for each type, the custom field (by name) each of its facts is read from: ${MAPPED_TYPES.map((t) => `${t} ${ENTRY_TYPE_FACTS[t].join('/')}`).join('; ')}. A price is a number or text field, availability an enum or text field holding a Schema.org availability (InStock, OutOfStock, PreOrder...), offerUrl a link or text field, startDate/endDate date or text fields, the rest text fields. currency is the three-letter code every price is in. byPublisher true says the entries are the site's publisher's own: it sells the products, provides the services and courses and organizes the events; only when the author says so, since a collection may list other people's. A Product needs a price and currency, a Service its service type, an Event its start and a venue or address, a LocalBusiness its address; until then only the web page is described. Replaces the whole setting; null removes it.`
   );
 
 const COLLECTION_SETTINGS = {
@@ -408,7 +408,7 @@ export const ENTRY_STRUCTURED_TYPE = z
   .enum(ENTRY_STRUCTURED_TYPES)
   .nullable()
   .optional()
-  .describe("What this entry's page is about for search engines, where it differs from its collection's type (one service among products); its facts are read from that type's fields in the collection's structuredData. null goes back to the collection's type.");
+  .describe("What this entry's page is about for search engines, where it differs from its collection's type (one service among products); a type's facts, where it has any, are read from that type's fields in the collection's structuredData. null goes back to the collection's type.");
 
 /** An entry's details, as entry.create and entry.update take them. */
 const ENTRY_FIELDS = {

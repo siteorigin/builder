@@ -99,6 +99,14 @@ describe('starter collections', () => {
     });
   });
 
+  it('makes a projects collection whose entries are creative works', () => {
+    let s = createStarterState('business', 'Riverside Studio', false);
+    s = run(s, starterCollectionOps(s, 'projects')!.ops);
+    s = run(s, starterCollectionOps(s, 'projects')!.ops);
+    for (const id of ['projects', 'projects-2']) expect(s.collections[id].settings.structuredData).toEqual({ type: 'CreativeWork' });
+    expect(errors(s)).toEqual([]);
+  });
+
   it('gives the blog an address nothing else has when a page is at /blog/', () => {
     let s = createStarterState('business', 'Riverside Studio', false);
     s = run(s, [{ type: 'page.create', title: 'Blog', route: '/blog/' } as EditOperation]);

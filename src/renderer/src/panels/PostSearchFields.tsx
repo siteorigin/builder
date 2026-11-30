@@ -1,6 +1,6 @@
 import { useId } from 'react';
 import type { Collection, EntryDoc, EntrySeo, EntryStructuredType, ProjectState } from '@shared/types';
-import { ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, collectionEntryType, isEntryStructuredType } from '@shared/entry-structured-data';
+import { ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, ENTRY_TYPE_FACTS, collectionEntryType, isEntryStructuredType } from '@shared/entry-structured-data';
 import { hasDetailPages } from '@shared/collections';
 import { entryRoute } from '@shared/collections';
 import { publicUrl } from '@shared/public-url';
@@ -151,7 +151,7 @@ export function PostSearchFields({
           <Field
             label="Search engines read it as"
             controlId={ids && `${ids}-type`}
-            hint={isEntryStructuredType(seo.structuredType) ? `Its own choice. Its facts are read from the ${ENTRY_STRUCTURED_TYPE_LABELS[seo.structuredType].toLowerCase()} fields chosen in the ${collection.settings.name} settings.` : `As every ${noun} of ${collection.settings.name} is, set in its settings.`}
+            hint={isEntryStructuredType(seo.structuredType) ? (ENTRY_TYPE_FACTS[seo.structuredType].length ? `Its own choice. Its facts are read from the ${ENTRY_STRUCTURED_TYPE_LABELS[seo.structuredType].toLowerCase()} fields chosen in the ${collection.settings.name} settings.` : 'Its own choice.') : `As every ${noun} of ${collection.settings.name} is, set in its settings.`}
           >
             <select
               id={ids && `${ids}-type`}

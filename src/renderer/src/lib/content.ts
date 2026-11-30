@@ -109,7 +109,8 @@ export const STARTER_COLLECTIONS: readonly StarterCollection[] = [
         default: { type: 'none', target: '' }
       }
     },
-    taxonomies: { categories: { label: 'Categories', terms: {} } }
+    taxonomies: { categories: { label: 'Categories', terms: {} } },
+    structuredData: { type: 'CreativeWork' }
   },
   {
     id: 'testimonials',

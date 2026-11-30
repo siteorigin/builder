@@ -1116,9 +1116,9 @@ export interface EntrySeo {
 
 /**
  * The Schema.org entity an entry's page is about (shared/entry-structured-data.ts): an article or a blog posting, a
- * product, a service, an event, a person, a course, a local business, or nothing beyond the web page itself.
+ * product, a service, an event, a person, a course, a local business, a creative work, or nothing beyond the web page itself.
  */
-export type EntryStructuredType = 'Article' | 'BlogPosting' | 'Product' | 'Service' | 'Event' | 'Person' | 'Course' | 'LocalBusiness' | 'WebPage';
+export type EntryStructuredType = 'Article' | 'BlogPosting' | 'Product' | 'Service' | 'Event' | 'Person' | 'Course' | 'LocalBusiness' | 'CreativeWork' | 'WebPage';
 
 /** A fact an entry states for its entity, read from one of its custom fields. */
 export type EntryStructuredFact = 'price' | 'availability' | 'offerUrl' | 'serviceType' | 'areaServed' | 'startDate' | 'endDate' | 'venue' | 'address' | 'telephone' | 'jobTitle' | 'courseCode';
@@ -1141,7 +1141,7 @@ export interface CollectionStructuredData {
    * people's events or a dealer's shops.
    */
   byPublisher?: true;
-  fields?: Partial<Record<Exclude<EntryStructuredType, 'Article' | 'BlogPosting' | 'WebPage'>, Partial<Record<EntryStructuredFact, string>>>>;
+  fields?: Partial<Record<Exclude<EntryStructuredType, 'Article' | 'BlogPosting' | 'CreativeWork' | 'WebPage'>, Partial<Record<EntryStructuredFact, string>>>>;
 }
 
 export interface PageDoc extends NodeTree {

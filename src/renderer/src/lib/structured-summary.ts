@@ -225,7 +225,7 @@ function articleSection(node: GraphNode, text: Text, type: 'BlogPosting' | 'Arti
 
 /**
  * What a page or an entry's page is about (a service, a product, an event, a guide; an entry's person, course or local
- * business): what each is called, and the sentence that says it.
+ * business or creative work): what each is called, and the sentence that says it.
  */
 const ENTITIES: Record<string, { heading: string; what: string }> = {
   Service: { heading: 'Service', what: 'the service' },
@@ -234,7 +234,8 @@ const ENTITIES: Record<string, { heading: string; what: string }> = {
   HowTo: { heading: 'How-to guide', what: 'the how-to guide' },
   Person: { heading: 'Person', what: 'the person' },
   Course: { heading: 'Course', what: 'the course' },
-  LocalBusiness: { heading: 'Local business', what: 'the local business' }
+  LocalBusiness: { heading: 'Local business', what: 'the local business' },
+  CreativeWork: { heading: 'Creative work', what: 'the creative work' }
 };
 
 /** An offer's price, availability, address and seller, as rows of the entity it is of. */
