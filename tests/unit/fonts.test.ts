@@ -52,7 +52,7 @@ describe('imported fonts', () => {
 
   it('emits @font-face rules in the generated CSS, in a stable order', async () => {
     const { dir, s } = await make();
-    const r = await s.apply({ operations: [add(face('f2', '700')), add(face('f1', '100 900', 'italic', 'Brand Sans', 'woff'))] }, { label: 'Import fonts' });
+    const r = await s.apply({ operations: [add(face('f2', '700')), add(face('f1', '100 900', 'italic', 'Brand Sans', 'woff')), { type: 'token.set', tokenId: 'font.display', value: importedFontStack('Brand Sans') }] }, { label: 'Import fonts' });
     expect(r.ok).toBe(true);
     const css = readFileSync(join(dir, 'src/lib/siteorigin/styles/tokens.css'), 'utf8');
     expect(css).toContain("font-family: 'Brand Sans';");
@@ -64,6 +64,45 @@ describe('imported fonts', () => {
     expect(css.indexOf('brand-f1')).toBeLessThan(css.indexOf('brand-f2'));
     expect(css.indexOf('@font-face')).toBeLessThan(css.indexOf(':root'));
     expect(generateProject(s.state).get('src/lib/siteorigin/styles/tokens.css')).toBe(css);
+  });
+
+  it('leaves the rules of an unused imported family out of the site, and preloads the body and heading fonts in use (#2203)', async () => {
+    const { s } = await make();
+    await s.apply({ operations: [add(face('f1', '400')), add(face('f2', '700')), add(face('f3', '400', 'normal', 'Other'))] }, { label: 'Import' });
+    const html = () => generateProject(s.state).get('src/app.html')!;
+    const css = () => generateProject(s.state).get('src/lib/siteorigin/styles/tokens.css')!;
+    // Nothing names either family: no rules and no preload, whatever the library holds.
+    expect(css()).not.toMatch(/Brand Sans|Other/);
+    expect(html()).not.toContain('as="font"');
+    await s.apply({ operations: [{ type: 'token.set', tokenId: 'font.body', value: importedFontStack('Brand Sans') }, { type: 'token.set', tokenId: 'font.display', value: importedFontStack('Brand Sans') }] }, { label: 'Use font' });
+    expect(css()).toContain("font-family: 'Brand Sans';");
+    expect(css()).not.toContain("font-family: 'Other'");
+    expect(css()).not.toContain('brand-f3');
+    expect(html()).toContain('<link rel="preload" as="font" type="font/woff2" crossorigin href="%sveltekit.assets%/assets/brand-f1-1a2b3c4d.woff2" />');
+    expect(html().match(/as="font"/g)).toHaveLength(1);
+    expect(html().indexOf('as="font"')).toBeLessThan(html().indexOf('%sveltekit.head%'));
+  });
+
+  it('keeps a family the author\u2019s own stylesheet names (#2203)', async () => {
+    const { s } = await make();
+    await s.apply({ operations: [add(face('f1', '400'))] }, { label: 'Import' });
+    const css = (state: typeof s.state) => generateProject(state).get('src/lib/siteorigin/styles/tokens.css')!;
+    expect(css(s.state)).not.toContain('Brand Sans');
+    const named = { ...s.state, site: { ...s.state.site, globalCss: "h1 { font-family: 'Brand Sans', serif; }" } };
+    expect(css(named)).toContain("font-family: 'Brand Sans';");
+  });
+
+  it('preloads only the upright, basic-Latin .woff2 face that draws the weight (#2203)', async () => {
+    const { s } = await make();
+    const sub = (id: string, range: string): AssetRecord => ({ ...face(id, '400'), fontSource: { package: 'p', license: 'MIT', notice: 'n', unicodeRange: range } as AssetRecord['fontSource'] });
+    await s.apply({ operations: [add(face('i1', '400', 'italic')), add(sub('cy', 'U+0400-045F')), add(sub('la', 'U+0000-00FF')), { type: 'token.set', tokenId: 'font.body', value: importedFontStack('Brand Sans') }] }, { label: 'Import' });
+    const html = generateProject(s.state).get('src/app.html')!;
+    expect(html).toContain('assets/brand-la-1a2b3c4d.woff2"');
+    expect(html.match(/as="font"/g)).toHaveLength(1);
+    // The regular weight is only a .woff while a bold .woff2 exists: the bold is never preloaded for it.
+    const mixed = await make();
+    await mixed.s.apply({ operations: [add(face('r', '400', 'normal', 'Brand Sans', 'woff')), add(face('b', '700')), { type: 'token.set', tokenId: 'font.body', value: importedFontStack('Brand Sans') }] }, { label: 'Import' });
+    expect(generateProject(mixed.s.state).get('src/app.html')).not.toContain('as="font"');
   });
 
   it('emits nothing for a project without imported fonts', () => {
