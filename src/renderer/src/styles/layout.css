@@ -94,6 +94,8 @@
   .dock-tab { position: relative; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: var(--r-sm); border: 0; background: transparent; color: var(--text-2); font-weight: 500; transition: background 120ms, color 120ms; }
   /* The focus outline sits on the tab, clear of the selected tab's underline below it. */
   .dock-tab:focus-visible { outline-offset: 0; }
+  /* The Project tab's open-task count: a small pill that leaves the label where it is. */
+  .dock-tab-count { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--hover); color: var(--text-2); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }
   .dock-tab svg { width: 14px; height: 14px; }
   .dock-tab:hover { color: var(--text); background: var(--hover); }
   .dock-tab[aria-selected='true'] { color: var(--text); background: transparent; }

@@ -1,3 +1,4 @@
+import { projectTasks } from '@shared/tasks';
 import { runsOnNode } from '@shared/deploy-target';
 import { Fragment, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { ChevronRight, CircleAlert, CircleCheck, Cloud, Copy, FolderCode, Globe, Info, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
@@ -17,6 +18,7 @@ import { openContentMatch } from './FindReplace';
 import { searchSocketNote, websiteFormNotes, websiteFormProblems, websiteTrees } from '@engine/validate';
 import { publishedState } from '@generator/index';
 import { destinationLabel, entryTextDestination, noteState } from '../lib/destinations';
+import { showProjectTasks } from '../lib/project-tasks';
 import { openEditorDestination } from '../lib/open-destination';
 import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, uncheckedAddresses, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { auditForHealth } from '../lib/seo-health';
@@ -604,6 +606,7 @@ export function ExportModal() {
   const state = useStore((s) => s.snapshot?.state);
   // What the website export publishes, worked out the way the export itself does.
   const plan = useMemo(() => (state ? publicationPlan(state) : null), [state]);
+  const openTasks = state ? projectTasks(state).filter((t) => !t.done).length : 0;
   const draftLinks = plan?.draftLinks ?? [];
   const draftTargets = new Set(draftLinks.map((l) => l.pageId ?? `entry:${l.entryId}`)).size;
   // The starter's sample contact details the website would publish: reviewed, apart from those kept on purpose.
@@ -1255,6 +1258,15 @@ export function ExportModal() {
               </div>
             )}
             {state && <VisitorReview forms={formNotes} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
+            {openTasks > 0 && (
+              <p className="export-health" data-testid="export-tasks-summary">
+                <span id="export-tasks-line">{openTasks === 1 ? '1 open task is still on your project to-do list.' : `${openTasks} open tasks are still on your project to-do list.`}</span>
+                <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-tasks-line" onClick={() => (setState({ modal: null }), showProjectTasks(false))}>
+                  View tasks
+                  <ChevronRight size={13} aria-hidden />
+                </button>
+              </p>
+            )}
             {health && <HealthSummary notes={health} disabled={locked} />}
             {plan && pagesText?.long && <PageLists published={plan.published} drafts={plan.drafts} />}
             {history}
