@@ -95,11 +95,12 @@ function EntryValueField({
   // Text saves as the author pauses (see AutosaveFields): its commit never skips a value that looks like the one shown,
   // which can be behind a save still on its way.
   const text = schema.type === 'string' || schema.type === 'richtext';
-  // A number the entry never gave, left at a default the site does not show (zero), is empty with the zero greyed in:
-  // typing 0 gives the entry a zero of its own, which its card and page show (#2227).
-  const blank = schema.type === 'number' && !given && !(typeof value === 'number' && Number.isFinite(value) && value !== 0);
+  // A number the entry never gave, left at a default of zero (or none), which the site does not show, is empty with the
+  // zero greyed in: typing 0 gives the entry a zero of its own, which its card and page show (#2227). Emptying one the
+  // entry gave takes it back to its default.
+  const blank = schema.type === 'number' && !given && (value === 0 || value === undefined || value === null);
   const shown = blank ? '' : value;
-  return <ScalarField schema={schema as ScalarPropSchema} value={shown} placeholder={blank ? '0' : undefined} state={state} onChange={(v, edit) => (!text && JSON.stringify(v) === JSON.stringify(shown) && !edit?.operations.length ? undefined : set(name, v, label, edit))} />;
+  return <ScalarField schema={schema as ScalarPropSchema} value={shown} placeholder={blank ? '0' : undefined} clearable={given} state={state} onChange={(v, edit) => (!text && JSON.stringify(v) === JSON.stringify(shown) && !edit?.operations.length ? undefined : set(name, v, label, edit))} />;
 }
 
 /**

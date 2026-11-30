@@ -119,5 +119,18 @@ describe.skipIf(!browserInstalled)('a number an entry never gave (#2227)', { tim
     expect(await page.getByLabel('Open seats').inputValue()).toBe('0');
     expect(await page.getByLabel('Places').inputValue()).toBe('12');
     expect(await page.getByLabel('Places').getAttribute('placeholder')).toBeNull();
+    // Emptying a default it never gave sends nothing: the default comes back.
+    await page.getByLabel('Places').fill('');
+    await page.getByLabel('Places').press('Enter');
+    expect(await sets()).toEqual([]);
+  });
+
+  it('takes a number the entry gave back to its default when it is emptied', async () => {
+    await mount(site({ seats: 0, places: 8 }));
+    for (const [label, name] of [['Open seats', 'seats'], ['Places', 'places']]) {
+      await page.getByLabel(label).fill('');
+      await page.getByLabel(label).press('Enter');
+      expect((await sets()).at(-1)).toEqual([name, null]);
+    }
   });
 });

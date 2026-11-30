@@ -277,8 +277,9 @@ describe('collection loops', () => {
     expect(errors(s)).toEqual([]);
     const paragraphs = (html: string) => [...html.matchAll(/<p[^>]*>([^<]*)<\/p>/g)].map((m) => m[1]);
     // The Old Mill is sold out; Dockside never said, and shows no paragraph for it.
-    const before = paragraphs(await serverHtml(generateProject(publishedState(s)), 'loops-zero-'));
-    expect(before.filter((t) => t === '0')).toHaveLength(1);
+    const html = await serverHtml(generateProject(publishedState(s)), 'loops-zero-');
+    expect(html).toContain('Dockside Offices');
+    expect(paragraphs(html).filter((t) => t === '0')).toHaveLength(1);
     const unset = run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_mill', values: { seats: null } });
     expect(paragraphs(await serverHtml(generateProject(publishedState(unset)), 'loops-zero2-')).filter((t) => t === '0')).toHaveLength(0);
   });
