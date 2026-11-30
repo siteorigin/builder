@@ -626,7 +626,9 @@ export const BROWSE_SVELTE = String.raw`<script>
 	// A number filter whose minimum is above its maximum is a mistake to point out, not a search that found nothing.
 	const reversed = $derived(controls.filters.filter((f) => f.kind === 'range' && above(bound(min[f.key]), bound(max[f.key]))));
 	// While one is, nothing is listed, whether or not the entries have loaded.
-	const found = $derived(!active ? null : reversed.length ? [] : entries ? browse(only ? entries.filter((e) => only.includes(e.i)) : entries, controls, criteria, locale) : null);
+	// The entries the controls find among: those at the places given in only, worked out once each time they change.
+	const among = $derived(entries && only ? ((keep) => entries.filter((e) => keep.has(e.i)))(new Set(only)) : entries);
+	const found = $derived(!active ? null : reversed.length ? [] : among ? browse(among, controls, criteria, locale) : null);
 	const sorts = $derived(sortChoices(controls, text(), fill));
 	// A range is often reversed only until its number is typed in full, so it is pointed out once the typing pauses.
 	const pointed = $derived(reversed.filter((f) => f.key !== typing));
