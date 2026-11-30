@@ -32,6 +32,7 @@
  */
 import { isFileAddress, routeUrl } from '@shared/routes';
 import { siteMount } from '@shared/crawler-policy';
+import { siteNoindex } from '@shared/seo';
 import { encodedSuffix, isExternalRedirect, resolveRedirects } from '@shared/redirects';
 import type { ProjectState, RedirectHost, SiteDoc } from '@shared/types';
 import { runsOnNode } from '@shared/deploy-target';
@@ -60,6 +61,14 @@ export const BASELINE_SECURITY_HEADERS: ReadonlyArray<readonly [string, string]>
   ['X-Frame-Options', 'SAMEORIGIN'],
   ['Permissions-Policy', 'camera=(), microphone=(), geolocation=()']
 ];
+
+/** What a site hidden from search engines as a whole (SiteDoc.noindex) sends with every file, PDFs and images too. */
+export const NOINDEX_HEADER: readonly [string, string] = ['X-Robots-Tag', 'noindex'];
+
+/** The headers every route of the site gets: the baseline, and noindex while the whole site is hidden from search. */
+function routeHeaders(site: Pick<SiteDoc, 'noindex'>): ReadonlyArray<readonly [string, string]> {
+  return siteNoindex(site) ? [...BASELINE_SECURITY_HEADERS, NOINDEX_HEADER] : BASELINE_SECURITY_HEADERS;
+}
 
 /** The host the site's redirect rules are written for: Cloudflare Pages unless it names another. */
 export function redirectHost(site: Pick<SiteDoc, 'redirectHost'>): RedirectHost {
@@ -137,9 +146,9 @@ export function generateHostHeaders(state: ProjectState): string {
     `${siteMount(state.site)}${IMMUTABLE_DIR}*`,
     `  Cache-Control: ${IMMUTABLE_CACHE_CONTROL}`,
     '',
-    '# Baseline browser security and privacy headers for every route of the site.',
+    siteNoindex(state.site) ? '# Baseline browser security and privacy headers for every route of the site, and the site hidden from search engines.' : '# Baseline browser security and privacy headers for every route of the site.',
     `${siteMount(state.site)}/*`,
-    ...BASELINE_SECURITY_HEADERS.map(([key, value]) => `  ${key}: ${value}`)
+    ...routeHeaders(state.site).map(([key, value]) => `  ${key}: ${value}`)
   ].join('\n') + '\n';
 }
 
@@ -168,7 +177,7 @@ export function generateVercelConfig(state: ProjectState): string | null {
   const mount = siteMount(state.site);
   const headers = [{ source: `${mount}${IMMUTABLE_DIR}(.*)`, headers: [{ key: 'Cache-Control', value: IMMUTABLE_CACHE_CONTROL }] },
     // Under a sub-path the mount's own address, served without a trailing slash, takes the headers too.
-    { source: mount ? `${mount}(/.*)?` : '/(.*)', headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
+    { source: mount ? `${mount}(/.*)?` : '/(.*)', headers: routeHeaders(state.site).map(([key, value]) => ({ key, value })) }
   ];
   if (!rules.length) return JSON.stringify({ headers }, null, '\t') + '\n';
   // Vercel matches the address as given, so each old address has a rule for each way it is asked for (spellings).

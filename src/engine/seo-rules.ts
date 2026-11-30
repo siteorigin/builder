@@ -10,7 +10,7 @@
  */
 import type { EditorDestination } from '@shared/api';
 import type { EffectiveSeo, SeoFinding, SeoPillar } from '@shared/seo';
-import { checkCanonicalUrl, seoText } from '@shared/seo';
+import { checkCanonicalUrl, seoText, siteNoindex } from '@shared/seo';
 import { lengthStatus, rangeFor, serpLength } from '@shared/serp';
 import type { Collection, EntryDoc, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { slotChildren } from '@shared/types';
@@ -496,6 +496,8 @@ const agenticDiscovery: SeoAuditRule = {
   check({ state, documents }) {
     // An index the author turned off is their choice, and is never reported.
     if (!agentDiscovery(state.site).llmsTxt) return [];
+    // So is hiding the whole site from search engines (Site visibility), which leaves llms.txt out on purpose.
+    if (siteNoindex(state.site)) return [];
     // A collection's index the website publishes is listed too (generator/llms.ts).
     if (documents.some((d) => d.visibility.llms) || listedDocuments(state).length) return [];
     return [

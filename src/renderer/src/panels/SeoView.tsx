@@ -6,7 +6,7 @@ import { ArrowLeft, Check, EyeOff, FileText, Info, LayoutList, Lock, X, House, N
 import { publicUrl } from '@shared/public-url';
 import { inspectPageStructuredData, PAGE_STRUCTURED_TYPE_LABELS } from '@shared/page-structured-data';
 import type { ProjectState } from '@shared/types';
-import type { SeoSubject } from '@shared/seo';
+import { siteNoindex, type SeoSubject } from '@shared/seo';
 import { commitOps, getState, leaveSeoView, setState, useStore } from '../store';
 import { archiveOwnDescription, seoDocument, seoDocuments, seoSubjectKey, type ArchiveViewSubject, type SeoDocument, type SeoViewSubject } from '../lib/seo-view';
 import { seoOverviewOnce, seoOverviewProblems, type SeoImageStatus, type SeoOverviewLevel, type SeoOverviewProblem, type SeoOverviewRow, type SeoOverviewText } from '../lib/seo-overview';
@@ -217,10 +217,12 @@ function Status({ tone, children, className = '' }: { tone: 'warn' | 'note' | 'o
 }
 
 /** Whether search engines may list a document, in words. */
-function listing(r: SeoOverviewRow): { tone: 'warn' | 'ok' | 'quiet'; label: string } {
+function listing(r: SeoOverviewRow, siteHidden: boolean): { tone: 'warn' | 'ok' | 'quiet'; label: string } {
   // Short, under a column already named "Search engines"; the row's first cell says what it means for search results.
   if (r.noindex) return { tone: r.home ? 'warn' : 'quiet', label: 'Hidden' };
   if (r.draft) return { tone: 'quiet', label: 'Draft' };
+  // The whole site is hidden from search engines (Site visibility), whatever the document says itself.
+  if (siteHidden) return { tone: 'quiet', label: 'Site hidden' };
   if (!r.listed) return { tone: 'quiet', label: 'Off the website' };
   // Allowed, not known to be: whether a search engine has listed it is beyond the editor.
   return { tone: 'ok', label: 'Can be listed' };
@@ -296,7 +298,7 @@ function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: 
           </thead>
           <tbody>
             {rows.map((r) => {
-              const listed = listing(r);
+              const listed = listing(r, siteNoindex(state.site));
               const imageMissing = r.image === 'none' || r.image === 'gone';
               const summary = rowSummary(r);
               const where = r.collection ? `${r.collection} · ${r.address}` : r.address;

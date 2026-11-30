@@ -41,7 +41,7 @@ import { reviewRecords } from '@shared/translation-review';
 import { builtInLanguage } from '@shared/built-in-language';
 import { ownVisitorTextFor, resolveVisitorText, visitorTextLanguage, VISITOR_TEXT_KEYS, VISITOR_TEXT_LANGUAGES, type VisitorTextKey } from '@shared/visitor-text';
 import { normalizeRoute } from '@shared/routes';
-import { seoText } from '@shared/seo';
+import { seoText, siteNoindex } from '@shared/seo';
 import { themeUpdateNote, themeUpdatesSummary } from './theme-update';
 import { codePartReach, type CodePartTexts } from './scope';
 import type { Diagnostic } from '@engine/validate';
@@ -490,6 +490,8 @@ export function projectSummary(state: ProjectState, revision: number) {
       // language and leads to it.
       // Its ways on (site.update notFoundSearch, notFoundLinks): the search box shows only while a published page runs the site's search.
       notFoundPage: { ...notFoundPageSummary(state), ...notFoundRecoverySummary(state) },
+      // The whole site hidden from search engines (site.update noindex): every page says noindex whatever its own setting.
+      ...(siteNoindex(state.site) ? { hiddenFromSearchEngines: true } : {}),
       // What the website offers AI agents beside its pages (site.update llmsTxt, llmsFull, markdownMirrors, llmsSummary, webmcp).
       ...agentDiscoverySummary(state.site),
       // Which search Site search runs, once it is not the site's own index (site.update search).

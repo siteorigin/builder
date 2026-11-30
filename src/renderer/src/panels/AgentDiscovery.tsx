@@ -3,6 +3,7 @@ import type { ProjectState, SiteDoc } from '@shared/types';
 import { agentDiscovery, LLMS_FULL_FILE, LLMS_TXT_FILE, MARKDOWN_MIRROR_FILE } from '@shared/llms';
 import { publicUrl } from '@shared/public-url';
 import { webMcpOn } from '@shared/webmcp';
+import { siteNoindex } from '@shared/seo';
 import { blocksAiReaders, crawlerRules } from '@shared/crawler-policy';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { generateLlmsTxt } from '@generator/llms';
@@ -49,6 +50,11 @@ export function AgentDiscoveryFields({ state, onChange }: { state: ProjectState;
   const aiBlocked = blocksAiReaders(crawlerRules(site));
   return (
     <>
+      {siteNoindex(site) && (
+        <div className="field-hint" data-testid="agents-site-hidden">
+          Site visibility hides the whole site from search engines, so llms.txt, llms-full.txt and the Markdown copies aren’t written. These settings are kept for when it’s turned off.
+        </div>
+      )}
       {aiBlocked && (
         <div className="field-hint" data-testid="agents-ai-blocked">
           Crawlers asks AI search and AI assistant crawlers to stay away from this site, so the page index is off unless you turn it on.

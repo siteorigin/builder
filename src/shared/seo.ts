@@ -6,8 +6,14 @@
  * same answer.
  */
 import type { ArchiveTerm } from './archives';
-import type { AssetRecord } from './types';
+import type { AssetRecord, SiteDoc } from './types';
 import type { Diagnostic, EditorDestination } from './api';
+
+/**
+ * Whether the whole site asks search engines not to list it (SiteDoc.noindex, Site visibility): every page, entry and
+ * archive says noindex, and the sitemap and the files for AI agents are left out. Each document's own setting is kept.
+ */
+export const siteNoindex = (site: Pick<SiteDoc, 'noindex'> | undefined): boolean => site?.noindex === true;
 
 /** A document of the website that has metadata of its own: a page, or a collection entry. */
 export type SeoSubject = { kind: 'page'; pageId: string } | { kind: 'entry'; collectionId: string; entryId: string };
