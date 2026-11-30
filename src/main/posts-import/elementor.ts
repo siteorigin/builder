@@ -47,8 +47,17 @@ const buttonOf = (label: string, link: unknown): SoButton | null => {
 /** A heading's text as HTML, its own links taken out when the heading links somewhere as a whole. */
 const unlinked = (html: string) => html.replace(/<\/?a\b[^<>]*>/gi, '');
 
-/** HTML without its comments: one left open would otherwise hide every widget after it. */
-const uncommented = (html: string) => html.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+/** HTML without a comment it leaves open at its end, which would otherwise hide every widget after it. */
+const uncommented = (html: string) => {
+  const open = html.lastIndexOf('<!--');
+  return open >= 0 && html.indexOf('-->', open + 4) < 0 ? html.slice(0, open) : html;
+};
+
+/** Plain words as HTML a post's reader leaves as written: its brackets never read as shortcodes. */
+const unbracketed = (html: string) => html.replace(/\[/g, '&#91;').replace(/\]/g, '&#93;');
+
+/** HTML's words alone, its tags taken out. */
+const wordsOf = (html: string) => html.replace(/<[^<>]*>/g, '').trim();
 
 /**
  * The shortcodes a shortcode widget holds that a post's reader would leave as written (see readShortcodes): a plugin's
@@ -91,9 +100,12 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
     case 'shortcode': {
       const html = uncommented(rich(s.shortcode));
       if (!html.trim()) return [];
-      // A plugin's shortcode shows what only that plugin can: named as left out, never brought as its bracketed words.
-      const unread = unreadShortcodes(html);
-      return unread.length ? [{ kind: 'unsupported', name: `shortcode [${unread[0]}]` }] : [{ kind: 'text', title: '', html, autop: false }];
+      // A plugin's shortcode shows what only that plugin can: named as left out, never brought as its bracketed words,
+      // while the rest of what the widget holds is brought.
+      const unread = new Set(unreadShortcodes(html));
+      if (!unread.size) return [{ kind: 'text', title: '', html, autop: false }];
+      const rest = html.replace(/\[\/?([a-z][a-z0-9_-]{0,40})\b[^\]]{0,2000}\]/gi, (m, name: string) => (unread.has(name.toLowerCase()) ? '' : m));
+      return [{ kind: 'unsupported', name: `shortcode [${[...unread][0]}]` }, ...(rest.trim() ? [{ kind: 'text' as const, title: '', html: rest, autop: false }] : [])];
     }
     case 'image': {
       const picture = pictureOf(s.image);
@@ -171,7 +183,7 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
       const items = list(s.icon_list)
         .slice(0, MAX_ITEMS)
         // Each item's words as Elementor shows them: HTML, its marks kept.
-        .map((i) => ({ text: uncommented(rich(obj(i).text)).slice(0, FIELD_HTML_CHARS).trim(), ...linkOf(obj(i).link) }))
+        .map((i) => ({ text: unbracketed(uncommented(rich(obj(i).text).slice(0, FIELD_HTML_CHARS))).trim(), ...linkOf(obj(i).link) }))
         .filter((i) => i.text);
       if (!items.length) return [];
       const li = items.map((i) => `<li>${i.href ? `<a href="${esc(i.href)}"${i.newTab ? ' target="_blank"' : ''}>${unlinked(i.text)}</a>` : i.text}</li>`).join('');
@@ -206,14 +218,14 @@ function heroOf(el: Obj, read: Read[]): SoWidget | null {
   if (!picture || !shown.length || !read.every((r) => HERO_WIDGETS.has(r.type))) return null;
   if (shown[0].type !== 'heading' || shown.filter((r) => r.type === 'heading').length !== 1) return null;
   const heading = shown[0].widgets[0];
-  // A heading that links somewhere keeps its link in the page's text: a hero's heading holds words alone.
-  if (heading.kind !== 'text' || /<a\b/i.test(heading.html)) return null;
+  // A heading that links somewhere keeps its link in the page's text: a hero's heading holds words alone, in one heading.
+  if (heading.kind !== 'text' || heading.html.length > HERO_TEXT_CHARS * 8 || !/^<h[1-6]>/.test(heading.html) || /<a\b|<\/?h[1-6]\b/i.test(heading.html.slice(4, -5))) return null;
   const buttons = shown.flatMap((r) => r.widgets.flatMap((w) => (w.kind === 'button' ? [w.button] : [])));
   if (buttons.length > 2) return null;
   const texts = shown.filter((r) => r.type === 'text-editor').flatMap((r) => r.widgets.flatMap((w) => (w.kind === 'text' ? [w.html] : [])));
   // Its markup counted too, so nothing long is read further.
   if (texts.reduce((n, t) => n + t.length, 0) > HERO_TEXT_CHARS * 8 || texts.some((t) => !HERO_TEXT.test(t))) return null;
-  if (texts.join('').replace(/<[^<>]*>/g, '').length > HERO_TEXT_CHARS) return null;
+  if (wordsOf(texts.join('')).length > HERO_TEXT_CHARS) return null;
   return { kind: 'hero', frames: [{ html: heading.html + texts.map((t) => (/<p\b/i.test(t) ? t : `<p>${t}</p>`)).join(''), buttons, picture }] };
 }
 
@@ -222,9 +234,9 @@ function merged(widgets: SoWidget[]): SoWidget[] {
   const out: SoWidget[] = [];
   for (const w of widgets) {
     const last = out[out.length - 1];
-    if (last?.kind === 'features' && w.kind === 'features' && !!last.pictures === !!w.pictures && last.items.length + w.items.length <= MAX_ITEMS) out[out.length - 1] = { ...last, items: [...last.items, ...w.items] };
-    // A testimonial with no words of its own can't share a section with those that have them.
-    else if (last?.kind === 'testimonials' && w.kind === 'testimonials' && [...last.items, ...w.items].every((t) => t.html.trim()) && last.items.length + w.items.length <= MAX_ITEMS) out[out.length - 1] = { ...last, items: [...last.items, ...w.items] };
+    // A card with no title, or a testimonial with no words, can't share a section with those that have them.
+    if (last?.kind === 'features' && w.kind === 'features' && !!last.pictures === !!w.pictures && [...last.items, ...w.items].every((f) => f.title) && last.items.length + w.items.length <= MAX_ITEMS) out[out.length - 1] = { ...last, items: [...last.items, ...w.items] };
+    else if (last?.kind === 'testimonials' && w.kind === 'testimonials' && [...last.items, ...w.items].every((t) => wordsOf(t.html)) && last.items.length + w.items.length <= MAX_ITEMS) out[out.length - 1] = { ...last, items: [...last.items, ...w.items] };
     else out.push(w);
   }
   return out;

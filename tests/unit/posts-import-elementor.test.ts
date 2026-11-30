@@ -210,6 +210,12 @@ describe('reading Elementor layouts', () => {
     expect(Date.now() - started).toBeLessThan(2000);
     expect(Array.isArray(parts)).toBe(true);
     expect(elementorWidget('html', { html: '<p>Before</p><!-- unfinished' })).toEqual([{ kind: 'text', title: '', html: '<p>Before</p>', autop: false }]);
+    // A closed comment stays for the reader, as WordPress's footnotes block is one.
+    expect(elementorWidget('html', { html: '<!-- wp:footnotes /--><p>Kept</p>' })).toEqual([{ kind: 'text', title: '', html: '<!-- wp:footnotes /--><p>Kept</p>', autop: false }]);
+    // A hero's lead never reaches the heading reader unbounded.
+    const plainHero = elementorParts('builder', JSON.stringify([section({ background_background: 'classic', background_image: OVEN }, column(widget('heading', { title: `${'<h2>'.repeat(50_000)}x`, header_size: 'p' }), widget('text-editor', { editor: '<'.repeat(300_000) })))]));
+    expect((plainHero as Array<{ widgets: SoWidget[] }>)[0].widgets.map((w) => w.kind)).toEqual(['text', 'text']);
+    expect(Date.now() - started).toBeLessThan(3000);
   });
 
   it('never brings Elementor’s sample words for a field left as it was, and names a widget it can’t bring by its type', () => {
@@ -228,7 +234,25 @@ describe('reading Elementor layouts', () => {
     // A heading saved as a paragraph, an image box with only its picture, and a list item's marks.
     expect(elementorWidget('heading', { title: 'Small print', header_size: 'p' })).toEqual([{ kind: 'text', title: '', html: '<p>Small print</p>', autop: false }]);
     expect(elementorWidget('image-box', { image: ADA })).toMatchObject([{ kind: 'features', items: [{ title: '', picture: { id: '51' } }], pictures: true }]);
-    expect(elementorWidget('icon-list', { icon_list: [{ text: '<strong>Open</strong> daily' }] })).toEqual([{ kind: 'text', title: '', html: '<ul><li><strong>Open</strong> daily</li></ul>', autop: false }]);
+    expect(elementorWidget('icon-list', { icon_list: [{ text: '<strong>Open</strong> daily [audio]' }] })).toEqual([{ kind: 'text', title: '', html: '<ul><li><strong>Open</strong> daily &#91;audio&#93;</li></ul>', autop: false }]);
+    expect(elementorWidget('heading', { title: 'Note', header_size: 'div' })).toEqual([{ kind: 'text', title: '', html: '<p>Note</p>', autop: false }]);
+    expect(elementorWidget('heading', { title: 'Note', header_size: 'h4' })).toEqual([{ kind: 'text', title: '', html: '<h4>Note</h4>', autop: false }]);
+    expect(elementorWidget('button', { text: 'Go', link: { url: 'https://shop.example/', is_external: 'yes' } })).toEqual([{ kind: 'button', button: { label: 'Go', href: 'https://shop.example/', newTab: true } }]);
+    // A plugin's shortcode is named as left out, and the rest of the widget is brought without it.
+    expect(elementorWidget('shortcode', { shortcode: '<p>Our range</p>[products limit="4"]' })).toEqual([
+      { kind: 'unsupported', name: 'shortcode [products]' },
+      { kind: 'text', title: '', html: '<p>Our range</p>', autop: false }
+    ]);
+  });
+
+  it('puts cards side by side together, never one a section can’t show with the rest', () => {
+    const row = (...widgets: unknown[]) => (elementorParts('builder', JSON.stringify([section({}, ...widgets.map((w) => column(w)))])) as Array<{ widgets: SoWidget[] }>)[0].widgets;
+    const testimonial = (quote: string, name: string) => widget('testimonial', { testimonial_content: quote, testimonial_name: name });
+    expect(row(testimonial('Good.', 'Ada'), testimonial('Fine.', 'Ben')).map((w) => w.kind === 'testimonials' && w.items.length)).toEqual([2]);
+    expect(row(testimonial('Good.', 'Ada'), testimonial('<p><br></p>', 'Ben')).map((w) => w.kind)).toEqual(['testimonials', 'testimonials']);
+    expect(row(widget('image-box', { image: ADA, title_text: 'Ada' }), widget('image-box', { image: OVEN })).map((w) => w.kind)).toEqual(['features', 'features']);
+    expect(row(widget('icon-box', { title_text: 'One' }), widget('image-box', { title_text: 'Two', image: OVEN })).map((w) => w.kind)).toEqual(['features', 'features']);
+    expect(row(widget('icon-box', { title_text: 'One' }), widget('icon-box', { title_text: 'Two' })).map((w) => w.kind === 'features' && w.items.length)).toEqual([2]);
   });
 });
 
@@ -331,8 +355,9 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
         entry('post', 1, 'Classic again', 'classic-again', '<p>Written in WordPress.</p>', meta('_elementor_data', data)),
         entry('post', 2, 'Both', 'both', COPY, meta('panels_data', panels) + elementor(data)),
         entry('post', 3, 'Page Builder', 'page-builder', COPY, meta('panels_data', panels)),
-        // An Elementor layout emptied out: its content, never the Page Builder layout left from before.
-        entry('post', 4, 'Emptied', 'emptied', COPY, meta('panels_data', panels) + elementor('[]'))
+        // An Elementor layout emptied out, or damaged: its content, never the Page Builder layout left from before.
+        entry('post', 4, 'Emptied', 'emptied', COPY, meta('panels_data', panels) + elementor('[]')),
+        entry('post', 5, 'Damaged', 'damaged', COPY, meta('panels_data', panels) + elementor('[{'))
       ]),
       s
     );
@@ -341,5 +366,6 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
     expect(body('Page Builder')).toEqual(['p:From PageBuilder']);
     expect(body('Both')).toEqual(['h2:From Elementor']);
     expect(body('Emptied')).toEqual(['h2:Copy Elementor keeps', 'p:Plain words.']);
+    expect(body('Damaged')).toEqual(['h2:Copy Elementor keeps', 'p:Plain words.']);
   });
 });

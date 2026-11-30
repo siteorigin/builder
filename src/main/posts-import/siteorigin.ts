@@ -681,8 +681,8 @@ export interface SectionReader<L> {
 /** The most items a section of each list takes in the site's own design: a widget with more fills more sections. */
 const SECTION_ITEMS = { features: 12, rows: 6, faq: 30, testimonials: 12, plans: 6 };
 
-/** Whether HTML holds a link or a picture (a gallery's too), which a section's plain words would lose. */
-const linksOrPictures = (html: string) => /<a\b[^<]*\shref\s*=|<img\b|\[gallery\b/i.test(html);
+/** Whether HTML holds a link, a picture (a gallery's too) or a footnote, which a section's plain words would lose. */
+const linksOrPictures = (html: string) => /<a\s|<img\b|\[gallery\b|\bdata-fn\b/i.test(html);
 
 const chunks = <T>(items: T[], size: number): T[][] => {
   const out: T[][] = [];
