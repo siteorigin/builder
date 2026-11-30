@@ -182,8 +182,8 @@ export interface PostImportPlan {
   pageGallery: { props: Record<string, unknown>; captions: number; min: number } | null;
   /** The pictures the posts show that were found, to import as library images. */
   media: SourceMedia[];
-  /** Pictures the posts show that were not found, with why, by post (and its key). */
-  missing: Array<{ post: string; key?: string; ref: string; problem: string }>;
+  /** Pictures the posts show that were not found, with why, by post (and its key), and where each may be downloaded from (#2131). */
+  missing: Array<{ post: string; key?: string; ref: string; problem: string; download?: string; downloadFailed?: true }>;
   skipped: string[];
   /**
    * The old site's addresses the posts still link to, as they wrote them, each with how many posts link to it, most
@@ -900,7 +900,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
         if (alt?.cut) notes.push(`Its featured picture’s description was shortened to ${TEXT_LIMITS.imageAlt} characters.`);
         if (alt?.text) featuredAlt = alt.text;
       } else {
-        missing.push({ post: p.title, key: p.key, ref: m?.ref ?? p.featured, problem: m?.problem ?? 'it was not found' });
+        missing.push({ post: p.title, key: p.key, ref: m?.ref ?? p.featured, problem: m?.problem ?? 'it was not found', ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) });
         notes.push(`Its featured picture (${m?.ref ?? p.featured}) was left out: ${m?.problem ?? 'it was not found'}.`);
         keepFeatured = true;
       }
@@ -1579,7 +1579,7 @@ function pictureKeeper(item: { title: string; key: string }, media: Map<string, 
         if (group) group.count++;
         else skipped.set(problem, { first: ref, count: 1 });
       }
-      missing.push({ post: item.title, key: item.key, ref, problem });
+      missing.push({ post: item.title, key: item.key, ref, problem, ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) });
       return null;
     }
     const caption = b.caption ? clip(b.caption, MAX_CAPTION) : undefined;
@@ -1729,7 +1729,7 @@ function pageSocialImage(p: SourcePage, media: Map<string, SourceMedia>, missing
   const m = media.get(first);
   const ref = m?.ref ?? first;
   const problem = m?.problem ?? 'it was not found';
-  missing.push({ post: p.title, key: p.key, ref, problem });
+  missing.push({ post: p.title, key: p.key, ref, problem, ...(m?.download ? { download: m.download } : {}), ...(m?.downloadFailed ? { downloadFailed: true as const } : {}) });
   const named = (r: string) => (r.length > 80 ? `${r.slice(0, 80)}…` : r);
   notes.push(found ? `Its sharing picture (${named(ref)}) was left out: ${problem}. It is shared with ${named(media.get(found)!.ref)} instead.` : `Its sharing picture (${named(ref)}) was left out: ${problem}.`);
   return found;

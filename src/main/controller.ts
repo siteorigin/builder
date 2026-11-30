@@ -96,7 +96,9 @@ import { checkPlan, knownPosts, planOperations, planPostImport, postImportTarget
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
 import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable } from '@shared/record-table';
 import { csvText } from '@shared/csv';
-import { postImportPreview } from './posts-import/preview';
+import { offeredDownloads, postImportPreview } from './posts-import/preview';
+import { applyDownloads, createDownloadStore, downloadPictures, dropDownloads, type DownloadStore } from './posts-import/download';
+import type { ImageFetcher } from './sources/run';
 import { dropPlan, loadPlan, storePlan, sweepPlans, type StoredPlan } from './posts-import/review-store';
 import { readContained } from './posts-import/files';
 import { isImageBlock } from '@shared/richtext';
@@ -357,6 +359,26 @@ interface PostReviewRead {
   file: string;
   collectionId: string | null;
   postTypes: string[];
+}
+
+/**
+ * The posts import under review (see Controller.postImport). `downloads`: the pictures downloaded for it so far (#2131),
+ * kept by the review read again from it; `offer`: the addresses it offers to download, for each way of importing the
+ * posts already here; `downloading`: a download under way, which letting go of the review stops.
+ */
+interface PendingPostImport {
+  id: string;
+  session: ProjectSession;
+  opening: string;
+  revision: number;
+  stored: StoredPlan | null;
+  problems: Record<PostImportExisting, string | null>;
+  realRoot: string;
+  read: PostReviewRead;
+  refreshing?: boolean;
+  downloads: DownloadStore | null;
+  offer: Record<PostImportExisting, string[]>;
+  downloading?: { abort: AbortController; done: Promise<void> };
 }
 
 /**
@@ -5239,7 +5261,9 @@ export class Controller {
    * waits on disk while the review is open (review-store.ts), or, when something stops it, only the reason does: for
    * each way of importing the posts already in the project (#1519), which is chosen when importing.
    */
-  private postImport: { id: string; session: ProjectSession; opening: string; revision: number; stored: StoredPlan | null; problems: Record<PostImportExisting, string | null>; realRoot: string; read: PostReviewRead; refreshing?: boolean } | null = null;
+  private postImport: PendingPostImport | null = null;
+  /** How the pictures an author asks to download are fetched (#2131): the platform's, or a test's. */
+  postMediaFetch?: ImageFetcher;
   /** Reviews begun (and projects closed): a review that ends after a later one began, or its project closed, is no one's. */
   private postReviews = 0;
   /** Plans being kept or removed on disk: a close waits for them, so none outlives its project. */
@@ -5269,11 +5293,26 @@ export class Controller {
     while (this.reviewWork.size) await Promise.allSettled([...this.reviewWork]);
   }
 
-  /** Put `next` under review, letting go of the one it replaces and its plan on disk. */
+  /**
+   * Put `next` under review, letting go of the one it replaces and its plan on disk, and stopping any download of its
+   * pictures: those it downloaded go too, once the download has ended, unless `next` (read again from it) keeps them.
+   */
   private setPostImport(next: Controller['postImport']): void {
     const old = this.postImport;
     this.postImport = next;
-    if (old && old !== next) this.dropReview(old.stored);
+    if (old && old !== next) {
+      this.dropReview(old.stored);
+      this.letGoOfDownloads(old, next);
+    }
+  }
+
+  /** Stop `old`'s download, and remove its downloaded pictures once it has ended, unless `next` keeps them. */
+  private letGoOfDownloads(old: PendingPostImport, next: PendingPostImport | null): void {
+    old.downloading?.abort.abort();
+    const store = old.downloads;
+    if (!store || next?.downloads === store) return;
+    const ended = old.downloading?.done ?? Promise.resolve();
+    void this.trackReview(ended.catch(() => undefined).then(() => dropDownloads(store)));
   }
 
   /**
@@ -5314,7 +5353,7 @@ export class Controller {
    * and put the new review in its place once it is ready. Until then review `id` is still the one under review: one
    * that can't be read leaves it so, and one canceled or replaced meanwhile is no one's.
    */
-  async refreshPostImport(id: string, opening: string, postTypes: string[]): Promise<PostImportReviewResult> {
+  async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting): Promise<PostImportReviewResult> {
     const s = this.session;
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
@@ -5324,6 +5363,9 @@ export class Controller {
     if (pending.refreshing) return { ok: false, message: 'The export is already being read again.' };
     const offered = new Set(pending.read.postTypes);
     if (pending.read.kind !== 'wordpress' || postTypes.some((t) => !offered.has(t))) return { ok: false, message: 'Those post types can’t be imported.' };
+    // Only the addresses this review showed the author, for the way of importing they chose (#2131).
+    const urls = download ? pending.offer[download] : undefined;
+    if (urls && !urls.length) return { ok: false, message: 'There are no pictures to download from the old site.' };
     const target = postImportTargetProblem(s.state, pending.read.collectionId);
     const pagesMayCome = (pending.read.collectionId === null || pending.read.collectionId === POSTS_COLLECTION_ID) && Object.hasOwn(s.state.collections, POSTS_COLLECTION_ID);
     if (target && !pagesMayCome) return { ok: false, message: target };
@@ -5331,7 +5373,7 @@ export class Controller {
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
     try {
-      return await this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending);
+      return await this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) });
     } finally {
       pending.refreshing = false;
     }
@@ -5342,7 +5384,15 @@ export class Controller {
    * review in place of any other while `current()` says it is still wanted. `postTypes`: the WordPress post types read
    * as posts, the reader's default without.
    */
-  private async planReview(s: ProjectSession, opening: string, { kind, file, collectionId }: Omit<PostReviewRead, 'postTypes'>, postTypes: string[] | undefined, current: () => boolean): Promise<PostImportReviewResult> {
+  private async planReview(
+    s: ProjectSession,
+    opening: string,
+    { kind, file, collectionId }: Omit<PostReviewRead, 'postTypes'>,
+    postTypes: string[] | undefined,
+    current: () => boolean,
+    /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
+    again?: { from: PendingPostImport; download?: string[] }
+  ): Promise<PostImportReviewResult> {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     const review = perf.span('posts.review', { kind });
     try {
@@ -5365,6 +5415,39 @@ export class Controller {
       // Another review began meanwhile: this one is no one's, so it is not planned.
       if (!current()) return { ok: false };
       if (s.revision !== revision) return { ok: false, message: 'The project changed while the posts were being read. Choose Import posts again.' };
+      // The pictures the author asked to download (#2131), only those still missing from the posts read now, then what
+      // came of every download so far. Nothing asks the web otherwise.
+      let downloads = again?.from.downloads ?? null;
+      if (again?.download) {
+        const asked = new Set(again.download);
+        const urls = [...new Set(source.media.flatMap((m) => (m.download && !m.path && asked.has(m.download) ? [m.download] : [])))];
+        if (urls.length) {
+          const from = again.from;
+          try {
+            await (this.reviewsSwept ??= sweepPlans(this.postReviewRoot()));
+            downloads = from.downloads ??= await this.trackReview(createDownloadStore(this.postReviewRoot()));
+          } catch {
+            return { ok: false, message: 'The pictures could not be downloaded: there was no room for them on this computer. Check that there is space on the disk, then try again.' };
+          }
+          // Let go of meanwhile: its folder goes with it (setPostImport), and nothing is fetched.
+          if (!current()) {
+            if (this.postImport !== from) void this.trackReview(dropDownloads(downloads));
+            return { ok: false };
+          }
+          const abort = new AbortController();
+          const done = downloadPictures(downloads, urls, { signal: abort.signal, ...(this.postMediaFetch ? { fetchImage: this.postMediaFetch } : {}) });
+          from.downloading = { abort, done };
+          try {
+            await this.trackReview(done);
+          } finally {
+            if (from.downloading?.done === done) from.downloading = undefined;
+          }
+          if (this.session !== s || opening !== this.workspaceKey || this.closing) return closed;
+          if (!current()) return { ok: false };
+          if (s.revision !== revision) return { ok: false, message: 'The project changed while the pictures were being downloaded. Choose Import posts again.' };
+        }
+      }
+      applyDownloads(source.media, downloads);
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
       // copies of every post are never in memory at once; one that can't needs only its reason.
@@ -5391,6 +5474,8 @@ export class Controller {
       const preview = postImportPreview(id, plan);
       const skip = selectPlan(plan, 'skip');
       const update = preview.update ? selectPlan(plan, 'update') : null;
+      // The addresses the review offers to download for each way of importing, and only those (#2131).
+      const offer = { skip: offeredDownloads(skip), update: offeredDownloads(update ?? skip) };
       if (stored) {
         if (update) checkPlan(s.state, skip);
         checkPlan(s.state, update ?? skip, { spend: true });
@@ -5408,7 +5493,7 @@ export class Controller {
         return !current() ? { ok: false } : closed;
       }
       // Pictures are read later from the very folder the reader checked them in, never one moved into its place.
-      this.setPostImport({ id, session: s, opening, revision, stored, problems, realRoot: source.realRoot, read: { kind, file, collectionId, postTypes: (source.postTypes ?? []).map((t) => t.type) } });
+      this.setPostImport({ id, session: s, opening, revision, stored, problems, realRoot: source.realRoot, read: { kind, file, collectionId, postTypes: (source.postTypes ?? []).map((t) => t.type) }, downloads, offer });
       return { ok: true, preview };
     } finally {
       review();
@@ -5434,12 +5519,13 @@ export class Controller {
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
     if (pending.refreshing) return { ok: false, message: 'The export is being read again with the post types chosen. Import once its review shows.' };
-    // Taken, once: its plan on disk goes whatever comes of it.
+    // Taken, once: its plan on disk and its downloaded pictures go whatever comes of it.
     this.postImport = null;
     try {
       return await this.commitPending(pending, opening, addToNavigation, existing);
     } finally {
       this.dropReview(pending.stored);
+      this.letGoOfDownloads(pending, null);
     }
   }
 
@@ -5494,8 +5580,10 @@ export class Controller {
           try {
             const mime = pictureMime(ext);
             if (!mime) throw new Error(`${shown} was not imported: it is not a picture the library takes.`);
-            // Read from the very file checked to be inside the chosen folder.
-            const bytes = await readContained(pending.realRoot, m.path, MAX_PICTURE_BYTES).catch((e: Error) => {
+            // Read from the very file checked to be inside the chosen folder, or the review's own downloads (#2131).
+            const root = m.downloaded ? pending.downloads?.realDir : pending.realRoot;
+            if (!root) throw new Error(`${shown} was not imported: its download is gone.`);
+            const bytes = await readContained(root, m.path, MAX_PICTURE_BYTES).catch((e: Error) => {
               throw new Error(`${shown} was not imported: ${e.message}`);
             });
             const name = shown.slice(0, -ext.length).replace(/[-_]+/g, ' ').trim() || 'Image';

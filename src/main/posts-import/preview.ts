@@ -1,11 +1,30 @@
 /** A posts import's plan as the author reviews it (see PostImportPreview). */
-import type { PostImportPreview } from '@shared/api';
+import type { PostImportDownloads, PostImportPreview } from '@shared/api';
 import { isImageBlock } from '@shared/richtext';
 import { bringsSeo, selectPlan, type PostImportPlan } from './plan';
 
 /** The same file shown under two references (`photo.jpg`, `./photo.jpg`) is one picture. */
 const pictures = (plan: PostImportPlan) => new Set(plan.media.map((m) => m.path)).size;
 const missing = (plan: PostImportPlan) => plan.missing.map(({ post, ref, problem }) => ({ post, ref, problem }));
+
+/** The addresses `plan`'s missing pictures may be downloaded from (#2131), each once. */
+export function offeredDownloads(plan: PostImportPlan): string[] {
+  return [...new Set(plan.missing.flatMap((m) => (m.download ? [m.download] : [])))];
+}
+
+/** What downloading `plan`'s missing pictures offers, and what came of it, when there is anything to say. */
+function downloads(plan: PostImportPlan): PostImportDownloads | undefined {
+  const offered = offeredDownloads(plan);
+  const byHost = new Map<string, number>();
+  for (const u of offered) {
+    const host = new URL(u).host;
+    byHost.set(host, (byHost.get(host) ?? 0) + 1);
+  }
+  const hosts = [...byHost].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([h]) => h);
+  const downloaded = new Set(plan.media.flatMap((m) => (m.downloaded ? [m.path] : []))).size;
+  const failed = plan.missing.filter((m) => m.downloadFailed).length;
+  return offered.length || downloaded || failed ? { offered: offered.length, hosts, downloaded, failed } : undefined;
+}
 const newTerms = (plan: PostImportPlan) => ({ categories: plan.newTerms.categories, tags: plan.newTerms.tags });
 const archiveRedirects = (plan: PostImportPlan) => ({
   kept: plan.archiveRedirects.length,
@@ -74,6 +93,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     existing,
     pictures: pictures(skip),
     missing: missing(skip),
+    ...(downloads(skip) ? { downloads: downloads(skip) } : {}),
     newTerms: newTerms(skip),
     // The new posts': one already here keeps a new old address only when it is updated.
     redirects: plan.posts.filter((p) => !p.existing && p.redirectFrom).length,
@@ -86,7 +106,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     oldSiteLinks: skip.oldSiteLinks,
     problems: skip.problems,
     ...(update
-      ? { update: { posts: update.posts.filter((p) => p.existing).length, pages: update.pages.filter((p) => p.existing).length, pictures: pictures(update), missing: missing(update), newTerms: newTerms(update), oldSiteLinks: update.oldSiteLinks, archiveRedirects: archiveRedirects(update), problems: update.problems } }
+      ? { update: { posts: update.posts.filter((p) => p.existing).length, pages: update.pages.filter((p) => p.existing).length, pictures: pictures(update), missing: missing(update), ...(downloads(update) ? { downloads: downloads(update) } : {}), newTerms: newTerms(update), oldSiteLinks: update.oldSiteLinks, archiveRedirects: archiveRedirects(update), problems: update.problems } }
       : {})
   };
 }

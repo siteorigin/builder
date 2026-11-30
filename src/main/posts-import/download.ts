@@ -1,0 +1,222 @@
+/**
+ * Pictures a WordPress export names on the old site that the chosen folder lacks, downloaded only when the author asks
+ * in the review (#2131): never by the reader, and never for an import the author did not ask it for. Each is fetched
+ * with the checks an external source's pictures have (sources/fetch-image.ts): over HTTPS at every hop, never from this
+ * computer or the local network, at most MAX_PICTURE_BYTES, and only a JPEG, PNG, WebP, GIF or AVIF picture whose
+ * bytes are whole. Each is kept in a private folder of the review's own under the reviews' folder (review-store.ts),
+ * which the import reads it from, and which goes with the review.
+ */
+import { promises as fs } from 'node:fs';
+import { extname, join } from 'node:path';
+import { AdapterError } from '../sources/registry';
+import { imageAddressProblem } from '../sources/protocol';
+import { fetchImage as platformFetchImage } from '../sources/fetch-image';
+import type { ImageFetcher } from '../sources/run';
+import { imageProblem } from '../project/media';
+import { MAX_PICTURE_BYTES, type SourceMedia } from './source';
+import { safeSegments } from './files';
+
+/** The most pictures one download fetches, and the most bytes all of them may hold: what is past either waits for the next. */
+export const MAX_DOWNLOADS = 1000;
+export const MAX_DOWNLOAD_BYTES = 1024 * 1024 * 1024;
+/** How long one picture may take, and how many are fetched at once. */
+export const DOWNLOAD_TIMEOUT_MS = 30_000;
+export const DOWNLOAD_CONCURRENCY = 4;
+/** Pictures in a row whose server could not be reached or stalled: the rest wait for the next download. */
+export const DOWNLOAD_STALLS = 8;
+
+/** The pictures an import takes, by the type the server says. */
+const EXTENSIONS: Readonly<Record<string, string>> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/avif': '.avif' };
+
+/** What came of downloading one address: its file in the review's folder, or why there is none. */
+export type DownloadOutcome = { path: string } | { problem: string };
+
+/** A review's downloads: its folder (and that folder's real path, which the import reads from), and each address tried. */
+export interface DownloadStore {
+  dir: string;
+  realDir: string;
+  outcomes: Map<string, DownloadOutcome>;
+  /** Files kept so far, each in a folder of its own named by its number. */
+  files: number;
+}
+
+/** A new private folder for a review's downloads inside `root` (the reviews' folder). */
+export async function createDownloadStore(root: string): Promise<DownloadStore> {
+  await fs.mkdir(root, { recursive: true, mode: 0o700 });
+  const dir = await fs.mkdtemp(join(root, 'media-'));
+  return { dir, realDir: await fs.realpath(dir), outcomes: new Map(), files: 0 };
+}
+
+/** Remove a review's downloads; a folder already gone is fine. */
+export async function dropDownloads(store: Pick<DownloadStore, 'dir'> | null | undefined): Promise<void> {
+  if (!store) return;
+  await fs.rm(store.dir, { recursive: true, force: true }).catch(() => undefined);
+}
+
+/** Every hop of a download is a secure web address that is not this computer's or the local network's. */
+export function downloadAddressProblem(url: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    return 'its address cannot be read';
+  }
+  if (u.protocol !== 'https:') return 'it is not at a secure (HTTPS) address';
+  return imageAddressProblem(url) ? 'its address leads to this computer or the local network' : null;
+}
+
+const hostOf = (url: string) => {
+  try {
+    return new URL(url).host;
+  } catch {
+    return 'the old site';
+  }
+};
+
+/** Why `url` could not be downloaded, in the review's words, from what the fetcher said. */
+function failure(url: string, e: unknown, timedOut: boolean): { problem: string; stalled: boolean } {
+  const host = hostOf(url);
+  if (timedOut) return { problem: `${host} took too long to send it`, stalled: true };
+  if (!(e instanceof AdapterError)) return { problem: `${host} could not be reached`, stalled: true };
+  const detail = e.detail ?? '';
+  if (e.code === 'too-large') return { problem: `it is larger than ${MAX_PICTURE_BYTES / (1024 * 1024)} MB`, stalled: false };
+  if (e.code === 'network') return { problem: `${host} could not be reached`, stalled: true };
+  const status = /\((\d{3})\)/.exec(detail)?.[1];
+  if (status) return { problem: `${host} answered ${status}`, stalled: false };
+  if (/could not be found/.test(detail)) return { problem: `${host} could not be found`, stalled: true };
+  if (/local network/.test(detail)) return { problem: 'its address leads to this computer or the local network', stalled: false };
+  if (/redirects too often/.test(detail)) return { problem: `${host} redirects it too often`, stalled: false };
+  // The address check's own words (downloadAddressProblem), for a hop a redirect led to.
+  return { problem: detail && !/sync/.test(detail) ? detail : `${host} did not send it`, stalled: false };
+}
+
+/** A file name for a picture downloaded from `url`, as its address names it, with the extension its type has. */
+function fileName(url: string, ext: string): string {
+  let last = '';
+  try {
+    last = new URL(url).pathname.split('/').pop() ?? '';
+  } catch {
+    last = '';
+  }
+  const seg = safeSegments(last)?.[0] ?? '';
+  const stem = (extname(seg) ? seg.slice(0, -extname(seg).length) : seg)
+    .replace(/[^\p{L}\p{N} ._-]+/gu, '-')
+    .replace(/^[.\s-]+/, '')
+    .slice(0, 100)
+    .trim();
+  return `${stem || 'image'}${ext}`;
+}
+
+/** WordPress's resized copy (`photo-300x200.jpg`) of an upload: the original's address is tried first. */
+function originalOf(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (!/\/wp-content\/uploads\//.test(u.pathname)) return null;
+    const m = /^(.*\/[^/]+)-\d{2,5}x\d{2,5}(\.[A-Za-z0-9]+)$/.exec(u.pathname);
+    if (!m) return null;
+    u.pathname = `${m[1]}${m[2]}`;
+    u.search = '';
+    return u.href;
+  } catch {
+    return null;
+  }
+}
+
+export interface DownloadOptions {
+  signal: AbortSignal;
+  fetchImage?: ImageFetcher;
+  timeoutMs?: number;
+  concurrency?: number;
+}
+
+/**
+ * Download each of `urls` not tried yet into `store`, keeping what came of each in `store.outcomes`. Those past the
+ * limits, or left when the servers stall or the download is stopped, are not tried, so a later download offers them
+ * again. Resolves once every fetch has ended and every file is written or given up.
+ */
+export async function downloadPictures(store: DownloadStore, urls: readonly string[], opts: DownloadOptions): Promise<void> {
+  const fetchImage = opts.fetchImage ?? platformFetchImage;
+  const timeoutMs = opts.timeoutMs ?? DOWNLOAD_TIMEOUT_MS;
+  const queue = [...new Set(urls)].filter((u) => !store.outcomes.has(u)).slice(0, MAX_DOWNLOADS);
+  let bytes = 0;
+  let stalls = 0;
+  const stopped = () => opts.signal.aborted || stalls >= DOWNLOAD_STALLS || bytes >= MAX_DOWNLOAD_BYTES;
+
+  /** One address's bytes and type, or why it has none. */
+  const fetchOne = async (url: string): Promise<{ bytes: Uint8Array; mime: string } | { problem: string; stalled: boolean } | null> => {
+    const timer = AbortSignal.timeout(timeoutMs);
+    const signal = AbortSignal.any([opts.signal, timer]);
+    const max = Math.min(MAX_PICTURE_BYTES, MAX_DOWNLOAD_BYTES - bytes);
+    try {
+      const got = await fetchImage(url, max, signal, downloadAddressProblem);
+      if (!got.bytes) return { problem: `${hostOf(url)} did not send it`, stalled: false };
+      return { bytes: got.bytes, mime: got.mime };
+    } catch (e) {
+      // Stopped by the author: nothing is said of it, and it is offered again.
+      if (opts.signal.aborted) return null;
+      return failure(url, e, timer.aborted);
+    }
+  };
+
+  const one = async (url: string) => {
+    const original = originalOf(url);
+    let got = original ? await fetchOne(original) : null;
+    // The original is not there (or not a picture): the copy the post names.
+    if (!got || 'problem' in got) got = opts.signal.aborted ? null : await fetchOne(url);
+    if (!got) return;
+    if ('problem' in got) {
+      stalls = got.stalled ? stalls + 1 : 0;
+      store.outcomes.set(url, { problem: got.problem });
+      return;
+    }
+    stalls = 0;
+    bytes += got.bytes.byteLength;
+    const mime = got.mime.split(';')[0].trim().toLowerCase();
+    const ext = Object.hasOwn(EXTENSIONS, mime) ? EXTENSIONS[mime] : undefined;
+    if (!ext) return void store.outcomes.set(url, { problem: 'it is not a JPEG, PNG, WebP, GIF or AVIF picture' });
+    const buf = Buffer.from(got.bytes.buffer, got.bytes.byteOffset, got.bytes.byteLength);
+    const bad = imageProblem(buf, mime);
+    if (bad) return void store.outcomes.set(url, { problem: bad === 'incomplete' ? 'it arrived incomplete' : bad === 'empty' ? 'it arrived empty' : 'it is damaged, or not the picture its type says' });
+    if (opts.signal.aborted) return;
+    try {
+      const folder = join(store.dir, String(++store.files));
+      await fs.mkdir(folder, { mode: 0o700 });
+      const path = join(folder, fileName(url, ext));
+      await fs.writeFile(path, buf, { flag: 'wx', mode: 0o600 });
+      store.outcomes.set(url, { path });
+    } catch {
+      store.outcomes.set(url, { problem: 'it could not be kept on this computer' });
+    }
+  };
+
+  let next = 0;
+  const worker = async () => {
+    while (next < queue.length && !stopped()) await one(queue[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.max(1, Math.min(opts.concurrency ?? DOWNLOAD_CONCURRENCY, queue.length)) }, worker));
+}
+
+/** Why a picture was left out when it could not be downloaded: the plan's notes and the review's list say it. */
+export const downloadProblem = (problem: string) => `it could not be downloaded: ${problem}`;
+
+/**
+ * Put what came of each download onto `media` (a read's pictures): a picture downloaded is read from its file, one that
+ * could not be is left out with why. One not tried keeps its address, to be offered again.
+ */
+export function applyDownloads(media: SourceMedia[], store: DownloadStore | null | undefined): void {
+  if (!store) return;
+  for (const m of media) {
+    if (m.path || !m.download) continue;
+    const got = store.outcomes.get(m.download);
+    if (!got) continue;
+    if ('path' in got) {
+      m.path = got.path;
+      m.downloaded = true;
+      delete m.problem;
+    } else {
+      m.problem = downloadProblem(got.problem);
+      m.downloadFailed = true;
+    }
+    delete m.download;
+  }
+}

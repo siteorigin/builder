@@ -1,7 +1,8 @@
 /**
  * The pictures an import's posts show. Each reference gets a key while the post is read; afterwards every key is
- * matched to a file inside the chosen folder, or given the reason it has none. Nothing is fetched from the web: a
- * WordPress picture is looked for in a copy of the site's uploads folder beside the export.
+ * matched to a file inside the chosen folder, or given the reason it has none. Nothing is fetched from the web here: a
+ * WordPress picture is looked for in a copy of the site's uploads folder beside the export, and one that is not there
+ * keeps its web address (`download`) for the review to offer fetching, only when the author asks (#2131, download.ts).
  */
 import { extname } from 'node:path';
 import type { SourceMedia } from './source';
@@ -45,6 +46,22 @@ interface Pending {
   media: SourceMedia;
   /** Where to look, from the root, in order. */
   candidates: string[][];
+  /** The secure web address it may be downloaded from when it is not found (a WordPress export's only). */
+  download?: string;
+}
+
+/**
+ * The HTTPS address a web picture reference may be downloaded from, or undefined: `//host/...` and `http://` are asked
+ * over HTTPS (WordPress never rewrites the addresses in old posts when a site moves to HTTPS), the fragment is dropped.
+ */
+export function downloadAddress(url: URL): string | undefined {
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
+  if (url.username || url.password) return undefined;
+  const u = new URL(url.href);
+  u.protocol = 'https:';
+  if (u.port === '80') u.port = '';
+  u.hash = '';
+  return u.href.length <= 2048 ? u.href : undefined;
 }
 
 export class MediaTable {
@@ -55,7 +72,9 @@ export class MediaTable {
     private readonly root: string,
     private readonly realRoot: string,
     /** The old site's origin (https://example.com), for a WordPress export's absolute picture addresses. */
-    private readonly siteOrigin?: string
+    private readonly siteOrigin?: string,
+    /** Keep a missing web picture's address for the review to offer downloading (a WordPress export). */
+    private readonly offerDownloads = false
   ) {}
 
   get items(): SourceMedia[] {
@@ -72,14 +91,16 @@ export class MediaTable {
     const media: SourceMedia = { key, ref: ref.slice(0, 500) };
     const where = this.locate(ref.trim(), dir);
     if ('problem' in where) media.problem = where.problem;
-    this.pending.push({ media, candidates: 'candidates' in where ? where.candidates : [] });
+    const download = this.offerDownloads ? where.download : undefined;
+    this.pending.push({ media, candidates: 'candidates' in where ? where.candidates : [], ...(download ? { download } : {}) });
     return key;
   }
 
-  private locate(ref: string, dir: string[]): { candidates: string[][] } | { problem: string } {
+  private locate(ref: string, dir: string[]): ({ candidates: string[][] } | { problem: string }) & { download?: string } {
     if (!ref) return { problem: 'it names no file' };
     let path = ref;
     const web = /^(https?:)?\/\//i.test(ref);
+    let download: string | undefined;
     if (web) {
       let url: URL;
       try {
@@ -88,30 +109,46 @@ export class MediaTable {
         return { problem: 'its address cannot be read' };
       }
       path = url.pathname;
+      download = downloadAddress(url);
       const segs = segmentsWithin([], path);
       const at = segs ? segs.findIndex((s, i) => s === 'wp-content' && segs[i + 1] === 'uploads') : -1;
-      if (segs && at >= 0) return { candidates: uploads(segs.slice(at + 2)) };
-      if (!this.siteOrigin || url.origin !== this.siteOrigin) return { problem: `it is on the web (${url.host}), and only pictures in the chosen folder are imported` };
+      if (segs && at >= 0) return { candidates: uploads(segs.slice(at + 2)), download };
+      if (!this.siteOrigin || url.origin !== this.siteOrigin) return { problem: `it is on the web (${url.host}), and only pictures in the chosen folder are imported`, download };
     } else if (/^[a-z][a-z0-9+.-]*:/i.test(ref)) return { problem: 'it is not a file in the chosen folder' };
+    // A path from the site's root (`/wp-content/uploads/...`) is on the old site too.
+    else if (ref.startsWith('/') && this.siteOrigin) {
+      try {
+        download = downloadAddress(new URL(ref, `${this.siteOrigin}/`));
+      } catch {
+        download = undefined;
+      }
+    }
     const segs = segmentsWithin(dir, path.split(/[?#]/)[0]);
-    if (!segs) return { problem: 'its address leads outside the chosen folder' };
+    if (!segs) return { problem: 'its address leads outside the chosen folder', download };
     const at = segs.findIndex((s, i) => s === 'wp-content' && segs[i + 1] === 'uploads');
-    if (at >= 0) return { candidates: uploads(segs.slice(at + 2)) };
+    if (at >= 0) return { candidates: uploads(segs.slice(at + 2)), download };
     // A path from the site's root: the folder itself, or a static site's static/ or public/ folder.
-    return { candidates: path.startsWith('/') ? [segs, ['static', ...segs], ['public', ...segs]] : [segs] };
+    return { candidates: path.startsWith('/') ? [segs, ['static', ...segs], ['public', ...segs]] : [segs], download };
   }
 
   /** Find each picture's file. */
   async resolve(): Promise<void> {
     for (const p of this.pending) {
-      if (p.media.problem || p.media.path) continue;
+      if (p.media.path) continue;
+      // Not in the folder: its web address is kept, for the review to offer downloading it.
+      if (p.media.problem) {
+        if (p.download) p.media.download = p.download;
+        continue;
+      }
       let found: string | null = null;
       for (const c of p.candidates) {
         found = await containedFile(this.realRoot, this.root, c, MAX_PICTURE_BYTES);
         if (found) break;
       }
-      if (!found) p.media.problem = NOT_IN_FOLDER;
-      else if (extname(found).toLowerCase() === '.svg') p.media.problem = 'it is an SVG drawing, which is added in Assets rather than with posts';
+      if (!found) {
+        p.media.problem = NOT_IN_FOLDER;
+        if (p.download) p.media.download = p.download;
+      } else if (extname(found).toLowerCase() === '.svg') p.media.problem = 'it is an SVG drawing, which is added in Assets rather than with posts';
       else if (!PICTURE_EXTENSIONS.includes(extname(found).slice(1).toLowerCase())) p.media.problem = 'it is not a picture the library takes (JPEG, PNG, WebP, GIF or AVIF)';
       else p.media.path = found;
     }

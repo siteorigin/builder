@@ -1589,6 +1589,8 @@ export interface PostImportPreview {
   pictures: number;
   /** Pictures the posts show that are left out, with why: not in the chosen folder, or not one an import takes. */
   missing: Array<{ post: string; ref: string; problem: string }>;
+  /** Of those, the ones the old site may still have, and what came of downloading them (#2131). */
+  downloads?: PostImportDownloads;
   newTerms: { categories: string[]; tags: string[] };
   /** Old addresses of the posts kept working. */
   redirects: number;
@@ -1615,7 +1617,19 @@ export interface PostImportPreview {
   /** What stops the import: nothing can be imported while there is one. */
   problems: string[];
   /** With posts or pages already in the project: what updating them as well brings (`posts` and `pages` of them), and what stops that. */
-  update?: { posts: number; pages: number; pictures: number; missing: Array<{ post: string; ref: string; problem: string }>; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; problems: string[] };
+  update?: { posts: number; pages: number; pictures: number; missing: Array<{ post: string; ref: string; problem: string }>; downloads?: PostImportDownloads; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; problems: string[] };
+}
+
+/**
+ * A WordPress export's pictures that are not in the chosen folder but are on the web (#2131): `offered` of them can be
+ * downloaded from `hosts` (most pictures first) when the author asks, which nothing does until then; `downloaded` were,
+ * and are found pictures now; `failed` could not be, and are among the pictures left out, each with why.
+ */
+export interface PostImportDownloads {
+  offered: number;
+  hosts: string[];
+  downloaded: number;
+  failed: number;
 }
 
 /** The old site's category and tag archive addresses an import keeps working (see PostImportPreview.archiveRedirects). */
@@ -2146,8 +2160,10 @@ export interface BuilderApi {
     /**
      * Read review `id`'s WordPress export again, bringing post types `postTypes` (#2132), into the same collection: a new
      * review takes its place once it is ready. Refused, with review `id` still the one to import, when it can't be read.
+     * With `download`, the pictures review `id` offered to download for that way of importing the posts already here
+     * are downloaded from the old site first (#2131): the only way an import asks the web for anything.
      */
-    refreshPostImport(id: string, opening: string, postTypes: string[]): Promise<PostImportReviewResult>;
+    refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting): Promise<PostImportReviewResult>;
     /** Import the posts of review `id`, as one change, while the project is still as it was reviewed. */
     commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting): Promise<PostImportResult>;
     /** Forget review `id`: nothing of it is imported. */
