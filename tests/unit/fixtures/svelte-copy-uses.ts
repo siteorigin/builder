@@ -137,7 +137,7 @@ export function copyUses(source: string, prop: string, properties: Record<string
     if (n.type === 'CatchClause') bind(boundBy(n.param));
     if (n.type === 'EachBlock') bind(boundBy(n.context), true);
     if (n.type === 'EachBlock' && typeof n.index === 'string') bind([n.index]);
-    if (n.type === 'SnippetBlock') bind((n.parameters as unknown[]).flatMap(boundBy));
+    if (n.type === 'SnippetBlock') bind([...boundBy(n.expression), ...(n.parameters as unknown[]).flatMap(boundBy)]);
     if (n.type === 'LetDirective') bind([String(n.name), ...boundBy(n.expression)]);
     if (n.type === 'AwaitBlock') bind([...boundBy(n.value), ...boundBy(n.error)]);
     if (n.type === 'ClassDeclaration') bind(boundBy(n.id));
@@ -165,7 +165,13 @@ export function copyUses(source: string, prop: string, properties: Record<string
   const what = field === undefined ? prop : `${prop}.${field}`;
   /** The `{#each}` of the list whose row a field is read from, while one is. */
   let shownIn: AstNode | null = null;
-  const isLink = (a: AstNode | undefined) => !!local.SoLink && a?.type === 'Component' && a.name === local.SoLink;
+  /** The runtime's link, rendered as a link, or with no destination as a plain container (`card`) and nothing else. */
+  const isLink = (a: AstNode | undefined) => {
+    if (!local.SoLink || a?.type !== 'Component' || a.name !== local.SoLink) return false;
+    const card = (a.attributes as AstNode[]).find((x) => x.type === 'Attribute' && x.name === 'card');
+    const value = card?.value as AstNode[] | true | undefined;
+    return !card || (Array.isArray(value) && value.length === 1 && value[0].type === 'Text' && CONTAINERS.has(String(value[0].data)));
+  };
   /** Whether everything from `chain[from]` up to the root is layout or text a property may show inside. */
   const placedPlainly = (chain: AstNode[], from: number, n: AstNode): boolean => {
     for (let i = from; i >= 0; i--) {
@@ -250,50 +256,89 @@ export function copyUses(source: string, prop: string, properties: Record<string
     const args = parent.arguments as AstNode[] | undefined;
     const calls = (name: string | undefined) => !!name && parent.type === 'CallExpression' && (parent.callee as AstNode).type === 'Identifier' && (parent.callee as AstNode).name === name && args?.[0] === n;
     // The active item's ID, which reads nothing of an item but its ID.
-    if (calls(local.activeItem)) return;
+    if (calls(local.activeItem) && args?.length === 3) return;
     if (calls(local.has) && args?.length === 1 && settled(chain)) return;
     problems.push(`“${prop}” at line ${lineOf(n)} is used in a ${parent.type}, not only repeated.`);
   };
   /** The nearest block or function in `chain` that binds `name`. */
-  const binder = (chain: AstNode[], name: string): AstNode | undefined =>
-    chain.findLast((a) => (a.type === 'EachBlock' && boundBy(a.context).includes(name)) || (/Function/.test(a.type) && ((a.params as unknown[] | undefined) ?? []).flatMap(boundBy).includes(name)));
   /**
-   * The helper a row is handed to: a function the script declares once at its top, called by name with the row as a
-   * plain parameter, which reads nothing of it but other fields. Reading the field there is more than showing it.
+   * The nearest block or function in `chain` that binds `name` where the end of `chain` is: a block's row only in its
+   * body and key (its list and its `{:else}` are outside it), a function's parameters only in it.
    */
-  const handedTo = (n: AstNode, call: AstNode): boolean => {
+  const binder = (chain: AstNode[], name: string): AstNode | undefined =>
+    chain.findLast((a, i) => {
+      const inside = chain[i + 1];
+      if (a.type === 'EachBlock') return boundBy(a.context).includes(name) && (inside === a.body || inside === a.key);
+      return /Function/.test(a.type) && ((a.params as unknown[] | undefined) ?? []).flatMap(boundBy).includes(name);
+    });
+  /** Whether anything assigns to `name` (`name = …`, `name++`), so what it was declared as may not be what is called. */
+  const assigned = (name: string): boolean => {
+    let found = false;
+    const look = (value: unknown) => {
+      if (found || !value || typeof value !== 'object') return;
+      if (Array.isArray(value)) return value.forEach(look);
+      const m = value as AstNode;
+      const target = m.type === 'AssignmentExpression' ? (m.left as AstNode) : m.type === 'UpdateExpression' ? (m.argument as AstNode) : null;
+      if (target && boundBy(target).includes(name)) found = true;
+      for (const [k, v] of Object.entries(m)) if (!SKIP.has(k)) look(v);
+    };
+    look(root);
+    return found;
+  };
+  /**
+   * The helper a row is handed to: a function the script declares once at its top and never assigns, called by that
+   * name (bound nowhere nearer) with the row as a plain argument, which takes it as a plain parameter and never reads
+   * `arguments`. 'other' when it reads nothing of the row but other fields; 'field' when it reads the field, which is
+   * more than showing it, said for someone to read; null when the row cannot be followed into it.
+   */
+  const handedTo = (n: AstNode, call: AstNode, chain: AstNode[]): 'other' | 'field' | null => {
     const callee = call.callee as AstNode;
-    const at = (call.arguments as AstNode[]).indexOf(n);
-    if (callee.type !== 'Identifier' || at < 0 || binds.get(String(callee.name)) !== 1) return false;
+    const args = call.arguments as AstNode[];
+    const at = args.indexOf(n);
+    if (callee.type !== 'Identifier' || at < 0 || args.some((a) => a.type === 'SpreadElement')) return null;
+    const name = String(callee.name);
+    if (binds.get(name) !== 1 || binder(chain, name) || assigned(name)) return null;
     let fn: AstNode | undefined;
     for (const s of body) {
-      if (s.type === 'FunctionDeclaration' && (s.id as AstNode).name === callee.name) fn = s;
-      if (s.type === 'VariableDeclaration') for (const d of s.declarations as AstNode[]) if ((d.id as AstNode).name === callee.name && /Function/.test(String((d.init as AstNode | null)?.type))) fn = d.init as AstNode;
+      if (s.type === 'FunctionDeclaration' && (s.id as AstNode).name === name) fn = s;
+      if (s.type === 'VariableDeclaration' && s.kind === 'const') for (const d of s.declarations as AstNode[]) if ((d.id as AstNode).name === name && /Function/.test(String((d.init as AstNode | null)?.type))) fn = d.init as AstNode;
     }
     const param = (fn?.params as AstNode[] | undefined)?.[at];
-    if (!fn || param?.type !== 'Identifier') return false;
-    const name = String(param.name);
-    const look = (value: unknown, chain: AstNode[]) => {
+    if (!fn || param?.type !== 'Identifier') return null;
+    const own = String(param.name);
+    let reads: 'other' | 'field' | null = 'other';
+    const look = (value: unknown, inner: AstNode[]) => {
       if (!value || typeof value !== 'object') return;
-      if (Array.isArray(value)) return value.forEach((v) => look(v, chain));
+      if (Array.isArray(value)) return value.forEach((v) => look(v, inner));
       const m = value as AstNode;
       if (typeof m.type !== 'string') return;
-      if (m.type === 'Identifier' && m.name === name && m !== param && binder(chain, name) === fn) {
-        const parent = chain.at(-1);
+      if (m.type === 'Identifier' && m.name === 'arguments') reads = null;
+      if (m.type === 'Identifier' && m.name === own && m !== param && binder(inner, own) === fn) {
+        const parent = inner.at(-1);
         const member = parent?.type === 'MemberExpression' && parent.object === m && !parent.computed;
-        if (!member || (parent.property as AstNode).name === field) {
-          problems.push(`“${what}” at line ${lineOf(m)} is read by ${String(callee.name)}().`);
+        if (!member) reads = null;
+        else if ((parent.property as AstNode).name === field) {
+          problems.push(`“${what}” at line ${lineOf(m)} is read by ${name}().`);
+          if (reads) reads = 'field';
         }
       }
-      for (const [k, v] of Object.entries(m)) if (!SKIP.has(k)) look(v, [...chain, m]);
+      for (const [k, v] of Object.entries(m)) if (!SKIP.has(k)) look(v, [...inner, m]);
     };
     look(fn, []);
-    return true;
+    return reads;
   };
   /** A use of a row of the list: its field read as copy, another field, or the row handed on whole. */
   const rowReference = (n: AstNode, chain: AstNode[], each: AstNode) => {
     const parent = chain.at(-1);
-    if (parent?.type === 'CallExpression' && handedTo(n, parent)) return;
+    const helper = parent?.type === 'CallExpression' ? handedTo(n, parent, chain) : null;
+    if (helper === 'other') return;
+    if (helper === 'field') {
+      // What the helper's answer is used as, as any use of the field would be read, so a person reads that too.
+      shownIn = each;
+      reference(parent!, chain.slice(0, -1));
+      shownIn = null;
+      return;
+    }
     if (parent?.type !== 'MemberExpression' || parent.object !== n || parent.computed) return void problems.push(`“${what}” at line ${lineOf(n)}: its row is handed on whole, in a ${parent?.type ?? 'nothing'}.`);
     if ((parent.property as AstNode).name !== field) return;
     // `row?.field` is the same read, inside the chain that makes it optional.
