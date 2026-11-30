@@ -40,7 +40,7 @@ import { copyMime, isCopyMime } from '@shared/picture-formats';
 import { normalizeColorText } from '@shared/color-names';
 import { STYLE_PROP_MAP, canonicalStyleValue, containerStyleError, hasStylePropRef, isSafeCssValue, isStylePropRef, styleBindingProblem, stateStyleError, isTokenLength, linkOf, partStyleControls, styleSetFor, textStyleValue, textWeight, tokenVar, validateStyleValue } from '@shared/styles';
 import { normalizeRoute, slugify, suggestRoute, validateRoute } from '@shared/routes';
-import { pageParents, planRouteMove, routeFolder, type RouteMove } from '@shared/page-tree';
+import { pageParents, planRouteMove, routeFolder, routeWithin, type RouteMove } from '@shared/page-tree';
 import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor, visitorTextLanguage } from '@shared/visitor-text';
 import { LANGUAGE_CODE_ERROR, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
 import { englishLanguageName, isShellLanguageMark, shellLanguage, shellLanguageMark, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
@@ -1517,8 +1517,10 @@ function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: ApplyContex
   if (op.route !== undefined) {
     const plan = planPageAddress(state, page.id, op.route);
     if ('error' in plan) fail(plan.error);
+    const was = pageAncestors(state, page.route);
     // The pages inside it move with it, and every exported address left behind keeps working for its page.
     movePages(state, plan.moves, ctx.addressesAtStart);
+    relistMovedPages(state, page.id, plan.moves, was);
     if (plan.moves.length > 1) moved = plan.moves;
   }
   // A draft published takes over an old address kept where it is now (one it moved to has been taken over already).
@@ -1595,6 +1597,45 @@ function movePages(state: ProjectState, moves: RouteMove[], atStart?: ReadonlySe
   const keep = (m: RouteMove) => !used.has(m.from.toLowerCase()) && redirectIndex(state, m.from) < 0 && (!atStart || atStart.has(m.from.toLowerCase())) && !validateRoute(m.from) && wasPublishedFor(state, m.from, m.pageId);
   const kept = moves.filter(keep).map((m) => ({ from: m.from, pageId: m.pageId }));
   if (kept.length) state.site.redirects = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), ...kept];
+}
+
+/** The pages whose addresses are folders above `route`, nearest first. Home ("/") holds no pages. */
+function pageAncestors(state: ProjectState, route: string): string[] {
+  const byRoute = new Map(Object.values(state.pages).filter((p) => p.route !== '/').map((p) => [p.route.toLowerCase(), p.id]));
+  const out: string[] = [];
+  for (let folder = routeFolder(route); folder; folder = routeFolder(folder)) {
+    const id = byRoute.get(folder.toLowerCase());
+    if (id) out.push(id);
+  }
+  return out;
+}
+
+/**
+ * A page that moved into another page's folder is listed with that page's section, and the pages inside it follow
+ * it there in their order: listed where it was, it would sit inside a section it is no longer in, and the Pages list
+ * would draw it (and every page after it in that section) apart from its section (#2294). A page taken out to a
+ * section above is listed straight after the section it left, so the pages beside it keep their places. A page that
+ * keeps its parent stays where it is listed.
+ */
+function relistMovedPages(state: ProjectState, pageId: string, moves: RouteMove[], was: string[]) {
+  const now = pageAncestors(state, state.pages[pageId].route);
+  const parent = now[0];
+  if (!moves.length || parent === was[0]) return;
+  const moving = new Set(moves.map((m) => m.pageId));
+  const order = state.site.pageOrder;
+  const block = order.filter((id) => moving.has(id));
+  const rest = order.filter((id) => !moving.has(id));
+  // Out to a section it was inside (or the top level): after the section it left at that level. Into another page:
+  // at the end of that page's section.
+  const up = parent === undefined ? was.length - 1 : was.indexOf(parent) - 1;
+  const anchor = up >= 0 ? was[up] : parent;
+  const at = anchor === undefined ? -1 : rest.indexOf(anchor);
+  if (at < 0) return;
+  const route = state.pages[anchor!].route;
+  let end = at + 1;
+  while (end < rest.length && routeWithin(state.pages[rest[end]]?.route ?? '', route)) end++;
+  rest.splice(end, 0, ...block);
+  state.site.pageOrder = rest;
 }
 
 /** Make two pages versions of each other: one joins the other's translations, or the two start a set of their own. */
