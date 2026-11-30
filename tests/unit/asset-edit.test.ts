@@ -358,7 +358,7 @@ describe('the source stays with the project', () => {
     expect(await missingEditSourceWarnings(dir, state)).toEqual([]);
     rmSync(join(dir, 'static/assets/team-1a2b3c4d.jpg'));
     expect(await missingEditSourceWarnings(dir, state)).toEqual(["Team photo is missing the original it was cropped or rotated from in the project folder, so the exported project can't crop it again or restore it. Locate the original in Crop and rotate, then export again."]);
-    const guest = liveSnapshot({ state, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: [] }, []);
+    const guest = liveSnapshot({ state, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped: {}, diagnostics: [] }, []);
     expect(guest.state.assets.assets.a_photo).not.toHaveProperty('edit');
     expect(guest.state.assets.assets.a_photo.file).toBe('static/assets/team-5e6f7a8b.jpg');
     // Named by the site's logo, so the publication keeps the record.

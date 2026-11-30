@@ -444,7 +444,7 @@ describe('copies and views of the project', () => {
     expect([...site]).toEqual([...generateProject(plain)]);
     expect([...site.values()].some((text) => String(text).includes(SECRET))).toBe(false);
     expect(publicationState(withTasks)).not.toHaveProperty('tasks');
-    const shared = liveSnapshot({ state: withTasks, revision: 1, readOnly: false, aiBusy: false, runtime: 'starting', copyEditable: {}, diagnostics: [] }, []);
+    const shared = liveSnapshot({ state: withTasks, revision: 1, readOnly: false, aiBusy: false, runtime: 'starting', copyEditable: {}, shipped: {}, diagnostics: [] }, []);
     expect(shared.state).not.toHaveProperty('tasks');
     expect(JSON.stringify(shared)).not.toContain(SECRET);
     for (const role of ['collaborator', 'copy-editor', 'viewer'] as const) {

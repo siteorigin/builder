@@ -595,6 +595,18 @@ describe('what the review found (#766)', () => {
     expect(at(12)).not.toHaveProperty('diagnostics');
   });
 
+  it('takes the host’s word for the sections it ships only as hashes by ID, and the documents whatever it says (#2184)', async () => {
+    const g = guest();
+    await inRoom(g);
+    const shipped = { 'foundation.layout.section': 'sha256:abc' };
+    const unreadable: unknown[] = [['sha256:abc'], 'sha256:abc', { 'foundation.layout.section': 7 }, { ...shipped, 'foundation.layout.split': 7 }, null];
+    for (const [i, bad] of [shipped, ...unreadable].entries()) g.socket().receive({ type: 'rpc:event', event: 'project:changed', payload: { kind: 'snapshot', snapshot: { ...snapshotAt(20 + i), shipped: bad } } });
+    await until(() => g.changed.some((c) => c.snapshot.revision === 20 + unreadable.length), 'the snapshots');
+    const at = (revision: number) => g.changed.find((c) => c.snapshot.revision === revision)!.snapshot;
+    expect(at(20).shipped).toEqual(shipped);
+    for (const i of unreadable.keys()) expect(at(21 + i)).not.toHaveProperty('shipped');
+  });
+
   it('ends a join whose access ran out while its connection was down', async () => {
     const g = guest();
     await inRoom(g);

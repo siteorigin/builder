@@ -9,7 +9,8 @@
  * It grants nothing to a definition that is not exactly the bundled one (shippedAsIs): a copy made unique, one from an
  * installed pack, or one changed from what the app ships, decides in its own code what it does with its properties.
  */
-import type { ComponentDefinition } from '@shared/types';
+import type { ComponentDefinition, ProjectState } from '@shared/types';
+import { definitionHash } from '@shared/migrations';
 import { findTheme } from '@catalogue/index';
 
 /** The packs these grants are for: Foundation, and its development fixture, which ships the same sections. */
@@ -92,6 +93,44 @@ export function shippedAsIs(def: ComponentDefinition): boolean {
   let json = shippedJson.get(shipped);
   if (json === undefined) shippedJson.set(shipped, (json = JSON.stringify(shipped)));
   return JSON.stringify(def) === json;
+}
+
+const bundledHash = new WeakMap<ComponentDefinition, string>();
+const hashOfBundled = (shipped: ComponentDefinition): string => {
+  let hash = bundledHash.get(shipped);
+  if (hash === undefined) bundledHash.set(shipped, (hash = definitionHash(shipped)));
+  return hash;
+};
+
+/**
+ * By ID, the hash of each of the project's definitions that is exactly the bundled one (shippedAsIs), for a live
+ * session's guests (#2184): they are sent definitions without their code, so cannot tell a shipped Section from one the
+ * host changed. The hash is of the whole definition, code and all, as the app bundles it.
+ */
+export function shippedHashes(state: Pick<ProjectState, 'components'>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [id, def] of Object.entries(state.components)) {
+    const shipped = shippedAsIs(def) ? bundled(def) : undefined;
+    if (shipped) out[id] = hashOfBundled(shipped);
+  }
+  return out;
+}
+
+/**
+ * The definitions a guest was sent without their code (shared/live/snapshot.ts), with this app's own bundled
+ * definition in place of each the host vouches for as exactly that one (shippedHashes): only when this app bundles
+ * one whose whole hash is the host's, so a host on another release, or one whose copy differs, gains nothing. The same
+ * object when none is put back.
+ */
+export function withShippedCode(components: Readonly<Record<string, ComponentDefinition>>, hashes: Readonly<Record<string, string>> | undefined): Readonly<Record<string, ComponentDefinition>> {
+  let out: Record<string, ComponentDefinition> | null = null;
+  for (const [id, hash] of Object.entries(hashes ?? {})) {
+    const sent = Object.hasOwn(components, id) ? components[id] : undefined;
+    const shipped = sent ? bundled(sent) : undefined;
+    if (!shipped || shipped.id !== id || typeof hash !== 'string' || hashOfBundled(shipped) !== hash) continue;
+    (out ??= { ...components })[id] = shipped;
+  }
+  return out ?? components;
 }
 
 /**

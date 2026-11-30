@@ -242,6 +242,6 @@ describe('Content mode in a project session', () => {
   it('leaves the setting out of a publication and a live session', () => {
     const state = inContentMode(business());
     expect(publicationState(state).manifest).not.toHaveProperty('editingMode');
-    expect(liveSnapshot({ state, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, diagnostics: [] }, []).state.manifest).not.toHaveProperty('editingMode');
+    expect(liveSnapshot({ state, revision: 1, readOnly: false, aiBusy: false, runtime: 'ready', copyEditable: {}, shipped: {}, diagnostics: [] }, []).state.manifest).not.toHaveProperty('editingMode');
   });
 });

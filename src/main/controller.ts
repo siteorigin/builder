@@ -116,6 +116,7 @@ import { normalizeDisplayName, RPC_ERROR_CODES, type RpcError } from '@shared/li
 import { liveSnapshot, scrubHostPaths, type LiveApplyResult, type LiveProjectSnapshot, type LiveSnapshotSource } from '@shared/live/snapshot';
 import { guestEditProblem } from '@engine/guest-edits';
 import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
+import { shippedHashes } from '@engine/shipped-copy';
 import { formDestinationProblems } from '@engine/collection-sources';
 import { displayName } from '@engine/tree';
 import { LiveHostManager, type LiveGuestEdit, type LiveNotesAnswer } from './live/host';
@@ -1246,10 +1247,12 @@ export class Controller {
     if (last && last.state === source.state && last.revision === source.revision && last.readOnly === source.readOnly && last.aiBusy === source.aiBusy && last.runtime === source.runtime && last.kept === kept) return last.snapshot;
     // What a copy editor may change is worked out from the same documents the guests are sent, once for each.
     const copyEditable = last && last.state === source.state ? last.copyEditable : copyEditableProps(source.state);
+    // Which of them are as the app bundles them, code and all: guests are sent no code to tell (#2184).
+    const shipped = last && last.state === source.state ? last.shipped : shippedHashes(source.state);
     // Project health of the documents the guests are sent (#1797), which may be a revision behind this session's own.
     const diagnostics = last && last.state === source.state && last.kept === kept ? last.diagnostics : s.documentDiagnostics(source.state);
-    const snapshot = liveSnapshot({ ...source, copyEditable, diagnostics } satisfies LiveSnapshotSource, [s.dir, homedir()]);
-    this.shared = { ...source, copyEditable, diagnostics, kept, snapshot };
+    const snapshot = liveSnapshot({ ...source, copyEditable, shipped, diagnostics } satisfies LiveSnapshotSource, [s.dir, homedir()]);
+    this.shared = { ...source, copyEditable, shipped, diagnostics, kept, snapshot };
     return snapshot;
   }
 
