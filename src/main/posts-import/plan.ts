@@ -494,8 +494,6 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
     taxonomies,
     newTerms,
     newTermIds,
-    posts,
-    pages,
     postAddresses,
     media: plan.media.filter((m) => used.has(m.key)),
     missing: plan.missing.filter((m) => m.key === undefined || keys.has(m.key) || pageKeys.has(m.key)),
