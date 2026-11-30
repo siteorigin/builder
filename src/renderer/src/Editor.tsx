@@ -5,7 +5,7 @@ import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
 import { Check, Component, LockOpen, NotebookPen, ShieldCheck, Sparkles, SlidersHorizontal, Palette, SquareDashed } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { openDialogs, openMenus, Tabs, useMenu, useWindowWidth, type MenuItem } from './components/ui';
-import { api, applyOps, dismissToast, toastWithId, errorText, getState, leaveSeoView, projectHistory, RIGHT_TABS, saveLocal, setState, toast, useStore, type LeftTab, type RightTab } from './store';
+import { api, applyOps, dismissToast, toastWithId, errorText, getState, KEYBOARD_SHORTCUTS, leaveSeoView, projectHistory, RIGHT_TABS, saveLocal, setState, toast, useStore, type LeftTab, type RightTab } from './store';
 import { nearbyOffer } from './lib/nearby-project';
 import { damagedReply } from './lib/damaged-project';
 import { Toolbar } from './panels/Toolbar';
@@ -65,6 +65,7 @@ import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
 import { perfMark } from './lib/perf';
 import { Hideable, ShownOnce } from './lib/hideable';
+import { cyclePane, notePaneFocus } from './lib/pane-cycle';
 
 /** Leave "editing everywhere" for the page it was entered from. However it is left (Done editing, Esc), focus
  *  lands on the page switcher, where the page now being edited is named. */
@@ -99,6 +100,12 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   const covered = canvasCovered(activeWorkspace(s));
   if (askAi) {
     askAiAbout(covered ? null : s.selection, true);
+    return true;
+  }
+  // F6 and Shift+F6 move focus between the editor's panes (lib/pane-cycle), from a field or the page too. Never from
+  // under a dialog or menu, which keeps the keyboard.
+  if (!mod && key === 'F6') {
+    if (!s.modal && !openDialogs.length && !openMenus.count) cyclePane(shift ? -1 : 1);
     return true;
   }
   if (mod && key.toLowerCase() === 'z') {
@@ -154,6 +161,11 @@ export function handleShortcut(key: string, mod: boolean, shift: boolean, askAi 
   // The same guards as the menu command: never over another dialog or an open menu.
   if (mod && !shift && key === ',') {
     if (!s.modal && !openDialogs.length && !openMenus.count) setState({ modal: { kind: 'settings' } });
+    return true;
+  }
+  // The keyboard shortcuts reference, in Settings (#2267), with the same guards as Settings' own key.
+  if (mod && key === '/') {
+    if (!s.modal && !openDialogs.length && !openMenus.count) setState({ modal: KEYBOARD_SHORTCUTS });
     return true;
   }
   if (mod && key.toLowerCase() === 'e') {
@@ -611,7 +623,9 @@ export function Editor() {
       if (e.key === 'Escape' && e.repeat) return;
       // Nor is Escape in the layout band's closed entry picker (an open one takes the key itself): it leaves the layout.
       const typing = isTyping(e) && !(e.key === 'Escape' && getState().leftTab === 'seo' && e.target instanceof HTMLInputElement && ['checkbox', 'radio', 'button', 'range'].includes(e.target.type)) && !(e.key === 'Escape' && e.target instanceof HTMLSelectElement && !!e.target.closest('[data-testid="template-strip"]'));
-      if (typing && !history && !askAi && !(mod && ['k', 'e', 's', '\\', '|'].includes(e.key.toLowerCase())) && !(mod && e.shiftKey && e.key.toLowerCase() === 'f')) return;
+      // The code editor keeps Cmd/Ctrl+/ for commenting lines: a key it used is never the reference's.
+      if (mod && e.key === '/' && (e.defaultPrevented || e.altKey)) return;
+      if (typing && !history && !askAi && !(mod && ['k', 'e', 's', '\\', '|', '/'].includes(e.key.toLowerCase())) && !(mod && e.shiftKey && e.key.toLowerCase() === 'f')) return;
       // Delete removes the canvas selection only from the canvas, Layers or the Insert tile that just made it, never
       // from a button or row in another panel (an Assets tile, a page row) (lib/clip-keys).
       if (!mod && (e.key === 'Delete' || e.key === 'Backspace') && !deleteKeyIsEditors(e.target as HTMLElement, document.body, getState().selection, e.repeat)) return;
@@ -649,11 +663,25 @@ export function Editor() {
     };
     // The project behind a switch dialog has closed (the switch happened): the dialog was about it, so it goes too.
     const offClosed = api.on('project:closed', () => setSwitching(null));
+    // F6 is heard first, before any control can keep it (a rename field stops its keys going further), and types
+    // nothing, so it works from a field too. With the page focused, the main process's forwarded copy runs it (see App).
+    const onPaneKey = (e: KeyboardEvent) => {
+      if (e.key !== 'F6' || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+      if (document.activeElement instanceof HTMLIFrameElement || openMenus.count || openDialogs.length || getState().modal) return;
+      e.preventDefault();
+      e.stopPropagation();
+      handleShortcut('F6', false, e.shiftKey);
+    };
+    const onFocusIn = (e: FocusEvent) => notePaneFocus(e.target as Element | null);
+    window.addEventListener('keydown', onPaneKey, true);
+    document.addEventListener('focusin', onFocusIn);
     window.addEventListener('keydown', onKey);
     window.addEventListener('builder-command', onCmd);
     // A File menu command chosen while there was no window (macOS) is sent now that the editor can act on it.
     api.menuReady();
     return () => {
+      window.removeEventListener('keydown', onPaneKey, true);
+      document.removeEventListener('focusin', onFocusIn);
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('builder-command', onCmd);
       offClosed();

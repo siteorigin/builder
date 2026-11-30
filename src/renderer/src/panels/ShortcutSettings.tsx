@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { DEFAULT_SHORTCUTS, MAC_SYSTEM_HINT, shortcutConflict, shortcutHint } from '@shared/shortcuts';
 import { recordedPress, shortcutLabel } from '../lib/shortcut-keys';
+import { shortcutReference } from '../lib/shortcut-reference';
 import { api, setState } from '../store';
 import { InlineRow } from './LocalModelSettings';
 
@@ -144,5 +145,45 @@ export function AskAiShortcut({ binding, save }: { binding: string; save: (askAi
         <span key={announced.n}>{announced.text}</span>
       </span>
     </>
+  );
+}
+
+/** The heading Settings focuses when opened for the reference (Cmd/Ctrl+/, the command menu's Keyboard shortcuts). */
+export const SHORTCUT_REFERENCE_HEADING = 'settings-keyboard-shortcuts';
+
+/**
+ * Every editor shortcut, read-only, under the Edit with AI recorder (#2267): a table per place it works, the keys as
+ * this platform writes them, with Edit with AI's key as it is set now.
+ */
+export function ShortcutReference({ askAi }: { askAi: string }) {
+  return (
+    <div className="settings-shortcut-reference">
+      {shortcutReference(api.platform, askAi).map((g) => (
+        <table key={g.title} className="settings-shortcut-table">
+          <caption>{g.title}</caption>
+          <thead className="sr-only">
+            <tr>
+              <th scope="col">Action</th>
+              <th scope="col">Keys</th>
+            </tr>
+          </thead>
+          <tbody>
+            {g.rows.map((r) => (
+              <tr key={r.action}>
+                <th scope="row">{r.action}</th>
+                <td>
+                  {r.keys.map((k, i) => (
+                    <span key={k}>
+                      {i > 0 && <span className="settings-shortcut-join">{r.join === 'then' ? ' then ' : ' or '}</span>}
+                      <kbd className="settings-shortcut-key">{k}</kbd>
+                    </span>
+                  ))}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      ))}
+    </div>
   );
 }

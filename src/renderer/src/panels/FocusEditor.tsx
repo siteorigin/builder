@@ -1,10 +1,10 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type RefObject } from 'react';
 import { Crosshair, Monitor, Smartphone, Tablet } from 'lucide-react';
 import type { ResponsiveScope, ResponsiveStyles, StyleScope, StyleValue } from '@shared/types';
 import { isContainerScope } from '@shared/types';
 import { CONTAINER_SCOPE_LABEL } from '@shared/styles';
 import { FOCUS_CENTER, FocusCommits, coverCrop, cropAxis, describeFocus, focusFromPoint, formatFocus, parseFocus, sameFocus, type FocalPoint } from '@shared/focus';
-import { DraftInput } from '../components/ui';
+import { DraftInput, type DraftHandle } from '../components/ui';
 import { useStore } from '../store';
 
 type Size = Exclude<ResponsiveScope, 'base'>;
@@ -41,6 +41,15 @@ function readPercent(text: string): number | null {
   if (!m) return null;
   const n = Number(m[1]);
   return n <= 100 ? n : null;
+}
+
+/**
+ * The percentage an arrow key steps a field to (#2267): one point, or ten with Shift, from what the field shows (typed
+ * or saved), else from the point the picture shows, kept between 0 and 100 and rounded as the point is stored.
+ */
+export function stepPercent(text: string, shown: number, delta: number): number {
+  const from = readPercent(text) ?? shown;
+  return Math.round(Math.min(100, Math.max(0, from + delta)) * 10) / 10;
 }
 
 /**
@@ -126,6 +135,8 @@ export function FocusEditor({
   const [bad, setBad] = useState<{ x?: string; y?: string }>({});
   // Set while Enter is committing a coordinate, so only Enter (never a click elsewhere) brings focus back to it.
   const entered = useRef<'x' | 'y' | null>(null);
+  // Each field's handle, so an arrow key puts its step in the field and saves it as typing it would.
+  const handles: Record<'x' | 'y', RefObject<DraftHandle | null>> = { x: useRef<DraftHandle | null>(null), y: useRef<DraftHandle | null>(null) };
   // Escape cancels a drag: the pad never has focus, so it listens on the window for the drag's lifetime.
   const escape = useRef<((e: KeyboardEvent) => void) | null>(null);
   const stopEscape = () => {
@@ -399,12 +410,22 @@ export function FocusEditor({
         // Escape puts the saved value back, so the message about what was typed goes with it.
         if (e.key === 'Escape' && bad[axis] !== undefined) setBad((b) => ({ ...b, [axis]: undefined }));
         entered.current = e.key === 'Enter' ? axis : null;
+        // Up and Down step the percentage, as the crop's and a colour's arrow keys do: Shift for ten.
+        const input = e.target;
+        if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.nativeEvent.isComposing && input instanceof HTMLInputElement && !input.readOnly) {
+          e.preventDefault();
+          const next = stepPercent(input.value, point[axis], (e.key === 'ArrowUp' ? 1 : -1) * (e.shiftKey ? 10 : 1));
+          // At 0 or 100 with nothing typed, there is nowhere to go.
+          if (String(next) === input.value) return;
+          handles[axis].current?.commit(String(next), { inPlace: true });
+        }
       }}
     >
       <span>{name}</span>
       <span className="focus-number">
         <DraftInput
           id={`${fieldId}-${axis}`}
+          handle={handles[axis]}
           className={fieldClass}
           value={fieldText(axis)}
           placeholder={String(stored[axis])}

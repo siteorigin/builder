@@ -26,7 +26,11 @@ export function forwardsKey(k: ShortcutChord, askAi: string, mac: boolean): bool
     (mod && !k.alt && key === 'g') ||
     // Settings (the menu's accelerator): the page swallows it while the preview frame has focus (#2240).
     (mod && !k.alt && !k.shift && key === ',') ||
+    // The keyboard shortcuts reference (#2267), which the page would otherwise keep.
+    (mod && !k.alt && key === '/') ||
     (!mod && ['delete', 'backspace', 'escape'].includes(key)) ||
+    // F6 and Shift+F6 move between the editor's panes, out of the page too (#2267).
+    (!mod && !k.alt && key === 'f6') ||
     // Back and Forward through a visitor's journey in Preview.
     !!visitorStepKey(k, mac)
   );

@@ -1,0 +1,100 @@
+/**
+ * F6 and Shift+F6 move focus between the editor's panes (#2267), as they do between a browser's or an office app's:
+ * the toolbar, the rail and sidebar, the canvas (or the post writer or SEO view over it) and the right panel. Each
+ * press lands on the place in that pane focus last left, or on the pane's first stop, and a pane that is closed,
+ * hidden or inert is passed over.
+ */
+
+export type Pane = 'toolbar' | 'sidebar' | 'main' | 'dock';
+export const PANES: readonly Pane[] = ['toolbar', 'sidebar', 'main', 'dock'];
+
+const FOCUSABLE = 'button, [href], input, select, textarea, iframe, [tabindex], [contenteditable="true"]';
+
+/** The pane an element is in, or null outside them (the status bar, a dialog, the page itself). */
+export function paneOf(el: Element | null): Pane | null {
+  if (!el?.closest('.editor')) return null;
+  // A mode band sits under the toolbar and is part of it.
+  if (el.closest('.toolbar, .mode-band')) return 'toolbar';
+  if (el.closest('.rail, #editor-sidebar')) return 'sidebar';
+  if (el.closest('.canvas-holder, .post-writer-holder, .seo-view-holder')) return 'main';
+  if (el.closest('#editor-dock')) return 'dock';
+  return null;
+}
+
+/** Whether focus can be put on this element now: shown, enabled, and not inside anything hidden or inert. */
+export function canFocus(el: Element | null | undefined): el is HTMLElement {
+  if (!(el instanceof HTMLElement) || !el.isConnected) return false;
+  if (el.closest('[inert], [hidden], [aria-hidden="true"]')) return false;
+  if ((el as HTMLButtonElement).disabled) return false;
+  // Nothing drawn: display: none here or above.
+  return el.getClientRects().length > 0 && getComputedStyle(el).visibility !== 'hidden';
+}
+
+/** The first element in `root` that Tab would reach, or null. */
+function firstStop(root: Element | null | undefined): HTMLElement | null {
+  if (!root) return null;
+  for (const el of root.querySelectorAll<HTMLElement>(FOCUSABLE)) if (el.tabIndex >= 0 && canFocus(el)) return el;
+  return null;
+}
+
+/** Where focus last was in each pane, so coming back with F6 picks up there. */
+const last = new WeakMap<Document, Partial<Record<Pane, HTMLElement>>>();
+
+/** Remember where focus is now, for its pane. Called as focus moves (see the editor's focusin listener). */
+export function notePaneFocus(el: Element | null): void {
+  const pane = paneOf(el);
+  // The page itself is remembered as the canvas around it: its own controls are the site's.
+  if (!pane || !(el instanceof HTMLElement) || el instanceof HTMLIFrameElement) return;
+  const doc = el.ownerDocument;
+  last.set(doc, { ...last.get(doc), [pane]: el });
+}
+
+/** The element a pane takes focus on, or null when the pane is closed, hidden or inert. */
+export function paneTarget(pane: Pane, doc: Document = document): HTMLElement | null {
+  const editor = doc.querySelector('.editor');
+  if (!editor || editor.closest('[inert]')) return null;
+  const kept = last.get(doc)?.[pane];
+  // Not once its view has closed or been covered (the canvas goes inert under the post writer).
+  if (kept && paneOf(kept) === pane && canFocus(kept)) return kept;
+  if (pane === 'toolbar') {
+    const bar = editor.querySelector('.toolbar');
+    // The page title and its switcher before the mark, whose press leaves the project.
+    return firstStop(bar?.querySelector('.toolbar-center')) ?? firstStop(bar);
+  }
+  if (pane === 'sidebar') {
+    // The rail's one Tab stop (the button last used, or the open view's), then what the sidebar shows.
+    const stop = editor.querySelector<HTMLElement>('.rail [tabindex="0"]');
+    return canFocus(stop) ? stop : firstStop(editor.querySelector('#editor-sidebar'));
+  }
+  if (pane === 'main') {
+    // The post writer or the SEO view covers the canvas while it shows: the view itself takes focus.
+    for (const sel of ['.post-writer-holder', '.seo-view-holder']) {
+      const view = editor.querySelector<HTMLElement>(sel);
+      if (canFocus(view)) return firstStop(view) ?? view;
+    }
+    const canvas = editor.querySelector<HTMLElement>('.canvas');
+    return canFocus(canvas) ? canvas : null;
+  }
+  const dock = editor.querySelector('#editor-dock');
+  const tab = dock?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
+  return canFocus(tab) ? tab : firstStop(dock);
+}
+
+/**
+ * Move focus to the next pane (`dir` 1) or the one before (-1), wrapping round. From outside every pane (the status
+ * bar, nothing focused), forward starts at the first and back at the last. Returns false when no pane can take focus.
+ */
+export function cyclePane(dir: 1 | -1, doc: Document = document): boolean {
+  const from = paneOf(doc.activeElement);
+  const start = from ? PANES.indexOf(from) : dir === 1 ? -1 : PANES.length;
+  for (let step = 1; step <= PANES.length; step++) {
+    const pane = PANES[(((start + dir * step) % PANES.length) + PANES.length) % PANES.length];
+    // The pane focus is already in is only come back to when no other can take it.
+    if (pane === from && step < PANES.length) continue;
+    const target = paneTarget(pane, doc);
+    if (!target) continue;
+    target.focus({ preventScroll: false });
+    return true;
+  }
+  return false;
+}

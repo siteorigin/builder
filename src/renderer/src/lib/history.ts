@@ -68,7 +68,7 @@ export function menuHistoryOwner(c: HistoryContext, fromKey: boolean): HistoryOw
  * Shortcuts that still work from a visitor's page or a field on the page: they open editor panels or save, and never
  * change the site or its text. Edit with AI is one too, on whatever key the author gave it (`askAi`).
  */
-const PREVIEW_KEYS = new Set(['k', 's', 'e', 'f', ',', '\\', '|']);
+const PREVIEW_KEYS = new Set(['k', 's', 'e', 'f', ',', '/', '\\', '|']);
 
 /**
  * Back or Forward through the visitor's journey, for a key press forwarded while the preview frame has focus: only
@@ -93,6 +93,9 @@ export function forwardedVisitorStep(c: HistoryContext, k: KeyChord, mac: boolea
  */
 export function forwardedKeyRuns(c: HistoryContext, key: string, mod: boolean, askAi = false): boolean {
   if (!c.editor || c.focus !== 'canvas') return false;
+  // F6 moves out of the page to the next pane, in Preview and from text being edited on the page as well: it types
+  // nothing. Not under an editor menu or dialog, which keeps the keyboard.
+  if (key === 'F6') return !mod && !c.overlay;
   if (c.inlineEdit) return mod && key.toLowerCase() === 's';
   // Shift or Alt held is still the editor's Delete (Editor's handleShortcut), so only Cmd/Ctrl makes it another key.
   if (!mod && (key === 'Delete' || key === 'Backspace')) return false;

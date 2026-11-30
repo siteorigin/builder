@@ -1169,8 +1169,11 @@ export interface DraftProblem {
 
 /** What a control beside a field built on DraftInput can do with it beyond typing. */
 export interface DraftHandle {
-  /** Put this text in the field and save it, as typing it and leaving the field would (a checked field's fix). */
-  commit: (text: string) => void;
+  /**
+   * Put this text in the field and save it, as typing it and leaving the field would (a checked field's fix). In place,
+   * a field that has focus keeps it and saves only this text, never what was typed before it (an arrow key's step).
+   */
+  commit: (text: string, opts?: { inPlace?: boolean }) => void;
   /** Commit `text` now as its own undo step (a formatting command's result), checked as typing is when the AI ran. */
   commitNow: (text: string) => unknown;
 }
@@ -1819,11 +1822,12 @@ function DraftField({
   };
   if (handle)
     handle.current = {
-      commit: (text) => {
+      commit: (text, opts) => {
         const el = input.current;
         if (!el) return;
-        // Still in the field (a click that took no focus): leave it first, as moving to the button would have.
-        if (focused.current) el.blur();
+        // Still in the field (a click that took no focus): leave it first, as moving to the button would have. A step
+        // made in place replaces what was typed, so that is never saved on its own first.
+        if (focused.current && !opts?.inPlace) el.blur();
         startedAt.current ??= { base: useStore.getState().snapshot, value: draftRef.current, commit: onCommit, ai: aiActivity() };
         edit.current++;
         draftRef.current = text;
