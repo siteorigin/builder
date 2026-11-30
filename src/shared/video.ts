@@ -5,7 +5,8 @@
  * The editor reads addresses here; the exported site runs its own copy of this reader (VIDEO_JS in
  * src/generator/video.ts), which tests keep in step with this one.
  */
-import type { AssetRecord, VideoValue } from './types';
+import { isBinding, type AssetRecord, type ComponentDefinition, type VideoValue } from './types';
+import { passesProps } from './embed';
 import { videoFormat, type VideoFormat } from './video-files';
 
 export type VideoProviderId = 'youtube' | 'vimeo';
@@ -298,7 +299,6 @@ const playerHost = (p: VideoProviderId) => new URL(VIDEO_PROVIDERS[p].playerOrig
 export interface VideoFieldNotes {
   url?: { hint?: string; error?: string };
   title?: { error?: string };
-  playback?: { hint?: string; error?: string };
 }
 
 /** Where an address's file is served from, as a person reads it ("cdn.example.com"). */
@@ -311,8 +311,8 @@ const fileHost = (src: string): string => {
 };
 
 /**
- * The inspector's word on a video's title, address and playback: whether the video is one visitors can play, where
- * their browser loads it from, that a video needs a title for screen readers, and that only a file takes a playback.
+ * The inspector's word on a video's title and address: whether the video is one visitors can play, where their browser
+ * loads it from, and that a video needs a title for screen readers. Only a file shows a playback (videoHiddenProps).
  */
 export function videoFieldNotes(props: Record<string, unknown>, assets: Record<string, AssetRecord>): VideoFieldNotes {
   const check = checkVideoValue(props.url, assets);
@@ -329,8 +329,7 @@ export function videoFieldNotes(props: Record<string, unknown>, assets: Record<s
   }
   const name = VIDEO_PROVIDERS[check.source.provider].name;
   const notes: VideoFieldNotes = {
-    url: { hint: `A ${name} video. Visitors’ browsers load ${name}’s player from ${playerHost(check.source.provider)} only when they press Play.` },
-    playback: { hint: `A ${name} video plays in ${name}’s own player, with its controls, whatever this says. It applies to video files.` }
+    url: { hint: `A ${name} video. Visitors’ browsers load ${name}’s player from ${playerHost(check.source.provider)} only when they press Play.` }
   };
   if (untitled) notes.title = { error: `Add a title that says what the video is. Without one, screen readers announce only “Video from ${name}”.` };
   return notes;
@@ -338,3 +337,19 @@ export function videoFieldNotes(props: Record<string, unknown>, assets: Record<s
 
 /** The theme's videos: the Video section and the Compact video block, which show the same player. */
 export const isVideoContract = (componentId: string | undefined): boolean => componentId === 'media.video' || componentId === 'block.video';
+
+/**
+ * The video properties its Content leaves out: the playback, unless the video is a file the site's own player plays.
+ * No video, one it cannot play, and a YouTube or Vimeo video, which plays in its host's player, take none. The
+ * playback keeps its value for a switch back, and a video bound to data, only known where the page renders, leaves it in.
+ */
+export function videoHiddenProps(def: ComponentDefinition | undefined, props: Record<string, unknown>, assets: Record<string, AssetRecord>): string[] {
+  // The theme's video, or a copy of it made unique (its provenance names the video), with the video and playback it
+  // passes to the player.
+  if (!def || !(isVideoContract(def.componentId) || (isVideoContract(def.provenance?.componentId) && passesProps(def.source, 'VideoPlayer', ['url', 'playback'])))) return [];
+  if (def.properties.url?.type !== 'video' || def.properties.playback?.type !== 'enum') return [];
+  const value = props.url ?? def.properties.url.default;
+  if (isBinding(value)) return [];
+  const check = checkVideoValue(value, assets);
+  return check.status === 'ok' && check.source.provider === 'file' ? [] : ['playback'];
+}

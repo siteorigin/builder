@@ -8,6 +8,9 @@ import { CRAWLER_PRESET_LABELS } from '@shared/crawler-policy';
 import { applyOperations } from '@engine/apply';
 import { P } from '@catalogue/dsl';
 import { installComponent, makeInstance } from '@engine/install';
+import { embedHiddenProps } from '@shared/embed';
+import { headerHiddenProps } from '@shared/header-logo';
+import { videoHiddenProps } from '@shared/video';
 
 /** Issue #203: answers name the Inspector's own labels, worked out the way the Inspector draws them. */
 
@@ -147,6 +150,97 @@ describe('locateField', () => {
     expect(at().ok).toBe(false);
     node.props.logo = { assetId: 'img_mark', alt: 'Test Studio' };
     expect(at()).toMatchObject({ ok: true, shown: 'Large' });
+    // A logo bound to the design around the header is known only where it renders, so its size stays (#2176).
+    expect(headerHiddenProps(state, copy, { logo: { $prop: 'brand' } })).toEqual([]);
+    expect(headerHiddenProps(state, copy, { logo: { assetId: null, alt: '' } })).toEqual(['logoSize']);
+  });
+
+  it('offers an embed’s height only for a fixed height, and a video’s playback only for a file (#2176)', () => {
+    const { state, pageNamed } = business();
+    const about = pageNamed('About');
+    const owner = { kind: 'page' as const, id: about.id };
+    const place = (componentId: string, props: Record<string, unknown> = {}) => {
+      const node = makeInstance(state.components[installComponent(state, componentId)], props);
+      about.nodes[node.id] = node;
+      about.rootIds.push(node.id);
+      return node;
+    };
+    for (const componentId of ['media.embed', 'block.embed']) {
+      const embed = place(componentId, { url: 'https://cal.com/studio' });
+      const height = () => locateField(state, { owner, nodeId: embed.id, prop: 'height' });
+      // The default shape is widescreen, which keeps its own ratio whatever the height says.
+      expect(height()).toMatchObject({ ok: false, message: expect.stringContaining('has no such field in its Content') });
+      for (const size of ['16:9', '4:3', '1:1']) {
+        embed.props.size = size;
+        expect(height().ok).toBe(false);
+      }
+      embed.props.size = 'fixed';
+      embed.props.height = 800;
+      expect(height()).toMatchObject({ ok: true, path: expect.arrayContaining(['Content', 'Height (px)']) });
+      // Back to a ratio: the height is left out again and keeps its value for the next fixed height.
+      embed.props.size = '4:3';
+      expect(height().ok).toBe(false);
+      expect(embed.props.height).toBe(800);
+      // A shape bound to data is known only where the page renders, so the height stays.
+      const def = state.components[embed.definitionId];
+      expect(embedHiddenProps(def, { size: { $prop: 'shape' } })).toEqual([]);
+      expect(embedHiddenProps(def, {})).toEqual(['height']);
+    }
+    state.assets.assets.v_tour = { id: 'v_tour', name: 'tour.mp4', file: 'static/assets/tour.mp4', mime: 'video/mp4', bytes: 1, hash: 'h', kind: 'video', createdAt: '2026-01-01T00:00:00Z' };
+    for (const componentId of ['media.video', 'block.video']) {
+      const video = place(componentId);
+      const playback = () => locateField(state, { owner, nodeId: video.id, prop: 'playback' });
+      // No video, a YouTube or Vimeo video, and one it cannot play leave the playback out.
+      for (const url of [{ url: '' }, { url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ' }, { url: 'https://vimeo.com/76979871' }, { url: 'https://example.com/tour.html' }, { assetId: 'gone' }]) {
+        video.props.url = url;
+        expect(playback()).toMatchObject({ ok: false, message: expect.stringContaining('has no such field in its Content') });
+      }
+      // A file plays in the site’s own player, from Assets or the web, and takes a playback.
+      video.props.playback = 'loop';
+      for (const url of [{ assetId: 'v_tour' }, { url: 'https://media.example.com/tour.mp4' }]) {
+        video.props.url = url;
+        expect(playback()).toMatchObject({ ok: true, shown: 'Muted loop' });
+      }
+      video.props.url = { url: 'https://vimeo.com/76979871' };
+      expect(playback().ok).toBe(false);
+      expect(video.props.playback).toBe('loop');
+      const def = state.components[video.definitionId];
+      expect(videoHiddenProps(def, { url: { $prop: 'clip' } }, state.assets.assets)).toEqual([]);
+      expect(videoHiddenProps(def, {}, state.assets.assets)).toEqual(['playback']);
+    }
+    // A copy made unique keeps the rule: its provenance still names the theme's embed or video.
+    const copyOf = (componentId: string) => {
+      const def = state.components[installComponent(state, componentId)];
+      const copy = { ...structuredClone(def), id: `project.my-${componentId}`, componentId: `project.my-${componentId}`, provenance: { componentId } } as typeof def;
+      state.components[copy.id] = copy;
+      return copy;
+    };
+    const embedCopy = copyOf('media.embed');
+    expect(embedHiddenProps(embedCopy, { size: '16:9' })).toEqual(['height']);
+    expect(embedHiddenProps(embedCopy, { size: 'fixed' })).toEqual([]);
+    // A copy whose own default is a fixed height shows the height until a ratio is chosen.
+    const fixedCopy = structuredClone(embedCopy);
+    fixedCopy.properties.size = { ...fixedCopy.properties.size, default: 'fixed' } as typeof fixedCopy.properties.size;
+    expect(embedHiddenProps(fixedCopy, {})).toEqual([]);
+    expect(embedHiddenProps(fixedCopy, { size: '1:1' })).toEqual(['height']);
+    // A copy whose code sets the frame's shape itself uses the height whatever the Shape says, so it keeps the field.
+    const rewritten = structuredClone(embedCopy);
+    expect(rewritten.source).toContain('{size} {height}');
+    rewritten.source = rewritten.source!.replace('{size} {height}', 'size="fixed" {height}');
+    expect(embedHiddenProps(rewritten, { size: '16:9' })).toEqual([]);
+    // So does a copy that no longer draws the frame at all.
+    expect(embedHiddenProps({ ...structuredClone(embedCopy), source: '<div>{height}</div>' }, { size: '16:9' })).toEqual([]);
+    const videoCopy = copyOf('media.video');
+    expect(videoHiddenProps(videoCopy, { url: { url: 'https://vimeo.com/76979871' } }, state.assets.assets)).toEqual(['playback']);
+    expect(videoHiddenProps({ ...structuredClone(videoCopy), source: videoCopy.source!.replace('{playback}', 'playback="loop"') }, { url: { url: 'https://vimeo.com/76979871' } }, state.assets.assets)).toEqual([]);
+    const copied = makeInstance(videoCopy, { url: { url: 'https://vimeo.com/76979871' } });
+    about.nodes[copied.id] = copied;
+    about.rootIds.push(copied.id);
+    expect(locateField(state, { owner, nodeId: copied.id, prop: 'playback' }).ok).toBe(false);
+    // A copy rewritten so the props no longer have the shapes the player reads keeps every field.
+    videoCopy.properties.playback = { type: 'string', label: 'Caption', default: '' } as typeof videoCopy.properties.playback;
+    expect(videoHiddenProps(videoCopy, { url: { url: 'https://vimeo.com/76979871' } }, state.assets.assets)).toEqual([]);
+    expect(embedHiddenProps(undefined, {})).toEqual([]);
   });
 
   it('finds a field in the shared header from a page that shows it', () => {
