@@ -2146,6 +2146,7 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a publish says its stages, locks the tabs, and Escape calls it off' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'published, it shows the live address, to open or copy' },
       { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a Node.js server opens on Export files, and Publish to web says to export it' },
+      { test: 'tests/e2e/publish-vercel.mjs', kind: 'e2e', step: 'publishing says its progress and ends at a live .vercel.app receipt' },
       { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' },
       { test: 'tests/unit/hosting-publish.test.ts', kind: 'unit' }
     ],
