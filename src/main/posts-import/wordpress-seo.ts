@@ -317,3 +317,21 @@ export function wordpressSeo(item: XmlElement, about: SeoItem, ownLink: string, 
   if (r.conflict) notes.push('Its SEO plugins disagree on whether search engines may list it, so it is listed as the site’s other posts are: check Search & sharing.');
   return { ...(Object.keys(seo).length ? { seo } : {}), notes };
 }
+
+/**
+ * The picture each SEO plugin shares `item` with on social media (#2230), in the order its search settings are read
+ * (Yoast SEO, Rank Math, SEOPress): each as the attachment ID the plugin keeps and the address it keeps beside it,
+ * either of which may be empty. A plugin that names neither is left out.
+ */
+export function wordpressSocialImages(item: XmlElement): Array<{ id: string; url: string }> {
+  const fields: ReadonlyArray<[string, string]> = [
+    ['_yoast_wpseo_opengraph-image-id', '_yoast_wpseo_opengraph-image'],
+    ['rank_math_facebook_image_id', 'rank_math_facebook_image'],
+    ['_seopress_social_fb_img_attachment_id', '_seopress_social_fb_img']
+  ];
+  return fields.flatMap(([idKey, urlKey]) => {
+    const id = metaText(item, idKey);
+    const url = metaText(item, urlKey);
+    return /^[1-9]\d*$/.test(id) || url ? [{ id: /^[1-9]\d*$/.test(id) ? id : '', url }] : [];
+  });
+}

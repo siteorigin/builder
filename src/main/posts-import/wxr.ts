@@ -15,7 +15,7 @@ import { MediaTable } from './media';
 import { readContained } from './files';
 import { MAX_EXPORT_BYTES, MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, type KnownPosts, type ParsedSource, type SourcePage, type SourcePost, type SourceTerm } from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
-import { wordpressSeo, type SeoItem } from './wordpress-seo';
+import { wordpressSeo, wordpressSocialImages, type SeoItem } from './wordpress-seo';
 
 /** The calendar day a WordPress date (`2019-03-01 10:00:00`) or an RSS date (`Fri, 01 Mar 2019 10:00:00 +0000`) names. */
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
@@ -448,6 +448,13 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const search = wordpressSeo(item, seoItem(item, title), ownLink, siteOrigin);
     const read = readText(item, true);
     const failed = 'failed' in read;
+    // The pictures it is shared with (#2230): its SEO plugin's, by the attachment the export lists or else the address
+    // the plugin kept, then its featured picture. Each is looked for in the chosen folder with the text's pictures.
+    const thumb = metaValue(item, '_thumbnail_id');
+    const named = [...wordpressSocialImages(item), ...(thumb ? [{ id: childText(thumb, 'wp:meta_value').trim(), url: '' }] : [])];
+    const refs = [...new Set(named.flatMap(({ id, url }) => (id && attachments.get(id)?.src) || url || []))];
+    const socialImages = refs.map((ref) => media.key(ref));
+    const sharingNotes = !socialImages.length && named.some(({ id }) => id) ? ['Its sharing picture was left out: the export does not include it. Export All content to bring pictures’ details along.'] : [];
     sourcePages.push({
       key,
       ...postIdOf(item),
@@ -459,10 +466,11 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       draft: status.draft || failed,
       ...(status.reason ? { draftReason: status.reason } : failed ? { draftReason: 'its text could not be read' } : {}),
       body: failed ? [] : read.body,
+      ...(socialImages.length ? { socialImages } : {}),
       ...(oldPath ? { oldPath } : {}),
       ...(frontPage ? { frontPage: true } : {}),
       ...(search.seo ? { seo: search.seo } : {}),
-      notes: [...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes), ...search.notes]
+      notes: [...(failed ? [`Its text could not be read: ${read.failed}`] : read.notes), ...search.notes, ...sharingNotes]
     });
   }
   await media.resolve();
