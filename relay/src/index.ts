@@ -404,16 +404,18 @@ async function guestPage(request: Request, relay: string, roomId: string): Promi
   <div class="handoff-head"><h2 id="notes-title" tabindex="-1">Notes</h2><button type="button" class="icon-btn" id="notes-close" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <form id="note-form" novalidate>
     <label for="note-text" id="note-where">Leave a note on this page</label>
-    <textarea id="note-text" class="input" rows="3" aria-describedby="note-length note-error"></textarea>
+    <textarea id="note-text" class="input" rows="3" aria-describedby="note-length note-pinned note-error"></textarea>
+    <div class="note-pin"><button type="button" class="btn btn-ghost" id="note-pin" aria-pressed="false">Pin to part of the page</button><span class="hint" id="note-pinned" hidden>Pinned to what you clicked.</span><button type="button" class="btn btn-ghost" id="note-unpin" hidden>Remove pin</button></div>
     <div class="note-foot"><span class="hint" id="note-length"></span><button type="submit" class="btn btn-primary" id="note-send">Send note</button></div>
     <p class="error" id="note-error" role="alert" hidden></p>
   </form>
   <p class="hint" id="notes-off" hidden>The host has turned off notes from guests.</p>
   <ul class="note-list" id="note-list" aria-label="Notes left on this site"></ul>
+  <details class="note-done" id="notes-done" hidden><summary id="notes-done-summary">Resolved</summary><ul class="note-list" id="note-done-list" aria-label="Resolved notes"></ul></details>
 </section>
 <p class="host-note" id="host-note" hidden></p>
 <main class="stage" id="stage" hidden>
-  <p class="point-hint" id="point-hint" hidden>Click anything on the site to point it out to the host. <kbd>Esc</kbd> cancels.</p>
+  <p class="point-hint" id="point-hint" hidden><span id="point-hint-text">Click anything on the site to point it out to the host.</span> <kbd>Esc</kbd> cancels. <button type="button" class="point-cancel" id="point-cancel">Cancel</button></p>
   <div class="frame" id="frame"></div>
   <div class="veil" id="veil" hidden>
     <div class="notice"><span class="glyph" id="veil-glyph" aria-hidden="true"></span><h2 id="veil-title" tabindex="-1"></h2><p id="veil-text"></p><p class="veil-time" id="veil-time" hidden></p><button type="button" class="btn btn-primary" id="veil-action" hidden>Try again</button></div>

@@ -56,6 +56,7 @@ import { createKeptPageCamera } from './kept-page-capture';
 import { KeptPageStore } from './kept-page-store';
 import { buildIdentity } from './kept-page-inputs';
 import { createPageChecker } from './page-check-window';
+import { readTableFile } from './text-file';
 import { desktopForLaunch, headlessSwitches, launchMode } from './headless-desktop';
 import { setEditorHandOff } from './external-editor';
 import { chromePlatformArgs } from '@shared/chrome-platform';
@@ -831,6 +832,15 @@ function registerIpc() {
     const r = await dialog.showOpenDialog(win!, { title, defaultPath, properties: ['openDirectory', 'createDirectory'] });
     return r.canceled ? null : r.filePaths[0];
   });
+  handle('dialogs:chooseTableFile', async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Choose a spreadsheet of rows',
+      buttonLabel: 'Read',
+      properties: ['openFile'],
+      filters: [{ name: 'CSV, TSV or Markdown', extensions: ['csv', 'tsv', 'txt', 'md'] }]
+    });
+    return r.canceled || !r.filePaths[0] ? { ok: false } : readTableFile(r.filePaths[0]);
+  });
   handle('dialogs:defaultProjectsFolder', () => suggestedProjectsFolder());
   handle('projects:recents', () => recents(), { anytime: true });
   handle('projects:removeRecent', (dir: string) => removeRecent(dir));
@@ -859,10 +869,10 @@ function registerIpc() {
   handle('projects:trustAndOpen', (dir: string, opts?: unknown) => controller.trustAndOpen(dir, { replaces: replacing(opts) }));
   handle('projects:close', () => controller.closeProject());
   handle('projects:duplicate', (opts?: unknown) => {
-    const o = (opts ?? {}) as { name?: unknown; parentDir?: unknown; opening?: unknown };
-    if (typeof o.name !== 'string' || typeof o.parentDir !== 'string' || typeof o.opening !== 'string')
+    const o = (opts ?? {}) as { name?: unknown; parentDir?: unknown; opening?: unknown; mode?: unknown };
+    if (typeof o.name !== 'string' || typeof o.parentDir !== 'string' || typeof o.opening !== 'string' || (o.mode !== 'copy' && o.mode !== 'fresh'))
       return { ok: false, field: 'form', message: 'The project could not be copied: no name or folder was given.' };
-    return controller.duplicate({ name: o.name, parentDir: o.parentDir, opening: o.opening });
+    return controller.duplicate({ name: o.name, parentDir: o.parentDir, opening: o.opening, mode: o.mode });
   });
   handle('projects:reveal', (p?: unknown) => controller.revealInFinder(p));
   // Hosting a live session of the open project (#762). Every argument is checked by the manager; each command names
@@ -1128,11 +1138,14 @@ function registerIpc() {
   handle('project:hostingConnect', (provider: unknown, token: unknown) => controller.hostingConnect(provider, token));
   handle('project:hostingDisconnect', (provider: unknown) => controller.hostingDisconnect(provider));
   handle('project:hostingListSites', (provider: unknown) => controller.hostingListSites(provider));
-  handle('project:hostingCreateSite', (provider: unknown, accountId: unknown, name: unknown) => controller.hostingCreateSite(provider, accountId, name));
+  handle('project:hostingCreateSite', (provider: unknown, accountId: unknown, name: unknown, kind?: unknown) => controller.hostingCreateSite(provider, accountId, name, kind));
   handle('project:hostingBinding', () => controller.hostingBinding());
   handle('project:hostingSetBinding', (target: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetBinding(target)));
   handle('project:hostingPublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(request)));
   handle('project:hostingCancel', (id: unknown) => controller.hostingCancel(id));
+  // A full site's variables on its host (#2522): names and whether each is set, never a value, which goes one way only.
+  handle('project:hostingEnv', (bindingId: unknown) => controller.hostingEnv(bindingId));
+  handle('project:hostingSetEnv', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetEnv(request)));
   // Checking a delivered website's pages again only reads the folder it was delivered to.
   handle('project:recheckExportPages', (id?: unknown) => (typeof id === 'string' ? controller.recheckExportPages(id) : { ok: false, message: 'No export was named.' }));
   // Client review (#1133, #1134): capturing an edition builds the site as an export does, so it needs the writer lock;
@@ -1219,7 +1232,7 @@ function registerIpc() {
     handle('test:previewComponent', (steps: unknown) => previewComponents(Array.isArray(steps) ? (steps as ComponentPreviewStep[]) : []));
     handle('test:thumbCaptures', () => controller.thumbs.captures);
     handle('test:exportComponent', (id: unknown, dest: unknown) => controller.exportComponent(String(id), String(dest)));
-    handle('test:importComponent', (path: unknown) => controller.importComponent(String(path)));
+    handle('test:importComponent', (path: unknown, update: unknown) => controller.importComponent(String(path), update === true));
     handle('test:inspectLayout', (pageId: unknown, width: unknown) => inspectLayout(String(pageId), Number.isFinite(width) ? Math.min(4000, Math.max(200, Math.round(width as number))) : 390));
   }
   handle('ai:providers', () => providerStatuses());
@@ -1766,7 +1779,8 @@ function chooseCommand(cmd: MenuCommand) {
 }
 
 /**
- * Export and Close Project act on the open project, so the menu offers them only while one is open; Join Live Session
+ * Export, Duplicate Project and Close Project act on the open project, so the menu offers them only while one is open
+ * (Duplicate Project not in another computer's live session); Join Live Session
  * only while this app is not already in one.
  */
 function updateProjectMenu() {
@@ -1775,6 +1789,8 @@ function updateProjectMenu() {
     const item = Menu.getApplicationMenu()?.getMenuItemById(id);
     if (item) item.enabled = open;
   }
+  const duplicate = Menu.getApplicationMenu()?.getMenuItemById('duplicate-project');
+  if (duplicate) duplicate.enabled = open && !controller.remote.active;
   // While this app is in another computer's live session, or asking to join one, no project of its own opens.
   for (const id of ['join-live', 'new-project', 'open-project', 'open-project-folder']) {
     const item = Menu.getApplicationMenu()?.getMenuItemById(id);

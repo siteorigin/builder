@@ -65,7 +65,8 @@ import { PROJECT_SECTIONS } from './budget';
 import { hasCode } from '@shared/site-code';
 import { hasCollections } from '@shared/entry-feed';
 import { MANAGED_COMPONENT_ARGS, MANAGED_COMPONENT_BRIEF, MANAGED_COMPONENT_DESCRIPTION, managedComponentSchema, runManagedComponent } from './managed-component';
-import { runSelectionTool, SELECTION_ARGS, SELECTION_BRIEFS, SELECTION_DESCRIPTIONS, selectionTakesBackground, selectionTools, type SelectionTarget } from './selection';
+import { contentModeOn, contentModeRefusal } from '@engine/content-mode';
+import { runSelectionTool, SELECTION_ARGS, SELECTION_BRIEFS, SELECTION_DESCRIPTIONS, selectionHasList, selectionTakesBackground, selectionTools, type SelectionTarget } from './selection';
 import { DEFINITION_ARGS, DEFINITION_BRIEFS, DEFINITION_DESCRIPTIONS, definitionAbridged, definitionTools, runDefinitionTool, type DefinitionTarget, type DefinitionToolName } from './definition';
 import { examplesFor, exampleSection } from './examples';
 import { LIST_VERSIONS_ARGS, LIST_VERSIONS_BRIEF, LIST_VERSIONS_DESCRIPTION, RESTORE_VERSION_ARGS, RESTORE_VERSION_BRIEF, RESTORE_VERSION_DESCRIPTION, REVIEW_VERSION_ARGS, REVIEW_VERSION_BRIEF, REVIEW_VERSION_DESCRIPTION, runListVersions, runRestoreVersion, runReviewVersion, type VersionToolHost } from './version-tools';
@@ -934,6 +935,25 @@ export function asksForSource(text: string, state?: ProjectState): boolean {
 }
 
 /**
+ * Whether a request asks for a page of its own for each of several things ("add a page for each one of these", "create
+ * a new page for every team member", "give each one its own page"), never one page per language: that is a translation.
+ */
+export function asksForPagePerItem(text: string): boolean {
+  const languages = String.raw`(?:languages?|locales?|translations?)\b`;
+  // "for each language", "for each of our supported languages", "per target language".
+  const notLanguages = String.raw`(?!(?:(?:one\s+)?of\s+)?(?:the\s+|our\s+|my\s+|your\s+)?(?:(?:target|supported|other|available|site'?s?|website'?s?)\s+)?${languages})`;
+  const kind = String.raw`(?:a|an|one|new|own|separate|individual|custom|dedicated|detail|profile|single)`;
+  // "add a page for each one of these", "create pages for every member", "a page per service", "separate pages for all our
+  // services" (never one page "for all" of them).
+  const perItem = new RegExp(String.raw`\b(?:(?:add|create|make|build|generate|set\s+up|give)\s+(?:(?:me|us|them)\s+)?(?:${kind}\s+){0,4}|${kind}\s+(?:${kind}\s+){0,3})(?:pages?\s+(?:for\s+(?:each|every)\s+|per\s+)|pages\s+for\s+all\s+)${notLanguages}[\p{L}\p{N}]`, 'iu');
+  // "give each one its own page", "each member a page of their own".
+  const own = new RegExp(String.raw`\b(?:each|every)\b(?:(?!\b${languages})[^.?!\n]){0,40}?\b(?:(?:its|their)\s+own\s+(?:(?:detail|profile|separate|individual)\s+)?pages?|pages?\s+of\s+(?:its|their)\s+own)\b`, 'iu');
+  // "turn these cards into individual pages".
+  const into = /\b(?:into|as)\s+(?:(?:their|its)\s+own|separate|individual|detail|profile)\s+pages\b/i;
+  return perItem.test(text) || own.test(text) || into.test(text);
+}
+
+/**
  * Whether a request typed into the chat asks for a collection or its entries, which a small site or page run is then
  * offered the tools for: in so many words, by asking for a blog, news or announcements, or to write posts (the ready-made "posts" collection,
  * #1423; a post office or fence posts are no blog), by naming one of the project's collections (its ID, its name or
@@ -943,6 +963,8 @@ export function asksForCollection(text: string, state?: ProjectState): boolean {
   // News and announcements are posts too (#2318), never dated article pages.
   if (/\b(?:collections?|entries|entry|team members?|staff|directory|records?|loop|blogs?|blogging|news|announcements?)\b/i.test(text)) return true;
   if (/\b(?:write|draft|publish)\s+(?:\S+\s+){0,3}?posts?\b/i.test(text)) return true;
+  // A page for each item of a list (#2536): a collection is one of its two answers, so a small run is offered one.
+  if (asksForPagePerItem(text)) return true;
   // A collection's index settings and terms (#1953), in a project that has one to change.
   // Named as such, never a bare word: "meta tags" or "archive this page" is no collection's.
   if (Object.keys(state?.collections ?? {}).length && /\b(?:(?:tag|category) archives?|archive pages?|pagination|(?:per|each) (?:index |archive )?page|(?:rename|remove|delete|merge)\s+(?:the\s+)?(?:\S+\s+){0,2}(?:categor(?:y|ies)|tags?))\b/i.test(text)) return true;
@@ -1086,6 +1108,88 @@ export function toolsForRun(
   const schema = z.toJSONSchema(z.object({ profile: VALIDATE_ARGS.shape.profile.unwrap().extract(['schema', 'component']).optional() }), { unrepresentable: 'any', io: 'input' }) as Record<string, unknown>;
   delete schema.$schema;
   return { ...run, tools: run.tools.map((t) => (t.name === 'validate_project' ? { ...t, description: VALIDATE_FOCUSED_BRIEF, brief: VALIDATE_FOCUSED_BRIEF, parameters: schema } : t)) };
+}
+
+/**
+ * The operations Content mode (#2403) can let through: an element's words, pictures and links, a page's title and search
+ * details and a picture's descriptions. Posts are written with their own tools. engine/content-mode.ts decides each one.
+ */
+const CONTENT_OPERATIONS = new Set<OperationType>(['node.setContent', 'instance.setProp', 'page.update', 'asset.update']);
+
+/**
+ * The tools a run in Content mode is never offered (#2407): each changes the site's design or how it is arranged, or
+ * writes or runs its code, whatever it is sent. Page sections are placed and lists' items written whole, which Content
+ * mode refuses too, so their copy is changed with the content operations instead.
+ */
+const CONTENT_MODE_WITHHELD: ReadonlySet<string> = new Set<string>([
+  'upsert_page_with_sections',
+  'update_site_brand',
+  'update_site_seo',
+  'update_archive_seo',
+  'delete_page',
+  'manage_pages',
+  'manage_redirects',
+  'upsert_managed_component',
+  'define_collection',
+  'update_collection_term',
+  'connect_collection_list',
+  'edit_collection_layout',
+  'update_theme_component',
+  'insert_saved_component',
+  'restore_version',
+  'style_selected_element',
+  'edit_selected_list',
+  'edit_selected_table',
+  'apply_source_patch',
+  'write_source_converter',
+  ...SOURCE_CHANGE_TOOLS,
+  ...ENDPOINT_TOOLS.filter((n) => !ENDPOINT_READS.includes(n)),
+  ...DEFINITION_TOOLS
+]);
+
+/**
+ * A Content mode refusal of a batch (#2407), as the model is told it: the reason, that no wider scope allows it, and
+ * what it can do instead. Recoverable only when some of the batch is content, which can be sent again on its own: a
+ * batch of nothing but design changes is never tried again.
+ */
+export function contentModeBatchRefusal(state: ProjectState, operations: readonly EditOperation[], reason: string): { message: string; recoverable: boolean } {
+  const content = operations.some((o) => contentModeRefusal(state, [o]) === null);
+  const next = content ? 'send the content changes on their own, and tell the user the design is protected.' : 'do not send it again: tell the user the design is protected and offer a content-only alternative.';
+  return { message: `${reason} The site’s owner has turned on Content mode, so no request or scope can change the design. Nothing in this batch was applied: ${next}`, recoverable: content };
+}
+
+/**
+ * Marks a Content mode refusal (#2407): the design stays as it is however often it is asked for, so a refusal is the
+ * answer, never a failure of the change that ends the run, nor a page still owed.
+ */
+export const CONTENT_MODE_DETAILS = { contentMode: true } as const;
+
+/** Whether a refused call was refused by Content mode. */
+export const refusedByContentMode = (error: { details?: unknown } | undefined): boolean => !!error?.details && typeof error.details === 'object' && (error.details as { contentMode?: unknown }).contentMode === true;
+
+/** Why a run in Content mode may not call `name`, or null when it may (or the project is not in Content mode). */
+export function contentModeToolRefusal(state: ProjectState, name: string): string | null {
+  return contentModeOn(state) && CONTENT_MODE_WITHHELD.has(name)
+    ? `${name} changes or runs the site’s design, structure or code, which the site’s owner has protected with Content mode: nothing was changed, and no request or scope can allow it. Tell the user the design is protected, offer a content-only alternative, and say that the site’s owner can unlock design editing in the editor.`
+    : null;
+}
+
+/**
+ * A run's tools in Content mode (#2407): none that changes the design, structure or code, and the operations narrowed
+ * to content, offered to every run that changes pages (a small model's too, whose page tool is withheld). A question,
+ * a post's run and a layout's are as they were: a question changes nothing, a post is content, and a layout is design.
+ */
+export function contentModeRun(run: RunTools, state: ProjectState): RunTools {
+  if (!contentModeOn(state) || run.mode === 'ask') return run;
+  const tools = run.tools.filter((t) => !CONTENT_MODE_WITHHELD.has(t.name));
+  const edits = run.mode === 'selection' || run.mode === 'page' || run.mode === 'site' || run.mode === 'general';
+  if (edits || tools.some((t) => t.name === 'apply_operations')) {
+    const content = toolDefinitions({ codeEnabled: false, definitionOps: false, operations: CONTENT_OPERATIONS }).find((t) => t.name === 'apply_operations')!;
+    const at = tools.findIndex((t) => t.name === 'apply_operations');
+    if (at >= 0) tools[at] = content;
+    else tools.push(content);
+  }
+  return { ...run, tools };
 }
 
 /**
@@ -1293,7 +1397,10 @@ function runTools(opts: {
     const lists = pageId && (!focused || opts.collectionRequest) ? connectListTools(state, { kind: 'page', id: pageId }) : [];
     return { tools: [upsert, ...seo, ...own, ...content, ...updates, ...lists, ...entryReads(state)], mode: 'page', focused, code: codeEnabled };
   }
-  const defines = !focused || !!opts.collectionRequest;
+  const collections = !focused || !!opts.collectionRequest;
+  // Widened from a section that lists items (#2536), the run may be asked to move them into a collection: a small one
+  // gets the tools that make, fill and show one, and the collection's layouts only once the request asks about one.
+  const defines = collections || selectionHasList(state, opts.widened);
   const macros: ToolDefinition[] = [
     { name: 'upsert_page_with_sections', ...describeUpsert(!!opts.blockRequest), parameters: upsertToolSchema(state, undefined, focused, !!opts.blockRequest) },
     // A focused run's site tools also set the site settings a large model sends as operations (#1950).
@@ -1312,7 +1419,7 @@ function runTools(opts: {
     // naming any collection (#1952): tools first offered once one exists read to a model as tools it never has.
     ...(defines ? [defineCollectionTool(), ...connectListTools(state, undefined, true)] : []),
     // A collection's index and entry pages are its layouts', changed with their own tools (#1408).
-    ...(defines ? siteLayoutTools(state, focused, true) : []),
+    ...(collections ? siteLayoutTools(state, focused, true) : []),
     ...entryWrite(state, defines),
     ...entryReads(state, defines),
     // How a connected source's records become entries: a small model gets these when the request asks about a source.
@@ -2366,6 +2473,12 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
     case 'apply_operations': {
       const a = args as z.infer<(typeof TOOL_ARGS)['apply_operations']>;
       const ops = a.operations as unknown as EditOperation[];
+      // Content mode (#2407) names the design change first, before any guidance toward a tool it withholds.
+      const locked = contentModeRefusal(state, ops);
+      if (locked) {
+        const r = contentModeBatchRefusal(state, ops, locked.message);
+        return toolError('SCOPE_MISMATCH', r.message, { recoverable: r.recoverable, details: CONTENT_MODE_DETAILS });
+      }
       // Page IDs are allocated by the app; only its own page tool may pass one through.
       if (ops.some((o) => o.type === 'page.create' && o.pageId !== undefined)) return toolError('INVALID_ARGUMENT', 'page.create does not take a pageId.');
       // Node IDs too: the result of each node.insert names the node it made.

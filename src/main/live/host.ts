@@ -10,7 +10,7 @@ import { checkGuestExpiry, checkSessionExpiry, guestAccessEndsAt, isExpired, isS
 import { GUEST_ID_RE, GUEST_ROLES, leastRole, LIVE_PROTOCOL_VERSION, MAX_ID_LENGTH, MAX_MESSAGE_LENGTH, narrower, PROJECT_NAME_MAX, type GuestRole } from '@shared/live/limits';
 import { encodeFrame, LIVE_UNDONE_LABEL_MAX, normalizeDisplayName, parseFrame, type ElementTarget, type LiveHistoryUndone, type Frame, type HostToRelay, type Participant, type Presence, type RpcError } from '@shared/live/messages';
 import { HOST_PATH_PLACEHOLDER, hostPathTail, scrubHostPaths, type LiveApplyResult, type LiveProjectChanged, type LiveProjectSnapshot, smallerSnapshots } from '@shared/live/snapshot';
-import { GUEST_NOTE_BURST, GUEST_NOTE_LIMIT, GUEST_NOTE_REFILL_MS, NOTE_KEPT, NOTES_CHANGED, type LiveNotes, type NoteDraft } from '@shared/live/notes';
+import { GUEST_NOTE_BURST, GUEST_NOTE_LIMIT, GUEST_NOTE_REFILL_MS, NOTE_KEPT, NOTES_CHANGED, type GuestNotes, type LiveNotes, type NoteDraft } from '@shared/live/notes';
 import { formatInviteLink, HOST_SOCKET_PATH, RELAY_URL_ENV, relaySocketUrl, roomSocketPath, type ResolvedRelayUrl } from '@shared/live/relay-url';
 import { PreviewProxy, type LoopbackPreview } from './preview-proxy';
 
@@ -92,9 +92,11 @@ export interface LiveHostContext {
 
 /** A guest's note call, answered: the notes as they are now, or why not. */
 export type LiveNotesAnswer = { ok: true; notes: LiveNotes } | { ok: false; error: RpcError };
+/** A guest's read of the notes, answered: the notes with where each is, in words (#2188), or why not. */
+export type GuestNotesAnswer = { ok: true; notes: GuestNotes } | { ok: false; error: RpcError };
 
 export interface LiveHostNotes {
-  list(opening: string): Promise<LiveNotesAnswer>;
+  list(opening: string): Promise<GuestNotesAnswer>;
   add(opening: string, author: { name: string; role: GuestRole }, draft: NoteDraft, check: () => RpcError | null): Promise<LiveNotesAnswer>;
   resolve(opening: string, id: string, resolved: boolean, check: () => RpcError | null): Promise<LiveNotesAnswer>;
   delete(opening: string, id: string, check: () => RpcError | null): Promise<LiveNotesAnswer>;

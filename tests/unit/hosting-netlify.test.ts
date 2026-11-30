@@ -289,37 +289,37 @@ describe('Netlify: sites', () => {
     expect(listed.accounts).toEqual([{ id: 'acc_books', name: 'Bookshop team' }, { id: 'acc_empty', name: 'No sites yet' }]);
     expect(listed.sites).toHaveLength(101);
     // Addresses as the app keeps them, so the editor shows them.
-    expect(listed.sites[0]).toEqual({ id: 'site_1', name: 'bookshop', accountId: 'acc_books', url: 'https://books.example/' });
+    expect(listed.sites[0]).toEqual({ id: 'site_1', name: 'bookshop', accountId: 'acc_books', kind: 'site', url: 'https://books.example/' });
     // Joined by the team's slug when the site does not name the team's ID.
-    expect(listed.sites[100]).toEqual({ id: 'site_101', name: 'site-101', accountId: 'acc_books', url: 'https://site-101.netlify.app/' });
+    expect(listed.sites[100]).toEqual({ id: 'site_101', name: 'site-101', accountId: 'acc_books', kind: 'site', url: 'https://site-101.netlify.app/' });
     expect(net.requests.filter((r) => r.path.startsWith('/sites?')).map((r) => r.path)).toEqual(['/sites?filter=all&page=1&per_page=100', '/sites?filter=all&page=2&per_page=100']);
   });
 
   it('makes a site in the team by its current slug, named or named by Netlify', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
-    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: ' My-Shop ' })).toEqual({ id: 'site_2', name: 'my-shop', accountId: 'acc_books', url: 'https://my-shop.netlify.app/' });
+    expect(await a.createSite(TOKEN, { accountId: 'acc_books', name: ' My-Shop ', kind: 'site' })).toEqual({ id: 'site_2', name: 'my-shop', accountId: 'acc_books', kind: 'site', url: 'https://my-shop.netlify.app/' });
     expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/bookshop-team/sites', json: { name: 'my-shop' } });
-    expect(await a.createSite(TOKEN, { accountId: 'acc_empty' })).toMatchObject({ name: 'quiet-river-3', accountId: 'acc_empty' });
+    expect(await a.createSite(TOKEN, { accountId: 'acc_empty', kind: 'site' })).toMatchObject({ name: 'quiet-river-3', accountId: 'acc_empty' });
     expect(net.requests.at(-1)).toMatchObject({ method: 'POST', path: '/empty-team/sites', json: {} });
   });
 
   it('refuses a name that is no address, a name taken, and a team out of reach, saying what to do', async () => {
     const net = fakeNetlify();
     const { a } = adapter(net);
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'My Shop!' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/lowercase letters, numbers and hyphens/) });
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'My Shop!', kind: 'site' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/lowercase letters, numbers and hyphens/) });
     // A letter that lower-cases into a plain one is no plain letter: the Kelvin sign is not k.
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: '\u212Aiosk' }))).toMatchObject({ code: 'invalid' });
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: '\u212Aiosk', kind: 'site' }))).toMatchObject({ code: 'invalid' });
     expect(net.requests).toHaveLength(0);
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'bookshop' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/already has a site named bookshop/) });
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'bookshop', kind: 'site' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/already has a site named bookshop/) });
     net.intercept = (r) => (r.method === 'POST' ? { status: 422, json: { errors: { name: ['has a reserved word'] }, message: `token ${TOKEN}` } } : undefined);
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'admin' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/keeps the name admin/) });
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', name: 'admin', kind: 'site' }))).toMatchObject({ code: 'invalid', message: expect.stringMatching(/keeps the name admin/) });
     net.intercept = null;
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_gone', name: 'shop' }))).toMatchObject({ code: 'not-found' });
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_gone', name: 'shop', kind: 'site' }))).toMatchObject({ code: 'not-found' });
     // A lost answer is not tried again, and the author is told to look first: the site may have been made.
     const before = net.requests.length;
     net.intercept = (r) => (r.method === 'POST' ? 'lost' : undefined);
-    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books' }))).toMatchObject({ code: 'failed', message: expect.stringMatching(/may or may not have made the site.*Check your Netlify sites/) });
+    expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', kind: 'site' }))).toMatchObject({ code: 'failed', message: expect.stringMatching(/may or may not have made the site.*Check your Netlify sites/) });
     expect(net.requests.slice(before).filter((r) => r.method === 'POST')).toHaveLength(1);
     expect(net.sites.at(-1)).toMatchObject({ name: expect.stringMatching(/^quiet-river-/) });
   });

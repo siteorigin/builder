@@ -1,11 +1,12 @@
 import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronRight, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronRight, ClipboardPaste, Copy, Plus, Trash2 } from 'lucide-react';
 import type { TableProp } from '@shared/types';
 import type { TableEdit } from '@engine/table';
 import type { RichPages } from '@shared/richtext';
 import { DraftInput, Field, missingNote, RequiredMark } from '../components/ui';
 import { announcementText } from '../lib/announce';
 import './TableEditor.css';
+import { TableImportDialog } from './TableImportDialog';
 import {
   addColumnNote,
   addRowNote,
@@ -15,6 +16,7 @@ import {
   columnAlignment,
   columnTitle,
   focusAfterRemove,
+  importedAnnouncement,
   readTable,
   removeColumnNote,
   rowTitle,
@@ -31,7 +33,7 @@ const FOCUS_MS = 1000;
 
 /** A step on its way: what it was, when, and the control that took it (`from`, a focus key). */
 type After = { at: number; from: string } & (
-  | { kind: 'addedRow'; before: string[] }
+  | { kind: 'addedRow'; before: string[]; announce?: string }
   | { kind: 'addedColumn'; before: string[] }
   | { kind: 'removed'; axis: 'row' | 'column'; id: string; order: string[] }
   | { kind: 'moved'; axis: 'row' | 'column'; id: string; direction: TableMove; index: number; start: number; title: string }
@@ -74,6 +76,9 @@ export function TableEditor({
   const wantFocus = useRef<{ key: string; from: string; until: number; owner?: Element | null } | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const recheck = useRef<(() => void) | null>(null);
+  const [importing, setImporting] = useState(false);
+  // An accepted import may be shown before or after its answer comes, so the answer asks for another look.
+  const [accepted, setAccepted] = useState(0);
   // The table is a tab stop of its own only while it has something to scroll to. While it is wider than the panel,
   // its first column stays put beside the disclosures, and each side that has more to see is shaded.
   const [scrolls, setScrolls] = useState(false);
@@ -97,6 +102,8 @@ export function TableEditor({
       const added = list.find((x) => !a.before.includes(x.id));
       if (!added) return;
       after.current = null;
+      const announce = a.kind === 'addedRow' ? a.announce : undefined;
+      if (announce) setSaid((p) => announcementText(announce, p.count) ?? p);
       if (!steer) return;
       if (a.kind === 'addedColumn') return void focusSoon(`colname-${added.id}`, a.from);
       setOpen(added.id);
@@ -120,7 +127,7 @@ export function TableEditor({
       if (steer) focusSoon(target === 'head' ? (a.axis === 'row' ? `rowhead-${a.id}` : `colname-${a.id}`) : `${prefix}${target}-${a.id}`, a.from);
       setSaid((p) => announcementText(tableMoveAnnouncement(a.axis, a.title, a.index, list.length), p.count) ?? p);
     }
-  }, [shape]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [shape, accepted]); // eslint-disable-line react-hooks/exhaustive-deps
   // After the effect above, so a row asked for from outside wins over one a step just added. A row that has gone
   // since it was asked for leaves the open row as it is.
   useEffect(() => {
@@ -180,6 +187,16 @@ export function TableEditor({
     });
   };
 
+  /** Import rows as one step. Once accepted the dialog closes, and focus goes on to the first row it added. */
+  const importRows = async (edit: TableEdit, count: number) => {
+    const before = rows.map((r) => r.id);
+    if (!(await onTable(edit))) return false;
+    after.current = { kind: 'addedRow', before, announce: importedAnnouncement(count, edit.mode === 'replace'), at: Date.now(), from: 'import' };
+    setImporting(false);
+    setAccepted((n) => n + 1);
+    return true;
+  };
+
   const addRowBlocked = addRowNote(rows.length);
   const addColumnBlocked = addColumnNote(columns.length);
   const removeColumnBlocked = removeColumnNote(columns.length);
@@ -230,6 +247,10 @@ export function TableEditor({
               <ArrowDown aria-hidden="true" /> Columns
             </button>
           )}
+          {/* Open at the row limit too: replacing the rows needs no room. */}
+          <button className="btn btn-sm btn-ghost table-import-open" id={key('import')} aria-haspopup="dialog" aria-label="Import rows…" title="Paste rows from a spreadsheet, or read them from a file" onClick={() => setImporting(true)}>
+            <ClipboardPaste /> Import…
+          </button>
           <button
             className="btn btn-sm insp-add"
             id={key('addrow')}
@@ -346,9 +367,25 @@ export function TableEditor({
                                     </button>
                                   </span>
                                 </span>
-                                <button className="btn btn-sm table-remove" id={key(`rowdel-${r.id}`)} aria-label={`Remove row ${title}`} onClick={removeRow}>
-                                  <Trash2 /> Remove row
-                                </button>
+                                <span className="table-row-actions">
+                                  <button
+                                    className="btn btn-sm table-duplicate"
+                                    id={key(`rowdup-${r.id}`)}
+                                    aria-label={`Duplicate row ${title}`}
+                                    aria-disabled={addRowBlocked ? true : undefined}
+                                    aria-describedby={addRowBlocked ? key('addrow-note') : undefined}
+                                    title={addRowBlocked ?? 'Add a copy of this row below it'}
+                                    onClick={() => {
+                                      if (addRowBlocked) return;
+                                      step({ kind: 'addedRow', before: rows.map((x) => x.id), announce: `Row ${title} duplicated`, at: Date.now(), from: `rowdup-${r.id}` }, { action: 'duplicateRow', rowId: r.id });
+                                    }}
+                                  >
+                                    <Copy /> Duplicate row
+                                  </button>
+                                  <button className="btn btn-sm table-remove" id={key(`rowdel-${r.id}`)} aria-label={`Remove row ${title}`} onClick={removeRow}>
+                                    <Trash2 /> Remove row
+                                  </button>
+                                </span>
                               </div>
                             </div>
                           )}
@@ -452,6 +489,7 @@ export function TableEditor({
           </p>
         )}
       </div>
+      {importing && <TableImportDialog schema={schema} table={table} refused={refused} onImport={importRows} onClose={() => setImporting(false)} />}
       <span className="sr-only" role="status">
         {said.text}
       </span>

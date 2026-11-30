@@ -107,22 +107,8 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
   const before = was ? clone(was) : undefined;
   // The filled slots each placement shows now, worked out before its values move.
   const shownBefore = new Map(was ? instancesOf(state, id).map(({ node, owner }) => [node, shownSlots(was, node, getTree(state, owner))] as const) : []);
-  if (was) {
-    // Options and slots the new contract leaves out go first, as their own removals would: a placement that chooses an
-    // option keeps the default instead, and content in a removed slot, or a component around it that can still choose
-    // the option, refuses the rebuild.
-    const keptAxes = variantAxes ?? {};
-    for (const [axis, a] of Object.entries(was.variantAxes ?? {}))
-      for (const option of Object.keys(a.options)) {
-        if (own(own(keptAxes, axis)?.options, option)) continue;
-        // An option saved under an ID no variant can have is ignored already: only placements that name it forget it.
-        if ('error' in findVariant(was, option, axis)) forgetOption(state, id, axis, option);
-        else removeVariant(state, { type: 'component.removeVariant', definitionId: id, variant: option, axis });
-      }
-    // The new design replaces the tree and its parts whole, so nothing of the old one is cleaned up here.
-    for (const slot of Object.keys(was.slots ?? {})) if (!own(slots, slot)) removeSlot(state, { type: 'component.removeSlot', definitionId: id, slot }, { designReplaced: true });
-    keepFieldContent(state, was, properties);
-  } else state.components[id] = { ...candidate, properties: {}, slots: undefined };
+  if (was) retireContract(state, was, { variantAxes, slots, properties });
+  else state.components[id] = { ...candidate, properties: {}, slots: undefined };
   const def = state.components[id];
   Object.assign(def, metadata(op, name));
   if (op.insertAs === null) delete def.insertAs;
@@ -134,19 +120,75 @@ export function componentUpsert(state: ProjectState, given: UpsertOp, helpers: U
   else delete def.variantAxes;
   if (uiState !== undefined) def.state = uiState;
   else delete def.state;
-  delete def.slots;
-  // Every placement's values move to the new schema: kept where they still fit, refused where they no longer do. The
-  // design's bindings were checked against it above.
-  replaceProperties(state, def, op.properties, [], { bindingsChecked: true });
-  // Each slot is declared as setSlot declares it, which refuses one that no longer takes what a placement put there.
-  for (const [slot, d] of Object.entries(slots ?? {}))
-    setSlot(state, { type: 'component.setSlot', definitionId: id, slot, label: d.label, description: d.description ?? null, categories: d.categories ?? null, componentIds: d.componentIds ?? null, primitives: d.primitives ?? null, max: d.max ?? null });
+  // The design's bindings were checked against the new schema above.
+  moveToContract(state, def, op.properties, slots);
   // Styles go through node.setStyle, so each rule is checked and stored as one set by hand would be.
   for (const n of op.nodes) if (n.styles) applyStyles(state, id, n.id, n.styles, helpers);
   for (const [axis, a] of Object.entries(op.variantAxes ?? {}))
     for (const [option, o] of Object.entries(a.options)) for (const [nodeId, styles] of Object.entries(o.styles ?? {})) applyStyles(state, id, nodeId, styles, helpers, { variant: option, axis });
   if (before) settlePlacements(state, before, def, shownBefore);
   return { definitionId: id, rootNodeId: rootId };
+}
+
+/**
+ * What a rebuild does before the new design goes in: options and slots the new contract leaves out go first, as their
+ * own removals would. A placement that chooses an option keeps the default instead, and content in a removed slot, or a
+ * component around it that can still choose the option, refuses the rebuild. A list's or an object's field that changes
+ * type keeps its content only where it can (keepFieldContent).
+ */
+function retireContract(state: ProjectState, was: ComponentDefinition, next: { variantAxes?: Record<string, VariantAxis>; slots?: Record<string, SlotDef>; properties: Record<string, PropSchema> }) {
+  const id = was.id;
+  const keptAxes = next.variantAxes ?? {};
+  for (const [axis, a] of Object.entries(was.variantAxes ?? {}))
+    for (const option of Object.keys(a.options)) {
+      if (own(own(keptAxes, axis)?.options, option)) continue;
+      // An option saved under an ID no variant can have is ignored already: only placements that name it forget it.
+      if ('error' in findVariant(was, option, axis)) forgetOption(state, id, axis, option);
+      else removeVariant(state, { type: 'component.removeVariant', definitionId: id, variant: option, axis });
+    }
+  // The new design replaces the tree and its parts whole, so nothing of the old one is cleaned up here.
+  for (const slot of Object.keys(was.slots ?? {})) if (!own(next.slots, slot)) removeSlot(state, { type: 'component.removeSlot', definitionId: id, slot }, { designReplaced: true });
+  keepFieldContent(state, was, next.properties);
+}
+
+/**
+ * Every placement's values move to the new schema `raw`, with the new design already in place and its bindings checked
+ * against it: kept where they still fit, refused where they no longer do. Each slot is then declared as setSlot declares
+ * it, which refuses one that no longer takes what a placement put there.
+ */
+function moveToContract(state: ProjectState, def: ComponentDefinition, raw: Record<string, unknown>, slots: Record<string, SlotDef> | undefined) {
+  delete def.slots;
+  replaceProperties(state, def, raw, [], { bindingsChecked: true });
+  for (const [slot, d] of Object.entries(slots ?? {}))
+    setSlot(state, { type: 'component.setSlot', definitionId: def.id, slot, label: d.label, description: d.description ?? null, categories: d.categories ?? null, componentIds: d.componentIds ?? null, primitives: d.primitives ?? null, max: d.max ?? null });
+}
+
+/**
+ * Put `next`, a whole managed definition under the ID of a managed project component the project has, in that
+ * component's place (an updated component package imported over it, #2204), moving its placements to the new contract
+ * as a rebuild does: their values, slot content and options are kept where the new version still takes them, and the
+ * change is refused, naming the placement, where one holds what it no longer can. The definitions `next` places and
+ * the site styles and images it names must already be in the project.
+ */
+export function replaceDefinition(state: ProjectState, next: ComponentDefinition): void {
+  const was = own(state.components, next.id) ?? fail(`Component "${next.id}" does not exist.`);
+  if (was.owner !== 'project' || was.kind !== 'managed' || !was.tree || was.category === 'shell') fail(`"${was.name}" can't be updated from a package: only a design of the project's own can.`);
+  if (next.kind !== 'managed' || !next.tree) fail(`The package's "${next.name}" is not a design, so it can't update "${was.name}".`);
+  const properties = normalizeProperties(next.properties, state);
+  const candidate: ComponentDefinition = { ...clone(next), properties };
+  checkBindings(state, candidate, bindingSites(candidate));
+  const before = clone(was);
+  // The filled slots each placement shows now, worked out before its values move.
+  const shownBefore = new Map(instancesOf(state, was.id).map(({ node, owner }) => [node, shownSlots(was, node, getTree(state, owner))] as const));
+  retireContract(state, was, { variantAxes: next.variantAxes, slots: next.slots, properties });
+  // The same object stays the project's, so everything holding it sees the new version: all of it but the schema and
+  // slots, which move with the placements' content.
+  const def = was;
+  const kept = def.properties;
+  for (const k of Object.keys(def)) delete (def as unknown as Record<string, unknown>)[k];
+  Object.assign(def, clone(next), { properties: kept });
+  moveToContract(state, def, next.properties, next.slots);
+  settlePlacements(state, before, def, shownBefore);
 }
 
 /** Placements that choose an option the component no longer has show the axis's default instead. */

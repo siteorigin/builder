@@ -40,7 +40,7 @@ import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
 import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, tasksReadTool, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, tasksReadTool, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeBatchRefusal, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -56,6 +56,7 @@ import { connectPendingLinks, newMacroMemory } from './macros';
 import { untilStopped } from './validation';
 import { SAYS_DEVELOPER_MODE, developerModeCheck } from '@engine/developer-mode';
 import { hasLocks } from '@engine/locks';
+import { contentModeOn, contentModeRefusal } from '@engine/content-mode';
 import { formRoutingPrompt, formRoutingQuestion, formRoutingReview, type FormRoutingGrant, type FormRoutingReview } from '@engine/form-routing';
 import { FORM_ROUTING_PROPS } from '@engine/form-destinations';
 import { guestEditProblem } from '@engine/guest-edits';
@@ -908,12 +909,22 @@ function collectionLayoutGuidance(run: RunTools): string {
   return `\n- A collection's own pages are not in pages: its index at its address (read_project collections route; "/blog/" is the posts collection's), with the index's later pages and category pages, shows its index layout (owner { "kind": "archive", "id": collectionId }), and each entry's page its entry layout ("template"). To change one, read it with read_layout and change it with edit_collection_layout; an index still showing the ready-made cards gets its own layout with action "start" first. A change shows on every page that layout makes: say so when you finish.`;
 }
 
+/**
+ * What a run that can make a collection is told about a page for each item of a list already on the site (#2536): it
+ * is the author's choice between a collection and separate pages, so the run asks first (an exception to rule 5), and
+ * a collection made from live items keeps them live.
+ */
+function perItemPagesGuidance(connect: boolean): string {
+  const show = connect ? 'connect the list to it with connect_collection_list' : 'show them in the list with connect_collection_list';
+  return `\n- A page for each item of a list on the site ("a page for each one of these", "a page for every team member") can be made two ways, so before changing anything ask with request_clarification, unless the request already says which: "Structured collection" (one shared page layout, entries managed in Content so new ones are easy to add, and the list shown from the collection, linking to each entry's page) or "Individual custom pages" (separate pages in Pages, each designed on its own). For a collection, read the list's items, then ask once more, proposing the fields you read from them (a portrait as its featuredImage, a role, a short bio, the full profile as the entry's text) and the address its pages start with ("/team/", or under the current page, "/about/team/"), with a first choice to use them as proposed (the author can type changes). Then define_collection (kind "structured", pages { detail: true, archive: false } unless they ask for an index), write every item the list shows with upsert_collection_entry, its text as it is, a picture as featuredImage (its assetId) with featuredImageAlt (its alt), and draft: false (the items are live: a draft entry is left out of the exported site, with its page and its row in the list), put them in the list's order with reorder_collection_entries (entries written together share a date, which otherwise orders them), and ${show}: query sort [{ "field": "entryOrder" }], each item field mapped to its entry field and the item's link to entryLink. A list already shown from a collection copies nothing: say in the question that every entry of that collection gets a page (a synced one cannot be changed: say so instead), give it pages with define_collection, and connect the list again with its query and fields as they are plus the link to entryLink. For individual pages, ask where they go (under the current page, "/about/<name>/", or at the top level, "/team/<name>/"), create them, and link each item of the list to its page. Either way, items with no link field cannot link to their pages: say so in the question.`;
+}
+
 /** What a site or page run with collections is told about entries: how to read and write them, and where a feed goes. */
 function entryGuidance(run: RunTools): string {
   const define = run.tools.some((t) => t.name === 'define_collection');
   const connect = run.tools.some((t) => t.name === 'connect_collection_list');
   const collections = define
-    ? `\n- A new kind of content the site lists (a Team, Projects, Events) is a collection: define_collection creates it with its custom fields; upsert_collection_entry then writes each entry (its custom fields as values, a picture by its assetId), and ${connect ? 'connect_collection_list' : 'connect_collection_list, once it exists,'} shows its entries in a placed section's list, each entry one item. Keep each step to one call: entries after their collection, a list after its entries. define_collection's removeFields, removeOptions and removeTaxonomies remove fields, choices and groupings, fieldOrder reorders the fields, and action "delete" deletes a whole collection with its entries.`
+    ? `\n- A new kind of content the site lists (a Team, Projects, Events) is a collection: define_collection creates it with its custom fields; upsert_collection_entry then writes each entry (its custom fields as values, a picture by its assetId), and ${connect ? 'connect_collection_list' : 'connect_collection_list, once it exists,'} shows its entries in a placed section's list, each entry one item. Keep each step to one call: entries after their collection, a list after its entries. define_collection's removeFields, removeOptions and removeTaxonomies remove fields, choices and groupings, fieldOrder reorders the fields, and action "delete" deletes a whole collection with its entries.${perItemPagesGuidance(connect)}`
     : connect
       ? '\n- connect_collection_list shows a collection\'s entries in a placed section\'s list (fields maps entry fields to item fields), or changes which entries a collection loop repeats.'
       : '';
@@ -959,8 +970,15 @@ function blockGuidance(run: RunTools): string {
     : 'node.insert it into a column (parentId) or a Section\'s "content" slot (parentId and slot); on a page with no Section to hold it, insert a layout.section first and fill it in your next step with the ID it returns.';
 }
 
+/**
+ * Content mode (#2407): the site's owner has protected its design. Read before the brief, whose notes are preferences the
+ * request outranks: this one no request outranks. Kept whatever the window, as the brief may not be.
+ */
+export const CONTENT_MODE_GUIDANCE =
+  '\n\nContent mode is on: the site’s owner has protected its design. You may change only its content: the words, pictures, links and alt text of what is already on the pages and in the shared header and footer, a page’s title and search details, a picture’s descriptions, and posts and other collection entries. You cannot change styles, colors, fonts, the theme or brand, add, remove, move or rearrange sections or elements, create, publish or remove pages, or change components, collections’ settings, the site’s settings, code or endpoints, whatever the request, its scope or the project brief says: the app refuses every such change. When the user asks for one, do not attempt it. Reply plainly that the site’s design is protected in Content mode, offer a content-only alternative that serves the same aim (rewording a section, swapping a picture, better alt text or search details), and say that the site’s owner can unlock design editing in the editor to change the design. For a request that mixes both, make the content changes and name the design part you left as it is. A link can point somewhere else but not be taken away, words and pictures can be replaced but not cleared, and a post takes only categories and tags the site already has. Any tool named above that you are not offered now is unavailable in Content mode: change words, pictures and links with apply_operations (node.setContent, instance.setProp with itemId and field for one item of a list, page.update for a page’s title and search details) or update_selected_props where it is offered, and posts with upsert_collection_entry where it is offered.';
+
 function systemPrompt(state: ProjectState, run: RunTools, constrained = false, brief = true, mentioned = false): string {
-  const text = instructions(state, run, constrained) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '');
+  const text = instructions(state, run, constrained) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '') + (contentModeOn(state) ? CONTENT_MODE_GUIDANCE : '');
   return brief ? withTasks(withBrief(text, state, constrained), state, constrained) : text;
 }
 
@@ -2542,7 +2560,8 @@ export class Orchestrator {
     const offersLibrary = !ask && !!library && (libraryWanted.save || libraryWanted.use);
     const withLibraryTools = (t: RunTools): RunTools => (offersLibrary && t.mode !== 'ask' && t.mode !== 'layout' && t.mode !== 'entry' ? { ...t, tools: [...t.tools, ...libraryTools(libraryWanted).filter((x) => !t.tools.some((y) => y.name === x.name))] } : t);
     /** Re-chosen each turn, because the user can widen a selection run to the whole site part way through. */
-    const runTools = (): RunTools => withLibraryTools(withBriefTool(
+    // Content mode (#2407) has the last word on what is offered, whatever the request, its scope or the brief asks for.
+    const runTools = (): RunTools => contentModeRun(withLibraryTools(withBriefTool(
       toolsForRun({
         editor,
         state: session.state,
@@ -2592,11 +2611,15 @@ export class Orchestrator {
         page: authority.kind === 'page' && Object.hasOwn(session.state.pages, authority.pageId) ? { route: session.state.pages[authority.pageId].route } : null,
         entry: authority.kind === 'entry' ? { collectionId: authority.collectionId, entryId: authority.entryId } : null,
         layout: authority.kind === 'template' ? { owner: authority.owner } : null
-      })));
+      }))), session.state);
     let current = runTools();
     const macros = newMacroMemory();
     /** Pages this request tried to create in a change that never landed. */
     const wanted: WantedPage[] = [];
+    /** A page this run asks for is owed only where one can be made: Content mode (#2407) refuses every new page. */
+    const owe = (p: Parameters<typeof rememberPage>[1]) => {
+      if (!contentModeOn(session.state)) rememberPage(wanted, p);
+    };
     // "Continue" after an unfinished request still owes the pages that one never created.
     /** Where the messages replayed in full start; anything before it reaches the model through the summary. */
     let replayFrom = replayStart(earlier);
@@ -2606,6 +2629,7 @@ export class Orchestrator {
     // An unfinished request that changed the site carries on only while its changes are known to be in it.
     const continuing = !ask && CONTINUE.test(userMsg.text) && canCarryOn(previousTurn);
     if (continuing) {
+      // Carried as they were, Content mode or not: pages owed from before it was turned on are still named as unfinished.
       for (const p of previous!.unfinished ?? []) rememberPage(wanted, { title: p.title, ...(p.route ? { route: p.route } : {}), ...(p.existing ? { existing: p.existing } : {}), reason: 'carried' });
       // Links that were waiting for a missing page; each is connected only if its slot is still empty.
       macros.pendingLinks.push(...(previous!.pendingLinks ?? []));
@@ -2844,6 +2868,8 @@ export class Orchestrator {
     let activeMs = 0;
     let lastResume = Date.now();
     const failures = new Map<string, number>();
+    /** How often each design change Content mode refused (#2407) was asked for, by the same key as failures. */
+    const designRefusals = new Map<string, number>();
     /** The run's tokens, and each model turn's as the provider reported them (#977). */
     let usage: RunUsage = { inputTokens: 0, outputTokens: 0, turns: [] };
     let finalText = '';
@@ -3238,6 +3264,12 @@ export class Orchestrator {
         if (operations.some((o) => o.type === 'asset.add' || o.type === 'asset.relink')) return refused('SCOPE_MISMATCH', 'The assistant cannot add images. Ask the user to import them, then use search_assets.', false);
         if (operations.some((o) => o.type === 'asset.edit')) return refused('SCOPE_MISMATCH', 'The assistant cannot crop or turn images. Ask the user to do it in Assets, with Crop and rotate.', false);
         if (operations.some((o) => o.type === 'component.import')) return refused('SCOPE_MISMATCH', 'The assistant cannot import component packages. Ask the user to import the package from the component library.', false);
+        // Content mode (#2407) before the run's scope: no wider scope, and no approval to widen, lets a design change through.
+        const locked = contentModeRefusal(session.state, operations);
+        if (locked) {
+          const r = contentModeBatchRefusal(session.state, operations, locked.message);
+          return { ok: false as const, revision: readRevision(), error: { code: 'SCOPE_MISMATCH' as const, message: r.message, recoverable: r.recoverable, author: 'The site’s design is protected in Content mode, so nothing was changed.', details: CONTENT_MODE_DETAILS } };
+        }
         // Dated article pages and the sections that show them are no longer made (#2318): news is posts.
         const retired = retiredArticleProblem(session.state, operations);
         if (retired) return refused('INVALID_ARGUMENT', `${retired} Nothing in this batch was applied.`, true, 'News and announcements are written as posts now, not as dated article pages, so nothing was changed.');
@@ -4264,13 +4296,13 @@ export class Orchestrator {
             items.push(resultItem(call, skipped));
             if (!NOTE_WRITES.has(call.name)) changeRefused = true;
             // A page it would have made is still owed, whichever tool was to make it.
-            for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, planned) : []) rememberPage(wanted, { ...p, reason: 'skipped' });
+            for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, planned) : []) owe({ ...p, reason: 'skipped' });
             continue;
           }
           // After a restore, a change is refused for good, never sent again (see host.apply).
           if (revisionBound && restored && tools.some((t) => t.name === call.name)) {
             // A page it would have made is still owed: the card names it.
-            if (call.name === 'apply_operations') for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'rejected' });
+            if (call.name === 'apply_operations') for (const p of pageCreatesIn(args)) owe({ ...p, reason: 'rejected' });
             items.push(resultItem(call, stamp(toolError('CONFLICT', `Not applied: ${restoredNothingMore(restored)}`, { recoverable: false }), readRevision())));
             continue;
           }
@@ -4289,7 +4321,7 @@ export class Orchestrator {
             items.push(resultItem(call, skipped));
             if (!NOTE_WRITES.has(call.name)) changeRefused = true;
             // Which pages it would create is read from the project the step left, as its retry will be.
-            for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, readState()) : []) rememberPage(wanted, { ...p, reason: 'skipped' });
+            for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, readState()) : []) owe({ ...p, reason: 'skipped' });
             continue;
           }
           if (revisionBound && mutationTried) {
@@ -4303,7 +4335,7 @@ export class Orchestrator {
             learnResult(call, skipped);
             items.push(resultItem(call, skipped));
             changeRefused = true;
-            if (call.name === 'apply_operations' && tools.some((t) => t.name === call.name)) for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'skipped' });
+            if (call.name === 'apply_operations' && tools.some((t) => t.name === call.name)) for (const p of pageCreatesIn(args)) owe({ ...p, reason: 'skipped' });
             continue;
           }
           if (call.name === 'update_project_tasks' && changeRefused && ticksOff(args)) {
@@ -4329,7 +4361,11 @@ export class Orchestrator {
           const offered = tools.some((t) => t.name === call.name);
           // A component the update tool does not offer this run is refused, even from a model that ignored its choices.
           const outside = offered && call.name === 'update_theme_component' ? outsideOffer(tools.find((t) => t.name === call.name), args) : offered && call.name === 'read_project' ? tasksReadOutside(tools.find((t) => t.name === call.name), args) : null;
-          const reached: ResultOutcome = !offered
+          // Content mode (#2407) refuses a design tool by name, offered earlier or not, so the model can tell the user why.
+          const protectedDesign = contentModeToolRefusal(session.state, call.name);
+          const reached: ResultOutcome = protectedDesign
+            ? stamp(toolError('SCOPE_MISMATCH', protectedDesign, { recoverable: false, details: CONTENT_MODE_DETAILS }), readRevision())
+            : !offered
             ? // A question is never offered a change, so none can be made in it; elsewhere one may be offered once the scope widens.
               stamp(toolError('INVALID_ARGUMENT', `Unknown tool "${call.name}".`, { recoverable: !(ask && mutating) }), readRevision())
             : outside
@@ -4394,11 +4430,24 @@ export class Orchestrator {
             // A second History step, refused, is no failure of the change: it never ends the run and its work. After a
             // restore every change is refused for good (#1947): that is no failure of the change itself. Nor is a note
             // change refused (#2270), which never changes the site.
-            const counts = mutating && offered && !restored && !(stepped && call.name === 'step_history') && !NOTE_WRITES.has(call.name);
+            // Nor is one Content mode refused (#2407): the design stays protected however often it is asked for. Such a
+            // refusal tells the model not to try again unless the batch held content to send alone.
+            const designLocked = !outcome.content.ok && refusedByContentMode(outcome.content.error);
+            const counts = mutating && offered && !restored && !designLocked && !(stepped && call.name === 'step_history') && !NOTE_WRITES.has(call.name);
             // A rejected batch is all or nothing: the pages it would have created are still owed.
-            if (mutating && offered && call.name === 'apply_operations') for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'rejected' });
+            if (mutating && offered && call.name === 'apply_operations') for (const p of pageCreatesIn(args)) owe({ ...p, reason: 'rejected' });
             const n = counts ? (failures.get(key) ?? 0) + 1 : 0;
             if (counts) failures.set(key, n);
+            // The same design change asked for again, after it was refused as one not to try again: the run ends with
+            // the content it changed kept and checked, and says why.
+            if (designLocked) {
+              const again = (designRefusals.get(key) ?? 0) + 1;
+              designRefusals.set(key, again);
+              if (again >= LIMITS.repeatedFailures) {
+                await stopAtLimit('asking again for a design change', 'The site’s design is protected in Content mode. The site’s owner can unlock design editing in the editor to change it.');
+                return;
+              }
+            }
             if (n >= LIMITS.repeatedFailures) {
               await revertAndFinish('failed', 'Stopped because the same step failed twice. The details are in the steps.', activity.detail);
               return;

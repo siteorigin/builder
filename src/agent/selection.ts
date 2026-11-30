@@ -11,12 +11,15 @@ import { TILE_SIZE } from '@shared/background-image';
 import { CONTAINER_SCOPE_HELP, STATE_STYLE_WORDS, STYLE_PROPS, isStateStyleProp, placementStyleControls, stateStyleError, styleOptionWords } from '@shared/styles';
 import { codeTakesOverrides, getTree } from '@engine/tree';
 import { TABLE_ACTIONS, TABLE_LIMITS, type TableAction } from '@engine/table';
+
+/** The table steps a selection run takes: rows by the dozen are written as the whole table (update_selected_props). */
+const SELECTION_TABLE_ACTIONS = TABLE_ACTIONS.filter((a): a is Exclude<TableAction, 'importRows'> => a !== 'importRows');
 import { checkProps, chooseVariants, fieldError, variantsJsonSchema, type FieldIssue } from './macros';
 import { propJsonSchema, propsJsonSchema, type JsonSchema } from './propschema';
 import type { ToolDefinition } from './types';
 import type { ToolHost, ToolOutcome } from './tools';
 import { answered, applyFailure, toolError } from './result';
-import { repeatedPartList } from '@shared/item-styles';
+import { placementItems, repeatedPartList } from '@shared/item-styles';
 import { codePartReach, partReach, type CodePartTexts, type PartReach } from './scope';
 import { enclosingGroup, partInInteractionGroup } from '@shared/interaction-groups';
 import { isCarouselTrack } from '@generator/card-links';
@@ -35,7 +38,7 @@ export const SELECTION_ARGS = {
   }),
   edit_selected_table: z.object({
     prop: z.string(),
-    action: z.enum(TABLE_ACTIONS as [TableAction, ...TableAction[]]),
+    action: z.enum(SELECTION_TABLE_ACTIONS as [Exclude<TableAction, 'importRows'>, ...Exclude<TableAction, 'importRows'>[]]),
     rowId: z.string().optional(),
     columnId: z.string().optional(),
     index: z.number().int().min(0).optional(),
@@ -80,7 +83,7 @@ export const SELECTION_DESCRIPTIONS: Record<keyof typeof SELECTION_ARGS, string>
 export const SELECTION_BRIEFS: Record<keyof typeof SELECTION_ARGS, string> = {
   update_selected_props: 'Send only the properties that change.',
   edit_selected_list: 'Update, insert, remove or move one item of a list.',
-  edit_selected_table: 'Set a cell, rename or align a column, or insert, remove or move a row or column, by the IDs in its content.',
+  edit_selected_table: 'Set a cell, rename or align a column, duplicate a row, or insert, remove or move a row or column, by the IDs in its content.',
   style_selected_element:
     'scope styles one screen size, base all; state, that state only. Prefer tokens such as {"token":"space.lg"}; a color token with "alpha":0.7 paints at 70%, see-through; backdropBlur "12px" frosts what shows through. objectPosition is a focal point "X% Y%" across and down (each 0 to 100, at most one decimal, such as "50% 20%"). backgroundImage puts a library image behind a container; add a scrim when text sits on it. translateX/Y take a length ("-4px"), scale a factor (1.03), rotate degrees, transformOrigin center or an edge or corner ("top left"), transition a preset (' + styleOptionWords('transition', ', ') + '), transitionDuration ms, transitionEasing ' + styleOptionWords('transitionEasing') + '. gridTemplate takes a preset or column sizes ("16rem 1fr", "repeat(auto-fit, minmax(18rem, 1fr))"); a grid child takes columnStart auto or 1 to 12, columnSpan 1 to 12 or full, rowSpan 1 to 6. Set for all sizes, a template, a start and spans above 1 apply from tablet up; phones keep their own unless scope phone sets them. gridAutoFlow dense fills grid gaps; gridAutoRows is one row size.',
   // The run's instructions say when to ask with it, and allowedScope names it: a line here would say it a third time.
@@ -166,6 +169,18 @@ function resolve(state: ProjectState, target: SelectionTarget): Resolved | null 
     return def ? { tree, node, def, properties: def.properties } : null;
   }
   return { tree, node, properties: nodeFields(node) };
+}
+
+/**
+ * Whether the selected element is a placement showing a list of its own items (team members, services, projects) or
+ * one already shown from a collection (#2536): a request widened from one may move those items into a collection.
+ */
+export function selectionHasList(state: ProjectState, target: SelectionTarget | null | undefined): boolean {
+  const r = target ? resolve(state, target) : null;
+  if (!r?.def || r.node.kind !== 'instance') return false;
+  const node = r.node;
+  const def = r.def;
+  return Object.entries(def.properties).some(([prop, schema]) => schema.type === 'list' && !schema.feed && (Object.hasOwn(node.listSources ?? {}, prop) || placementItems(def, node, prop).length > 0));
 }
 
 /**
@@ -342,8 +357,8 @@ export function selectionTools(state: ProjectState, target: SelectionTarget | nu
         type: 'object',
         properties: {
           prop: { type: 'string', enum: tables.map(([k]) => k) },
-          action: { type: 'string', enum: [...TABLE_ACTIONS] },
-          rowId: { type: 'string', description: 'The row to change: setCell, removeRow, moveRow.' },
+          action: { type: 'string', enum: [...SELECTION_TABLE_ACTIONS] },
+          rowId: { type: 'string', description: 'The row to change: setCell, duplicateRow (the copy goes right after it), removeRow, moveRow.' },
           columnId: { type: 'string', description: 'The column to change: setCell, renameColumn, alignColumn, removeColumn, moveColumn.' },
           index: { type: 'integer', minimum: 0, description: 'Position for insert or move. Inserts default to the end.' },
           value: { type: 'string', maxLength: TABLE_LIMITS.cellSource, description: "setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links. renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)." },

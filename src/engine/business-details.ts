@@ -25,6 +25,7 @@ import { SAMPLE_CONTACT } from '@shared/sample-contact';
 import { dialString } from '@shared/contact-links';
 import { siteLanguage } from '@shared/languages';
 import { isFormContract, sendsFormMessages } from '@shared/form-contract';
+import { MAP_PLACE_PROPS, MAX_LAT, coordinateText, isMapContract, parseCoordinate, type MapPlaceProp } from '@shared/map';
 import { formDestinationLookup, type FormDestinationLookup } from './form-destinations';
 import { allTrees, displayName } from './tree';
 import { clone } from './install';
@@ -39,7 +40,8 @@ export const DETAIL_NAMES: Record<BusinessDetail, string> = { email: 'email addr
 /** What the catalogue's sections show for each detail until the site has its own. */
 const SAMPLES: Record<BusinessDetail, string> = { email: SAMPLE_CONTACT.email, telephone: SAMPLE_CONTACT.phone, address: SAMPLE_CONTACT.address, openingHours: SAMPLE_CONTACT.hours };
 
-type Texts = Partial<Record<BusinessDetail, string>>;
+/** The site's details as its sections show them, and its map position (`latitude`, `longitude`) as a map stores it. */
+type Texts = Partial<Record<BusinessDetail | 'latitude' | 'longitude', string>>;
 
 /**
  * The details an identity patch names: a field given a value, or cleared. The hours note is said as part of the
@@ -63,6 +65,10 @@ export function detailTexts(site: SiteDoc): Texts {
   if (p.address) out.address = p.address;
   const hours = [p.openingHours.length ? openingHoursText(p.openingHours, siteLanguage(site)) : '', p.hoursNote ?? ''].filter(Boolean).join('; ');
   if (hours) out.openingHours = hours;
+  if (p.geo) {
+    out.latitude = coordinateText(p.geo.latitude);
+    out.longitude = coordinateText(p.geo.longitude);
+  }
   return out;
 }
 
@@ -121,6 +127,8 @@ export interface DetailSwap {
   to: string;
   /** Whether a value of the author's own that already shows `to` keeps it from now on: the site had another one before. */
   keepOwn: boolean;
+  /** An email link opens `to` alone, leaving out the subject or copies it added (resetBusinessDetails). */
+  fresh?: true;
 }
 
 /** One place that shows a detail: a text or a link, at a property, an object's field or a list item's field. */
@@ -289,6 +297,74 @@ const kindOf = (schema: PropSchema): 'text' | 'link' => (schema.type === 'link' 
 /** A design whose settings are a form service's (an endpoint, an access key, a form name) and whose items are fields to fill in. */
 const isForm = (def: ComponentDefinition) => isFormContract(def.componentId) || isFormContract(def.provenance?.componentId) || sendsFormMessages(def);
 
+/** The theme's Map section or Compact map, or a design made from one. */
+const isMap = (def: ComponentDefinition) => isMapContract(def.componentId) || isMapContract(def.provenance?.componentId);
+
+/** What a map placement shows in each place field: its own value, else its design's. */
+function mapShown(def: ComponentDefinition, node: InstanceNode): Record<MapPlaceProp, unknown> {
+  const out = {} as Record<MapPlaceProp, unknown>;
+  for (const k of MAP_PLACE_PROPS) out[k] = Object.hasOwn(node.props, k) ? node.props[k] : def.properties[k]?.default;
+  return out;
+}
+
+const blankText = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && !v.trim());
+/** The coordinate a map field shows, as a map stores it, or undefined. */
+const coordOf = (v: unknown) => parseCoordinate(v, 180);
+
+/**
+ * Whether a map shows the site's place (#2124): each of its place fields empty, or showing the site's value as it was
+ * (`site`). A map with a field of the author's own (another address, other coordinates) keeps its whole place.
+ */
+function mapFollows(shown: Record<MapPlaceProp, unknown>, site: Texts): boolean {
+  return MAP_PLACE_PROPS.every((k) => {
+    const v = shown[k];
+    if (blankText(v)) return true;
+    if (k === 'address') return typeof v === 'string' && !!site.address && says('address', v, site.address);
+    return (typeof v === 'string' || typeof v === 'number') && coordOf(v) !== undefined && coordOf(v) === site[k];
+  });
+}
+
+/** The keys under which a map keeps a place of its own that is the site's too for now: one per place field. */
+const MAP_KEEPS = MAP_PLACE_PROPS.map((k) => `${KEEP}address:${k}`);
+/** Whether a map keeps its place through changes of the site's (see `keepsText`): an edit of any place field ends it. */
+const keepsPlace = (kept: Set<string>) => MAP_KEEPS.every((k) => kept.has(k));
+const hasPlace = (t: Texts) => !!(t.address || t.latitude);
+
+/** Whether the site's place differs between `a` and `b`: its address or its map position. */
+const placeChanged = (a: Texts, b: Texts) => (a.address ?? '') !== (b.address ?? '') || (a.latitude ?? '') !== (b.latitude ?? '') || (a.longitude ?? '') !== (b.longitude ?? '');
+
+/**
+ * The site's place as maps take it: a position past the north or south edge of a web map, which no map can show,
+ * counts as none, so moving there leaves maps where they are, as clearing it does.
+ */
+function mapPlaceOf(site: Texts): Texts {
+  if (!site.latitude || Math.abs(Number(site.latitude)) <= MAX_LAT) return site;
+  const { latitude: _lat, longitude: _lon, ...rest } = site;
+  return rest;
+}
+
+/** Whether the design's place field takes `value`: a text field that holds it. */
+const takes = (def: ComponentDefinition, prop: MapPlaceProp, value: string) => {
+  const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
+  return schema?.type === 'string' && value.length <= (schema.maxLength ?? DEFAULT_TEXT_MAX);
+};
+
+/**
+ * The writes that give a map placement following the site's place the site's `after` (as mapPlaceOf gives it): its
+ * address on one line and its coordinates, each that the site has. One the site no longer has is left as the map
+ * shows it. A design whose fields cannot take the whole place gets none of it, so it never shows half of two places.
+ */
+function mapWrites(def: ComponentDefinition, owner: OwnerRef, node: InstanceNode, shown: Record<MapPlaceProp, unknown>, after: Texts): Write[] {
+  const out: Write[] = [];
+  const address = after.address ? oneLine(after.address) : '';
+  if (address && !(typeof shown.address === 'string' && oneLine(shown.address) === address)) out.push({ owner, node, prop: 'address', value: address });
+  const { latitude, longitude } = after;
+  if (latitude && longitude && (coordOf(shown.latitude) !== latitude || coordOf(shown.longitude) !== longitude)) {
+    out.push({ owner, node, prop: 'latitude', value: latitude }, { owner, node, prop: 'longitude', value: longitude });
+  }
+  return out.every((w) => takes(def, w.prop as MapPlaceProp, w.value as string)) ? out : [];
+}
+
 /**
  * Visits every plain text and link a placement shows: its own properties, its objects' fields and each list item's
  * fields, using the design's defaults for what it leaves out.
@@ -303,8 +379,10 @@ function visitNode(state: ProjectState, owner: OwnerRef, node: InstanceNode, vis
   // A design's property it hands on to a form: where the form sends (engine/form-destinations.ts), or its fields.
   const fed = def.tree ? formFed(state, def) : null;
   const toForm = (prop: string) => !!fed?.has(prop) || routing(def.id, prop);
+  // A map's place follows the site's as a whole (see mapWrites), never its address alone.
+  const map = isMap(def);
   for (const [prop, schema] of Object.entries(def.properties)) {
-    if (toForm(prop)) continue;
+    if (toForm(prop) || (map && (MAP_PLACE_PROPS as readonly string[]).includes(prop))) continue;
     const own = Object.hasOwn(node.props, prop) ? node.props[prop] : undefined;
     if (textOrLink(schema)) {
       const next = visit({ key: prop, prop, kind: kindOf(schema), value: own === undefined ? schema.default : own, max: maxOf(schema), label: schema.label });
@@ -373,6 +451,7 @@ function nextValue(s: DetailSwap, spot: Spot): unknown {
   const link = spot.value as LinkValue;
   // An address corrected in case alone is corrected in its links too: a mail host may tell the two apart.
   if (s.detail === 'email' ? link.target.split('?')[0].trim() === s.to : shows(s.detail, 'link', link, s.to)) return undefined;
+  if (s.fresh && s.detail === 'email') return { ...link, target: s.to };
   return relinked(s.detail, link, s.to) ?? undefined;
 }
 
@@ -380,13 +459,41 @@ function nextValue(s: DetailSwap, spot: Spot): unknown {
  * The writes that carry `swaps` into every node (or `only`), or why they cannot be made: a text that would grow past
  * what its field holds. Nothing is changed.
  */
-function planSwaps(state: ProjectState, swaps: readonly DetailSwap[], only?: { owner: OwnerRef; node: GraphNode }): Plan | { problem: string } {
+function planSwaps(state: ProjectState, swaps: readonly DetailSwap[], only?: { owner: OwnerRef; node: GraphNode }, place?: { before: Texts; after: Texts }): Plan | { problem: string } {
   const plan: Plan = { writes: [], keeps: [] };
-  if (!swaps.length) return plan;
+  if (place) place = { before: mapPlaceOf(place.before), after: mapPlaceOf(place.after) };
+  const moved = !!place && placeChanged(place.before, place.after);
+  if (!swaps.length && !moved) return plan;
   const routing = formDestinationLookup(state);
+  // A part of the site's place cleared (its address, or its position) leaves every map where it is, as with any
+  // detail cleared: each keeps the place it shows, as its own from then on.
+  const cleared = !!place && ((!!place.before.address && !place.after.address) || (!!place.before.latitude && !place.after.latitude));
   for (const { owner, where, node } of nodesOf(state, only)) {
+    // One set of kept values per placement, which the map's place and its texts both change.
     const kept = keptOf(node);
     let keepsChanged = false;
+    // A map showing the site's place moves with it (#2124).
+    const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    if (moved && !cleared && def && isMap(def)) {
+      const shown = mapShown(def, node);
+      const blank = MAP_PLACE_PROPS.every((k) => blankText(shown[k]));
+      if (keepsPlace(kept)) {
+        // Its own place, the site's until now: kept, and the site's again only while they still match.
+        if (!mapFollows(shown, place!.after)) {
+          for (const k of MAP_KEEPS) kept.delete(k);
+          keepsChanged = true;
+        }
+      } else if (mapFollows(shown, place!.before)) plan.writes.push(...mapWrites(def, owner, node, shown, place!.after));
+      else if (!blank && hasPlace(place!.before) && mapFollows(shown, place!.after)) {
+        // A place of the author's own that the site's new one happens to match stays the author's.
+        for (const k of MAP_KEEPS) kept.add(k);
+        keepsChanged = true;
+      }
+    }
+    if (!swaps.length) {
+      if (keepsChanged) plan.keeps.push({ node, keys: kept });
+      continue;
+    }
     const refused: { problem?: string } = {};
     const writes = visitNode(state, owner, node, (spot) => {
       if (refused.problem) return undefined;
@@ -461,7 +568,24 @@ export function detailSwaps(before: Texts, after: Texts, samples: Iterable<Busin
  * Returns why it cannot be carried, changing nothing, when a text would grow past what its field holds.
  */
 export function carryBusinessDetails(state: ProjectState, before: Texts, samples: Iterable<BusinessDetail> = []): string | null {
-  const plan = planSwaps(state, detailSwaps(before, detailTexts(state.site), samples));
+  const after = detailTexts(state.site);
+  const plan = planSwaps(state, detailSwaps(before, after, samples), undefined, { before, after });
+  if ('problem' in plan) return plan.problem;
+  commit(plan);
+  return null;
+}
+
+/**
+ * Puts the catalogue's samples back wherever the site's own details show (#2133): a site started from this project for
+ * someone else keeps none of its publisher's contact details on its pages, and the samples are what Project health and
+ * the export review flag until the new site's details are filled in. A value of the author's own (one kept as theirs,
+ * or one that only happens to match) stays as it is. An email link starts afresh, without the subject or copies the
+ * old one added. Returns why it cannot be done, changing nothing, when a sample would not fit its field.
+ */
+export function resetBusinessDetails(state: ProjectState): string | null {
+  const before = detailTexts(state.site);
+  const swaps = BUSINESS_DETAILS.filter((d) => before[d] && before[d] !== SAMPLES[d]).map((d): DetailSwap => ({ detail: d, from: [before[d]!], to: SAMPLES[d], keepOwn: false }));
+  const plan = planSwaps(state, swaps.map((s) => ({ ...s, fresh: true })));
   if ('problem' in plan) return plan.problem;
   commit(plan);
   return null;
@@ -472,7 +596,9 @@ export function carryBusinessDetails(state: ProjectState, before: Texts, samples
  * Empty when nothing shows a detail that changes, or when the change would be refused.
  */
 export function changedDetailOwners(state: ProjectState, site: SiteDoc, samples: Iterable<BusinessDetail> = []): OwnerRef[] {
-  const plan = planSwaps(state, detailSwaps(detailTexts(state.site), detailTexts(site), samples));
+  const before = detailTexts(state.site);
+  const after = detailTexts(site);
+  const plan = planSwaps(state, detailSwaps(before, after, samples), undefined, { before, after });
   if ('problem' in plan) return [];
   const seen = new Map<string, OwnerRef>();
   for (const w of plan.writes) seen.set(`${w.owner.kind}:${w.owner.id}`, w.owner);
@@ -487,6 +613,12 @@ export function changedDetailOwners(state: ProjectState, site: SiteDoc, samples:
  */
 export function fillBusinessDetails(state: ProjectState, owner: OwnerRef, node: InstanceNode, given: Record<string, unknown> = {}): void {
   const site = detailTexts(state.site);
+  // A map placed with no place of its own shows the site's (#2124).
+  const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  if (def && isMap(def) && !MAP_PLACE_PROPS.some((k) => Object.hasOwn(given, k))) {
+    const shown = mapShown(def, node);
+    if (mapFollows(shown, {})) commit({ writes: mapWrites(def, owner, node, shown, mapPlaceOf(site)), keeps: [] });
+  }
   const all = BUSINESS_DETAILS.filter((d) => site[d]).map((d): DetailSwap => ({ detail: d, from: [SAMPLES[d]], to: site[d]!, keepOwn: false }));
   if (!all.length) return;
   const own = (spot: Spot) => {
@@ -527,6 +659,12 @@ export function detailPlaces(state: ProjectState, only?: { owner: OwnerRef; node
   const routing = formDestinationLookup(state);
   for (const { owner, where, node } of nodesOf(state, only)) {
     const kept = keptOf(node);
+    // A map that shows the site's place shows its address, and changes with it.
+    const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+    if (def && isMap(def) && site.address) {
+      const shown = mapShown(def, node);
+      if (mapFollows(shown, mapPlaceOf(site)) && typeof shown.address === 'string' && says('address', shown.address, site.address)) out.push({ owner, where, node, prop: 'address', detail: 'address', kind: 'text', shows: 'site', ...(keepsPlace(kept) ? { kept: true } : {}) });
+    }
     visitNode(state, owner, node, (spot) => {
       for (const detail of BUSINESS_DETAILS) {
         if (spot.kind === 'link' && !linkable(detail)) continue;

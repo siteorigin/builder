@@ -91,6 +91,7 @@ const HOST_ONLY_METHODS = [
   'app.openExternal',
   'dialogs.chooseFolder',
   'dialogs.chooseImages',
+  'dialogs.chooseTableFile',
   'projects.recents',
   'projects.open',
   'projects.close',
@@ -130,6 +131,9 @@ const HOST_ONLY_METHODS = [
   'project.hostingSetBinding',
   'project.hostingPublish',
   'project.hostingCancel',
+  // A full site's variables on its host (#2522): names only, and a value that goes one way.
+  'project.hostingEnv',
+  'project.hostingSetEnv',
   // The host's own API endpoints and the environment they read (#1481).
   'project.listEndpoints',
   'project.readEndpoint',

@@ -4423,7 +4423,7 @@ function copyDefinition(state: ProjectState, def: ComponentDefinition, name: str
   copy.name = name;
   copy.componentId = `project.${slugify(name) || 'component'}`;
   copy.category = def.category === 'shell' ? 'shell' : 'custom';
-  copy.provenance = { ...def.provenance, forkedFrom: def.id, createdBy: 'user' };
+  copy.provenance = { ...copiedProvenance(def), forkedFrom: def.id, createdBy: 'user' };
   if (copy.kind === 'code') {
     copy.sourcePath = `${CUSTOM_DIR}/${pascal(name)}-${copy.id.slice(-5).replace(/[^A-Za-z0-9]/g, '')}.svelte`;
     // The copy starts from what the theme's code renders, which gives links their relationships (see withAuthoredRel).
@@ -4828,7 +4828,7 @@ function convertToCode(state: ProjectState, op: Op<'component.convertToCode'>): 
     category: 'custom',
     tree: undefined,
     source,
-    provenance: { ...def.provenance, forkedFrom: def.id, createdBy: 'user' }
+    provenance: { ...copiedProvenance(def), forkedFrom: def.id, createdBy: 'user' }
   };
   copy.sourcePath = sourcePath;
   // Parts keep their node IDs: the converted source keeps each part's class and so_o hook, so existing
@@ -4874,7 +4874,7 @@ export function convertEditedDesign(state: ProjectState, definitionId: string, s
     sourcePath: pathOf(id),
     generatedFrom: def.id,
     dependencies: [...new Set([def.id, ...(def.dependencies ?? []), ...directDependencies(def)])].sort(),
-    provenance: { ...def.provenance, forkedFrom: def.id, createdBy: 'user' }
+    provenance: { ...copiedProvenance(def), forkedFrom: def.id, createdBy: 'user' }
   };
   // The design's markup and UI state live on in the file itself.
   delete copy.tree;
@@ -5395,6 +5395,12 @@ function addressesInUse(state: ProjectState): Set<string> {
   const out = new Set<string>(Object.values(state.pages).map((p) => p.route.toLowerCase()));
   for (const r of Array.isArray(state.site.redirects) ? (state.site.redirects as unknown[]) : []) if (typeof (r as { from?: unknown })?.from === 'string') out.add((r as { from: string }).from.toLowerCase());
   return out;
+}
+
+/** What a copy of a component keeps of where it came from: not the import it landed as (#2204), as it is a component of its own. */
+function copiedProvenance(def: ComponentDefinition): ComponentDefinition['provenance'] {
+  const { importedFrom: _imported, ...rest } = def.provenance ?? {};
+  return rest;
 }
 
 export function applyOperations(state: ProjectState, given: EditOperation[], ctx: ApplyContext = {}): { state: ProjectState; results: OpResult[] } {

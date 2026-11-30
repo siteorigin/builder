@@ -216,3 +216,37 @@ describe('a new component asked for in page scope (#1143)', () => {
     expect(req.system).not.toContain('component.createCode');
   });
 });
+
+describe('a page for each item of a list (#2536)', () => {
+  /** The one instruction line about it: ask first, the two paths, and keeping migrated items live. */
+  const line = (system: string) => system.split('\n').find((l) => l.includes('A page for each item of a list')) ?? '';
+
+  it.each([
+    ['a native model', undefined],
+    ['a grammar-constrained model', 'constrained-json' as const]
+  ])('tells %s to offer a collection or separate pages, and to publish the items it moves', async (_, toolCalling) => {
+    const req = await firstRequest('hey, please add a page for each one of these', () => ({ scope: 'site' }), true, toolCalling);
+    expect(req.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['define_collection', 'connect_collection_list', 'request_clarification']));
+    const said = line(req.system);
+    expect(said).toMatch(/before changing anything ask with request_clarification, unless the request already says which/);
+    expect(said).toMatch(/define_collection \(kind "structured", pages \{ detail: true, archive: false \}/);
+    expect(said).toContain('"Structured collection"');
+    expect(said).toContain('"Individual custom pages"');
+    // The collection's fields and address are confirmed in one more question, with a ready answer.
+    expect(said).toMatch(/ask once more, proposing the fields[^]*"\/team\/"[^]*"\/about\/team\/"[^]*first choice to use them as proposed/);
+    // Items moved from a live list stay live.
+    expect(said).toMatch(/upsert_collection_entry[^]*draft: false[^]*left out of the exported site/);
+    // In the list's own order, which entries written together would otherwise lose.
+    expect(said).toMatch(/draft: false[^]*reorder_collection_entries[^]*connect_collection_list: query sort \[\{ "field": "entryOrder" \}\][^]*entryLink/);
+    // A list a collection already fills is given pages, never copied, keeping what it shows.
+    expect(said).toMatch(/already shown from a collection copies nothing[^]*every entry of that collection gets a page[^]*synced one cannot be changed[^]*query and fields as they are/);
+    // Separate pages: where they go is asked too, and each item links to its page.
+    expect(said).toMatch(/For individual pages, ask where they go[^]*"\/about\/<name>\/"[^]*"\/team\/<name>\/"[^]*link each item of the list to its page/);
+  });
+
+  it('says nothing of it to a small run that cannot make a collection', async () => {
+    const req = await firstRequest('Make the hero teal', () => ({ scope: 'site' }), true, 'constrained-json');
+    for (const name of ['define_collection', 'connect_collection_list']) expect(req.tools.map((t) => t.name)).not.toContain(name);
+    expect(line(req.system)).toBe('');
+  });
+});

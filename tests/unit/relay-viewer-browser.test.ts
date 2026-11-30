@@ -742,6 +742,150 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     }
   });
 
+  it('names where each note is and its width, keeps resolved notes folded away, and pins a note to what the guest clicks (#2188)', async () => {
+    const marked = (title: string, ctx: string) =>
+      `<!doctype html><html><head><title>${title}</title></head><body style="margin:0"><h1>${title}</h1><nav><a href="/">Home</a> <a id="to-about" href="/about/">About</a></nav><section data-so-ctx="${ctx}" data-so-node="n_title"><a id="go" href="/elsewhere/" style="display:block;height:40px">Section</a></section><div data-so-ctx="template:tp_post" data-so-node="n_body"><p id="tpl">A collection’s layout</p></div></body></html>`;
+    const s = await scene({ site: new Map([['/', marked('Home', 'page:pg_home|n_card')], ['/about/', marked('About', 'page:pg_about|n_card')]]) });
+    try {
+      const guestId = await ask(s);
+      const answer = (requestId: string, method: string, result: unknown) => s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const note = (id: string, text: string, extra: Record<string, unknown> = {}) => ({ id, text, authorName: 'Bo', authorRole: 'viewer', createdAt: Date.now() - 120_000, pageId: 'pg_home', target: null, resolved: false, ...extra });
+      const hero = { owner: { kind: 'page', id: 'pg_home' }, instancePath: ['n_card'], nodeId: 'n_title' };
+      const listed = (resolved: boolean) => ({
+        notes: [note('n1', 'Too tight', { target: hero, viewportWidth: 390 }), note('n2', 'Brighter photo', { resolved: true, viewportWidth: 1000 }), note('n3', 'Fix the price', { resolved })],
+        guestNotes: true,
+        places: { n1: 'Hero on Home', n2: 'Home', n3: '<b>About</b>' }
+      });
+      let frame = await admit(s, guestId);
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(false));
+      await s.tab.uncheck('#follow');
+      await s.tab.click('[data-viewport="mobile"]');
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(false));
+      await poll(async () => (await s.tab.locator('#note-list li').count()) === 2, 'the open notes');
+      // Each note says where it is, as the host's project names it, and at what width it was written: as text.
+      expect(await s.tab.locator('#note-list .note-place').allTextContents()).toEqual(['On Hero on Home · Mobile, 390 px', 'On <b>About</b>']);
+      expect(await s.tab.locator('#note-list b').count()).toBe(0);
+      // Resolved notes are kept, folded away, rather than vanishing.
+      expect(await s.tab.isVisible('#notes-done')).toBe(true);
+      expect(await s.tab.textContent('#notes-done-summary')).toBe('Resolved (1)');
+      expect(await s.tab.isVisible('#note-done-list')).toBe(false);
+      await s.tab.click('#notes-done-summary');
+      expect(await s.tab.locator('#note-done-list .note-place').allTextContents()).toEqual(['On Home · 1000 px']);
+      // The host resolves another: it moves across, and the fold stays open as the guest left it.
+      s.host.send('host-to-relay', { type: 'rpc:event', event: 'notes:changed', payload: { kind: 'notes' } });
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));
+      await poll(async () => (await s.tab.textContent('#notes-done-summary')) === 'Resolved (2)', 'the note resolved');
+      expect(await s.tab.locator('#note-list li').count()).toBe(1);
+      expect(await s.tab.getAttribute('#notes-done', 'open')).not.toBeNull();
+      expect(await s.tab.textContent('#notes-count')).toBe('1');
+
+      // The guest pins a note to what it clicks: the notes step aside, the click does nothing else, and they come back.
+      await s.tab.fill('#note-text', 'Make this bigger');
+      // Something of a collection's layout, not this page's own, is no pin.
+      await s.tab.click('#note-pin');
+      await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
+      await frame.click('#tpl');
+      await poll(async () => !!(await s.tab.textContent('#note-error'))?.includes('can’t be pinned'), 'the guest told it can’t be pinned');
+      expect(await s.tab.isVisible('#note-pinned')).toBe(false);
+      await s.tab.click('#note-pin');
+      expect(await s.tab.isVisible('#notes')).toBe(false);
+      expect(await s.tab.textContent('#point-hint-text')).toBe('Click the part of the page your note is about.');
+      await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
+      await frame.click('#go');
+      await s.tab.waitForSelector('#note-pinned:not([hidden])');
+      expect(await s.tab.isVisible('#notes')).toBe(true);
+      expect(new URL(frame.url()).pathname).toBe('/');
+      expect(await s.tab.textContent('#note-pin')).toBe('Pin somewhere else');
+      expect(s.host.has('spotlight:pointed')).toBe(false);
+      // Widened before it is sent, the note keeps the width it was begun at: the layout it is about.
+      await s.tab.click('[data-viewport="desktop"]');
+      // A click outside put the notes away; they open again with the note and its pin as they were.
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));
+      await s.tab.waitForSelector('#note-pinned:not([hidden])');
+      await s.tab.click('#note-send');
+      const add = await s.host.next('rpc:request');
+      expect(add).toMatchObject({ method: 'notes.add', args: [{ text: 'Make this bigger', previewPath: '/', target: hero, viewportWidth: 390 }] });
+      answer(add.requestId, 'notes.add', { kept: true });
+      await poll(async () => (await s.tab.inputValue('#note-text')) === '', 'the note sent');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));
+      expect(await s.tab.isVisible('#note-pinned')).toBe(false);
+
+      await s.tab.click('[data-viewport="mobile"]');
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));
+      // The hint's Cancel, for a screen with no Escape key, stops picking too.
+      await s.tab.click('#note-pin');
+      await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
+      await s.tab.click('#point-cancel');
+      await s.tab.waitForSelector('#notes:not([hidden])[data-pinning="false"]');
+      await frame.waitForSelector('html:not([data-siteorigin-pointing])', { state: 'attached' });
+      // Escape stops picking: the notes come back, with nothing pinned.
+      await s.tab.fill('#note-text', 'Second thought');
+      await s.tab.click('#note-pin');
+      await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
+      await s.tab.keyboard.press('Escape');
+      await s.tab.waitForSelector('#notes:not([hidden])[data-pinning="false"]');
+      expect(await s.tab.isVisible('#notes')).toBe(true);
+      expect(await s.tab.isVisible('#note-pinned')).toBe(false);
+      expect(await frame.$('html[data-siteorigin-pointing]')).toBeNull();
+
+      // A note begun on Home is pinned only on Home: on About, what the guest clicks is not taken.
+      await frame.click('#to-about');
+      frame = await preview(s);
+      await frame.waitForFunction(`document.querySelector('h1')?.textContent === 'About'`);
+      if (!(await s.tab.isVisible('#notes'))) {
+        await s.tab.click('#notes-button');
+        answer((await s.host.next('rpc:request')).requestId, 'notes.list', listed(true));
+      }
+      await poll(async () => (await s.tab.textContent('#note-where')) === 'Leave a note on this page (/)', 'the note still on Home');
+      await s.tab.waitForSelector('#note-pin:not([disabled])');
+      await s.tab.click('#note-pin');
+      await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
+      await frame.click('#go');
+      await poll(async () => !!(await s.tab.textContent('#note-error'))?.includes('This note is for /'), 'the guest told the note is for Home');
+      expect(await s.tab.isVisible('#note-pinned')).toBe(false);
+      // Emptied, the note is for the page shown, and a pin there is taken, with the page it was made on.
+      await s.tab.fill('#note-text', '');
+      await s.tab.click('#note-pin');
+      await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
+      await frame.click('#go');
+      await s.tab.waitForSelector('#note-pinned:not([hidden])');
+      expect(await s.tab.textContent('#note-where')).toBe('Leave a note on this page (/about/)');
+      // Removed, the pin goes and the note is on the page as a whole.
+      await s.tab.click('#note-unpin');
+      expect(await s.tab.isVisible('#note-pinned')).toBe(false);
+    } finally {
+      await s.done();
+    }
+  });
+
+  it('stops picking what to pin a note to when the site’s own router moves to another page (#2188)', async () => {
+    const s = await scene({ site: routedSite() });
+    try {
+      const guestId = await ask(s);
+      const answer = (requestId: string, method: string, result: unknown) => s.host.send('host-to-relay', { type: 'rpc:response', guestId, requestId, method: method as never, ok: true, result });
+      const frame = await admit(s, guestId);
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', { notes: [], guestNotes: true, places: {} });
+      await s.tab.uncheck('#follow');
+      await s.tab.click('#notes-button');
+      answer((await s.host.next('rpc:request')).requestId, 'notes.list', { notes: [], guestNotes: true, places: {} });
+      await s.tab.waitForSelector('#note-pin:not([disabled])');
+      await s.tab.fill('#note-text', 'On the home page');
+      await s.tab.click('#note-pin');
+      await frame.waitForSelector('html[data-siteorigin-pointing]', { state: 'attached' });
+      // The router moves on: the pick stops there, the notes come back, and the next click is the site's own.
+      await frame.evaluate(`go('/about/')`);
+      await s.tab.waitForSelector('#notes:not([hidden])[data-pinning="false"]');
+      await frame.waitForSelector('html:not([data-siteorigin-pointing])', { state: 'attached' });
+      expect(await s.tab.textContent('#note-where')).toBe('Leave a note on this page (/)');
+      expect(await s.tab.isVisible('#note-pinned')).toBe(false);
+    } finally {
+      await s.done();
+    }
+  });
+
   it('leaves a note on the page the site’s own router moved to, as soon as it shows, and keeps a note begun there (#1497)', async () => {
     const s = await scene({ site: routedSite(), init: HOLD_BRIDGE_POLL });
     try {

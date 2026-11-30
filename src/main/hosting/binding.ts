@@ -1,8 +1,9 @@
 /**
- * Where a project publishes its static website directly (#2492): `.siteorigin/deploy.json`, the editor's own state,
- * which no snapshot, publication, export, duplicate or ZIP file carries. It names the provider, the account and the
- * site, and what the provider last said of a publish that went live (the receipt), never a token (credentials.ts keeps
- * those, by provider, outside every project).
+ * Where a project publishes its website directly (#2492): `.siteorigin/deploy.json`, the editor's own state, which no
+ * snapshot, publication, export, duplicate or ZIP file carries. It names the provider, the account, the kind of target
+ * and the target, the way it is published there (a static or a full site, #2522), and what the provider last said of
+ * a publish that went live (the receipt), never a token (credentials.ts keeps those, by provider, outside every
+ * project).
  *
  * The file also names the project and the folder it was chosen in. A copy of the folder made outside the app carries
  * the file but is in another folder, so it reads as having no target: it never publishes over the original's site with
@@ -12,7 +13,7 @@ import { promises as fs } from 'node:fs';
 import { dirname, isAbsolute } from 'node:path';
 import { atomicWrite, safeJoin } from '../project/fsutil';
 import { opaqueOk } from '../remote/binding';
-import { isHostingProvider, type HostingBinding, type HostingReceipt } from '@shared/hosting';
+import { hostingKindTakes, isHostingProvider, isHostingPublishMode, isHostingTargetKind, type HostingBinding, type HostingReceipt } from '@shared/hosting';
 
 /** The file, relative to the project's folder. */
 export const DEPLOY_STATE_FILE = '.siteorigin/deploy.json';
@@ -53,7 +54,7 @@ export function publicHttpsUrl(v: unknown): v is string {
 }
 
 export function receiptOk(r: unknown): r is HostingReceipt {
-  return isRecord(r) && publicHttpsUrl(r.url) && Number.isSafeInteger(r.revision) && (r.revision as number) >= 0 && isTime(r.publishedAt) && opaqueOk(r.deployId);
+  return isRecord(r) && publicHttpsUrl(r.url) && Number.isSafeInteger(r.revision) && (r.revision as number) >= 0 && isTime(r.publishedAt) && opaqueOk(r.deployId) && isHostingTargetKind(r.kind) && isHostingPublishMode(r.mode);
 }
 
 const ownerOk = (o: unknown): o is DeployOwner => isRecord(o) && typeof o.projectId === 'string' && o.projectId !== '' && typeof o.dir === 'string' && isAbsolute(o.dir);
@@ -66,9 +67,14 @@ export function bindingOk(v: unknown): v is HostingBinding {
     DEPLOY_BINDING_ID_RE.test(v.id) &&
     isHostingProvider(v.provider) &&
     opaqueOk(v.accountId) &&
+    isHostingTargetKind(v.kind) &&
     opaqueOk(v.siteId) &&
     opaqueOk(v.siteName) &&
-    (v.receipt === null || receiptOk(v.receipt))
+    isHostingPublishMode(v.mode) &&
+    // A kind of target the provider has, which can take that way of publishing: never a full site to a Pages project.
+    hostingKindTakes(v.provider, v.kind, v.mode) &&
+    // The receipt of a publish to this target, the same way: one of another kind or way is no receipt of its.
+    (v.receipt === null || (receiptOk(v.receipt) && v.receipt.kind === v.kind && v.receipt.mode === v.mode))
   );
 }
 
@@ -77,9 +83,11 @@ const plain = (b: HostingBinding): HostingBinding => ({
   id: b.id,
   provider: b.provider,
   accountId: b.accountId,
+  kind: b.kind,
   siteId: b.siteId,
   siteName: b.siteName,
-  receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId }
+  mode: b.mode,
+  receipt: b.receipt && { url: b.receipt.url, revision: b.receipt.revision, publishedAt: b.receipt.publishedAt, deployId: b.receipt.deployId, kind: b.receipt.kind, mode: b.receipt.mode }
 });
 
 /**

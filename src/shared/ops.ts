@@ -752,17 +752,21 @@ export const OPERATION_SCHEMAS = {
       owner,
       nodeId: z.string().describe('Instance node ID.'),
       prop: z.string().describe('The table property.'),
-      action: z.enum(['setCell', 'renameColumn', 'alignColumn', 'insertRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn']),
-      rowId: z.string().optional().describe('The row to change (setCell, removeRow, moveRow).'),
+      action: z.enum(['setCell', 'renameColumn', 'alignColumn', 'insertRow', 'duplicateRow', 'removeRow', 'moveRow', 'insertColumn', 'removeColumn', 'moveColumn', 'importRows']),
+      rowId: z.string().optional().describe('The row to change (setCell, duplicateRow, removeRow, moveRow). duplicateRow puts the copy right after it.'),
       columnId: z.string().optional().describe('The column to change (setCell, renameColumn, alignColumn, removeColumn, moveColumn).'),
       index: z.number().int().min(0).optional().describe('Position for insert or move. Inserts default to the end.'),
       value: z
         .union([z.string(), z.array(z.unknown())])
         .optional()
         .describe("setCell: the cell's text, one line with **bold**, *italic* and [label](/route/) links (or its spans). renameColumn and insertColumn: the column's name. alignColumn: start, center or end (end for prices, times and other figures)."),
-      cells: z.array(z.string()).optional().describe("insertRow: the new row's cells in column order.")
+      cells: z.array(z.string()).optional().describe("insertRow: the new row's cells in column order."),
+      rows: z.array(z.array(z.string()).max(64)).max(60).optional().describe("importRows: each new row's cells in column order, as plain words (no formatting)."),
+      headers: z.array(z.string()).max(64).optional().describe("importRows: the names the rows came with, one per column. With replace they become the columns; with append they must match the table's."),
+      mode: z.enum(['append', 'replace']).optional().describe("importRows: add after the table's rows (default) or replace them."),
+      seen: z.string().max(40).optional().describe('importRows, from the editor: a mark of the table as it was shown. Leave it out.')
     })
-    .describe('Change one cell, row or column of a table property by its ID. Other cells stay where they are. Replace a whole table with instance.setProp.'),
+    .describe('Change one cell, row or column of a table property by its ID, or add many rows at once (importRows). Other cells stay where they are. Replace a whole table with instance.setProp.'),
   'instance.setVariant': z.object({
     type: z.literal('instance.setVariant'),
     owner,

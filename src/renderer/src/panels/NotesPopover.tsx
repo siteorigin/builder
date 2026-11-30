@@ -12,7 +12,7 @@ import { refLabel } from '../lib/model';
 import { refreshNotes } from '../lib/notes-feed';
 import { registerUnsent } from '../lib/pending';
 import { jumpToCollectionNote } from './collection-preview';
-import { addNote, deleteNote, jumpToNote, noteAge, notePlaceLabel, notePlaceNow, noteRights, openNotes, resolveNote } from '../lib/notes';
+import { addNote, deleteNote, jumpToNote, noteAge, notePlaceLabel, notePlaceNow, noteRights, noteWidthLabel, openNotes, resolveNote } from '../lib/notes';
 import { noteHandoff } from '../lib/noteHandoff';
 import { AiHandoffButton } from '../components/AiHandoff';
 
@@ -263,7 +263,7 @@ function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; on
       <button
         type="button"
         className="notes-jump"
-        title={`Go to ${place}`}
+        title={`Go to ${place}${note.viewportWidth !== undefined ? ` at ${noteWidthLabel(note.viewportWidth)}` : ''}`}
         onClick={() => {
           onJump();
           const now = getState().notes?.notes.find((n) => n.id === note.id) ?? note;
@@ -274,6 +274,7 @@ function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; on
         <span className="notes-body">{note.text}</span>
         <span className="notes-meta">
           {note.authorName} · {noteAge(note.createdAt)} · {place}
+          {note.viewportWidth !== undefined && ` · ${noteWidthLabel(note.viewportWidth)}`}
         </span>
       </button>
       {/* Fix with AI (#2000): the AI panel opens on the note's element or page with a request about it, never sent. */}

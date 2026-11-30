@@ -94,7 +94,7 @@ for (const [what, call, dest] of [
 }
 const dup = await win.evaluate(async (parentDir) => {
   const snap = await window.builder.project.snapshot();
-  return window.builder.projects.duplicate({ name: 'copy', parentDir, opening: snap.workspaceKey });
+  return window.builder.projects.duplicate({ mode: 'copy', name: 'copy', parentDir, opening: snap.workspaceKey });
 }, dir);
 assert.equal(dup.ok, false, 'Duplicate into the project is refused');
 assert.equal(dup.field, 'location', 'the refusal is about the folder');

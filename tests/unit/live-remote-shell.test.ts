@@ -398,7 +398,10 @@ describe('pinned notes in the remote shell (#770)', () => {
     const guestId = await joined(h, g, 'collaborator');
     const joinId = g.admitted().joinId;
     const home = h.c.session!.state.site.homePageId;
-    const nodeId = Object.keys(h.c.session!.state.pages[home].nodes)[0] ?? 'n_any';
+    // An element on the page: a note is pinned only to what its page shows (#2188).
+    const inserted = await h.c.apply({ operations: [{ type: 'node.insert', owner: { kind: 'page', id: home }, parentId: null, componentId: 'layout.section' }] as never });
+    if (!inserted.ok) throw new Error(inserted.error?.message);
+    const nodeId = inserted.results![0].nodeId as string;
     const target = { owner: { kind: 'page' as const, id: home }, instancePath: [], nodeId };
     expect(await g.manager.notes(joinId)).toEqual({ notes: [], guestNotes: true });
     const left = await g.manager.addNote(joinId, { text: 'Swap this hero photo', pageId: home, target });

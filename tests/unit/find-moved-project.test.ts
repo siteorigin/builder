@@ -123,7 +123,7 @@ describe('finding a moved project from its missing recent entry (#217)', () => {
     const c = controller();
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     expect((await c.apply({ operations: [{ type: 'site.update', name: 'Mill Road Bakery' }] }, { label: 'Rename site' })).ok).toBe(true);
-    const dup = await c.duplicate({ name: 'Mill Road Copy', parentDir: root, opening: c.openingKey! });
+    const dup = await c.duplicate({ mode: 'copy', name: 'Mill Road Copy', parentDir: root, opening: c.openingKey! });
     expect(dup).toMatchObject({ ok: true, dir: join(root, 'mill-road-copy') });
     await c.close();
     const copy = join(root, 'mill-road-copy');

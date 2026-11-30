@@ -356,7 +356,7 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('publishing a project to an 
 
     // Duplicated in the app: a new project, with no remote state of the original's.
     const parent = temp('dupes');
-    const dup = await c.duplicate({ name: 'Bookshop copy', parentDir: parent, opening: c.snapshot()!.workspaceKey });
+    const dup = await c.duplicate({ mode: 'copy', name: 'Bookshop copy', parentDir: parent, opening: c.snapshot()!.workspaceKey });
     expect(dup).toMatchObject({ ok: true });
     const dupDir = (dup as { dir: string }).dir;
     expect(existsSync(join(dupDir, REMOTE_STATE_FILE))).toBe(false);

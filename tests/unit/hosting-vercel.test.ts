@@ -278,7 +278,7 @@ describe('Vercel: connecting', () => {
       { id: 'team_books', name: 'Bookshop team' },
       { id: 'team_empty', name: 'No projects yet' }
     ]);
-    expect(listed.sites).toContainEqual({ id: 'prj_own', name: 'own-site', accountId: 'user_sam', url: 'https://own-site.vercel.app/' });
+    expect(listed.sites).toContainEqual({ id: 'prj_own', name: 'own-site', accountId: 'user_sam', kind: 'site', url: 'https://own-site.vercel.app/' });
     const own = net.requests.filter((r) => r.path === '/v10/projects' && !r.query.has('teamId'));
     expect(own).toHaveLength(1);
   });
@@ -320,10 +320,10 @@ describe('Vercel: projects', () => {
     const listed = await adapterFor(net).listSites(TOKEN);
     expect(listed.accounts.map((a) => a.id)).toEqual(['team_sam', 'team_books', 'team_empty']);
     expect(listed.sites).toEqual([
-      { id: 'prj_folio', name: 'folio', accountId: 'team_sam', url: 'https://folio.vercel.app/' },
+      { id: 'prj_folio', name: 'folio', accountId: 'team_sam', kind: 'site', url: 'https://folio.vercel.app/' },
       // A custom domain ahead of the .vercel.app addresses; none at all before a first deployment.
-      { id: 'prj_books', name: 'bookshop', accountId: 'team_books', url: 'https://books.example/' },
-      { id: 'prj_draft', name: 'draft-site', accountId: 'team_books', url: null }
+      { id: 'prj_books', name: 'bookshop', accountId: 'team_books', kind: 'site', url: 'https://books.example/' },
+      { id: 'prj_draft', name: 'draft-site', accountId: 'team_books', kind: 'site', url: null }
     ]);
     const pages = net.requests.filter((r) => r.path === '/v10/projects' && r.query.get('teamId') === 'team_books').map((r) => r.query.get('until'));
     expect(pages).toEqual([null, '1']);
@@ -356,8 +356,8 @@ describe('Vercel: projects', () => {
 
   it('makes a project in the team’s scope, as a folder of plain files', async () => {
     const net = fakeVercel();
-    const site = await adapterFor(net).createSite(TOKEN, { accountId: 'team_books', name: ' New-Shop ' });
-    expect(site).toEqual({ id: 'prj_12', name: 'new-shop', accountId: 'team_books', url: null });
+    const site = await adapterFor(net).createSite(TOKEN, { accountId: 'team_books', name: ' New-Shop ', kind: 'site' });
+    expect(site).toEqual({ id: 'prj_12', name: 'new-shop', accountId: 'team_books', kind: 'site', url: null });
     const made = net.requests.find((r) => r.method === 'POST')!;
     expect(made.path).toBe('/v11/projects');
     expect(made.query.get('teamId')).toBe('team_books');
@@ -367,7 +367,7 @@ describe('Vercel: projects', () => {
   it('makes a project in the user’s own scope with no team', async () => {
     const net = fakeVercel();
     net.user.defaultTeamId = null;
-    const site = await adapterFor(net).createSite(TOKEN, { accountId: 'user_sam', name: 'mine' });
+    const site = await adapterFor(net).createSite(TOKEN, { accountId: 'user_sam', name: 'mine', kind: 'site' });
     expect(site).toMatchObject({ name: 'mine', accountId: 'user_sam' });
     expect(net.requests.find((r) => r.method === 'POST')!.query.has('teamId')).toBe(false);
   });
@@ -375,20 +375,20 @@ describe('Vercel: projects', () => {
   it('refuses a name that is no project name, a name taken, and a team out of reach, saying what to do', async () => {
     const net = fakeVercel();
     const adapter = adapterFor(net);
-    for (const name of ['', 'two words', 'a---b', 'x'.repeat(101), 'café']) expect(await rejection(adapter.createSite(TOKEN, { accountId: 'team_books', name }))).toMatchObject({ code: 'invalid' });
+    for (const name of ['', 'two words', 'a---b', 'x'.repeat(101), 'café']) expect(await rejection(adapter.createSite(TOKEN, { accountId: 'team_books', name, kind: 'site' }))).toMatchObject({ code: 'invalid' });
     expect(net.requests).toEqual([]);
     // The token pasted as a name is never sent, nor said back.
-    const pasted = await rejection(adapter.createSite(TOKEN, { accountId: 'team_books', name: TOKEN }));
+    const pasted = await rejection(adapter.createSite(TOKEN, { accountId: 'team_books', name: TOKEN, kind: 'site' }));
     expect(pasted).toMatchObject({ code: 'invalid' });
     expect(pasted.message.toLowerCase()).not.toContain(TOKEN.toLowerCase());
     expect(net.requests).toEqual([]);
-    const taken = await rejection(adapter.createSite(TOKEN, { accountId: 'team_books', name: 'bookshop' }));
+    const taken = await rejection(adapter.createSite(TOKEN, { accountId: 'team_books', name: 'bookshop', kind: 'site' }));
     expect(taken).toMatchObject({ code: 'invalid', message: expect.stringContaining('already has a project named bookshop') });
-    const away = await rejection(adapter.createSite(TOKEN, { accountId: 'team_other', name: 'shop' }));
+    const away = await rejection(adapter.createSite(TOKEN, { accountId: 'team_other', name: 'shop', kind: 'site' }));
     expect(away).toMatchObject({ code: 'auth-rejected', message: expect.stringContaining('scope') });
     // A made project is never asked for twice: a lost answer may mean it was made.
     net.intercept = (r) => (r.path === '/v11/projects' ? 'lost' : undefined);
-    expect(await rejection(adapter.createSite(TOKEN, { accountId: 'team_books', name: 'lost-one' }))).toMatchObject({ code: 'failed', message: expect.stringContaining('Look for lost-one') });
+    expect(await rejection(adapter.createSite(TOKEN, { accountId: 'team_books', name: 'lost-one', kind: 'site' }))).toMatchObject({ code: 'failed', message: expect.stringContaining('Look for lost-one') });
     expect(net.requests.filter((r) => r.path === '/v11/projects' && (r.json as { name: string }).name === 'lost-one')).toHaveLength(1);
   });
 });

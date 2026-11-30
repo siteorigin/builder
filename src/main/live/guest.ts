@@ -6,7 +6,7 @@ import { LIVE_CLOSE_CODES } from '@shared/live/close-codes';
 import { LIVE_PROTOCOL_VERSION, type GuestRole } from '@shared/live/limits';
 import { encodeFrame, normalizeDisplayName, parseFrame, readHistoryUndone, type Frame, type FrameOf, type GuestToRelay, type Presence, type RpcError } from '@shared/live/messages';
 import { withFontNotices, type LiveApplyResult, type LiveProjectChanged, type LiveProjectSnapshot } from '@shared/live/snapshot';
-import { isLiveNotes, type LiveNoteResult, type LiveNotes } from '@shared/live/notes';
+import { isGuestNotes, type GuestNotes, type LiveNoteResult, type LiveNotes } from '@shared/live/notes';
 import { parseInviteLink, relaySocketUrl, roomPreviewOrigin, roomSocketPath } from '@shared/live/relay-url';
 import { canCall, type LiveMethod } from '@shared/live/roles';
 import { GuestPreviewServer, redeemPreviewTicket, REMOTE_PREVIEW_HEADER, type RedeemResult } from './guest-preview';
@@ -940,11 +940,13 @@ export class LiveGuestManager {
         join.notesRefetch = false;
         const answer = await this.call(join, 'notes.list', []);
         if (join.ended || this.current !== join) return null;
-        const read = answer.ok && isLiveNotes(answer.result);
+        // The host names each note's place for guests in the browser; this editor names them from its own copy.
+        const read = answer.ok && isGuestNotes(answer.result);
         join.notesStale = !read;
         if (read) {
           join.notesRetries = 0;
-          this.takeNotes(join, answer.result as LiveNotes);
+          const { notes, guestNotes } = answer.result as GuestNotes;
+          this.takeNotes(join, { notes, guestNotes });
         }
         // Not read: asked again shortly, so a change the host told of is never missed for good. While the host or this
         // connection is away, its return asks instead.

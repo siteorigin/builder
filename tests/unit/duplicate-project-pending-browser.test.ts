@@ -193,7 +193,7 @@ describe.skipIf(!browserInstalled)('Duplicate project settles what is being type
     await page.evaluate('window.land()');
     // Then the copy is asked for, with nothing left being saved, and the dialog says so.
     await copying();
-    expect(await copies()).toEqual([{ name: 'Test Studio copy', parentDir: '/projects', opening: 'w1', saves: 0 }]);
+    expect(await copies()).toEqual([{ name: 'Test Studio copy', parentDir: '/projects', opening: 'w1', mode: 'copy', saves: 0 }]);
     await page.evaluate('window.answerCopy()');
     await dialog().getByRole('heading', { name: 'Copy created' }).waitFor();
     expect(await dialog().innerText()).toContain('with every change made so far');
@@ -209,6 +209,31 @@ describe.skipIf(!browserInstalled)('Duplicate project settles what is being type
     expect(said).toContain('That change could not be saved: ENOSPC: no space left on device');
     expect(await copies()).toEqual([]);
     expect(await duplicateButton().isEnabled()).toBe(true);
+  });
+
+  it('offers a new site from the project for another client, and sends that choice once the change being saved lands (#2133)', async () => {
+    await sendChange();
+    await page.evaluate('window.openDuplicate()');
+    await dialog().getByRole('heading', { name: 'Duplicate project' }).waitFor();
+    const exact = dialog().getByRole('radio', { name: /An exact working copy/ });
+    const fresh = dialog().getByRole('radio', { name: /A new site from this one/ });
+    // An exact working copy unless the other is chosen.
+    expect(await exact.isChecked()).toBe(true);
+    expect(await dialog().innerText()).toContain('Visitors still see the site name “Test Studio”');
+    await fresh.check();
+    expect(await dialog().innerText()).toContain('the new site’s name for visitors');
+    await dialog().getByRole('textbox', { name: 'Copy name' }).fill('Harbor Bakery');
+    await duplicateButton().click();
+    await saving();
+    // The choice can't change while the copy is under way.
+    expect(await fresh.isDisabled()).toBe(true);
+    expect(await copies()).toEqual([]);
+    await page.evaluate('window.land()');
+    await copying();
+    expect(await copies()).toEqual([{ name: 'Harbor Bakery', parentDir: '/projects', opening: 'w1', mode: 'fresh', saves: 0 }]);
+    await page.evaluate('window.answerCopy()');
+    await dialog().getByRole('heading', { name: 'Copy created' }).waitFor();
+    expect(await dialog().innerText()).toContain('Project health lists what to fill in');
   });
 
   it('makes no copy once the dialog has gone with its project while a change was being saved', async () => {

@@ -35,14 +35,14 @@ vi.mock('electron', () => ({
 const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@engine/apply');
 const { validateState } = await import('@engine/validate');
-const { generateProject, effectiveTokens } = await import('@generator/index');
+const { generateProject, effectiveTokens, defFile } = await import('@generator/index');
 const { resolvedCss } = await import('@shared/color-scheme');
 const { decodeComponentPackage } = await import('@shared/component-package');
 const { LATEST_SCHEMA_VERSION } = await import('@shared/migrations');
 const { importAsset, stopMediaWorker } = await import('../../src/main/project/assets');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage } = await import('../../src/main/project/component-package');
-const { missingPackageFonts } = await import('@engine/component-package');
+const { missingPackageFonts, updatableComponent } = await import('@engine/component-package');
 
 type Session = InstanceType<typeof ProjectSession>;
 
@@ -147,10 +147,11 @@ async function exportTo(s: Session, defId: string): Promise<{ path: string; note
   return { path, notes };
 }
 
-/** Import a package file into a project as the editor does, in one change. */
-async function importInto(s: Session, path: string, opts: { codeAllowed?: boolean } = {}) {
+/** Import a package file into a project as the editor does, in one change: with `replace`, updating that component (#2204). */
+async function importInto(s: Session, path: string, opts: { codeAllowed?: boolean; replace?: string } = {}) {
   const pkg = await readComponentPackage(path);
   const prepared = await preparePackageImport(s.dir, s.state, pkg, { codeAllowed: opts.codeAllowed ?? true });
+  if (opts.replace) prepared.input.replace = opts.replace;
   return s.apply({ operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] }, { label: 'Import component', source: 'user', codeAllowed: opts.codeAllowed ?? true, componentImport: prepared.input });
 }
 
@@ -1253,5 +1254,218 @@ describe('component packages: export and import (#371)', () => {
     const prepared = { id: 'imp_abcdefgh', pkg, images: {} };
     const r = applyOperations(state, [{ type: 'component.import', importId: 'imp_abcdefgh' }], { componentImport: prepared });
     expect(r.state.components[r.results[0].definitionId as string]).toMatchObject({ name: 'Card', kind: 'code', owner: 'project' });
+  });
+});
+
+describe('updating a component from a newer package (#2204)', () => {
+  /** A "Suite card" design: a title and a note it shows, and a slot for anything else. `v2` drops the note, adds a price and drops the slot with `noSlot`. */
+  const suiteCard = (v: 1 | 2, opts: { definitionId?: string; noSlot?: boolean } = {}) =>
+    ({
+      type: 'component.upsert',
+      ...(opts.definitionId ? { definitionId: opts.definitionId } : {}),
+      name: 'Suite card',
+      insertAs: 'element',
+      properties:
+        v === 1
+          ? { title: { type: 'string', label: 'Title', default: 'Suite' }, note: { type: 'string', label: 'Note', default: '' } }
+          : { title: { type: 'string', label: 'Title', default: 'Suite v2' }, price: { type: 'string', label: 'Price', default: '$120' } },
+      nodes: [
+        { kind: 'element', id: 'root', children: ['t', v === 1 ? 'n' : 'p', ...(opts.noSlot ? [] : ['body'])] },
+        { kind: 'text', id: 't', tag: 'h3', text: { $prop: 'title' } },
+        v === 1 ? { kind: 'text', id: 'n', tag: 'p', text: { $prop: 'note' } } : { kind: 'text', id: 'p', tag: 'p', text: { $prop: 'price' } },
+        ...(opts.noSlot ? [] : [{ kind: 'slot', id: 'body', slot: 'body' }])
+      ],
+      ...(opts.noSlot ? {} : { slots: { body: { label: 'Body' } } })
+    }) as never;
+
+  /** The studio's project with the first version exported, and a client's project with it imported and placed three times. */
+  async function placedThrice() {
+    const studio = await blank('Studio');
+    const sourceId = ok(await studio.apply({ operations: [suiteCard(1)] }, { label: 'Create' })).results![0].definitionId as string;
+    const v1 = await exportTo(studio, sourceId);
+    const client = await blank('Client');
+    const defId = ok(await importInto(client, v1.path)).results!.at(-1)!.definitionId as string;
+    const owner = home(client);
+    const section = ok(await client.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
+    const placed = ok(await client.apply({ operations: [0, 1, 2].map(() => ({ type: 'node.insert', owner, parentId: section, slot: 'content', definitionId: defId })) as never }, { label: 'Place' })).results!.map((r) => r.nodeId as string);
+    ok(
+      await client.apply(
+        {
+          operations: [
+            { type: 'instance.setProp', owner, nodeId: placed[0], prop: 'title', value: 'Concierge suite' },
+            { type: 'instance.setProp', owner, nodeId: placed[1], prop: 'note', value: 'Sea view' },
+            { type: 'node.insert', owner, parentId: placed[2], slot: 'body', primitive: 'heading', text: 'Late checkout' }
+          ]
+        },
+        { label: 'Fill' }
+      )
+    );
+    return { studio, sourceId, client, defId, owner, placed };
+  }
+
+  it('updates the component in place, keeping its placements and what they hold, as one undoable change', async () => {
+    const { studio, sourceId, client, defId, owner, placed } = await placedThrice();
+    // Renamed here since: the package still finds it by where it came from, and it keeps the name it has here.
+    ok(await client.apply({ operations: [{ type: 'component.rename', definitionId: defId, name: 'Concierge card' }] }, { label: 'Rename' }));
+    ok(await studio.apply({ operations: [suiteCard(2, { definitionId: sourceId })] }, { label: 'Rebuild' }));
+    const v2 = await exportTo(studio, sourceId);
+    const pkg = await readComponentPackage(v2.path);
+    expect(updatableComponent(client.state, pkg)?.id).toBe(defId);
+    const before = structuredClone(client.state);
+    const count = Object.keys(client.state.components).length;
+
+    const r = ok(await importInto(client, v2.path, { replace: defId }));
+    expect(r.results!.at(-1)).toMatchObject({ definitionId: defId, updated: true });
+    expect(Object.keys(client.state.components)).toHaveLength(count);
+    const def = client.state.components[defId];
+    expect(def.name).toBe('Concierge card');
+    expect(Object.keys(def.properties)).toEqual(['title', 'price']);
+    expect(def.provenance?.importedFrom).toBe(sourceId);
+    const tree = client.state.pages[owner.id];
+    const nodes = placed.map((id) => tree.nodes[id] as InstanceNode);
+    expect(nodes.map((n) => n.definitionId)).toEqual([defId, defId, defId]);
+    expect(nodes[0].props.title).toBe('Concierge suite');
+    // A property the new version leaves out goes with its value; content in a slot it keeps stays.
+    expect(nodes[1].props).not.toHaveProperty('note');
+    expect(nodes[2].slots?.body).toHaveLength(1);
+    expect(validateState(client.state).filter((d) => d.severity === 'error')).toEqual([]);
+    // The design that is generated is the new one, under the file the component had.
+    expect(generateProject(client.state, { instrument: false }).get(defFile(def))).toMatch(/price/);
+
+    ok(await client.undo());
+    expect(client.state.components[defId]).toEqual(before.components[defId]);
+    expect(client.state.pages[owner.id]).toEqual(before.pages[owner.id]);
+  });
+
+  it('refuses an update whose new version drops a slot a placement fills, changing nothing', async () => {
+    const { studio, sourceId, client, defId } = await placedThrice();
+    ok(await studio.apply({ operations: [suiteCard(2, { definitionId: sourceId, noSlot: true })] }, { label: 'Rebuild' }));
+    const v2 = await exportTo(studio, sourceId);
+    const revision = client.revision;
+    const before = structuredClone(client.state.components);
+    const r = await importInto(client, v2.path, { replace: defId });
+    expect(r.ok).toBe(false);
+    expect(r.error?.message).toMatch(/body/i);
+    expect(client.revision).toBe(revision);
+    expect(client.state.components).toEqual(before);
+    // As a separate copy, it lands beside it.
+    ok(await importInto(client, v2.path));
+    expect(Object.values(client.state.components).filter((d) => d.provenance?.importedFrom === sourceId)).toHaveLength(2);
+  });
+
+  it('finds a component of the same name when the package did not come from it, and never a copy of an imported one by origin', async () => {
+    const studio = await blank('Studio');
+    const sourceId = ok(await studio.apply({ operations: [suiteCard(1)] }, { label: 'Create' })).results![0].definitionId as string;
+    const pkg = await readComponentPackage((await exportTo(studio, sourceId)).path);
+    const client = await blank('Client');
+    expect(updatableComponent(client.state, pkg)).toBeUndefined();
+    const own = ok(await client.apply({ operations: [{ type: 'component.upsert', name: ' suite  CARD', properties: {}, nodes: [{ kind: 'element', id: 'root', children: [] }] } as never] }, { label: 'Create' })).results![0].definitionId as string;
+    expect(updatableComponent(client.state, pkg)?.id).toBe(own);
+    // Back in the project it was exported from, it is that component.
+    expect(updatableComponent(studio.state, pkg)?.id).toBe(sourceId);
+    const imported = ok(await importInto(client, (await exportTo(studio, sourceId)).path)).results!.at(-1)!.definitionId as string;
+    expect(updatableComponent(client.state, pkg)?.id).toBe(imported);
+    const copy = ok(await client.apply({ operations: [{ type: 'component.duplicate', definitionId: imported, name: 'Suite card copy' }] }, { label: 'Duplicate' })).results![0].definitionId as string;
+    expect(client.state.components[copy].provenance?.importedFrom).toBeUndefined();
+  });
+
+  it('keeps the earlier copy a slot took across an update', async () => {
+    const studio = await blank('Studio');
+    const badge = ok(await studio.apply({ operations: [{ type: 'component.upsert', name: 'Badge', insertAs: 'element', properties: {}, nodes: [{ kind: 'text', id: 'root', tag: 'p', text: 'New' }] } as never] }, { label: 'Badge' })).results![0].definitionId as string;
+    const band = ok(
+      await studio.apply(
+        {
+          operations: [
+            {
+              type: 'component.upsert',
+              name: 'Offer band',
+              insertAs: 'element',
+              properties: {},
+              nodes: [
+                { kind: 'element', id: 'root', children: ['t', 'extras'] },
+                { kind: 'text', id: 't', tag: 'p', text: 'Offers' },
+                { kind: 'slot', id: 'extras', slot: 'extras' }
+              ],
+              slots: { extras: { label: 'Extras', componentIds: [badge] } }
+            } as never
+          ]
+        },
+        { label: 'Band' }
+      )
+    ).results![0].definitionId as string;
+    const client = await blank('Client');
+    const defId = ok(await importInto(client, (await exportTo(studio, band)).path)).results!.at(-1)!.definitionId as string;
+    const cOwner = home(client);
+    const cSection = ok(await client.apply({ operations: [{ type: 'node.insert', owner: cOwner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
+    const placed = ok(await client.apply({ operations: [{ type: 'node.insert', owner: cOwner, parentId: cSection, slot: 'content', definitionId: defId }] }, { label: 'Place' })).results![0].nodeId as string;
+    const oldBadge = Object.values(client.state.components).find((d) => d.name === 'Badge')!.id;
+    ok(await client.apply({ operations: [{ type: 'node.insert', owner: cOwner, parentId: placed, slot: 'extras', definitionId: oldBadge }] }, { label: 'Fill' }));
+
+    // The studio's next version, imported over it: the slot takes the new copy of Badge and still the one placed in it.
+    const r = ok(await importInto(client, (await exportTo(studio, band)).path, { replace: defId }));
+    expect(r.results!.at(-1)).toMatchObject({ definitionId: defId, updated: true });
+    const allowed = client.state.components[defId].slots!.extras.componentIds!;
+    expect(allowed).toContain(oldBadge);
+    expect(allowed).toHaveLength(2);
+    expect((client.state.pages[cOwner.id].nodes[placed] as InstanceNode).slots?.extras).toHaveLength(1);
+    // From its own export, naming the copy it holds as it is here, the same.
+    ok(await importInto(client, (await exportTo(client, defId)).path, { replace: defId }));
+    expect(client.state.components[defId].slots!.extras.componentIds).toContain(oldBadge);
+  });
+
+  it('never updates a component with a contact form in place: where it sends messages is this project’s to set', async () => {
+    const studio = await blank('Studio');
+    const owner = home(studio);
+    const section = ok(await studio.apply({ operations: [{ type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
+    const placedForm = ok(await studio.apply({ operations: [{ type: 'node.insert', owner, parentId: section, slot: 'content', componentId: 'contact.form' }] }, { label: 'Form' })).results![0].nodeId as string;
+    const formDef = (studio.state.pages[owner.id].nodes[placedForm] as InstanceNode).definitionId;
+    const band = (definitionId: string | undefined, form: boolean) =>
+      ({
+        type: 'component.upsert',
+        ...(definitionId ? { definitionId } : {}),
+        name: 'Contact band',
+        insertAs: 'element',
+        properties: {},
+        nodes: [{ kind: 'element', id: 'root', children: form ? ['t', 'form'] : ['t'] }, { kind: 'text', id: 't', tag: 'p', text: 'Write to us' }, ...(form ? [{ kind: 'instance', id: 'form', definitionId: formDef, props: { provider: 'endpoint' } }] : [])]
+      }) as never;
+    const bandId = ok(await studio.apply({ operations: [band(undefined, false)] }, { label: 'Band' })).results![0].definitionId as string;
+    const client = await blank('Client');
+    const defId = ok(await importInto(client, (await exportTo(studio, bandId)).path)).results!.at(-1)!.definitionId as string;
+    // Its new version gains a form: offered only as a copy, and refused as an update.
+    ok(await studio.apply({ operations: [band(bandId, true)] }, { label: 'Add form' }));
+    const withForm = await exportTo(studio, bandId);
+    expect(updatableComponent(client.state, await readComponentPackage(withForm.path))).toBeUndefined();
+    const revision = client.revision;
+    const r = await importInto(client, withForm.path, { replace: defId });
+    expect(r.ok).toBe(false);
+    expect(r.error?.message).toMatch(/places a contact form/);
+    expect(client.revision).toBe(revision);
+    // One here with a form, whatever the new version is, is never offered either.
+    const formed = ok(await importInto(client, withForm.path)).results!.at(-1)!.definitionId as string;
+    ok(await studio.apply({ operations: [band(bandId, false)] }, { label: 'Drop form' }));
+    const plain = await readComponentPackage((await exportTo(studio, bandId)).path);
+    expect(updatableComponent(client.state, plain)?.id).toBe(defId);
+    ok(await client.apply({ operations: [{ type: 'component.remove', definitionId: defId }] }, { label: 'Remove' }));
+    expect(updatableComponent(client.state, plain)).toBeUndefined();
+    expect(client.state.components[formed]).toBeDefined();
+  });
+
+  it('keeps the component an update from its own export was imported from', async () => {
+    const { client, defId, sourceId } = await placedThrice();
+    const own = await exportTo(client, defId);
+    ok(await importInto(client, own.path, { replace: defId }));
+    expect(client.state.components[defId].provenance?.importedFrom).toBe(sourceId);
+  });
+
+  it('never updates in place where the import also places the component', async () => {
+    const { studio, sourceId, client, defId } = await placedThrice();
+    const pkg = await readComponentPackage((await exportTo(studio, sourceId)).path);
+    const prepared = await preparePackageImport(client.dir, client.state, pkg, { codeAllowed: true });
+    prepared.input.replace = defId;
+    prepared.input.place = { owner: home(client), parentId: null, role: 'section', nodeId: 'n_placed' };
+    const r = await client.apply({ operations: [...prepared.assets, { type: 'component.import', importId: prepared.input.id }] }, { label: 'Insert', componentImport: prepared.input });
+    expect(r.ok).toBe(false);
+    expect(r.error?.message).toMatch(/new component/);
+    await prepared.discard();
   });
 });

@@ -10,6 +10,7 @@ import { dialogInTheWay, leaveStudio, setMode } from '../lib/actions';
 import { saveOpenPost } from '../lib/post-draft';
 import { postAt } from '../lib/posts';
 import { isRemoteShell } from '../lib/remote-session';
+import { showNoteWidth } from '../lib/notes';
 import { visitAddress } from './Canvas';
 
 /** Bumped by every index or note's page asked for, so a request still waiting gives way to a later one. */
@@ -32,7 +33,7 @@ function holds(): () => boolean {
 }
 
 /** Show a collection's index in the preview, as visitors get it. */
-export function viewIndex(route: string, name: string) {
+export function viewIndex(route: string, name: string, width?: number) {
   jumps++;
   // The index is a page of the website: Component Studio and a layout being edited close first, as opening a page does.
   leaveStudio();
@@ -50,6 +51,8 @@ export function viewIndex(route: string, name: string) {
       toast(`The ${name} index is still getting ready. Try View index again.`, 'info');
       return;
     }
+    // A note's width (#2188), once the index can open.
+    showNoteWidth({ viewportWidth: width });
     if (!visitAddress(route, true)) toast(`The preview is starting: the ${name} index opens in it once it is ready.`, 'info');
   })());
 }
@@ -60,7 +63,7 @@ export function viewIndex(route: string, name: string) {
  * when it could not be. Says so when that page is no longer there. A guest in the remote shell has no Posts workspace
  * of the host's to open, so it is shown the address in the preview alone.
  */
-export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' | 'entryId'>): Promise<void> {
+export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' | 'entryId' | 'viewportWidth'>): Promise<void> {
   jumps++;
   const still = holds();
   if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet, so the note’s page could not open. See the note beside it.', 'error');
@@ -85,7 +88,7 @@ export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' |
   if (note.entryId === undefined) {
     if (!hasArchivePages(collection.settings) || !collection.settings.route) return toast(`${collection.settings.name} has no index page now.`, 'info');
     uncover();
-    viewIndex(collection.settings.route, collection.settings.name);
+    viewIndex(collection.settings.route, collection.settings.name, note.viewportWidth);
     return;
   }
   const ref = { collectionId: collection.settings.id, entryId: note.entryId };
@@ -97,6 +100,7 @@ export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' |
     setState({ leftTab: 'posts', post: ref, postView: 'write', postReveal: null, templateMode: null });
     return toast(`That ${noun} has no page of its own now, so it opens in the writer.`, 'info');
   }
+  showNoteWidth(note);
   if (guest) {
     uncover();
     setMode('preview');

@@ -3,7 +3,7 @@
  * own visitor-facing name; the destination is checked before anything is written.
  */
 import { EventEmitter } from 'node:events';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -124,7 +124,7 @@ describe('a duplicated project (#176)', () => {
     const manifestBefore = readFileSync(join(original, 'siteorigin.project.json'), 'utf8');
     const siteBefore = readFileSync(join(original, 'siteorigin/site.json'), 'utf8');
 
-    const dup = await c.duplicate({ name: '  Fall   Campaign ', parentDir: sites, opening: originalKey });
+    const dup = await c.duplicate({ mode: 'copy', name: '  Fall   Campaign ', parentDir: sites, opening: originalKey });
     const copy = join(sites, 'fall-campaign');
     expect(dup).toEqual({ ok: true, dir: copy, name: 'Fall Campaign' });
     // The original stays open, and Recent projects lists the copy by its own name.
@@ -173,7 +173,7 @@ describe('a duplicated project (#176)', () => {
     const brief = { description: 'The Storefront shop site.', notes: 'Client: Ana.\nLaunch before the autumn sale.' };
     expect((await c.apply({ operations: [{ type: 'brief.update', ...brief }] }, { label: 'Edit project notes', opening: c.openingKey! })).ok).toBe(true);
     expect(await c.flush()).toBe(true);
-    expect(await c.duplicate({ name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! })).toMatchObject({ ok: true });
+    expect(await c.duplicate({ mode: 'copy', name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! })).toMatchObject({ ok: true });
     const copy = join(sites, 'fall-campaign');
     expect(read(copy, 'siteorigin/brief.json')).toMatchObject(brief);
     expect((await recents()).find((r) => r.dir === copy)?.description).toBe(brief.description);
@@ -184,6 +184,57 @@ describe('a duplicated project (#176)', () => {
     await c.close();
     expect(read(copy, 'siteorigin/brief.json')).toMatchObject({ description: 'The autumn campaign.', notes: brief.notes });
     expect(read(original, 'siteorigin/brief.json')).toMatchObject(brief);
+  });
+
+  it('starts a new site from the project for another client, with none of the first client’s details (#2133)', async () => {
+    const sites = temp('sites');
+    const original = await makeProject(sites, 'storefront', 'Storefront');
+    const c = controller();
+    expect((await c.trustAndOpen(original)).ok).toBe(true);
+    const ops = [
+      { type: 'site.update', baseUrl: 'https://storefront.example', identity: { email: 'ana@storefront.example', telephone: '+27 21 555 0199' }, verification: { google: 'storefront-google-code' } },
+      { type: 'brief.update', description: 'The Storefront shop site.', notes: 'Client: Ana.' }
+    ];
+    expect((await c.apply({ operations: ops as never }, { label: 'Set up the client', opening: c.openingKey! })).ok).toBe(true);
+    expect(await c.flush()).toBe(true);
+    // The website was exported once: its addresses are the first client's, in a record that no longer reads.
+    writeFileSync(join(original, 'siteorigin/published.json'), '{ "pages": ');
+    const siteBefore = readFileSync(join(original, 'siteorigin/site.json'), 'utf8');
+    const briefBefore = readFileSync(join(original, 'siteorigin/brief.json'), 'utf8');
+
+    expect(await c.duplicate({ mode: 'fresh', name: 'Harbor Bakery', parentDir: sites, opening: c.openingKey! })).toMatchObject({ ok: true, name: 'Harbor Bakery' });
+    const copy = join(sites, 'harbor-bakery');
+    const site = read(copy, 'siteorigin/site.json');
+    expect(site.name).toBe('Harbor Bakery');
+    for (const k of ['baseUrl', 'identity', 'verification', 'integrations', 'redirects']) expect(site[k], k).toBeUndefined();
+    expect(existsSync(join(copy, 'siteorigin/brief.json'))).toBe(false);
+    expect(existsSync(join(copy, 'siteorigin/published.json'))).toBe(false);
+    expect(read(copy, 'siteorigin.project.json')).toMatchObject({ name: 'Harbor Bakery', workingCopyName: 'Harbor Bakery' });
+    expect(read(copy, 'siteorigin.project.json').projectId).not.toBe(read(original, 'siteorigin.project.json').projectId);
+    // The original is as it was, and stays open.
+    expect(readFileSync(join(original, 'siteorigin/site.json'), 'utf8')).toBe(siteBefore);
+    expect(readFileSync(join(original, 'siteorigin/brief.json'), 'utf8')).toBe(briefBefore);
+    expect(c.snapshot()!.state.site.baseUrl).toBe('https://storefront.example');
+
+    // Nothing generated from the first site's documents waits in the copy: its setup files stay, the rest is written
+    // again when it opens.
+    const sourceFiles = () => (readdirSync(join(copy, 'src'), { recursive: true }) as string[]).map((f) => join(copy, 'src', f)).filter((f) => statSync(f).isFile());
+    for (const f of sourceFiles()) expect(readFileSync(f, 'utf8'), f).not.toMatch(/storefront-google-code|storefront\.example/);
+    expect(readFileSync(join(copy, 'package.json'), 'utf8')).toBe(readFileSync(join(original, 'package.json'), 'utf8'));
+    // The copy opens as a project of its own, and its generated website names the new site alone.
+    expect(await c.open(copy)).toEqual({ ok: true });
+    const snap = c.snapshot()!;
+    expect(snap.state.site.name).toBe('Harbor Bakery');
+    expect(snap.state.brief).toBeUndefined();
+    expect(snap.state.published).toBeUndefined();
+    expect(await c.flush()).toBe(true);
+    const generated = sourceFiles();
+    expect(generated.some((f) => f.endsWith('+layout.svelte'))).toBe(true);
+    for (const f of generated) expect(readFileSync(f, 'utf8'), f).not.toMatch(/storefront-google-code|storefront\.example/);
+    // Opened, it is trusted as the original was, and nothing it generated is held as edited outside the app.
+    expect(c.snapshot()!.conflicts ?? []).toEqual([]);
+    await c.close();
+    expect(await recentName(copy)).toBe('Harbor Bakery');
   });
 
   it('carries the current Assets and the files the site’s own source uses, never a replaced file kept for undo (#1378)', async () => {
@@ -210,7 +261,7 @@ describe('a duplicated project (#176)', () => {
     writeFileSync(join(original, 'src/routes/visit/+page.svelte'), '<img src="/assets/map-0a1b2c3d.svg" alt="Map" />\n');
     expect(await c.flush()).toBe(true);
 
-    expect(await c.duplicate({ name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! })).toMatchObject({ ok: true });
+    expect(await c.duplicate({ mode: 'copy', name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! })).toMatchObject({ ok: true });
     const copy = join(sites, 'fall-campaign');
     // Every document in Assets, linked or not, with the edition it holds now.
     expect(readFileSync(join(copy, current), 'utf8')).toBe('Second edition.');
@@ -242,7 +293,7 @@ describe('a duplicated project (#176)', () => {
       [join(asked, 'clean'), 'Archive ?8', '?'],
       [join(sites, 'linked'), 'Client #47', '#']
     ] as const) {
-      expect(await c.duplicate({ name: 'Copy', parentDir, opening: c.openingKey! })).toEqual({
+      expect(await c.duplicate({ mode: 'copy', name: 'Copy', parentDir, opening: c.openingKey! })).toEqual({
         ok: false,
         field: 'location',
         message: `The preview can’t run from a folder whose path contains “${char}”, and “${folder}” does. Choose a folder with no “#” or “?” anywhere in its path, or rename that folder.`
@@ -255,7 +306,7 @@ describe('a duplicated project (#176)', () => {
     expect(await c.exportSourceTo(join(hashed, 'export'), 'folder')).toMatchObject({ ok: false, message: expect.stringMatching(/^The preview can’t run from a folder whose path contains “#”, and “Client #47” does\./) });
     expect(existsSync(join(hashed, 'export'))).toBe(false);
     // A folder without them is where the project goes on from.
-    expect(await c.duplicate({ name: 'Copy', parentDir: sites, opening: c.openingKey! })).toMatchObject({ ok: true });
+    expect(await c.duplicate({ mode: 'copy', name: 'Copy', parentDir: sites, opening: c.openingKey! })).toMatchObject({ ok: true });
     expect(existsSync(join(sites, 'copy', 'siteorigin.project.json'))).toBe(true);
   });
 
@@ -268,30 +319,30 @@ describe('a duplicated project (#176)', () => {
     // A folder by the copy's name that already holds something is never written into.
     mkdirSync(join(sites, 'fall-campaign'));
     writeFileSync(join(sites, 'fall-campaign', 'notes.txt'), 'mine');
-    expect(await c.duplicate({ name: 'Fall Campaign', parentDir: sites, opening })).toEqual({
+    expect(await c.duplicate({ mode: 'copy', name: 'Fall Campaign', parentDir: sites, opening })).toEqual({
       ok: false,
       field: 'name',
       message: 'A folder named “fall-campaign” is already there. Choose another name or folder.'
     });
     expect(readdirSync(join(sites, 'fall-campaign'))).toEqual(['notes.txt']);
-    expect(await c.duplicate({ name: '   ', parentDir: sites, opening })).toMatchObject({ ok: false, field: 'name' });
-    expect(await c.duplicate({ name: 'x'.repeat(MAX_COPY_NAME + 1), parentDir: sites, opening })).toMatchObject({ ok: false, field: 'name' });
+    expect(await c.duplicate({ mode: 'copy', name: '   ', parentDir: sites, opening })).toMatchObject({ ok: false, field: 'name' });
+    expect(await c.duplicate({ mode: 'copy', name: 'x'.repeat(MAX_COPY_NAME + 1), parentDir: sites, opening })).toMatchObject({ ok: false, field: 'name' });
     // An empty folder is someone's too (another copy's or an export's, claimed and still being filled).
     mkdirSync(join(sites, 'spring'));
-    expect(await c.duplicate({ name: 'Spring', parentDir: sites, opening })).toMatchObject({ ok: false, field: 'name', message: expect.stringMatching(/“spring” is already there/) });
+    expect(await c.duplicate({ mode: 'copy', name: 'Spring', parentDir: sites, opening })).toMatchObject({ ok: false, field: 'name', message: expect.stringMatching(/“spring” is already there/) });
     expect(readdirSync(join(sites, 'spring'))).toEqual([]);
     // A folder renamed or removed since it was chosen is not made again under its old name.
-    expect(await c.duplicate({ name: 'Copy', parentDir: join(sites, 'gone'), opening })).toMatchObject({ ok: false, field: 'location', message: expect.stringMatching(/no longer there/) });
-    expect(await c.duplicate({ name: 'Copy', parentDir: 'relative/folder', opening })).toMatchObject({ ok: false, field: 'location' });
+    expect(await c.duplicate({ mode: 'copy', name: 'Copy', parentDir: join(sites, 'gone'), opening })).toMatchObject({ ok: false, field: 'location', message: expect.stringMatching(/no longer there/) });
+    expect(await c.duplicate({ mode: 'copy', name: 'Copy', parentDir: 'relative/folder', opening })).toMatchObject({ ok: false, field: 'location' });
     // Chosen in an opening that has since closed, even of the same project.
     await c.close();
-    expect(await c.duplicate({ name: 'Copy', parentDir: sites, opening })).toMatchObject({ ok: false, field: 'form' });
+    expect(await c.duplicate({ mode: 'copy', name: 'Copy', parentDir: sites, opening })).toMatchObject({ ok: false, field: 'form' });
     expect((await c.trustAndOpen(original)).ok).toBe(true);
-    expect(await c.duplicate({ name: 'Copy', parentDir: sites, opening })).toMatchObject({ ok: false, field: 'form' });
+    expect(await c.duplicate({ mode: 'copy', name: 'Copy', parentDir: sites, opening })).toMatchObject({ ok: false, field: 'form' });
     expect(readdirSync(sites).sort()).toEqual(['fall-campaign', 'spring', 'storefront']);
     // A name as long as allowed is taken.
     const longest = 'x'.repeat(MAX_COPY_NAME);
-    expect(await c.duplicate({ name: longest, parentDir: sites, opening: c.openingKey! })).toMatchObject({ ok: true, name: longest });
+    expect(await c.duplicate({ mode: 'copy', name: longest, parentDir: sites, opening: c.openingKey! })).toMatchObject({ ok: true, name: longest });
   });
 
   it('copies nothing once the project closes before the copy starts, removing the folder it claimed', async () => {
@@ -300,7 +351,7 @@ describe('a duplicated project (#176)', () => {
     const c = controller();
     expect((await c.trustAndOpen(original)).ok).toBe(true);
     // Asked in this opening, which ends before the copy is read.
-    const copying = c.duplicate({ name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! });
+    const copying = c.duplicate({ mode: 'copy', name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! });
     const closing = c.close();
     expect(await copying).toMatchObject({ ok: false, field: 'form' });
     await closing;
@@ -314,7 +365,7 @@ describe('a duplicated project (#176)', () => {
     const c = controller();
     expect((await c.trustAndOpen(original)).ok).toBe(true);
     c.quitting = true;
-    expect(await c.duplicate({ name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! })).toMatchObject({ ok: false, field: 'form' });
+    expect(await c.duplicate({ mode: 'copy', name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! })).toMatchObject({ ok: false, field: 'form' });
     expect(readdirSync(sites)).toEqual(['storefront']);
     expect(c.isDuplicating).toBe(false);
   });
@@ -326,7 +377,7 @@ describe('a duplicated project (#176)', () => {
     expect((await c.trustAndOpen(original)).ok).toBe(true);
     // Changed on disk after the original was trusted and opened.
     writeFileSync(join(original, 'vite.config.js'), 'export default { plugins: [] };');
-    const dup = await c.duplicate({ name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! });
+    const dup = await c.duplicate({ mode: 'copy', name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! });
     expect(dup.ok).toBe(true);
     // Open copy asks first, as opening the original again would.
     expect(await c.open(join(sites, 'fall-campaign'))).toMatchObject({ ok: false, needsTrust: { dir: join(sites, 'fall-campaign'), name: 'Fall Campaign' } });
@@ -338,7 +389,7 @@ describe('a duplicated project (#176)', () => {
     const original = await makeProject(sites, 'storefront', 'Storefront');
     const c = controller();
     expect((await c.trustAndOpen(original)).ok).toBe(true);
-    const opts = { name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! };
+    const opts = { mode: 'copy' as const, name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! };
     const results = await Promise.all([c.duplicate(opts), c.duplicate(opts)]);
     expect(results.filter((r) => r.ok)).toHaveLength(1);
     expect(results.find((r) => !r.ok)).toMatchObject({ field: 'name', message: expect.stringMatching(/is already there/) });
@@ -351,7 +402,7 @@ describe('a duplicated project (#176)', () => {
     const original = await makeProject(sites, 'storefront', 'Storefront');
     const c = controller();
     expect((await c.trustAndOpen(original)).ok).toBe(true);
-    const opts = { name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! };
+    const opts = { mode: 'copy' as const, name: 'Fall Campaign', parentDir: sites, opening: c.openingKey! };
     const session = (c as unknown as { session: { unsettled: boolean; placeJournal: (...a: unknown[]) => Promise<void> } }).session;
     // The AI is still making changes, which Stop would take back.
     const aiBusy = c.aiBusy;

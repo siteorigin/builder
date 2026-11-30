@@ -15,7 +15,9 @@ import { orderedEntries } from '@shared/collections';
 import { collectionsSummary } from '@agent/context';
 import { collectionGrantRefusal } from '@shared/collection-grant';
 import { findForbiddenShapes, toStrictSchema } from '@agent/strict-schema';
-import { asksForCollection } from '@agent/tools';
+import { asksForCollection, asksForPagePerItem } from '@agent/tools';
+import { selectionHasList } from '@agent/selection';
+import type { InstanceNode } from '@shared/types';
 import { applyContextBudget } from '@agent/budget';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -481,5 +483,107 @@ describe('a small model’s request about a collection’s index or terms', () =
     // Offered define_collection, it names any collection, the one the run makes included (#1952).
     expect(reorder.properties.collectionId.enum).toBeUndefined();
     expect(open.map((t) => t.name)).toContain('update_collection_term');
+  });
+});
+
+describe('a request for a page for each item of a list (#2536)', () => {
+  const plain = () => createStarterState('business', 'Riverside Studio', false);
+  /** The About page and its sections by component: the Team grid and the intro above it. */
+  const about = (s: ProjectState) => {
+    const page = Object.values(s.pages).find((p) => p.route === '/about/')!;
+    const by = (definitionId: string) => page.rootIds.find((id) => {
+      const n = page.nodes[id];
+      return n.kind === 'instance' && n.definitionId === definitionId;
+    })!;
+    return { page, grid: by('foundation.team.grid'), intro: by('foundation.intro.page') };
+  };
+  const target = (s: ProjectState, nodeId: string) => ({ owner: { kind: 'page' as const, id: about(s).page.id }, instancePath: [], nodeId });
+  const small = [
+    ['a grammar-constrained model', { toolCalling: 'constrained-json' as const, contextWindowTokens: 8000 }],
+    ['a small native model', { toolCalling: 'native' as const, contextWindowTokens: 8000 }]
+  ] as const;
+  const names = (opts: Partial<Parameters<typeof toolsForRun>[0]>, state = plain()) => toolsForRun({ state, selection: null, capabilities: small[0][1], codeEnabled: false, definitionOps: false, ...opts }).tools.map((t) => t.name);
+
+  it('reads the generic ways of asking for one, in a project with no collection', () => {
+    const state = plain();
+    expect(Object.keys(state.collections ?? {})).toEqual([]);
+    for (const text of [
+      'hey, please add a page for each one of these',
+      'Create a new page for every team member',
+      'make one page per card',
+      'Add separate pages for each of them',
+      'Give each person their own profile page',
+      'Can each service have its own page?',
+      'Set up a detail page for every project',
+      'A page per service, please',
+      'Turn these cards into individual pages',
+      'Give each one a page of its own',
+      'Create separate pages for all our services',
+      'Create a page for each beginner language course'
+    ])
+      expect([asksForPagePerItem(text), asksForCollection(text, state)], text).toEqual([true, true]);
+    // One page, a list on a page, or a page per language is not.
+    for (const text of [
+      'Add a page',
+      'Add a page with a card for each service',
+      'Add a page for all our FAQs',
+      'Create a page for each language',
+      'Create a page for each target language',
+      'Add a page for each of the supported languages',
+      'Make a page per locale',
+      'Can each language have its own page?',
+      'Show six items per page',
+      'Each card links to the contact page',
+      'Add an about page for the team'
+    ])
+      expect([asksForPagePerItem(text), asksForCollection(text, state)], text).toEqual([false, false]);
+  });
+
+  it.each(small)('offers %s define_collection and connect_collection_list for one, widened from the Team grid or not', (_, capabilities) => {
+    const state = plain();
+    for (const opts of [{ collectionRequest: true }, { widened: target(state, about(state).grid) }]) {
+      const offered = names({ capabilities, ...opts }, state);
+      expect(offered, JSON.stringify(opts)).toEqual(expect.arrayContaining(['define_collection', 'connect_collection_list', 'upsert_collection_entry']));
+    }
+    // Widened from the grid alone, its window keeps room: a collection's layouts wait for a request about one.
+    expect(names({ capabilities, collectionRequest: true }, state)).toContain('edit_collection_layout');
+    expect(names({ capabilities, widened: target(state, about(state).grid) }, state)).not.toContain('edit_collection_layout');
+    // Neither the words nor the section: a small run keeps its window for pages.
+    expect(names({ capabilities }, state)).not.toContain('define_collection');
+  });
+
+  it('counts a section as listing items only when it shows some of its own or a collection’s', () => {
+    const state = plain();
+    const { grid, intro, page } = about(state);
+    expect(selectionHasList(state, target(state, grid))).toBe(true);
+    expect(selectionHasList(state, target(state, intro))).toBe(false);
+    expect(selectionHasList(state, target(state, 'n_gone'))).toBe(false);
+    expect(selectionHasList(state, null)).toBe(false);
+    // A list emptied by the author lists nothing, even with the component's own defaults behind it.
+    const emptied = structuredClone(state);
+    (emptied.pages[page.id].nodes[grid] as InstanceNode).props.people = [];
+    expect(selectionHasList(emptied, target(emptied, grid))).toBe(false);
+    expect(names({ widened: target(emptied, grid) }, emptied)).not.toContain('define_collection');
+    // One with no list of its own shows the component's default people.
+    const defaults = structuredClone(state);
+    delete (defaults.pages[page.id].nodes[grid] as InstanceNode).props.people;
+    expect(selectionHasList(defaults, target(defaults, grid))).toBe(true);
+    // An emptied list already shown from a collection lists that collection's entries.
+    const connected = structuredClone(emptied);
+    (connected.pages[page.id].nodes[grid] as InstanceNode).listSources = { people: { query: { collectionId: 'team' }, fields: [] } } as unknown as InstanceNode['listSources'];
+    expect(selectionHasList(connected, target(connected, grid))).toBe(true);
+    // A feed (posts filling a section by themselves) is no list of items to move, whatever rows it stored.
+    const fed = structuredClone(state);
+    fed.components['foundation.team.grid'].properties.people = { ...fed.components['foundation.team.grid'].properties.people, feed: 'articles' } as never;
+    expect(selectionHasList(fed, target(fed, grid))).toBe(false);
+  });
+
+  it('never offers them to a run limited to the selection or one page', () => {
+    const state = plain();
+    const { grid, page } = about(state);
+    for (const opts of [{ selection: target(state, grid) }, { page: { route: page.route } }]) {
+      const offered = names({ ...opts, collectionRequest: true }, state);
+      for (const name of ['define_collection', 'connect_collection_list', 'upsert_collection_entry']) expect(offered, `${Object.keys(opts)[0]} ${name}`).not.toContain(name);
+    }
   });
 });
