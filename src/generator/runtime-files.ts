@@ -1,6 +1,7 @@
 import type { ComponentDefinition, ProjectState } from '@shared/types';
 import { ofFrozen } from '@engine/draft';
 import { ICONS } from '@shared/icons';
+import { assetIconPath, parseAssetIcon, resolveAssetIcon } from '@shared/asset-icons';
 import { derived } from './cache';
 
 /**
@@ -493,12 +494,27 @@ export const RICHTEXT_SVELTE = `<script>
 
 export function iconSvelte(): string {
   return `<script>
-	import { ICONS } from './icons.js';
-	/** Inline SVG icon from the bundled icon set. */
+	import { ASSET_ICONS, ICONS } from './icons.js';
+	/**
+	 * Inline SVG icon from the bundled icon set, or a single-colour SVG from the site's own files ("asset:…"), drawn as a
+	 * mask in the current text colour so it takes the colour of the text around it, whatever its own proportions.
+	 */
 	let { name = '', class: className = '', label = '', ...rest } = $props();
+	const mask = $derived(typeof name === 'string' && Object.hasOwn(ASSET_ICONS, name) ? ASSET_ICONS[name] : '');
 	const nodes = $derived(ICONS[name] ?? ICONS['sparkles'] ?? []);
 </script>
 
+{#if mask}
+	<span
+		class={['so-icon', 'so-icon--mask', className]}
+		style:-webkit-mask-image={`url(${JSON.stringify(mask)})`}
+		style:mask-image={`url(${JSON.stringify(mask)})`}
+		role={label ? 'img' : undefined}
+		aria-label={label || undefined}
+		aria-hidden={label ? undefined : 'true'}
+		{...rest}
+	></span>
+{:else}
 <svg
 	viewBox="0 0 24 24"
 	fill="none"
@@ -522,6 +538,26 @@ export function iconSvelte(): string {
 			/>{/if}
 	{/each}
 </svg>
+{/if}
+
+<style>
+	/*
+	 * A box the size an inline SVG icon has (1em square, unless the theme or design sizes it), filled in the text colour
+	 * through the file's shape. The file's address is set on the element itself, so a relative one is the page's.
+	 */
+	:where(.so-icon--mask) {
+		display: inline-block;
+		width: 1em;
+		height: 1em;
+		background-color: currentColor;
+		-webkit-mask-position: center;
+		mask-position: center;
+		-webkit-mask-size: contain;
+		mask-size: contain;
+		-webkit-mask-repeat: no-repeat;
+		mask-repeat: no-repeat;
+	}
+</style>
 `;
 }
 
@@ -537,6 +573,33 @@ export const ICON_NOTICE = `/*
  * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND.
  * Brand marks from Simple Icons (https://simpleicons.org), CC0 1.0; the names and logos are their owners' trademarks.
  */`;
+
+/**
+ * The library SVGs (#2112) a project shows as icons, by their `asset:<id>` value: any such string in its pages, shell,
+ * collection layouts and component definitions, and quoted in code components' source. A draft left out of a published
+ * copy (publishedState) takes its own with it. Over-inclusion only lists a file the site has anyway.
+ */
+export function usedAssetIcons(state: ProjectState): string[] {
+  const found = new Set<string>();
+  const visit = (v: unknown) => {
+    if (typeof v === 'string') {
+      if (parseAssetIcon(v) !== undefined) found.add(v);
+    } else if (Array.isArray(v)) v.forEach(visit);
+    else if (v && typeof v === 'object') Object.values(v).forEach(visit);
+  };
+  for (const page of Object.values(state.pages)) visit(page);
+  visit(state.site.shell);
+  for (const c of Object.values(state.collections ?? {})) {
+    visit(c?.settings?.template);
+    visit(c?.settings?.archiveTemplate);
+  }
+  for (const def of Object.values(state.components)) {
+    if (def.kind === 'code') for (const m of (def.source ?? '').matchAll(/['"`](asset:[A-Za-z0-9][A-Za-z0-9_-]{0,60})['"`]/g)) found.add(m[1]);
+    visit(def.properties);
+    visit(def.tree);
+  }
+  return [...found].sort();
+}
 
 /** The icon used when a name is unknown; always included. */
 export const FALLBACK_ICON = 'sparkles';
@@ -608,7 +671,27 @@ export function iconsJs(state: ProjectState, alsoShown?: unknown): string {
     names = Object.keys(ICONS).filter((n) => more.has(n));
   }
   const used = Object.fromEntries(names.map((n) => [n, ICONS[n]]));
-  return `${ICON_NOTICE}\nexport const ICONS = ${JSON.stringify(used)};\n`;
+  // Library SVGs: each one's address in the site, under its base path. Worked out as a page renders (asset() is relative
+  // to the page on the server), never once when the module loads. Only an SVG still in the library and fit to be an
+  // icon is listed; any other value shows the default icon.
+  let tokens = derived(state, 'assetIcons', usedAssetIcons, { opaque: true });
+  if (alsoShown !== undefined) {
+    const more = new Set(tokens);
+    const visit = (v: unknown) => {
+      if (typeof v === 'string') {
+        if (parseAssetIcon(v) !== undefined) more.add(v);
+      } else if (Array.isArray(v)) v.forEach(visit);
+      else if (v && typeof v === 'object') Object.values(v).forEach(visit);
+    };
+    visit(alsoShown);
+    tokens = [...more].sort();
+  }
+  const files = tokens.flatMap((t) => {
+    const a = resolveAssetIcon(state.assets.assets, t);
+    return a ? [`\tget ${JSON.stringify(t)}() {\n\t\treturn asset(${JSON.stringify(assetIconPath(a).slice(1))});\n\t}`] : [];
+  });
+  const assetIcons = files.length ? `{\n${files.join(',\n')}\n}` : '{}';
+  return `${ICON_NOTICE}\n${files.length ? "import { asset } from '$app/paths';\n" : ''}export const ICONS = ${JSON.stringify(used)};\nexport const ASSET_ICONS = ${assetIcons};\n`;
 }
 
 export const UTIL_JS = `/** Returns whether a resolved value should be shown. Text of only spaces counts as empty. */

@@ -62,9 +62,9 @@ export function iconTokens(v: unknown, visit: (assetId: string, holder: Record<s
  * The library SVGs a node shows as icons (#2112): its own icon (an icon, a button, a divider), and any value a
  * placement is given, which a property of any type may pass on to an icon. Text that happens to read alike is no icon.
  */
-export function iconTokenPlaces(n: GraphNode, visit: (assetId: string) => void): void {
+export function iconTokenPlaces(n: GraphNode, visit: (assetId: string, holder: Record<string, unknown> | unknown[], key: string | number) => void): void {
   const own = parseAssetIcon((n as { icon?: unknown }).icon);
-  if (own !== undefined) visit(own);
+  if (own !== undefined) visit(own, n as unknown as Record<string, unknown>, 'icon');
   if (n.kind === 'instance') iconTokens(n.props, visit);
 }
 

@@ -154,8 +154,9 @@ export function keyContent(state: ProjectState, definitionId: string): string | 
   const json = JSON.stringify(defs);
   // The images they show, by what is in their files: a replaced file under the same ID is a new picture.
   const assets = Object.values(state.assets.assets)
-    .filter((a) => json.includes(JSON.stringify(a.id)))
-    .map((a) => [a.id, a.file, a.hash, a.variants ?? []])
+    // An SVG shown as an icon is named as `asset:<id>` (#2112).
+    .filter((a) => json.includes(JSON.stringify(a.id)) || json.includes(JSON.stringify(`asset:${a.id}`)))
+    .map((a) => [a.id, a.file, a.hash, a.mime, a.variants ?? []])
     .sort((a, b) => (a[0] < b[0] ? -1 : 1));
   // A list of articles shows the articles as they are now: their titles, dates and pictures.
   const rows = defs.some(readsPages) ? articleRows(state, 'articles', undefined) : null;

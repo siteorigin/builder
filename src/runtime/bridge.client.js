@@ -6286,7 +6286,23 @@ if (parentWin === window && previewAtStart) {
       const r = el.getBoundingClientRect();
       return r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
     };
-    const loaded = [...document.images].every((i) => i.complete || !inView(i)) && (!document.fonts || document.fonts.status === 'loaded');
+    // An SVG from Assets shown as an icon is a mask (#2112), whose file is no image of the page's: each in view is
+    // fetched (the mask then draws from the cache) and waited for, a frame drawn with it after.
+    const masks = new Set();
+    for (const el of document.querySelectorAll('.so-icon--mask')) {
+      if (!inView(el)) continue;
+      const cs = getComputedStyle(el);
+      const url = /url\(["']?(.*?)["']?\)/.exec(cs.maskImage || cs.webkitMaskImage || '')?.[1];
+      if (url) masks.add(url);
+    }
+    const masked = masks.size
+      ? await Promise.race([
+          Promise.all([...masks].map((src) => new Promise((done) => Object.assign(new Image(), { onload: () => done(true), onerror: () => done(false), src })))).then((all) => all.every(Boolean)),
+          new Promise((done) => setTimeout(() => done(false), 2000))
+        ])
+      : true;
+    if (masks.size) await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const loaded = masked && [...document.images].every((i) => i.complete || !inView(i)) && (!document.fonts || document.fonts.status === 'loaded');
     return { ...previewState(), ink: inkBounds(), loaded };
   };
 }
