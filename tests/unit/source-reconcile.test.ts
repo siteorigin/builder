@@ -11,8 +11,9 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
 import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncedEntryId, syncOperations } from '../../src/main/sources/reconcile';
-import { sourceIntegrityChange, syncedDependencyLoss } from '@engine/sources';
+import { sourceIntegrityChange, sourceSyncRefusal, syncedDependencyLoss } from '@engine/sources';
 import { orderedEntries } from '@shared/collections';
+import { collectionsSummary } from '../../src/agent/context';
 import { recordHash } from '../../src/main/sources/hash';
 import type { NormalizedRecord } from '../../src/main/sources/protocol';
 
@@ -184,6 +185,8 @@ describe('the order of a synced collection (#2245)', () => {
     const { next } = sync(project(), records);
     expect(titles(next)).toEqual(['Skagerak', 'Vatten', 'Tromsø', 'Kattegat']);
     expect(validateState(next).filter((d) => d.code === 'ENTRY_ORDER_INVALID')).toEqual([]);
+    // Told to the assistant as the source's order, not one an author chose.
+    expect(collectionsSummary(next).find((c) => c.id === 'team')).toMatchObject({ readOnly: true, order: 'source' });
   });
 
   it('follows the source when it reorders its records, with nothing else changed, and plans nothing once it matches', () => {
@@ -213,6 +216,15 @@ describe('the sync grant', () => {
     const synced = sync(project(), [rec('1')]).next;
     const id = syncedEntryId('people', '1', () => false);
     expect(() => applyOperations(synced, [{ type: 'entry.update', collectionId: 'team', entryId: id, title: 'Edited' }])).toThrow(/synced from an external source/);
+    // Nor put in another order, or none: the source's order is the collection's (#2245).
+    expect(() => applyOperations(synced, [{ type: 'entry.reorder', collectionId: 'team', entryIds: [id] }])).toThrow(/cannot be reordered/);
+    expect(() => applyOperations(synced, [{ type: 'entry.reorder', collectionId: 'team', entryIds: null }])).toThrow(/cannot be reordered/);
+    expect(sourceSyncRefusal([{ type: 'entry.reorder', collectionId: 'team', entryIds: null }], { sourceId: 'people', collectionId: 'team', provenance: {} })).toMatch(/orders its entries as its source does/);
+    expect(sourceSyncRefusal([{ type: 'entry.reorder', collectionId: 'other', entryIds: [] }], { sourceId: 'people', collectionId: 'team', provenance: {} })).toMatch(/only the collection/);
+    // Detached, it is the author's to order.
+    const detached = structuredClone(synced);
+    delete detached.collections.team.settings.sourceId;
+    expect(applyOperations(detached, [{ type: 'entry.reorder', collectionId: 'team', entryIds: null }]).state.collections.team.settings.entryOrder).toBeUndefined();
     // Another synced collection stays read-only, grant or not.
     const two = applyOperations(synced, [{ type: 'collection.create', collectionId: 'more', name: 'More', kind: 'structured', pages: { detail: false, archive: false } }]).state;
     two.collections.more.settings.sourceId = 'other';

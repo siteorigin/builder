@@ -46,6 +46,7 @@ const { foreignSyncedEntry } = await import('../../src/engine/collections');
 import type { SyncHandle, SyncResult, SyncRunner } from '../../src/main/sources/client';
 import { spoolFile, type NormalizedRecord, type SyncReply, type SyncRequest } from '../../src/main/sources/protocol';
 import type { EditOperation } from '@shared/ops';
+import { orderedEntries } from '@shared/collections';
 
 const SECRET = 'tok-0a1b2c3d4e5f6a7b';
 let pictures: Record<string, Buffer> = {};
@@ -195,6 +196,28 @@ describe('syncing a source into a project', () => {
     // The secret is nowhere in the project.
     for (const f of files(dir)) if (!f.endsWith('.png') && !f.endsWith('.webp') && !f.endsWith('.jpg')) expect(readFileSync(f, 'utf8')).not.toContain(SECRET);
     expect(JSON.parse(readFileSync(join(dir, 'siteorigin/sources/people/source.json'), 'utf8')).config).toEqual({ credentials: { token: { $secret: 'people-token' } } });
+  });
+
+  it('lists the collection in the order the source gives its records, and follows the source when only that order changes (#2245)', async () => {
+    const { dir, s, world, deps } = await setup();
+    world.records = [person('kattegat', 'Kattegat', { featuredImage: undefined }), person('skagerak', 'Skagerak', { featuredImage: undefined }), person('vatten', 'Vatten', { featuredImage: undefined })].reverse();
+    await expect(syncSource(deps, 'people')).resolves.toMatchObject({ ok: true, created: 3 });
+    expect(orderedEntries(s.state.collections.team).map((e) => e.title)).toEqual(['Vatten', 'Skagerak', 'Kattegat']);
+    const history = s.historyInfo().entries.length;
+    const revision = s.revision;
+    const file = entryFile(dir, 'vatten');
+    const text = readFileSync(file, 'utf8');
+    world.records = [person('skagerak', 'Skagerak', { featuredImage: undefined }), person('vatten', 'Vatten', { featuredImage: undefined }), person('kattegat', 'Kattegat', { featuredImage: undefined })];
+    await expect(syncSource(deps, 'people')).resolves.toMatchObject({ ok: true, created: 0, updated: 0, unchanged: 3 });
+    expect(s.revision).toBeGreaterThan(revision);
+    expect(orderedEntries(s.state.collections.team).map((e) => e.title)).toEqual(['Skagerak', 'Vatten', 'Kattegat']);
+    expect(orderedEntries((await readState(dir)).collections.team).map((e) => e.title)).toEqual(['Skagerak', 'Vatten', 'Kattegat']);
+    // Only the collection's order is written: no entry's file, and no step of History.
+    expect(readFileSync(file, 'utf8')).toBe(text);
+    expect(s.historyInfo().entries.length).toBe(history);
+    // In that order already: nothing to write.
+    const now = s.revision;
+    await expect(syncSource(deps, 'people')).resolves.toMatchObject({ ok: true, unchanged: 3, revision: now });
   });
 
   it('writes nothing when the project changed while the source was read, or the source sent back a secret', async () => {
@@ -462,7 +485,9 @@ describe('syncing a source into a project', () => {
     const kept = structuredClone(s.state.collections.team);
     const undo = await s.undoEntry(restored.entryId!);
     expect(undo.ok).toBe(false);
-    expect(undo.error?.message).toMatch(/would leave “Cy” in the Team collection/);
+    // The sync wrote the collection's order with Cy in it (#2245), so the collection the restore wrote has changed since;
+    // were it not, the undo would still be refused for leaving Cy (foreignSyncedEntry, the next test).
+    expect(undo.error?.message).toMatch(/team\/collection\.json has changed since/);
     expect(s.state.collections.team).toEqual(kept);
   });
 

@@ -586,8 +586,9 @@ export function collectionsSummary(state: ProjectState) {
         ...(isSyncedCollection(s) ? { sourceId: s.sourceId, readOnly: true } : {}),
         entries: entries.length,
         published: entries.filter((e) => e?.draft === false).length,
-        // Its entries in an order of their own (reorder_collection_entries sets it), and its index's settings when not the default.
-        ...(Array.isArray(s?.entryOrder) ? { order: 'manual' } : {}),
+        // Its entries in an order of their own (reorder_collection_entries sets it, or its source's sync, #2245), and its
+        // index's settings when not the default.
+        ...(Array.isArray(s?.entryOrder) ? { order: isSyncedCollection(s) ? 'source' : 'manual' } : {}),
         ...(typeof s?.pageSize === 'number' ? { pageSize: s.pageSize } : {}),
         ...(s?.termArchives === false ? { termArchives: false } : {}),
         ...(typeof s?.description === 'string' && s.description ? { description: s.description } : {}),

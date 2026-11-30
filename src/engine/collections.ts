@@ -1307,8 +1307,10 @@ function setImported(entry: EntryDoc, imported: EntryImport) {
   entry.imported = imported.kind === 'wordpress' ? { kind: 'wordpress', site: imported.site, postId: imported.postId } : { kind: 'markdown', folder: imported.folder, file: imported.file };
 }
 
-export function entryReorder(state: ProjectState, op: Op<'entry.reorder'>): OpResult {
+export function entryReorder(state: ProjectState, op: Op<'entry.reorder'>, sync?: { collectionId: string }): OpResult {
   const c = getCollection(state, op.collectionId);
+  // A synced collection lists its entries as its source does (#2245): its next sync would put that order back.
+  refuseSynced(c, 'reordered', sync);
   if (op.entryIds === null) {
     delete c.settings.entryOrder;
     return { collectionId: c.settings.id };
