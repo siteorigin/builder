@@ -468,5 +468,6 @@ describe('unicodeRangeHas (#2329)', () => {
     // Past the Basic Multilingual Plane, as Japanese pieces' rare kanji are.
     expect(unicodeRangeHas('U+25EE8,U+26FF6-26FF8', 0x26ff7)).toBe(true);
     expect(unicodeRangeHas('U+25EE8,U+26FF6-26FF8', 0x26ff9)).toBe(false);
+    expect(unicodeRangeHas('U+25EE8,U+26FF6-26FF8', 0x25ee8)).toBe(true);
   });
 });

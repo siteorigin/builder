@@ -335,8 +335,8 @@ export interface PreviewFile {
 const previews = new Map<string, Promise<Buffer>>();
 
 /**
- * The files of a family to draw a preview with, and the words to draw: its sample, and `text`, the author's own, whose
- * characters' files come too.
+ * The files of a family to draw a preview with, and the words to draw: its sample's files, or with `text`, the
+ * author's own words, the files those need (the editor has the sample's already), every one of the twelve for them.
  */
 export async function previewFamily(ref: LibraryFontRef, opts: { resources: string; fetch?: Fetcher; text?: string }): Promise<{ files: PreviewFile[]; sample: string }> {
   const own = (opts.text ?? '').slice(0, 200);
@@ -347,7 +347,7 @@ export async function previewFamily(ref: LibraryFontRef, opts: { resources: stri
     const entry = family && (await readBundledLibrary(dir).catch(() => null))?.[ref.id];
     if (!family || !entry) throw new FontLibraryError('That font is not in the font library.');
     const sample = previewSample(family.subsets);
-    const faces = previewFaces(entry.faces, ref.id, sample + own);
+    const faces = previewFaces(entry.faces, ref.id, own || sample);
     if (!faces.length || faces.some((f) => !WOFF2_NAME.test(f.file) || f.bytes > FILE_MAX)) throw new FontLibraryError(`${family.name} has no file to preview.`);
     const files: PreviewFile[] = [];
     for (const face of faces) {
@@ -361,7 +361,7 @@ export async function previewFamily(ref: LibraryFontRef, opts: { resources: stri
   const fetcher = opts.fetch ?? platformFetch;
   const plan = await cachedPlan(ref.id, fetcher);
   const sample = previewSample(plan.subsets);
-  const faces = previewFaces(plan.faces, ref.id, sample + own);
+  const faces = previewFaces(plan.faces, ref.id, own || sample);
   if (!faces.length) throw new FontLibraryError(`${plan.family} has no file to preview.`);
   const files = await Promise.all(
     faces.map(async (face) => {

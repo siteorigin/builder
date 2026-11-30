@@ -363,13 +363,13 @@ describe('font library previews (#2329)', () => {
     expect((await lib.previewFamily({ source: 'bundled', id: 'fira-code' }, { resources: process.cwd(), text: 'Acme 2026' })).files.map((f) => f.file)).toEqual(['fira-code-latin-wght-normal.woff2']);
   });
 
-  it('draw with at most twelve files, the Latin one always among them', async () => {
+  it('draw the author’s words with up to twelve files, eleven for their characters and the Latin one', async () => {
     const { fetcher } = testJp(120);
-    // Kanji from many pieces.
+    // Kanji from forty pieces, the first eleven of which are drawn: the sample's own pieces take no room.
     const text = Array.from({ length: 40 }, (_, i) => String.fromCodePoint(0x4e00 + i * 176)).join('');
     const r = await lib.previewFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: fetcher, text });
-    expect(r.files).toHaveLength(12);
-    expect(r.files.at(-1)!.file).toBe('test-jp-latin-wght-normal.woff2');
+    expect(r.sample).toBe('日本語のウェブサイト');
+    expect(r.files.map((f) => f.file)).toEqual([...Array.from({ length: 11 }, (_, i) => `test-jp-${i}-wght-normal.woff2`), 'test-jp-latin-wght-normal.woff2']);
   });
 });
 

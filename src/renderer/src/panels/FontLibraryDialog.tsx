@@ -92,13 +92,16 @@ function usePreviews() {
       if (!r.ok) return fail(r.message);
       try {
         const fresh = r.files.filter((f) => !fam.faces.has(f.file)).map((f) => [f.file, new FontFace(fam.alias, new Uint8Array(f.bytes), f.unicodeRange ? { unicodeRange: f.unicodeRange } : {})] as const);
-        await Promise.all(fresh.map(([, f]) => f.load()));
+        // Each file that draws is used, though another fails: those words are asked for again next time.
+        const loaded = await Promise.allSettled(fresh.map(([, f]) => f.load()));
         if (!live.current) return;
-        for (const [file, f] of fresh)
-          if (!fam.faces.has(file)) {
-            fam.faces.set(file, f);
-            document.fonts.add(f);
-          }
+        fresh.forEach(([file, f], i) => {
+          if (loaded[i].status !== 'fulfilled' || fam.faces.has(file)) return;
+          fam.faces.set(file, f);
+          document.fonts.add(f);
+        });
+        if (loaded.some((l) => l.status === 'rejected')) asked.current.delete(ask);
+        if (!fam.faces.size) return set({ status: 'failed', message: 'The preview could not be drawn.' });
         set({ status: 'ready', alias: fam.alias, sample: r.sample });
       } catch {
         fail('The preview could not be drawn.');
