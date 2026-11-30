@@ -12,7 +12,7 @@
  */
 import type { ComponentDefinition, GraphNode, NodeTree, ProjectState, PropSchema } from '@shared/types';
 import { isBinding } from '@shared/types';
-import { FORM_DESTINATIONS, sendsFormMessages } from '@shared/form-contract';
+import { FORM_DESTINATIONS, isFormContract, sendsFormMessages } from '@shared/form-contract';
 import { carrySiteName, siteNameText } from '@shared/site-name';
 import { resetBusinessDetails } from './business-details';
 import { enclosingRepeatProp, templateTrees } from './tree';
@@ -71,8 +71,10 @@ export function clearFormDestinations(state: ProjectState): void {
     return true;
   };
   // Only a form's own settings, and what is handed on to them: a property that only shares a name (another code
-  // component's API address) is someone else's.
-  for (const d of defs) if (sendsFormMessages(d)) for (const k of FORM_DESTINATIONS) if (Object.hasOwn(d.properties, k)) add(d.id, { prop: k });
+  // component's API address) is someone else's. A form is the theme's, a copy of it (by where it came from, whatever
+  // its code now looks like), or code that reads the settings as the theme's does.
+  const isForm = (d: ComponentDefinition) => isFormContract(d.componentId) || isFormContract(d.provenance?.componentId) || sendsFormMessages(d);
+  for (const d of defs) if (isForm(d)) for (const k of FORM_DESTINATIONS) if (Object.hasOwn(d.properties, k)) add(d.id, { prop: k });
   // A design that hands one of its own values on to a destination: that value is one too.
   for (let changed = true; changed; ) {
     changed = false;

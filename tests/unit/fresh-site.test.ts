@@ -148,7 +148,13 @@ describe('a new site from a project (#2133)', () => {
       parts: { root: { nodeId: root.id, label: 'Root' } },
       tree: { rootIds: [root.id], nodes: { [root.id]: root, [repeat.id]: repeat, [form.id]: form } }
     } as unknown as ComponentDefinition;
+    // A copy of the form made the project's own, whose code reads its settings in its own way now.
+    s.components['project.own-form'] = { ...structuredClone(s.components[FORM]), id: 'project.own-form', componentId: 'project.own-form', owner: 'project', provenance: { componentId: 'contact.form', createdBy: 'user' }, source: '<form></form>' } as ComponentDefinition;
+    (s.components['project.own-form'].properties.endpoint as { default?: unknown }).default = SALES;
     const page = s.pages[s.site.homePageId];
+    const ownForm = makeInstance(s.components['project.own-form'], { provider: 'endpoint', endpoint: SUPPORT });
+    page.nodes[ownForm.id] = ownForm;
+    page.rootIds.push(ownForm.id);
     const placed = makeInstance(s.components['project.offices'], { offices: [{ id: 'i_jhb', name: 'Joburg', inbox: SUPPORT }], endpoint: '/api/products' });
     page.nodes[placed.id] = placed;
     page.rootIds.push(placed.id);
@@ -163,6 +169,8 @@ describe('a new site from a project (#2133)', () => {
     // The form still reads each office's inbox.
     expect((s.components['project.offices'].tree!.nodes[form.id] as InstanceNode).props.endpoint).toEqual({ $item: 'inbox' });
     expect(def.endpoint.default).toBe('/api/catalog');
+    expect((s.components['project.own-form'].properties.endpoint as { default?: unknown }).default).toBe('');
+    expect(Object.hasOwn((page.nodes[ownForm.id] as InstanceNode).props, 'endpoint')).toBe(false);
     expect((page.nodes[placed.id] as InstanceNode).props.endpoint).toBe('/api/products');
   });
 });

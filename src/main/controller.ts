@@ -4210,6 +4210,8 @@ export class Controller {
         if (freshSite) {
           // Started over from the documents the copy holds, which a project open read-only here may hold newer than
           // it shows: nothing of the first client's in them is left behind.
+          // The addresses an export delivered go unread: they are the first site's, whatever state their file is in.
+          await fs.rm(join(tmp, PUBLISHED_FILE), { force: true });
           const staged = await readState(tmp);
           const fresh = structuredClone(staged);
           const problem = startFreshSite(fresh, name);

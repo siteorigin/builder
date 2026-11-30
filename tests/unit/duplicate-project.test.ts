@@ -197,8 +197,8 @@ describe('a duplicated project (#176)', () => {
     ];
     expect((await c.apply({ operations: ops as never }, { label: 'Set up the client', opening: c.openingKey! })).ok).toBe(true);
     expect(await c.flush()).toBe(true);
-    // The website was exported once: its addresses are the first client's.
-    writeFileSync(join(original, 'siteorigin/published.json'), JSON.stringify({ pages: { '/': c.snapshot()!.state.site.homePageId }, entries: {} }));
+    // The website was exported once: its addresses are the first client's, in a record that no longer reads.
+    writeFileSync(join(original, 'siteorigin/published.json'), '{ "pages": ');
     const siteBefore = readFileSync(join(original, 'siteorigin/site.json'), 'utf8');
     const briefBefore = readFileSync(join(original, 'siteorigin/brief.json'), 'utf8');
 
