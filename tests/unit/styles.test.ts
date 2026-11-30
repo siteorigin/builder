@@ -1173,6 +1173,8 @@ describe('pairSidesOverridden: the sides a spacing pair does not reach', () => {
     const design = { styles: { base: { paddingBlockStart: '40px', paddingBlock: '8px' } } as ResponsiveStyles, strength: 1 };
     expect(pairSidesOverridden([design, { styles: { base: { paddingBlock: '16px' } }, strength: 2 }], 'paddingBlock')).toEqual({});
     expect(pairSidesOverridden([{ styles: { base: { paddingBlock: '16px' } }, strength: 1 }, { styles: { base: { paddingBlockEnd: '0' } }, strength: 2 }], 'paddingBlock').desktop).toEqual(['paddingBlockEnd']);
+    // Strength decides, not the order the layers are listed in.
+    expect(pairSidesOverridden([{ styles: { base: { paddingBlock: '16px' } }, strength: 2 }, { styles: { base: { paddingBlockEnd: '0' } }, strength: 1 }], 'paddingBlock')).toEqual({});
   });
 
   it('says nothing where the pair is not set, or for a style that is no pair', () => {

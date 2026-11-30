@@ -21,6 +21,13 @@ import { styleRowGroups, withGridChildProps } from '../lib/grid-child';
 
 type Size = Exclude<ResponsiveScope, 'base'>;
 const SIZES: Size[] = ['phone', 'tablet', 'desktop'];
+
+/** A design's rules as stored: its original rules with its changes over them, size by size. */
+const mergedStyles = (under: ResponsiveStyles | undefined, over: ResponsiveStyles | undefined): ResponsiveStyles => {
+  const out: ResponsiveStyles = { ...under };
+  for (const [k, v] of Object.entries(over ?? {})) out[k as keyof ResponsiveStyles] = { ...under?.[k as keyof ResponsiveStyles], ...v };
+  return out;
+};
 const SCOPE_LABEL: Record<ResponsiveScope, string> = { base: 'All sizes', phone: 'Phone', tablet: 'Tablet', desktop: 'Desktop' };
 const SIZE_ICON: Record<Size, typeof Monitor> = { phone: Smartphone, tablet: Tablet, desktop: Monitor };
 const SIZE_RANGE: Record<Size, string> = { phone: 'narrower than 768px', tablet: '768 to 1023px wide', desktop: '1024px and wider' };
@@ -369,8 +376,12 @@ export function StyleControls({
   const own = styles?.[at(scope)] ?? {};
   const offered = (id: string) => !listed?.length || listed.includes(id);
   // Every layer of rules on the element, weakest first, with these styles in it as the strongest when the design's
-  // layers given leave them out.
-  const cascadeLayers: StyleLayer[] = layers?.some((l) => l.styles === styles) ? layers : [...(layers ?? (inherited ? [{ styles: inherited, strength: 1 }] : [])), { styles, strength: Number.MAX_SAFE_INTEGER, wideColumns }];
+  // layers given leave them out. A design's own changes are written in the same rules as what they change.
+  const cascadeLayers: StyleLayer[] = layers?.some((l) => l.styles === styles)
+    ? layers
+    : designSizesWin && !layers
+      ? [{ styles: mergedStyles(inherited, styles), strength: 1 }]
+      : [...(layers ?? (inherited ? [{ styles: inherited, strength: 1 }] : [])), { styles, strength: Number.MAX_SAFE_INTEGER, wideColumns }];
   // Under All sizes every size counts, so a phone-only preset still offers the duration that would apply to it.
   const reached = (id: string) => styleReached({ prop: id, scope, styles, inherited, designSizesWin, wideColumns });
   // Layout controls that only mean something for a stack or grid show when the layout is one at a size the edit
@@ -470,8 +481,13 @@ export function StyleControls({
       const each = reach.map((s) => ({ s, sides: over[s] ?? [] }));
       const same = each.every((e) => named(e.sides) === named(each[0].sides));
       const wins = (sides: string[]) => `${named(sides)} ${sides.length > 1 ? 'win on their sides' : 'wins on its side'}`;
-      if (scope === 'base' && same && each[0].sides.length) lines.push({ text: `${wins(each[0].sides)} at every size`, previewed: true });
+      if (scope === 'base' && same && each[0].sides.length) lines.push({ text: `${wins(each[0].sides)} at every screen size`, previewed: true });
       else for (const { s, sides } of each) if (sides.length) lines.push({ text: `${SCOPE_LABEL[s]}${s === preview ? ' preview' : ''}: ${wins(sides)}`, previewed: s === preview });
+      // A container width's rules beat every screen size wherever that width holds: a side set there is named too.
+      for (const c of CONTAINER_SCOPES) {
+        const sides = SPACING_PAIRS[p.id].filter((side) => (styles?.[c]?.[side] ?? inherited?.[c]?.[side]) !== undefined);
+        if (sides.length) lines.push({ text: `${CONTAINER_SCOPE_LABEL[c]} (${CONTAINER_SCOPE_RANGE[c]}): ${wins(sides)}` });
+      }
     }
     // Rules for the width of the container around it beat every screen size wherever that width holds, so the
     // previewed size's value above may not be what a placement in a narrow column shows. Named in each state too, so a

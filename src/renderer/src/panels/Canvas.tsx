@@ -4037,6 +4037,7 @@ export function Canvas() {
                     onDragging={setDragging}
                     focusCanvas={() => canvasRef.current?.focus({ preventScroll: true })}
                     pageBehind={pageBehind}
+                    applied={applied}
                   />
                 )}
                 {reorder?.refused &&
