@@ -889,10 +889,17 @@ describe('the host’s AI (#769)', () => {
     // Site styles: a collaborator and a viewer have it; a copy editor does not.
     expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'site', field: 'description' }, r))).toEqual([true, true, false]);
     expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'colors', scheme: 'light' }, r))).toEqual([true, true, false]);
-    // A page's Search & sharing settings are in the Inspector a copy editor's own does not have.
-    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'pageSeo', pageId: home, field: 'title' }, r))).toEqual([true, true, false]);
+    // A page's Search & sharing settings are in the Inspector, a copy editor's with its search title and description
+    // alone (#2187).
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'pageSeo', pageId: home, field: 'title' }, r))).toEqual([true, true, true]);
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'pageSeo', pageId: home, field: 'noindex' }, r))).toEqual([true, true, false]);
     expect(reaches({ kind: 'pageSeo', pageId: 'p_gone', field: 'title' })).toBe(false);
-    // Posts are the host's (Content), as are components' and collections' layouts.
+    // An entry's words and search text are in the writer, for a role with the Content view (#2187), in a collection
+    // kept in the project; its canonical address and type are the host's. Components' and collections' layouts are too.
+    const blog = (settings: Record<string, unknown> = {}) => ({ ...state, collections: { blog: { settings: { id: 'blog', name: 'Blog', ...settings }, entries: { e1: { id: 'e1', title: 'Hello' } } } } });
+    expect(['collaborator', 'viewer', 'copy-editor'].map((r) => reaches({ kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' }, r, blog()))).toEqual([true, false, true]);
+    expect(reaches({ kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'canonical' }, 'collaborator', blog())).toBe(false);
+    expect(reaches({ kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' }, 'collaborator', blog({ sourceId: 'src_1' }))).toBe(false);
     expect(reaches({ kind: 'entry', collectionId: 'blog', entryId: 'e1', field: 'title' })).toBe(false);
     expect(reaches({ kind: 'element', owner: { kind: 'component', id: 'c1' }, nodeId: 'n1' })).toBe(false);
     expect(reaches({ kind: 'element', owner: { kind: 'template', id: 'blog' }, nodeId: 'n1' })).toBe(false);

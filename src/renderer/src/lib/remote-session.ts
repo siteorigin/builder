@@ -9,6 +9,7 @@ import type { LiveAiTurn } from '@shared/live/ai';
 import { LIVE_BATCH_LABEL_MAX } from '@shared/live/limits';
 import { refKey, type ProjectState } from '@shared/types';
 import { pageShowing } from '@shared/page-shell';
+import { isSyncedCollection } from '@shared/collections';
 import { api, confirmDialog, getState, keepUnsent, memoryRelease, SAID_ELSEWHERE, setState, toast, transport, useStore, type State } from '../store';
 import { IDLE_LIVE, sharedSelection } from './live-session';
 import { presenceOf } from './live-host';
@@ -179,9 +180,10 @@ export function guestReachesOwner(state: ProjectState, owner: { kind: string; id
 }
 /**
  * Whether a guest holding `role` reaches where Project health, an SEO finding or the Command Menu would take it to
- * fix something (#1853): Site styles only with that view; a page's Search & sharing settings in the Inspector, which
- * a copy editor's has not; never a post in the writer (Content is the host's); and a field or a form's setting on a
- * page or the shared parts, which a copy editor is shown on the page instead (its Inspector is its own).
+ * fix something (#1853): Site styles only with that view; a page's Search & sharing settings in the Inspector, of
+ * which a copy editor's shows the search title and description (#2187); an entry's words and search text in the
+ * writer, for a role with the Content view, in a collection kept in the project (#2187); and a field or a form's
+ * setting on a page or the shared parts, which a copy editor is shown on the page instead (its Inspector is its own).
  */
 export function guestReaches(dest: EditorDestination, role: GuestRole, state: ProjectState): boolean {
   switch (dest.kind) {
@@ -192,9 +194,11 @@ export function guestReaches(dest: EditorDestination, role: GuestRole, state: Pr
     case 'siteSection':
       return false;
     case 'pageSeo':
-      return role !== 'copy-editor' && Object.hasOwn(state.pages, dest.pageId);
-    case 'entry':
-      return false;
+      return Object.hasOwn(state.pages, dest.pageId) && (role !== 'copy-editor' || dest.field === 'title' || dest.field === 'description');
+    case 'entry': {
+      const collection = Object.hasOwn(state.collections, dest.collectionId) ? state.collections[dest.collectionId] : undefined;
+      return remoteLeftTabs(role).has('posts') && !!collection && !isSyncedCollection(collection.settings) && Object.hasOwn(collection.entries, dest.entryId) && dest.field !== 'canonical' && dest.field !== 'structuredType';
+    }
     case 'element':
       return guestReachesOwner(state, dest.owner);
     default:
