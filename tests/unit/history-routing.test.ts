@@ -22,7 +22,7 @@ describe('undo and redo routing', () => {
       for (const key of ['Delete', 'Backspace']) expect(forwardedKeyRuns(page, key, false)).toBe(false);
       for (const key of ['z', 'd', 'c', 'v', 'ArrowUp', 'ArrowDown']) expect(forwardedKeyRuns(page, key, true)).toBe(false);
     }
-    for (const key of ['k', 'K', 's', 'S', 'e', '\\', '|']) expect(forwardedKeyRuns(visitor, key, true)).toBe(true);
+    for (const key of ['k', 'K', 's', 'S', 'e', ',', '\\', '|']) expect(forwardedKeyRuns(visitor, key, true)).toBe(true);
     expect(forwardedKeyRuns(visitor, 'Escape', false)).toBe(true);
   });
 
