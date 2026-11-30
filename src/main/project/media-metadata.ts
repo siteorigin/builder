@@ -229,20 +229,19 @@ function cleanIso(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
   };
   // A metadata box. iTunes-style lists ('mdir') keep their credit items; any other kind (Apple's keyed metadata,
   // where a phone puts its location, make and model, or an ID3 block) is removed whole.
-  const meta = (m: Box): boolean => {
+  const meta = (m: Box) => {
     // QuickTime's has no version and flags before its children, the ISO form does.
     const skip = m.body + 8 <= m.end && buf.toString('latin1', m.body + 4, m.body + 8) === 'hdlr' ? 0 : 4;
     const children = isoBoxes(buf, m.body + skip, m.end, { tail: true });
-    // Items at places in the media data would stay behind when the box goes.
-    if (children.some((c) => ITEM_BOXES.has(c.type))) return false;
+    // Items at places in the media data would stay behind when the box goes: the file is refused, wherever it is.
+    if (children.some((c) => ITEM_BOXES.has(c.type))) throw new Error('item metadata');
     const hdlr = children.find((c) => c.type === 'hdlr');
     const handler = hdlr && hdlr.body + 12 <= hdlr.end ? buf.toString('latin1', hdlr.body + 8, hdlr.body + 12) : '';
     if (handler !== 'mdir') {
       const text = buf.toString('latin1', m.body, m.end);
       if (/location|\xa9xyz|ISO6709/i.test(text)) found.location = true;
       if (/\.(make|model|software)\b|\xa9(mak|mod|swr)/.test(text)) found.device = true;
-      free(m);
-      return true;
+      return free(m);
     }
     for (const c of children) {
       if (c.type === 'hdlr') handlerName(c);
@@ -250,7 +249,6 @@ function cleanIso(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
       else if (c.type === 'free' || c.type === 'skip') zero(c.body, c.end);
       else free(c);
     }
-    return true;
   };
   const list = (ilst: Box) => {
     for (const item of isoBoxes(buf, ilst.body, ilst.end, { tail: true })) {
@@ -329,9 +327,8 @@ function cleanIso(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
       if (!samples) return null;
       tracks.push({ trak: c, handler, played: PLAYED_TRACKS.has(handler), samples });
     } else if (c.type === 'udta') userData(c);
-    else if (c.type === 'meta') {
-      if (!meta(c)) return null;
-    } else if (c.type === 'uuid') uuid(c);
+    else if (c.type === 'meta') meta(c);
+    else if (c.type === 'uuid') uuid(c);
     else if (c.type === 'free' || c.type === 'skip') zero(c.body, c.end);
     else free(c);
   }
@@ -359,9 +356,8 @@ function cleanIso(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
           else free(m);
         }
       } else if (c.type === 'udta') userData(c);
-      else if (c.type === 'meta') {
-        if (!meta(c)) return null;
-      } else if (c.type === 'uuid') uuid(c);
+      else if (c.type === 'meta') meta(c);
+      else if (c.type === 'uuid') uuid(c);
       else if (c.type === 'free' || c.type === 'skip') zero(c.body, c.end);
       else free(c);
     }
@@ -381,9 +377,7 @@ function cleanIso(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
     else if (b.type === 'uuid' && b.body + 16 <= b.end && buf.subarray(b.body, b.body + 16).equals(XMP_UUID)) xmp(b.body + 16, b.end);
     // An event message is timed metadata a player hands to the page: it may say anything.
     else if (b.type === 'emsg') free(b);
-    else if (b.type === 'meta') {
-      if (!meta(b)) return null;
-    }
+    else if (b.type === 'meta') meta(b);
     // A vendor's box after the media (a phone maker's trailer) may hold anything; in a fragmented file, where samples
     // are not located here, it may hold media.
     else if (fragmented) return null;
@@ -553,6 +547,20 @@ function cleanMp3(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
   while (first < Math.min(buf.length, start + 4096) && !mp3Frame(buf, first)) first++;
   const head = mp3Frame(buf, first);
   if (!head || first + head.length > buf.length || buf.subarray(start, first).some((b) => b !== 0)) return null;
+  // An APE tag at the end (before any ID3v1 tag), found by its footer: passed over whole, like a tag between frames.
+  const v1At = buf.length - 128 >= first && buf.toString('latin1', buf.length - 128, buf.length - 125) === 'TAG' ? buf.length - 128 : buf.length;
+  let apeAt = -1;
+  let apeEnd = -1;
+  if (v1At - 32 >= first && buf.toString('latin1', v1At - 32, v1At - 24) === 'APETAGEX') {
+    const size = buf.readUInt32LE(v1At - 20);
+    const total = size + (buf.readUInt32LE(v1At - 12) & 0x80000000 ? 32 : 0);
+    if (size >= 32 && v1At - total >= first) {
+      apeAt = v1At - total;
+      apeEnd = v1At;
+    }
+  }
+  // Where a tag starts, so a frame just before it counts as followed by something a player reads.
+  const tagAt = (at: number) => at === buf.length || at === apeAt || (at + 128 === buf.length && buf.toString('latin1', at, at + 3) === 'TAG') || midTag(buf, at, buf.length) > 0;
   const audio: Buffer[] = [];
   let v1: Buffer | null = null;
   let from = first;
@@ -572,6 +580,11 @@ function cleanMp3(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
       from = i = buf.length;
       break;
     }
+    if (i === apeAt) {
+      found.device ||= /encoder|tool/i.test(buf.toString('latin1', apeAt, apeEnd));
+      from = i = apeEnd;
+      continue;
+    }
     const tag = midTag(buf, i, buf.length);
     if (tag > 0) {
       rebuildId3(buf.subarray(i, i + tag), found);
@@ -580,10 +593,9 @@ function cleanMp3(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
     }
     let next = i + 1;
     for (; next < buf.length; next++) {
-      if (next + 128 === buf.length && buf.toString('latin1', next, next + 3) === 'TAG') break;
-      if (midTag(buf, next, buf.length) > 0) break;
+      if (next < buf.length && tagAt(next)) break;
       const g = buf[next] === 0xff ? mp3Frame(buf, next) : null;
-      if (g && (next + g.length === buf.length || mp3Frame(buf, next + g.length))) break;
+      if (g && next + g.length <= buf.length && (tagAt(next + g.length) || mp3Frame(buf, next + g.length))) break;
     }
     const skipped = buf.toString('latin1', i, next);
     if (/APETAGEX|LYRICS|encoder|software/i.test(skipped)) found.device = true;
@@ -915,9 +927,11 @@ function cleanWav(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
     const id = buf.toString('latin1', at, at + 4);
     let size = buf.readUInt32LE(at + 4);
     const left = buf.length - at - 8;
-    // A recording still being written runs to the file's end: a size of the largest there is, or 0 with no chunk after.
+    // A recording still being written runs to the file's end: a size of 0 with no chunk after it.
     const chunkAfter = left >= 8 && /^[\x20-\x7e]{4}$/.test(buf.toString('latin1', at + 8, at + 12)) && buf.readUInt32LE(at + 12) <= left - 8;
-    if (id === 'data' && (size === 0xffffffff || (size === 0 && !chunkAfter))) size = left;
+    // One of the largest size there is cannot say where its sound ends and any chunk after it begins.
+    if (id === 'data' && size === 0xffffffff) return null;
+    if (id === 'data' && size === 0 && !chunkAfter) size = left;
     if (size > left) return null;
     const chunk = buf.subarray(at + 8, at + 8 + size);
     const next = at + 8 + size + (size & 1);

@@ -244,6 +244,7 @@ describe('structures the cleaner refuses or follows further (#2197 review)', () 
 
   it('refuses metadata that places items in the media data, and a compressed movie', () => {
     expect(cleanMedia(phoneClip({ extra: { moov: [full('meta', full('hdlr', Buffer.alloc(4), 'pict', Buffer.alloc(13)), full('iloc', Buffer.alloc(4)))] } }).file)).toBeNull();
+    expect(cleanMedia(phoneClip({ extra: { moov: [box('udta', full('meta', full('hdlr', Buffer.alloc(4), 'pict', Buffer.alloc(13)), full('iloc', Buffer.alloc(4))))] } }).file)).toBeNull();
     expect(cleanMedia(phoneClip({ extra: { moov: [box('cmov', box('dcom', 'zlib'))] } }).file)).toBeNull();
   });
 
@@ -265,6 +266,22 @@ describe('structures the cleaner refuses or follows further (#2197 review)', () 
     const r = clean(file);
     expectGone(r.data, [GPS, 'LYRICS', 'Pixel 9', 'APETAGEX']);
     expect(r.data.equals(Buffer.concat([mpegFrame(0x11), mpegFrame(0x22), last]))).toBe(true);
+  });
+
+  it('keeps an MP3 with a large APE cover image, and a frame after a gap just before the ID3v1 tag', () => {
+    const picture = Buffer.concat([Buffer.alloc(4), Buffer.alloc(4), Buffer.from('Cover Art (Front)\0', 'latin1'), Buffer.alloc(20000, 0x5a)]);
+    const items = Buffer.concat([Buffer.from([picture.length - 8 & 0xff, (picture.length - 8) >> 8 & 0xff, 0, 0]), picture.subarray(4)]);
+    const footer = Buffer.alloc(32);
+    footer.write('APETAGEX', 0, 'latin1');
+    footer.writeUInt32LE(2000, 8);
+    footer.writeUInt32LE(items.length + 32, 12);
+    footer.writeUInt32LE(1, 16);
+    const frames = [mpegFrame(0x11), mpegFrame(0x22), mpegFrame(0x33)];
+    const r = clean(Buffer.concat([...frames, items, footer]));
+    expect(r.data.equals(Buffer.concat(frames))).toBe(true);
+    const gap = clean(Buffer.concat([frames[0], frames[1], Buffer.from([0]), frames[2], id3v1('Home', 'Jane Doe', '')]));
+    expect(gap.data.includes(frames[2])).toBe(true);
+    expect(gap.data.length).toBe(3 * frames[0].length + 128);
   });
 
   it('refuses a second WebM joined onto one of unknown size, and zeroes padding and free-text targets it keeps', () => {
@@ -297,5 +314,9 @@ describe('structures the cleaner refuses or follows further (#2197 review)', () 
     const ixml = Buffer.from(`<BWFXML><LOCATION>${GPS}</LOCATION></BWFXML>`);
     const body = Buffer.concat([Buffer.from('WAVEfmt ', 'latin1'), le(16), Buffer.from([1, 0, 1, 0]), le(8000), le(8000), Buffer.from([1, 0, 8, 0]), Buffer.from('data', 'latin1'), le(0), Buffer.from('iXML', 'latin1'), le(ixml.length), ixml]);
     expect(cleanMedia(Buffer.concat([Buffer.from('RIFF', 'latin1'), le(body.length), body]))).toBeNull();
+    // Nor after one whose size says only "to the end".
+    const open = Buffer.from(body);
+    open.writeUInt32LE(0xffffffff, open.indexOf('data') + 4);
+    expect(cleanMedia(Buffer.concat([Buffer.from('RIFF', 'latin1'), le(body.length), open]))).toBeNull();
   });
 });
