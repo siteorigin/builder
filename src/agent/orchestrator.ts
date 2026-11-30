@@ -38,7 +38,7 @@ import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
 import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, tasksReadTool, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, tasksReadTool, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -925,6 +925,14 @@ function mutatingCall(call: { name: string; arguments: string }): boolean {
  * tasks of its to-do list (#1928), unless `brief` is false: a run whose first request fits its window only without that
  * private background (and a collaborator's, which never reads it).
  */
+/** Where a block goes: in a section's slots through the page tool when it offers them (#2033), or else with node.insert. */
+function blockGuidance(run: RunTools): string {
+  const upsert = run.tools.find((t) => t.name === 'upsert_page_with_sections');
+  return upsert && Object.keys((upsert.parameters as { $defs?: object }).$defs ?? {}).some((k) => k.startsWith('block'))
+    ? 'upsert_page_with_sections places it in a section\'s slots (layout.section "content", layout.split "primary" and "secondary"), with links to pages not built yet; or node.insert it into a column (parentId) or a Section\'s "content" slot (parentId and slot).'
+    : 'node.insert it into a column (parentId) or a Section\'s "content" slot (parentId and slot); on a page with no Section to hold it, insert a layout.section first and fill it in your next step with the ID it returns.';
+}
+
 function systemPrompt(state: ProjectState, run: RunTools, constrained = false, brief = true, mentioned = false): string {
   const text = instructions(state, run, constrained) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '');
   return brief ? withTasks(withBrief(text, state, constrained), state, constrained) : text;
@@ -1056,7 +1064,7 @@ Scope:
 - Without a selection, a component or a page in allowedScope, the run may change the whole site. With allowedScope "whole site", currentPost, currentLayout or editingComponent is only what the user has open, which "this" means.
 
 Working rules:
-1. Read before you write (read_page, inspect_element, read_component). read_project with sections ["catalogue"] lists every section component you can insert, with its property signature, parts and variants, so you rarely need read_component. One marked block (a feature card, a stat card, a signup form) goes inside a layout, never among a page's sections: node.insert it into a column (parentId) or a Section's "content" slot (parentId and slot); on a page with no Section to hold it, insert a layout.section first and fill it in your next step with the ID it returns. Pass the latest revision as expectedRevision; if it is stale, read again.
+1. Read before you write (read_page, inspect_element, read_component). read_project with sections ["catalogue"] lists every section component you can insert, with its property signature, parts and variants, so you rarely need read_component. One marked block (a feature card, a stat card, a signup form) goes inside a layout, never among a page's sections: ${blockGuidance(run)} Pass the latest revision as expectedRevision; if it is stale, read again.
 2. One request can take many steps. A step is one response of yours with its tool calls; it is not a turn of the conversation, and the user does not reply between steps. In one step you may call several read or inspection tools, and make at most ONE apply_operations or apply_source_patch call: each change moves the revision and may create IDs that later steps need, so a second change in the same step is skipped. Send it in your next step, with the revision and IDs the first change returned, and carry on with the same request.
 3. Batch related operations into one apply_operations call (up to ${MAX_BATCH_OPERATIONS} operations; split bigger jobs, such as one page per call). Operations refer to pages by ID, and a page created in a batch has no ID you can use until the call returns: create the page, then fill it in your next step using results[i].pageId and the new revision.
 4. Stay within the request. When the user selected an element, change that element unless they clearly ask for more. Do not rewrite unrelated content.
@@ -2304,6 +2312,8 @@ export class Orchestrator {
     const performanceAsked = asksForPerformance(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksForPerformance(requestGate));
     /** The author asks to find words, or change them wherever they are (#1948): only then is a run that may change the site offered the site-wide search and replace. */
     const contentAsked = asksToFindText(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksToFindText(requestGate));
+    /** The author asks for blocks in a section's slots (#2033): only then does the page tool type the blocks each slot takes. */
+    const blockAsked = asksForBlocks(gateText, session.state) || (CONTINUE.test(gateText) && !!requestGate && asksForBlocks(requestGate, session.state));
     /** A request about the site's own API endpoints (#1974): only then is a run offered their tools. */
     const endpointAsked = asksForEndpoint(gateText) || (CONTINUE.test(gateText) && !!requestGate && asksForEndpoint(requestGate));
     /** The author asks to go to a page (#1357): only then is the run offered open_page. A collaborator's request never moves the host's editor. */
@@ -2520,6 +2530,7 @@ export class Orchestrator {
         ...(sourceAsked && asksToRemoveSource(gateText, session.state) ? { sourceRemoval: true } : {}),
         ...(performanceAsked ? { performanceRequest: true } : {}),
         ...(contentAsked ? { contentRequest: true } : {}),
+        ...(blockAsked ? { blockRequest: true } : {}),
         ...(endpointHost ? { endpoints: true } : {}),
         ...(endpointAsked ? { endpointRequest: true } : {}),
         ...(delegation ? { delegated: true } : {}),

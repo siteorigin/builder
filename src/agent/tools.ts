@@ -24,7 +24,7 @@ import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
 import type { PerformanceStatus } from '@shared/performance';
 import { getTree, findParent, displayName, instancesOf, subtreeIds } from '@engine/tree';
-import { newMacroMemory, runUpsert, UPSERT_ARGS, UPSERT_BRIEF, UPSERT_DESCRIPTION, upsertToolSchema, type MacroMemory } from './macros';
+import { newMacroMemory, runUpsert, slotBlockNames, supersedeDraft, UPSERT_ARGS, UPSERT_BLOCKS_BRIEF, UPSERT_BLOCKS_DESCRIPTION, UPSERT_BRIEF, UPSERT_DESCRIPTION, upsertToolSchema, type MacroMemory } from './macros';
 import { BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, BRAND_FOCUSED_DESCRIPTION, brandToolSchema, runBrand } from './brand';
 import { DELETE_PAGE_ARGS, DELETE_PAGE_BRIEF, DELETE_PAGE_DESCRIPTION, MANAGE_PAGES_ARGS, MANAGE_PAGES_BRIEF, MANAGE_PAGES_DESCRIPTION, MANAGE_REDIRECTS_ARGS, MANAGE_REDIRECTS_BRIEF, MANAGE_REDIRECTS_DESCRIPTION, runDeletePage, runManagePages, runManageRedirects } from './page-tools';
 import { ARCHIVE_SEO_ARGS, ARCHIVE_SEO_BRIEF, ARCHIVE_SEO_DESCRIPTION, archiveSeoToolSchema, PAGE_SEO_ARGS, PAGE_SEO_BRIEF, PAGE_SEO_DESCRIPTION, pageSeoToolSchema, runArchiveSeo, runPageSeo, runSiteSeo, SITE_SEO_ARGS, SITE_SEO_BRIEF, SITE_SEO_DESCRIPTION, SITE_SEO_FOCUSED_DESCRIPTION, siteSeoToolSchema } from './seo-tools';
@@ -522,6 +522,8 @@ const BRIEFS: Partial<Record<ToolName, string>> = {
 
 /** A tool's description, with its brief when it has one. */
 const describe = (name: ToolName) => ({ description: DESCRIPTIONS[name], ...(BRIEFS[name] !== undefined ? { brief: BRIEFS[name] } : {}) });
+/** The page tool's guidance: how to place blocks in slots only when its schema offers them (see asksForBlocks). */
+const describeUpsert = (blocks: boolean) => (blocks ? { description: UPSERT_BLOCKS_DESCRIPTION, brief: UPSERT_BLOCKS_BRIEF } : describe('upsert_page_with_sections'));
 
 /** Operations the assistant never sends: images and component packages are added only by the verified importer,
  *  a theme update one component at a time through update_theme_component, and pastes come from the editor's own Copy. A collection is shaped with define_collection, its entries written with upsert_collection_entry and shown with connect_collection_list: a run reaches collections only through them. */
@@ -1171,6 +1173,9 @@ function runTools(opts: {
    *  site is offered the site-wide search and replace, which it otherwise leaves out to keep its window. A question
    *  always has the search. */
   contentRequest?: boolean;
+  /** The request calls for blocks in a section's slots (see asksForBlocks): the page tool then types the blocks each
+   *  slot takes, which it otherwise leaves out to keep the window. */
+  blockRequest?: boolean;
 }): RunTools {
   const { state, selection, capabilities, codeEnabled, definitionOps } = opts;
   const focused = !!opts.focused || capabilities.toolCalling === 'constrained-json' || capabilities.contextWindowTokens < FOCUSED_WINDOW_TOKENS;
@@ -1259,7 +1264,7 @@ function runTools(opts: {
     // Operations only for the page's own sections and settings, and no code edits: a component's source shows on every
     // page. A small model gets the few that address one section by its ID, which the page tool cannot.
     const own = toolDefinitions({ codeEnabled, definitionOps: false, operations: focused ? FOCUSED_PAGE_OPERATIONS : PAGE_OPERATIONS }).filter((t) => t.name !== 'apply_source_patch' && t.name !== COMPONENT_CHECK);
-    const upsert: ToolDefinition = { name: 'upsert_page_with_sections', ...describe('upsert_page_with_sections'), parameters: upsertToolSchema(state, opts.page.route, focused) };
+    const upsert: ToolDefinition = { name: 'upsert_page_with_sections', ...describeUpsert(!!opts.blockRequest), parameters: upsertToolSchema(state, opts.page.route, focused, !!opts.blockRequest) };
     // Its own search settings, by its ID alone; the site's are the whole site's, so they wait for a wider scope.
     const pageId = pageIdFor(state, opts.page.route);
     const seo: ToolDefinition[] = pageId ? [{ name: 'update_page_seo', ...describe('update_page_seo'), parameters: pageSeoToolSchema(pageId) }] : [];
@@ -1271,7 +1276,7 @@ function runTools(opts: {
   }
   const defines = !focused || !!opts.collectionRequest;
   const macros: ToolDefinition[] = [
-    { name: 'upsert_page_with_sections', ...describe('upsert_page_with_sections'), parameters: upsertToolSchema(state, undefined, focused) },
+    { name: 'upsert_page_with_sections', ...describeUpsert(!!opts.blockRequest), parameters: upsertToolSchema(state, undefined, focused, !!opts.blockRequest) },
     // A focused run's site tools also set the site settings a large model sends as operations (#1950).
     { name: 'update_site_brand', ...describe('update_site_brand'), ...(focused ? { description: BRAND_FOCUSED_DESCRIPTION } : {}), parameters: brandToolSchema(state, focused) },
     { name: 'update_page_seo', ...describe('update_page_seo'), parameters: pageSeoToolSchema() },
@@ -1422,6 +1427,22 @@ export function findPageToOpen(state: ProjectState, ref: string): { ok: true; pa
  */
 /** Whether a request typed into the chat asks about how fast the website loads, which a small run then gets audit_performance for. */
 export const asksForPerformance = (text: string): boolean => /\b(?:speed|faster|slow(?:er)?|performance|load(?:s|ing)?|page weight|heavy|bundles?|preload(?:s|ed|ing)?|lcp|cach(?:e|es|ed|ing)|lighthouse|web vitals)\b/i.test(text);
+
+/**
+ * Whether a request typed into the chat calls for blocks in a section's slots (#2033): a feature card, a callout, key
+ * facts, a signup form or another block in so many words, one the theme or project has by its name, or the columns that
+ * hold them. Only then does the page tool type the blocks each slot takes, whose schemas would otherwise fill a small
+ * model's window on every request.
+ */
+export function asksForBlocks(text: string, state?: ProjectState): boolean {
+  if (/\b(?:blocks?|slots?|columns?|side[- ]by[- ]side|call-?outs?|facts|stats?|statistics?|(?:feature|stat|info) cards?|sign[- ]?ups?|newsletters?|subscribe|testimonials?|videos?|maps?|embeds?|audio|podcasts?|downloads?)\b/i.test(text)) return true;
+  if (!state) return false;
+  const words = text.normalize('NFKC').toLowerCase();
+  return slotBlockNames(state).some((n) => {
+    const w = n.normalize('NFKC').toLowerCase().trim();
+    return w.length > 1 && new RegExp(`(^|[^\\p{L}\\p{N}])${w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(s)?($|[^\\p{L}\\p{N}])`, 'u').test(words);
+  });
+}
 
 /** Whether a request typed into the chat asks for a component, which a small site run then builds whole. */
 export const asksForComponent = (text: string): boolean => /\b(?:components?|reusable|re-usable)\b/i.test(text);
@@ -2131,6 +2152,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
   const legacy = Array.isArray(raw) ? raw.map(legacyShellError).find(Boolean) : null;
   if (legacy) return toolError('INVALID_ARGUMENT', legacy);
   const r = schema.safeParse(parsed);
+  if (!r.success && name === 'upsert_page_with_sections' && host.macros) supersedeDraft(host.state(), host.macros, parsed);
   if (!r.success) return toolError('INVALID_ARGUMENT', r.error.issues.slice(0, 8).map((i) => `${i.path.join('.') || 'arguments'}: ${i.message}`).join('; '));
   const args = r.data as never;
   const state = host.state();

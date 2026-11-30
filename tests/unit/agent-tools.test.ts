@@ -9,7 +9,7 @@ import { createStarterState } from '@catalogue/starters';
 import { catalogueComponent, getTheme, listThemes } from '@catalogue/index';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ModelCapabilities, ModelEvent, ToolDefinition } from '@agent/types';
-import { decodedArguments, executeTool, FOCUSED_PAGE_OPERATIONS, PAGE_OPERATIONS, toolsForRun } from '@agent/tools';
+import { asksForBlocks, decodedArguments, executeTool, FOCUSED_PAGE_OPERATIONS, PAGE_OPERATIONS, toolsForRun } from '@agent/tools';
 import { ASK_TOOLS } from '@agent/tools';
 import { inspectionSteps, MAX_CASES, planComponentInspection, resolveInspectTarget } from '@agent/component-inspection';
 import { InspectionLog } from '@agent/report';
@@ -3728,13 +3728,21 @@ describe('a run limited to one page (#513)', () => {
     expect(listed).toContain('features.grid');
     expect(listed.filter((id) => id.startsWith('block.'))).toEqual([]);
     const { host, state: now } = hostFor(state, { kind: 'site' });
-    const out = await runUpsert({ slug: 'services', sections: [{ componentId: 'intro.page', props: { heading: 'Services' } }, { componentId: 'block.feature', props: { title: 'Planning' } }] }, host, 'c1', newMacroMemory());
+    const memory = newMacroMemory();
+    const out = await runUpsert({ slug: 'services', sections: [{ componentId: 'intro.page', props: { heading: 'Services' } }, { componentId: 'block.feature', props: { title: 'Planning' } }] }, host, 'c1', memory);
     expect(out.ok).toBe(false);
-    expect(JSON.stringify(out.content)).toContain('\\"block.feature\\" is a block, not a section');
-    // A repair cannot take a section away, so it is not what the call is told to send.
-    expect(JSON.stringify(out.content)).toContain('Call again without repair');
-    expect(JSON.stringify(out.content)).not.toContain('repair: true');
+    const message = (out.content as { error: { message: string } }).error.message;
+    expect(message).toContain('"block.feature" is a block, not a section');
+    // It says where the block goes with the same tool, which a focused run without apply_operations also has (#2033).
+    expect(message).toContain('{ "componentId": "layout.section", "slots": { "content": [{ "componentId": "block.feature"');
+    expect(message).not.toContain('apply_operations');
     expect(pageAt(now(), '/services/')).toBeUndefined();
+    // Wrapped in place, the block's section is repaired at the same index.
+    const repaired = await runUpsert({ slug: 'services', repair: true, sections: [{ index: 1, componentId: 'layout.section', slots: { content: [{ componentId: 'block.feature', props: { title: 'Planning' } }] } }] }, host, 'c2', memory);
+    expect(repaired.ok).toBe(true);
+    const made = pageAt(now(), '/services/')!;
+    const layout = made.nodes[made.rootIds[1]] as InstanceNode;
+    expect((made.nodes[layout.slots!.content[0]] as InstanceNode).props.title).toBe('Planning');
     // The project's installed copy decides, as Insert reads it: one set to insert inside layouts is a block here too.
     const installed = structuredClone(state);
     installed.components['foundation.features.grid'] = { ...structuredClone(catalogueComponent(state.site.themeId, 'features.grid')!), insertAs: 'element' };
@@ -3750,6 +3758,294 @@ describe('a run limited to one page (#513)', () => {
     const detail = async (componentId: string) => ((await executeTool('read_component', JSON.stringify({ componentId }), host, `d-${componentId}`)).content as { component?: { block?: boolean }; block?: boolean });
     expect(JSON.stringify(await detail('block.stat'))).toContain('"block":true');
     expect(JSON.stringify(await detail('stats.row'))).not.toContain('"block":true');
+  });
+
+  describe('slotted sections (#2033)', () => {
+    const block = (page: { nodes: Record<string, unknown> }, id: string) => page.nodes[id] as InstanceNode;
+    const slotIds = (page: { nodes: Record<string, unknown> }, id: string, slot: string) => block(page, id).slots?.[slot] ?? [];
+    type Result = { sections: Array<{ nodeId: string; slots?: Record<string, Array<{ componentId: string; nodeId: string }>> }> };
+
+    it('offers blocks in the slots of a section that has them, to a focused run too, and places them through the tool', async () => {
+      const state = createStarterState('business', 'Test', false);
+      const local = { toolCalling: 'constrained-json' as const, contextWindowTokens: 32000, maxOutputTokens: 2000 };
+      const tool = toolsForRun({ state, selection: null, codeEnabled: false, definitionOps: false, capabilities: local, blockRequest: true }).tools.find((t) => t.name === 'upsert_page_with_sections')!;
+      type Branch = { properties: { componentId: { enum: string[] }; slots?: { properties: Record<string, { items: { oneOf: Array<{ $ref: string }> } }> } } };
+      const schema = tool.parameters as { $defs: Record<string, Branch>; properties: { sections: { items: { oneOf: Branch[] } } } };
+      const branches = schema.properties.sections.items.oneOf;
+      const layout = branches.find((b) => b.properties.componentId.enum[0] === 'layout.section')!;
+      const offered = layout.properties.slots!.properties.content.items.oneOf.map((r) => schema.$defs[r.$ref.replace('#/$defs/', '')].properties.componentId.enum[0]);
+      expect(offered).toEqual(expect.arrayContaining(['block.feature', 'block.facts', 'block.callout', 'block.signup']));
+      // A section without slots takes none, and a block is still no section.
+      expect(branches.find((b) => b.properties.componentId.enum[0] === 'intro.page')!.properties.slots).toBeUndefined();
+      expect(branches.map((b) => b.properties.componentId.enum[0]).filter((id) => id.startsWith('block.'))).toEqual([]);
+      // Constrained models get it with every reference resolved.
+      expect(findForbiddenShapes(toStrictSchema(tool.parameters))).toEqual([]);
+
+      const { host, state: now } = hostFor(state, { kind: 'site' });
+      const args = { slug: 'visit', sections: [{ componentId: 'intro.page', props: { heading: 'Visit' } }, { componentId: 'layout.section', slots: { content: [{ componentId: 'block.facts', variant: 'stacked', props: { heading: 'Key facts', items: [{ label: 'Open', value: 'Mon to Fri' }] } }] } }] };
+      const out = await executeTool('upsert_page_with_sections', JSON.stringify(args), host, 'c1');
+      expect(out.ok).toBe(true);
+      const page = pageAt(now(), '/visit/')!;
+      const [facts] = slotIds(page, page.rootIds[1], 'content');
+      expect(block(page, facts)).toMatchObject({ definitionId: 'foundation.block.facts', variants: { layout: 'stacked' }, props: { heading: 'Key facts', items: [{ label: 'Open', value: 'Mon to Fri' }] } });
+      expect((out.content as unknown as Result).sections[1]).toEqual({ index: 1, nodeId: page.rootIds[1], componentId: 'layout.section', slots: { content: [{ componentId: 'block.facts', nodeId: facts }] } });
+    });
+
+    it('types the blocks only for a request that calls for them, so a small window keeps that room otherwise', async () => {
+      const state = createStarterState('business', 'Test', false);
+      const page = Object.values(state.pages)[0].route;
+      for (const capabilities of [{ toolCalling: 'constrained-json' as const, contextWindowTokens: 32000, maxOutputTokens: 2000 }, { toolCalling: 'native' as const, contextWindowTokens: 400_000 }]) {
+        for (const scope of [{}, { page: { route: page } }]) {
+          const upsert = (blockRequest: boolean) => toolsForRun({ state, selection: null, codeEnabled: false, definitionOps: false, capabilities, ...scope, ...(blockRequest ? { blockRequest } : {}) }).tools.find((t) => t.name === 'upsert_page_with_sections')!;
+          const [plain, typed] = [upsert(false), upsert(true)];
+          const blockDefs = (t: ToolDefinition) => Object.keys((t.parameters as { $defs: Record<string, unknown> }).$defs).filter((k) => k.startsWith('block'));
+          expect(blockDefs(plain)).toEqual([]);
+          expect(JSON.stringify(plain.parameters)).not.toContain('"slots"');
+          expect(`${plain.description} ${plain.brief ?? ''}`).not.toMatch(/slots/);
+          expect(blockDefs(typed).length).toBeGreaterThan(3);
+          expect(typed.description).toContain('"slots": { "content"');
+        }
+      }
+      // A model that sends slots anyway still has its blocks placed: only the schema waits for the request.
+      const { host, state: now } = hostFor(state, { kind: 'site' });
+      const out = await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'visit', sections: [{ componentId: 'layout.section', slots: { content: [{ componentId: 'block.callout', props: { heading: 'Book a visit' } }] } }] }), host, 'c1');
+      expect(out.ok).toBe(true);
+      const made = pageAt(now(), '/visit/')!;
+      expect(block(made, slotIds(made, made.rootIds[0], 'content')[0])).toMatchObject({ definitionId: 'foundation.block.callout', props: { heading: 'Book a visit' } });
+    });
+
+    it('knows a request that calls for blocks, in so many words or by a block’s name', () => {
+      const state = createStarterState('business', 'Test', false);
+      for (const t of ['Add a callout under the intro', 'Put our opening hours in key facts on the visit page', 'Add a newsletter signup to the footer page', 'Two columns: a feature card on the left and a stat card on the right', 'Add a testimonial to the about page', 'Show a map of the studio', 'Put the price list up as a download'])
+        expect(asksForBlocks(t, state), t).toBe(true);
+      expect(asksForBlocks('Add a Callout box to the contact page', state)).toBe(true);
+      for (const t of ['Make the hero heading bigger', 'Add a pricing section', 'Build a five page site for a pottery studio', 'Draft a blog post from my notes, then add a "Latest news" section with the three newest posts to the home page', 'Hi', 'What do I have?'])
+        expect(asksForBlocks(t, state), t).toBe(false);
+    });
+
+    it('connects a slotted block’s link to a page built later in the run', async () => {
+      const state = createStarterState('business', 'Test', false);
+      const { host, state: now } = hostFor(state, { kind: 'site' });
+      const memory = newMacroMemory();
+      const out = await runUpsert(
+        {
+          slug: 'services',
+          sections: [
+            {
+              componentId: 'layout.split',
+              slots: {
+                primary: [{ componentId: 'block.callout', props: { heading: 'Book a visit', actionLabel: 'Contact us', actionLink: '/get-in-touch/' } }],
+                secondary: [{ componentId: 'block.facts', props: { items: [{ label: 'Directions', value: 'Find us', link: '/find-us/' }] } }]
+              }
+            }
+          ]
+        },
+        host,
+        'c1',
+        memory
+      );
+      expect(out.ok).toBe(true);
+      expect((out.content as { linksWaitingForPages?: string[] }).linksWaitingForPages).toEqual(['/get-in-touch/', '/find-us/']);
+      const services = () => pageAt(now(), '/services/')!;
+      const split = services().rootIds[0];
+      const [callout] = slotIds(services(), split, 'primary');
+      const [facts] = slotIds(services(), split, 'secondary');
+      expect(block(services(), callout).props.actionLink).toEqual({ type: 'none', target: '' });
+      const itemId = (block(services(), facts).props.items as ListItem[])[0].id;
+      expect(memory.pendingLinks).toEqual([
+        { route: '/get-in-touch/', pageId: services().id, nodeId: callout, prop: 'actionLink' },
+        { route: '/find-us/', pageId: services().id, nodeId: facts, prop: 'items', itemId, field: 'link' }
+      ]);
+      expect((await runUpsert({ slug: 'get-in-touch', sections: [{ componentId: 'intro.page' }] }, host, 'c2', memory)).ok).toBe(true);
+      expect((await runUpsert({ slug: 'find-us', sections: [{ componentId: 'intro.page' }] }, host, 'c3', memory)).ok).toBe(true);
+      expect(block(services(), callout).props.actionLink).toEqual({ type: 'page', target: pageAt(now(), '/get-in-touch/')!.id });
+      expect((block(services(), facts).props.items as ListItem[])[0].link).toEqual({ type: 'page', target: pageAt(now(), '/find-us/')!.id });
+      expect(memory.pendingLinks).toEqual([]);
+    });
+
+    it('updates a section’s blocks in place, sets a slot it sends and keeps the ones it leaves out', async () => {
+      let state = createStarterState('business', 'Test', false);
+      const { host, state: now } = hostFor(state, { kind: 'site' });
+      const memory = newMacroMemory();
+      const first = await runUpsert(
+        {
+          slug: 'about-us',
+          sections: [{ componentId: 'layout.split', slots: { primary: [{ componentId: 'block.callout', props: { heading: 'One', actionLink: '/later/' } }], secondary: [{ componentId: 'block.facts', props: { heading: 'Facts' } }] } }]
+        },
+        host,
+        'c1',
+        memory
+      );
+      expect(first.ok).toBe(true);
+      const page = () => pageAt(now(), '/about-us/')!;
+      const split = page().rootIds[0];
+      const [callout] = slotIds(page(), split, 'primary');
+      const [facts] = slotIds(page(), split, 'secondary');
+      // Text the author put in the column by hand is no block: it stays where it is.
+      state = applyOperations(now(), [{ type: 'node.insert', owner: { kind: 'page', id: page().id }, parentId: split, slot: 'primary', primitive: 'paragraph', text: 'By hand' }]).state;
+      const hand = (state.pages[page().id].nodes[split] as InstanceNode).slots!.primary[1];
+      const { host: again, state: later } = hostFor(state, { kind: 'site' });
+      const second = await runUpsert(
+        {
+          slug: 'about-us',
+          sections: [{ componentId: 'layout.split', slots: { primary: [{ componentId: 'block.feature', props: { title: 'New' } }, { componentId: 'block.callout', props: { heading: 'Two', actionLink: '/sooner/' } }] } }]
+        },
+        again,
+        'c2',
+        memory
+      );
+      expect(second.ok).toBe(true);
+      const p2 = pageAt(later(), '/about-us/')!;
+      expect(p2.rootIds).toEqual([split]);
+      const primary = slotIds(p2, split, 'primary');
+      // The callout is the same placement, moved after the new feature card; the hand-built text keeps its place among them.
+      expect(primary).toHaveLength(3);
+      expect(block(p2, primary[0])).toMatchObject({ definitionId: 'foundation.block.feature', props: { title: 'New' } });
+      expect(primary.slice(1)).toEqual([hand, callout]);
+      expect(block(p2, callout).props.heading).toBe('Two');
+      // The slot left out keeps its block.
+      expect(slotIds(p2, split, 'secondary')).toEqual([facts]);
+      // The callout's new link replaces the one that waited, which never fills it now.
+      expect(memory.pendingLinks.map((p) => p.route)).toEqual(['/sooner/']);
+      const result = (second.content as unknown as Result).sections[0];
+      expect(result.slots).toEqual({ primary: [{ componentId: 'block.feature', nodeId: primary.filter((id) => id !== hand)[0] }, { componentId: 'block.callout', nodeId: callout }] });
+      // An empty slot sent clears its blocks, never the hand-built text.
+      const third = await runUpsert({ slug: 'about-us', sections: [{ componentId: 'layout.split', slots: { primary: [] } }] }, again, 'c3', memory);
+      expect(third.ok).toBe(true);
+      expect(slotIds(pageAt(later(), '/about-us/')!, split, 'primary')).toEqual([hand]);
+      expect(memory.pendingLinks).toEqual([]);
+    });
+
+    it('keeps a slotted block’s rows and their waiting links through a reordering update', async () => {
+      const state = createStarterState('business', 'Test', false);
+      const { host, state: now } = hostFor(state, { kind: 'site' });
+      const memory = newMacroMemory();
+      const facts = (items: unknown[]) => [{ componentId: 'layout.split', slots: { primary: [{ componentId: 'block.facts', props: { items } }] } }];
+      expect((await runUpsert({ slug: 'hours', sections: facts([{ label: 'Call', value: 'Phone', link: '/call-us/' }, { label: 'Visit', value: 'Shop', link: '/visit/' }]) }, host, 'c1', memory)).ok).toBe(true);
+      expect(memory.pendingLinks.map((p) => p.route)).toEqual(['/call-us/', '/visit/']);
+      const page = () => pageAt(now(), '/hours/')!;
+      const [node] = slotIds(page(), page().rootIds[0], 'primary');
+      const rows = () => block(page(), node).props.items as ListItem[];
+      const [call, visit] = rows().map((r) => r.id);
+      // Reordered, the Visit row sent without its link, and the Call row pointed at another page still to come.
+      const out = await runUpsert({ slug: 'hours', sections: facts([{ label: 'Visit', value: 'Our shop' }, { label: 'Call', value: 'Phone', link: '/book/' }]) }, host, 'c2', memory);
+      expect(out.ok).toBe(true);
+      expect(slotIds(page(), page().rootIds[0], 'primary')).toEqual([node]);
+      expect(rows().map((r) => [r.id, r.value])).toEqual([
+        [visit, 'Our shop'],
+        [call, 'Phone']
+      ]);
+      // The Call row's first route comes first: the link the update gave it wins all the same.
+      expect(memory.pendingLinks.map((p) => p.route)).toEqual(['/visit/', '/book/']);
+      for (const route of ['call-us', 'visit', 'book']) expect((await runUpsert({ slug: route, sections: [{ componentId: 'intro.page' }] }, host, `p-${route}`, memory)).ok).toBe(true);
+      const at = (route: string) => ({ type: 'page', target: pageAt(now(), route)!.id });
+      expect(rows().map((r) => [r.label, r.link])).toEqual([
+        ['Visit', at('/visit/')],
+        ['Call', at('/book/')]
+      ]);
+      expect(memory.pendingLinks).toEqual([]);
+    });
+
+    it('places the project’s own element components in a slot by definition ID', async () => {
+      let state = createStarterState('business', 'Test', false);
+      state = applyOperations(state, [
+        { type: 'component.create', definitionId: 'proj.badge-a1b2c', name: 'Badge card' },
+        { type: 'component.setInsertAs', definitionId: 'proj.badge-a1b2c', insertAs: 'element' }
+      ]).state;
+      const { host, state: now } = hostFor(state, { kind: 'site' });
+      const out = await runUpsert({ slug: 'own', sections: [{ componentId: 'layout.section', slots: { content: [{ componentId: 'proj.badge-a1b2c' }] } }] }, host, 'c1', newMacroMemory());
+      expect(out.ok).toBe(true);
+      const page = pageAt(now(), '/own/')!;
+      expect(block(page, slotIds(page, page.rootIds[0], 'content')[0]).definitionId).toBe('proj.badge-a1b2c');
+    });
+
+    it('updates a block’s copy by its catalogue ID, and leaves a copy made a section alone', async () => {
+      let state = createStarterState('business', 'Test', false);
+      const { host, state: now } = hostFor(state, { kind: 'site' });
+      const slotted = (props: Record<string, unknown>) => [{ componentId: 'layout.section', slots: { content: [{ componentId: 'block.callout', props }] } }];
+      expect((await runUpsert({ slug: 'offer', sections: slotted({ heading: 'First' }) }, host, 'c1', newMacroMemory())).ok).toBe(true);
+      const page = () => pageAt(later(), '/offer/')!;
+      const [callout] = slotIds(pageAt(now(), '/offer/')!, pageAt(now(), '/offer/')!.rootIds[0], 'content');
+      // Edit everywhere makes a copy of the block, with a property of its own.
+      state = applyOperations(now(), [{ type: 'component.fork', definitionId: 'foundation.block.callout' }]).state;
+      const copy = (state.pages[pageAt(now(), '/offer/')!.id].nodes[callout] as InstanceNode).definitionId;
+      expect(copy).not.toBe('foundation.block.callout');
+      state = applyOperations(state, [{ type: 'component.setPropSchema', definitionId: copy, prop: 'caption', schema: { type: 'string', label: 'Caption', default: '' } }]).state;
+      const { host: forked, state: later } = hostFor(state, { kind: 'site' });
+      const updated = await runUpsert({ slug: 'offer', sections: slotted({ heading: 'Second', caption: 'Hello' }) }, forked, 'c2', newMacroMemory());
+      expect(updated.ok).toBe(true);
+      expect(slotIds(page(), page().rootIds[0], 'content')).toEqual([callout]);
+      expect(block(page(), callout).props).toMatchObject({ heading: 'Second', caption: 'Hello' });
+      // Set to insert as a section, the copy is no block: it stays, and the block asked for is added beside it.
+      const sectioned = applyOperations(later(), [{ type: 'component.setInsertAs', definitionId: copy, insertAs: 'section' }]).state;
+      const { host: last, state: final } = hostFor(sectioned, { kind: 'site' });
+      expect((await runUpsert({ slug: 'offer', sections: slotted({ heading: 'Third' }) }, last, 'c3', newMacroMemory())).ok).toBe(true);
+      const after = pageAt(final(), '/offer/')!;
+      const content = slotIds(after, after.rootIds[0], 'content');
+      expect(content).toHaveLength(2);
+      expect(content[0]).toBe(callout);
+      expect(block(after, callout).props.heading).toBe('Second');
+      expect(block(after, content[1])).toMatchObject({ definitionId: 'foundation.block.callout', props: { heading: 'Third' } });
+    });
+
+    it('keeps a rejected call as the draft a repair builds on, and settles it when nothing needs to change', async () => {
+      const state = createStarterState('business', 'Test', false);
+      const { host, state: now } = hostFor(state, { kind: 'site' });
+      const slotted = (block: Record<string, unknown>) => ({ componentId: 'layout.section', slots: { content: [block] } });
+      // Refused for its unknown property, this first call is held as the page's draft.
+      expect((await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', sections: [{ componentId: 'intro.page', props: { heading: 'Old opening' } }, slotted({ componentId: 'block.feature', props: { colour: 'red' } })] }), host, 'c0')).ok).toBe(false);
+      // A key a block does not take is a problem of this call, so this call is the draft, not the one before it.
+      const out = await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', sections: [{ componentId: 'intro.page', props: { heading: 'New opening' } }, slotted({ componentId: 'block.feature', index: 0, props: { title: 'Plan' } })] }), host, 'c1');
+      expect(out.ok).toBe(false);
+      expect((out.content as unknown as { error: { details: { fields: Array<{ field: string }> } } }).error.details.fields).toEqual([{ field: 'sections[1].slots.content[0].index', message: expect.stringContaining('only componentId, variant, variants and props') }]);
+      const repaired = await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', repair: true, sections: [{ index: 1, ...slotted({ componentId: 'block.feature', props: { title: 'Plan' } }) }] }), host, 'c2');
+      expect(repaired.ok).toBe(true);
+      const page = pageAt(now(), '/draft/')!;
+      expect(block(page, page.rootIds[0]).props.heading).toBe('New opening');
+      const [feature] = slotIds(page, page.rootIds[1], 'content');
+      // A later call that does not parse replaces the draft too: a repair cannot build on the one before it.
+      expect((await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', sections: [{ componentId: 'intro.page', props: { heading: 'Older' } }, slotted({ componentId: 'block.feature', props: { colour: 'red' } })] }), host, 'c2a')).ok).toBe(false);
+      expect((await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', sections: [{ componentId: 'intro.page', props: { heading: 'Newer' } }, slotted({ componentId: 'block.feature', variant: 7 })] }), host, 'c2b')).ok).toBe(false);
+      const stale = await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', repair: true, sections: [{ index: 0, componentId: 'intro.page', props: { heading: 'Older' } }] }), host, 'c2c');
+      expect(stale.ok).toBe(false);
+      expect(JSON.stringify(stale.content)).toContain('a later call for /draft/ replaced that draft');
+      expect(block(pageAt(now(), '/draft/')!, page.rootIds[0]).props.heading).toBe('New opening');
+      // A call about the page's settings alone leaves its sections' draft for a repair: one that does not parse, and one
+      // with nothing to change, as a call that sends some of the sections with nothing to change does.
+      host.macros!.drafts.set('/draft/', { slug: 'draft', pageId: page.id, sections: [slotted({ componentId: 'block.feature' }) as never] });
+      host.macros!.replaced?.clear();
+      expect((await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', addToHeaderNav: 'yes' }), host, 'c2d')).ok).toBe(false);
+      expect((await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', title: page.title }), host, 'c2e')).content).toMatchObject({ note: 'Nothing needed to change.' });
+      expect((await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', sections: [{ componentId: 'intro.page' }] }), host, 'c2f')).content).toMatchObject({ note: 'Nothing needed to change.' });
+      expect(host.macros!.drafts.has('/draft/')).toBe(true);
+      expect(host.macros!.replaced?.has('/draft/') ?? false).toBe(false);
+      // A repair with nothing to change: the page already is the draft, so the placements are named and no draft waits.
+      const same = await executeTool('upsert_page_with_sections', JSON.stringify({ slug: 'draft', repair: true, sections: [{ index: 0, ...slotted({ componentId: 'block.feature' }) }] }), host, 'c3');
+      expect(same.content).toMatchObject({ note: 'Nothing needed to change.', sections: [{ index: 0, nodeId: page.rootIds[1], slots: { content: [{ componentId: 'block.feature', nodeId: feature }] } }] });
+      expect(host.macros!.drafts.has('/draft/')).toBe(false);
+    });
+
+    it('refuses what does not go in a slot, naming the slot and the blocks that do', async () => {
+      const state = createStarterState('business', 'Test', false);
+      const { host, state: now } = hostFor(state, { kind: 'site' });
+      const fields = async (sections: unknown[]) => {
+        const out = await runUpsert({ slug: 'refused', sections } as never, host, `c${Math.random()}`, newMacroMemory());
+        expect(out.ok).toBe(false);
+        return ((out.content as { error: { details: { fields: Array<{ field: string; message: string }> } } }).error.details.fields);
+      };
+      // A full-width section is no block for a column.
+      const [section] = await fields([{ componentId: 'layout.split', slots: { primary: [{ componentId: 'stats.row' }] } }]);
+      expect(section.field).toBe('sections[0].slots.primary[0].componentId');
+      expect(section.message).toContain('"stats.row" is a section, not a block');
+      expect(section.message).toContain('block.facts');
+      expect(await fields([{ componentId: 'layout.split', slots: { side: [] } }])).toEqual([{ field: 'sections[0].slots.side', message: expect.stringContaining('Slots: primary, secondary') }]);
+      expect(await fields([{ componentId: 'intro.page', slots: { content: [] } }])).toEqual([{ field: 'sections[0].slots', message: expect.stringContaining('has no slots') }]);
+      expect(await fields([{ componentId: 'layout.section', slots: { content: [{ componentId: 'block.feature', props: { colour: 'red' } }] } }])).toEqual([
+        { field: 'sections[0].slots.content[0].props.colour', message: expect.stringContaining('has no property "colour"') }
+      ]);
+      expect(await fields([{ componentId: 'layout.section', slots: { content: [{ componentId: 'block.feature', variant: 'loud' }] } }])).toEqual([{ field: 'sections[0].slots.content[0].variant', message: expect.stringContaining('has no variant "loud"') }]);
+      expect(pageAt(now(), '/refused/')).toBeUndefined();
+    });
   });
 
   it('leaves a link waiting on another page for a run that may change that page', async () => {
