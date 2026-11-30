@@ -333,6 +333,10 @@ export function mapFrameSvelte(instrument = false): string {
 			display: block;
 			width: fit-content;
 			font-weight: 400;
+			/* Typed from paper, so exactly as written and on as many lines as it takes, whatever the text around it does. */
+			text-transform: none;
+			white-space: normal;
+			overflow-wrap: anywhere;
 			direction: ltr;
 			unicode-bidi: isolate;
 		}

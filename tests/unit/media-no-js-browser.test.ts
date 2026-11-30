@@ -204,9 +204,10 @@ describe.skipIf(!browserInstalled)('the video player and the embed before the pa
       const frame = (await page.locator('.so-embed__frame').boundingBox())!;
       const title = (await page.getByText(CASES[name].props.title).boundingBox())!;
       // As tall as the name itself, whether the placement gives the frame a 16:9 shape or a fixed height.
-      expect(frame.height - title.height).toBeLessThan(2);
+      expect(Math.abs(frame.height - title.height)).toBeLessThan(2);
       expect(title.y).toBeGreaterThanOrEqual(frame.y);
-      expect(await page.locator('.so-embed__open').evaluate((a) => getComputedStyle(a, '::after').content)).toContain(BOOKING);
+      expect(title.y + title.height).toBeLessThanOrEqual(frame.y + frame.height + 1);
+      expect(await page.evaluate(`(() => { const s = getComputedStyle(document.querySelector('.so-embed__open'), '::after'); return [s.content, s.display]; })()`)).toEqual([`"${BOOKING}"`, 'block']);
     });
   });
 
