@@ -29,6 +29,8 @@ import { redirectRecords, resolveRedirects } from '@shared/redirects';
 import { readWordPress, wordpressDay } from '../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
 import { checkPlan, importedPageId, knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
+import { todayArticleDate } from '../../src/shared/articles';
+import { NOT_IN_FOLDER } from '../../src/shared/api';
 import { postImportPreview } from '../../src/main/posts-import/preview';
 import { createSourceReader, type ReadReply, type ReadRequest, type ReaderHandle } from '../../src/main/posts-import/client';
 import { readFrontmatter, markdownToHtml } from '../../src/main/posts-import/markdown';
@@ -2774,5 +2776,110 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(manyPage.sections.map((x) => x.length)).toEqual([499, 3]);
     expect(manyPage.sections[1][0]).toMatchObject({ type: 'h3', spans: [{ text: 'Last part' }] });
     expect(manyPage.notes).toEqual(['Its dividing line was left out: a page’s text holds none.']);
+  });
+});
+
+describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)', () => {
+  const post = (settings: string, body = 'Text') => `---\n${settings}\n---\n${body}`;
+
+  it('holds a post dated, or set to be published, after today as a draft', async () => {
+    const source = await readMarkdownFolder(
+      mdFolder({
+        'a-later.md': post('title: Later\ndate: 2999-08-15'),
+        'b-publish-later.md': post('title: Publish later\ndate: 2020-01-01\npublishDate: 2999-08-15'),
+        'c-today.md': post(`title: Today\ndate: ${todayArticleDate()}`),
+        'd-own-draft.md': post('title: Own draft\ndate: 2999-08-15\ndraft: true'),
+        '2999-08-15-named.md': 'Text'
+      }),
+      {}
+    );
+    expect(source.posts.map((p) => [p.title, p.draft, p.draftReason])).toEqual([
+      ['named', true, 'it was scheduled, not yet published'],
+      ['Later', true, 'it was scheduled, not yet published'],
+      ['Publish later', true, 'it was scheduled, not yet published'],
+      ['Today', false, undefined],
+      ['Own draft', true, undefined]
+    ]);
+  });
+
+  it('compares calendar days with this computer’s today, whichever setting or name gives the day', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2027, 7, 14, 0, 30));
+      const source = await readMarkdownFolder(
+        mdFolder({
+          '2027-08-15-named.md': 'Text',
+          '2027-08-16-redated.md': post('title: Redated\ndate: 2027-08-01'),
+          'a-tonight.md': post('title: Tonight\ndate: 2027-08-14T23:00:00-07:00'),
+          'b-dated-ahead.md': post('title: Dated ahead\ndate: 2027-08-15\npublishDate: 2027-08-01'),
+          'c-published-ahead.md': post('title: Published ahead\npublished: 2027-08-15\ndate: 2027-08-01'),
+          'd-no-date.md': post('title: No date\npublishDate: 2027-08-15'),
+          'e-pubdate.md': post('title: Pubdate\ndate: 2027-08-01\npubdate: 2027-08-15'),
+          // Hugo takes `published` for the publication day; `published_at` is no setting of a generator's.
+          'f-alias.md': post('title: Alias\ndate: 2027-08-01\npublished_at: 2027-08-02\npublished: 2027-08-15'),
+          'g-unread.md': post('title: Unread\ndate: 2027-08-01\npublishDate: *next'),
+          'h-written.md': post('title: Written\ndate: 2027-08-01\npublishDate: 15 Oct 2999'),
+          // The first publication setting decides: what follows it is not read.
+          'i-first.md': post('title: First\ndate: 2027-08-01\npublishDate: 2027-08-02T10:00:00Z\npubdate: 2027-08-15'),
+          'j-after.md': post('title: After\ndate: 2027-08-01\npublishDate: 2027-08-02\npubdate: *old'),
+          'k-stamp.md': post('title: Stamp\ndate: 2027-08-01\npublishDate: 2027-08-15T10:00:00Z')
+        }),
+        {}
+      );
+      const scheduled = 'it was scheduled, not yet published';
+      expect(source.posts.map((p) => [p.title, p.draft, p.draftReason])).toEqual([
+        ['named', true, scheduled],
+        ['Redated', false, undefined],
+        ['Tonight', false, undefined],
+        ['Dated ahead', true, scheduled],
+        ['Published ahead', true, scheduled],
+        ['No date', true, scheduled],
+        ['Pubdate', true, scheduled],
+        ['Alias', true, scheduled],
+        ['Unread', true, 'its publishdate setting could not be read'],
+        ['Written', true, 'its publishdate “15 Oct 2999” is not a date, such as 2024-03-01'],
+        ['First', false, undefined],
+        ['After', false, undefined],
+        ['Stamp', true, scheduled]
+      ]);
+      const { plan, after } = commit(site(), source);
+      expect(postImportPreview('r1', plan).posts[0]).toMatchObject({ draft: true, draftReason: 'it was scheduled, not yet published' });
+      expect(Object.values(after.collections.posts.entries).find((e) => e.title === 'named')).toMatchObject({ draft: true, publishedAt: '2027-08-15' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('spells out only the first reasons when every picture brings its own', async () => {
+    const dir = mdFolder({ 'one.md': post('title: One\ndate: 2020-01-01', [1, 2, 3, 4, 5, 5].map((n) => `![w](https://host${n}.example/w.jpg)`).join('\n\n')) });
+    const plan = planPostImport(site(), await readMarkdownFolder(dir, {}));
+    expect(plan.posts[0].notes).toHaveLength(4);
+    expect(plan.posts[0].notes[3]).toBe('3 more pictures it shows were left out for other reasons.');
+    expect(plan.missing).toHaveLength(6);
+  });
+
+  it('counts pictures left out for the same reason together', async () => {
+    const dir = mdFolder({ 'one.md': post('title: One\ndate: 2020-01-01', '![a](a.svg)\n\n![b](b.svg)\n\n![c](c.svg)'), 'a.svg': '<svg/>', 'b.svg': '<svg/>', 'c.svg': '<svg/>' });
+    expect(planPostImport(site(), await readMarkdownFolder(dir, {})).posts[0].notes).toEqual([
+      '3 pictures it shows (a.svg and 2 more) were left out, each because it is an SVG drawing, which is added in Assets rather than with posts.'
+    ]);
+  });
+
+  it('says why each picture it shows was left out', async () => {
+    const dir = mdFolder({
+      'one.md': post('title: One\ndate: 2020-01-01', '![d](diagram.svg)\n\n![a](gone.jpg)\n\n![w](https://example.com/w.jpg)'),
+      'diagram.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>'
+    });
+    const plan = planPostImport(site(), await readMarkdownFolder(dir, {}));
+    expect(plan.posts[0].notes).toEqual([
+      'A picture it shows was not found in the chosen folder, so it was left out.',
+      'A picture it shows (diagram.svg) was left out: it is an SVG drawing, which is added in Assets rather than with posts.',
+      'A picture it shows (https://example.com/w.jpg) was left out: it is on the web (example.com), and only pictures in the chosen folder are imported.'
+    ]);
+    expect(plan.missing.map((m) => [m.ref, m.problem === NOT_IN_FOLDER])).toEqual([
+      ['diagram.svg', false],
+      ['gone.jpg', true],
+      ['https://example.com/w.jpg', false]
+    ]);
   });
 });

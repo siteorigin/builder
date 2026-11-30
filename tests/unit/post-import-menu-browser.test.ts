@@ -187,6 +187,15 @@ describe.skipIf(!browserInstalled)('the header link in the post import review (#
     expect([await dialog.getByText(added).count(), await dialog.getByText(refused).count()]).toEqual(said);
   });
 
+  it('does not call a picture left out at the review missing (#2243)', async () => {
+    const svg = { post: 'Bread', ref: 'diagram.svg', problem: 'it is an SVG drawing, which is added in Assets rather than with posts' };
+    await mount(site, preview(true, { pictures: 1, missing: [svg, { post: 'Bread', ref: 'gone.jpg', problem: 'it is not in the chosen folder' }] }), { ok: true, imported: 1, notes: [{ file: 'oven.png', posts: ['Bread'], reason: 'it is damaged.' }] });
+    expect(await page.locator('.import-summary-loss').innerText()).toBe('2 left out');
+    await importing();
+    await page.getByRole('dialog').getByText('oven.png').waitFor();
+    expect(await page.locator('.import-result-lead').innerText()).toContain('and 2 more were left out during review');
+  });
+
   it('is not offered when the blog is already there', async () => {
     await mount(applyOperations(site, [{ type: 'collection.create', collectionId: 'posts' }]).state, preview(false));
     await page.getByTestId('post-import-confirm').waitFor();

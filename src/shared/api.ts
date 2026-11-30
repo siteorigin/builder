@@ -196,6 +196,9 @@ export const copiesWrong = (m: Pick<MissingAssetFiles, 'variants' | 'damaged'>):
 /** How many steps History keeps: past this, each new step lets the oldest go. */
 export const HISTORY_LIMIT = 100;
 
+/** Why an imported picture is left out when it was looked for in the chosen folder and was not there. */
+export const NOT_IN_FOLDER = 'it is not in the chosen folder';
+
 export interface HistoryInfo {
   canUndo: boolean;
   canRedo: boolean;
@@ -1527,7 +1530,7 @@ export interface PostImportPreview {
   existing: number;
   /** Pictures found, to be added to the library. */
   pictures: number;
-  /** Pictures the posts show that are not in the chosen folder, with why. */
+  /** Pictures the posts show that are left out, with why: not in the chosen folder, or not one an import takes. */
   missing: Array<{ post: string; ref: string; problem: string }>;
   newTerms: { categories: string[]; tags: string[] };
   /** Old addresses of the posts kept working. */
