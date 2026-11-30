@@ -72,6 +72,8 @@ export class StaticPreviews {
           return res.end();
         }
         if (base && !pathname.startsWith(`${base}/`)) throw new Error('outside base');
+        // A website folder updated in place (#2300) can be a Git working copy too: its repository is never served.
+        if (pathname.split('/').some((part) => part.toLowerCase() === '.git')) throw new Error('denied');
         let p = base ? pathname.slice(base.length) : pathname;
         const realRoot = await fs.realpath(root);
         const contained = async (path: string) => {
