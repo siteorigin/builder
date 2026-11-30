@@ -108,7 +108,7 @@ import { canonicalDir, LOCAL_ENV } from '../runtime/policy';
 import { unservableLocation, unservableProject } from './project-location';
 import { waitForEndpointRoute, waitForPreviewPage } from '../runtime/preview-ready';
 import { addRecent, isTrusted, keyValues, wasTrusted, loadSettings, rememberGetStartedHidden, rememberProjectParent, setExternalEditor, usableProjectParent, renameRecent, trust, untrust } from './settings';
-import { MAX_COPY_NAME, projectDisplayName, projectFolder, projectFolderName } from '@shared/project-name';
+import { MAX_COPY_NAME, exportBaseName, projectDisplayName, projectFolder, projectFolderName } from '@shared/project-name';
 import { RELAY_URL_ENV, resolveRelayUrl } from '@shared/live/relay-url';
 import { LIVE_BATCH_LABEL_MAX, type LiveEditBatch } from '@shared/live/capabilities';
 import { MAX_MESSAGE_LENGTH } from '@shared/live/limits';
@@ -5364,7 +5364,7 @@ export class Controller {
       const name = s.state.collections[collectionId].settings.name;
       const r = await dialog.showSaveDialog(this.getWindow()!, {
         title: `Export ${name} as a spreadsheet`,
-        defaultPath: join(app.getPath('documents'), `${slugify(name) || collectionId}.csv`),
+        defaultPath: join(app.getPath('documents'), `${exportBaseName(name, collectionId)}.csv`),
         filters: [{ name: 'Spreadsheet (CSV)', extensions: ['csv'] }],
         buttonLabel: 'Export',
         properties: ['showOverwriteConfirmation', 'createDirectory']
@@ -6575,7 +6575,7 @@ export class Controller {
    */
   private async chooseExportTarget(kind: 'site' | 'source', format: ExportFormat): Promise<string | null> {
     const s = this.session!;
-    const base = `${slugify(s.state.site.name) || 'website'}-${kind}`;
+    const base = `${exportBaseName(s.state.site.name)}-${kind}`;
     const docs = app.getPath('documents');
     const what = kind === 'site' ? 'website' : 'source project';
     if (format === 'zip') {
@@ -7281,7 +7281,7 @@ export class Controller {
     if (!file) {
       const r = await dialog.showSaveDialog(this.getWindow()!, {
         title: 'Save the review pages as one file',
-        defaultPath: join(app.getPath('documents'), `${slugify(s.state.site.name) || 'website'}-review-${editionId}.html`),
+        defaultPath: join(app.getPath('documents'), `${exportBaseName(s.state.site.name)}-review-${editionId}.html`),
         filters: [{ name: 'Web page', extensions: ['html'] }],
         buttonLabel: 'Save',
         properties: ['showOverwriteConfirmation', 'createDirectory']

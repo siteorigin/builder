@@ -47,3 +47,9 @@ export function projectFolder(name: string): { folder: string; fallback: boolean
   if (!slug) return { folder: FALLBACK_FOLDER, fallback: true };
   return { folder: WINDOWS_RESERVED.test(slug) ? `${slug}-site` : slug, fallback: false };
 }
+
+/** The name an export is saved under by default: `name` as a page address spells it, keeping non-Latin words, or `fallback` when nothing of it survives. */
+export function exportBaseName(name: string, fallback: string = FALLBACK_FOLDER): string {
+  const { folder, fallback: none } = projectFolder(name);
+  return none ? fallback : folder;
+}
