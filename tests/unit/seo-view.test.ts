@@ -535,6 +535,7 @@ describe('the SEO view\u2019s search and filter (#2302)', () => {
     expect(seoMatches(entry, { ...all, query: 'cafe about' })).toBe(false);
     // A lone percent is read as written, never thrown on.
     expect(seoMatches(entry, { ...all, query: '100%' })).toBe(false);
+    expect(seoMatches({ ...entry, title: '100% wool' }, { ...all, query: '100%' })).toBe(true);
   });
 
   it('narrows to a kind or one collection', () => {
@@ -545,15 +546,20 @@ describe('the SEO view\u2019s search and filter (#2302)', () => {
     expect(shown('terms')).toEqual(['Clay']);
     expect(shown('collection:posts')).toEqual(['Café opening', 'Posts', 'Clay']);
     expect(shown('collection:other')).toEqual([]);
+    // One collection's ID at the start of another's is not that collection.
+    expect(shown('collection:post')).toEqual([]);
   });
 
   it('starts afresh in another opening, and lets a collection that has gone go', () => {
     const state = applyOperations(createStarterState('business', 'Riverside Studio', false), [
       { type: 'collection.create', collectionId: 'posts' } as EditOperation,
-      { type: 'entry.create', collectionId: 'posts', title: 'Hello', publishedAt: '2026-04-01', draft: false } as EditOperation
+      { type: 'entry.create', collectionId: 'posts', title: 'Hello', publishedAt: '2026-04-01', draft: false } as EditOperation,
+      // Nothing of it is listed: no pages of its own, no index and no entries.
+      { type: 'collection.create', collectionId: 'quotes', name: 'Quotes', pages: { detail: false, archive: false } } as EditOperation
     ]).state;
     const stored = { workspaceKey: 'one', query: 'hello', scope: 'collection:posts' };
-    expect(seoCollectionScopes(seoDocuments(state)).map((c) => c.value)).toEqual(['collection:posts']);
+    expect(seoCollectionScopes(seoDocuments(state))).toEqual([{ value: 'collection:posts', label: 'Posts' }]);
+    expect(seoFilterFor({ ...stored, scope: 'collection:quotes' }, 'one', state).scope).toBe('all');
     expect(seoFilterFor(stored, 'one', state)).toEqual({ query: 'hello', scope: 'collection:posts' });
     expect(seoFilterFor(stored, 'two', state)).toEqual({ query: '', scope: 'all' });
     expect(seoFilterFor({ ...stored, scope: 'collection:gone' }, 'one', state)).toEqual({ query: 'hello', scope: 'all' });

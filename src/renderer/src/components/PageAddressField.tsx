@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { planPageAddress } from '@shared/page-address';
 import { pagesWithin } from '@shared/page-tree';
 import { wasPublishedFor } from '@shared/published';
@@ -23,9 +23,11 @@ function addressNote(published: boolean, inside: number): string | undefined {
  */
 export function PageAddressField({ page, state, upd, id, lockedBecause }: { page: PageDoc; state: ProjectState; upd: PageUpd; id?: string; lockedBecause?: string }) {
   const isHome = page.id === state.site.homePageId;
-  const [error, setError] = useState<string | null>(null);
-  // Made Home (or back), the field is another one: a reason given for the last one's text goes with it.
-  useEffect(() => setError(null), [page.id, isHome]);
+  // A reason is kept with the field it was given for: made Home (or another page shown), the field is another one. Held
+  // so rather than cleared by an effect, which would run after a field taking up refused text had just said why.
+  const place = `${page.id}:${isHome}`;
+  const [problem, setProblem] = useState<{ place: string; message: string } | null>(null);
+  const error = problem?.place === place ? problem.message : null;
   const hint = isHome ? 'The home page is always at /' : lockedBecause ?? addressNote(wasPublishedFor(state, page.route, page.id), pagesWithin(state.pages, page.id).length);
   return (
     <Field
@@ -49,7 +51,7 @@ export function PageAddressField({ page, state, upd, id, lockedBecause }: { page
             const plan = planPageAddress(state, page.id, v);
             return 'error' in plan ? { message: plan.error } : null;
           }}
-          onProblem={(p) => setError(p?.message ?? null)}
+          onProblem={(p) => setProblem(p ? { place, message: p.message } : null)}
           onCommit={(v) => upd({ route: v }, 'Change page address')}
           ariaLabel="Page address"
         />

@@ -107,6 +107,7 @@ describe('update_archive_seo', () => {
     expect(await tool(h, { collectionId: 'journal', taxonomy: 'categories', termId: 'materials', noindex: true })).toMatchObject({ ok: true });
     expect(session.state.collections.journal.settings.taxonomies.categories.terms.materials).toMatchObject({ noindex: true });
     const before = structuredClone(session.state);
+    expect(await tool(h, { collectionId: 'journal', description: 'The journal.', noindex: false })).toMatchObject({ ok: false });
     const refused = await tool(h, { collectionId: 'journal', noindex: true });
     expect(refused.ok).toBe(false);
     expect(session.state).toEqual(before);
@@ -253,6 +254,17 @@ describe('a request sent from the SEO view with no page or post chosen', () => {
     const glance = seoViewGlance(state, { view: 'archive', collectionId: 'journal', term: { taxonomy: 'tags', id: 'clay' }, title: 'Clay' });
     expect(glance).toMatchObject({ description: 'Everything clay.', noindex: true });
     expect(glance.note).toMatch(/are asked not to list it/);
+  });
+
+  it('from a category hidden from search engines: the model is told, and that it can change it', async () => {
+    const env = await setup([() => finish('Done.')]);
+    const state = structuredClone(env.session.state);
+    Object.assign(state.collections.journal.settings.taxonomies.categories.terms.materials, { noindex: true });
+    const { seoViewGlance } = await import('@agent/seo-view-context');
+    const glance = seoViewGlance(state, { view: 'archive', collectionId: 'journal', term: { taxonomy: 'categories', id: 'materials' }, title: 'Materials' });
+    expect(glance).toMatchObject({ noindex: true });
+    expect(glance.note).toMatch(/are asked not to list it/);
+    expect(glance.note).toMatch(/whether search engines may list it, and its name/);
   });
 
   it('from the Overview: the model is told the Overview is open, and may change the whole site', async () => {

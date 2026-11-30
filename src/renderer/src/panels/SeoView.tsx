@@ -36,7 +36,7 @@ import { DraftInput, Field, LockedFields, SwitchRow, useLockedFields } from '../
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { archiveNoindex, defaultArchiveDescription } from '@shared/archives';
 import { postAt } from '../lib/posts';
-import { savePostSeo } from '../lib/post-seo';
+import { savePostSeo, seoSlugKey } from '../lib/post-seo';
 import { PostSearchFields } from './PostSearchFields';
 import { Hideable, useShownValue } from '../lib/hideable';
 
@@ -359,14 +359,15 @@ function SeoOverview({ state, problemsOnly, onProblemsOnly, returnTo, onOpen }: 
   const fixes = all.filter((r) => r.level === 'warning').length;
   const notes = all.filter((r) => r.level === 'note').length;
   const ref = useRef<HTMLDivElement>(null);
-  // Back from a document, focus goes to its row while it is still listed, else to what left it out: the search or
-  // filter, else Problems only. Once only: the view
+  // Back from a document, focus goes to its row while it is still listed, else to what left it out: the search, the
+  // kind or collection chosen, else Problems only. Once only: the view
   // opened again later leaves focus where it was.
   useEffect(() => {
     const key = returnTo.current;
     returnTo.current = null;
     if (!key || !ref.current) return;
-    const at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(key)}"] .seo-ov-open`) ?? ref.current.querySelector<HTMLElement>(filtering ? '.seo-search input' : '.seo-ov-filter input');
+    const by = !matching || matching.has(key) ? '.seo-ov-filter input' : filter.query.trim() ? '.seo-search input' : '.seo-scope';
+    const at = ref.current.querySelector<HTMLElement>(`[data-seo-row="${CSS.escape(key)}"] .seo-ov-open`) ?? ref.current.querySelector<HTMLElement>(by);
     at?.focus();
     at?.scrollIntoView({ block: 'nearest' });
   }, [returnTo]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -494,7 +495,7 @@ function SeoViewEntryAddress({ state, collection, entry, post }: { state: Projec
       <DraftInput
         id="seo-view-address"
         value={entry.slug}
-        keep={`seo:entry:${post.collectionId}:${post.entryId}:slug`}
+        keep={seoSlugKey(post)}
         // While the post still has a page of its own, so a row in the view: else its text is offered to copy.
         keepWhile={() => !!seoDocument(getState().snapshot?.state, { kind: 'entry', ...post })}
         check={(v) => {

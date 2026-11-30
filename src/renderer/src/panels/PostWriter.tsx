@@ -21,6 +21,8 @@ import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Se
 import { guestHeld, shellRole } from '../lib/remote-session';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { RevisionDateField } from '../components/SeoFields';
+import { keptDraft, keptField } from '../lib/kept-drafts';
+import { seoSlugKey } from '../lib/post-seo';
 import { LinkRelControls } from '../components/LinkRelControls';
 import { seoSummary } from '../lib/sharing';
 import { AssetImage } from '../components/AssetImage';
@@ -1079,7 +1081,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * destination instead (a section gone), which nothing typed here would change, so it is not counted.
    */
   const unsavedMark = () => [...document.querySelectorAll('.post-page [aria-invalid="true"]')].some((el) => !el.closest(SAVED_DESTINATION));
-  const heldInView = () => !!document.querySelector(`${inView} [aria-invalid="true"]`);
+  // Its slug's field in the view is not this one: its refused text is asked after even once the view shows something else.
+  const heldInView = () => !!document.querySelector(`${inView} [aria-invalid="true"]`) || !!keptDraft(keptField(getState().snapshot?.workspaceKey, seoSlugKey(post)));
   /** Say that part of the post is not saved, and where to see why: beside it here, or in the SEO view. */
   const notSaved = (what: string) => {
     const inView = heldInView() && !unsavedMark();

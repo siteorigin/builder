@@ -1740,21 +1740,25 @@ export async function openFromSeoView(subject: SeoViewSubject, root: HTMLElement
   const workspaceKey = start.snapshot?.workspaceKey;
   const here = (s: State) => s.snapshot?.workspaceKey === workspaceKey && activeWorkspace(s) === 'seo' && sameSubject(s.seoSubject, subject);
   if (!here(start)) return;
-  // Away and back again is a change of mind too.
+  // Away and back again is a change of mind too, and so is typing on in the view while the save runs.
   let moved = false;
   const off = useStore.subscribe((s) => {
     if (!here(s)) moved = true;
   });
+  const typed = () => (moved = true);
   const still = () => !moved && here(getState()) && !getState().modal && !document.querySelector('[role="dialog"][aria-modal="true"]');
   const refused = () => {
     const kept = root && refusedWithin(root);
-    if (!kept) return false;
-    toast(`${kept.message} Correct it or press Escape in it, then open this again.`, 'error');
-    kept.field.focus();
+    // Text too long to save is held by its field alone, never sent.
+    const long = kept ? null : root?.querySelector<HTMLElement>('[data-too-long]');
+    if (!kept && !long) return false;
+    toast(`${kept ? `${kept.message} Correct it` : 'Something you typed is too long to save. Shorten it'} or press Escape in it, then open this again.`, 'error');
+    (kept ? kept.field : long!).focus();
     return true;
   };
   try {
     leaveField(root);
+    root?.addEventListener('input', typed);
     if (refused()) return;
     const landed = (await appliesLanded()) as PromiseSettledResult<ApplyOutcome>[];
     // A field hears its refusal after the change does.
@@ -1767,26 +1771,28 @@ export async function openFromSeoView(subject: SeoViewSubject, root: HTMLElement
       if (!still()) return;
       if (!saved) return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
     }
+    const now = getState();
+    if (!now.snapshot || !seoDocument(now.snapshot.state, subject)) return;
+    if (subject.kind === 'page') {
+      setMode('edit');
+      selectPage(subject.pageId);
+    } else if (subject.kind === 'entry') {
+      setState({ leftTab: 'posts', post: { collectionId: subject.collectionId, entryId: subject.entryId }, postView: 'write', postReveal: null, mode: 'edit' });
+    } else if (seoIndexLayout(now, subject)) {
+      showArchiveLayout(subject.collectionId);
+    } else {
+      // It may save the writer's entry first: asked to go elsewhere meanwhile, it doesn't.
+      await openCollectionList(subject.collectionId, still);
+    }
   } finally {
     off();
-  }
-  const now = getState();
-  if (!now.snapshot || !seoDocument(now.snapshot.state, subject)) return;
-  if (subject.kind === 'page') {
-    setMode('edit');
-    selectPage(subject.pageId);
-  } else if (subject.kind === 'entry') {
-    setState({ leftTab: 'posts', post: { collectionId: subject.collectionId, entryId: subject.entryId }, postView: 'write', postReveal: null, mode: 'edit' });
-  } else if (seoIndexLayout(now, subject)) {
-    showArchiveLayout(subject.collectionId);
-  } else {
-    // The writer's own entry is saved already, or stays and says so.
-    await openCollectionList(subject.collectionId, () => getState().snapshot?.workspaceKey === workspaceKey && activeWorkspace(getState()) === 'seo' && sameSubject(getState().seoSubject, subject));
+    root?.removeEventListener('input', typed);
   }
   // The button went with the view: focus goes to the rail, on the panel now showing.
   requestAnimationFrame(() => {
-    const tab = getState().leftTab;
-    if (tab && tab !== 'seo') document.querySelector<HTMLElement>(`.rail [data-rail="${CSS.escape(tab)}"]`)?.focus();
+    const s = getState();
+    const tab = s.leftTab;
+    if (s.snapshot?.workspaceKey === workspaceKey && tab && tab !== 'seo') document.querySelector<HTMLElement>(`.rail [data-rail="${CSS.escape(tab)}"]`)?.focus();
   });
 }
 

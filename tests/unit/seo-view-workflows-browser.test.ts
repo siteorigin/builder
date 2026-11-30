@@ -23,9 +23,12 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { applyOperations } from ${src('engine/apply')};`,
   `import { SeoPanel, SeoView } from ${src('renderer/src/panels/SeoView')};`,
+  `import { PostWriter } from ${src('renderer/src/panels/PostWriter')};`,
   `import { useStore } from ${src('renderer/src/store')};`,
   'window.applied = [];',
+  'window.attempts = 0;',
   'window.fakeApply = async (batch) => {',
+  '  window.attempts++;',
   '  if (window.held) await window.held;',
   "  if (window.refuse) return { ok: false, error: { code: 'INVALID', message: window.refuse } };",
   '  const snap = useStore.getState().snapshot;',
@@ -38,9 +41,11 @@ const ENTRY = [
   '};',
   'window.hold = () => { window.held = new Promise((resolve) => { window.release = () => { window.held = null; resolve(); }; }); };',
   'window.choose = (seoSubject) => useStore.setState({ seoSubject });',
+  'window.set = (patch) => flushSync(() => useStore.setState(patch));',
+  'window.writer = () => { const host = document.body.appendChild(document.createElement("div")); host.id = "writer"; flushSync(() => createRoot(host).render(h(PostWriter, { hidden: false }))); };',
   'window.editor = () => {',
   '  const s = useStore.getState();',
-  '  return { leftTab: s.leftTab, pageId: s.pageId, post: s.post, contentCollection: s.contentCollection, subject: s.seoSubject, toasts: s.toasts.map((t) => t.text) };',
+  '  return { leftTab: s.leftTab, mode: s.mode, postView: s.postView, pageId: s.pageId, post: s.post, contentCollection: s.contentCollection, subject: s.seoSubject, toasts: s.toasts.map((t) => t.text) };',
   '};',
   'window.mount = (state, subject) => {',
   '  flushSync(() => useStore.setState({',
@@ -81,8 +86,21 @@ async function bundle(): Promise<string> {
   return chunk.code;
 }
 
+interface Win {
+  refuse: string | null;
+  attempts: number;
+  applied: Array<Record<string, unknown>>;
+  hold(): void;
+  release(): void;
+  choose(s: unknown): void;
+  set(patch: unknown): void;
+  writer(): void;
+}
+
 interface Editor {
   leftTab: string | null;
+  mode: string;
+  postView: string;
   pageId: string | null;
   post: { collectionId: string; entryId: string } | null;
   contentCollection: string | null;
@@ -124,14 +142,22 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
   }
 
   const editor = (page: Page) => page.evaluate(() => (globalThis as unknown as { editor(): Editor }).editor());
-  const applied = (page: Page) => page.evaluate(() => (globalThis as unknown as { applied: Array<Record<string, unknown>> }).applied);
-  const listed = (page: Page) => page.locator('aside .seo-list .seo-open').evaluateAll((els) => els.map((el) => el.getAttribute('data-seo')));
-  const rows = (page: Page) => page.locator('.seo-ov-row').evaluateAll((els) => els.map((el) => el.getAttribute('data-seo-row')));
+  const applied = (page: Page) => page.evaluate(() => (globalThis as unknown as Win).applied);
+  type Marked = Array<{ getAttribute(name: string): string | null }>;
+  const listed = (page: Page) => page.locator('aside .seo-list .seo-open').evaluateAll((els) => (els as unknown as Marked).map((el) => el.getAttribute('data-seo')));
+  const rows = (page: Page) => page.locator('.seo-ov-row').evaluateAll((els) => (els as unknown as Marked).map((el) => el.getAttribute('data-seo-row')));
+  // Whatever the page had queued has run once a later timer of its own has.
+  const settled = (page: Page) => page.evaluate(() => new Promise((resolve) => setTimeout(resolve, 50)));
+  const focusIn = (page: Page, selector: string) => page.waitForFunction((s) => !!(globalThis as unknown as { document: { activeElement: { closest(s: string): unknown } } }).document.activeElement.closest(s), selector);
+  const toggle = (page: Page) => page.getByRole('switch', { name: 'Hide from search engines' }).or(page.getByRole('checkbox', { name: 'Hide from search engines' }));
+  const left = (page: Page) => page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().leftTab !== 'seo');
 
   it('narrows the list and the overview alike, by title, address, kind and collection', async () => {
     const page = await open(null);
     const all = await listed(page);
+    const pages = all.filter((k) => k?.startsWith('page:'));
     const search = page.locator('aside input[aria-label="Search by title or address"]');
+    const scope = page.locator('aside select[aria-label="Show"]');
     await search.fill('SPRING pottery');
     expect(await listed(page)).toEqual(['entry:posts:en_spring']);
     expect(await rows(page)).toEqual(['entry:posts:en_spring']);
@@ -142,35 +168,40 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await search.fill('/blog/summer-glazing');
     expect(await listed(page)).toEqual(['entry:posts:en_summer']);
     await search.fill('');
-    await page.locator('aside select[aria-label="Show"]').selectOption('pages');
-    expect(await listed(page)).toEqual(all.filter((k) => k?.startsWith('page:')));
-    expect((await rows(page)).every((k) => k?.startsWith('page:'))).toBe(true);
-    await page.locator('aside select[aria-label="Show"]').selectOption('terms');
+    await scope.selectOption('pages');
+    expect(await listed(page)).toEqual(pages);
+    expect((await rows(page)).sort()).toEqual([...pages].sort());
+    // Exactly one of them is in the Tab order.
+    expect(pages.length).toBeGreaterThan(1);
+    expect(await page.locator('aside .seo-open[tabindex="0"]').count()).toBe(1);
+    await scope.selectOption('terms');
     expect(await listed(page)).toEqual(['archive:posts:categories:news']);
-    await page.locator('aside select[aria-label="Show"]').selectOption('collection:posts');
-    expect((await listed(page)).every((k) => k?.includes(':posts'))).toBe(true);
+    await scope.selectOption('collection:posts');
+    expect(await listed(page)).toEqual(all.filter((k) => !k?.startsWith('page:')));
     await search.fill('nothing like it');
     expect(await listed(page)).toEqual([]);
     expect(await page.locator('.seo-ov-empty').textContent()).toContain('No page or post matches.');
     await page.locator('.seo-ov-empty button').click();
     expect(await listed(page)).toEqual(all);
-    // Exactly one row is in the Tab order, however narrow the list.
-    await search.fill('services');
-    expect(await page.locator('aside .seo-open[tabindex="0"]').count()).toBe(1);
   });
 
-  it('keeps the chosen document open when the search leaves it out, and Escape empties the search first', async () => {
+  it('keeps the chosen document open when the search leaves it out, and Back goes to what left it out', async () => {
     const page = await open(services);
     const search = page.locator('aside input[aria-label="Search by title or address"]');
     await search.fill('summer');
+    expect(await listed(page)).toEqual(['entry:posts:en_summer']);
     expect(await page.locator('[data-seo-doc="page:pg_services"]').count()).toBe(1);
+    // Escape empties the search first.
     await search.press('Escape');
     expect(await search.inputValue()).toBe('');
     expect((await editor(page)).subject).toEqual(services);
     await search.fill('summer');
     await page.locator('.seo-back').click();
-    // Its row is left out, so focus goes to the search that left it out.
-    expect(await page.evaluate(() => (globalThis as unknown as { document: { activeElement: { closest(s: string): unknown } } }).document.activeElement.closest('.seo-ov .seo-search') !== null)).toBe(true);
+    await focusIn(page, '.seo-ov .seo-search');
+    const kind = await open(services);
+    await kind.locator('aside select[aria-label="Show"]').selectOption('entries');
+    await kind.locator('.seo-back').click();
+    await focusIn(kind, '.seo-ov .seo-scope');
   });
 
   it('changes a page address, refuses one in use, and opens the page once what was typed is saved', async () => {
@@ -184,14 +215,34 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     await page.locator('.seo-edit').click();
     expect((await editor(page)).leftTab).toBe('seo');
     expect((await editor(page)).toasts.join(' ')).toContain('Correct it or press Escape');
+    // The reason is there again when the field takes the refused text up.
+    await page.evaluate((s) => (globalThis as unknown as Win).choose(s), spring);
+    await page.evaluate((s) => (globalThis as unknown as Win).choose(s), services);
+    expect(await address.inputValue()).toBe('/blog/');
+    await page.locator('.seo-settings .field-error').first().waitFor();
+    await address.focus();
     await address.press('Escape');
     expect(await address.inputValue()).toBe('/services/');
-    // Typed and not yet left: opening saves it first.
+    // Typed and not yet left: opening saves it first, and goes only once it has landed.
+    await page.evaluate(() => (globalThis as unknown as Win).hold());
     await address.fill('/classes/');
     await page.locator('.seo-edit').click();
-    await page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().leftTab !== 'seo');
+    await page.waitForFunction(() => (globalThis as unknown as Win).attempts === 1);
+    await settled(page);
+    expect((await editor(page)).leftTab).toBe('seo');
+    await page.evaluate(() => (globalThis as unknown as Win).release());
+    await left(page);
     expect(await applied(page)).toEqual([{ type: 'page.update', pageId: 'pg_services', route: '/classes/' }]);
     expect(await editor(page)).toMatchObject({ leftTab: 'pages', pageId: 'pg_services' });
+  });
+
+  it('stays while something typed is too long to save', async () => {
+    const page = await open(category);
+    await page.locator('#seo-view-description').fill('long '.repeat(2000));
+    await page.locator('.seo-edit').click();
+    await page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().toasts.some((t) => t.includes('too long to save')));
+    expect(await editor(page)).toMatchObject({ leftTab: 'seo', subject: category });
+    expect(await applied(page)).toEqual([]);
   });
 
   it('changes an entry slug, refuses one in use, and opens the entry in the writer', async () => {
@@ -203,54 +254,78 @@ describe.skipIf(!browserInstalled)('working through a site in the SEO view (#230
     expect(await applied(page)).toEqual([]);
     await address.fill('spring-wheel');
     await address.press('Enter');
-    await page.locator('.seo-address', { hasText: '/blog/spring-wheel/' }).waitFor();
+    await page.locator('.seo-address', { hasText: '/blog/spring-wheel/' }).waitFor({ state: 'attached' });
     expect(await applied(page)).toEqual([{ type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', slug: 'spring-wheel' }]);
     // The same document, under its new address.
     expect((await editor(page)).subject).toEqual(spring);
+    await page.evaluate(() => (globalThis as unknown as Win).set({ mode: 'preview', postView: 'preview' }));
     await page.locator('.seo-edit', { hasText: 'Open in editor' }).click();
-    await page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().leftTab === 'posts');
-    expect((await editor(page)).post).toEqual({ collectionId: 'posts', entryId: 'en_spring' });
+    await left(page);
+    expect(await editor(page)).toMatchObject({ leftTab: 'posts', mode: 'edit', postView: 'write', post: { collectionId: 'posts', entryId: 'en_spring' } });
   });
 
-  it('stays in the view when the project refuses the save, or the author goes elsewhere while it runs', async () => {
+  it('keeps the writer from moving a post to drafts over a slug the view could not save', async () => {
+    const page = await open(spring);
+    await page.locator('#seo-view-address').fill('Summer glazing');
+    await page.locator('#seo-view-address').press('Tab');
+    await page.evaluate(() => (globalThis as unknown as Win).choose(null));
+    await page.evaluate(() => (globalThis as unknown as Win).set({ leftTab: 'posts', post: { collectionId: 'posts', entryId: 'en_spring' }, postView: 'write' }));
+    await page.evaluate(() => (globalThis as unknown as Win).writer());
+    await page.locator('#writer').getByRole('button', { name: 'Move to drafts' }).click();
+    await page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().toasts.some((t) => t.includes('See its search settings in the SEO view.')));
+    expect(await applied(page)).toEqual([]);
+  });
+
+  it('stays in the view when the project refuses the save, or the author goes elsewhere or types on while it runs', async () => {
     const page = await open(services);
-    type Win = { refuse: string | null; hold(): void; release(): void; choose(s: unknown): void };
-    const address = page.locator('#seo-view-address');
     await page.evaluate(() => ((globalThis as unknown as Win).refuse = 'The disk is full.'));
-    await address.fill('/classes/');
+    await page.locator('#seo-view-address').fill('/classes/');
     await page.locator('.seo-edit').click();
-    await page.waitForTimeout(100);
+    await page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().toasts.includes('The disk is full.'));
+    await settled(page);
     expect(await editor(page)).toMatchObject({ leftTab: 'seo', subject: services });
-    const other = await open(services);
-    await other.evaluate(() => (globalThis as unknown as Win).hold());
-    await other.locator('#seo-view-address').fill('/classes/');
-    await other.locator('.seo-edit').click();
+
+    /** Press the button while the save is held, do something, then let it land. */
+    const meanwhile = async (act: (p: Page) => Promise<unknown>) => {
+      const other = await open(services);
+      await other.evaluate(() => (globalThis as unknown as Win).hold());
+      await other.locator('#seo-view-address').fill('/classes/');
+      await other.locator('.seo-edit').click();
+      await other.waitForFunction(() => (globalThis as unknown as Win).attempts === 1);
+      await act(other);
+      await other.evaluate(() => (globalThis as unknown as Win).release());
+      await other.waitForFunction(() => (globalThis as unknown as Win).applied.length === 1);
+      await settled(other);
+      expect(await editor(other)).toMatchObject({ leftTab: 'seo', subject: services });
+    };
     // Another document chosen, then the first again: the request it replaced never takes the author anywhere.
-    await other.evaluate((s) => (globalThis as unknown as Win).choose(s), spring);
-    await other.evaluate((s) => (globalThis as unknown as Win).choose(s), services);
-    await other.evaluate(() => (globalThis as unknown as Win).release());
-    await other.waitForFunction(() => (globalThis as unknown as { applied: unknown[] }).applied.length === 1);
-    await other.waitForTimeout(100);
-    expect(await editor(other)).toMatchObject({ leftTab: 'seo', subject: services });
+    await meanwhile(async (p) => {
+      await p.evaluate((s) => (globalThis as unknown as Win).choose(s), spring);
+      await p.evaluate((s) => (globalThis as unknown as Win).choose(s), services);
+    });
+    await meanwhile((p) => p.locator('#seo-view-title').pressSequentially('!'));
   });
 
   it('keeps a category out of search engines, and opens its collection', async () => {
-    const page = await open(category);
-    const toggle = page.getByRole('switch', { name: 'Hide from search engines' }).or(page.getByRole('checkbox', { name: 'Hide from search engines' }));
-    await toggle.click();
-    await page.waitForFunction(() => (globalThis as unknown as { applied: unknown[] }).applied.length === 1);
+    const described = run(state, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', description: 'Notes from the studio on firing, glazing and the kiln, with a new post whenever there is something worth sharing.' } } as EditOperation);
+    const page = await open(category, described);
+    expect(await page.locator('.seo-clear').count()).toBe(1);
+    expect(await toggle(page).isChecked()).toBe(false);
+    await toggle(page).click();
+    await page.waitForFunction(() => (globalThis as unknown as Win).applied.length === 1);
     expect(await applied(page)).toEqual([{ type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', noindex: true } }]);
+    expect(await toggle(page).isChecked()).toBe(true);
     expect(await page.locator('.seo-clear').count()).toBe(0);
     await page.locator('.seo-edit', { hasText: 'Open collection' }).click();
-    await page.waitForFunction(() => (globalThis as unknown as { editor(): Editor }).editor().leftTab === 'posts');
-    expect(await editor(page)).toMatchObject({ contentCollection: 'posts', post: null });
+    await left(page);
+    expect(await editor(page)).toMatchObject({ leftTab: 'posts', contentCollection: 'posts', post: null });
   });
 
-  it('leaves addresses and archive settings unchangeable in Content mode', async () => {
+  it('shows the page address and the archive switch as unchangeable in Content mode', async () => {
     const content = { ...state, manifest: { ...state.manifest, editingMode: 'content' } };
     const page = await open(services, content);
     expect(await page.locator('#seo-view-address').getAttribute('readonly')).not.toBeNull();
     const archive = await open(category, content);
-    expect(await archive.getByRole('switch', { name: 'Hide from search engines' }).or(archive.getByRole('checkbox', { name: 'Hide from search engines' })).isDisabled()).toBe(true);
+    expect(await toggle(archive).isDisabled()).toBe(true);
   });
 });

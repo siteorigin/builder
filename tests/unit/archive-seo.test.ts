@@ -195,6 +195,7 @@ describe('a collection’s archive pages when found or shared', () => {
 
   it('let a category archive leave search engines, the sitemap and the graph', () => {
     const category = '/blog/category/news/';
+    const other = '/blog/category/craft/';
     let s = blog();
     expect(files(s).get('static/sitemap.xml')).toContain(`https://example.com${category}`);
     s = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', noindex: true } });
@@ -202,6 +203,9 @@ describe('a collection’s archive pages when found or shared', () => {
     expect(out.get(route(category))).toContain('<meta name="robots" content="noindex" />');
     expect(graph(out.get(route(category))!)).toBeNull();
     expect(out.get('static/sitemap.xml')).not.toContain(category);
+    // Only the one asked for.
+    expect(out.get(route(other))).not.toContain('name="robots"');
+    expect(out.get('static/sitemap.xml')).toContain(`https://example.com${other}`);
     s = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', noindex: false } });
     expect(s.collections.posts.settings.taxonomies.categories.terms.news.noindex).toBeUndefined();
     expect(files(s).get('static/sitemap.xml')).toContain(category);

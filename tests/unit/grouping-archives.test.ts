@@ -265,9 +265,20 @@ describe('the SEO view, for a term of one of its groupings', () => {
     expect(hidden.collections.routes.settings.taxonomies.region.terms.valais.noindex).toBeUndefined();
     expect(files(hidden).get(route('/routes/massif/valais/'))).toContain('<meta name="robots" content="noindex" />');
     expect(files(hidden).get(route('/routes/region/valais/'))).not.toContain('name="robots"');
+    const sitemap = (state: typeof hidden) => files(run(state, { type: 'site.update', baseUrl: 'https://alpine.example.com' } as EditOperation)).get('static/sitemap.xml');
+    expect(sitemap(s)).toContain('/routes/massif/valais/');
+    expect(sitemap(hidden)).not.toContain('/routes/massif/valais/');
+    expect(sitemap(hidden)).toContain('/routes/region/valais/');
     // Saved again with the groupings, naming only the terms, it stays hidden.
     const relabelled = run(hidden, { type: 'collection.update', collectionId: 'routes', taxonomies: Object.fromEntries(Object.entries(hidden.collections.routes.settings.taxonomies).map(([id, t]) => [id, { label: t.label, terms: Object.fromEntries(Object.entries(t.terms).map(([termId, x]) => [termId, { label: x.label }])) }])) } as EditOperation);
     expect(relabelled.collections.routes.settings.taxonomies.massif.terms.valais.noindex).toBe(true);
+    // Said outright with the groupings, it is taken either way.
+    const said = (state: typeof hidden, noindex: boolean) => {
+      const t = state.collections.routes.settings.taxonomies;
+      return run(state, { type: 'collection.update', collectionId: 'routes', taxonomies: { ...t, massif: { ...t.massif, terms: { ...t.massif.terms, valais: { ...t.massif.terms.valais, noindex } } } } } as EditOperation).collections.routes.settings.taxonomies.massif.terms.valais.noindex;
+    };
+    expect(said(hidden, false)).toBeUndefined();
+    expect(said(s, true)).toBe(true);
     // A grouping or term it does not have is refused by name.
     expect(() => run(s, { type: 'collection.update', collectionId: 'routes', termSearch: { taxonomyId: 'grade', termId: 'valais', description: 'x' } } as EditOperation)).toThrow(/no grouping "grade"/);
     expect(() => run(s, { type: 'collection.update', collectionId: 'routes', termSearch: { taxonomyId: 'massif', termId: 'eiger', description: 'x' } } as EditOperation)).toThrow(/no Massif term "eiger"/);

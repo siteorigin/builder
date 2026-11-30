@@ -53,6 +53,9 @@ export function postSeoEdit(entry: EntryDoc, change: PostSeoChange): PostSeoEdit
   }
 }
 
+/** The place the SEO view keeps a post's slug text under while it can't be saved; the writer asks after it. */
+export const seoSlugKey = (post: PostRef) => `seo:entry:${post.collectionId}:${post.entryId}:slug`;
+
 /**
  * Save an edit of `post`'s search settings made outside the post writer (the SEO view): written as the writer writes
  * its own, and when the writer holds that same post, followed by it as one of its own field changes, so its Publish
