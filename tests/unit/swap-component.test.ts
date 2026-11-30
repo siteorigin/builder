@@ -212,6 +212,67 @@ describe('instance.swapComponent', () => {
     expect(newErrors(s, r.state)).toEqual([]);
   });
 
+  it('carries cards and steps into tabs and back, with their words and actions (#2202)', () => {
+    const { s } = project();
+    const placed = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId: 'features.grid' }]);
+    const id = placed.results[0].nodeId as string;
+    const cards = Array.from({ length: 4 }, (_, i) => ({ id: `i_card${i}`, icon: '', title: `Card ${i}`, description: `About ${i}`, linkLabel: `More ${i}`, link: { type: 'url', target: `https://example.com/${i}` } }));
+    inst(placed.state, id).props.items = cards;
+    const r = swap(placed.state, id, { componentId: 'tabs.showcase' });
+    const tabs = inst(r.state, id).props.tabs as ListItem[];
+    expect(tabs.map((t) => t.id)).toEqual(cards.map((c) => c.id));
+    for (const [i, t] of tabs.entries())
+      expect(t).toMatchObject({ heading: `Card ${i}`, copy: [{ type: 'p', spans: [{ text: `About ${i}` }] }], actionLabel: `More ${i}`, actionLink: { type: 'url', target: `https://example.com/${i}` } });
+    expect(r.results[0]).toMatchObject({ dropped: [] });
+    expect(r.results[0].kept).toEqual(expect.arrayContaining(['Tabs']));
+    expect(newErrors(placed.state, r.state)).toEqual([]);
+    // And back: the tabs' headings, text and actions are the cards' again.
+    const back = inst(swap(r.state, id, { componentId: 'features.grid' }, true).state, id).props.items as ListItem[];
+    for (const [i, c] of back.entries()) expect(c).toMatchObject({ title: `Card ${i}`, description: `About ${i}`, linkLabel: `More ${i}`, link: { type: 'url', target: `https://example.com/${i}` } });
+
+    // Process steps become tabs the same way, and a card's description becomes a checklist point.
+    const steps = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId: 'content.steps' }]);
+    const sid = steps.results[0].nodeId as string;
+    const was = inst(steps.state, sid).props.steps as ListItem[];
+    const asTabs = inst(swap(steps.state, sid, { componentId: 'tabs.showcase' }, true).state, sid).props.tabs as ListItem[];
+    expect(asTabs.map((t) => t.heading)).toEqual(was.map((st) => st.title));
+    const asPoints = inst(swap(placed.state, id, { componentId: 'content.media' }, true).state, id).props.points as ListItem[];
+    expect(asPoints.map((p) => p.text)).toEqual(cards.map((c) => c.description));
+  });
+
+  it('carries a hero’s second action to the secondary link of content with an image, and back (#2202)', () => {
+    const { s, find } = project();
+    const id = find('hero.split');
+    Object.assign(inst(s, id).props, { primaryLabel: 'Book', primaryLink: { type: 'url', target: 'https://example.com/book' }, secondaryLabel: 'See work', secondaryLink: { type: 'url', target: 'https://example.com/work' } });
+    const r = swap(s, id, { componentId: 'content.media' });
+    expect(inst(r.state, id).props).toMatchObject({ actionLabel: 'Book', actionLink: { type: 'url', target: 'https://example.com/book' }, linkLabel: 'See work', link: { type: 'url', target: 'https://example.com/work' } });
+    expect(r.results[0].dropped).toEqual([]);
+    const back = swap(r.state, id, { componentId: 'cta.banner' }, true);
+    expect(inst(back.state, id).props).toMatchObject({ primaryLabel: 'Book', primaryLink: { type: 'url', target: 'https://example.com/book' }, secondaryLabel: 'See work', secondaryLink: { type: 'url', target: 'https://example.com/work' } });
+    // A design with one action takes the primary one, never the second.
+    const one = swap(s, id, { componentId: 'content.steps' }, true);
+    expect(inst(one.state, id).props).toMatchObject({ actionLabel: 'Book', actionLink: { type: 'url', target: 'https://example.com/book' } });
+  });
+
+  it('carries gallery and carousel captions into the descriptions of steps with pictures (#2202)', () => {
+    const { s } = project();
+    for (const [componentId, list] of [
+      ['media.gallery', 'images'],
+      ['media.carousel', 'slides']
+    ] as const) {
+      const placed = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId }]);
+      const id = placed.results[0].nodeId as string;
+      const items = Array.from({ length: 3 }, (_, i) => ({ id: `i_pic${i}`, image: { assetId: 'a1', alt: `Room ${i}` }, caption: `Caption ${i}` }));
+      inst(placed.state, id).props[list] = items;
+      const r = swap(placed.state, id, { componentId: 'content.steps-media' });
+      expect(r.results[0].dropped).toEqual([]);
+      const steps = inst(r.state, id).props.steps as ListItem[];
+      expect(steps.map((st) => st.id)).toEqual(items.map((it) => it.id));
+      expect(steps.map((st) => st.description)).toEqual(items.map((it) => it.caption));
+      expect(steps.map((st) => st.image)).toEqual(items.map((it) => it.image));
+    }
+  });
+
   it('moves a list’s collection connection to the list its items go to, and names the connection it drops (#2199)', () => {
     const { s: base, find } = project();
     const id = find('features.grid');
