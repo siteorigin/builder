@@ -429,7 +429,8 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   const nth = useMemo(() => {
     const seen = new Map<string, string[]>();
     for (const m of matches) {
-      const k = `${m.field.key}\u0000${m.part}`;
+      // A list's lines (opening periods) are one field: counted together.
+      const k = Array.isArray(m.field.value) ? m.field.key : `${m.field.key}\u0000${m.part}`;
       const ids = seen.get(k);
       if (ids) ids.push(m.id);
       else seen.set(k, [m.id]);

@@ -10,7 +10,7 @@ import { articleProblem, cleanBlocks, cleanSpans, isImageBlock, isTextBlock, spa
 import { collectionIndexRoutes } from '@shared/archives';
 import { renderedContent, type ContentSource, type RenderedContent } from '@generator/checks';
 import { applyOperations } from '@engine/apply';
-import { BUSINESS_DETAILS, says } from '@engine/business-details';
+import { BUSINESS_DETAILS, DETAIL_NAMES, detailTexts, says } from '@engine/business-details';
 import { normalizeImage, normalizeLink } from '@engine/values';
 import { childLists, displayName, itemLinkPairs } from '@engine/tree';
 import { partIdFor } from './model';
@@ -612,7 +612,7 @@ export function literalResult(m: ContentMatch, chosen: ContentMatch[], replaceme
     for (const x of chosen.filter((c) => c.field.key === m.field.key && c.part === part).sort((a, b) => b.start - a.start)) out = out.slice(0, x.start) + replacement + out.slice(x.end);
     return out;
   };
-  if (Array.isArray(v)) return /^h\d+$/.test(m.part) ? shownLines(v.map((line, i) => (typeof line === 'string' ? splice(line, `h${i}`) : line))) : undefined;
+  if (Array.isArray(v)) return /^h\d+$/.test(m.part) ? shownLines(v.flatMap((line, i) => (typeof line === 'string' ? splice(line, `h${i}`).split(/\r?\n/) : [line]))) : undefined;
   const text = m.part === 't' && typeof v === 'string' ? v : m.part === 'l' && typeof v === 'object' && typeof v?.target === 'string' ? (v.type === 'anchor' ? `#${v.target}` : v.target) : undefined;
   return text === undefined ? undefined : splice(text, m.part);
 }
@@ -979,9 +979,10 @@ function replaceIn(state: ProjectState, f: ContentField, matches: ContentMatch[]
   }
   if (!f.rich && Array.isArray(f.value)) {
     const lines = f.value;
-    const next = lines.map((line, i) => {
+    // A replacement on several lines makes as many periods, as Site details takes one to a line.
+    const next = lines.flatMap((line, i) => {
       const ms = byPart.get(`h${i}`);
-      return ms && typeof line === 'string' ? spliceText(line, ms, replacement) : line;
+      return ms && typeof line === 'string' ? spliceText(line, ms, replacement).split(/\r?\n/) : [line];
     });
     if (JSON.stringify(next) === JSON.stringify(lines)) return null;
     return { value: next, changes: [{ field: f, kind: 'text', before: shownLines(lines), after: shownLines(next) }], ids: [...byPart.values()].flat().map((m) => m.id) };
@@ -1183,14 +1184,24 @@ export function planReplace(state: ProjectState, chosen: ContentMatch[], replace
       unplanned(JSON.stringify(['site', 'identity', key]));
     }
   }
+  // Stored as Published by keeps them: each period checked once, so a period split in two never takes the list past
+  // what it holds while the periods it keeps fit.
+  if (identity.openingHours && asStored.ok) identity.openingHours = asStored.value?.openingHours ?? [];
+  // The header and footer follow the site's name and description, and the sections showing a detail follow it. A
+  // name or description that reads as a detail changing with it (old or new) would be carried on as the other, and
+  // stop following its own: refused, to be replaced one at a time.
+  if (Object.keys(identity).length && Object.keys(site).length && asStored.ok) {
+    const was = detailTexts(state.site);
+    const now = detailTexts({ ...state.site, identity: asStored.value });
+    const texts = [state.site.name, site.name, state.site.description, site.description].filter((t): t is string => typeof t === 'string' && !!t.trim());
+    const clash = BUSINESS_DETAILS.find((d) => was[d] !== now[d] && texts.some((t) => [was[d], now[d]].some((v) => !!v && says(d, t, v))));
+    if (clash) return { operations: [], changes: [], error: `Replacing would change the site’s name or description and its ${DETAIL_NAMES[clash]} together while they read the same, so the header and footer could follow the wrong one. Replace them one at a time.`, skipped };
+  }
   // The publisher's details change before the site's name, so a header a rename gives the new name is never read as
-  // an old address or number the details' change carries on. A site named as one of those details is renamed first
-  // instead, so its header is not carried on as that detail and taken for words of its own by the rename.
+  // an old detail the details' change carries on.
   const siteOps: EditOperation[] = [];
-  const named = site.name !== undefined && BUSINESS_DETAILS.some((d) => d !== 'openingHours' && Object.hasOwn(identity, d) && typeof state.site.identity?.[d] === 'string' && says(d, state.site.name, state.site.identity[d]!));
-  if (Object.keys(site).length && named) siteOps.push({ type: 'site.update', ...site });
   if (Object.keys(identity).length) siteOps.push({ type: 'site.update', identity });
-  if (Object.keys(site).length && !named) siteOps.push({ type: 'site.update', ...site });
+  if (Object.keys(site).length) siteOps.push({ type: 'site.update', ...site });
   operations.unshift(...siteOps);
   // A change of the publisher's details carries into the sections that show them, their links too (#1368): a link
   // kept alongside a chosen text is kept as that change leaves it, not as it was before.

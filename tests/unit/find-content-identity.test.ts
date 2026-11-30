@@ -92,37 +92,55 @@ describe('Find and replace in Published by (#2172)', () => {
     expect(street.plan.operations).toEqual([{ type: 'site.update', identity: { address: 'Karl Johans gate 2, 0158 Oslo, Norway' } }]);
   });
 
-  it('changes the publisher’s details before renaming the site, so a header given the new name is not taken for the old address', () => {
-    const s = createStarterState('business', 'Studio 1', false);
+  it('changes the publisher’s details before renaming the site, and the header goes on following the name', () => {
+    const s = business();
     const brand = (st: ProjectState) => (st.site.shell.header.nodes[st.site.shell.header.rootIds[0]] as InstanceNode).props.siteName;
-    expect(brand(s)).toBe('Studio 1');
-    const t = applyOperations(s, [{ type: 'site.update', identity: { address: 'Studio 11' } }]).state;
-    const chosen = findContent(t, '1').filter((m) => m.field.owner.kind === 'site' && m.field.label !== 'Default description');
-    expect(chosen.map((m) => m.field.label)).toEqual(['Site name', 'Address', 'Address']);
-    const { plan, after } = replaced(t, chosen, '11');
+    const chosen = findContent(s, 'quill').filter((m) => m.field.label === 'Site name' && m.field.owner.kind === 'site' || m.field.setting?.kind === 'identity');
+    expect(chosen.map((m) => m.field.label)).toEqual(['Site name', 'Name', 'Email']);
+    const { plan, after } = replaced(s, chosen, 'Tide');
     expect(plan.operations.slice(0, 2)).toEqual([
-      { type: 'site.update', identity: { address: 'Studio 1111' } },
-      { type: 'site.update', name: 'Studio 11' }
+      { type: 'site.update', identity: { name: 'Tide Harbour AS', email: 'post@Tide.example' } },
+      { type: 'site.update', name: 'Tide Harbour' }
     ]);
-    expect(after.site.name).toBe('Studio 11');
-    expect(after.site.identity?.address).toBe('Studio 1111');
-    expect(brand(after)).toBe('Studio 11');
+    expect([after.site.name, brand(after), new Set(mailLinks(after))]).toEqual(['Tide Harbour', 'Tide Harbour', new Set(['post@Tide.example'])]);
+    expect(brand(applyOperations(after, [{ type: 'site.update', name: 'Saltmarsh' }]).state)).toBe('Saltmarsh');
   });
 
-  it('renames first a site named as the address that changes with it, so its header goes on following the name', () => {
-    const s = createStarterState('business', 'Studio 11', false);
-    const brand = (st: ProjectState) => (st.site.shell.header.nodes[st.site.shell.header.rootIds[0]] as InstanceNode).props.siteName;
-    const t = applyOperations(s, [{ type: 'site.update', identity: { address: 'Studio 11' } }]).state;
-    const chosen = findContent(t, '1').filter((m) => m.field.owner.kind === 'site' && m.field.label !== 'Default description');
-    expect(chosen.map((m) => m.field.label)).toEqual(['Site name', 'Site name', 'Address', 'Address']);
-    const { plan, after } = replaced(t, chosen, '2');
-    expect(plan.operations.slice(0, 2)).toEqual([
-      { type: 'site.update', name: 'Studio 22' },
-      { type: 'site.update', identity: { address: 'Studio 22' } }
-    ]);
-    expect([after.site.name, after.site.identity?.address, brand(after)]).toEqual(['Studio 22', 'Studio 22', 'Studio 22']);
-    // Still the site's name, not words of the header's own: the next rename carries into it.
-    expect(brand(applyOperations(after, [{ type: 'site.update', name: 'Tide' }]).state)).toBe('Tide');
+  it('refuses changing the site’s name or description together with a detail that reads the same, before or after', () => {
+    const settings = (st: ProjectState, q: string, labels: string[]) => findContent(st, q).filter((m) => m.field.owner.kind === 'site' && labels.includes(m.field.label));
+    const refusal = /site’s name or description and its (address|opening hours) together .* Replace them one at a time\./;
+    // The new name reads as the old address: the address's change would carry into the renamed header.
+    const s1 = applyOperations(createStarterState('business', 'Studio 1', false), [{ type: 'site.update', identity: { address: 'Studio 11' } }]).state;
+    expect(planReplace(s1, settings(s1, '1', ['Site name', 'Address']), '11')).toMatchObject({ operations: [], error: expect.stringMatching(refusal) });
+    // The old name reads as the old address: the address's change would carry the header off the name.
+    const s2 = applyOperations(createStarterState('business', 'Studio 11', false), [{ type: 'site.update', identity: { address: 'Studio 11' } }]).state;
+    expect(planReplace(s2, settings(s2, '1', ['Site name', 'Address']), '2')).toMatchObject({ operations: [], error: expect.stringMatching(refusal) });
+    // The description, which a footer can follow, as the address.
+    const s3 = applyOperations(s2, [{ type: 'site.update', name: 'Harbour', description: 'Studio 11' }]).state;
+    expect(planReplace(s3, settings(s3, '1', ['Default description', 'Address']), '2')).toMatchObject({ operations: [], error: expect.stringMatching(refusal) });
+    // The name as the opening hours read in the site's language.
+    const s4 = applyOperations(createStarterState('business', 'Monday, 9:30am – 5pm', false), [{ type: 'site.update', identity: { kind: 'LocalBusiness', openingHours: ['Mo 09:30-17:00'] } }]).state;
+    expect(planReplace(s4, settings(s4, '30', ['Site name', 'Opening hours']), '45')).toMatchObject({ operations: [], error: expect.stringMatching(refusal) });
+    // One at a time, each goes through.
+    expect(planReplace(s2, settings(s2, '1', ['Address']), '2').error).toBeUndefined();
+    expect(planReplace(s2, settings(s2, '1', ['Site name']), '2').error).toBeUndefined();
+  });
+
+  it('makes two opening periods of a replacement on two lines, kept within what the list holds', () => {
+    const s = business();
+    const { after } = replaced(s, publishedBy(findContent(s, 'Mo-Fr 09:00-17:00')), 'Mo-Th 09:00-17:00\nFr 09:00-14:00');
+    expect(after.site.identity?.openingHours).toEqual(['Mo-Th 09:00-17:00', 'Fr 09:00-14:00', 'Sa 10:00-14:00']);
+    const first = publishedBy(findContent(s, 'Mo-Fr 09:00-17:00'));
+    expect(literalResult(first[0], first, 'Mo-Th 09:00-17:00\nFr 09:00-14:00')).toBe('Mo-Th 09:00-17:00 / Fr 09:00-14:00 / Sa 10:00-14:00');
+    // Fourteen periods, one split into two it already has: still fourteen once each is kept once.
+    const days = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
+    const full = applyOperations(s, [{ type: 'site.update', identity: { openingHours: [...days.map((d) => `${d} 09:00-12:00`), ...days.map((d) => `${d} 13:00-17:00`)] } }]).state;
+    const mo = publishedBy(findContent(full, 'Mo 09:00-12:00'));
+    const plan = planReplace(full, mo, 'Mo 09:00-12:00\nMo 13:00-17:00');
+    expect(plan.error).toBeUndefined();
+    const hours = applyOperations(full, plan.operations).state.site.identity?.openingHours;
+    expect(hours).toHaveLength(14);
+    expect(hours?.slice(0, 2)).toEqual(['Mo 09:00-12:00', 'Mo 13:00-17:00']);
   });
 
   it('removes an opening period replaced with nothing, reviewed as a change of the hours, and one written as another is kept once', () => {
