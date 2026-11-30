@@ -935,10 +935,17 @@ export function asksForSource(text: string, state?: ProjectState): boolean {
  * a new page for every team member", "give each one its own page"), never one page per language: that is a translation.
  */
 export function asksForPagePerItem(text: string): boolean {
-  const notLanguages = String.raw`(?!(?:(?:one\s+)?of\s+)?(?:the\s+|our\s+|my\s+)?(?:supported\s+|site'?s?\s+)?(?:languages?|locales?|translations?)\b)`;
-  const perItem = new RegExp(String.raw`\b(?:add|create|make|build|generate|set\s+up|give)\s+(?:(?:me|us|them)\s+)?(?:(?:a|one|new|own|separate|individual|custom|dedicated|detail|profile|single)\s+){0,4}pages?\s+(?:for\s+(?:each|every|all)\s+|per\s+)${notLanguages}[\p{L}\p{N}]`, 'iu');
-  if (perItem.test(text)) return true;
-  return new RegExp(String.raw`\b(?:each|every)\b(?:(?!\b(?:languages?|locales?|translations?)\b)[^.?!\n]){0,40}?\b(?:its|their)\s+own\s+(?:(?:detail|profile|separate|individual)\s+)?pages?\b`, 'iu').test(text);
+  const languages = String.raw`(?:languages?|locales?|translations?)\b`;
+  // "for each language", "for each of our supported languages", "per target language".
+  const notLanguages = String.raw`(?!(?:(?:one\s+)?of\s+)?(?:the\s+|our\s+|my\s+|your\s+)?(?:[\p{L}'-]+\s+)?${languages})`;
+  const kind = String.raw`(?:a|an|one|new|own|separate|individual|custom|dedicated|detail|profile|single)`;
+  // "add a page for each one of these", "create pages for every member", "a page per service".
+  const perItem = new RegExp(String.raw`\b(?:(?:add|create|make|build|generate|set\s+up|give)\s+(?:(?:me|us|them)\s+)?(?:${kind}\s+){0,4}|${kind}\s+(?:${kind}\s+){0,3})pages?\s+(?:for\s+(?:each|every)\s+|per\s+)${notLanguages}[\p{L}\p{N}]`, 'iu');
+  // "give each one its own page", "each member a page of their own".
+  const own = new RegExp(String.raw`\b(?:each|every)\b(?:(?!\b${languages})[^.?!\n]){0,40}?\b(?:(?:its|their)\s+own\s+(?:(?:detail|profile|separate|individual)\s+)?pages?|pages?\s+of\s+(?:its|their)\s+own)\b`, 'iu');
+  // "turn these cards into individual pages".
+  const into = /\b(?:into|as)\s+(?:(?:their|its)\s+own|separate|individual|detail|profile)\s+pages\b/i;
+  return perItem.test(text) || own.test(text) || into.test(text);
 }
 
 /**
@@ -1303,8 +1310,10 @@ function runTools(opts: {
     const lists = pageId && (!focused || opts.collectionRequest) ? connectListTools(state, { kind: 'page', id: pageId }) : [];
     return { tools: [upsert, ...seo, ...own, ...content, ...updates, ...lists, ...entryReads(state)], mode: 'page', focused, code: codeEnabled };
   }
-  // Widened from a section that lists items (#2536), the run may be asked to move them into a collection.
-  const defines = !focused || !!opts.collectionRequest || selectionHasList(state, opts.widened);
+  const collections = !focused || !!opts.collectionRequest;
+  // Widened from a section that lists items (#2536), the run may be asked to move them into a collection: a small one
+  // gets the tools that make, fill and show one, and the collection's layouts only once the request asks about one.
+  const defines = collections || selectionHasList(state, opts.widened);
   const macros: ToolDefinition[] = [
     { name: 'upsert_page_with_sections', ...describeUpsert(!!opts.blockRequest), parameters: upsertToolSchema(state, undefined, focused, !!opts.blockRequest) },
     // A focused run's site tools also set the site settings a large model sends as operations (#1950).
@@ -1323,7 +1332,7 @@ function runTools(opts: {
     // naming any collection (#1952): tools first offered once one exists read to a model as tools it never has.
     ...(defines ? [defineCollectionTool(), ...connectListTools(state, undefined, true)] : []),
     // A collection's index and entry pages are its layouts', changed with their own tools (#1408).
-    ...(defines ? siteLayoutTools(state, focused, true) : []),
+    ...(collections ? siteLayoutTools(state, focused, true) : []),
     ...entryWrite(state, defines),
     ...entryReads(state, defines),
     // How a connected source's records become entries: a small model gets these when the request asks about a source.

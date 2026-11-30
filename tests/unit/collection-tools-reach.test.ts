@@ -507,11 +507,34 @@ describe('a request for a page for each item of a list (#2536)', () => {
   it('reads the generic ways of asking for one, in a project with no collection', () => {
     const state = plain();
     expect(Object.keys(state.collections ?? {})).toEqual([]);
-    for (const text of ['hey, please add a page for each one of these', 'Create a new page for every team member', 'make one page per card', 'Add separate pages for each of them', 'Give each person their own profile page', 'Can each service have its own page?', 'Set up a detail page for every project'])
+    for (const text of [
+      'hey, please add a page for each one of these',
+      'Create a new page for every team member',
+      'make one page per card',
+      'Add separate pages for each of them',
+      'Give each person their own profile page',
+      'Can each service have its own page?',
+      'Set up a detail page for every project',
+      'A page per service, please',
+      'Turn these cards into individual pages',
+      'Give each one a page of its own'
+    ])
       expect([asksForPagePerItem(text), asksForCollection(text, state)], text).toEqual([true, true]);
     // One page, a list on a page, or a page per language is not.
-    for (const text of ['Add a page', 'Add a page with a card for each service', 'Create a page for each language', 'Add a page for each of the supported languages', 'Make a page per locale', 'Each card links to the contact page', 'Add an about page for the team'])
-      expect(asksForPagePerItem(text), text).toBe(false);
+    for (const text of [
+      'Add a page',
+      'Add a page with a card for each service',
+      'Add a page for all our FAQs',
+      'Create a page for each language',
+      'Create a page for each target language',
+      'Add a page for each of the supported languages',
+      'Make a page per locale',
+      'Can each language have its own page?',
+      'Show six items per page',
+      'Each card links to the contact page',
+      'Add an about page for the team'
+    ])
+      expect([asksForPagePerItem(text), asksForCollection(text, state)], text).toEqual([false, false]);
   });
 
   it.each(small)('offers %s define_collection and connect_collection_list for one, widened from the Team grid or not', (_, capabilities) => {
@@ -520,6 +543,9 @@ describe('a request for a page for each item of a list (#2536)', () => {
       const offered = names({ capabilities, ...opts }, state);
       expect(offered, JSON.stringify(opts)).toEqual(expect.arrayContaining(['define_collection', 'connect_collection_list', 'upsert_collection_entry']));
     }
+    // Widened from the grid alone, its window keeps room: a collection's layouts wait for a request about one.
+    expect(names({ capabilities, collectionRequest: true }, state)).toContain('edit_collection_layout');
+    expect(names({ capabilities, widened: target(state, about(state).grid) }, state)).not.toContain('edit_collection_layout');
     // Neither the words nor the section: a small run keeps its window for pages.
     expect(names({ capabilities }, state)).not.toContain('define_collection');
   });
@@ -536,12 +562,26 @@ describe('a request for a page for each item of a list (#2536)', () => {
     (emptied.pages[page.id].nodes[grid] as InstanceNode).props.people = [];
     expect(selectionHasList(emptied, target(emptied, grid))).toBe(false);
     expect(names({ widened: target(emptied, grid) }, emptied)).not.toContain('define_collection');
+    // One with no list of its own shows the component's default people.
+    const defaults = structuredClone(state);
+    delete (defaults.pages[page.id].nodes[grid] as InstanceNode).props.people;
+    expect(selectionHasList(defaults, target(defaults, grid))).toBe(true);
+    // An emptied list already shown from a collection lists that collection's entries.
+    const connected = structuredClone(emptied);
+    (connected.pages[page.id].nodes[grid] as InstanceNode).listSources = { people: { query: { collectionId: 'team' }, fields: [] } } as unknown as InstanceNode['listSources'];
+    expect(selectionHasList(connected, target(connected, grid))).toBe(true);
+    // A feed (posts filling a section by themselves) is no list of items to move, whatever rows it stored.
+    const fed = structuredClone(state);
+    fed.components['foundation.team.grid'].properties.people = { ...fed.components['foundation.team.grid'].properties.people, feed: 'articles' } as never;
+    expect(selectionHasList(fed, target(fed, grid))).toBe(false);
   });
 
   it('never offers them to a run limited to the selection or one page', () => {
     const state = plain();
     const { grid, page } = about(state);
-    expect(names({ selection: target(state, grid), collectionRequest: true }, state)).not.toContain('define_collection');
-    expect(names({ page: { route: page.route }, collectionRequest: true }, state)).not.toContain('define_collection');
+    for (const opts of [{ selection: target(state, grid) }, { page: { route: page.route } }]) {
+      const offered = names({ ...opts, collectionRequest: true }, state);
+      for (const name of ['define_collection', 'connect_collection_list', 'upsert_collection_entry']) expect(offered, `${Object.keys(opts)[0]} ${name}`).not.toContain(name);
+    }
   });
 });
