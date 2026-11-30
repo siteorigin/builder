@@ -219,11 +219,27 @@ function tally(resources: readonly SampledResource[]) {
   return { totals, counts };
 }
 
+/** Names as a message lists them: “A”, “A” or “B”, “A”, “B” or “C”. */
+const quotedNames = (names: readonly string[]) => {
+  const q = names.map((n) => `“${n}”`);
+  return q.length > 1 ? `${q.slice(0, -1).join(', ')} or ${q[q.length - 1]}` : (q[0] ?? '');
+};
+
 /**
  * A page's part of the report from what its visit downloaded and showed. `assetFor` names the library picture a file
- * of the website's is (or is a copy of), so a finding can say which picture to change.
+ * of the website's is (or is a copy of), so a finding can say which picture to change. `sizesBy` names the project's
+ * own code components that write a picture's `sizes` (null: none written), for the author to change (#2341). Every other
+ * picture's sizes is written by SiteOrigin Builder (a theme's section, an element, an archive, an article), which
+ * neither the author nor the assistant can change, so a mismatch there is not reported, and its file, chosen by that
+ * sizes, is not blamed either.
  */
-export function pagePerformance(route: string, title: string, sample: PageSample, assetFor: (url: string) => string | undefined = () => undefined): PagePerformance {
+export function pagePerformance(
+  route: string,
+  title: string,
+  sample: PageSample,
+  assetFor: (url: string) => string | undefined = () => undefined,
+  sizesBy: (sizes: string | null) => readonly string[] = () => []
+): PagePerformance {
   const { totals, counts } = tally(sample.resources);
   const findings: PerformanceFinding[] = [];
   const at = (url: string) => {
@@ -295,11 +311,19 @@ export function pagePerformance(route: string, title: string, sample: PageSample
       const ratio = img.slotWidth / img.neededWidth;
       if (ratio > SIZES_OVER || ratio < SIZES_UNDER) {
         sizesTooWide = ratio > SIZES_OVER;
+        const writers = sizesBy(img.sizes);
+        // Not the author's to change: the copy the browser chose follows that sizes, so the file is not said to be the
+        // wrong width either.
+        if (!writers.length) continue;
+        const chose = `so browsers choose a ${sizesTooWide ? 'larger copy than it needs' : 'copy too small for it'}`;
+        const window = `${px(img.slotWidth)} at a ${PERFORMANCE_VIEWPORT.width}px window`;
         findings.push({
           code: 'PERF_SIZES_MISMATCH',
           severity: 'warning',
           route,
-          message: `${name} shows ${px(img.neededWidth)} wide, but its sizes${img.sizes ? ` (${img.sizes.slice(0, 120)})` : ''} says ${px(img.slotWidth)} at a ${PERFORMANCE_VIEWPORT.width}px window, so browsers choose a ${sizesTooWide ? 'larger copy than it needs' : 'copy too small for it'}.`,
+          message: img.sizes
+            ? `${name} shows ${px(img.neededWidth)} wide, but the sizes the code component ${quotedNames(writers)} writes for it (${img.sizes.slice(0, 120)}) says ${window}, ${chose}.`
+            : `${name} shows ${px(img.neededWidth)} wide, but the code component ${quotedNames(writers)} writes no sizes for it, which browsers take as ${window}, ${chose}.`,
           ...at(img.url)
         });
       }

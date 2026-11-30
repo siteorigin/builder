@@ -7,7 +7,7 @@ import { markdownMirrorRoute } from '@shared/llms';
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants, existsSync, lstatSync, promises as fs, readdirSync, statSync, type Dirent } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:path';
-import type { AssetRecord, NodeTree, PageDoc, ProjectState, RedirectHost, SourceDoc } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, NodeTree, PageDoc, ProjectState, RedirectHost, SourceDoc } from '@shared/types';
 import { documentFormat } from '@shared/document-files';
 import { audioFormat } from '@shared/audio-files';
 import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video-files';
@@ -2594,6 +2594,57 @@ export function routeCodeComponents(live: ProjectState, route: string): Array<{ 
     .filter((d) => d?.kind === 'code' && d.owner === 'project')
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((d) => ({ name: d.name, file: defFile(d) }));
+}
+
+/** Whether `source` writes `value` whole as a string, in any of JavaScript's quotes (an attribute's value is one too). */
+const quotesWhole = (source: string, value: string) => ['"', "'", '`'].some((q) => source.includes(`${q}${value}${q}`));
+
+/**
+ * Whether a code component's source shows a picture through the website's picture helper (the runtime's Image.svelte)
+ * without saying its sizes, which the helper then writes as 100vw. A spread may pass one, and says nothing.
+ */
+function helperWithoutSizes(source: string): boolean {
+  const names = [...source.matchAll(/\bimport\s+([A-Za-z_$][\w$]*)\s+from\s+['"][^'"]*\/Image\.svelte['"]/g)].map((m) => m[1].replace(/\$/g, '\\$'));
+  return names.some((name) => [...source.matchAll(new RegExp(`<${name}\\b([^>]*)>`, 'g'))].some((m) => !/(?:^|\s)sizes\s*=|\{\s*sizes\s*\}|\{\s*\.\.\./.test(m[1])));
+}
+
+/** Every string in a placement's properties, however deep (a list's items, a link's parts). */
+function stringsIn(value: unknown, out: Set<string>, depth = 0): void {
+  if (typeof value === 'string') out.add(value);
+  else if (value && typeof value === 'object' && depth < 8) for (const v of Object.values(value)) stringsIn(v, out, depth + 1);
+}
+
+/**
+ * Who wrote the `sizes` a picture the website shows at `route` carries (#2341): the names of the project's own code
+ * components shown there whose code writes it, for the author to change. That is a value their source writes whole as a
+ * string, or one a placement of theirs on the page is given; no sizes at all from one that writes a srcset of its own;
+ * and the 100vw the picture helper writes for one that shows a picture through it without a sizes. Anything else (a
+ * theme's section, an element, an archive, an article) is SiteOrigin Builder's markup, and names nobody: a sizes a
+ * component builds from parts it does not write whole is not known as its own either, so it is never said to be.
+ */
+export function routeSizesWriters(live: ProjectState, route: string): (sizes: string | null) => string[] {
+  const trees = routeTrees(live, route);
+  const rendered = definitionsRenderedBy(live, trees);
+  const writers = [...rendered]
+    .map((id) => live.components[id])
+    .filter((d) => d?.kind === 'code' && d.owner === 'project' && typeof d.source === 'string')
+    .sort((a, b) => a.name.localeCompare(b.name));
+  if (!writers.length) return () => [];
+  const ids = new Set(writers.map((d) => d.id));
+  // What each is given where the page places it: in the page's trees, or in the designs those place.
+  const given = new Map<string, Set<string>>();
+  for (const tree of [...trees, ...[...rendered].flatMap((id) => (live.components[id]?.tree ? [live.components[id].tree!] : []))])
+    for (const n of Object.values(tree.nodes))
+      if (n.kind === 'instance' && ids.has(n.definitionId)) {
+        if (!given.has(n.definitionId)) given.set(n.definitionId, new Set());
+        stringsIn(n.props, given.get(n.definitionId)!);
+      }
+  const writes = (d: ComponentDefinition, sizes: string | null): boolean => {
+    const source = d.source!;
+    if (sizes === null) return /<(?:img|source)\b[^>]*\bsrcset\b/i.test(source);
+    return quotesWhole(source, sizes) || !!given.get(d.id)?.has(sizes) || (sizes.trim() === '100vw' && helperWithoutSizes(source));
+  };
+  return (sizes) => writers.filter((d) => writes(d, sizes)).map((d) => d.name);
 }
 
 /** A page of the website as a message names it: its title and address, or its address alone. */
