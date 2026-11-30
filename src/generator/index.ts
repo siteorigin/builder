@@ -4531,6 +4531,11 @@ function designRowsExpr(schema: ListProp, rctx: ResolveContext, query: EntryQuer
 }
 
 export function generateManagedComponent(state: ProjectState, def: ComponentDefinition, opts: GenerateOptions, standalone?: EmitCtx['standalone']): string {
+  // One run, also when asked for alone: what every node asks of the whole site is worked out once (perRun).
+  return inGenerationRun(() => managedComponent(state, def, opts, standalone));
+}
+
+function managedComponent(state: ProjectState, def: ComponentDefinition, opts: GenerateOptions, standalone?: EmitCtx['standalone']): string {
   const file = defFile(def);
   // A collection loop in a design shows the same entries wherever the design is placed: its rows are written in.
   const { tree, loops } = prepareLoops(state, def.tree!, { state }, true);
@@ -4832,6 +4837,10 @@ export function breadcrumbContext(state: ProjectState, tree: NodeTree, steps: (s
 }
 
 export function generatePage(state: ProjectState, page: PageDoc, opts: GenerateOptions): string {
+  return inGenerationRun(() => pageSource(state, page, opts));
+}
+
+function pageSource(state: ProjectState, page: PageDoc, opts: GenerateOptions): string {
   const file = pageFile(page);
   const { tree, loops } = prepareLoops(state, page, { state, pageId: page.id });
   const ctx: EmitCtx = {
@@ -6656,7 +6665,7 @@ function shellTools(state: ProjectState): { header: ReadonlyMap<string, string>;
 /** The library alone (see addLibrary), as generateProject makes it, without the routes that use it. */
 export function generateLibrary(state: ProjectState, opts: GenerateOptions = {}): FileMap {
   const files: FileMap = new Map();
-  addLibrary(state, opts, files, (_key, make) => make(state));
+  inGenerationRun(() => addLibrary(state, opts, files, (_key, make) => make(state)));
   return files;
 }
 

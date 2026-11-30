@@ -11,7 +11,9 @@ import { applyOperations } from '@engine/apply';
 import { GenerationCache } from '@generator/cache';
 import { designAppear } from '@engine/tree';
 import { installComponent } from '@engine/install';
-import { RUNTIME_DIR, STYLES_DIR, defFile, generateProject, pageFile, publishedState } from '@generator/index';
+import { RUNTIME_DIR, STYLES_DIR, defFile, generateManagedComponent, generateProject, pageFile, publishedState } from '@generator/index';
+import { generateComponentPreview } from '@generator/preview';
+import { countSiteEntryWalks } from '@shared/collections';
 import { APPEAR_FILE, usesAppear } from '@generator/appear';
 import { compile } from 'svelte/compiler';
 import { projectDesign } from './fixtures/packs';
@@ -500,7 +502,7 @@ describe('entrances on collection layouts (#2309)', () => {
       { type: 'collection.update', collectionId: 'notes', archiveTemplate: 'start' }
     ]);
   }
-  const entry = (s: ProjectState, draft = false) => apply(s, [{ type: 'entry.create', collectionId: 'notes', entryId: 'en_one', title: 'One', publishedAt: '2026-01-12', draft }]);
+  const entry = (s: ProjectState, draft = false) => apply(s, [{ type: 'entry.create', collectionId: 'notes', entryId: 'en_first', title: 'One', publishedAt: '2026-01-12', draft }]);
   /** A stack that lifts in, in a new section of one of the layouts. */
   function lifting(s: ProjectState, kind: Layout): ProjectState {
     const layout: OwnerRef = { kind, id: 'notes' };
@@ -570,6 +572,61 @@ describe('entrances on collection layouts (#2309)', () => {
     still(apply(s, [appear(layout, placed, 'none')]));
   });
 
+  it.each([
+    ['entry pages alone', { detail: true, archive: false }],
+    ['an index of ready-made cards alone', { detail: true, archive: true }]
+  ])('counts the shared header on a collection with %s', (_, pages) => {
+    let s = apply(createStarterState('blank', 'Blank', false), [{ type: 'collection.create', collectionId: 'notes', name: 'Notes', kind: 'editorial', route: '/notes/', pages }]);
+    // Without an entry there is a page only where there is an index.
+    if (!pages.archive) s = entry(s);
+    s = placeOn(s, { kind: 'shell', id: 'header' }, projectDesign(s, BANNER));
+    s = apply(s, [appear({ kind: 'shell', id: 'header' }, s.site.shell.header.rootIds.at(-1)!, 'fade')]);
+    s = apply(s, s.site.pageOrder.map((pageId): EditOperation => ({ type: 'page.update', pageId, showHeader: false })));
+    expect(usesAppear(s)).toBe(true);
+    expect(generateProject(s).has(runtime)).toBe(true);
+  });
+
+  it('counts a design a shown layout places after one no page is written from, in a later collection', () => {
+    let s = notes({ detail: true, archive: false });
+    const def = projectDesign(s, BANNER);
+    // Notes has no entry, so its layout is shown nowhere; Work's index is a page from the start.
+    s = placeOn(s, { kind: 'template', id: 'notes' }, def);
+    s = apply(s, [
+      appear({ kind: 'component', id: def.id }, s.components[def.id].tree!.rootIds[0], 'fade'),
+      { type: 'collection.create', collectionId: 'work', name: 'Work', kind: 'editorial', route: '/work/' },
+      { type: 'collection.update', collectionId: 'work', archiveTemplate: 'start' }
+    ]);
+    still(s);
+    s = placeOn(s, { kind: 'archive', id: 'work' }, s.components[def.id]);
+    expect(usesAppear(s)).toBe(true);
+    expect(generateProject(s).has(runtime)).toBe(true);
+  });
+
+  it('reads the entries only for a layout that holds an entrance, and once for a whole preview', () => {
+    let s = entry(notes());
+    const def = projectDesign(s, FEATURES);
+    s = placeOn(s, owner(s), def);
+    let walks = 0;
+    const counted = (run: () => unknown) => {
+      walks = 0;
+      countSiteEntryWalks(() => walks++);
+      try {
+        run();
+      } finally {
+        countSiteEntryWalks(null);
+      }
+      return walks;
+    };
+    expect(counted(() => usesAppear(s))).toBe(0);
+    s = lifting(s, 'template');
+    const once = counted(() => usesAppear(s));
+    expect(once).toBe(1);
+    // The design's many containers each ask whether the site has entrances.
+    expect(counted(() => generateManagedComponent(s, s.components[def.id], {}))).toBeLessThanOrEqual(once + 1);
+    const plain = counted(() => generateComponentPreview(entry(notes()), { componentId: 'layout.section' }));
+    expect(counted(() => generateComponentPreview(s, { definitionId: def.id }))).toBeLessThanOrEqual(plain + once + 1);
+  });
+
   it('turns the observer on and off again across cached runs', () => {
     const cache = new GenerationCache();
     const run = (s: ProjectState, on: boolean) => {
@@ -580,10 +637,19 @@ describe('entrances on collection layouts (#2309)', () => {
       expect(files.get('src/routes/+layout.svelte')!.includes('observeAppear')).toBe(on);
       expect(files.get(`${STYLES_DIR}/site.css`)!.includes('so-appear-wait')).toBe(on);
     };
-    const lifted = lifting(entry(notes()), 'template');
-    run(entry(notes()), false);
+    const plain = entry(notes());
+    const lifted = lifting(plain, 'template');
+    run(plain, false);
     run(lifted, true);
-    run(publishedState(apply(lifted, [{ type: 'entry.update', collectionId: 'notes', entryId: 'en_one', draft: true }])), false);
+    run(publishedState(apply(lifted, [{ type: 'entry.update', collectionId: 'notes', entryId: 'en_first', draft: true }])), false);
     run(lifted, true);
+    // The index layout's entrance follows whether the collection has an index.
+    const indexed = lifting(plain, 'archive');
+    const files = () => generateProject(indexed, {}, cache);
+    expect(files().get(page.archive)).toContain('data-appear="lift"');
+    const gone = apply(indexed, [{ type: 'collection.update', collectionId: 'notes', pages: { detail: true, archive: false } }]);
+    expect(generateProject(gone, {}, cache)).toEqual(generateProject(gone));
+    expect(generateProject(gone, {}, cache).has(runtime)).toBe(false);
+    expect(files().has(runtime)).toBe(true);
   });
 });

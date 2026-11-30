@@ -224,7 +224,7 @@ function entranceTaker(state: ProjectState, defId: string): ComponentDefinition 
  */
 export function usesAppear(state: ProjectState): boolean {
   // Each design once for each way it is reached: with its root's own entrance turned off by its placement, or not.
-  const seen = new Set<string>();
+  const seen = new Map<string, boolean>();
   const holds = (tree: NodeTree | undefined, rootOff = false): boolean => {
     const rootId = rootOff ? tree?.rootIds[0] : undefined;
     for (const n of Object.values(tree?.nodes ?? {})) {
@@ -239,24 +239,35 @@ export function usesAppear(state: ProjectState): boolean {
   };
   const placesAppear = (defId: string, rootOff: boolean): boolean => {
     const key = `${rootOff ? 'off' : 'on'}:${defId}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
+    const known = seen.get(key);
+    if (known !== undefined) return known;
+    // A design that leads back to itself finds nothing new there.
+    seen.set(key, false);
     const def = state.components[defId];
     if (!def) return false;
-    if (def.kind === 'code') return (typeof def.source === 'string' && CODE_ENTRANCE.test(def.source)) || (def.dependencies ?? []).some((d) => placesAppear(d, false));
-    return holds(def.tree, rootOff);
+    const found =
+      def.kind === 'code'
+        ? (typeof def.source === 'string' && CODE_ENTRANCE.test(def.source)) || (def.dependencies ?? []).some((d) => placesAppear(d, false))
+        : holds(def.tree, rootOff);
+    seen.set(key, found);
+    return found;
   };
   const pages = state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id)).map((id) => state.pages[id]);
-  // The collections' layouts the site writes pages from (as siteShowsCode in ./checks reads them). Only these are
-  // walked: a design met once is not walked again (`seen`), so a layout no page shows must not be the one to meet it.
-  const entryCollections = [...new Set(siteEntries(state).map((e) => e.collection.settings.id))];
-  const archived = [...new Set(derived(state, 'archivePages', archivePages).map((p) => p.collectionId))];
-  const layouts = [
-    ...entryCollections.map((id) => state.collections[id].settings.template),
-    ...archived.map((id) => state.collections[id].settings).filter(hasArchiveLayout).map((settings) => settings.archiveTemplate)
-  ];
-  // An entry's page and an archive page always show both shared parts.
-  const collectionPages = entryCollections.length > 0 || archived.length > 0;
-  const shell = (['header', 'footer'] as const).filter((part) => collectionPages || pages.some((p) => showsPart(p, part))).map((part) => state.site.shell[part]);
-  return [...pages, ...shell, ...layouts].some((tree) => holds(tree));
+  const parts = ['header', 'footer'] as const;
+  const onPages = parts.filter((part) => pages.some((p) => showsPart(p, part)));
+  if ([...pages, ...onPages.map((part) => state.site.shell[part])].some((tree) => holds(tree))) return true;
+  // The rest only a collection's pages can show: its entry layout while an entry has a page, its archive layout while
+  // an archive page shows it, and a shared part no page shows (those pages always show both). Which pages there are is
+  // read from every entry, so it is asked only for what holds an entrance.
+  let entryIds: Set<string> | undefined;
+  let archiveIds: Set<string> | undefined;
+  const withEntries = () => (entryIds ??= new Set(siteEntries(state).map((e) => e.collection.settings.id)));
+  const withArchives = () => (archiveIds ??= new Set(derived(state, 'archivePages', archivePages).map((p) => p.collectionId)));
+  const inLayout = Object.entries(state.collections ?? {}).some(([id, collection]) => {
+    const settings = collection?.settings;
+    if (!settings) return false;
+    if (holds(settings.template) && withEntries().has(id)) return true;
+    return hasArchiveLayout(settings) && holds(settings.archiveTemplate) && withArchives().has(id);
+  });
+  return inLayout || parts.some((part) => !onPages.includes(part) && holds(state.site.shell[part]) && (withEntries().size > 0 || withArchives().size > 0));
 }

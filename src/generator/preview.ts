@@ -17,6 +17,7 @@ import { normalizeProp } from '@engine/values';
 import { placementContent } from '@engine/tree';
 import { formDefaults, settleFormKeys } from '@engine/form-keys';
 import { RUNTIME_DIR, STYLES_DIR, FONTS_DIR, defFile, generateIsolatedInstance, libraryFiles, type FileMap, type FileMaker } from './index';
+import { inGenerationRun } from './structured-data';
 import { iconsJs } from './runtime-files';
 
 export { PREVIEW_NODE_ID, previewCtx };
@@ -64,6 +65,10 @@ export type ComponentPreview = { files: FileMap; definitionId: string; name: str
  * from the project itself (see PREVIEW_PROJECT_STYLES), with the fonts they load. `state` is never changed.
  */
 export function generateComponentPreview(state: ProjectState, spec: ComponentPreviewSpec): ComponentPreview {
+  return inGenerationRun(() => componentPreview(state, spec));
+}
+
+function componentPreview(state: ProjectState, spec: ComponentPreviewSpec): ComponentPreview {
   const named = [spec.definitionId, spec.componentId].filter((v) => v !== undefined);
   if (named.length !== 1 || typeof named[0] !== 'string') return { error: 'Name one component to preview: a component definition ID, or a catalog component ID.' };
   let shown = state;
