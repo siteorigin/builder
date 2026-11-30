@@ -105,20 +105,20 @@ export const STATIC_CODE: Readonly<Record<string, readonly [shipped: string, unm
  * while it shows no notice as it sticks (headerNotice).
  */
 export const HEADER_CODE: Readonly<Record<string, readonly [shipped: string, unmarked: string]>> = {
-  'foundation.shell.header': ['2190ab72bd2fb59d7c3e5f3e5f981cb487d32d71183fb0b814a6e265198c8c8e', 'cb9e5dccfb974ed45b864db02f19fed2f65b60c712d003817c7ad520ca4b4c13']
+  'foundation.shell.header': ['249063a58d63aeee9654a0ab5503d761280f59b3b7f58589562042b6d9eabdc1', 'e46d3cb411d79206b77b53874658831ea574d4c7a2facec938d4d385de7de494']
 };
 /**
  * What the checked header's script does for its phone menu, for a page served as plain HTML that shows the header
  * (staticHeaderPageIds), where that script never runs: choosing a link in the header closes the menu before the browser
  * follows it, so a section on the same page is not left under it (a link in its menu or notice, as the script's own
- * choice does: the brand, which that script leaves alone, keeps it open), and a link chosen in a submenu lets go of
- * focus, so the submenu focus held open folds away as it does after the script's own choice; Escape closes the menu,
- * back to its button from inside the header (or from nowhere); a press or focus outside the header closes it. Cmd+K or
- * Ctrl+K outside a field follows the header's search link, as its script does, heard on the window after the page's
- * own listeners. One classic script in the page's head, listening on the document, so it needs no markup of its own
- * and does nothing on a page where no menu is open.
+ * choice does: the brand, which that script leaves alone, keeps it open), and a link in a submenu to a section of the
+ * same page lets go of focus, so the submenu focus held open folds away as it does after the script's own choice;
+ * Escape closes the menu, back to its button from inside the header (or from nowhere); a press or focus outside the
+ * header closes it. Cmd+K or Ctrl+K outside a field follows the header's search link, as its script does, heard on the
+ * window after the page's own listeners. One classic script in the page's head, listening on the document, so it
+ * needs no markup of its own and does nothing on a page where no menu is open.
  */
-export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h)=>{const m=h.querySelector('details.so-header__menu[open]');if(m)m.open=false;return m;};const outside=(e)=>{for(const h of d.querySelectorAll('.so-header'))if(!(e.target instanceof Node&&h.contains(e.target)))close(h);};d.addEventListener('click',(e)=>{const t=e.target instanceof Element?e.target:null;const h=t?.closest('.so-header__nav a[href], .so-header__notice a[href]')?.closest('.so-header');if(h)close(h);t?.closest('.so-header__sub a[href]')?.blur();});d.addEventListener('keydown',(e)=>{if(e.key!=='Escape')return;const f=d.activeElement;for(const h of d.querySelectorAll('.so-header')){const m=close(h);if(m&&(!f||f===d.body||h.contains(f)))m.querySelector('summary')?.focus();}});d.addEventListener('pointerdown',outside);d.addEventListener('focusin',outside);addEventListener('keydown',(e)=>{if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.shiftKey||!(e.key==='k'||e.key==='K')||e.ctrlKey===e.metaKey||e.composedPath().some((t)=>t instanceof Element&&t.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="searchbox"]')))return;const seen=(el)=>typeof el.checkVisibility==='function'?el.checkVisibility({visibilityProperty:true}):el.getClientRects().length>0;const a=[...d.querySelectorAll('.so-header__search')].find(seen);if(!a||[...d.querySelectorAll('dialog[open], [aria-modal="true"]')].some(seen))return;e.preventDefault();a.click();});})();</script>`;
+export const HEADER_MENU_SCRIPT = `<script>(()=>{const d=document;const close=(h)=>{const m=h.querySelector('details.so-header__menu[open]');if(m)m.open=false;return m;};const outside=(e)=>{for(const h of d.querySelectorAll('.so-header'))if(!(e.target instanceof Node&&h.contains(e.target)))close(h);};d.addEventListener('click',(e)=>{const t=e.target instanceof Element?e.target:null;const h=t?.closest('.so-header__nav a[href], .so-header__notice a[href]')?.closest('.so-header');if(h)close(h);const a=t?.closest('.so-header__sub a[href*="#"]:not([target],[download])');if(a?.pathname===location.pathname)a.blur();});d.addEventListener('keydown',(e)=>{if(e.key!=='Escape')return;const f=d.activeElement;for(const h of d.querySelectorAll('.so-header')){const m=close(h);if(m&&(!f||f===d.body||h.contains(f)))m.querySelector('summary')?.focus();}});d.addEventListener('pointerdown',outside);d.addEventListener('focusin',outside);addEventListener('keydown',(e)=>{if(e.defaultPrevented||e.repeat||e.isComposing||e.altKey||e.shiftKey||!(e.key==='k'||e.key==='K')||e.ctrlKey===e.metaKey||e.composedPath().some((t)=>t instanceof Element&&t.matches('input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="searchbox"]')))return;const seen=(el)=>typeof el.checkVisibility==='function'?el.checkVisibility({visibilityProperty:true}):el.getClientRects().length>0;const a=[...d.querySelectorAll('.so-header__search')].find(seen);if(!a||[...d.querySelectorAll('dialog[open], [aria-modal="true"]')].some(seen))return;e.preventDefault();a.click();});})();</script>`;
 
 const STATIC_DIGESTS: ReadonlySet<string> = new Set(Object.values(STATIC_CODE).flat());
 const HEADER_DIGESTS: ReadonlySet<string> = new Set(Object.values(HEADER_CODE).flat());

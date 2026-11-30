@@ -267,6 +267,8 @@ describe('a page that asks for plain HTML', () => {
     expect(blocked(s)).toBeNull();
     files = generated(s, cache);
     expect(files.clean.get(module)).toBe(STATIC_PAGE_JS);
+    // The editor's preview runs the header's own script, submenus and all.
+    expect(files.dev.get(module)).toBe(HYDRATED_PAGE_JS);
 
     // Hidden on the page, the menu to close is not the page's.
     s = run(s, { type: 'page.update', pageId: LANDING, showHeader: false });
@@ -349,6 +351,9 @@ describe('what keeps a page’s scripts', () => {
     const subByDefault = structuredClone(def);
     (subByDefault.properties.links as { fields: Record<string, { default: unknown }> }).fields.sub.default = true;
     expect(blocked({ ...shown, components: { ...shown.components, [def.id]: subByDefault } })).toBeNull();
+    // Links bound to the enclosing component's, or connected to a collection, render on the server like its own.
+    expect(blocked(withHeader(shown, (n) => (n.props.links = { $prop: 'links' })))).toBeNull();
+    expect(blocked(withHeader(shown, (n) => (n.listSources = { links: { query: { collectionId: 'c_news' }, fields: { label: 'title' } } } as unknown as InstanceNode['listSources'])))).toBeNull();
     // Edited, it is code it cannot vouch for; as both exports read it, without the editor's markers, it is the theme's.
     const withSource = (source: string) => ({ ...shown, components: { ...shown.components, [def.id]: { ...def, source } } });
     expect(blocked(withSource(def.source!.replace('</script>', '\n\t$effect(() => {});\n</script>')))).toMatchObject({ blocker: 'code', part: 'header' });

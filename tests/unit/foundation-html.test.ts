@@ -876,7 +876,7 @@ describe('shell.header', () => {
         .replace(/<li class="so-header__item">/g, '<li>')
         .replace(/<li class="so-header__item /g, '<li class="');
     const toggle = (id: string, label: string) =>
-      `<button type="button" class="so-header__sub-toggle" aria-controls="so-sub:${id}" aria-hidden="true" tabindex="-1"><span class="so-visually-hidden">${label} submenu</span></button>`;
+      `<button type="button" class="so-header__sub-toggle" aria-controls="so-sub:${id}"><span class="so-visually-hidden">${label} submenu</span></button>`;
 
     it('nests links marked to show under the link above in a list its button controls, none hidden until the script starts (#2256)', () => {
       const links = [
