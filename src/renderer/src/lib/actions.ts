@@ -1905,7 +1905,7 @@ function chatDialog(modal: Modal) {
  * Whether a dialog the author has open is in the way: the editor's own (`modal`), or one a panel keeps of its own (the
  * writer's picture dialog), which may hold a draft that closing it would lose. Only the dialog Chat opened is not.
  */
-function dialogInTheWay(): boolean {
+export function dialogInTheWay(): boolean {
   const modal = getState().modal;
   if (modal) return modal !== chatModal;
   return typeof document !== 'undefined' && !!document.querySelector('[role="dialog"][aria-modal="true"]');

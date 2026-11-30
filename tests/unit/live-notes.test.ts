@@ -84,23 +84,32 @@ describe('where a note is', () => {
     const post = (entryId: string, title: string, extra: Record<string, unknown> = {}) => ({ type: 'entry.create', collectionId: 'posts', entryId, title, publishedAt: '2026-04-01', draft: false, body: [`${title}.`], ...extra }) as EditOperation;
     const state = run(
       project().state,
-      { type: 'collection.create', collectionId: 'posts', pageSize: 1, taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' } } } } } as EditOperation,
+      { type: 'collection.create', collectionId: 'posts', pageSize: 1, taxonomies: { categories: { label: 'Categories', terms: { news: { label: 'News' }, craft: { label: 'Craft' } } } } } as EditOperation,
       post('en_kiln', 'New kiln', { terms: { categories: ['news'] } }),
       post('en_glaze', 'Glaze night'),
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Secret plans', publishedAt: '2026-05-01' } as EditOperation
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft', title: 'Secret plans', publishedAt: '2026-05-01' } as EditOperation,
+      { type: 'collection.create', collectionId: 'work', name: 'Case studies' } as EditOperation,
+      { type: 'entry.create', collectionId: 'work', entryId: 'en_grid', title: 'Nordic grid', publishedAt: '2026-04-01', draft: false, body: ['Grid.'] } as EditOperation
     );
     const blog = state.collections.posts;
     const kiln = entryRoute(blog, blog.entries.en_kiln)!;
     const index = blog.settings.route!;
     expect(notePlace(state, { text: 'x', previewPath: kiln })).toEqual({ collectionId: 'posts', entryId: 'en_kiln', target: null });
-    expect(notePlace(state, { text: 'x', previewPath: `${kiln.toUpperCase().slice(0, -1)}?ref=1` })).toEqual({ collectionId: 'posts', entryId: 'en_kiln', target: null });
+    expect(notePlace(state, { text: 'x', previewPath: `${kiln.slice(0, -1)}?ref=1` })).toEqual({ collectionId: 'posts', entryId: 'en_kiln', target: null });
+    // Another spelling of its address is no page of the website's (its routes are matched as they are spelled).
+    expect(typeof notePlace(state, { text: 'x', previewPath: kiln.toUpperCase() })).toBe('string');
+    const work = state.collections.work;
+    expect(notePlace(state, { text: 'x', previewPath: entryRoute(work, work.entries.en_grid)! })).toEqual({ collectionId: 'work', entryId: 'en_grid', target: null });
+    expect(notePlace(state, { text: 'x', previewPath: work.settings.route! })).toEqual({ collectionId: 'work', target: null });
     // A draft shows in the preview the guests see, as a draft page does.
     expect(notePlace(state, { text: 'x', previewPath: entryRoute(blog, blog.entries.en_draft)! })).toEqual({ collectionId: 'posts', entryId: 'en_draft', target: null });
     expect(notePlace(state, { text: 'x', previewPath: index })).toEqual({ collectionId: 'posts', target: null });
     expect(notePlace(state, { text: 'x', previewPath: `${index}page/2/` })).toEqual({ collectionId: 'posts', target: null });
     expect(notePlace(state, { text: 'x', previewPath: `${index}category/news/` })).toEqual({ collectionId: 'posts', target: null });
-    // Pages the index does not have, and an archive of a category with nothing in it, are none of the site's.
-    expect(typeof notePlace(state, { text: 'x', previewPath: `${index}page/9/` })).toBe('string');
+    // Pages the index does not have (the draft is not listed, so two posts make two pages), and an archive of a category
+    // with nothing in it, are none of the site's.
+    expect(typeof notePlace(state, { text: 'x', previewPath: `${index}page/3/` })).toBe('string');
+    expect(typeof notePlace(state, { text: 'x', previewPath: `${index}category/craft/` })).toBe('string');
     expect(typeof notePlace(state, { text: 'x', previewPath: `${index}no-such-post/` })).toBe('string');
     // Nothing on a collection's page is one of the project's elements to pin a note to.
     expect(notePlace(state, { text: 'x', previewPath: kiln, target: { owner: { kind: 'page', id: state.site.homePageId }, instancePath: [], nodeId: 'n1' } })).toMatch(/cannot be pinned/);
@@ -109,12 +118,31 @@ describe('where a note is', () => {
     expect(made).toMatchObject({ collectionId: 'posts', entryId: 'en_kiln', target: null });
     expect(made).not.toHaveProperty('pageId');
     expect(isLiveNotes({ notes: [made], guestNotes: true })).toBe(true);
-    expect(isLiveNotes({ notes: [makeNote({ text: 'Tidy the list', previewPath: index }, { collectionId: 'posts', target: null }, { name: 'Ann', role: 'viewer' })], guestNotes: true })).toBe(true);
+    const onIndex = makeNote({ text: 'Tidy the list', previewPath: index }, { collectionId: 'posts', target: null }, { name: 'Ann', role: 'viewer' });
+    expect(onIndex).toMatchObject({ collectionId: 'posts', target: null });
+    expect(onIndex).not.toHaveProperty('entryId');
+    expect(onIndex).not.toHaveProperty('pageId');
+    expect(isLiveNotes({ notes: [onIndex], guestNotes: true })).toBe(true);
+  });
+
+  it('gives a note the archive page the website writes over a draft page at its address', () => {
+    const state = applyOperations(project().state, [
+      { type: 'collection.create', collectionId: 'posts', pageSize: 1 },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_a', title: 'A', publishedAt: '2026-04-01', draft: false, body: ['A.'] },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_b', title: 'B', publishedAt: '2026-03-01', draft: false, body: ['B.'] }
+    ] as EditOperation[]).state;
+    const second = `${state.collections.posts.settings.route}page/2/`;
+    state.pages.p_draft = { ...structuredClone(state.pages[state.site.homePageId]), id: 'p_draft', title: 'Old page two', route: second, draft: true };
+    expect(notePlace(state, { text: 'x', previewPath: second })).toEqual({ collectionId: 'posts', target: null });
+    // A published page there holds the address, and the index's series stops before it.
+    state.pages.p_draft.draft = false;
+    expect(notePlace(state, { text: 'x', previewPath: second })).toEqual({ pageId: 'p_draft', target: null });
   });
 
   it('holds a note to exactly one place, and an element only on a page', () => {
     const ok = (n: Partial<LiveNote>) => isLiveNotes({ notes: [{ ...note('a'), pageId: undefined, ...n }], guestNotes: true });
     expect(ok({ pageId: 'p1' })).toBe(true);
+    expect(ok({ pageId: 'p1', target: { owner: { kind: 'page', id: 'p1' }, instancePath: [], nodeId: 'n1' } })).toBe(true);
     expect(ok({ collectionId: 'posts', entryId: 'en_1' })).toBe(true);
     expect(ok({})).toBe(false);
     expect(ok({ pageId: 'p1', collectionId: 'posts' })).toBe(false);

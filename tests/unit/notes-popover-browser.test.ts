@@ -169,8 +169,12 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     await page.click('.notes-btn');
     expect(await page.textContent('.notes-row:has-text("Brighter photo") .notes-meta')).toContain(`New kiln in ${name}`);
     expect(await page.textContent('.notes-row:has-text("Fewer posts per page") .notes-meta')).toContain(`${name} index`);
-    // No page of the editor's for the AI panel to open on.
-    expect(await page.locator('.notes-row:has-text("Brighter photo") .notes-ai').count()).toBe(0);
+    // One whose entry has gone says so.
+    await page.evaluate(`window.__store.setState({ notes: { notes: ${JSON.stringify([...both, guestNote('n9', 'Old post', { collectionId: 'posts', entryId: 'en_gone' })])}, guestNotes: true, opening: 'w1' } })`);
+    expect(await page.textContent('.notes-row:has-text("Old post") .notes-meta')).toContain(`An entry since deleted from ${name}`);
+    // Fix with AI asks about the post; no request is about an index.
+    expect(await page.locator('.notes-row:has-text("Brighter photo") .notes-ai').count()).toBe(1);
+    expect(await page.locator('.notes-row:has-text("Fewer posts per page") .notes-ai').count()).toBe(0);
     await page.click('.notes-jump >> text=Brighter photo');
     const read = '(() => { const s = window.__store.getState(); return { mode: s.mode, leftTab: s.leftTab, post: s.post, postView: s.postView, toasts: s.toasts.map((t) => t.text) }; })()';
     await page.waitForFunction(`${read}.postView === 'preview'`);

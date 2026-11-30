@@ -249,6 +249,7 @@ function NoteForm({ locked }: { locked: boolean }) {
 
 function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; onJump: () => void }) {
   const place = useStore((s) => (s.snapshot ? notePlaceLabel(s.snapshot.state, note) : ''));
+  const guest = useStore(isRemoteShell);
   const [busy, setBusy] = useState(false);
   const run = async (fn: () => Promise<boolean>) => {
     setBusy(true);
@@ -265,7 +266,7 @@ function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; on
         onClick={() => {
           onJump();
           const now = getState().notes?.notes.find((n) => n.id === note.id) ?? note;
-          if (now.pageId === undefined) jumpToCollectionNote(now);
+          if (now.pageId === undefined) void jumpToCollectionNote(now);
           else jumpToNote(now);
         }}
       >
@@ -275,8 +276,8 @@ function NoteRow({ note, manage, onJump }: { note: LiveNote; manage: boolean; on
         </span>
       </button>
       {/* Fix with AI (#2000): the AI panel opens on the note's element or page with a request about it, never sent. */}
-      {/* Not on a collection's page (#2186), which is no page of the editor's for the AI panel to open on. */}
-      {!note.resolved && note.pageId !== undefined && (
+      {/* A collection's index is no request's place, and an entry is the host's to change (#2186). */}
+      {!note.resolved && (note.pageId !== undefined || (note.entryId !== undefined && !guest)) && (
         <AiHandoffButton
           label="Fix with AI"
           iconOnly

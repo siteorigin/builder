@@ -9,7 +9,6 @@ import { executeNoteTool, noteOutside } from '@agent/note-tools';
 import type { LiveNote } from '@shared/live/notes';
 import type { EditOperation } from '@shared/ops';
 import type { ProjectState } from '@shared/types';
-import { notePlaceLabel } from '../../src/renderer/src/lib/notes';
 import { noteHandoff } from '../../src/renderer/src/lib/noteHandoff';
 
 function site(): ProjectState {
@@ -26,18 +25,16 @@ const onEntry = (id: string, entryId = 'en_kiln'): LiveNote => ({ ...base, id, c
 const onIndex = (id: string): LiveNote => ({ ...base, id, collectionId: 'posts' });
 
 describe('notes on a collection’s pages (#2186)', () => {
-  it('names the entry or the index the note is on, or that it has gone', () => {
+  it('asks the host’s AI about the entry a note is on, and resolves that note alone; nothing about an index, nor for a guest', () => {
     const state = site();
-    const name = state.collections.posts.settings.name;
-    expect(notePlaceLabel(state, onEntry('a'))).toBe(`New kiln in ${name}`);
-    expect(notePlaceLabel(state, onIndex('b'))).toBe(`${name} index`);
-    expect(notePlaceLabel(state, onEntry('c', 'en_gone'))).toBe(`An entry since deleted from ${name}`);
-    expect(notePlaceLabel(state, { ...onIndex('d'), collectionId: 'gone' })).toBe('A collection since deleted');
-  });
-
-  it('offers no Fix with AI on a collection’s page, which is no page of the editor’s', () => {
-    const state = site();
-    expect(noteHandoff(state, onEntry('a'))).toBeNull();
+    const h = noteHandoff(state, onEntry('n-entry001'));
+    expect(h).toMatchObject({ mode: 'edit', scope: 'entry', collectionId: 'posts', entryId: 'en_kiln' });
+    expect(h?.text).toContain('note ID n-entry001');
+    expect(h?.text).toContain('New kiln');
+    expect(noteHandoff(state, onEntry('n-glaze001', 'en_glaze'))).toMatchObject({ scope: 'entry', entryId: 'en_glaze' });
+    expect(noteHandoff(state, onEntry('a'), true)).toBeNull();
+    expect(noteHandoff(state, { ...onEntry('a'), resolved: true })).toBeNull();
+    expect(noteHandoff(state, onEntry('a', 'en_gone'))).toBeNull();
     expect(noteHandoff(state, onIndex('b'))).toBeNull();
   });
 
@@ -47,6 +44,8 @@ describe('notes on a collection’s pages (#2186)', () => {
     expect(noteOutside(state, entry, onEntry('a'))).toBeNull();
     expect(noteOutside(state, entry, onEntry('b', 'en_glaze'))).toMatch(/outside/);
     expect(noteOutside(state, entry, onIndex('c'))).toMatch(/outside/);
+    // The same entry ID in another collection is another entry.
+    expect(noteOutside(state, entry, { ...onEntry('f'), collectionId: 'work' })).toMatch(/outside/);
     expect(noteOutside(state, { kind: 'page', pageId: state.site.homePageId, label: 'Home' }, onEntry('d'))).toMatch(/outside/);
     expect(noteOutside(state, { kind: 'site' }, onIndex('e'))).toBeNull();
   });
@@ -56,7 +55,7 @@ describe('notes on a collection’s pages (#2186)', () => {
     const notes = [onEntry('n-entry001'), onIndex('n-index001'), onEntry('n-gone0001', 'en_gone')];
     const r = await executeNoteTool('list_notes', {}, { state: () => state, revision: () => 1, notes: { list: async () => notes } as never }, () => ({ ok: false, message: 'none' }));
     expect(r.ok).toBe(true);
-    const rows = (r as { content: { notes: Array<Record<string, unknown>> } }).content.notes;
+    const rows = (r as unknown as { content: { notes: Array<Record<string, unknown>> } }).content.notes;
     const posts = { id: 'posts', name: state.collections.posts.settings.name, route: state.collections.posts.settings.route };
     expect(rows[0]).toMatchObject({ id: 'n-entry001', collection: posts, entry: { id: 'en_kiln', title: 'New kiln', route: `${posts.route}new-kiln/` }, element: null });
     expect(rows[0]).not.toHaveProperty('page');

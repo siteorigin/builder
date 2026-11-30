@@ -1,26 +1,28 @@
 /**
  * Showing a collection's pages in the preview, as visitors get them: its index (View index in Pages) and one of its
- * entries. Here rather than in lib, as they ask the canvas (visitAddress) for an address no page of the editor's has.
+ * entries, which a note left on them opens (#2186). Here rather than in lib, as they ask the canvas (visitAddress) for
+ * an address no page of the editor's has.
  */
 import { entryNoun, entryRoute, hasArchivePages } from '@shared/collections';
 import type { LiveNote } from '@shared/live/notes';
-import { api, getState, setState, toast } from '../store';
-import { setMode } from '../lib/actions';
+import { api, getState, leaveSeoView, setState, toast } from '../store';
+import { dialogInTheWay, setMode } from '../lib/actions';
 import { saveOpenPost } from '../lib/post-draft';
 import { postAt } from '../lib/posts';
+import { isRemoteShell } from '../lib/remote-session';
 import { visitAddress } from './Canvas';
 
-/** Show a collection's index in the preview, as visitors get it. */
-export function viewIndex(route: string, name: string) {
+/** Show a collection's index in the preview, as visitors get it. `still`: whether it is still wanted once the preview is ready. */
+export function viewIndex(route: string, name: string, still: () => boolean = () => true) {
   // The index is a page of the website: a layout being edited closes first, as opening a page closes it.
   if (getState().templateMode) setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });
   setMode('preview');
   // Once the canvas shows the preview; one still starting opens the index once it is ready.
   requestAnimationFrame(() => void (async () => {
     // Edit chosen meanwhile shows the page being edited, not the index.
-    if (getState().mode !== 'preview') return;
+    if (getState().mode !== 'preview' || !still()) return;
     const ready = await api.project.previewRouteReady(route, getState().snapshot?.revision ?? 0);
-    if (getState().mode !== 'preview') return;
+    if (getState().mode !== 'preview' || !still()) return;
     if (ready === false) {
       toast(`The ${name} index is still getting ready. Try View index again.`, 'info');
       return;
@@ -29,41 +31,78 @@ export function viewIndex(route: string, name: string) {
   })());
 }
 
+/** The last note jump asked for: an earlier one still waiting on a save is let go. */
+let jumps = 0;
+
 /**
- * Preview one of a collection's entries at its address, as its writer's Preview does: the entry open now is saved first,
- * as opening another in Content saves it, and stays when it could not be. An entry with no page of its own now opens in
- * the writer instead.
+ * Whether a jump asked for when the editor showed `at` is still wanted: no later jump, the same project, nothing chosen
+ * since but what the jump itself changes, and no dialog in the way. The mode is the jump's own to change; each wait
+ * checks it is still Preview itself.
  */
-export async function previewEntry(collectionId: string, entryId: string): Promise<void> {
-  const saved = getState().post?.entryId === entryId || (await saveOpenPost());
-  if (!saved) return toast('The entry you are writing has a change that is not saved yet, so another could not open. See the note beside it.', 'error');
-  // Removed while the open one saved: nothing else is opened in its place.
-  const state = getState().snapshot?.state;
-  const ref = { collectionId, entryId };
-  const entry = state ? postAt(state, ref) : undefined;
-  if (!state || !entry) return toast('That entry is no longer in the site.', 'info');
-  const collection = state.collections[collectionId];
+function stillWanted(token: number, at: ReturnType<typeof where>): () => boolean {
+  return () => token === jumps && JSON.stringify(where()) === JSON.stringify(at) && !dialogInTheWay();
+}
+const where = () => {
+  const s = getState();
+  return { opening: s.snapshot?.workspaceKey, pageId: s.pageId, post: s.post, leftTab: s.leftTab, template: s.templateMode, definition: !!s.definitionMode };
+};
+
+/**
+ * Go to the collection's page a note is on (#2186): its entry, previewed at its address as its writer's Preview does,
+ * or its index. Whatever the writer holds is saved first, as leaving it for the preview saves it, and nothing moves
+ * when it could not be. Says so when that page is no longer there. A guest in the remote shell has no Posts workspace
+ * of the host's to open, so it is shown the address in the preview alone.
+ */
+export async function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' | 'entryId'>): Promise<void> {
+  const token = ++jumps;
+  const still = stillWanted(token, where());
+  if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet, so the note’s page could not open. See the note beside it.', 'error');
+  if (!still()) return;
+  // Read after the save: removed meanwhile, nothing opens in its place.
+  const s = getState();
+  const state = s.snapshot?.state;
+  const collection = state && note.collectionId !== undefined && Object.hasOwn(state.collections ?? {}, note.collectionId) ? state.collections[note.collectionId] : undefined;
+  if (!state || !collection) return toast('That note’s collection is no longer in the site.', 'info');
+  const noun = entryNoun(collection).toLowerCase();
+  const guest = isRemoteShell(s);
+  // Out of the SEO view, the Posts workspace and a layout or design, any of which would cover the preview.
+  const uncover = () => {
+    leaveSeoView();
+    const now = getState();
+    setState({
+      ...(now.templateMode ? { templateMode: null, ...(now.selection?.owner.kind === 'template' ? { selection: null } : {}) } : {}),
+      ...(now.postView === 'preview' ? { postView: 'write' as const } : {}),
+      ...(now.leftTab === 'posts' ? { leftTab: 'pages' as const } : {})
+    });
+  };
+  if (note.entryId === undefined) {
+    if (!hasArchivePages(collection.settings) || !collection.settings.route) return toast(`${collection.settings.name} has no index page now.`, 'info');
+    uncover();
+    viewIndex(collection.settings.route, collection.settings.name, stillWanted(token, where()));
+    return;
+  }
+  const ref = { collectionId: collection.settings.id, entryId: note.entryId };
+  const entry = postAt(state, ref);
+  if (!entry) return toast(`That ${noun} is no longer in the site.`, 'info');
   const route = entryRoute(collection, entry);
   if (route === undefined) {
-    setState({ leftTab: 'posts', post: ref, postView: 'write', postReveal: null });
-    return toast(`That ${entryNoun(collection).toLowerCase()} has no page of its own now, so it opens in the writer.`, 'info');
+    if (guest) return toast(`That ${noun} has no page of its own now.`, 'info');
+    setState({ leftTab: 'posts', post: ref, postView: 'write', postReveal: null, templateMode: null });
+    return toast(`That ${noun} has no page of its own now, so it opens in the writer.`, 'info');
   }
-  setState({ leftTab: 'posts', post: ref, postView: 'preview', postReveal: null });
-  setMode('preview');
+  if (guest) {
+    uncover();
+    setMode('preview');
+  } else {
+    if (s.templateMode) setState({ templateMode: null, ...(s.selection?.owner.kind === 'template' ? { selection: null } : {}) });
+    setState({ leftTab: 'posts', post: ref, postView: 'preview', postReveal: null });
+    setMode('preview');
+  }
+  const after = stillWanted(token, where());
   // Once the canvas shows again; a preview still starting opens the entry once it is ready.
   requestAnimationFrame(() => {
     // The preview ended before it began (a page chosen): the canvas stays on the page the editor names.
-    if (getState().postView !== 'preview' || getState().post?.entryId !== entryId) return;
-    if (!visitAddress(route)) toast(`The preview is starting: the ${entryNoun(collection).toLowerCase()} opens in it once it is ready.`, 'info');
+    if (!after() || getState().mode !== 'preview') return;
+    if (!visitAddress(route)) toast(`The preview is starting: the ${noun} opens in it once it is ready.`, 'info');
   });
-}
-
-/** Go to the collection's page a note is on (#2186): its entry, or its index. Says so when that is no longer there. */
-export function jumpToCollectionNote(note: Pick<LiveNote, 'collectionId' | 'entryId'>): void {
-  const state = getState().snapshot?.state;
-  const collection = state && note.collectionId !== undefined && Object.hasOwn(state.collections ?? {}, note.collectionId) ? state.collections[note.collectionId] : undefined;
-  if (!collection) return toast('That note’s collection is no longer in the site.', 'info');
-  if (note.entryId !== undefined) return void previewEntry(collection.settings.id, note.entryId);
-  if (!hasArchivePages(collection.settings) || !collection.settings.route) return toast(`${collection.settings.name} has no index page now.`, 'info');
-  viewIndex(collection.settings.route, collection.settings.name);
 }
