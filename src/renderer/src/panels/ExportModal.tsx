@@ -601,7 +601,7 @@ function fixLabel(d: EditorDestination, s: State): string {
  * when the dialog opens and each time the app comes back into focus (an endpoint added in another editor). Empty for a
  * Node.js server, and until the answer comes.
  */
-function useStaticExportEndpoints(opening: string | undefined, node: boolean): { routes: string[]; check: () => Promise<string[] | null> } {
+function useStaticExportEndpoints(opening: string | undefined, node: boolean): { routes: string[]; check: () => Promise<string[] | null>; show: (routes: string[]) => void } {
   const [found, setFound] = useState<{ opening: string; routes: string[] } | null>(null);
   // Each scan's number: an answer to one asked before a later scan is dropped, so a slow one never overwrites a newer one.
   const asked = useRef(0);
@@ -621,6 +621,13 @@ function useStaticExportEndpoints(opening: string | undefined, node: boolean): {
     if (n === asked.current) setFound({ opening: at, routes });
     return routes;
   }, []);
+  /** Show `routes` now, as the warning that stopped an export, over any scan still on its way. */
+  const show = useCallback((routes: string[]) => {
+    const at = live.current.opening;
+    if (!at) return;
+    asked.current++;
+    setFound({ opening: at, routes });
+  }, []);
   useEffect(() => {
     if (!opening || node) return;
     const ask = () => void check();
@@ -632,7 +639,7 @@ function useStaticExportEndpoints(opening: string | undefined, node: boolean): {
       window.removeEventListener('focus', ask);
     };
   }, [opening, node, check]);
-  return { routes: !node && found && found.opening === opening ? found.routes : [], check };
+  return { routes: !node && found && found.opening === opening ? found.routes : [], check, show };
 }
 
 export function ExportModal() {
@@ -699,7 +706,7 @@ export function ExportModal() {
   // Client review pages (#1134) work on their own, in their own section; nothing else starts while they do.
   const [reviewBusy, setReviewBusy] = useState<ReviewBusy | null>(null);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
-  const { routes: serverEndpoints, check: checkServerEndpoints } = useStaticExportEndpoints(workspaceKey, node);
+  const { routes: serverEndpoints, check: checkServerEndpoints, show: showServerEndpoints } = useStaticExportEndpoints(workspaceKey, node);
   // Read for each fix's label: Developer mode turned on since shows the section, and its button says so.
   const developerMode = useStore((s) => !!s.settings?.developerMode);
   // Each report carries its own id, shown on the result (data-report): the same report drawn again after a cancelled
@@ -837,8 +844,10 @@ export function ExportModal() {
     setStage(null);
     setStopping(false);
     const opening = getState().snapshot?.workspaceKey;
-    // The endpoints the warning named when the export was asked for (#2141).
-    const warned = serverEndpoints;
+    // The endpoints the warning named when the export was asked for (#2141): none from a receipt, which hides it.
+    const warned = succeeded ? [] : serverEndpoints;
+    // The dialog the export was asked for in: one closed, or closed and opened again, meanwhile has none of its controls.
+    const dialog = getState().modal;
     try {
       // What is still being typed (an edit on the canvas, a field) is saved first, so the export holds what is on
       // screen. Something that can't be saved stops it before anything is asked or written, and is said here. Called off
@@ -855,9 +864,10 @@ export function ExportModal() {
           const now = await checkServerEndpoints();
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
           // The project, or the dialog, gone while it was checked: nothing is exported.
-          if (getState().snapshot?.workspaceKey !== opening || getState().modal?.kind !== 'export') return null;
+          if (getState().snapshot?.workspaceKey !== opening || getState().modal !== dialog) return null;
           if (now?.some((r) => !warned.includes(r))) {
-            // Shown with the warning that stopped it (the latest scan's answer), the receipt before it put away.
+            // Shown with the warning that stopped it, the receipt before it put away.
+            showServerEndpoints(now);
             return { ok: false, cancelled: true, message: '', warnings: [], endpointsWarned: true };
           }
           job.asked = true;

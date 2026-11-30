@@ -183,6 +183,7 @@ async function openSiteSection(section: Extract<EditorDestination, { kind: 'site
     // Another project opened, or the dialog that asked was closed or replaced, while the setting saved: nothing moves.
     const now = getState();
     if (now.snapshot?.workspaceKey !== opening || now.modal !== asked) return;
+    if (contentMode(now.snapshot)) return toast(`Site styles are the site’s design. ${CONTENT_MODE_UNLOCK}`, 'info');
   }
   setState({ modal: null });
   openSiteStyles();

@@ -255,9 +255,14 @@ export async function deleteEndpoint(dir: string, file: string, expected: string
         outcome = { ok: false, message: changed, conflict: true };
         return;
       }
-      // Read through plain folders just above (readEndpointText): a save from another editor since it was opened, or a
-      // folder on the way turned into a link, keeps the file. A write landing between that read and the unlink cannot be
-      // told apart on a path-based filesystem, as with any save.
+      // Looked at again just before it goes, as a save looks just before it replaces: a file or folder replaced since
+      // the read above, or a folder on the way turned into a link, keeps the file. A write landing between this look and
+      // the unlink cannot be told apart on a path-based filesystem, as with any save.
+      const still = lookPlain(dir, file).kind === 'file' ? await fs.readFile(abs, 'utf8').catch(() => null) : null;
+      if (still === null || endpointHash(still) !== expected) {
+        outcome = { ok: false, message: changed, conflict: true };
+        return;
+      }
       await fs.unlink(abs);
       outcome = { ok: true, removed: await removeEmptyFolders(dir, file) };
     });
