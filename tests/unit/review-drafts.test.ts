@@ -109,7 +109,8 @@ describe('choosing draft collection entries for a review (#2327)', () => {
   /** The bookshop with two draft posts beside its published one: one newer than it (listed first), one older. */
   function posts() {
     return applyOperations(site(), [
-      { type: 'entry.create', collectionId: 'posts', entryId: 'en_next', title: 'Summer hours', publishedAt: '2026-12-01', categories: ['Notices'], body: ['Soon.'] },
+      { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', termId: 'notices', label: 'Notices' },
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_next', title: 'Summer hours', publishedAt: '2026-12-01', terms: { categories: ['notices'] }, body: ['Soon.'] },
       { type: 'entry.create', collectionId: 'posts', entryId: 'en_old', title: 'Before we opened', publishedAt: '2026-10-01', draft: true, body: ['Then.'] }
     ]).state;
   }
@@ -117,7 +118,7 @@ describe('choosing draft collection entries for a review (#2327)', () => {
   it('offers each draft entry among the published entries, in the site’s order, marked as a draft with its entry', () => {
     const state = posts();
     // A draft as every import leaves it, and one with no flag at all.
-    delete state.collections.posts.entries.en_old.draft;
+    delete (state.collections.posts.entries.en_old as { draft?: boolean }).draft;
     const live = publishedState(state);
     const choices = reviewChoices(state, live);
     const at = choices.findIndex((c) => c.entryId === 'en_next');
