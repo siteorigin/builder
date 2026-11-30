@@ -75,12 +75,13 @@ export async function deleteNote(id: string): Promise<boolean> {
 }
 
 /**
- * Go to what a note is about: its page, with the element it is pinned to selected (and so outlined and scrolled to on
- * the canvas). An element no longer there opens its page, and says so; a page no longer there goes nowhere.
+ * Go to what a note on a page is about: its page, with the element it is pinned to selected (and so outlined and
+ * scrolled to on the canvas). An element no longer there opens its page, and says so; a page no longer there goes
+ * nowhere. A note on a collection's page is opened in the preview (panels/collection-preview jumpToCollectionNote).
  */
 export function jumpToNote(note: LiveNote): void {
   const st = getState().snapshot?.state;
-  if (!st || !Object.hasOwn(st.pages, note.pageId)) {
+  if (!st || note.pageId === undefined || !Object.hasOwn(st.pages, note.pageId)) {
     toast('That note’s page is no longer in the project.', 'info');
     return;
   }
@@ -95,8 +96,15 @@ export function jumpToNote(note: LiveNote): void {
   if (note.target && !target) toast('What that note was pinned to is no longer on the page.', 'info');
 }
 
-/** Where a note is, in words: the element and its page, or the page. */
-export function notePlaceLabel(state: ProjectState, note: Pick<LiveNote, 'pageId' | 'target'>): string {
+/** Where a note is, in words: the element and its page, or the page; or a collection's entry, or its index (#2186). */
+export function notePlaceLabel(state: ProjectState, note: Pick<LiveNote, 'pageId' | 'collectionId' | 'entryId' | 'target'>): string {
+  if (note.pageId === undefined) {
+    const collection = note.collectionId !== undefined && Object.hasOwn(state.collections ?? {}, note.collectionId) ? state.collections[note.collectionId] : undefined;
+    if (!collection) return 'A collection since deleted';
+    if (note.entryId === undefined) return `${collection.settings.name} index`;
+    const entry = Object.hasOwn(collection.entries, note.entryId) ? collection.entries[note.entryId] : undefined;
+    return entry ? `${entry.title || 'Untitled'} in ${collection.settings.name}` : `An entry since deleted from ${collection.settings.name}`;
+  }
   const page = Object.hasOwn(state.pages, note.pageId) ? state.pages[note.pageId].title || 'Untitled page' : 'A page since deleted';
   if (!note.target) return page;
   return targetShown(state, note) ? `${refLabel(state, note.target)} on ${page}` : `${page} (element since removed)`;

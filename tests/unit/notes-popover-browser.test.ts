@@ -8,6 +8,8 @@ import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import type { EditOperation } from '@shared/ops';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://notes-popover.test';
@@ -72,6 +74,11 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
   // The page the note is on no longer shows the shared header its element is in.
   state.pages[other].showHeader = false;
   const header = { owner: { kind: 'shell', id: 'header' }, instancePath: [], nodeId: Object.keys(state.site.shell.header.nodes)[0] };
+  // A blog, for notes a guest left on one of its posts and on its index (#2186).
+  state.collections = applyOperations(state, [
+    { type: 'collection.create', collectionId: 'posts' },
+    { type: 'entry.create', collectionId: 'posts', entryId: 'en_kiln', title: 'New kiln', publishedAt: '2026-04-01', draft: false, body: ['New kiln.'] }
+  ] as EditOperation[]).state.collections;
   const notes = {
     notes: [
       { id: 'n1', text: 'Swap this hero photo', authorName: 'Ann', authorRole: 'viewer', createdAt: Date.now() - 5 * 60_000, pageId: other, target, resolved: false },
@@ -151,6 +158,37 @@ describe.skipIf(!browserInstalled)('the toolbar’s Notes (#770)', { timeout: 60
     expect(await page.locator('.notes-popover').count()).toBe(0);
     const at = await page.evaluate<{ pageId: string; selection: unknown }>('(() => { const s = window.__store.getState(); return { pageId: s.pageId, selection: s.selection }; })()');
     expect(at).toEqual({ pageId: other, selection: target });
+  });
+
+  it('opens the post a guest left a note on in the preview, and the collection’s index for a note on it (#2186)', async () => {
+    await open();
+    const name = state.collections.posts.settings.name;
+    const guestNote = (id: string, text: string, place: Record<string, string>) => ({ id, text, authorName: 'Ann', authorRole: 'viewer', createdAt: Date.now(), target: null, resolved: false, ...place });
+    const both = [guestNote('n7', 'Brighter photo', { collectionId: 'posts', entryId: 'en_kiln' }), guestNote('n8', 'Fewer posts per page', { collectionId: 'posts' })];
+    await page.evaluate(`window.__store.setState({ notes: { notes: ${JSON.stringify(both)}, guestNotes: true, opening: 'w1' } })`);
+    await page.click('.notes-btn');
+    expect(await page.textContent('.notes-row:has-text("Brighter photo") .notes-meta')).toContain(`New kiln in ${name}`);
+    expect(await page.textContent('.notes-row:has-text("Fewer posts per page") .notes-meta')).toContain(`${name} index`);
+    // One whose entry has gone says so.
+    await page.evaluate(`window.__store.setState({ notes: { notes: ${JSON.stringify([...both, guestNote('n9', 'Old post', { collectionId: 'posts', entryId: 'en_gone' })])}, guestNotes: true, opening: 'w1' } })`);
+    expect(await page.textContent('.notes-row:has-text("Old post") .notes-meta')).toContain(`An entry since deleted from ${name}`);
+    expect(await page.locator('.notes-row:has-text("Old post") .notes-ai').count()).toBe(0);
+    // Fix with AI asks about the post; no request is about an index.
+    expect(await page.locator('.notes-row:has-text("Brighter photo") .notes-ai').count()).toBe(1);
+    expect(await page.locator('.notes-row:has-text("Fewer posts per page") .notes-ai').count()).toBe(0);
+    await page.click('.notes-jump >> text=Brighter photo');
+    const read = '(() => { const s = window.__store.getState(); return { mode: s.mode, leftTab: s.leftTab, post: s.post, postView: s.postView, toasts: s.toasts.map((t) => t.text) }; })()';
+    await page.waitForFunction(`${read}.postView === 'preview'`);
+    expect(await page.evaluate(read)).toMatchObject({ mode: 'preview', leftTab: 'posts', post: { collectionId: 'posts', entryId: 'en_kiln' }, postView: 'preview' });
+    // The test has no canvas: the post's address is asked of a preview still starting.
+    await page.waitForFunction(`${read}.toasts.some((t) => t.includes('post opens in it once it is ready'))`);
+
+    await page.evaluate(`window.__store.setState({ mode: 'edit', post: null, postView: 'write', leftTab: 'pages', toasts: [] })`);
+    await page.click('.notes-btn');
+    await page.click('.notes-jump >> text=Fewer posts per page');
+    // The test has no canvas, so the index is asked of a preview still starting.
+    await page.waitForFunction(`${read}.toasts.some((t) => t.includes('index opens in it once it is ready'))`);
+    expect(await page.evaluate(read)).toMatchObject({ mode: 'preview', post: null });
   });
 
   it('opens the page alone, and says so, for an element its page no longer shows', async () => {

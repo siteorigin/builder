@@ -15,7 +15,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { DraftInput, Field, SwitchRow, keepRefusedText, openSection, rovingKeys, useMenu } from '../components/ui';
 import { isImeComposing } from '../lib/ime';
 import { goToShellPart, openArchiveLayout, openLayout, openSeoChat, selectPage, setMode } from '../lib/actions';
-import { visitAddress } from './Canvas';
+import { viewIndex } from './collection-preview';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenus } from '@engine/tree';
 import { pageLanguage } from '@shared/languages';
 import { isDraftPage } from '@generator/index';
@@ -1217,25 +1217,6 @@ function saveIndexOpen(dir: string, collectionId: string, open: boolean) {
   } catch {
     // Not kept: the settings start closed next time.
   }
-}
-
-/** Show a collection's index in the preview, as visitors get it. */
-function viewIndex(route: string, name: string) {
-  // The index is a page of the website: a layout being edited closes first, as opening a page closes it.
-  if (getState().templateMode) setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });
-  setMode('preview');
-  // Once the canvas shows the preview; one still starting opens the index once it is ready.
-  requestAnimationFrame(() => void (async () => {
-    // Edit chosen meanwhile shows the page being edited, not the index.
-    if (getState().mode !== 'preview') return;
-    const ready = await api.project.previewRouteReady(route, getState().snapshot?.revision ?? 0);
-    if (getState().mode !== 'preview') return;
-    if (ready === false) {
-      toast(`The ${name} index is still getting ready. Try View index again.`, 'info');
-      return;
-    }
-    if (!visitAddress(route, true)) toast(`The preview is starting: the ${name} index opens in it once it is ready.`, 'info');
-  })());
 }
 
 /**

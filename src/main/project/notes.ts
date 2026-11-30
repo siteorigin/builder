@@ -4,8 +4,10 @@ import { dirname } from 'node:path';
 import { z } from 'zod';
 import type { ElementRef, ProjectState } from '@shared/types';
 import { normalizeRoute } from '@shared/routes';
+import { archivePages } from '@shared/archives';
+import { siteEntries } from '@shared/collections';
 import { utf8Length } from '@shared/live/messages';
-import { applyNoteChanges, MAX_NOTES, MAX_NOTES_BYTES, normalizeNoteText, NOTE_TEXT_MAX, NOTE_SCHEMA, type LiveNote, type NoteAuthorRole, type NoteChange, type NoteDraft } from '@shared/live/notes';
+import { applyNoteChanges, MAX_NOTES, MAX_NOTES_BYTES, normalizeNoteText, NOTE_TEXT_MAX, NOTE_SCHEMA, type LiveNote, type NoteAuthorRole, type NoteChange, type NoteDraft, type NotePlace } from '@shared/live/notes';
 import { readRegularFile } from '../packs/files';
 import { atomicWrite, toJson } from './fsutil';
 
@@ -208,34 +210,59 @@ const MAX_FILE_BYTES = MAX_NOTES_BYTES * 2;
 const FULL = 'This project has as many notes as it can keep. Delete some before adding more.';
 
 /**
- * The page a note is about, and the element it is pinned to: the page named, or the one whose address the preview
- * showed (its query and a trailing slash or none aside). An element is kept only on that page, or in the shared header
- * or footer it shows. Why not, when the place is none the project has.
+ * Where a note is: the page named, with the element it is pinned to; or for an address the preview showed (its query
+ * and a trailing slash or none aside), whatever the site has there, as its website gives it out: a page, a
+ * collection's entry, or its index or one of the index's later pages or archives, which are all the index's (#2186).
+ * An element is kept only on its page, or in the shared header or footer it shows, and never on a collection's page,
+ * which has none of the project's own elements. Why not, when the place is none the project has.
  */
-export function notePlace(state: ProjectState, draft: NoteDraft): { pageId: string; target: ElementRef | null } | string {
-  const pageId = draft.pageId ?? (draft.previewPath !== undefined ? pageAtPath(state, draft.previewPath) : undefined);
-  if (!pageId || !Object.hasOwn(state.pages, pageId)) return draft.pageId === undefined ? 'Notes can be left on the site’s pages, and this is not one of them.' : 'That page is no longer in the project.';
+export function notePlace(state: ProjectState, draft: NoteDraft): NotePlace | string {
   const target = draft.target ?? null;
+  if (draft.pageId === undefined) {
+    const at = draft.previewPath !== undefined ? placeAtPath(state, draft.previewPath) : undefined;
+    if (!at) return 'Notes can be left on the site’s pages, and this is not one of them.';
+    if ('collectionId' in at) return target ? 'A note on a collection’s page cannot be pinned to something on it.' : at;
+    return pinned(at.pageId, target);
+  }
+  if (!Object.hasOwn(state.pages, draft.pageId)) return 'That page is no longer in the project.';
+  return pinned(draft.pageId, target);
+}
+
+function pinned(pageId: string, target: ElementRef | null): NotePlace | string {
   if (target && !(target.owner.kind === 'page' && target.owner.id === pageId) && target.owner.kind !== 'shell') return 'A note can be pinned to something on its page, or in the header or footer.';
   return { pageId, target };
 }
 
-/** The page at an address in the preview, by its route. */
-function pageAtPath(state: ProjectState, path: string): string | undefined {
+/**
+ * What the site has at an address in the preview, as its website gives it out: an archive page of a collection, which
+ * the website writes over a draft at its address; else a page by its route; else a collection's entry. An archive page
+ * or entry is found only at the address the website serves it at (its case and spelling, a trailing slash or none),
+ * since any other spelling of it is no page there.
+ */
+function placeAtPath(state: ProjectState, path: string): { pageId: string } | { collectionId: string; entryId?: string; target: null } | undefined {
   let pathname: string;
+  let served: string;
   try {
     pathname = new URL(path, 'http://preview.invalid').pathname;
+    served = decodeURIComponent(pathname);
   } catch {
     return undefined;
   }
+  if (!served.endsWith('/')) served += '/';
+  const archive = archivePages(state).find((a) => a.route === served);
+  if (archive) return { collectionId: archive.collectionId, target: null };
   const route = normalizeRoute(pathname);
-  return Object.values(state.pages).find((p) => normalizeRoute(p.route) === route)?.id;
+  const page = Object.values(state.pages).find((p) => normalizeRoute(p.route) === route);
+  if (page) return { pageId: page.id };
+  // An entry never has an address a page holds (siteEntries).
+  const entry = siteEntries(state).find((e) => e.route === served);
+  return entry ? { collectionId: entry.collection.settings.id, entryId: entry.entry.id, target: null } : undefined;
 }
 
 /** A new note from a draft whose place is checked, or why it cannot be one (its text). */
-export function makeNote(draft: NoteDraft, place: { pageId: string; target: ElementRef | null }, author: { name: string; role: NoteAuthorRole }, now = Date.now()): LiveNote | string {
+export function makeNote(draft: NoteDraft, place: NotePlace, author: { name: string; role: NoteAuthorRole }, now = Date.now()): LiveNote | string {
   const text = normalizeNoteText(draft.text);
   if (!text) return draft.text.trim() ? `A note can be at most ${NOTE_TEXT_MAX} characters, with no control characters.` : 'Write something in the note first.';
-  const note: LiveNote = { id: randomUUID(), text, authorName: author.name, authorRole: author.role, createdAt: now, pageId: place.pageId, target: place.target, resolved: false };
+  const note: LiveNote = { id: randomUUID(), text, authorName: author.name, authorRole: author.role, createdAt: now, ...('pageId' in place ? { pageId: place.pageId } : { collectionId: place.collectionId, ...(place.entryId !== undefined ? { entryId: place.entryId } : {}) }), target: place.target, resolved: false };
   return NOTE_SCHEMA.safeParse(note).success ? note : 'That note cannot be kept.';
 }
