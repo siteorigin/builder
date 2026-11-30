@@ -97,9 +97,10 @@ export function lastActivity(c: Pick<Conversation, 'createdAt' | 'messages'>): s
   return latest;
 }
 
-/** What the list shows of a stored conversation. */
+/** What the list shows and searches of a stored conversation: each `@` mention as the name it shows, never its token. */
 export function summarize(c: Conversation): ConversationSummary {
-  return { id: c.id, title: storedTitle(c), createdAt: c.createdAt, updatedAt: lastActivity(c), prompts: promptsOf(c.messages), replies: repliesOf(c.messages), changes: changesOf(c.messages), ...(c.named ? { named: true } : {}) };
+  const plain = (texts: string[]) => texts.map(plainMentions);
+  return { id: c.id, title: storedTitle(c), createdAt: c.createdAt, updatedAt: lastActivity(c), prompts: plain(promptsOf(c.messages)), replies: plain(repliesOf(c.messages)), changes: plain(changesOf(c.messages)), ...(c.named ? { named: true } : {}) };
 }
 
 /** Newest activity first; two with the same time, the one started later first. */
