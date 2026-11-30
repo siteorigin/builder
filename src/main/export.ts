@@ -2596,27 +2596,139 @@ export function routeCodeComponents(live: ProjectState, route: string): Array<{ 
     .map((d) => ({ name: d.name, file: defFile(d) }));
 }
 
+/** A value as an attribute can spell it, characters HTML escapes included. */
+const spellings = (value: string) => [...new Set([value, value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')])];
 /** Whether `source` writes `value` whole as a string, in any of JavaScript's quotes (an attribute's value is one too). */
-const quotesWhole = (source: string, value: string) => ['"', "'", '`'].some((q) => source.includes(`${q}${value}${q}`));
+const quotesWhole = (source: string, value: string) => spellings(value).some((v) => ['"', "'", '`'].some((q) => source.includes(`${q}${v}${q}`)));
+/** An attribute's text as the page has it, with the characters HTML escapes read back. */
+const unescaped = (text: string) => text.replace(/&(gt|lt|quot|#39|amp);/g, (_, e: string) => ({ gt: '>', lt: '<', quot: '"', '#39': "'", amp: '&' })[e]!);
 
-/** What between a tag's name and its closing bracket says it has a sizes: its own, one passed on, or a spread that may pass one. */
-const HAS_SIZES = /(?:^|\s)sizes\s*=|\{\s*sizes\s*\}|\{\s*\.\.\./;
-/** A sizes written as a string: `sizes="…"`, or the same in braces. */
-const SIZES_TEXT = /(?:^|\s)sizes=\{?\s*(["'`])([^"'`]*)\1/;
+/** Past the JavaScript string that starts at `i` (its quote), escapes and all. */
+function pastString(src: string, i: number): number {
+  for (let j = i + 1; j < src.length; j++) {
+    if (src[j] === '\\') j++;
+    else if (src[j] === src[i]) return j + 1;
+  }
+  return src.length;
+}
 
-/** What follows the name of each of a source's tags `name` (a pattern), up to its closing bracket. */
-const tagsOf = (source: string, name: string, flags = 'g') => [...source.matchAll(new RegExp(`<${name}\\b([^>]*)>`, flags))].map((m) => m[1]);
+/** Past the braced expression that starts at `i`, the strings and braces inside it included. */
+function pastBraces(src: string, i: number): number {
+  let depth = 0;
+  for (let j = i; j < src.length; j++) {
+    const c = src[j];
+    if (c === '"' || c === "'" || c === '`') j = pastString(src, j) - 1;
+    else if (c === '{') depth++;
+    else if (c === '}' && --depth === 0) return j + 1;
+  }
+  return src.length;
+}
+
+/** What a tag's sizes is: none, a text as written, an expression, or unknown (a spread may pass one). */
+type TagSizes = { kind: 'none' } | { kind: 'text'; value: string } | { kind: 'expr'; expr: string } | { kind: 'unknown' };
+/** A tag as these checks read it: its sizes, and whether it has a srcset. */
+interface ReadTag {
+  sizes: TagSizes;
+  srcset: boolean;
+}
+
+/**
+ * The tags of `source` whose name `name` (a pattern) matches, read attribute by attribute: a `>` or a name inside a
+ * quoted value or a braced expression (a picture's alternative text, a comparison) is part of that value.
+ */
+function readTags(source: string, name: string, flags = 'g'): ReadTag[] {
+  const out: ReadTag[] = [];
+  const attrName = /[^\s=/>{"']+/y;
+  for (const m of source.matchAll(new RegExp(`<(?:${name})(?=[\\s/>])`, flags))) {
+    let i = m.index + m[0].length;
+    let sizes: TagSizes = { kind: 'none' };
+    let srcset = false;
+    let spread = false;
+    const ws = () => {
+      while (i < source.length && /\s/.test(source[i])) i++;
+    };
+    for (;;) {
+      ws();
+      if (i >= source.length || source[i] === '>' || (source[i] === '/' && source[i + 1] === '>')) break;
+      if (source[i] === '{') {
+        const end = pastBraces(source, i);
+        const inner = source.slice(i + 1, end - 1).trim();
+        if (inner.startsWith('...')) spread = true;
+        else if (inner === 'sizes') sizes = { kind: 'expr', expr: inner };
+        else if (inner === 'srcset') srcset = true;
+        i = end;
+        continue;
+      }
+      attrName.lastIndex = i;
+      const n = attrName.exec(source);
+      if (!n) {
+        i++;
+        continue;
+      }
+      i += n[0].length;
+      ws();
+      let value: TagSizes | null = null;
+      if (source[i] === '=') {
+        i++;
+        ws();
+        const c = source[i];
+        if (c === '"' || c === "'") {
+          const end = source.indexOf(c, i + 1) < 0 ? source.length : source.indexOf(c, i + 1);
+          const text = source.slice(i + 1, end);
+          value = text.includes('{') ? { kind: 'expr', expr: text } : { kind: 'text', value: unescaped(text) };
+          i = end + 1;
+        } else if (c === '{') {
+          const end = pastBraces(source, i);
+          const expr = source.slice(i + 1, end - 1).trim();
+          const literal = /^(["'`])([^"'`$\\]*)\1$/.exec(expr);
+          value = literal ? { kind: 'text', value: literal[2] } : { kind: 'expr', expr };
+          i = end;
+        } else {
+          const bare = /^[^\s>]*/.exec(source.slice(i, i + 400))![0];
+          value = { kind: 'text', value: unescaped(bare) };
+          i += Math.max(1, bare.length);
+        }
+      }
+      const attr = n[0].toLowerCase();
+      if (attr === 'sizes') sizes = value ?? { kind: 'text', value: '' };
+      else if (attr === 'srcset') srcset = true;
+    }
+    out.push({ sizes: spread && sizes.kind === 'none' ? { kind: 'unknown' } : sizes, srcset });
+  }
+  return out;
+}
 
 /** The names a source imports the website's picture helper (the runtime's Image.svelte) by, ready for a pattern. */
 const helperNames = (source: string) => [...source.matchAll(/\bimport\s+([A-Za-z_$][\w$]*)\s+from\s+['"][^'"]*\/Image\.svelte['"]/g)].map((m) => m[1].replace(/\$/g, '\\$'));
 
-/** Whether a source shows a picture through the picture helper without saying its sizes, which the helper writes as 100vw. */
-const helperWithoutSizes = (source: string, names = helperNames(source)) => names.some((name) => tagsOf(source, name).some((t) => !HAS_SIZES.test(t)));
+/** What a source writes as pictures' sizes (see sizesWriters). */
+interface SizesWriting {
+  /** Each sizes it writes as a string. */
+  texts: Set<string>;
+  /** The expressions it writes one with. */
+  exprs: string[];
+  /** It shows a picture through the helper without one, which the helper writes as 100vw. */
+  helperDefault: boolean;
+  /** It writes an <img> or <source> with a srcset and no sizes, which browsers take as 100vw. */
+  bare: boolean;
+}
 
-/** Whether a source writes an <img> or <source> with a srcset and no sizes, which browsers take as 100vw. */
-const bareSrcset = (source: string) => tagsOf(source, '(?:img|source)', 'gi').some((t) => /\bsrcset\b/i.test(t) && !HAS_SIZES.test(t));
+function sizesWriting(source: string, helpers: readonly string[] = helperNames(source)): SizesWriting {
+  const out: SizesWriting = { texts: new Set(), exprs: [], helperDefault: false, bare: false };
+  const take = (tag: ReadTag, viaHelper: boolean) => {
+    if (tag.sizes.kind === 'text') out.texts.add(tag.sizes.value);
+    else if (tag.sizes.kind === 'expr') out.exprs.push(tag.sizes.expr);
+    else if (tag.sizes.kind === 'none') {
+      if (viaHelper) out.helperDefault = true;
+      else if (tag.srcset) out.bare = true;
+    }
+  };
+  for (const name of new Set(helpers)) for (const tag of readTags(source, name)) take(tag, true);
+  for (const tag of readTags(source, 'img|source', 'gi')) take(tag, false);
+  return out;
+}
 
-/** Every string in a placement's properties, however deep (a list's items, a link's parts). */
+/** Every string in a value, however deep (a list's items, a link's parts). */
 function stringsIn(value: unknown, out: Set<string>, depth = 0): void {
   if (typeof value === 'string') out.add(value);
   else if (value && typeof value === 'object' && depth < 8) for (const v of Object.values(value)) stringsIn(v, out, depth + 1);
@@ -2624,35 +2736,52 @@ function stringsIn(value: unknown, out: Set<string>, depth = 0): void {
 
 /**
  * Who wrote the `sizes` a picture the website shows carries (#2341), page by page: the names of the project's own code
- * components shown at a route whose code writes it, for the author to change. That is a value their source writes whole
- * as a string, or one a placement of theirs on the page is given; no sizes at all from one that writes a srcset without
- * one; and the 100vw the picture helper writes for one that shows a picture through it without a sizes.
+ * components shown at a route whose code writes it, for the author to change. That is a sizes their markup writes as a
+ * string (or a string in an expression it writes one with, or, when it writes one with a variable, any string its source
+ * writes whole), or what a placement of theirs on the page gives a property that expression reads; no sizes at all from
+ * one whose own <img> or <source> leaves it out; and the 100vw the picture helper writes for one that shows a picture
+ * through it without one.
  *
  * Anything else (a theme's section, an element, an archive, an article) is SiteOrigin Builder's markup, and names
- * nobody. So does a value the website's own markup (`files`, the website's generated files) or a theme's code could have
- * written too, wherever it is: the picture can't be told apart from one of those, and is never said to be the author's
- * when it may not be. A sizes a component builds from parts it does not write whole is not known as its own either.
+ * nobody. So does a value the website's own markup (its generated files, made from `live` only when a value needs
+ * checking) or a theme's code could have written too, wherever it is: the picture can't be told apart from one of those,
+ * and is never said to be the author's when it may not be. A sizes a component builds from parts it does not write whole
+ * is not known as its own either. A theme's code that works its sizes out as it runs (the header's logo) is the one
+ * writer this can't see.
  */
-export function sizesWriters(live: ProjectState, files: ReadonlyMap<string, string> = generateProject(live, { instrument: false })): (route: string) => (sizes: string | null) => string[] {
-  const own = new Set(Object.values(live.components).flatMap((d) => (d?.kind === 'code' && d.owner === 'project' ? [defFile(d)] : [])));
-  const written = new Set<string>();
-  let helperDefault = false;
-  let bare = false;
-  for (const [path, text] of files) {
-    if (!path.endsWith('.svelte') || own.has(path)) continue;
-    for (const name of new Set(['SoImage', ...helperNames(text)]))
-      for (const tag of tagsOf(text, name)) {
-        const value = tag.match(SIZES_TEXT);
-        if (value) written.add(value[2]);
-        else if (!HAS_SIZES.test(tag)) helperDefault = true;
+export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<string, string> = () => generateProject(live, { instrument: false })): (route: string) => (sizes: string | null) => string[] {
+  const own = new Set(Object.values(live.components).flatMap((d) => (d?.kind === 'code' && d.owner === 'project' ? [defFile(d), webMcpFormFile(d)] : [])));
+  let site: SizesWriting | null | undefined;
+  /** What the website's own markup writes; null when it could not be made, when every value may be its. */
+  const siteWriting = (): SizesWriting | null => {
+    if (site !== undefined) return site;
+    try {
+      site = { texts: new Set(), exprs: [], helperDefault: false, bare: false };
+      for (const [path, text] of generate()) {
+        if (!path.endsWith('.svelte') || own.has(path)) continue;
+        const w = sizesWriting(text, ['SoImage', ...helperNames(text)]);
+        for (const t of w.texts) site.texts.add(t);
+        site.helperDefault ||= w.helperDefault;
+        site.bare ||= w.bare;
       }
-    bare ||= bareSrcset(text);
-  }
+    } catch {
+      site = null;
+    }
+    return site;
+  };
   const themes = Object.values(live.components).flatMap((d) => (d?.kind === 'code' && d.owner === 'theme' && typeof d.source === 'string' ? [d.source] : []));
-  const generated = (sizes: string | null) => (sizes === null ? bare : written.has(sizes) || (sizes.trim() === '100vw' && helperDefault) || themes.some((source) => quotesWhole(source, sizes)));
+  const generated = (sizes: string | null) => {
+    const w = siteWriting();
+    if (!w) return true;
+    if (sizes === null) return w.bare;
+    return w.texts.has(sizes) || (sizes.trim() === '100vw' && w.helperDefault) || themes.some((source) => quotesWhole(source, sizes));
+  };
   return (route) => {
     const by = routeSizesWriters(live, route);
-    return (sizes) => (generated(sizes) ? [] : by(sizes));
+    return (sizes) => {
+      const names = by(sizes);
+      return names.length && !generated(sizes) ? names : [];
+    };
   };
 }
 
@@ -2663,23 +2792,23 @@ function routeSizesWriters(live: ProjectState, route: string): (sizes: string | 
   const writers = [...rendered]
     .map((id) => live.components[id])
     .filter((d) => d?.kind === 'code' && d.owner === 'project' && typeof d.source === 'string')
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((d) => {
+      const writing = sizesWriting(d.source!);
+      // The properties its sizes expressions read, and what each placement on the page gives them.
+      const reads = new Set(writing.exprs.flatMap((e) => e.match(/[A-Za-z_$][\w$]*/g) ?? []));
+      const given = new Set<string>();
+      for (const tree of [...trees, ...[...rendered].flatMap((id) => (live.components[id]?.tree ? [live.components[id].tree!] : []))])
+        for (const n of Object.values(tree.nodes)) if (n.kind === 'instance' && n.definitionId === d.id) for (const [k, v] of Object.entries(n.props ?? {})) if (reads.has(k)) stringsIn(v, given);
+      const inExprs = (sizes: string) => writing.exprs.some((e) => quotesWhole(e, sizes));
+      const writes = (sizes: string | null) =>
+        sizes === null
+          ? writing.bare
+          : writing.texts.has(sizes) || inExprs(sizes) || (writing.exprs.length > 0 && quotesWhole(d.source!, sizes)) || given.has(sizes) || (sizes.trim() === '100vw' && writing.helperDefault);
+      return { name: d.name, writes };
+    });
   if (!writers.length) return () => [];
-  const ids = new Set(writers.map((d) => d.id));
-  // What each is given where the page places it: in the page's trees, or in the designs those place.
-  const given = new Map<string, Set<string>>();
-  for (const tree of [...trees, ...[...rendered].flatMap((id) => (live.components[id]?.tree ? [live.components[id].tree!] : []))])
-    for (const n of Object.values(tree.nodes))
-      if (n.kind === 'instance' && ids.has(n.definitionId)) {
-        if (!given.has(n.definitionId)) given.set(n.definitionId, new Set());
-        stringsIn(n.props, given.get(n.definitionId)!);
-      }
-  const writes = (d: ComponentDefinition, sizes: string | null): boolean => {
-    const source = d.source!;
-    if (sizes === null) return bareSrcset(source);
-    return quotesWhole(source, sizes) || !!given.get(d.id)?.has(sizes) || (sizes.trim() === '100vw' && helperWithoutSizes(source));
-  };
-  return (sizes) => writers.filter((d) => writes(d, sizes)).map((d) => d.name);
+  return (sizes) => writers.filter((w) => w.writes(sizes)).map((w) => w.name);
 }
 
 /** A page of the website as a message names it: its title and address, or its address alone. */

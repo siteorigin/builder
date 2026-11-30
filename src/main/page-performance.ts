@@ -124,6 +124,7 @@ export const MEASURE_PAGE = `(() => {
       fileWidth: chosen ? chosen.w : srcset.trim() ? null : img.naturalWidth,
       slotWidth: set ? slot(sizes || '100vw', w, auto) : null,
       sizes: set ? sizes : null,
+      ...(set ? { copyWidths: set.map((c) => c.w).sort((a, b) => a - b) } : {}),
       inView: r.top < vh && r.bottom > 0 && r.left < vw && r.right > 0,
       area: Math.max(0, Math.min(r.right, vw) - Math.max(r.left, 0)) * Math.max(0, Math.min(r.bottom, vh) - Math.max(r.top, 0))
     });

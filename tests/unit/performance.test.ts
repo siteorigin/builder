@@ -59,6 +59,11 @@ describe('a page’s part of the performance report', () => {
     // Too small: the copy chosen is too narrow for the space.
     const narrow = codes(sample({ images: [image('/assets/a-320.jpg', { neededWidth: 900, fileWidth: 320, slotWidth: 300, sizes: '300px' })] }), promo);
     expect(narrow).toEqual(['PERF_SIZES_MISMATCH', 'PERF_IMAGE_UNDERSIZED']);
+    expect(pagePerformance('/', 'Home', sample({ images: [image('/assets/a-320.jpg', { neededWidth: 900, fileWidth: 320, slotWidth: 300, sizes: '300px' })] }), undefined, promo).findings[0].message).toMatch(/says 300px at a 1280px window, so browsers choose a copy too small for it\.$/);
+    // The same picture repeated in a list is said once; in another place where its sizes gives it another width, again.
+    const repeated = image('/assets/a-1280.jpg', { neededWidth: 420, fileWidth: 1280, slotWidth: 1280, sizes: 'auto, 100vw' });
+    expect(codes(sample({ images: [repeated, repeated] }), promo)).toEqual(['PERF_SIZES_MISMATCH']);
+    expect(codes(sample({ images: [{ ...repeated, slotWidth: 420, fileWidth: 480 }, repeated] }), promo)).toEqual(['PERF_SIZES_MISMATCH']);
     // Two components that write the same value are both named, and a picture with no sizes at all says what the browser assumes.
     const both = pagePerformance('/', 'Home', sample({ images: [image('/assets/b-1280.jpg', { neededWidth: 420, fileWidth: 1280, slotWidth: 1280, sizes: null })] }), undefined, () => ['Promo card', 'Team strip']).findings;
     expect(both[0].message).toBe('b-1280.jpg shows 420px wide, but the code component “Promo card” or “Team strip” writes no sizes for it, which browsers take as 1280px at a 1280px window, so browsers choose a larger copy than it needs.');
@@ -77,8 +82,17 @@ describe('a page’s part of the performance report', () => {
     expect(codes(sample({ images: [wide, narrow] }), generated)).toEqual([]);
     // Each picture's own sizes is what is asked about.
     expect(seen).toEqual(['(min-width: 1024px) 59vw, 100vw', '300px']);
-    // With nothing to say who wrote it, it is not the author's either.
+    // With nothing to say who wrote it, it is not the author's either, nor is a picture with no sizes at all.
     expect(codes(sample({ images: [wide, narrow] }))).toEqual([]);
+    expect(codes(sample({ images: [{ ...wide, sizes: null }] }), generated)).toEqual([]);
+    // Its file is judged by the copy a sizes that fitted would choose: only one with no copy near its space is said to be
+    // too large or too small, by that copy.
+    expect(codes(sample({ images: [{ ...wide, copyWidths: [160, 480, 960, 1280] }, { ...narrow, copyWidths: [320, 960] }] }), generated)).toEqual([]);
+    const soft = pagePerformance('/', 'Home', sample({ images: [{ ...narrow, copyWidths: [160, 320] }] }), undefined, generated).findings;
+    expect(soft).toEqual([expect.objectContaining({ code: 'PERF_IMAGE_UNDERSIZED', message: 'The widest copy of c-320.jpg is 320px wide for a space 900px wide, so it may look soft. A larger picture would fill it sharply.' })]);
+    const heavy = pagePerformance('/', 'Home', sample({ images: [{ ...wide, copyWidths: [1280, 2400] }] }), undefined, generated).findings;
+    expect(heavy).toEqual([expect.objectContaining({ code: 'PERF_IMAGE_OVERSIZED', message: 'The narrowest copy of a-1280.jpg is 1280px wide for a space 420px wide: a copy near that width would download far less.' })]);
+    expect(codes(sample({ images: [{ ...wide, copyWidths: [160, 1600] }] }), generated)).toEqual(['PERF_IMAGE_OVERSIZED']);
     // A file far wider or narrower than its space with a sizes that fits is still the picture's own finding.
     expect(codes(sample({ images: [image('/assets/tiny.jpg', { neededWidth: 800, fileWidth: 400, slotWidth: 800, sizes: '800px' })] }), generated)).toEqual(['PERF_IMAGE_UNDERSIZED']);
     expect(codes(sample({ images: [image('/assets/big.jpg', { neededWidth: 400, fileWidth: 3000, slotWidth: 400, sizes: '400px' })] }), generated)).toEqual(['PERF_IMAGE_OVERSIZED']);
