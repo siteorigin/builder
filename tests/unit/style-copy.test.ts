@@ -11,6 +11,7 @@ import { P, item, prop } from '@catalogue/dsl';
 import { projectDesign } from './fixtures/packs';
 import { generateSiteCss, overrideClass } from '@generator/index';
 import { ProjectSession } from '../../src/main/project/session';
+import { treeFor } from '../../src/renderer/src/lib/model';
 import { PLACEMENT_PROPS, captureStyle, pasteRowKey, planStylePaste, styleSelection, type StyleCopy } from '../../src/renderer/src/lib/style-copy';
 
 const fresh = () => createStarterState('business', 'Test Studio', true);
@@ -113,6 +114,17 @@ describe('copy style', () => {
       })
     );
     expect(styleSelection(own, { owner: owner(own), instancePath: [grid.id], nodeId: 'card', partId: 'card' })!.targets[0].reach).toBe('every card');
+  });
+
+  it('names a collection layout once, never as a "layout page" (#2306)', () => {
+    let s = createStarterState('blank', 'Blank', false);
+    const at = { kind: 'template' as const, id: 'advisors' };
+    s = applyOperations(s, [
+      { type: 'collection.create', collectionId: 'advisors', name: 'Advisors', kind: 'structured' },
+      { type: 'node.insert', owner: at, parentId: null, componentId: 'layout.section' }
+    ]).state;
+    const roots = treeFor(s, at)!.rootIds;
+    expect(styleSelection(s, { owner: at, instancePath: [], nodeId: roots[roots.length - 1] })!.where).toBe('on the Advisors layout');
   });
 
   it('styles a card part of the release once for every card', () => {

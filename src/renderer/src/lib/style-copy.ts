@@ -176,7 +176,8 @@ function whereOf(state: ProjectState, owner: OwnerRef): string {
     const n = pagesUsingShell(state, owner.id);
     return `in the shared ${owner.id}, shown on ${n === 1 ? '1 page' : `${n} pages`}`;
   }
-  return `on the ${ownerLabel(state, owner)} page`;
+  // A collection's layout is named as one already ("Posts layout"): only a page is called a page.
+  return owner.kind === 'template' || owner.kind === 'archive' ? `on the ${ownerLabel(state, owner)}` : `on the ${ownerLabel(state, owner)} page`;
 }
 
 /** The list a part repeats over: the repeat around it in a design, or the list a code component says it repeats over. */
