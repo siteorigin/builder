@@ -12,7 +12,7 @@
 import type { ProjectState } from '@shared/types';
 import { resolveRichText } from './index';
 
-type Link = { href: string };
+type Link = { href: string; rel?: string };
 type Span = { text?: unknown; strong?: boolean; em?: boolean; code?: boolean; link?: Link };
 type Image = { src?: unknown; alt?: unknown; width?: unknown; height?: unknown; decorative?: boolean } | null;
 type Block = { type: string; spans?: Span[]; items?: Span[][]; depth?: number; rows?: Span[][][]; head?: boolean; image?: Image; caption?: string };
@@ -45,7 +45,10 @@ function inline(spans: Span[] | undefined, base: string, page: string): string {
     if (s.code) html = `<code>${html}</code>`;
     if (s.em) html = `<em>${html}</em>`;
     if (s.strong) html = `<strong>${html}</strong>`;
-    return s.link && typeof s.link.href === 'string' ? `<a href="${attr(absoluteHref(s.link.href, base, page))}">${html}</a>` : html;
+    if (!s.link || typeof s.link.href !== 'string') return html;
+    // A relationship the author declared (sponsored, nofollow) goes with the link wherever it is read.
+    const rel = typeof s.link.rel === 'string' && s.link.rel ? ` rel="${attr(s.link.rel)}"` : '';
+    return `<a href="${attr(absoluteHref(s.link.href, base, page))}"${rel}>${html}</a>`;
   });
   return out.join('') + (String(list.at(-1)?.text ?? '').endsWith('\n') ? '<br>' : '');
 }

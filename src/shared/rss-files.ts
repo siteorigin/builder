@@ -3,6 +3,8 @@
  * `/rss/<collection ID>.xml`. Kept apart from the generator so the main process can tell a feed's file by its path alone.
  */
 
+import { isCollectionId } from './collections';
+
 /** The site's feed's file name, at the root of the website. */
 export const RSS_FILE = 'rss.xml';
 /** Where the generator writes it in the project. */
@@ -14,5 +16,9 @@ export const COLLECTION_FEEDS_DIR = 'rss';
 export const collectionFeedFile = (collectionId: string) => `${COLLECTION_FEEDS_DIR}/${collectionId}.xml`;
 /** Where the generator writes a collection's own feed in the project. */
 export const collectionFeedPath = (collectionId: string) => `static/${collectionFeedFile(collectionId)}`;
-/** Whether a project file is one of the feeds the generator writes: the site's, or a collection's own. */
-export const isRssPath = (path: string): boolean => path === RSS_PATH || /^static\/rss\/[^/]+\.xml$/.test(path);
+/** Whether a project file is at the address of a feed the generator writes: the site's, or a collection's own. */
+export function isRssPath(path: string): boolean {
+  if (path === RSS_PATH) return true;
+  const m = /^static\/rss\/([^/]+)\.xml$/.exec(path);
+  return !!m && isCollectionId(m[1]);
+}

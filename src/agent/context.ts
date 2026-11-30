@@ -584,6 +584,8 @@ export function collectionsSummary(state: ProjectState) {
         ...(!collectionHasBody(s) ? { hasBody: false } : {}),
         // Its entries are in the site's RSS feed: they have pages, and it says so or its kind does.
         inRss: hasDetailPages(s) && inSiteFeed(s),
+        // What its feed items carry: a summary, or the whole article as well (#2128).
+        rssContent: s?.rssContent === 'full' ? 'full' : 'summary',
         // Its entries come from an external source: they are read-only until the author detaches it in the editor.
         ...(isSyncedCollection(s) ? { sourceId: s.sourceId, readOnly: true } : {}),
         entries: entries.length,

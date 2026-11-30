@@ -38,6 +38,7 @@ const contentOf = (item: string) => {
 
 const BODY: RichText = [
   { type: 'p', spans: [{ text: 'See ' }, { text: 'our services', link: { type: 'page', target: 'pg_services' } }, { text: ', ' }, { text: 'the kiln', link: { type: 'anchor', target: 'kiln' } }, { text: ' and ' }, { text: 'a secret', link: { type: 'entry', target: 'en_draft' } }, { text: '.' }] },
+  { type: 'blockquote', spans: [{ text: 'A sponsor', link: { type: 'url', target: 'https://shop.example/', rel: ['sponsored'] } }] },
   { type: 'h2', spans: [{ text: 'Code <b> & "quotes" ]]>' }] },
   { type: 'image', assetId: 'img_bowls', alt: 'Three bowls', caption: 'Fresh from the kiln' },
   { type: 'image', assetId: 'img_texture', alt: 'Clay', decorative: true },
@@ -73,6 +74,8 @@ describe('what a feed item carries', () => {
     // one to a draft keeps its words alone.
     expect(html).toContain(`<p>See <a href="${SITE}/services/">our services</a>, <a href="${SPRING}#kiln">the kiln</a> and a secret.</p>`);
     // Every character the author wrote is text, "]]>" included.
+    // A relationship the author declared stays with the link.
+    expect(html).toContain('<blockquote><a href="https://shop.example/" rel="sponsored">A sponsor</a></blockquote>');
     expect(html).toContain('<h2>Code &lt;b&gt; &amp; "quotes" ]]&gt;</h2>');
     expect(html).toContain(`<figure><img src="${SITE}/assets/img_bowls-1a2b3c4d.png" alt="Three bowls" width="1200" height="630"><figcaption>Fresh from the kiln</figcaption></figure>`);
     expect(html).toContain(`<img src="${SITE}/assets/img_texture-1a2b3c4d.png" alt=""`);
@@ -88,7 +91,9 @@ describe('what a feed item carries', () => {
     for (const rssContent of ['summary', null]) {
       const back = run(s, collection('posts', { rssContent }));
       expect(Object.hasOwn(back.collections.posts.settings, 'rssContent')).toBe(false);
-      expect(itemsOf(generateRssFeed(back))[0]).not.toContain('content:encoded');
+      const [item] = itemsOf(generateRssFeed(back));
+      expect(item).not.toContain('content:encoded');
+      expect(item).toContain('<description>Spring wheel classes open for bookings');
     }
     const created = run(seoSite().state, { type: 'collection.create', collectionId: 'notes', rssContent: 'full' } as EditOperation);
     expect(created.collections.notes.settings.rssContent).toBe('full');
@@ -108,8 +113,17 @@ describe('what a feed item carries', () => {
     expect(contentOf(itemsOf(generateRssFeed(s))[0])).toBeUndefined();
   });
 
+  it('leaves out text the layout places but hides at every size', () => {
+    const s = copy(fullSite());
+    expect(contentOf(itemsOf(generateRssFeed(s))[0])).toBeDefined();
+    const t = s.collections.posts.settings.template;
+    for (const id of t.rootIds) (t.nodes[id] as { styles?: unknown }).styles = { base: { hidden: true } };
+    expect(contentOf(itemsOf(generateRssFeed(s))[0])).toBeUndefined();
+  });
+
   it('writes nothing for text with nothing in it, and keeps other addresses as they are', () => {
     expect(articleHtml(fullSite(), [], SITE, SPRING)).toBe('');
+    expect(absoluteHref('#kiln', SITE, SPRING)).toBe(`${SPRING}#kiln`);
     expect(absoluteHref('mailto:a@example.com', SITE, SPRING)).toBe('mailto:a@example.com');
     expect(absoluteHref('https://other.example/x', SITE, SPRING)).toBe('https://other.example/x');
     expect(absoluteHref('/café/?q=a%20b#top', SITE, SPRING)).toBe(`${SITE}/caf%C3%A9/?q=a%20b#top`);
@@ -124,11 +138,11 @@ describe('a feed item’s categories and picture', () => {
       collection('posts', {
         taxonomies: {
           categories: { label: 'Categories', terms: { news: { label: 'News' }, glaze: { label: 'Glazes & <slips>' } } },
-          tags: { label: 'Tags', terms: { news: { label: 'News' }, wheel: { label: 'Wheel' } } },
+          tags: { label: 'Tags', terms: { latest: { label: 'News' }, wheel: { label: 'Wheel' } } },
           levels: { label: 'Level', terms: { beginner: { label: 'Beginner' } } }
         }
       }),
-      update('en_spring', { terms: { categories: ['glaze', 'news'], tags: ['news', 'wheel'], levels: ['beginner'] } })
+      update('en_spring', { terms: { categories: ['glaze', 'news'], tags: ['latest', 'wheel'], levels: ['beginner'] } })
     );
     const [item] = itemsOf(generateRssFeed(s));
     expect([...item.matchAll(/<category>([^<]*)<\/category>/g)].map((m) => unescape(m[1]))).toEqual(['Glazes & <slips>', 'News', 'Wheel', 'Beginner']);
@@ -169,6 +183,9 @@ describe('a collection’s own feed', () => {
     expect(own).toContain('<description>What changed in the studio.</description>');
     expect(own).toContain(`<atom:link href="${SITE}/rss/changelog.xml" rel="self" type="application/rss+xml"/>`);
     expect(itemsOf(generateCollectionRssFeed(s, 'posts'))[0]).toContain('<title>Spring pottery classes</title>');
+    // One without an index of its own links to the site's home.
+    const noIndex = run(s, collection('changelog', { pages: { detail: true, archive: false } }));
+    expect(generateCollectionRssFeed(noIndex, 'changelog')).toContain(`<link>${SITE}/</link>`);
     // A collection out of the site's feed has none.
     expect(generateCollectionRssFeed(run(s, collection('changelog', { rss: false })), 'changelog')).toBeNull();
   });
@@ -186,6 +203,10 @@ describe('a collection’s own feed', () => {
     expect(release).not.toContain('rss/posts.xml');
     expect(pageOf('siteorigin/collections/changelog/collection.json')).toContain(link('changelog', 'Changelog'));
     expect(pageOf('siteorigin/collections/posts/entries/en_spring.json')).toContain(link('posts', 'Posts'));
+    // So does each of its groupings' archives.
+    const tagged = run(s, collection('changelog', { taxonomies: { categories: { label: 'Categories', terms: { kiln: { label: 'Kiln' } } } } }), update('en_v2', { terms: { categories: ['kiln'] } }, 'changelog'));
+    const term = [...generateProject(publishedState(tagged))].find(([path]) => path.includes('changelog/category/kiln/') && path.endsWith('+page.svelte'))?.[1];
+    expect(term).toContain(link('changelog', 'Changelog'));
     // Without a public URL there are no feeds at all.
     const local = generateProject(publishedState(run(s, { type: 'site.update', baseUrl: '' } as EditOperation)));
     expect([...local.keys()].filter(isRssPath)).toEqual([]);
@@ -205,10 +226,12 @@ describe('a collection’s own feed', () => {
     expect(after.has(collectionFeedPath('changelog'))).toBe(false);
   });
 
-  it('is a generated file a version never holds', () => {
+  it('is told by its path from a file of the author’s own beside it', () => {
     expect(isRssPath('static/rss/changelog.xml')).toBe(true);
-    expect(isRssPath('static/rss/nested/changelog.xml')).toBe(false);
     expect(isRssPath('static/rss.xml')).toBe(true);
-    expect(heldAsMedia('static/rss/changelog.xml')).toBe(false);
+    expect(isRssPath('static/rss/nested/changelog.xml')).toBe(false);
+    // No collection ID has a dot in it: this is the author's file, which a saved version keeps.
+    expect(isRssPath('static/rss/partner.feed.xml')).toBe(false);
+    expect(heldAsMedia('static/rss/partner.feed.xml')).toBe(true);
   });
 });

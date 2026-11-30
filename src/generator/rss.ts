@@ -27,7 +27,7 @@
  * The feed is plain XML with a fixed order, and its build date is its posts' newest day rather than the clock's: the
  * same project always gives the same bytes.
  */
-import type { Collection, EntryDoc, ProjectState } from '@shared/types';
+import type { Collection, EntryDoc, NodeTree, ProjectState } from '@shared/types';
 import { isArticleDate } from '@shared/articles';
 import { inSiteFeed, siteEntries } from '@shared/collections';
 import { isLanguageCode, siteLanguage } from '@shared/languages';
@@ -37,10 +37,13 @@ import { audioAssetPath, audioUrlProblem, isAudioValue } from '@shared/audio';
 import { audioFormat, isAudioMime } from '@shared/audio-files';
 import { collectionIndexRoutes } from '@shared/archives';
 import { entryTermLabels, featuredPicture } from '@shared/entry-fields';
-import { derived } from './cache';
+import { derived, isTracked } from './cache';
 import { entrySummary } from './entry-summary';
 import { articleHtml } from './article-html';
-import { showsEntryText } from './checks';
+import { entryArticle } from './checks';
+import { showsBody } from './entry-template';
+import { hiddenLayers } from './search';
+import { perRun } from './structured-data';
 import { publishedState } from './index';
 import { RSS_FILE, collectionFeedFile } from '@shared/rss-files';
 
@@ -166,7 +169,7 @@ function buildFeed(state: ProjectState, only?: string): Feed | null {
     const image = entryImage(live, entry, base);
     if (image) item.image = image;
     // Only the text the entry's page shows: a layout that leaves it off the website keeps it out of the feed too.
-    if (collection.settings.rssContent === 'full' && showsEntryText(live, collection, entry)) {
+    if (collection.settings.rssContent === 'full' && showsTextToVisitors(live, collection, entry)) {
       const content = articleHtml(live, entry.body, base, item.link);
       if (content) item.content = content;
     }
@@ -231,7 +234,27 @@ export function collectionFeedLink(state: ProjectState, collectionId: string): {
 
 /** The collections with a feed of their own, in the order the site lists collections: each one the site's feed lists an entry of. */
 export function feedCollectionIds(state: ProjectState): string[] {
-  return derived(state, 'rss-collections', (s) => [...new Set(feedEntries(publishedState(s)).map(({ collection }) => collection.settings.id))]);
+  // Every entry's and archive's page asks: once per state in a cached run, and once per run otherwise.
+  const ids = (s: ProjectState) => [...new Set(feedEntries(publishedState(s)).map(({ collection }) => collection.settings.id))];
+  return isTracked(state) ? derived(state, 'rss-collections', ids) : perRun(state, 'rss-collections', ids);
+}
+
+/**
+ * Whether an entry's page shows its text to visitors: its layout places the text (showsBody), outside every layer it
+ * hides at every size, so text a layout hides is never published whole in a feed.
+ */
+function showsTextToVisitors(live: ProjectState, collection: Collection, entry: EntryDoc): boolean {
+  const article = entryArticle(live, collection, entry);
+  const hidden = hiddenLayers(article);
+  if (!hidden.size) return showsBody(collection, article);
+  const keep = (ids: unknown) => (Array.isArray(ids) ? ids.filter((id) => !hidden.has(id)) : ids);
+  const nodes: Record<string, unknown> = {};
+  for (const [id, n] of Object.entries(article.nodes)) {
+    if (hidden.has(id)) continue;
+    const node = n as unknown as { children?: unknown; slots?: Record<string, unknown> };
+    nodes[id] = { ...node, ...(Array.isArray(node.children) ? { children: keep(node.children) } : {}), ...(node.slots && typeof node.slots === 'object' ? { slots: Object.fromEntries(Object.entries(node.slots).map(([k, v]) => [k, keep(v)])) } : {}) };
+  }
+  return showsBody(collection, { rootIds: keep(article.rootIds) as string[], nodes } as NodeTree);
 }
 
 /** The feed's file, or null when the website has no feed. */

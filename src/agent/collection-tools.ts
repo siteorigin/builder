@@ -1089,7 +1089,7 @@ export async function runDefineCollection(args: DefineCollectionArgs, host: Tool
             name: now.name,
             kind: collectionKind(now),
             inRss: hasDetailPages(now) && inSiteFeed(now),
-            ...(hasDetailPages(now) && inSiteFeed(now) ? { rssContent: now.rssContent ?? 'summary' } : {}),
+            rssContent: now.rssContent === 'full' ? 'full' : 'summary',
             fields: Object.keys(now.fields ?? {}),
             taxonomies: Object.keys(now.taxonomies ?? {}),
             ...(hasDetailPages(now) && now.route ? { route: now.route } : {}),
