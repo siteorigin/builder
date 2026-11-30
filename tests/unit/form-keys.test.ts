@@ -3,7 +3,7 @@
  * while the form is edited, the editor's idea of a key is exactly the exported component's, and a form whose
  * fields share a key says so instead of sending answers nobody can tell apart.
  */
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -13,7 +13,7 @@ import type { Component } from 'svelte';
 import type { ComponentDefinition, InstanceNode, ListItem, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
-import { formFieldKey, formKeyClashes, formKeyNote, namesFormFields, formRefusesClashes } from '@shared/form-contract';
+import { formFieldKey, formKeyClashes, formKeyNote, namesFormFields, formRefusesClashes, AMBIGUOUS_SOURCE } from '@shared/form-contract';
 import { getTheme } from '@catalogue/index';
 import { installComponent, makeInstance } from '@engine/install';
 import { applyOperations } from '@engine/apply';
@@ -24,7 +24,8 @@ import { ASSET_STUB, writeServerRichRuntime } from './form-runtime';
 
 /** The contact form Foundation ships, as the app loads it. */
 const contactForm: ComponentDefinition = structuredClone(getTheme('foundation').components.find((c) => c.componentId === 'contact.form')!);
-const LEGACY: ComponentDefinition = JSON.parse(readFileSync(join(__dirname, 'fixtures/v1-project/siteorigin/components/foundation.contact.form/component.json'), 'utf8'));
+/** The same form with its check for two fields sharing a key taken out, as a customised copy may be written. */
+const unguarded: ComponentDefinition = { ...contactForm, source: contactForm.source!.replace(AMBIGUOUS_SOURCE, '') };
 
 const fresh = () => createStarterState('business', 'Test Studio', false);
 const home = (s: ProjectState) => s.pages[s.site.homePageId];
@@ -54,11 +55,12 @@ function edit(s: ProjectState, nodeId: string, ...ops: Array<Record<string, unkn
 }
 
 describe('which forms the editor reads keys for', () => {
-  it('recognises the theme form in this version and the one projects already hold, and nothing else', () => {
+  it('recognises the theme form and a copy that still names fields its way, and nothing else', () => {
     expect(namesFormFields(contactForm)).toBe(true);
-    expect(namesFormFields(LEGACY)).toBe(true);
+    expect(unguarded.source).not.toBe(contactForm.source);
+    expect(namesFormFields(unguarded)).toBe(true);
     expect(formRefusesClashes(contactForm)).toBe(true);
-    expect(formRefusesClashes(LEGACY)).toBe(false);
+    expect(formRefusesClashes(unguarded)).toBe(false);
     // Custom code that names fields some other way gets no inferred keys.
     const custom = { ...contactForm, source: contactForm.source!.replace("'subject', ", '') };
     expect(namesFormFields(custom)).toBe(false);
@@ -83,7 +85,7 @@ describe('the editor computes the keys the exported form sends', () => {
     writeFileSync(join(dir, 'app-state.js'), "export const page = { url: new URL('https://site.test/contact/') };\n");
     writeFileSync(join(dir, 'app-paths.js'), `export const resolve = (route) => route; ${ASSET_STUB}\n`);
     const richText = writeServerRichRuntime(dir, files, join(dir, 'app-paths.js'));
-    for (const [name, def] of [['current', contactForm], ['legacy', LEGACY]] as const) {
+    for (const [name, def] of [['current', contactForm]] as const) {
       const code = compile(def.source!, { filename: `${name}.svelte`, generate: 'server', runes: true }).js.code;
       writeFileSync(join(dir, 'components', `${name}.js`), richText(code).replace(/(["'])\$app\/state\1/g, JSON.stringify(join(dir, 'app-state.js'))).replace(/(["'])\$app\/paths\1/g, JSON.stringify(join(dir, 'app-paths.js'))));
       forms[name] = (await import(/* @vite-ignore */ join(dir, 'components', `${name}.js`))).default;
@@ -122,13 +124,12 @@ describe('the editor computes the keys the exported form sends', () => {
     [{ label: 'お名前（漢字・ローマ字）' }, { label: 'メールアドレス' }, { label: '第1希望日' }, { label: 'البريد الإلكتروني' }, { label: 'ईमेल पता' }, { label: 'ＥＭＡＩＬ１' }, { label: '🙂' }, { label: '✈️' }, { label: 'J\u030C' }, { label: '①' }, { label: '1' }]
   ];
 
-  it('gives every field the same key in TypeScript as in the exported Svelte, old and new', () => {
+  it('gives every field the same key in TypeScript as in the exported Svelte', () => {
     for (const vector of VECTORS) {
       const fields = vector.map((f, i) => ({ id: `f${i}`, type: 'text', required: false, placeholder: '', ...f }));
       expect(fields).toHaveLength(vector.length);
       const expected = fields.map((f, i) => formFieldKey(f, i));
       expect(rendered('current', fields).names).toEqual(expected);
-      expect(rendered('legacy', fields).names).toEqual(expected);
     }
   });
 
@@ -231,7 +232,7 @@ describe('keys stay distinct and stable through edits', () => {
       { id: 'c', label: 'Email', name: '', type: 'email', required: true, placeholder: '' },
       { id: 'd', label: 'Odd', name: '!!!', type: 'text', required: false, placeholder: '' }
     ];
-    const { s: s0, nodeId } = withForm(legacy, LEGACY);
+    const { s: s0, nodeId } = withForm(legacy, unguarded);
     const sent = { a: 'field-1', b: 'field-2', c: 'email', d: 'field-4' };
     expect(keysOf(s0, nodeId)).toEqual(sent);
     const moved = edit(s0, nodeId, { type: 'instance.listMove', itemId: 'd', index: 0 }, { type: 'instance.listMove', itemId: 'b', index: 0 });
@@ -240,11 +241,11 @@ describe('keys stay distinct and stable through edits', () => {
     const translated = edit(moved, nodeId, { type: 'instance.setProp', itemId: 'c', field: 'label', value: 'Courriel' });
     expect(keysOf(translated, nodeId)).toEqual(sent);
     // Translating a field of a form nobody has edited yet pins its key first.
-    const { s: untouched, nodeId: n0 } = withForm(legacy, LEGACY);
+    const { s: untouched, nodeId: n0 } = withForm(legacy, unguarded);
     const relabelled = edit(untouched, n0, { type: 'instance.setProp', itemId: 'c', field: 'label', value: 'Courriel' });
     expect(fieldsOf(relabelled, n0).find((f) => f.id === 'c')).toMatchObject({ label: 'Courriel', name: 'email' });
     expect(keysOf(relabelled, n0)).toEqual(sent);
-    const { s: s1, nodeId: n1 } = withForm(legacy, LEGACY);
+    const { s: s1, nodeId: n1 } = withForm(legacy, unguarded);
     const removed = edit(s1, n1, { type: 'instance.listRemove', itemId: 'a' });
     expect(keysOf(removed, n1)).toEqual({ b: 'field-2', c: 'email', d: 'field-4' });
   });
@@ -256,7 +257,7 @@ describe('keys stay distinct and stable through edits', () => {
       { id: 'b', label: '☎', name: '', type: 'tel', required: false, placeholder: '' },
       { id: 'c', label: 'Other', name: 'field-2', type: 'text', required: false, placeholder: '' }
     ];
-    const { s: s0, nodeId } = withForm(legacy, LEGACY);
+    const { s: s0, nodeId } = withForm(legacy, unguarded);
     expect(clashWarnings(s0)).toHaveLength(1);
     expect(clashWarnings(s0)[0].message).toContain('“☎” and “Other” fields are both sent as “field-2”, so the form service cannot tell those answers apart');
     const rewritten = edit(s0, nodeId, {
@@ -298,7 +299,7 @@ describe('keys stay distinct and stable through edits', () => {
       { id: 'a', name: '', type: 'text', required: false, placeholder: '' },
       { id: 'b', label: 'Other', name: 'field', type: 'text', required: false, placeholder: '' }
     ];
-    const { s: s0, nodeId } = withForm(stored, LEGACY);
+    const { s: s0, nodeId } = withForm(stored, unguarded);
     // The export fills in "Field", so both are sent as "field".
     expect(clashWarnings(s0)).toHaveLength(1);
     expect(clashWarnings(s0)[0].message).toContain('“Field” and “Other” fields are both sent as “field”');

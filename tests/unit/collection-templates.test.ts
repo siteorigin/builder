@@ -5,7 +5,6 @@
  */
 import { describe, expect, it } from 'vitest';
 import type { ElementNode, GraphNode, InstanceNode, LinkNode, NodeTree, OwnerRef, ProjectState, TextNode } from '@shared/types';
-import { SCHEMA_VERSION } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';

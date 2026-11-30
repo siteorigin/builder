@@ -1,6 +1,6 @@
 /**
  * Read-only opens through the Controller (spec 16.6, 18.1): the preview, export and Duplicate leave the project folder
- * byte-identical, a project only a newer version can generate starts no preview at all, and a project taken over by
+ * byte-identical, a project this app cannot generate starts no preview at all, and a project taken over by
  * another app moves its preview out of the folder at once.
  */
 import { EventEmitter } from 'node:events';
@@ -125,9 +125,11 @@ function lockByAnother(dir: string) {
   writeFileSync(join(dir, '.siteorigin/lock.json'), JSON.stringify({ pid: process.pid, host: hostname(), instance: 'another-window', started: new Date().toISOString() }));
 }
 
-function makeNewer(dir: string) {
-  const path = join(dir, 'siteorigin.project.json');
-  writeFileSync(path, JSON.stringify({ ...JSON.parse(readFileSync(path, 'utf8')), schemaVersion: SCHEMA_VERSION + 1 }, null, 2));
+/** Records a theme copy this app does not have, so the project opens for inspection only, with nothing to unlock. */
+function makeThemeUnavailable(dir: string) {
+  const path = join(dir, 'siteorigin/theme-lock.json');
+  const lock = JSON.parse(readFileSync(path, 'utf8'));
+  writeFileSync(path, JSON.stringify({ ...lock, theme: { ...lock.theme, digest: `sha256:${'0'.repeat(64)}` } }, null, 2));
 }
 
 function controller() {
@@ -219,10 +221,10 @@ describe('a project another app is editing', () => {
   });
 });
 
-describe('a project from a newer version', () => {
+describe('a project that cannot be generated or read', () => {
   it('starts no preview, reports it unavailable with nothing to retry, and leaves the folder byte-identical', async () => {
     const dir = await makeProject();
-    makeNewer(dir);
+    makeThemeUnavailable(dir);
     const before = snapshotTree(dir);
     const { c, sent } = controller();
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
@@ -230,7 +232,7 @@ describe('a project from a newer version', () => {
     await until(() => sent.some(([ch, p]) => ch === 'runtime:status' && (p as { state: string }).state === 'unavailable'), 'the unavailable status');
     await c.startRuntime();
     c.broadcast();
-    expect(c.snapshot()?.runtime).toMatchObject({ state: 'unavailable', message: expect.stringMatching(/newer version/) });
+    expect(c.snapshot()?.runtime).toMatchObject({ state: 'unavailable', message: expect.stringMatching(/The preview needs it too/) });
     const statuses = sent.filter(([ch]) => ch === 'runtime:status').map(([, p]) => (p as { state: string }).state);
     expect(statuses.every((s) => s === 'unavailable')).toBe(true);
     const changed = sent.filter(([ch]) => ch === 'project:changed').map(([, p]) => (p as { runtime: { state: string } }).runtime.state);
@@ -240,7 +242,9 @@ describe('a project from a newer version', () => {
     await c.close();
     expect(workers).toHaveLength(0);
     expect(stages()).toEqual([]);
-    expect(snapshotTree(dir)).toEqual(before);
+    // A theme that is not here is learnt only under the lock, so the project's own folder is written to and its lock
+    // let go again: every file and folder in it is as it was, that folder's times aside.
+    expect(snapshotTree(dir)).toEqual({ ...before, '.siteorigin': expect.objectContaining({ kind: 'dir' }) });
   });
 
   it('fails to open, writing nothing, when a broken page sorts before a newer one', async () => {

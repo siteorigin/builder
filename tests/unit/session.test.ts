@@ -1,3 +1,4 @@
+import { SCHEMA_VERSION } from '@shared/types';
 import { afterEach, describe, expect, it } from 'vitest';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -431,7 +432,7 @@ describe('project session', () => {
     const content = JSON.stringify(site, null, 2) + '\n';
     const blob = sha(content);
     writeFileSync(join(dir, '.siteorigin/history/blobs', `${blob}.json`), content);
-    writeFileSync(join(dir, '.siteorigin/journal.json'), JSON.stringify({ writes: [{ path: 'siteorigin/site.json', blob, before: beforeHash }], deletes: [] }));
+    writeFileSync(join(dir, '.siteorigin/journal.json'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [{ path: 'siteorigin/site.json', blob, before: beforeHash }], deletes: [] }));
     const again = await ProjectSession.open(dir, 'test');
     expect(again.state.site.name).toBe('Recovered');
     expect(again.recoveryNotes.join(' ')).toMatch(/interrupted save/);
@@ -605,7 +606,7 @@ describe('review regressions', () => {
     const content = 'export default {}\n';
     const blob = sha(content);
     writeFileSync(join(dir, '.siteorigin/history/blobs', `${blob}.json`), content);
-    writeFileSync(join(dir, '.siteorigin/journal.json'), JSON.stringify({ writes: [{ path: 'vite.config.js', blob, before: null }], deletes: [] }));
+    writeFileSync(join(dir, '.siteorigin/journal.json'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [{ path: 'vite.config.js', blob, before: null }], deletes: [] }));
     const before = readFileSync(join(dir, 'vite.config.js'), 'utf8');
     const again = await ProjectSession.open(dir, 'test');
     expect(readFileSync(join(dir, 'vite.config.js'), 'utf8')).toBe(before);

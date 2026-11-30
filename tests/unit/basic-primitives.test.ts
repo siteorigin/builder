@@ -14,7 +14,6 @@ import type { EditOperation } from '@shared/ops';
 import { validateOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
-import { SCHEMA_VERSION } from '@shared/types';
 import { usedIcons } from '@generator/runtime-files';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';

@@ -23,7 +23,6 @@ import { getTheme } from '@catalogue/index';
 import { P, eq, ne, prop, uiState, type ComponentSpec } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR, foundationDesign } from './fixtures/packs';
 import { MODEL_BINDING, OPERATION_SCHEMAS, validateOperation } from '@shared/ops';
-import { SCHEMA_VERSION } from '@shared/types';
 import { OP_REACH } from '@agent/scope';
 import { toolDefinitions } from '@agent/tools';
 import { executeTool } from '@agent/tools';

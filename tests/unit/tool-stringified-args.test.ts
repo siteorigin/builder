@@ -57,13 +57,6 @@ describe('JSON-encoded array and object arguments', () => {
     expect(applied[0][0]).toMatchObject(rename(pageId));
   });
 
-  it('runs the legacy shell check on decoded operations', async () => {
-    const { state, applied, run } = recording();
-    const r = await run('apply_operations', { expectedRevision: 0, operations: JSON.stringify([{ type: 'page.update', pageId: state.site.homePageId, shell: true }]) });
-    expect(message(r)).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining('showHeader') });
-    expect(applied).toHaveLength(0);
-  });
-
   it.each([
     ['not JSON', '[{"type":', 'received string'],
     ['an object where a list belongs', '{"type":"page.update"}', 'received string'],

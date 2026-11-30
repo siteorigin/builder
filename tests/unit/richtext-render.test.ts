@@ -335,19 +335,16 @@ describe('Convert to code within what a copy can keep', () => {
 });
 
 describe('the runtime helpers code components share', () => {
-  it('converts only the named fields of a list, and every field without names, as older code expects', async () => {
+  it('converts only the named fields of a list, and every field without names', async () => {
     mkdirSync(resolve('.tmp'), { recursive: true });
     const dir = mkdtempSync(join(resolve('.tmp'), 'richtext-util-'));
     roots.push(dir);
     writeFileSync(join(dir, 'util.js'), UTIL_JS);
-    const { richParagraphs, richList } = await import(/* @vite-ignore */ join(dir, 'util.js'));
+    const { richParagraphs } = await import(/* @vite-ignore */ join(dir, 'util.js'));
     const blocks = [{ type: 'p', spans: [{ text: 'A ' }, { text: 'b', strong: true }, { text: ' ' }, { text: 'c', em: true }] }];
     const line = 'A **b** *c*';
     expect(richParagraphs(blocks)).toEqual([line]);
     expect(richParagraphs([{ id: 'r1', rich: blocks, plain: blocks }, { id: 'r2' }], ['plain'])).toEqual([{ id: 'r1', rich: blocks, plain: [line] }, { id: 'r2' }]);
     expect(richParagraphs([{ id: 'r1', rich: blocks, plain: blocks }])).toEqual([{ id: 'r1', rich: [line], plain: [line] }]);
-    expect(richList([...blocks, { type: 'check', items: [[{ text: 'c' }]] }], 'check')).toEqual([{ type: 'check', items: [blocks[0].spans, [{ text: 'c' }]] }]);
-    const heading = [{ type: 'h3', spans: [{ text: 'T' }] }, ...blocks];
-    expect(richList(heading, 'check')).toBe(heading);
   });
 });

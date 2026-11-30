@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SCHEMA_VERSION, type InstanceNode, type LinkNode, type ProjectState, type ResponsiveStyles } from '@shared/types';
+import { type InstanceNode, type LinkNode, type ProjectState, type ResponsiveStyles } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { tokenUsageCounts } from '@engine/tokens';
 import { validateState } from '@engine/validate';

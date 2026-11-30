@@ -1,3 +1,4 @@
+import { SCHEMA_VERSION } from '@shared/types';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, promises as fsp, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
@@ -185,7 +186,7 @@ describe('canonical conflicts (spec 18.5)', () => {
     writeFileSync(join(dir, '.siteorigin/history/blobs', `${sha(pageAfter)}.json`), pageAfter);
     writeFileSync(
       join(dir, '.siteorigin/journal.json'),
-      JSON.stringify({ writes: [{ path: SITE, blob: sha(siteAfter), before: sha(siteBefore) }, { path: pagePath, blob: sha(pageAfter), before: null }], deletes: [] })
+      JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [{ path: SITE, blob: sha(siteAfter), before: sha(siteBefore) }, { path: pagePath, blob: sha(pageAfter), before: null }], deletes: [] })
     );
     const again = await reopen(dir);
     // The documents in use are the whole batch; the external site.json waits for a decision.
@@ -539,22 +540,15 @@ describe('project lock', () => {
 });
 
 describe('read-only inspection (spec 16.6)', () => {
-  it('opens a newer-format project without writing anything', async () => {
+  it('refuses a newer-format project, for editing or for inspection, without writing anything', async () => {
     const { dir, s } = await make();
     await s.close();
     rmSync(join(dir, '.siteorigin'), { recursive: true, force: true });
     const manifest = read(dir, 'siteorigin.project.json');
     manifest.schemaVersion = 999;
     write(dir, 'siteorigin.project.json', manifest);
-    const err = await ProjectSession.open(dir, 'me').catch((e) => e);
-    expect(err.readOnly).toBe(true);
-    expect(existsSync(join(dir, '.siteorigin'))).toBe(false);
-    const ro = await ProjectSession.openReadOnly(dir, { reason: err.message, canUnlock: false });
-    open.push(ro);
-    expect(ro.state.site.name).toBe('Persist');
-    expect((await ro.apply({ operations: [{ type: 'site.update', name: 'x' }] }, { label: 'x' })).ok).toBe(false);
-    expect(await ro.beginRun('r')).toMatch(/newer version/);
-    expect(await ro.reloadFromDisk()).toEqual({ ok: true });
+    await expect(ProjectSession.open(dir, 'me')).rejects.toThrow(/format 999, from a newer version/);
+    await expect(ProjectSession.openReadOnly(dir, { reason: 'Locked.', canUnlock: true })).rejects.toThrow(/format 999/);
     expect(existsSync(join(dir, '.siteorigin'))).toBe(false);
   });
 });
@@ -1250,7 +1244,7 @@ describe('the version an AI run attempted, when it rolled back around a conflict
     const site = JSON.parse(readFileSync(sitePath, 'utf8'));
     const content = toJson({ ...site, name: 'Saved by the app' });
     writeFileSync(join(other.dir, '.siteorigin/history/blobs', `${sha(content)}.json`), content);
-    writeFileSync(join(other.dir, '.siteorigin/journal.json'), JSON.stringify({ writes: [{ path: SITE, blob: sha(content), before: sha(readFileSync(sitePath, 'utf8')) }], deletes: [] }));
+    writeFileSync(join(other.dir, '.siteorigin/journal.json'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [{ path: SITE, blob: sha(content), before: sha(readFileSync(sitePath, 'utf8')) }], deletes: [] }));
     write(other.dir, SITE, { ...site, description: 'Edited by hand' });
     const again = await reopen(other.dir);
     expect(again.conflicts).toEqual([expect.objectContaining({ path: SITE, kind: 'canonical' })]);

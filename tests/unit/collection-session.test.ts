@@ -11,7 +11,7 @@ import type { EditOperation } from '@shared/ops';
 import { SCHEMA_VERSION } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { ProjectSession } from '../../src/main/project/session';
-import { newestStoredVersion, readState } from '../../src/main/project/documents';
+import { foreignDocument, readState } from '../../src/main/project/documents';
 
 const dirs: string[] = [];
 const open: ProjectSession[] = [];
@@ -489,12 +489,12 @@ describe('collections on disk', () => {
     rmSync(join(dir, 'siteorigin/collections/works'), { recursive: true });
     rmSync(join(dir, 'siteorigin/collections/projects/collection.json'));
     await expect(readState(dir)).rejects.toThrow(/en_hall\.json belongs to a collection that has no collection\.json/);
-    // An entry written by a newer app makes the project read-only here, even past a broken document.
+    // An entry in another format is refused, and found even past a broken document.
     writeFileSync(join(dir, 'siteorigin/collections/projects/collection.json'), JSON.stringify(settings));
     writeFileSync(join(dir, 'siteorigin/collections/projects/entries/en_hall.json'), JSON.stringify({ ...entry, schemaVersion: SCHEMA_VERSION + 1 }));
     await expect(readState(dir)).rejects.toThrow(/newer version/);
     writeFileSync(join(dir, 'siteorigin/tokens.json'), '{ broken');
-    await expect(newestStoredVersion(dir)).resolves.toBe(SCHEMA_VERSION + 1);
+    await expect(foreignDocument(dir)).resolves.toEqual({ path: 'siteorigin/collections/projects/entries/en_hall.json', version: SCHEMA_VERSION + 1 });
   });
 });
 

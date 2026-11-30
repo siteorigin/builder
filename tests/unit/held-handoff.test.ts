@@ -1,3 +1,4 @@
+import { SCHEMA_VERSION } from '@shared/types';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -1321,7 +1322,7 @@ describe('a typed edit the project folder cannot be written for (#1435)', () => 
     s.placeJournal = async (j, beforeReplace) => {
       s.placeJournal = placeJournal;
       await placeJournal(j, beforeReplace);
-      writeFileSync(join(dir, '.siteorigin', 'journal.json'), JSON.stringify({ schemaVersion: 1, writes: [], deletes: [], revision: session.revision }));
+      writeFileSync(join(dir, '.siteorigin', 'journal.json'), JSON.stringify({ schemaVersion: SCHEMA_VERSION, writes: [], deletes: [], revision: session.revision }));
     };
     const allow = denyAccess(pagesDir(dir), 'write');
     try {

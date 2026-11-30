@@ -7,7 +7,6 @@
 import { describe, expect, it } from 'vitest';
 import { compile } from 'svelte/compiler';
 import type { ComponentDefinition, ElementNode, InstanceNode, ProjectState } from '@shared/types';
-import { SCHEMA_VERSION } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { makeInstance } from '@engine/install';
