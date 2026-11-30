@@ -1488,6 +1488,7 @@ export class Controller {
     // A theme chosen in the dialog must be one this app offers, with every section the starter places, before anything is
     // written: the project would otherwise open on another theme, or stop half made.
     if (opts.themeId !== undefined && findTheme(opts.themeId)?.devOnly) return { ok: false, message: `The theme "${opts.themeId}" is a development fixture, which cannot start a project. Choose another theme.` };
+    if (app.isPackaged && STARTERS.find((s) => s.id === opts.starter)?.devOnly) return { ok: false, message: `The ${STARTERS.find((s) => s.id === opts.starter)?.name} starter is a development fixture, which cannot start a project. Choose another starter.` };
     const themeProblem = starterProblem(opts.starter, opts.themeId);
     if (themeProblem) return { ok: false, message: themeProblem };
     const { folder, fallback } = projectFolder(name);
