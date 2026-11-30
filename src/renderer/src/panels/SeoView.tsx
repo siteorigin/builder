@@ -1,5 +1,7 @@
 import './SeoView.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { pageDirection, pageLanguage } from '@shared/languages';
+import { ContentLanguageContext } from '../lib/content-language';
 import { ArrowLeft, Check, EyeOff, FileText, Info, LayoutList, Lock, X, House, Newspaper, SearchCheck, TriangleAlert } from 'lucide-react';
 import { publicUrl } from '@shared/public-url';
 import { inspectPageStructuredData, PAGE_STRUCTURED_TYPE_LABELS } from '@shared/page-structured-data';
@@ -389,7 +391,10 @@ function SeoViewPageSettings({ state, pageId, on, preview, action }: { state: Pr
         <SettingsHead id="seo-view-search-head" action={action}>
           Search & sharing
         </SettingsHead>
-        <PageSearchFields page={page} state={state} draft={isDraftPage(state, page)} upd={upd} on={on} doc={preview} ids="seo-view" />
+        {/* Typed in the page's language, as the Inspector's are (#2215). */}
+        <ContentLanguageContext.Provider value={{ lang: pageLanguage(state.site, page), dir: pageDirection(state.site, page) }}>
+          <PageSearchFields page={page} state={state} draft={isDraftPage(state, page)} upd={upd} on={on} doc={preview} ids="seo-view" />
+        </ContentLanguageContext.Provider>
       </section>
       <section className="seo-settings-group" aria-labelledby="seo-view-structured-head">
         <SettingsHead id="seo-view-structured-head">Structured data</SettingsHead>

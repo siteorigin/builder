@@ -2227,6 +2227,7 @@ function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash }: {
   const [draft, setDraft] = useState(choice.label);
   const saved = useRef(choice.label);
   saved.current = choice.label;
+  const prose = useProse();
   // The label most recently committed here, until the project has it: typing again starts from it.
   const sent = useRef<string | null>(null);
   // From the first keystroke until the commit: the label shown when the author started typing over it, and every label
@@ -2315,6 +2316,8 @@ function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash }: {
     <textarea
       className="input sm choices-label"
       rows={1}
+      lang={prose.lang}
+      dir={prose.dir}
       value={draft}
       aria-label={`Choice ${index + 1}`}
       aria-describedby={describedBy}
@@ -2357,6 +2360,7 @@ function ChoicesEditor({ schema, value, onChange, read, label, error }: { schema
   const choices = choiceRows(value);
   const labelId = useId();
   const hintId = useId();
+  const prose = useProse();
   const addId = useId();
   const [draft, setDraft] = useState('');
   const [problem, setProblem] = useState('');
@@ -2535,6 +2539,8 @@ function ChoicesEditor({ schema, value, onChange, read, label, error }: { schema
           className="input sm"
           id={addId}
           data-choice-focus="add"
+          lang={prose.lang}
+          dir={prose.dir}
           value={draft}
           placeholder="Add a choice"
           aria-label="New choice"

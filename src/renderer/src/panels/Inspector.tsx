@@ -553,7 +553,8 @@ function ContentLanguageScope({ children }: { children: ReactNode }) {
   const state = useStore((s) => s.snapshot?.state);
   const selection = useStore((s) => s.selection);
   const pageId = useStore((s) => s.pageId);
-  const content = state ? contentLanguageOf(state, selection, pageId) : null;
+  const everywhere = useStore((s) => !!s.definitionMode);
+  const content = state ? contentLanguageOf(state, selection, pageId, everywhere) : null;
   const lang = content?.lang;
   const dir = content?.dir;
   const value = useMemo(() => (lang && dir ? { lang, dir } : null), [lang, dir]);

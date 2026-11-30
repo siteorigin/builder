@@ -100,7 +100,7 @@ describe('Visitor text', () => {
     const state = { site: site({ visitorText: { en: { menu: 'Browse', searchMany: 'Plenty of pages mention “{query}”' } } } as Partial<SiteDoc>), pages: {} } as unknown as Pick<ProjectState, 'site' | 'pages'>;
     const html = renderToStaticMarkup(createElement(VisitorTextFields, { state, onCommit: () => true }));
     expect(html).toContain('aria-label="Set Menu button back to Menu"');
-    expect(html).toContain('When empty: <span class="vt-fallback-text" dir="ltr">Menu</span>');
+    expect(html).toContain('When empty: <span class="vt-fallback-text" lang="en" dir="ltr">Menu</span>');
     expect(html).toContain('Leaves out {count}, so visitors won’t see it.');
     // Unchanged wordings carry no reset.
     expect(html).not.toContain('Set Skip link back');
@@ -120,5 +120,13 @@ describe('Visitor text', () => {
     // The site's own choice of direction wins for its language, as it does on its pages.
     for (const tag of fields({ language: 'ar', direction: 'ltr' } as Partial<SiteDoc>)) expect(tag).toContain('dir="ltr"');
     for (const tag of fields({})) expect(tag).toMatch(/ lang="en"[^>]* dir="ltr"/);
+  });
+
+  it('shows built-in English used for a language with no wording of its own as English, left to right (#2215)', () => {
+    const state = { site: site({ language: 'fa', visitorText: { fa: { menu: 'منو' }, ar: { searchMany: 'نتائج' } } } as Partial<SiteDoc>), pages: {} } as unknown as Pick<ProjectState, 'site' | 'pages'>;
+    const html = renderToStaticMarkup(createElement(VisitorTextFields, { state, onCommit: () => true }));
+    expect(html).toMatch(/<textarea[^>]* lang="fa"[^>]* dir="rtl"[^>]*>منو<\/textarea>/);
+    // Persian has no built-in wording: the field's own wording is Persian, what an empty one uses is English.
+    expect(html).toContain('When empty: <span class="vt-fallback-text" lang="en" dir="ltr">Menu</span>');
   });
 });

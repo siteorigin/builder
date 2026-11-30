@@ -25,15 +25,18 @@ export function useProse(): Partial<ContentLanguage> {
 /**
  * The language of what is selected, or of the page shown with nothing selected: a page's own language, a header's or
  * footer's language version (the shared one is in the site's language), and the site's language for anything else (a
- * component's design, a collection's layout), which is shown on pages of every language.
+ * component's design, a collection's layout, or any of it while editing a component everywhere), which is shown on
+ * pages of every language.
  */
-export function contentLanguageOf(state: Pick<ProjectState, 'site' | 'pages'>, selection: ElementRef | null, pageId: string | null): ContentLanguage {
+export function contentLanguageOf(state: Pick<ProjectState, 'site' | 'pages'>, selection: ElementRef | null, pageId: string | null, everywhere = false): ContentLanguage {
   const { site } = state;
   const ofPage = (id: string): ContentLanguage | null => {
     const page = Object.hasOwn(state.pages, id) ? state.pages[id] : undefined;
     return page ? { lang: pageLanguage(site, page), dir: pageDirection(site, page) } : null;
   };
   const ofSite = { lang: siteLanguage(site), dir: siteDirection(site) };
+  // Editing a component everywhere edits its design, shared by pages of every language, whichever page it was entered from.
+  if (everywhere) return ofSite;
   if (!selection) return (pageId && ofPage(pageId)) || ofSite;
   const { owner } = selection;
   if (owner.kind === 'page') return ofPage(owner.id) ?? ofSite;

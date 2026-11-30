@@ -9,10 +9,14 @@ import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type BrowserContext, type Locator, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { ElementRef, InstanceNode, ProjectState } from '@shared/types';
+import type { ElementRef, ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+
+/** What the page's elements and styles are, for code that runs there (this project's tests have no DOM types). */
+type El = { getAttribute: (name: string) => string | null; matches: (selector: string) => boolean; value?: string };
+declare const getComputedStyle: (e: unknown) => { direction: string };
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://content-language.test';
@@ -78,7 +82,9 @@ function project() {
     { type: 'node.insert', owner, parentId: null, componentId: 'hero.split' },
     { type: 'shell.localize', part: 'header', language: 'ar' }
   ]);
-  const state: ProjectState = r.state;
+  const hero = r.results[2].nodeId as string;
+  const linked = applyOperations(r.state, [{ type: 'instance.setProp', owner, nodeId: hero, prop: 'primaryLink', value: { type: 'url', target: 'https://example.com/ar/' } }]).state;
+  const state: ProjectState = linked;
   const ids = (i: number) => r.results[i].nodeId as string;
   const arHeader = (r.results[3] as { nodeIds: string[] }).nodeIds[0];
   const sharedHeader = state.site.shell.header.rootIds.find((id) => id !== arHeader)!;
@@ -122,18 +128,21 @@ describe.skipIf(!browserInstalled)('the Inspector’s prose fields on a right-to
   });
 
   /** Show the Inspector with `selection` selected over the page `pageId` on the canvas, and read its panel. */
-  const show = async (selection: ElementRef | null, pageId = home) => {
-    await page.evaluate(([s, sel, p]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(s, { leftTab: null, selection: sel, pageId: p }), [state, selection, pageId] as const);
+  const show = async (selection: ElementRef | null, pageId = home, project: ProjectState = state, patch: Record<string, unknown> = {}) => {
+    await page.evaluate(([s, sel, p, extra]) => (globalThis as unknown as { show: (a: unknown, b: unknown) => void }).show(s, { leftTab: null, selection: sel, pageId: p, ...(extra as object) }), [project, selection, pageId, patch] as const);
     const panel = page.locator('#dock-panel-inspect');
     await panel.locator('.panel-body').first().waitFor();
     return panel;
   };
-  const marks = async (field: Locator) => ({ lang: await field.getAttribute('lang'), dir: await field.getAttribute('dir'), runs: await field.evaluate((e) => getComputedStyle(e).direction) });
+  const runs = (field: Locator) => field.evaluate((e) => getComputedStyle(e).direction);
+  const marks = async (field: Locator) => ({ lang: await field.getAttribute('lang'), dir: await field.getAttribute('dir'), runs: await runs(field) });
 
   it('types an Arabic page’s words right to left, whichever page the canvas shows', async () => {
-    const text = (await show(at(paragraph))).locator('[data-field="text"] textarea');
-    expect(await text.inputValue()).toBe('UNESCO أعلنت.');
-    expect(await marks(text)).toEqual({ lang: 'ar', dir: 'rtl', runs: 'rtl' });
+    for (const canvas of [home, 'pg_ar']) {
+      const text = (await show(at(paragraph), canvas)).locator('[data-field="text"] textarea');
+      expect(await text.inputValue()).toBe('UNESCO أعلنت.');
+      expect(await marks(text)).toEqual({ lang: 'ar', dir: 'rtl', runs: 'rtl' });
+    }
     const words = (await show(at(rich))).locator('[data-field="text"] textarea');
     expect(await marks(words)).toEqual({ lang: 'ar', dir: 'rtl', runs: 'rtl' });
   });
@@ -144,35 +153,35 @@ describe.skipIf(!browserInstalled)('the Inspector’s prose fields on a right-to
     expect(await heading.getAttribute('lang')).toBe('ar');
     expect(await heading.getAttribute('dir')).toBe('auto');
     await heading.fill('مرحبا بكم');
-    expect(await heading.evaluate((e) => e.matches(':dir(rtl)'))).toBe(true);
+    expect(await heading.evaluate((e) => (e as El).matches(':dir(rtl)'))).toBe(true);
     await heading.fill('https://example.com/');
-    expect(await heading.evaluate((e) => e.matches(':dir(ltr)'))).toBe(true);
-    // Anchors and names are never the page's prose.
+    expect(await heading.evaluate((e) => (e as El).matches(':dir(ltr)'))).toBe(true);
+    // A link's address and an anchor are never the page's prose.
+    const address = panel.locator('.insp-link-address');
+    expect(await address.inputValue()).toBe('https://example.com/ar/');
     await panel.getByRole('button', { name: /^Advanced/ }).click();
-    const technical = await panel.locator('.insp-link-address, input[placeholder="e.g. pricing"]').all();
-    expect(technical.length).toBeGreaterThan(0);
-    for (const field of technical) {
-      expect(await field.getAttribute('dir')).toBeNull();
-      expect(await field.evaluate((e) => getComputedStyle(e).direction)).toBe('ltr');
-    }
+    for (const field of [address, panel.locator('input[placeholder="e.g. pricing"]')]) expect(await marks(field)).toEqual({ lang: null, dir: null, runs: 'ltr' });
   });
 
   it('types an Arabic page’s title right to left, and keeps its address left to right', async () => {
     const panel = await show(null, 'pg_ar');
     const title = (p: Locator) => p.locator('[data-seo-field="pageTitle"] input');
     expect(await marks(title(panel))).toEqual({ lang: 'ar', dir: 'rtl', runs: 'rtl' });
-    const address = await panel.locator('input').evaluateAll((all) => all.filter((e) => (e as HTMLInputElement).value === '/ar/').map((e) => ({ dir: e.getAttribute('dir'), runs: getComputedStyle(e).direction })));
+    const address = await panel.locator('input').evaluateAll((all) => (all as unknown as El[]).filter((e) => e.value === '/ar/').map((e) => ({ dir: e.getAttribute('dir'), runs: getComputedStyle(e).direction })));
     expect(address).toEqual([{ dir: null, runs: 'ltr' }]);
     // The English home page's title is English, left to right.
     expect(await marks(title(await show(null, home)))).toEqual({ lang: 'en', dir: 'ltr', runs: 'ltr' });
+    // A page in the site's language runs the way the site chose.
+    const turned = { ...state, site: { ...state.site, direction: 'rtl' as const } };
+    expect(await marks(title(await show(null, home, turned)))).toEqual({ lang: 'en', dir: 'rtl', runs: 'rtl' });
   });
 
   it('types a header in the language of its version: the shared one in the site’s, the Arabic one in Arabic', async () => {
-    const field = async (nodeId: string) => {
+    const langs = async (nodeId: string) => {
       const panel = await show(inHeader(nodeId), 'pg_ar');
-      return panel.locator('textarea[lang], input[lang]').first();
+      return new Set(await panel.locator('textarea[lang], input[lang]').evaluateAll((all) => (all as unknown as El[]).map((e) => e.getAttribute('lang'))));
     };
-    expect(await (await field(arHeader)).getAttribute('lang')).toBe('ar');
-    expect(await (await field(sharedHeader)).getAttribute('lang')).toBe('en');
+    expect(await langs(arHeader)).toEqual(new Set(['ar']));
+    expect(await langs(sharedHeader)).toEqual(new Set(['en']));
   });
 });
