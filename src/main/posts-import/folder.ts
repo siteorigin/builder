@@ -10,6 +10,7 @@ import { promises as fs } from 'node:fs';
 import { basename, join, posix } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
 import { isArticleDate, todayArticleDate } from '@shared/articles';
+import { checkCanonicalUrl } from '@shared/seo';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
 import { emptyReport, htmlToPlain, htmlToRichText } from './html';
 import { markdownToHtml } from '@shared/markdown-html';
@@ -96,7 +97,7 @@ async function findPostsIn(root: string, at: string[], dir = join(root, ...at)):
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
 const FIELD_CHARS = 1000;
 /** The frontmatter keys a post's featured picture is written under, the first that has one naming it. */
-const PICTURE_KEYS = ['image', 'featured_image', 'featuredimage', 'cover', 'thumbnail', 'hero', 'banner'];
+const PICTURE_KEYS = ['image', 'featured_image', 'featuredimage', 'cover', 'thumbnail', 'hero', 'banner', 'heroimage', 'images'];
 const text = (v: FrontValue | undefined): string | undefined => {
   const t = typeof v === 'string' ? v.trim() : Array.isArray(v) ? v[0]?.trim() : undefined;
   return t ? t.slice(0, FIELD_CHARS) : undefined;
@@ -111,6 +112,8 @@ function day(v: FrontValue | undefined): string | null {
 /** The settings a post's date is read from, first to last. */
 const DATE_KEYS = ['date', 'pubdate', 'publishdate', 'published_at', 'published'] as const;
 /** Hugo's `publishDate` and its other names, in the order Hugo takes them: when a post is published, apart from its date. */
+/** The settings a post's last revision is read from (Astro `updatedDate`, Hugo `lastmod`, Jekyll `last_modified_at`). */
+const UPDATED_KEYS = ['updateddate', 'lastmod', 'last_modified_at', 'updated', 'modified'] as const;
 const PUBLISH_KEYS = ['publishdate', 'pubdate', 'published'] as const;
 
 /**
@@ -257,7 +260,12 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       const page = path.startsWith('/') ? pageLink(path, t, query, section, pages, newTab, links) : null;
       if (page) return page;
       // An address ending in another post's slug (`/blog/winter-workshop/`, `../winter-workshop/`).
-      const last = path.split('/').filter(Boolean).pop()?.toLowerCase();
+      // A generator's page address may end in `.html` or `/index.html` (Jekyll, Hugo's uglyURLs). A post's own name
+      // is tried as written first, so `release.html.md` is not taken for `release.md`.
+      const parts = path.split('/').filter(Boolean).map((n) => n.toLowerCase());
+      const names = [parts.at(-1)];
+      if (parts.at(-1) && /^index\.html?$/.test(parts.at(-1)!)) names.push(parts.at(-2));
+      const last = names.flatMap((n) => (n ? [n, n.replace(/\.html?$/, '')] : [])).find((n) => slugs.has(n));
       const post = last ? slugs.get(last) : undefined;
       return post ? toPost(post) : gone();
     };
@@ -316,6 +324,13 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     const altKeys = [`${pictureKey}_alt`, ...PICTURE_KEYS.filter((k) => k !== pictureKey && !given(k)).map((k) => `${k}_alt`), 'alt'];
     const pictureAlt = picture ? altKeys.map(given).find(Boolean)?.replace(/\s+/g, ' ') : undefined;
     const author = text(fm.data.author);
+    const updatedAt = UPDATED_KEYS.map((k) => day(fm.data[k])).find((d) => d !== null);
+    const canonicalValue = fm.data.canonical_url ?? fm.data.canonicalurl ?? fm.data.canonical;
+    const canonicalRaw = typeof canonicalValue === 'string' ? canonicalValue.trim() : undefined;
+    const canonical = canonicalRaw ? checkCanonicalUrl(canonicalRaw) : undefined;
+    if (canonical && (!canonical.ok || !canonical.url)) notes.push(`Its canonical address (${canonicalRaw!.slice(0, 200)}) was left out: ${canonical.ok ? 'it is empty' : canonical.message.charAt(0).toLowerCase() + canonical.message.slice(1).replace(/\.$/, '')}.`);
+    const noindex = fm.data.noindex === true || (typeof fm.data.noindex === 'string' && /^(?:true|yes)$/i.test(fm.data.noindex.trim()));
+    const seo = { ...(canonical?.ok && canonical.url ? { canonical: canonical.url } : {}), ...(noindex ? { noindex: true as const } : {}) };
     add({
       key,
       from: f.rel,
@@ -326,6 +341,8 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       draft: draft || !date,
       ...(reason ? { draftReason: reason } : !date && !draft ? { draftReason: badDate ?? 'it has no publication date' } : {}),
       ...(author ? { author } : {}),
+      ...(updatedAt ? { updatedAt } : {}),
+      ...(Object.keys(seo).length ? { seo } : {}),
       ...(excerpt ? { excerpt } : {}),
       categories: termList(fm.data.categories ?? fm.data.category, true),
       tags: termList(fm.data.tags ?? fm.data.tag ?? fm.data.keywords, false),
