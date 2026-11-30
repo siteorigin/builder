@@ -165,6 +165,10 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     expect(await bar().getByRole('button', { name: 'Save draft' }).count()).toBe(0);
     expect(await page.getByRole('button', { name: 'New post' }).count()).toBe(0);
     expect(await page.getByLabel('Author').isDisabled()).toBe(true);
+    expect(await page.locator('button', { hasText: 'Choose image…' }).first().isDisabled()).toBe(true);
+    // Not mistaken for a synced entry.
+    expect(await page.locator('.post-save-state').innerText()).toBe('Read-only');
+    expect(await page.locator('.post-readonly').count()).toBe(0);
   });
 
   it('offers the host everything as before', async () => {

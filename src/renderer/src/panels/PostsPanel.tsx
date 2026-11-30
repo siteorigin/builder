@@ -1537,7 +1537,8 @@ export function PostsPanel() {
             aria-labelledby={`${uid}-add-heading`}
             onSubmit={(e) => {
               e.preventDefault();
-              void create();
+              // Held while a guest's editing is paused: what was typed stays for when it resumes.
+              if (canDraft) void create();
             }}
             onKeyDown={(e) => {
               if (e.key === 'Escape' && !isImeComposing(e)) (e.stopPropagation(), !busy && cancelAdd());
@@ -1548,7 +1549,7 @@ export function PostsPanel() {
             </div>
             <input ref={addInput} className="input inline-edit" placeholder={collectionKind(formTarget?.settings) === 'editorial' ? 'Title' : 'Name or title'} aria-label={`New ${entryNounLower(formTarget)} title`} maxLength={MAX_POST_TITLE} value={title} readOnly={busy} onChange={(e) => setTitle(e.target.value)} />
             <div className="posts-add-actions">
-              <button type="submit" className="btn btn-sm btn-primary" disabled={!title.trim() || busy}>
+              <button type="submit" className="btn btn-sm btn-primary" disabled={!title.trim() || busy || !canDraft}>
                 {busy ? 'Creating draft…' : 'Create draft'}
               </button>
               <button type="button" className="btn btn-sm btn-ghost" disabled={busy} onClick={cancelAdd}>

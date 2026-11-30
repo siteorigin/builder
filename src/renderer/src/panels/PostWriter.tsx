@@ -847,7 +847,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   };
 
   /** Whether a picture can be put in the text now: it is shown, editable, and the entry is still in the project. */
-  const picturesOn = () => !unreadable && draft.problem?.kind !== 'gone' && !isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection);
+  const picturesOn = () => !unreadable && draft.problem?.kind !== 'gone' && !readOnlyRef.current && !isReadOnlyCollection(getState().snapshot?.state.collections[post.collectionId] ?? collection);
   /** Where `at` is among the text's blocks, if it is one. */
   const blockIndex = (el: HTMLElement, at: HTMLElement | null) => (at ? Array.prototype.indexOf.call(el.children, at) as number : -1);
   /** The block a new picture goes by: the one chosen, or the one in its place once the text has been drawn again. */
@@ -1268,8 +1268,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       </div>
       {/* The image editor's picker: a thumbnail of the one chosen, the library to browse, import or drop, and Remove. */}
       {/* A copy editor writes words: the picture and the groupings are a collaborator's and the host's (#2187). */}
-      <fieldset className="post-fields-lock" disabled={copyOnly} style={{ display: 'contents' }}>
-      <LockedFields value={copyOnly}>
+      <fieldset className="post-fields-lock" disabled={copyOnly || readOnly} style={{ display: 'contents' }}>
+      <LockedFields value={copyOnly || readOnly}>
       <SiteImageField title="Featured image" plain="featured" state={state} value={entry.featuredImage} onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))} />
       {!structured && <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} canAddTerms={!guest} />}
       </LockedFields>
@@ -1326,7 +1326,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const problem = status.problem;
   const blocked = !!problem && problem.kind !== 'busy';
   const saveState: { text: string; tone: 'quiet' | 'busy' | 'problem'; icon?: React.ReactNode } = readOnly
-    ? { text: 'Synced', tone: 'quiet' }
+    ? { text: synced ? 'Synced' : 'Read-only', tone: 'quiet' }
     : blocked || fieldHeld
       ? { text: 'Not saved', tone: 'problem', icon: <CircleAlert aria-hidden="true" /> }
       : problem?.kind === 'busy'
@@ -1480,7 +1480,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           {/* A synced entry is read here and changed in its source, and a deleted one has nothing to save its fields to:
               every field is off. The sections still open, so what they hold can be read. */}
           <fieldset className="post-fieldset" disabled={readOnly || gone}>
-          {readOnly && (
+          {synced && (
             <p className="post-readonly" role="note">
               Read-only: this {nounLower} is synced from an external source. Change it there, or detach the collection to edit it here.
             </p>
