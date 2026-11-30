@@ -37,7 +37,6 @@ export const BUSINESS_TYPES = [
   ['Dentist', 'Dentist', false],
   ['Physician', 'Physician', false],
   ['LegalService', 'Legal service', false],
-  ['Attorney', 'Attorney', false],
   ['AccountingService', 'Accounting service', false],
   ['RealEstateAgent', 'Real estate agent', false],
   ['HomeAndConstructionBusiness', 'Home and construction', false],
@@ -63,7 +62,7 @@ export const IDENTITY_LIMITS = { cuisines: 10, cuisineLine: 60, name: 120, url: 
 export const IDENTITY_FIELDS = ['kind', 'name', 'url', 'logo', 'sameAs', 'twitterSite', 'address', 'telephone', 'email', 'areaServed', 'openingHours', 'hoursNote', 'priceRange', 'geo', 'businessType', 'servesCuisine', 'hasMenu', 'acceptsReservations'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
 
 /** A change to the identity: a field given a value takes it; one given null, "" or an empty list is cleared. */
-export type IdentityPatch = { [K in keyof SiteIdentity]?: SiteIdentity[K] | null };
+export type IdentityPatch = { [K in keyof SiteIdentity]?: (K extends 'businessType' ? string : SiteIdentity[K]) | null };
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; message: string };
 const ok = <T>(value: T): Checked<T> => ({ ok: true, value });
@@ -493,7 +492,7 @@ function checkField(key: keyof SiteIdentity, value: unknown, isImage: (id: strin
     case 'geo':
       return checkGeo(value);
     case 'businessType':
-      return isBusinessType(value) ? ok(value) : no('Choose one of the business types Site details offers, such as Restaurant.');
+      return isBusinessType(value) ? ok(value) : no(`Choose one of the business types: ${BUSINESS_TYPES.map(([t]) => t).join(', ')}.`);
     case 'servesCuisine':
       return Array.isArray(value) ? checkCuisineList(value) : no('Cuisines are a list.');
     case 'hasMenu':

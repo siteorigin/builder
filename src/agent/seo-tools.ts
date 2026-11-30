@@ -12,7 +12,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { CANONICAL_URL_MAX } from '@shared/seo';
 import { archiveGroupings, groupingName } from '@shared/archives';
 import { CRAWLER_LIMITS, CRAWLER_PRESETS, FIXED_CRAWLER_PRESETS, foldToken } from '@shared/crawler-policy';
-import { BUSINESS_TYPE_IDS, IDENTITY_LIMITS } from '@shared/site-identity';
+import { IDENTITY_LIMITS } from '@shared/site-identity';
 import { SEARCH_ENDPOINT_MAX, SEARCH_PATH_PREFIX_MAX } from '@shared/site-search';
 import { VERIFICATION_INPUT_MAX, VERIFICATION_SERVICES, type VerificationServiceId } from '@shared/site-verification';
 import { FATHOM_ID_MAX } from '@shared/integrations';
@@ -67,11 +67,7 @@ const IDENTITY_ARG = z
       .strict()
       .nullable()
       .optional()
-      .describe(LOCAL),
-    businessType: z.enum(['', ...BUSINESS_TYPE_IDS]).optional().describe(`${LOCAL} Its Schema.org subtype, such as Restaurant or MedicalBusiness; "" for a plain local business.`),
-    servesCuisine: list(IDENTITY_LIMITS.cuisineLine, IDENTITY_LIMITS.cuisines).describe('Food and drink businesses only (Restaurant, CafeOrCoffeeShop, Bakery, BarOrPub…): "Italian"'),
-    hasMenu: text(IDENTITY_LIMITS.url).describe('Food and drink businesses only: the https:// address of the menu.'),
-    acceptsReservations: z.boolean().nullable().optional().describe('Food and drink businesses only: whether reservations are taken; null says nothing.')
+      .describe(LOCAL)
   })
   .strict();
 

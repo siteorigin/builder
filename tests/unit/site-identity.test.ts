@@ -250,6 +250,12 @@ describe('the site identity site.update saves', () => {
     expect(checkHeld(run(s, profiles), [name], base).kind).toBe('apply');
     expect(checkHeld(run(s, { type: 'site.update', identity: null }), [name], base).kind).toBe('changed');
     expect(checkHeld(run(s, { type: 'site.update', identity: { kind: 'Person' } }), [name], base).kind).toBe('changed');
+    // A held menu belongs to a food or drink type: another one of those is no conflict, one that serves no food is.
+    const eatery = run(s, { type: 'site.update', identity: { businessType: 'Restaurant' } });
+    const menu: EditOperation = { type: 'site.update', identity: { hasMenu: 'https://example.com/menu' } };
+    const menuBase = readFields(eatery, [menu])!.map((r) => (r.found ? r.value : undefined));
+    expect(checkHeld(run(eatery, { type: 'site.update', identity: { businessType: 'CafeOrCoffeeShop' } }), [menu], menuBase).kind).toBe('apply');
+    expect(checkHeld(run(eatery, { type: 'site.update', identity: { businessType: 'Dentist' } }), [menu], menuBase).kind).toBe('changed');
     // With no identity yet, the AI saving a profile gives the name no one else to belong to.
     const bare = readFields(state, [name])!.map((r) => (r.found ? r.value : undefined));
     expect(checkHeld(run(state, profiles), [name], bare).kind).toBe('apply');
@@ -315,7 +321,7 @@ describe('the publisher in the connected graph', () => {
     expect(run(eatery, { type: 'site.update', identity: { kind: 'Organization' } }).site.identity).not.toHaveProperty('businessType');
     expect(refusal(s, { type: 'site.update', identity: { businessType: 'Spaceport' as never } })).toBeTruthy();
     // A hand-edited subtype or food detail on a plain business is left out of the website.
-    const edited = { ...s, site: { ...s.site, identity: { ...s.site.identity, servesCuisine: ['Italian'], businessType: 'Nope' } } } as ProjectState;
+    const edited = { ...s, site: { ...s.site, identity: { ...s.site.identity, servesCuisine: ['Italian'], businessType: 'Nope' } } } as unknown as ProjectState;
     expect(publisher(edited)).toMatchObject({ '@type': 'LocalBusiness' });
     expect(publisher(edited)).not.toHaveProperty('servesCuisine');
     // Without a logo the image is the site's sharing image; with neither, none.

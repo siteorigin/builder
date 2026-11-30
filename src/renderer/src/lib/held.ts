@@ -19,7 +19,7 @@ import { normalizeRoute, readablePath } from '@shared/routes';
 import { itemStylesOf, placementItems, repeatedPartList } from '@shared/item-styles';
 import { ownVisitorTextFor } from '@shared/visitor-text';
 import { notFoundLinks } from '@shared/not-found';
-import { BUSINESS_FIELDS, coordinatesText } from '@shared/site-identity';
+import { BUSINESS_FIELDS, FOOD_FIELDS, coordinatesText, isFoodBusiness } from '@shared/site-identity';
 import { knownCrawler } from '@shared/crawler-policy';
 import { BRIEF_FIELDS, briefText } from '@shared/brief';
 import { isTaskOp, projectTasks } from '@shared/tasks';
@@ -262,6 +262,8 @@ export function readField(state: ProjectState, op: EditOperation): FieldRead | n
       if (op.identity !== undefined) {
         fields.identity = identityRead(state, op.identity);
         if (op.identity) fields.publisher = publisherRead(state);
+        // A cuisine, menu or reservations belong to a food or drink type: one typed for a Restaurant is a conflict once it is a Dentist.
+        if (op.identity && FOOD_FIELDS.some((k) => (op.identity as Record<string, unknown>)[k] !== undefined)) fields.food = isFoodBusiness((state.site.identity as Record<string, unknown> | undefined)?.businessType);
       }
       // Which search the site runs, setting by setting: an address held for an AI turn never waits on, or replaces, the
       // section typed meanwhile. Going back to the site's own index (null) forgets them all, so it reads them all.
@@ -582,6 +584,7 @@ export function publisherOnlyChange(state: ProjectState, operations: EditOperati
   const business = (op: EditOperation) => op.type === 'site.update' && !!op.identity && BUSINESS_FIELDS.some((k) => (op.identity as Record<string, unknown>)[k] !== undefined);
   const publisher = (v: unknown) => (v && typeof v === 'object' ? (v as Record<string, unknown>).publisher : undefined);
   if (operations.some((op, i) => business(op) && publisher(current[i]) !== 'LocalBusiness')) return false;
+  // `food` stays in what is compared: a food detail never survives the type it was typed for changing.
   const rest = (v: unknown) => (v && typeof v === 'object' ? { ...(v as Record<string, unknown>), publisher: undefined } : v);
   return current.some((v, i) => !sameValue(v, base[i])) && current.every((v, i) => sameValue(rest(v), rest(base[i])));
 }

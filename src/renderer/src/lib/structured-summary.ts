@@ -126,8 +126,8 @@ function publisherSection(node: GraphNode, text: Text): Section {
   g.row('Name', name);
   g.say('Home page', 'url');
   g.row(type === 'Person' ? 'Photo' : 'Logo', addressOf(g.take(type === 'Person' ? 'image' : 'logo'), text));
-  // A local business's image repeats its logo or the site's sharing picture.
-  if (type !== 'Person') g.take('image');
+  const picture = type === 'Person' ? undefined : addressOf(g.take('image'), text);
+  if (picture && !g.rows.some((r) => r.label === 'Logo')) g.row('Image', picture);
   const profiles = many(g.take('sameAs')).map(text);
   if (profiles.length) g.lists.push({ label: 'Profiles elsewhere', ordered: false, items: profiles.map((p) => ({ text: p })) });
   g.say('Address', 'address');
