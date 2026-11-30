@@ -1355,8 +1355,9 @@ export const OPERATION_SCHEMAS = {
     // Editor only: the uses the author chose. Every one must still show the image, or nothing is replaced.
     uses: z.array(IMAGE_USE).min(1).optional().describe('Replace only these uses of the image. Without it, every use is replaced.')
   }),
-  // Editor only: the file an existing library image or document has, after the author located or chose it. Its uses,
-  // name and descriptions stay; the file details are replaced as a whole.
+  // Editor only: the file an existing library image or document has, after the author located or chose it. Its uses
+  // and descriptions stay, as does a name the author chose (one still the old file's own follows the new file); the
+  // file details are replaced as a whole.
   'asset.relink': z.object({
     type: z.literal('asset.relink'), assetId: z.string(), file: ASSET_FILE, mime: RELINK_MIME, bytes: z.number(), hash: z.string(),
     width: z.number().optional(), height: z.number().optional(), variants: ASSET_VARIANTS.optional(), originalName: z.string().max(255).optional(), duration: AUDIO_DURATION.optional()

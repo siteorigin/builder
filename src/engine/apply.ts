@@ -45,6 +45,7 @@ import { VISITOR_TEXT_KEYS, isVisitorTextKey, ownVisitorText, ownVisitorTextFor,
 import { LANGUAGE_CODE_ERROR, isLanguageCode, languageKey, linkedGroup, pageLanguage, siteLanguage, siteLanguageProblem, translationClash, translationClashMessage, translationGroup, translationMembers } from '@shared/languages';
 import { englishLanguageName, isShellLanguageMark, shellLanguage, shellLanguageMark, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { newId } from '@shared/ids';
+import { defaultAssetName } from '@shared/asset-name';
 import { ELEMENT_STUBS } from '@shared/element-stubs';
 import { PROJECT_DEFINITION_ID, projectDefinitionId } from '@shared/component-ids';
 import { checkPublicUrl, publicUrl } from '@shared/public-url';
@@ -726,6 +727,8 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
         if (!isAudioFile(op.file, op.mime) || op.width !== undefined || op.height !== undefined || op.variants?.length) fail(`The new file for "${a.name}" is not an MP3, M4A, Ogg or WAV recording.`);
       } else if (op.duration !== undefined) fail(`"${a.name}" is not a recording.`);
       else if (a.kind !== 'image' || !op.mime.startsWith('image/') || documentFormat(op.file) || videoFormat(op.file) || audioFormat(op.file)) fail(`"${a.name}" is not an image.`);
+      // A name still the one the old file gave follows the new file (#2261); one the author chose stays.
+      const namedForFile = a.name === defaultAssetName(a);
       a.file = op.file;
       a.mime = op.mime;
       a.bytes = op.bytes;
@@ -738,6 +741,7 @@ function applyOne(state: ProjectState, op: EditOperation, ctx: ApplyContext): Op
       if (op.variants?.length) a.variants = clone(op.variants);
       if (op.originalName) a.originalName = op.originalName;
       if (op.duration !== undefined) a.duration = op.duration;
+      if (namedForFile) a.name = defaultAssetName(a);
       if (a.kind !== 'image') return {};
       // Another picture now shows wherever the image is used, so its suggested alt text, written for the old one, goes.
       // Every description a use carries over is listed for the author to check against the new picture (one with none

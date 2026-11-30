@@ -7,6 +7,7 @@ import type { ImportReviewRow, WebCopyPlan } from '@shared/api';
 import type { AssetEditSource, AssetRecord } from '@shared/types';
 import { editProblem, editSourceOf, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { newId } from '@shared/ids';
+import { nameFromStem } from '@shared/asset-name';
 import { FONT_FILE_RE } from '@shared/fonts';
 import { slugify } from '@shared/routes';
 import { DOCUMENT_EXTENSIONS, DOCUMENT_FORMATS, documentFormat } from '@shared/document-files';
@@ -931,7 +932,7 @@ async function storePrepared(projectDir: string, sourcePath: string, p: Prepared
   if (!(await fence(() => writePlanned(projectDir, stored, files, existing)))) throw refuse(`${NOT_WRITTEN}.`);
   const record: AssetRecord = {
     id: newId('a'),
-    name: kind === 'font' ? fontName(p.font!) : p.stem.replace(/[-_]+/g, ' ').trim().slice(0, 200) || (kind === 'document' ? 'Document' : kind === 'video' ? 'Video' : kind === 'audio' ? 'Recording' : 'Image'),
+    name: kind === 'font' ? fontName(p.font!) : nameFromStem(p.stem, kind),
     file: stored.file,
     mime: stored.mime,
     bytes: stored.bytes,

@@ -3,7 +3,7 @@
  * project, skipping them changes nothing, and the author's choice to update them reaches the import, as one change.
  * An import into Posts brings the export's pages too (#1847).
  */
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -81,6 +81,20 @@ const review = async (c: InstanceType<typeof Controller>, file: string): Promise
   return r.preview;
 };
 const posts = (c: InstanceType<typeof Controller>) => Object.values(c.snapshot()!.state.collections.posts.entries);
+
+/** Whether the temporary folder's volume ignores case in file names, as macOS's usually does. */
+const namesIgnoreCase = existsSync(tmpdir().toUpperCase());
+
+describe('naming an imported picture', { timeout: 60_000 }, () => {
+  it.runIf(namesIgnoreCase)('names it as the disk spells its file, where a post spells it otherwise (#2261)', async () => {
+    const c = await open();
+    const dir = await exportFolder();
+    renameSync(join(dir, 'uploads/2019/03/loaf.jpg'), join(dir, 'uploads/2019/03/Loaf.JPG'));
+    const first = await review(c, join(dir, 'export.xml'));
+    expect(await c.commitPostImport(first.id, c.snapshot()!.workspaceKey, false)).toMatchObject({ ok: true, imported: 3 });
+    expect(Object.values(c.snapshot()!.state.assets.assets).find((a) => a.originalName === 'Loaf.JPG')?.name).toBe('Loaf');
+  });
+});
 
 describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () => {
   it('skips the posts already in the project, changing nothing, and updates them in place when chosen', async () => {

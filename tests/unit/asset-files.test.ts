@@ -346,7 +346,8 @@ describe('the original file name of an image', () => {
     let s = createStarterState('blank', 'Names', false);
     s = applyOperations(s, [{ type: 'asset.add', asset: record }]).state;
     s = applyOperations(s, [{ type: 'asset.relink', assetId: record.id, ...r.stored }]).state;
-    expect(s.assets.assets[record.id]).toMatchObject({ name: record.name, originalName: 'New_Nook-2.PNG' });
+    expect(record.name).toBe('reading nook');
+    expect(s.assets.assets[record.id]).toMatchObject({ name: 'New Nook 2', originalName: 'New_Nook-2.PNG' });
   });
 });
 

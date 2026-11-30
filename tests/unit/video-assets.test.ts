@@ -335,7 +335,7 @@ describe('a library video in the project', () => {
     const { state } = placed(withVideos(), { assetId: 'a_tour' });
     expect(resolveVideo({ assetId: 'a_tour' }, { state })).toBe('/assets/studio-tour-1a2b3c4d.mp4');
     const relinked = applyOperations(state, [{ type: 'asset.relink', assetId: 'a_tour', file: 'static/assets/studio-tour-2c3d4e5f.webm', mime: 'video/webm', bytes: 10, hash: 'h3', originalName: 'Studio tour v2.webm' }]).state;
-    expect(relinked.assets.assets.a_tour).toMatchObject({ id: 'a_tour', name: 'Studio tour', mime: 'video/webm', originalName: 'Studio tour v2.webm' });
+    expect(relinked.assets.assets.a_tour).toMatchObject({ id: 'a_tour', name: 'Studio tour v2', mime: 'video/webm', originalName: 'Studio tour v2.webm' });
     expect(resolveVideo({ assetId: 'a_tour' }, { state: relinked })).toBe('/assets/studio-tour-2c3d4e5f.webm');
     expect(() => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_tour', file: 'static/assets/studio-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, hash: 'h4' }])).toThrow(/is not an MP4 or WebM video/);
     expect(() => applyOperations(state, [{ type: 'asset.relink', assetId: 'a_tour', file: 'static/assets/studio-tour-2c3d4e5f.webm', mime: 'video/mp4', bytes: 10, hash: 'h4' }])).toThrow(/is not an MP4 or WebM video/);
@@ -554,9 +554,9 @@ describe('videos in an open project', () => {
     expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).toContain(before.file.replace(/^static/, ''));
 
     const next = sourceFile('Studio Tour 2027.webm', ebml('webm', 'new cut'));
-    expect(await c.locateAsset(id, next)).toEqual({ ok: true, message: 'Studio Tour 2027.webm now plays wherever Studio Tour is used.' });
+    expect(await c.locateAsset(id, next)).toEqual({ ok: true, message: 'Studio Tour 2027.webm now plays wherever Studio Tour 2027 is used.' });
     const after = s.state.assets.assets[id];
-    expect(after).toMatchObject({ id, name: 'Studio Tour', mime: 'video/webm', originalName: 'Studio Tour 2027.webm' });
+    expect(after).toMatchObject({ id, name: 'Studio Tour 2027', mime: 'video/webm', originalName: 'Studio Tour 2027.webm' });
     expect(readFileSync(join(dir, after.file)).equals(ebml('webm', 'new cut'))).toBe(true);
     expect(readFileSync(join(dir, 'src/routes/+page.svelte'), 'utf8')).toContain(after.file.replace(/^static/, ''));
     expect((await s.undo()).ok).toBe(true);
