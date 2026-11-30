@@ -6,7 +6,7 @@ import { createStarterState } from '@catalogue/starters';
 import { installedFonts, resolveFontStack } from '@catalogue/fonts';
 import { applyOperations, assetUsages } from '@engine/apply';
 import { generateProject } from '@generator/index';
-import { familiesUsedBy, familyUses, fontFaceCss, importedFontStack, projectFontFamilies, renameFontFamily, stackFallback, stackUsesFamily, withFallback } from '@shared/fonts';
+import { familiesUsedBy, familyUses, fontFaceCss, importedFontStack, projectFontFamilies, renameFontFamily, stackFallback, stackUsesFamily, unicodeRangeHas, withFallback } from '@shared/fonts';
 import { validateOperation } from '@shared/ops';
 import type { AssetRecord, ComponentDefinition } from '@shared/types';
 import { ProjectSession } from '../../src/main/project/session';
@@ -451,5 +451,19 @@ describe("an imported font's fallback follows its kind (#1490)", () => {
     expect(withFallback("'Lora', system-ui, sans-serif", 'serif')).toBe("'Lora', Georgia, 'Times New Roman', serif");
     expect(withFallback("'Lora', Arial, serif", 'monospace')).toBe("'Lora', ui-monospace, 'SF Mono', Menlo, Consolas, monospace");
     expect(withFallback("'Lora'", 'sans-serif')).toBe("'Lora', system-ui, sans-serif");
+  });
+});
+
+describe('unicodeRangeHas (#2329)', () => {
+  it('finds a code point in single points, spans and wildcards, and nowhere else', () => {
+    const range = 'U+0041, U+3041-30FF,U+4??';
+    expect(unicodeRangeHas(range, 0x41)).toBe(true);
+    expect(unicodeRangeHas(range, 0x42)).toBe(false);
+    expect(unicodeRangeHas(range, 0x3041)).toBe(true);
+    expect(unicodeRangeHas(range, 0x30ff)).toBe(true);
+    expect(unicodeRangeHas(range, 0x3100)).toBe(false);
+    expect(unicodeRangeHas(range, 0x400)).toBe(true);
+    expect(unicodeRangeHas(range, 0x4ff)).toBe(true);
+    expect(unicodeRangeHas(range, 0x500)).toBe(false);
   });
 });

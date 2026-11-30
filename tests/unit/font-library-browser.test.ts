@@ -3,7 +3,7 @@
  * can be added, and choosing one adds it to the project and uses it; the library dialog adds a family the same way.
  * An answer for a project that has closed since chooses nothing. The editor's bridge is faked.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { chromium, type Browser, type Page } from 'playwright';
 import { build, type Rolldown } from 'vite';
@@ -11,6 +11,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { createStarterState } from '@catalogue/starters';
 import { findTheme } from '@catalogue/index';
 import { FONT_LIBRARY } from '@catalogue/font-library';
+import { installedFonts } from '@catalogue/fonts';
 import type { AssetRecord } from '@shared/types';
 
 const browserInstalled = existsSync(chromium.executablePath());
@@ -36,6 +37,8 @@ const ENTRY = [
 ].join('\n');
 
 /** The bridge: the font library's calls answered by the test (held until `release()`), everything else inert. */
+/** A real font file, so the dialog's previews draw. */
+const PREVIEW_FONT = readFileSync(resolve('resources/font-library/fira-code/fira-code-latin-wght-normal.woff2')).toString('base64');
 const BRIDGE = `
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
@@ -51,12 +54,15 @@ const BRIDGE = `
       const family = ref.id.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
       return { ok: true, family, stack: "'" + family + "', system-ui, sans-serif", assetIds: ['a_1'] };
     },
-    fontLibraryPreview: async () => ({ ok: false, message: 'No preview here.' }),
+    fontLibraryPreview: async () => ({ ok: true, sample: 'The quick brown fox', files: [{ bytes: Uint8Array.from(atob('${PREVIEW_FONT}'), (c) => c.charCodeAt(0)) }] }),
     fontsourceFamilies: async () => ({ ok: true, families: [
       { id: 'alpha-serif', family: 'Alpha Serif', category: 'serif', subsets: ['latin'], italic: true },
       { id: 'zeta-sans', family: 'Zeta Sans', category: 'sans-serif', subsets: ['latin'], italic: false },
       { id: 'noto-sans-jp', family: 'Noto Sans JP', category: 'sans-serif', subsets: ['japanese', 'latin'], italic: false },
-      { id: 'source-code-pro', family: 'Source Code Pro', category: 'monospace', subsets: ['latin', 'greek'], italic: true }
+      { id: 'source-code-pro', family: 'Source Code Pro', category: 'monospace', subsets: ['latin', 'greek'], italic: true },
+      { id: 'fira-code', family: 'Fira Code', category: 'monospace', subsets: ['latin', 'latin-ext'], italic: false },
+      { id: 'hand-script', family: 'Hand Script', category: 'handwriting', subsets: ['latin'], italic: false },
+      { id: 'inter', family: 'Inter', category: 'sans-serif', subsets: ['latin', 'cyrillic'], italic: true }
     ] })
   };
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? new Proxy(project, { get: (t, k) => (k in t ? t[k] : any('project.' + String(k))) }) : any(String(key))) });
@@ -105,6 +111,7 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
   state.assets.assets.jbm = face('jbm', 'JetBrains Mono');
   const project = JSON.stringify(state).replace(/</g, '\\u003c');
   const theme = JSON.stringify(findTheme(state.site.themeId)).replace(/</g, '\\u003c');
+  const inter = installedFonts(state).find((f) => f.name === 'Inter')!;
 
   beforeAll(async () => {
     [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
@@ -181,5 +188,39 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
       { source: 'bundled', id: 'noto-sans-jp' },
       { source: 'fontsource', id: 'source-code-pro' }
     ]);
+  });
+
+  it('narrows the list by kind of font, previews the author’s own words, and knows the shipped and theme families (#2329)', async () => {
+    await open();
+    await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Font library' });
+    const ids = () => dialog.locator('[data-font-library]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-font-library')));
+    await dialog.getByRole('group', { name: 'Kind of font' }).getByRole('button', { name: 'Monospace' }).click();
+    expect(await ids()).toEqual(FONT_LIBRARY.filter((f) => f.category === 'monospace').map((f) => f.id));
+    // The sample is the family's own until the author types theirs, and again once it is cleared.
+    const sample = dialog.locator('[data-font-library-sample]');
+    await expect.poll(() => sample.textContent()).toBe('The quick brown fox');
+    await dialog.getByRole('textbox', { name: 'Sample text' }).fill('Acme & Co. 2026');
+    await expect.poll(() => sample.textContent()).toBe('Acme & Co. 2026');
+    await dialog.getByRole('textbox', { name: 'Sample text' }).fill('');
+    await expect.poll(() => sample.textContent()).toBe('The quick brown fox');
+    // Fontsource's handwriting families; a filter and a search together.
+    await dialog.getByRole('radio', { name: 'All of Fontsource' }).click();
+    await dialog.getByRole('group', { name: 'Kind of font' }).getByRole('button', { name: 'Handwriting' }).click();
+    await expect.poll(ids).toEqual(['hand-script']);
+    await dialog.getByRole('searchbox', { name: 'Search fonts' }).fill('zeta');
+    await expect.poll(() => dialog.locator('.font-library-state').textContent()).toBe('No handwriting families match “zeta”.');
+    await dialog.getByRole('searchbox', { name: 'Search fonts' }).fill('');
+    await dialog.getByRole('group', { name: 'Kind of font' }).getByRole('button', { name: 'All' }).click();
+    // A shipped family whose included copy has every script Fontsource lists is the app's own, offline.
+    await expect.poll(() => dialog.locator('[data-font-library="fira-code"] .font-library-detail').textContent()).toContain('included, works offline');
+    expect(await dialog.locator('[data-font-library="source-code-pro"] .font-library-detail').textContent()).toContain('more scripts than the included copy');
+    // The theme's own Inter is in the project's fonts already: choosing it uses the theme's stack and adds nothing.
+    await expect.poll(() => dialog.locator('[data-font-library="inter"] .badge').textContent()).toBe('In your fonts');
+    await dialog.locator('[data-font-library="inter"]').click();
+    await dialog.getByRole('button', { name: 'Use for Display font' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    expect(await chosen()).toEqual([inter.stack]);
+    expect(await calls()).toEqual([]);
   });
 });
