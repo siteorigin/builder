@@ -1024,7 +1024,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     notes.push(...pageTexts[i].notes);
     const socialImage = pageSocialImage(p, media, missing, notes);
     const draft = p.draft || cut;
-    const draftReason = p.draftReason ?? (textCut ? 'its text was longer than a page holds, so it was cut' : sectionsCut ? 'it has more Page Builder sections than a page is given, so some were left out' : undefined);
+    const draftReason = p.draftReason ?? (textCut ? 'its text was longer than a page holds, so it was cut' : sectionsCut ? `it has more ${p.builder ?? 'Page Builder'} sections than a page is given, so some were left out` : undefined);
     if (!draft) notes.push(...draftPageNotes(pageTexts[i].linked), ...draftPostNotes(pageTexts[i].linkedPosts, pageTexts[i].linkedEntries));
     let redirectFrom: string | undefined;
     let lostAddress: string | undefined;
@@ -1795,7 +1795,7 @@ function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, Sou
     return out.length ? out : null;
   };
   const noted = (notes: string[]) => {
-    if (left) notes.push(`${left === 1 ? 'A picture of its Page Builder sections was' : `${left} pictures of its Page Builder sections were`} left out: ${left === 1 ? 'it was' : 'they were'} not found in the chosen folder.`);
+    if (left) notes.push(`${left === 1 ? `A picture of its ${p.builder ?? 'Page Builder'} sections was` : `${left} pictures of its ${p.builder ?? 'Page Builder'} sections were`} left out: ${left === 1 ? 'it was' : 'they were'} not found in the chosen folder.`);
   };
   // The widgets the import made sections of are those it would now, the design as it is: their sections were named in
   // turn, so each widget's are found by their names. One whose sections the page no longer has at all came as text, or
@@ -2003,8 +2003,8 @@ function planPageText(
   });
   widgetsBefore(Infinity);
   place?.noted(notes);
-  if (leftAsIs) notes.push(`${leftAsIs === 1 ? 'Its Page Builder section was' : 'Its Page Builder sections were'} left as ${leftAsIs === 1 ? 'it is' : 'they are'}: updating a page already here changes only its text.`);
-  if (asText && !updating && place) notes.push(`${asText === 1 ? 'A Page Builder widget' : `${asText} Page Builder widgets`} went into its text: the site’s design has no section to show ${asText === 1 ? 'it' : 'them'} as ${asText === 1 ? 'it was' : 'they were'}.`);
+  if (leftAsIs) notes.push(`${leftAsIs === 1 ? `Its ${p.builder ?? 'Page Builder'} section was` : `Its ${p.builder ?? 'Page Builder'} sections were`} left as ${leftAsIs === 1 ? 'it is' : 'they are'}: updating a page already here changes only its text.`);
+  if (asText && !updating && place) notes.push(`${asText === 1 ? `A ${p.builder ?? 'Page Builder'} widget` : `${asText} ${p.builder ?? 'Page Builder'} widgets`} went into its text: the site’s design has no section to show ${asText === 1 ? 'it' : 'them'} as ${asText === 1 ? 'it was' : 'they were'}.`);
   // A list or paragraph longer than a section holds is parted where it can be, so the rest of the text still fits.
   let parted = 0;
   let renumbered = 0;
@@ -2144,7 +2144,7 @@ function planPageText(
   if (over && !updating) notes.push(`${over === 1 ? 'A picture' : `${over} pictures`} past the ${MAX_PAGE_GALLERIES} galleries a page is given ${over === 1 ? 'was' : 'were'} left out.`);
   if (cut) notes.push(`Its text was longer than a page holds, so it ends after ${kept} of its ${total} paragraphs.`);
   unfilled += overAgain;
-  if (unfilled) notes.push(`${unfilled === 1 ? 'A Page Builder section' : `${unfilled} Page Builder sections`} past the ${MAX_PAGE_WIDGETS} a page is given ${unfilled === 1 ? 'was' : 'were'} left out.`);
+  if (unfilled) notes.push(`${unfilled === 1 ? `A ${p.builder ?? 'Page Builder'} section` : `${unfilled} ${p.builder ?? 'Page Builder'} sections`} past the ${MAX_PAGE_WIDGETS} a page is given ${unfilled === 1 ? 'was' : 'were'} left out.`);
   return { sections, gaps, cut: cut || unfilled > 0, textCut: cut, sectionsCut: unfilled > 0, widgets: filled };
 }
 
