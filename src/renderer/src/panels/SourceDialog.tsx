@@ -466,8 +466,8 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   /** The last Test: what it read, and the paths each detail was read from as it ran (by mapping key). */
   const [sample, setSample] = useState<{ key: string; shape: SourceForm['shape']; where: string; paths?: Record<string, string>; result: SourceSampleResult } | null>(null);
   /** What the source sent at the last Test that passed: kept to read beside a script that then stops on a record. */
-  /** The records as the source sent them at the last Test that read any, and that Test's result (`of`). */
-  const [lastRaw, setLastRaw] = useState<{ raw: unknown[]; where: string; of: SourceSampleResult; passed: boolean } | null>(null);
+  /** The records as the source sent them at the last Test that read any: that Test's result (`of`) and how it read them. */
+  const [lastRaw, setLastRaw] = useState<{ raw: unknown[]; where: string; of: SourceSampleResult; passed: boolean; shape: SourceForm['shape']; converter: string } | null>(null);
   /** The last Test stopped inside the script: those records stay on show while it is fixed, until a Test passes. */
   const [checkAgainst, setCheckAgainst] = useState(false);
   const recordsHead = useRef<HTMLHeadingElement>(null);
@@ -574,7 +574,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     // A Test that failed once the source answered still has its records to show: what the mapping or the script must
     // read. One that failed before then keeps the records an earlier Test read.
     const raw = 'raw' in result ? result.raw : undefined;
-    if (raw) setLastRaw({ raw, where: whereOf(form, secretsRead), of: result, passed: result.ok });
+    if (raw) setLastRaw({ raw, where: whereOf(form, secretsRead), of: result, passed: result.ok, shape: form.shape, converter: form.converter });
     // Kept through repair attempts (a slip while fixing it included), replaced by the next pass.
     const stopped = !result.ok && form.shape === 'converter' && !!scriptProblems(result.message)?.some((p) => p.ran);
     setCheckAgainst((was) => (result.ok ? false : stopped || was));
@@ -592,7 +592,9 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
       // The Test a save runs first may have failed on what the source sends now: those records are shown, as a Test's are.
       const raw = 'raw' in r ? r.raw : undefined;
       const result: SourceSampleResult = { ok: false, message: r.message, ...(raw ? { raw } : {}) };
-      if (raw) setLastRaw({ raw, where: whereOf(form, secretsRead), of: result, passed: false });
+      if (raw) setLastRaw({ raw, where: whereOf(form, secretsRead), of: result, passed: false, shape: form.shape, converter: form.converter });
+      // A script that stopped on them keeps them shown through its repair, as a Test's own failure does.
+      if (form.shape === 'converter' && scriptProblems(r.message)?.some((p) => p.ran)) setCheckAgainst(true);
       return setSample({ key: key ?? '', shape: form.shape, where: whereOf(form, secretsRead), result });
     }
     toast(`Saved “${draft.name}”. Sync now to bring its entries in.`, 'info');
@@ -631,10 +633,15 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   /** The records shown are those the failed Test itself read, rather than an earlier one's. */
   const freshRecords = !!sample && !!lastRaw && lastRaw.of === sample.result;
   /**
-   * Records this failed Test read may no longer be what the source sends: a script's fetchAll can ask elsewhere, and a
-   * mapping reads what the kind of source asks for, not what the script did. A mapping's own paths ask nothing.
+   * Records read may no longer be what the source sends: its settings changed, the records are read another way (a
+   * mapping asks what the kind of source asks for, a script may ask its own way), or a script that asks its own way
+   * (fetchAll) changed. A mapping's paths and a convert ask nothing.
    */
-  const recordsMoved = !!lastRaw && (lastRaw.where !== whereOf(form, secretsRead) || (freshRecords && (sample.shape !== form.shape || (form.shape === 'converter' && !current))));
+  const recordsMoved =
+    !!lastRaw &&
+    (lastRaw.where !== whereOf(form, secretsRead) ||
+      lastRaw.shape !== form.shape ||
+      (form.shape === 'converter' && lastRaw.converter !== form.converter && /\bfetchAll\b/.test(lastRaw.converter + form.converter)));
   const showRecords = !!sample && !sample.result.ok && !!lastRaw?.raw.length && (freshRecords || (checkAgainst && form.shape === 'converter'));
   const recordsLink = freshRecords ? 'See the records the source sent' : lastRaw?.passed ? 'See records from the last passing test' : 'See records from an earlier test';
   const seeRecords = () => {

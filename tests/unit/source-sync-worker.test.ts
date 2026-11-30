@@ -74,14 +74,19 @@ describe('the sync worker client', () => {
     expect(await sample(async () => sent, 'sync')).not.toHaveProperty('raw');
     expect(await sample(async () => [])).toMatchObject({ ok: true, raw: [] });
     expect(await sample(async () => { throw new AdapterError('network'); })).not.toHaveProperty('raw');
-    // A record nested deeper than a message can carry costs the reply its records, never its reason.
-    const deep: Record<string, unknown> = {};
-    let at = deep;
-    for (let i = 0; i < 4000; i++) at = (at.a = {}) as Record<string, unknown>;
-    const nested = await sample(async () => [deep]);
-    expect(nested).toMatchObject({ ok: false, code: 'invalid' });
-    expect(nested).not.toHaveProperty('raw');
-    expect(() => structuredClone(nested)).not.toThrow();
+    // A record nested deeper than the editor's bridge carries is said, never sent, and never costs the reply its reason.
+    const nest = (depth: number) => {
+      const top: Record<string, unknown> = {};
+      let at = top;
+      for (let i = 0; i < depth; i++) at = (at.a = {}) as Record<string, unknown>;
+      return top;
+    };
+    for (const depth of [101, 1100, 4000]) {
+      const nested = await sample(async () => [nest(depth)]);
+      expect(nested).toMatchObject({ ok: false, code: 'invalid', detail: expect.stringMatching(/no ID/), raw: ['(This record is nested too deeply to show here.)'] });
+      expect(() => structuredClone(nested)).not.toThrow();
+    }
+    expect(await sample(async () => [nest(99)])).toMatchObject({ raw: [nest(99)] });
   });
 
   it('passes on the links whose words alone were kept, and refuses a report of them that is not one (#1426)', async () => {

@@ -146,6 +146,19 @@ describe.skipIf(!browserInstalled)('the records a failed first Test of a source 
     expect(errors).toEqual([]);
   });
 
+  it('keeps the records a save’s script stopped on through the script’s repair', async () => {
+    await page.getByRole('radio', { name: 'By a script you write' }).check();
+    await answer(passed([{ id: 1, title: 'Acme' }]), stopped());
+    await answerSave(stopped(VENDORS));
+    await testOnce();
+    await page.getByTestId('source-save').click();
+    await expect.poll(() => records().isVisible()).toBe(true);
+    await testOnce();
+    expect(await records().isVisible()).toBe(true);
+    expect(await note()).toContain('What the source sent at an earlier test');
+    expect(errors).toEqual([]);
+  });
+
   it('shows the records a save’s own Test was refused on', async () => {
     await answer(passed([{ id: 1, title: 'Acme' }]));
     await answerSave(refused(VENDORS));

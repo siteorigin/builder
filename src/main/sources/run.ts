@@ -130,8 +130,27 @@ function addressViews(url: string): string {
 /** The most a record shown as the source sent it may be; a larger one is said, not shown. */
 const MAX_SAMPLE_BYTES = 200_000;
 
-/** A record as a sample shows it: as the source sent it, or a note of its size when it is too large to show. */
+/** The deepest a record shown as the source sent it may be nested: the app's own bridge refuses far less than JSON does. */
+const MAX_SAMPLE_DEPTH = 100;
+
+/** Whether `item` nests objects or lists deeper than `max`, looked through without the stack. */
+function nestedPast(item: unknown, max: number): boolean {
+  const todo: Array<[unknown, number]> = [[item, 0]];
+  while (todo.length) {
+    const [v, depth] = todo.pop()!;
+    if (!v || typeof v !== 'object') continue;
+    if (depth >= max) return true;
+    for (const x of Array.isArray(v) ? v : Object.values(v)) todo.push([x, depth + 1]);
+  }
+  return false;
+}
+
+/**
+ * A record as a sample shows it: as the source sent it, or a note of its size when it is too large to show, or of its
+ * depth when it is nested too deeply to reach the editor.
+ */
 function sampleView(item: unknown): unknown {
+  if (nestedPast(item, MAX_SAMPLE_DEPTH)) return '(This record is nested too deeply to show here.)';
   const text = JSON.stringify(item ?? null);
   const bytes = Buffer.byteLength(text);
   return bytes <= MAX_SAMPLE_BYTES ? (JSON.parse(text) as unknown) : `(This record is ${Math.round(bytes / 1000)} KB, too large to show here.)`;
@@ -163,10 +182,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
   const fetchedView = (): { raw?: unknown[] } => {
     if (req.mode !== 'sample' || !fetched) return {};
     try {
-      const raw = fetched.slice(0, SAMPLE_SIZE).map(sampleView);
-      // Sent only as a reply can carry it: a record nested past what a message holds would cost the failure its reason.
-      structuredClone(raw);
-      return { raw };
+      return { raw: fetched.slice(0, SAMPLE_SIZE).map(sampleView) };
     } catch {
       return {};
     }
