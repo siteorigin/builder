@@ -118,6 +118,34 @@ export interface HostingReceipt {
   /** The kind of target it went to, and how: always the binding's own. */
   kind: HostingTargetKind;
   mode: HostingPublishMode;
+  /** A full site's check at the host once it went live (#2524); a static site has none. */
+  smoke?: HostingSmoke;
+}
+
+/** What a full site's check at the host asked for: a page, an address it does not have, an old address, an endpoint. */
+export type HostingSmokeKind = 'page' | 'not-found' | 'redirect' | 'endpoint';
+export const HOSTING_SMOKE_KINDS: readonly HostingSmokeKind[] = ['page', 'not-found', 'redirect', 'endpoint'];
+
+/**
+ * One request of the check: `passed`, `failed` with what the host answered instead (`HTTP 500`, `no answer`, `a
+ * redirect elsewhere`), or `skipped` when the site has nothing of that kind to ask for (no old address kept working,
+ * no endpoint that answers GET at a fixed address). `path` is the site's own address that was asked for (under its
+ * base path); never the host's address, a header or anything it sent back.
+ */
+export interface HostingSmokeCheck {
+  kind: HostingSmokeKind;
+  result: 'passed' | 'failed' | 'skipped';
+  path?: string;
+  answer?: string;
+}
+
+/**
+ * A full site's check at the host (#2524): whether the deployment answers as the site should, `interrupted` when the
+ * project closed before it finished. It never takes the deployment back: a failure is said on its receipt.
+ */
+export interface HostingSmoke {
+  status: 'passed' | 'failed' | 'interrupted';
+  checks: HostingSmokeCheck[];
 }
 
 /**
@@ -142,8 +170,9 @@ export interface HostingBinding extends HostingTarget {
 }
 
 /** The stages of a publish run, in order. */
-export type HostingStage = 'prepare' | 'build' | 'verify' | 'upload' | 'finalize';
-export const HOSTING_STAGES: readonly HostingStage[] = ['prepare', 'build', 'verify', 'upload', 'finalize'];
+export type HostingStage = 'prepare' | 'build' | 'verify' | 'upload' | 'smoke' | 'finalize';
+/** `smoke`: a full site, live at the host, being checked there (#2524). */
+export const HOSTING_STAGES: readonly HostingStage[] = ['prepare', 'build', 'verify', 'upload', 'smoke', 'finalize'];
 
 /** A `hosting:progress` event: a stage of the publish run asked for with `id`; the browser check and the upload count. */
 export interface HostingProgress {
@@ -204,6 +233,20 @@ export type HostingPublishResult =
       /** Pages the browser check could not open before the website went live (ExportResult.browserCheck). */
       browserCheck?: ExportBrowserCheck;
       /** Website content edited while it was built is missing from what went live (ExportResult.laterEdits). */
+      laterEdits?: true;
+    }
+  | {
+      /**
+       * Live at the host, and recorded as its receipt, but it did not answer as it should when checked there, or the
+       * check was interrupted (#2524): its receipt says how. No other failure has this code, or a receipt.
+       */
+      ok: false;
+      code: 'smoke-failed';
+      message: string;
+      receipt: HostingReceipt;
+      receiptSaved: boolean;
+      warnings: string[];
+      notes: ExportNote[];
       laterEdits?: true;
     }
   | (HostingFailure & { warnings: string[]; details?: string });

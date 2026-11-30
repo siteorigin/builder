@@ -1,0 +1,163 @@
+/**
+ * A full site's check at the host once it went live (#2524, main/hosting/smoke.ts), against a fake live site: a page,
+ * an address the site does not have, an old address kept working and an endpoint, each asked again while a fresh
+ * deployment settles and within one time budget; and what of it a receipt may keep (main/hosting/binding.ts).
+ */
+import { describe, expect, it } from 'vitest';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import type { EndpointFile } from '@shared/endpoints';
+import { receiptOk } from '../../src/main/hosting/binding';
+import { smokeCheck, smokeMessage } from '../../src/main/hosting/smoke';
+import { fakeLiveSite } from './fixtures/fake-hosting';
+
+/** A business site under /venue that keeps /old/ working as a permanent move to /contact/. */
+function live() {
+  const s = createStarterState('business', 'Harbour Lane', false);
+  s.site.baseUrl = 'https://harbour.example/venue';
+  s.site.deployTarget = 'node';
+  return applyOperations(s, [{ type: 'redirect.add', from: '/old/', to: '/contact/' }]).state;
+}
+
+const HELLO: EndpointFile = { file: 'src/routes/api/hello/+server.js', route: '/api/hello', language: 'js', methods: ['GET'] };
+const page = () => new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } });
+const fast = { budgetMs: 0, backoffMs: [0] } as const;
+
+/** A live site that answers as the site should, unless `override` answers a path. */
+const site = (override: (path: string, n: number) => Response | undefined = () => undefined) => {
+  const counts = new Map<string, number>();
+  return fakeLiveSite((path) => {
+    const n = (counts.get(path) ?? 0) + 1;
+    counts.set(path, n);
+    const o = override(path, n);
+    if (o) return o;
+    if (path.includes('/siteorigin-check-')) return new Response('', { status: 404 });
+    if (path === '/venue/old/') return new Response(null, { status: 301, headers: { location: '/venue/contact/' } });
+    if (path === '/venue/api/hello') return Response.json({ ok: true });
+    return page();
+  });
+};
+
+describe('checking a full site at the host', () => {
+  it('passes a site whose page, not-found page, old address and endpoint answer as they should, asking each once', async () => {
+    const at = site();
+    const smoke = await smokeCheck({ url: 'https://harbour.vercel.app/', live: live(), endpoints: [HELLO], signal: new AbortController().signal, fetch: at.fetch, ...fast });
+    expect(smoke).toEqual({
+      status: 'passed',
+      checks: [
+        { kind: 'page', result: 'passed', path: '/venue/' },
+        { kind: 'not-found', result: 'passed', path: expect.stringMatching(/^\/venue\/siteorigin-check-[0-9a-f]{12}\/$/) },
+        { kind: 'redirect', result: 'passed', path: '/venue/old/' },
+        { kind: 'endpoint', result: 'passed', path: '/venue/api/hello' }
+      ]
+    });
+    expect(at.requests).toHaveLength(4);
+    // Asked at the deployment's own origin, never following a redirect for the site.
+    expect(at.calls.every((call) => call.url.startsWith('https://harbour.vercel.app/venue/') && call.init?.redirect === 'manual')).toBe(true);
+  });
+
+  it('asks again while a fresh deployment is not reachable yet, within its budget', async () => {
+    const at = site((path, n) => (path === '/venue/' && n < 3 ? new Response('', { status: n === 1 ? 404 : 503 }) : undefined));
+    const smoke = await smokeCheck({ url: 'https://harbour.workers.dev/', live: live(), endpoints: [], signal: new AbortController().signal, fetch: at.fetch, budgetMs: 5_000, backoffMs: [1] });
+    expect(smoke.status).toBe('passed');
+    expect(at.requests.filter((p) => p === '/venue/')).toHaveLength(3);
+  });
+
+  it('fails what never answers as it should once the budget is spent, saying the last answer, and goes on to the rest', async () => {
+    const at = site((path, n) => (path === '/venue/' ? new Response('', { status: n === 1 ? 503 : 502 }) : path.includes('siteorigin-check-') ? page() : undefined));
+    const smoke = await smokeCheck({ url: 'https://harbour.netlify.app/', live: live(), endpoints: [HELLO], signal: new AbortController().signal, fetch: at.fetch, budgetMs: 30, backoffMs: [5] });
+    expect(smoke.status).toBe('failed');
+    // The last answer, not the first.
+    expect(smoke.checks.map((c) => [c.kind, c.result, c.answer])).toEqual([
+      ['page', 'failed', 'HTTP 502'],
+      ['not-found', 'failed', 'HTTP 200'],
+      ['redirect', 'passed', undefined],
+      ['endpoint', 'passed', undefined]
+    ]);
+    expect(at.requests.filter((p) => p === '/venue/').length).toBeGreaterThan(1);
+    expect(smokeMessage(smoke)).toBe(
+      'The new version is live at the host, but it does not answer as it should: /venue/ answered HTTP 502 instead of the page; an address the site does not have answered HTTP 200 instead of its not-found page (HTTP 404). Check the site at the host, then publish again.'
+    );
+  });
+
+  it('fails an old address that redirects elsewhere or only for now, a page that is no HTML, and an endpoint the host does not route', async () => {
+    for (const [answer, kind, expected] of [
+      [() => new Response(null, { status: 301, headers: { location: '/venue/' } }), 'redirect', 'a redirect elsewhere'],
+      [() => new Response(null, { status: 302, headers: { location: '/venue/contact/' } }), 'redirect', 'a temporary redirect'],
+      [() => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } }), 'page', 'HTTP 200 without a page'],
+      [() => new Response('', { status: 405 }), 'endpoint', 'HTTP 405'],
+      [() => new Response(null, { status: 308, headers: { location: 'https://elsewhere.example/api/hello' } }), 'endpoint', 'a redirect elsewhere']
+    ] as const) {
+      const path = kind === 'redirect' ? '/venue/old/' : kind === 'page' ? '/venue/' : '/venue/api/hello';
+      const at = site((p) => (p === path ? answer() : undefined));
+      const smoke = await smokeCheck({ url: 'https://harbour.vercel.app/', live: live(), endpoints: [HELLO], signal: new AbortController().signal, fetch: at.fetch, ...fast });
+      expect(smoke.checks.find((c) => c.kind === kind), `${kind}: ${expected}`).toEqual({ kind, result: 'failed', path, answer: expected });
+    }
+  });
+
+  it('follows an endpoint’s move to its address with a trailing slash, and takes an answer of its own that refuses the request', async () => {
+    for (const [second, result] of [
+      [() => new Response('Bad request', { status: 400 }), 'passed'],
+      [() => new Response('Not found', { status: 404 }), 'failed']
+    ] as const) {
+      const at = site((path) => (path === '/venue/api/hello' ? new Response(null, { status: 308, headers: { location: '/venue/api/hello/' } }) : path === '/venue/api/hello/' ? second() : undefined));
+      const smoke = await smokeCheck({ url: 'https://harbour.vercel.app/', live: live(), endpoints: [HELLO], signal: new AbortController().signal, fetch: at.fetch, ...fast });
+      expect(smoke.checks.find((c) => c.kind === 'endpoint')).toMatchObject({ kind: 'endpoint', result, path: '/venue/api/hello' });
+      expect(at.requests.filter((p) => p.startsWith('/venue/api/hello'))).toEqual(['/venue/api/hello', '/venue/api/hello/']);
+    }
+  });
+
+  it('skips an old address and an endpoint the site does not have, or that a GET cannot reach at a fixed address', async () => {
+    const s = createStarterState('business', 'Harbour Lane', false);
+    s.site.baseUrl = 'https://harbour.example';
+    const at = site();
+    const endpoints: EndpointFile[] = [
+      { file: 'src/routes/api/posts/[id]/+server.js', route: '/api/posts/[id]', language: 'js', methods: ['GET'] },
+      { file: 'src/routes/api/contact/+server.js', route: '/api/contact', language: 'js', methods: ['POST'] }
+    ];
+    const smoke = await smokeCheck({ url: 'https://harbour.netlify.app/', live: s, endpoints, signal: new AbortController().signal, fetch: at.fetch, ...fast });
+    expect(smoke.checks.map((c) => [c.kind, c.result])).toEqual([
+      ['page', 'passed'],
+      ['not-found', 'passed'],
+      ['redirect', 'skipped'],
+      ['endpoint', 'skipped']
+    ]);
+    expect(at.requests).toEqual(['/', expect.stringMatching(/^\/siteorigin-check-/)]);
+  });
+
+  it('is interrupted when called off, asking nothing more', async () => {
+    const job = new AbortController();
+    const at = site((path) => {
+      if (path === '/venue/') job.abort();
+      return undefined;
+    });
+    const smoke = await smokeCheck({ url: 'https://harbour.vercel.app/', live: live(), endpoints: [HELLO], signal: job.signal, fetch: at.fetch, budgetMs: 60_000 });
+    // What answered before it was called off is kept; nothing is asked after.
+    expect(smoke).toEqual({ status: 'interrupted', checks: [{ kind: 'page', result: 'passed', path: '/venue/' }] });
+    expect(at.requests).toEqual(['/venue/']);
+    expect(smokeMessage(smoke)).toContain('closed before it could be checked');
+  });
+
+  it('is kept on a full site’s receipt only, as the app writes it', () => {
+    const receipt = { url: 'https://harbour.vercel.app/', revision: 3, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_1', kind: 'site', mode: 'full' };
+    const smoke = { status: 'failed', checks: [{ kind: 'page', result: 'failed', path: '/venue/', answer: 'HTTP 502' }] };
+    expect(receiptOk({ ...receipt, smoke })).toBe(true);
+    expect(receiptOk(receipt)).toBe(true);
+    expect(receiptOk({ ...receipt, mode: 'static', smoke })).toBe(false);
+    expect(receiptOk({ ...receipt, smoke: { ...smoke, status: 'fine' } })).toBe(false);
+    expect(receiptOk({ ...receipt, smoke: { ...smoke, checks: [{ kind: 'page', result: 'failed', path: 'https://elsewhere.example/' }] } })).toBe(false);
+    expect(receiptOk({ ...receipt, smoke: { ...smoke, checks: [{ kind: 'page', result: 'failed', answer: 'x'.repeat(500) }] } })).toBe(false);
+    expect(receiptOk({ ...receipt, smoke: { ...smoke, checks: [{ kind: 'sitemap', result: 'failed' }] } })).toBe(false);
+    expect(receiptOk({ ...receipt, smoke: { ...smoke, checks: [{ kind: 'page', result: 'maybe' }] } })).toBe(false);
+    expect(receiptOk({ ...receipt, smoke: { ...smoke, checks: Array.from({ length: 5 }, () => ({ kind: 'page', result: 'passed' })) } })).toBe(false);
+  });
+
+  it('keeps no address too long for a receipt, and still checks it', async () => {
+    const long = `/api/${'x'.repeat(2100)}`;
+    const at = site((path) => (path.startsWith('/venue/api/x') ? new Response('', { status: 500 }) : undefined));
+    const smoke = await smokeCheck({ url: 'https://harbour.vercel.app/', live: live(), endpoints: [{ ...HELLO, route: long }], signal: new AbortController().signal, fetch: at.fetch, ...fast });
+    expect(smoke.checks.find((c) => c.kind === 'endpoint')).toEqual({ kind: 'endpoint', result: 'failed', answer: 'HTTP 500' });
+    expect(receiptOk({ url: 'https://harbour.vercel.app/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_1', kind: 'site', mode: 'full', smoke })).toBe(true);
+    expect(smokeMessage(smoke)).toContain('the API endpoint answered HTTP 500');
+  });
+});
