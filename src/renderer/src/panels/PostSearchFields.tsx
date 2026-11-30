@@ -10,7 +10,7 @@ import { CanonicalUrlField } from '../components/SeoFields';
 import { SHARING_IMAGE_SHAPE, type PictureStandIn } from '../lib/sharing';
 import { getState } from '../store';
 import { ImageEditor } from './PropEditors';
-import { openSiteSharing } from './SharingPreview';
+import { openSiteSharing, useCropWarning } from './SharingPreview';
 import type { DocumentPreview } from '../lib/seo-preview';
 import { entryNounLower } from '../lib/content';
 import { postSeoEdit, type PostSeoChange, type PostSeoEdit } from '../lib/post-seo';
@@ -77,6 +77,7 @@ export function PostSearchFields({
       : siteImage
         ? `This ${noun} has no sharing image or featured image, so a shared link shows the site’s sharing image. Choose one to use a different image.`
         : `Neither this ${noun} nor the site has a sharing image, so a shared link to it shows no picture.`;
+  const crop = useCropWarning(state, shownId);
   /** Save a change, when it changes anything. */
   const change = (c: PostSeoChange) => {
     const edit = postSeoEdit(entry, c);
@@ -120,6 +121,7 @@ export function PostSearchFields({
           onChange={(v) => void change({ kind: 'socialImage', assetId: v.assetId })}
         />
         <div className="field-hint">{locked ? imageNote.replace(/ Choose one to use a different image\.$/, '') : `${imageNote} ${SHARING_IMAGE_SHAPE}`}</div>
+        {crop && <div className="field-hint">{crop}</div>}
         {/* While it shows the site's image, that image is changed where the site keeps it, as a page's picker offers. */}
         {!seo.socialImage && !featured && !locked && (
           <button type="button" className="link-btn" style={{ alignSelf: 'flex-start', fontSize: 12 }} onClick={() => openSiteSharing('socialImage')}>

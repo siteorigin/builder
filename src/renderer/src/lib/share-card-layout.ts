@@ -7,12 +7,13 @@
  */
 import type { AssetRecord } from '@shared/types';
 
-export type SharePlatform = 'feed' | 'x' | 'messages' | 'chat';
+export type SharePlatform = 'feed' | 'x' | 'linkedin' | 'messages' | 'chat';
 
 /** The cards shown, in order. The names say which kind of place each is; the cards carry no logos or brand marks. */
 export const SHARE_PLATFORMS: ReadonlyArray<{ id: SharePlatform; name: string; place: string }> = [
   { id: 'feed', name: 'Facebook', place: 'Social feed' },
   { id: 'x', name: 'X', place: 'Social timeline' },
+  { id: 'linkedin', name: 'LinkedIn', place: 'Post composer' },
   { id: 'messages', name: 'WhatsApp', place: 'Phone messages' },
   { id: 'chat', name: 'Slack', place: 'Team chat' }
 ];
@@ -56,6 +57,23 @@ export function pictureWarning(picture: Pick<AssetRecord, 'mime'> | undefined, o
   return picture.mime === 'image/svg+xml' ? 'It is an SVG, which link cards generally can’t show. Choose a JPEG or PNG.' : null;
 }
 
+/** The shape of the landscape card most platforms crop a large picture to. */
+const LANDSCAPE = 1.91;
+
+/** Cutting less than this share of a picture's height goes unsaid: 16:9 loses about 7%. */
+const CROP_ALLOWED = 0.1;
+
+/**
+ * What to say of a picture tall enough (4:3 and 3:2, square, portrait) that a landscape card cuts a tenth or more
+ * of its height. Nothing for one whose size isn't known, nor for one no card can show (see `pictureWarning`).
+ */
+export function cropWarning(picture: (Pick<AssetRecord, 'mime'> & ShareImageSize) | undefined, originalMissing: boolean): string | null {
+  if (!picture || pictureWarning(picture, originalMissing)) return null;
+  const { width, height } = picture;
+  if (!measured(width) || !measured(height) || width / height > LANDSCAPE * (1 - CROP_ALLOWED)) return null;
+  return 'Landscape link cards may crop the top and bottom of this image.';
+}
+
 /** Slack's attachment bounds for a picture. */
 const CHAT_IMAGE = { width: 360, height: 500 } as const;
 
@@ -82,7 +100,7 @@ export function shareCardLayout(platform: SharePlatform, picture: ShareImageSize
       const base = { width: 500, titleLines: 2, descriptionLines: 1, host: 'above', overlay: false } as const;
       if (!picture) return { ...base, image: null, note: null };
       if (under(w, 200) || under(h, 200)) return { ...base, image: null, note: 'Under 200 × 200 pixels, Facebook leaves the picture out.' };
-      if (sized && w >= 600 && h >= 315) return { ...base, image: top(500, 1.91), note: null };
+      if (sized && w >= 600 && h >= 315) return { ...base, image: top(500, LANDSCAPE), note: null };
       return {
         ...base,
         image: side(100),
@@ -102,12 +120,22 @@ export function shareCardLayout(platform: SharePlatform, picture: ShareImageSize
         note: under(w, 300) || under(h, 157) ? 'Under 300 × 157 pixels, X may leave the picture out.' : 'With a large picture, X shows no description.'
       };
     }
+    case 'linkedin': {
+      const base = { width: 500, titleLines: 2, descriptionLines: 0, host: 'below', overlay: false } as const;
+      if (!picture) return { ...base, image: null, note: null };
+      if (measured(w) && w >= 401) return { ...base, image: top(500, LANDSCAPE), note: 'A published post may show the picture as a small thumbnail.' };
+      return {
+        ...base,
+        image: side(96),
+        note: measured(w) ? 'Under 401 pixels wide, LinkedIn shows the picture as a small thumbnail.' : 'The picture’s size isn’t known, so it is shown as a small thumbnail.'
+      };
+    }
     case 'messages': {
       const base = { width: 280, titleLines: 2, descriptionLines: 2, host: 'below', overlay: false } as const;
       if (!picture) return { ...base, image: null, note: null };
       if (under(w, 100) || under(h, 100)) return { ...base, image: null, note: 'Under 100 × 100 pixels, WhatsApp leaves the picture out.' };
       if (sized && w / h > 4) return { ...base, image: side(64), note: 'WhatsApp may show a picture over four times as wide as it is tall as a thumbnail, or not at all.' };
-      if (measured(w) && w >= 300) return { ...base, image: top(280, 1.91), note: (picture.bytes ?? 0) > 600_000 ? 'Over 600 KB, WhatsApp may show the picture smaller, or not at all.' : null };
+      if (measured(w) && w >= 300) return { ...base, image: top(280, LANDSCAPE), note: (picture.bytes ?? 0) > 600_000 ? 'Over 600 KB, WhatsApp may show the picture smaller, or not at all.' : null };
       return {
         ...base,
         image: side(64),

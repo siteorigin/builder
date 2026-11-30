@@ -1,11 +1,12 @@
 import { useState, type CSSProperties } from 'react';
 import { Image as ImageIcon, ImageOff } from 'lucide-react';
+import type { ProjectState } from '@shared/types';
 import { useStore } from '../store';
 import { AssetImage } from '../components/AssetImage';
 import { openSection } from '../components/ui';
 import { openSiteStyles } from '../lib/actions';
 import type { LinkCard } from '../lib/seo-preview';
-import { fitWithin, pictureWarning, SHARE_PLATFORMS, shareCardLayout, type ShareImageBox } from '../lib/share-card-layout';
+import { cropWarning, fitWithin, pictureWarning, SHARE_PLATFORMS, shareCardLayout, type ShareImageBox } from '../lib/share-card-layout';
 import { missingKey } from './ImagesPicker';
 
 /** Site details, with the cursor on the site's sharing image (the one a page without an image of its own follows) or its public URL. */
@@ -13,6 +14,14 @@ export function openSiteSharing(field: 'socialImage' | 'baseUrl') {
   openSiteStyles();
   // Once Site styles shows (built then, the first time it does): its section hears the request only once it is there.
   requestAnimationFrame(() => openSection('site-settings', { focus: field === 'baseUrl' ? '#site-public-url' : '.insp-image.plain-social .insp-image-top .btn' }));
+}
+
+/** `cropWarning` of the library picture a Sharing image field shows, its own or the one standing in. */
+export function useCropWarning(state: ProjectState | undefined, assetId: string | null | undefined): string | null {
+  const snapshot = useStore((s) => s.snapshot);
+  const asset = state && assetId && Object.hasOwn(state.assets.assets, assetId) ? state.assets.assets[assetId] : undefined;
+  if (asset?.kind !== 'image') return null;
+  return cropWarning(asset, !!snapshot?.missingAssets.some((m) => m.assetId === asset.id && m.original));
 }
 
 /**
@@ -142,14 +151,14 @@ export function SharingPreview({ card }: { card: LinkCard }) {
   // Which card a jump brought into view, said to screen readers, since focus stays on the jump.
   const [jumped, setJumped] = useState('');
   const gone = !!card.image && !!snapshot?.missingAssets.some((m) => m.assetId === card.image!.id && m.original);
-  const warning = pictureWarning(card.image, gone);
+  const warning = pictureWarning(card.image, gone) ?? cropWarning(card.image, gone);
   return (
     <div className="share-preview">
       <p className="field-hint share-preview-image">
         {card.imageSaid}
         {warning && ` ${warning}`}
       </p>
-      {/* A way straight to each platform's card, for a view too short to show all four at once: it stays at the top of
+      {/* A way straight to each platform's card, for a view too short to show them all at once: it stays at the top of
           the preview as the cards scroll under it. Without a picture the cards are short, so there is nothing to jump. */}
       {card.image && (
       <nav className="share-jumps field-hint" aria-label="Link previews">
@@ -174,7 +183,7 @@ export function SharingPreview({ card }: { card: LinkCard }) {
         </p>
       )}
       {/* Each card at its platform's width, side by side wherever two fit (the narrow message and chat cards, mostly),
-          so all four show without a long scroll and none is shrunk to make room. */}
+          so they all show without a long scroll and none is shrunk to make room. */}
       <div className="share-samples">
         {SHARE_PLATFORMS.map((p) => (
           <PlatformCard key={p.id} platform={p} card={card} gone={gone} />
