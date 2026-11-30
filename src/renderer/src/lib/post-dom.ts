@@ -12,6 +12,7 @@ import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { collectionIndexRoutes } from '@shared/archives';
 import { entryRoute } from '@shared/collections';
 import { MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS } from '@engine/values';
+import { pastedMarkdownHtml } from '@shared/markdown-html';
 import { articleLinks, KEPT_LINK } from './article-links';
 import { assetUrl } from './model';
 
@@ -387,6 +388,14 @@ export function pastedArticle(html: string, state: ProjectState, preview: string
   const chars = blocks.reduce((n, b) => n + spanRuns(b).flat().reduce((m, sp) => m + sp.text.length, 0), 0);
   // A table larger than a table holds is more than the post can keep too.
   return blocks.length > MAX_ENTRY_BLOCKS || chars > MAX_ENTRY_CHARS || blocks.some((b) => isTableBlock(b) && !tableFits(b.rows)) ? [] : blocks;
+}
+
+/**
+ * What a copy holds as blocks: its HTML, or with none, its plain text when that is written in Markdown (a draft copied
+ * from a Markdown editor), the formatting its marks stand for. Plain text that is not Markdown holds none.
+ */
+export function pastedClipboard(html: string, plain: string, state: ProjectState, preview: string | null = null): RichText {
+  return pastedArticle(html || pastedMarkdownHtml(plain), state, preview);
 }
 
 /**

@@ -919,6 +919,8 @@ function registerIpc() {
   // these only when a text field owns history; project history goes through project:undo and project:redo.
   handle('edit:undo', () => win?.webContents.undo());
   handle('edit:redo', () => win?.webContents.redo());
+  // The clipboard's words alone, for the post writer's Paste and Match Style.
+  handle('edit:plainText', () => clipboard.readText());
   // A request still running holds History, even once its changes are kept while it captures a review edition (#1984).
   const aiHolds = (direction: 'undo' | 'redo') => ({ ok: false, revision: controller.session?.revision ?? 0, error: { code: 'BUSY' as const, message: `Stop the AI before ${direction === 'undo' ? 'undoing' : 'redoing'}.`, recoverable: true } });
   // A guest's step goes back only as the author confirmed it: the opening, and the step's id and revision (#2192).

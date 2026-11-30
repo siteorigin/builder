@@ -37,7 +37,7 @@ const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:pro
 const api: BuilderApi = {
   platform: chromePlatform(process.argv, process.platform),
   app: { info: invoke('app:info'), catalogue: invoke('app:catalogue'), packPreview: invoke('packs:preview'), getSettings: invoke('app:getSettings'), gitRuntime: invoke('app:gitRuntime'), setSettings: invoke('app:setSettings'), openExternal: invoke('app:openExternal'), buildDetails: invoke('app:buildDetails'), showThemesFolder: invoke('app:showThemesFolder'), quit: invoke('app:quit'), recordShortcut: invoke('app:recordShortcut'), chooseExternalEditor: invoke('app:chooseExternalEditor'), releaseMemory: () => releaseGate.release() } as BuilderApi['app'],
-  edit: { undo: invoke('edit:undo'), redo: invoke('edit:redo') } as BuilderApi['edit'],
+  edit: { undo: invoke('edit:undo'), redo: invoke('edit:redo'), plainText: invoke('edit:plainText') } as BuilderApi['edit'],
   dialogs: { chooseFolder: invoke('dialogs:chooseFolder'), chooseImages: async () => [], defaultProjectsFolder: invoke('dialogs:defaultProjectsFolder') } as BuilderApi['dialogs'],
   projects: {
     recents: invoke('projects:recents'),

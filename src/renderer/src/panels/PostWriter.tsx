@@ -28,7 +28,7 @@ import { assetArrived, reviewImport } from '../lib/import-review';
 import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../lib/pending';
 import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
 import { setTypedAheadField } from '../lib/typed-ahead';
-import { articleProblem, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, codeEnter, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pastedArticle, pasteArticle, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
+import { articleProblem, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, codeEnter, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pastedClipboard, pasteArticle, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
 import { MAX_POST_TITLE, futureDateWarning, futurePublishChoice, futurePublishQuestion, listedCollection, postAt } from '../lib/posts';
 import { PostTermFields } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
@@ -639,6 +639,13 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     }
   };
   commandRef.current = command;
+  /** The clipboard's words alone, at the selection, while the text still has the focus. */
+  const pastePlain = () => {
+    void api.edit.plainText().then((text) => {
+      const el = root.current;
+      if (text && el && el.contains(document.activeElement)) command(() => document.execCommand('insertText', false, text));
+    });
+  };
   /**
    * Just made, and opened (#1394): straight into the text, or the first field of a record without any (the title is
    * already written), where what was typed while it was made goes in, as typed. False when it had nowhere to go.
@@ -976,6 +983,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (mod && !e.shiftKey && !e.altKey && k === 'i') return void (e.preventDefault(), command(() => document.execCommand('italic')));
     if (mod && !e.shiftKey && !e.altKey && k === 'k') return void (e.preventDefault(), e.stopPropagation(), openLink());
     if (mod && e.shiftKey && !e.altKey && k === 'c') return void (e.preventDefault(), command(() => void toggleCode(root.current!)));
+    // Paste and Match Style (Shift+Cmd+V, or with Option as the Edit menu has it; Ctrl+Shift+V elsewhere): the clipboard's
+    // words as written, Markdown marks and all.
+    if (mod && e.shiftKey && (k === 'v' || e.code === 'KeyV')) return void (e.preventDefault(), e.stopPropagation(), pastePlain());
     const el = root.current;
     if (!el || mod || e.altKey) return;
     // Enter in a block of code is a new line (or, on its empty last line, a paragraph after it); in a paragraph of only
@@ -1500,8 +1510,8 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
               // anything else keeps only its words, and pictures come from the library. One undo step, either way.
               e.preventDefault();
               const now = getState().snapshot?.state ?? state;
-              const pasted = pastedArticle(e.clipboardData.getData('text/html'), now, devUrl);
               const text = e.clipboardData.getData('text/plain');
+              const pasted = pastedClipboard(e.clipboardData.getData('text/html'), text, now, devUrl);
               if (!pasted.length && !text) return;
               command(() => {
                 if (pasted.length && root.current && pasteArticle(root.current, pasted, now, devUrl, text)) return;

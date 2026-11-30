@@ -28,10 +28,15 @@ const MAX_EMPHASIS_TEXT = 10_000;
 const MAX_DESTINATION = 2100;
 /** The most HTML one post's Markdown may become: references repeated many times cannot grow it past this. */
 const MAX_HTML = 8 * 1024 * 1024;
+/**
+ * How much HTML is left to make, shared by every run of one body; `literalHtml` keeps tags written in the Markdown as
+ * the words they are, as text pasted into the writer means them.
+ */
+type Budget = { left: number; literalHtml?: boolean };
 const BLOCK_TAGS = /^<\/?(?:address|article|aside|blockquote|details|div|dl|fieldset|figcaption|figure|footer|form|h[1-6]|header|hr|iframe|main|nav|ol|p|pre|script|section|style|table|ul|video|audio|object|embed|center|noscript)(?:[\s/>]|$)/i;
 
 /** One run of inline Markdown as HTML. Raw HTML in it is passed on for the HTML reader to clean. */
-export function inlineHtml(input: string, refs: Refs, depth = 0, budget = { left: MAX_HTML }): string {
+export function inlineHtml(input: string, refs: Refs, depth = 0, budget: Budget = { left: MAX_HTML }): string {
   // The characters that mark kept runs below are never the post's own.
   const text = input.replace(/[\u0001\u0002]/g, '');
   const kept: string[] = [];
@@ -85,7 +90,7 @@ export function inlineHtml(input: string, refs: Refs, depth = 0, budget = { left
         continue;
       }
       // An attribute name never passes a "<", and a quoted value is bounded, so a run of unfinished tags is read once.
-      const tag = /^(?:<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]{0,1000}"|'[^']{0,1000}'|[^\s"'=<>`]+))?)*\s*\/?>|<!--[\s\S]{0,4000}?-->)/.exec(text.slice(i, i + 4096));
+      const tag = budget.literalHtml ? null : /^(?:<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^\s"'<>/=]+(?:\s*=\s*(?:"[^"]{0,1000}"|'[^']{0,1000}'|[^\s"'=<>`]+))?)*\s*\/?>|<!--[\s\S]{0,4000}?-->)/.exec(text.slice(i, i + 4096));
       if (tag) {
         out += keep(tag[0]);
         i += tag[0].length;
@@ -189,7 +194,7 @@ interface ListItem {
 const fenceCloser = (run: string) => new RegExp(`^ {0,3}${run[0] === '`' ? '`' : '~'}{${run.length},}\\s*$`);
 
 /** A Markdown body as HTML. `depth` limits quotes and lists inside each other; `inList` is inside a list's item. */
-export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), budget = { left: MAX_HTML }, inList = false): string {
+export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), budget: Budget = { left: MAX_HTML }, inList = false): string {
   // A block of code keeps its tabs: only the lines read for their indentation have them as spaces.
   const raw = md.replace(/\r\n?/g, '\n').split('\n');
   const lines = raw.map((l) => l.replace(/\t/g, '    '));
@@ -266,7 +271,7 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
       out.push(`<blockquote>${depth < 8 ? markdownToHtml(quoted.join('\n'), depth + 1, refs, budget, inList) : escapeHtml(quoted.join(' '))}</blockquote>`);
       continue;
     }
-    if (BLOCK_TAGS.test(line.trim()) && !para.length) {
+    if (!budget.literalHtml && BLOCK_TAGS.test(line.trim()) && !para.length) {
       // Raw HTML: passed on as it is, up to a blank line.
       const html: string[] = [];
       while (i < lines.length && lines[i].trim()) html.push(lines[i++]);
@@ -353,4 +358,54 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
   }
   endPara();
   return out.join('\n');
+}
+
+/** The longest plain text read as Markdown when pasted: past this it goes in as written. */
+const MAX_PASTED_MARKDOWN = 1_000_000;
+const LIST_LINE = /^ {0,12}(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
+const TABLE_RULE = /^ {0,3}\|? *:?-+:? *(?:\| *:?-+:? *)*\|? *$/;
+const FENCE_LINE = /^ {0,3}(?:`{3,}|~{3,})/;
+/** Marks around words, each opening and closing on one line: bold, italic, code, a struck word and a link or picture. */
+const INLINE_MARKS = [
+  /\*\*[^\s*](?:[^*\n]{0,1000}?[^\s*])?\*\*/,
+  /(?<![\w\\])__[^\s_](?:[^_\n]{0,1000}?[^\s_])?__(?!\w)/,
+  /(?<![*\w])\*[^\s*](?:[^*\n]{0,1000}?[^\s*])?\*(?![*\w])/,
+  /`[^`\n]{1,1000}`/,
+  /~~[^\s~](?:[^~\n]{0,1000}?[^\s~])?~~/,
+  /\[[^\]\n]{1,1000}\]\([^\s()]{1,2100}(?:[ \t]+"[^"\n]{0,1000}")?\)/
+];
+
+/**
+ * Whether plain text is written in Markdown, as a draft copied from a Markdown editor is: a heading, a fenced block of
+ * code, a table, a list of two items or more, a quote, or words marked bold, italic, as code, struck or linked. Prose
+ * with a lone mark in it (`snake_case`, `5 * 3`, an address) is not.
+ */
+export function looksLikeMarkdown(text: string): boolean {
+  if (!text || text.length > MAX_PASTED_MARKDOWN) return false;
+  const lines = text.replace(/\r\n?/g, '\n').split('\n');
+  let fences = 0;
+  let items = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (FENCE_LINE.test(line) && ++fences >= 2) return true;
+    if (/^ {0,3}#{1,6}[ \t]+\S/.test(line) || /^ {0,3}>[ \t]?\S/.test(line)) return true;
+    if (LIST_LINE.test(line) && ++items >= 2) return true;
+    if (line.includes('|') && i + 1 < lines.length && lines[i + 1].includes('|') && lines[i + 1].includes('-') && TABLE_RULE.test(lines[i + 1])) return true;
+  }
+  // Escaped marks are the writer's own characters, never Markdown's.
+  const words = text.replace(/\\[!-/:-@[-`{-~]/g, '');
+  return INLINE_MARKS.some((re) => re.test(words));
+}
+
+/**
+ * Plain text pasted into the writer as the HTML its Markdown means, or '' when it is not Markdown (or more than can be
+ * read). Tags written in it stay its words: HTML pasted as plain text is text.
+ */
+export function pastedMarkdownHtml(text: string): string {
+  if (!looksLikeMarkdown(text)) return '';
+  try {
+    return markdownToHtml(text, 0, new Map(), { left: MAX_HTML, literalHtml: true });
+  } catch {
+    return '';
+  }
 }

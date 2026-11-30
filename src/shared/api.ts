@@ -1907,6 +1907,8 @@ export interface BuilderApi {
   edit: {
     undo(): Promise<void>;
     redo(): Promise<void>;
+    /** The clipboard's text alone, as Paste and Match Style puts it in. */
+    plainText(): Promise<string>;
   };
   dialogs: {
     chooseFolder(title: string, defaultPath?: string): Promise<string | null>;
