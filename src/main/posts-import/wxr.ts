@@ -557,9 +557,13 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const refs = [...new Set(named.flatMap(({ id, url }) => [...(id && attachments.get(id)?.src ? [attachments.get(id)!.src] : []), ...(url ? [url] : [])]))];
     const socialImages = refs.map((ref) => media.key(ref));
     const sharingNotes = !socialImages.length && named.some(({ id }) => id) ? ['Its sharing picture was left out: the export does not include it. Export All content to bring pictures’ details along.'] : [];
+    const parent = childText(item, 'wp:post_parent').trim();
+    const menuOrder = Number(childText(item, 'wp:menu_order').trim());
     sourcePages.push({
       key,
       ...postIdOf(item),
+      ...(/^[1-9]\d{0,19}$/.test(parent) ? { parent: `wp:${parent}` } : {}),
+      ...(Number.isSafeInteger(menuOrder) && menuOrder ? { menuOrder } : {}),
       ...(failed ? { unread: true as const } : {}),
       from: title,
       title,

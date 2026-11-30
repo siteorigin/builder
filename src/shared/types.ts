@@ -1195,6 +1195,11 @@ export interface PageDoc extends NodeTree {
    * It is the sitemap's last-modified date for the page. Absent on pages stored before it existed: no date is made up.
    */
   updatedAt?: string;
+  /**
+   * The Home page, filled by a WordPress import with the old site's front page: the ID that WordPress page would
+   * otherwise have been imported as, so a later import of the site knows this page as it.
+   */
+  importedFrom?: string;
 }
 
 /**

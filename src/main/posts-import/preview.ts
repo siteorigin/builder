@@ -90,6 +90,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       ...(p.existing ? { existing: true, ...(p.existing.unread ? { unread: true } : {}), ...(p.existing.kept ? { kept: true } : {}) } : {}),
       notes: p.notes
     })),
+    ...(plan.frontPage ? { frontPage: plan.frontPage } : {}),
     pageAddresses: pageAddresses(plan),
     existing,
     pictures: pictures(skip),

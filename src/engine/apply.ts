@@ -1562,6 +1562,7 @@ function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: ApplyContex
   }
   // A draft published takes over an old address kept where it is now (one it moved to has been taken over already).
   if (wasDraft && !isDraftPage(state, page)) claimRoute(state, page.route);
+  if (op.importedFrom !== undefined) page.importedFrom = op.importedFrom;
   if (op.navLabel !== undefined) page.navLabel = op.navLabel || undefined;
   // A page whose search settings were written by hand as something else starts them afresh before any is set, so what
   // this edit saves there (its structured data, and a search setting beside it) keeps.
@@ -1899,6 +1900,8 @@ function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult 
   const page: PageDoc = { ...clone(src), id, title, route: autoRoute(state, title, 'page', undefined, routeFolder(src.route) ?? '/'), rootIds: [], nodes: {} };
   // A copy is in the same language until it is translated: it is nobody's translation yet.
   delete page.translationGroup;
+  // Nor is it the page a WordPress import filled: a later import updates the original.
+  delete page.importedFrom;
   // Its own browser title and canonical URL say which page it is, so the copy starts without them, as a copied post
   // does: a kept canonical URL would tell search engines the copy is the original. A navigation label names the
   // original's title, so a copy under another title starts without it too.
