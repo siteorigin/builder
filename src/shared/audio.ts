@@ -6,6 +6,9 @@
 import type { AssetRecord, AudioValue, PropSchema } from './types';
 import { audioFormat } from './audio-files';
 
+/** A recording field's default (and an entry's value for none): no recording, as an empty address. */
+export const EMPTY_AUDIO: Readonly<{ url: '' }> = Object.freeze({ url: '' });
+
 /** The longest address an audio property keeps. */
 export const MAX_AUDIO_URL = 2048;
 

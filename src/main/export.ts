@@ -10,9 +10,10 @@ import { basename, dirname, isAbsolute, join, relative, sep, win32 } from 'node:
 import type { AssetRecord, ComponentDefinition, NodeTree, PageDoc, ProjectState, RedirectHost, SourceDoc } from '@shared/types';
 import { documentFormat } from '@shared/document-files';
 import { audioFormat } from '@shared/audio-files';
+import { audioAssetId, audioAssetPath } from '@shared/audio';
 import { VIDEO_LARGE_BYTES, largeVideoMessage, videoFormat } from '@shared/video-files';
 import { declaredDirection, declaredLanguage, pageDirection, pageLanguage, sameLanguage, siteLanguage } from '@shared/languages';
-import { checkPublicUrl } from '@shared/public-url';
+import { checkPublicUrl, publicUrl } from '@shared/public-url';
 import { STARTER_ASSETS } from '@catalogue/starters';
 import { getTheme, installedThemeRequirement, listThemes } from '@catalogue/index';
 import { codeNeeds } from '@engine/definitions';
@@ -31,7 +32,7 @@ import { BROWSE_DATA_PREFIX, FONTS_DIR, GENERATED_DIR, RUNTIME_DIR, SERVER_HOOK_
 import { SEARCH_INDEX_FILE } from '@generator/search';
 import { FONT_LICENSES_FILE } from '@shared/fonts';
 import { browseIndexFile, browsingCollections } from '@generator/collection-browse';
-import { hasFeedEntries } from '@generator/rss';
+import { RSS_PATH, hasFeedEntries, xmlText } from '@generator/rss';
 import { IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnFile } from '@generator/host-redirects';
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
@@ -328,16 +329,24 @@ export function libraryAssetFiles(state: ProjectState): Set<string> {
 }
 
 /**
- * The files of the photos published entries' gallery fields hold (#1320), each original and its responsive copies:
- * the website keeps them even where no page shows them (a layout that leaves the gallery out), as the entry's own
- * photos, and the library it publishes names every copy. Drafts' photos are not the website's. Each is spelled as the
- * record has it: keptFiles finds them among a staged copy's files.
+ * The files of the photos published entries' gallery fields hold (#1320), each original and its responsive copies,
+ * and of the recordings their audio fields play (#2207): the website keeps them even where no page shows them (a
+ * layout that leaves the gallery or the player out, a collection outside the feed), as the entry's own, and the
+ * library it publishes names every one. Drafts' are not the website's. Each is spelled as the record has it:
+ * keptFiles finds them among a staged copy's files.
  */
 export function publishedGalleryFiles(state: ProjectState): Set<string> {
   const live = publishedState(state);
   const out = new Set<string>();
   for (const c of Object.values(live.collections ?? {})) {
     const galleries = Object.entries(c?.settings?.fields ?? {}).filter(([, f]) => f?.type === 'gallery');
+    const recordings = Object.entries(c?.settings?.fields ?? {}).filter(([, f]) => f?.type === 'audio');
+    for (const e of Object.values(c.entries ?? {}))
+      for (const [name] of recordings) {
+        const id = audioAssetId(e?.values && Object.hasOwn(e.values, name) ? e.values[name] : undefined);
+        const a = id && Object.hasOwn(live.assets.assets, id) ? live.assets.assets[id] : undefined;
+        if (audioAssetPath(a)) out.add(a!.file);
+      }
     if (!galleries.length) continue;
     for (const e of Object.values(c.entries ?? {}))
       for (const [name] of galleries)
@@ -1150,6 +1159,40 @@ export async function cleanWebsiteMedia(project: string, state: ProjectState): P
     if (r.changed || (await staleCompressed(path, r.data))) await rewriteBuilt(path, r.data);
   }
   return { located: [...located].sort(), failed: [...failed].sort() };
+}
+
+/**
+ * The staged RSS feed's enclosures (#2207) with each library recording's size as the website ships it, after
+ * cleanWebsiteMedia: a recording cleaned of what recorded it is smaller than the library says, and a podcast app reads
+ * the size the feed gives. Only the feed SiteOrigin Builder wrote, as it wrote it (its generated-manifest.json hash), is
+ * changed, and the manifest then lists it as the copy has it, so the copy reopens without conflicts.
+ */
+export async function shipFeedSizes(dir: string, state: ProjectState): Promise<void> {
+  const base = publicUrl(state.site);
+  if (!base) return;
+  let manifest: { files?: Record<string, string> };
+  try {
+    manifest = JSON.parse((await readExportText(join(dir, MANIFEST_PATH))) ?? '');
+  } catch {
+    return;
+  }
+  const files = manifest.files ?? {};
+  const path = join(dir, RSS_PATH);
+  const staged = await readExportFile(path).catch(() => null);
+  if (!staged || !Object.hasOwn(files, RSS_PATH) || sha(staged) !== files[RSS_PATH]) return;
+  // Each library recording's enclosure address, as the feed writes it, and the size of its staged file.
+  const sizes = new Map<string, number>();
+  for (const a of Object.values(state.assets.assets)) {
+    const at = audioAssetPath(a);
+    const st = at ? await fs.lstat(join(dir, a.file)).catch(() => null) : null;
+    if (at && st?.isFile()) sizes.set(xmlText(base + encodeURI(at)), st.size);
+  }
+  const before = staged.toString('utf8');
+  const after = before.replace(/(<enclosure url=")([^"]*)(" length=")(\d+)(")/g, (whole, open: string, url: string, mid: string, _length: string, close: string) => (sizes.has(url) ? `${open}${url}${mid}${sizes.get(url)}${close}` : whole));
+  if (after === before) return;
+  await rewriteBuilt(path, Buffer.from(after));
+  files[RSS_PATH] = sha(after);
+  await fs.writeFile(join(dir, MANIFEST_PATH), toJson({ ...manifest, files: Object.fromEntries(Object.entries(files).sort()) }));
 }
 
 /** Whether a precompressed copy beside `path` (.br or .gz) holds anything other than `bytes`. */

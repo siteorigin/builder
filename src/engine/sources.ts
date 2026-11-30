@@ -10,6 +10,7 @@ import { SCHEMA_VERSION } from '@shared/types';
 import type { EditOperation, Op } from '@shared/ops';
 import { cleanMapping, CONVERTER_FILE, isSourceId, sourceDocProblem } from '@shared/sources';
 import { galleryAssetIds } from '@shared/gallery-field';
+import { audioAssetId } from '@shared/audio';
 import { EngineError, fail } from './tree';
 
 const own = <T>(rec: Record<string, T> | undefined, key: string): T | undefined => (rec && Object.hasOwn(rec, key) ? rec[key] : undefined);
@@ -181,7 +182,10 @@ function entryNeeds(e: EntryDoc, fields: Record<string, { type?: unknown }>): { 
     else if (f?.type === 'gallery') for (const id of galleryAssetIds(v)) out.assets.add(id);
     else if (f?.type === 'richtext') rich(v);
     else if (f?.type === 'link') link(v);
-    else if (f?.type === 'reference') for (const id of [v].flat()) if (typeof id === 'string' && id) out.entries.add(id);
+    else if (f?.type === 'audio') {
+      const id = audioAssetId(v);
+      if (id) out.assets.add(id);
+    } else if (f?.type === 'reference') for (const id of [v].flat()) if (typeof id === 'string' && id) out.entries.add(id);
   }
   return out;
 }

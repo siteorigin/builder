@@ -39,6 +39,7 @@ import {
   answeredAddressFile,
   carriesCodeMarker,
   cleanWebsiteMedia,
+  shipFeedSizes,
   cleanWebsitePhotos,
   draftLinksStop,
   importSpecifiers,
@@ -405,6 +406,8 @@ export async function projectPublication(dir: string, state: ProjectState): Prom
   const photos = await cleanWebsitePhotos(dir, projected, credits);
   const unclean = uncleanableMessage(photos, await cleanWebsiteMedia(dir, projected));
   if (unclean) return stop(unclean);
+  // The feed says each episode's size as its recording now ships (#2207), as the library below does.
+  await shipFeedSizes(dir, projected);
   projected = await libraryAsShipped(dir, projected);
   await writePublicationDocs(dir, projected);
   await leaveOutSyncScript(dir);

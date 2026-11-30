@@ -869,7 +869,7 @@ function walkValues(state: ProjectState, fn: (v: unknown) => void) {
 }
 
 /**
- * A value of a collection that can hold a picture or a link to a document: a custom field's default (no `entry`), an
+ * A value of a collection that can hold a picture, a recording or a link to a document: a custom field's default (no `entry`), an
  * entry's value of a field, or an entry's text (no `field`).
  */
 export type CollectionAssetValue = { value: unknown } & (
@@ -879,11 +879,11 @@ export type CollectionAssetValue = { value: unknown } & (
 );
 
 /**
- * Every such value of a collection: each picture, gallery, link or rich text field's default (only those hold one),
+ * Every such value of a collection: each picture, gallery, link, rich text or recording field's default (only those hold one),
  * then, entry by entry, its values of those fields and its text. What counts, replaces and lists uses all read it.
  */
 export function collectionAssetValues(c: Collection, entries: readonly EntryDoc[] = Object.values(c.entries)): CollectionAssetValue[] {
-  const holding = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'image' || f?.type === 'gallery' || f?.type === 'link' || f?.type === 'richtext');
+  const holding = Object.entries(c.settings.fields ?? {}).filter(([, f]) => f?.type === 'image' || f?.type === 'gallery' || f?.type === 'link' || f?.type === 'richtext' || f?.type === 'audio');
   const out: CollectionAssetValue[] = holding.map(([name, field]) => ({ name, field, value: field.default }));
   for (const entry of entries) {
     for (const [name, field] of holding) if (Object.hasOwn(entry.values ?? {}, name)) out.push({ entry, name, field, value: entry.values[name] });
