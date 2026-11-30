@@ -32,12 +32,12 @@ const invoke = (channel: string) => (...args: unknown[]) => ipcRenderer.invoke(c
 const releaseGate = createReleaseGate(() => webFrame.clearCache());
 const opening = (channel: string) => releaseGate.during(invoke(channel));
 ipcRenderer.on('project:closed', () => releaseGate.closed());
-const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:progress', 'review:progress', 'export:progress', 'runtime:status', 'preview:load-failed', 'project-check:update', 'ai:event', 'appearance', 'inspect:request', 'component-preview:request', 'component-preview:cancel', 'preview-control:request', 'menu:command', 'menu:history', 'menu:open', 'input:key', 'lifecycle:request', 'projects:unpacking', 'projects:opening', 'live:state', 'live:request', 'live:presence', 'remote:state', 'remote:changed', 'remote:reload', 'remote:presence', 'remote:ai', 'remote:notes', 'remote:undone', 'notes:changed', 'library:changed']);
+const ALLOWED_EVENTS = new Set(['project:changed', 'project:closed', 'create:progress', 'review:progress', 'export:progress', 'runtime:status', 'preview:load-failed', 'project-check:update', 'ai:event', 'appearance', 'inspect:request', 'component-preview:request', 'component-preview:cancel', 'preview-control:request', 'menu:command', 'menu:history', 'menu:paste-plain', 'menu:open', 'input:key', 'lifecycle:request', 'projects:unpacking', 'projects:opening', 'live:state', 'live:request', 'live:presence', 'remote:state', 'remote:changed', 'remote:reload', 'remote:presence', 'remote:ai', 'remote:notes', 'remote:undone', 'notes:changed', 'library:changed']);
 
 const api: BuilderApi = {
   platform: chromePlatform(process.argv, process.platform),
   app: { info: invoke('app:info'), catalogue: invoke('app:catalogue'), packPreview: invoke('packs:preview'), getSettings: invoke('app:getSettings'), gitRuntime: invoke('app:gitRuntime'), setSettings: invoke('app:setSettings'), openExternal: invoke('app:openExternal'), buildDetails: invoke('app:buildDetails'), showThemesFolder: invoke('app:showThemesFolder'), quit: invoke('app:quit'), recordShortcut: invoke('app:recordShortcut'), chooseExternalEditor: invoke('app:chooseExternalEditor'), releaseMemory: () => releaseGate.release() } as BuilderApi['app'],
-  edit: { undo: invoke('edit:undo'), redo: invoke('edit:redo') } as BuilderApi['edit'],
+  edit: { undo: invoke('edit:undo'), redo: invoke('edit:redo'), plainText: invoke('edit:plainText'), pasteAndMatchStyle: invoke('edit:pasteAndMatchStyle') } as BuilderApi['edit'],
   dialogs: { chooseFolder: invoke('dialogs:chooseFolder'), chooseImages: async () => [], defaultProjectsFolder: invoke('dialogs:defaultProjectsFolder') } as BuilderApi['dialogs'],
   projects: {
     recents: invoke('projects:recents'),

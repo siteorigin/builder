@@ -9,6 +9,8 @@ import { REPORT_URL } from '@shared/links';
 export interface AppMenuActions {
   command: (cmd: MenuCommand) => void;
   history: (action: 'undo' | 'redo') => NonNullable<MenuItemConstructorOptions['click']>;
+  /** Edit → Paste and Match Style: the Posts writer's own when it has the focus, the browser's anywhere else. */
+  pastePlain: NonNullable<MenuItemConstructorOptions['click']>;
   openLink: (url: string) => void;
   about: () => void;
   /** Put the build details (buildDetailsText) on the clipboard, to paste into a report. */
@@ -69,7 +71,7 @@ export function appMenuTemplate(platform: NodeJS.Platform, { projectOpen, remote
       { role: 'paste' },
       ...(isMac
         ? ([
-            { role: 'pasteAndMatchStyle' },
+            { id: 'edit-paste-plain', label: 'Paste and Match Style', accelerator: 'Option+Shift+Command+V', click: actions.pastePlain },
             { role: 'delete' },
             { role: 'selectAll' },
             { type: 'separator' },

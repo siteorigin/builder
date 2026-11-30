@@ -7,7 +7,7 @@
 import type { LinkValue, RichBlock, RichSpan, RichText } from '@shared/types';
 import { cleanBlocks, cleanSpans, isTelephone } from '@shared/richtext';
 import { emptyReport, htmlToRichText } from '../posts-import/html';
-import { markdownToHtml } from '../posts-import/markdown';
+import { markdownToHtml } from '@shared/markdown-html';
 import { TEXT_IMAGE } from './protocol';
 
 type CfNode = { nodeType?: unknown; value?: unknown; marks?: unknown; data?: unknown; content?: unknown };

@@ -8,7 +8,7 @@ import { linkFromTarget } from '@shared/richtext';
 import { XmlError, childText, parseXml, textOf } from '../../src/main/posts-import/xml';
 import { autop, emptyReport, htmlToPlain, htmlToRichText, type ReadHtmlOptions } from '../../src/main/posts-import/html';
 import { reportNotes } from '../../src/main/posts-import/notes';
-import { markdownToHtml } from '../../src/main/posts-import/markdown';
+import { markdownToHtml } from '../../src/shared/markdown-html';
 
 const images: string[] = [];
 const opts = (extra: Partial<ReadHtmlOptions> = {}): ReadHtmlOptions => ({

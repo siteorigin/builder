@@ -1907,6 +1907,10 @@ export interface BuilderApi {
   edit: {
     undo(): Promise<void>;
     redo(): Promise<void>;
+    /** The clipboard's text alone, as Paste and Match Style puts it in. */
+    plainText(): Promise<string>;
+    /** The browser's own Paste and Match Style, in the focused field. */
+    pasteAndMatchStyle(): Promise<void>;
   };
   dialogs: {
     chooseFolder(title: string, defaultPath?: string): Promise<string | null>;
@@ -2445,6 +2449,8 @@ export interface BuilderApi {
   on(channel: 'lifecycle:request', cb: (req: { requestId: string }) => void): () => void;
   /** Edit → Undo or Redo, chosen from the menu or reached by its key (`fromKey`) when nothing on the page took the key. */
   on(channel: 'menu:history', cb: (e: { action: 'undo' | 'redo'; fromKey: boolean }) => void): () => void;
+  /** Edit → Paste and Match Style: the Posts writer's own when it has the focus, the browser's anywhere else. */
+  on(channel: 'menu:paste-plain', cb: () => void): () => void;
   /** F10, off macOS: open the application menu as the menu button does (#1355). */
   on(channel: 'menu:open', cb: () => void): () => void;
   on(channel: 'input:key', cb: (k: { key: string; code?: string; meta: boolean; ctrl: boolean; shift: boolean; alt: boolean }) => void): () => void;
