@@ -89,7 +89,13 @@ describe('a copy editor’s Find and replace (#2189)', () => {
     for (const m of ms.filter((m) => m.field.setting?.kind === 'site')) expect(m.blocked).toBe(HOST_SITE_DETAILS);
     for (const m of ms.filter((m) => m.field.setting?.kind === 'page')) expect(m.blocked).toBe(HOST_PAGE_SEARCH);
     for (const m of ms.filter((m) => m.field.entry)) expect(m.blocked).toBe(HOST_ENTRIES);
-    for (const m of ms.filter((m) => m.field.owner.kind === 'shell')) expect(m.hostOnly).toBe(true);
+    // The words of the shared header and footer are a copy editor's too (#2340): the shipped footer's copy is free,
+    // and whatever else the shell shows stays the host's.
+    const shell = ms.filter((m) => m.field.owner.kind === 'shell');
+    const footerWords = shell.filter((m) => m.field.owner.id === 'footer' && m.kind === 'text' && m.field.source?.kind === 'prop');
+    expect(footerWords.length).toBeGreaterThan(0);
+    for (const m of footerWords) expect(m.blocked).toBeUndefined();
+    for (const m of shell.filter((m) => m.blocked)) expect(m.hostOnly).toBe(true);
 
     const ops = defaultBatch(s, ms, 'Birch');
     expect(ops.length).toBeGreaterThan(0);
@@ -99,6 +105,7 @@ describe('a copy editor’s Find and replace (#2189)', () => {
     const after = applyOperations(s, ops).state;
     expect(copyEditorBatchProblem(s, after, ops)).toBeNull();
     expect(JSON.stringify(after.pages[owner.id].nodes[rich])).toContain('Birch Kilns fires on Fridays.');
+    expect(JSON.stringify(after.site.shell.footer)).toContain('Birch Kilns');
   });
 
   it('holds a removal that would empty a page’s text, which the host refuses whole', () => {

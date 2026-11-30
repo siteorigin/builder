@@ -9,7 +9,7 @@ import type { ContentField, ContentMatch } from './find-content';
 /**
  * Find and replace for a live session's guest (#2189): which matches its role lets it change. A match outside the role
  * (the site's details, a collection's entries, a design, or for a copy editor anything but the words and pictures on a
- * page) is held, unticked, with why, so it never goes to the host in a batch the host refuses whole. The host checks
+ * page, the header or the footer) is held, unticked, with why, so it never goes to the host in a batch the host refuses whole. The host checks
  * every batch again; this only keeps the editor from offering what it would refuse.
  */
 
