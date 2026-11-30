@@ -44,6 +44,7 @@
   /* A blocker's text and its disclosure share a row; the list it opens takes the full width below, after it in Tab order. */
   .export-blocker-head { display: flex; align-items: flex-start; gap: 12px; }
   .export-blocker-head > .export-blocker-text { flex: 1; min-width: 0; }
+  .export-blocker-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
   .export-blocker-toggle { flex: none; gap: 4px; margin-top: -2px; padding-left: 6px; }
   .scope-note.danger.export-blocker, .export-failure { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 22%, transparent); }
   .scope-note.info.export-blocker { background: var(--panel-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }

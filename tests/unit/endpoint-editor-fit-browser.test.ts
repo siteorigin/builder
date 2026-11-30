@@ -29,21 +29,27 @@ const ENTRY = [
   `import { EndpointsPanel } from ${renderer('panels/EndpointsPanel')};`,
   `import { Section } from ${renderer('components/ui')};`,
   `import { useStore } from ${renderer('store')};`,
+  `import { ConfirmHost } from ${renderer('components/ConfirmDialog')};`,
+  "import { Fragment } from 'react';",
   "flushSync(() => useStore.setState({ runtime: { state: 'ready', url: 'http://127.0.0.1:1' }, snapshot: { readOnly: window.__readOnly ? { reason: 'Open in another window.' } : undefined, dir: '/projects/site', state: { site: { name: 'Site', language: 'en', pageOrder: [], deployTarget: 'node' } }, revision: 1, workspaceKey: 'w1', conflicts: [], diagnostics: [] } }));",
-  "flushSync(() => createRoot(document.getElementById('root')).render(h('aside', { className: 'dock', style: { width: window.__dock, height: 900 } }, h('div', { className: 'dock-panel' }, h('div', { className: 'panel-body ss' }, h(Section, { title: 'API endpoints' }, h(EndpointsPanel)))))));"
+  "flushSync(() => createRoot(document.getElementById('root')).render(h(Fragment, null, h('aside', { className: 'dock', style: { width: window.__dock, height: 900 } }, h('div', { className: 'dock-panel' }, h('div', { className: 'panel-body ss' }, h(Section, { title: 'API endpoints' }, h(EndpointsPanel))))), h(ConfirmHost))));"
 ].join('\n');
 
 const LONG = `export const GET = () => Response.json({ message: '${'a very long line of text '.repeat(12)}' });\n`;
 const TEXT = LONG + '\n'.repeat(29);
 
 const BRIDGE = `
+  window.__deleted = [];
+  window.__refuseDelete = false;
   const any = () => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any()),
     apply: () => Promise.resolve(undefined)
   });
   const file = 'src/routes/api/pricing-quote/+server.ts';
   const answers = {
-    listEndpoints: async () => ({ ok: true, endpoints: [{ file, route: '/api/pricing-quote', methods: ['GET'], language: 'ts' }] }),
+    listEndpoints: async () => ({ ok: true, endpoints: window.__deleted.length ? [] : [{ file, route: '/api/pricing-quote', methods: ['GET'], language: 'ts' }] }),
+    // Deleting answers as the main process does: refused once on purpose (window.__refuseDelete), else done.
+    deleteEndpoint: async (...a) => (window.__refuseDelete ? ((window.__refuseDelete = false), { ok: false, message: file + ' changed outside SiteOrigin Builder since it was opened. Open it again to see the change.', conflict: true }) : (window.__deleted.push(a), { ok: true, removed: ['src/routes/api/pricing-quote'] })),
     readEndpoint: async () => ({ ok: true, text: ${JSON.stringify(TEXT)}, hash: 'h1' }),
     endpointEnvironment: async () => ({ ok: true, environment: { variables: [] } })
   };
@@ -202,6 +208,38 @@ describe.skipIf(!browserInstalled)('the API endpoint editor in the right dock (#
   it('keeps the strip whole on a read-only endpoint', async () => {
     await openEditor(PANEL_LIMITS.right.min, true);
     await expectWhole('read only', ['Read only', '31 lines', 'Wrap', 'Ln 1, Col 1']);
+  });
+
+  it('deletes the endpoint open once the author confirms, saying unsaved changes go with it, and keeps it on a conflict (#2141)', async () => {
+    await openEditor(PANEL_DEFAULTS.right);
+    await page.locator('.ep-editor .cm-content').click({ position: { x: 60, y: 12 } });
+    await page.keyboard.type('// edited');
+    const del = page.getByRole('button', { name: 'Delete src/routes/api/pricing-quote/+server.ts' });
+    // Asked first: keeping it changes nothing.
+    await del.click();
+    const ask = page.getByRole('dialog', { name: 'Delete src/routes/api/pricing-quote/+server.ts?' });
+    expect(await ask.innerText()).toContain('Your unsaved changes to it go too.');
+    await ask.getByRole('button', { name: 'Keep it' }).click();
+    expect(await page.evaluate('window.__deleted')).toEqual([]);
+    expect(await page.locator('.ep-editor').count()).toBe(1);
+    // Changed in another editor since it was opened: said, and the editor stays with its changes.
+    await page.evaluate('window.__refuseDelete = true');
+    await del.click();
+    await ask.getByRole('button', { name: 'Delete endpoint' }).click();
+    await expect.poll(() => page.getByRole('alert').innerText()).toContain('changed outside SiteOrigin Builder');
+    expect(await page.locator('.ep-editor .cm-content').innerText()).toContain('// edited');
+    await del.click();
+    await ask.getByRole('button', { name: 'Delete endpoint' }).click();
+    await expect.poll(() => page.evaluate('window.__deleted')).toEqual([['src/routes/api/pricing-quote/+server.ts', 'h1', 'w1']]);
+    await expect.poll(() => page.locator('.ep-editor').count()).toBe(0);
+    expect(await page.getByRole('status').innerText()).toContain('Deleted src/routes/api/pricing-quote/+server.ts.');
+    await expect.poll(() => page.locator('.ep-list').count()).toBe(0);
+    expect(await page.evaluate('document.activeElement?.textContent')).toBe('Refresh list');
+  });
+
+  it('offers no Delete on a read-only endpoint', async () => {
+    await openEditor(PANEL_DEFAULTS.right, true);
+    expect(await page.getByRole('button', { name: /^Delete / }).count()).toBe(0);
   });
 
   it('scrolls unwrapped lines inside the editor', async () => {

@@ -5,8 +5,8 @@ import { ChevronRight, CircleAlert, CircleCheck, Cloud, Copy, FolderCode, Globe,
 import { describeDraftLink, publicationIds, publicationPlan, type DraftLink } from '@generator/checks';
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
-import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportProgress, type ExportResult, type ExportStage, type RecentExport } from '@shared/api';
-import { api, editRunStatus, getState, keepSamples, setState, toast, useStore } from '../store';
+import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportProgress, type ExportResult, type ExportStage, type RecentExport } from '@shared/api';
+import { api, editRunStatus, getState, keepSamples, setState, toast, useStore, type State } from '../store';
 import { Modal, Segmented, Spinner, openSection } from '../components/ui';
 import { goToShellPart, openAsset, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
 import { treeFor } from '../lib/model';
@@ -19,7 +19,7 @@ import { searchSocketNote, websiteFormNotes, websiteFormProblems, websiteTrees }
 import { publishedState } from '@generator/index';
 import { destinationLabel, entryTextDestination, noteState } from '../lib/destinations';
 import { showProjectTasks } from '../lib/project-tasks';
-import { openEditorDestination } from '../lib/open-destination';
+import { openEditorDestination, SITE_SECTION_NAMES, siteSectionShown } from '../lib/open-destination';
 import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, uncheckedAddresses, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { auditForHealth } from '../lib/seo-health';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
@@ -582,6 +582,45 @@ function healthNotesOf(state: ProjectState, diagnostics: readonly Diagnostic[]):
   return healthNotes({ seo: audit.ok ? audit.findings : [], diagnostics, shown: websiteFormProblems(state) });
 }
 
+/** Endpoint routes as the warning names them: all of a short list, the first few and a count of the rest otherwise. */
+function listEndpointRoutes(routes: string[]): string {
+  const shown = routes.slice(0, 3);
+  if (routes.length > shown.length) return `${shown.join(', ')} and ${routes.length - shown.length} more`;
+  return shown.length < 2 ? shown.join('') : `${shown.slice(0, -1).join(', ')} and ${shown[shown.length - 1]}`;
+}
+
+/** Where a fix leads, said as its button: one in a section Developer mode shows says it turns that on first (#2141). */
+const STATIC_ENDPOINT_FIXES: EditorDestination[] = [{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }];
+function fixLabel(d: EditorDestination, s: State): string {
+  if (d.kind !== 'siteSection' || siteSectionShown(d.section, s)) return destinationLabel(d);
+  return `Turn on Developer mode and open ${SITE_SECTION_NAMES[d.section]}`;
+}
+
+/**
+ * The routes of the project's own endpoints a static website's build would stop at (#2141), asked of the main process
+ * when the dialog opens and each time the app comes back into focus (an endpoint added in another editor). Empty for a
+ * Node.js server, and until the answer comes.
+ */
+function useStaticExportEndpoints(opening: string | undefined, node: boolean): string[] {
+  const [routes, setRoutes] = useState<{ opening: string; routes: string[] } | null>(null);
+  useEffect(() => {
+    if (!opening || node) return;
+    let live = true;
+    const ask = () =>
+      void Promise.resolve()
+        .then(() => api.project.staticExportEndpoints(opening))
+        .then((r) => live && r.ok && setRoutes({ opening, routes: r.routes }))
+        .catch(() => undefined);
+    ask();
+    window.addEventListener('focus', ask);
+    return () => {
+      live = false;
+      window.removeEventListener('focus', ask);
+    };
+  }, [opening, node]);
+  return !node && routes?.opening === opening ? routes.routes : [];
+}
+
 export function ExportModal() {
   // A site built as a Node.js server (shared/deploy-target.ts) is exported as one, to start rather than upload.
   const node = useStore((s) => (s.snapshot ? runsOnNode(s.snapshot.state.site) : false));
@@ -646,6 +685,9 @@ export function ExportModal() {
   // Client review pages (#1134) work on their own, in their own section; nothing else starts while they do.
   const [reviewBusy, setReviewBusy] = useState<ReviewBusy | null>(null);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
+  const serverEndpoints = useStaticExportEndpoints(workspaceKey, node);
+  // Read for each fix's label: Developer mode turned on since shows the section, and its button says so.
+  const developerMode = useStore((s) => !!s.settings?.developerMode);
   // Each report carries its own id, shown on the result (data-report): the same report drawn again after a cancelled
   // retry keeps its id, a new one (even with the same words) gets another, so a test can tell them apart.
   const [result, setResult] = useState<(ExportResult & { report: string; fixesListed?: FixLine[] }) | null>(null);
@@ -686,7 +728,7 @@ export function ExportModal() {
     <>
       {shown.fixes.map((d, i) => (
         <button key={i} className={`btn btn-sm export-fix${i ? '' : ' btn-primary'}`} disabled={!!reviewBusy} onClick={() => openEditorDestination(d)}>
-          {destinationLabel(d)}
+          {fixLabel(d, getState())}
         </button>
       ))}
     </>
@@ -976,7 +1018,7 @@ export function ExportModal() {
           </fieldset>
         </div>
       </div>
-      <button ref={(el) => void (buttons.current.static = el)} className={`action-card export-card${cardState('static')}`} aria-disabled={!!busy || !!reviewBusy || websiteUnavailable || undefined} aria-describedby={websiteBlockedBy.join(' ') || undefined} onClick={() => void run('static')}>
+      <button ref={(el) => void (buttons.current.static = el)} className={`action-card export-card${cardState('static')}`} aria-disabled={!!busy || !!reviewBusy || websiteUnavailable || undefined} aria-describedby={[...websiteBlockedBy, ...(serverEndpoints.length && !succeeded ? ['export-server-endpoints-summary'] : [])].join(' ') || undefined} onClick={() => void run('static')}>
         <span className="ico"><Globe size={18} /></span>
         <span className="grow">
           <span className="export-card-title">
@@ -1211,6 +1253,26 @@ export function ExportModal() {
                   {/* With something else in the way too, its own note says what else waits. */}
                   {blocked || draftLinks.length > 0 ? TOOLS_NOTE_SHORT : TOOLS_NOTE}
                 </span>
+              </div>
+            )}
+            {!succeeded && serverEndpoints.length > 0 && (
+              <div className="scope-note info export-blocker" data-testid="export-server-endpoints" data-developer-mode={developerMode || undefined}>
+                <TriangleAlert aria-hidden />
+                <div className="export-note-body">
+                  <span className="export-blocker-text" id="export-server-endpoints-summary">
+                    <strong>{serverEndpoints.length === 1 ? 'An API endpoint needs a server.' : `${serverEndpoints.length} API endpoints need a server.`}</strong>{' '}
+                    <span>
+                      {listEndpointRoutes(serverEndpoints)} {serverEndpoints.length === 1 ? 'isn’t' : 'aren’t'} prerendered, so building a static website will likely stop at {serverEndpoints.length === 1 ? 'it' : 'them'}. Choose Node.js server under Deployment, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
+                    </span>
+                  </span>
+                  <span className="export-blocker-actions">
+                    {STATIC_ENDPOINT_FIXES.map((d, i) => (
+                      <button key={i} type="button" className="btn btn-sm" disabled={locked} aria-describedby="export-server-endpoints-summary" onClick={() => openEditorDestination(d)}>
+                        {fixLabel(d, getState())}
+                      </button>
+                    ))}
+                  </span>
+                </div>
               </div>
             )}
             {state && draftLinks.length > 0 && (
