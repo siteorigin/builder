@@ -10,7 +10,7 @@ import { TEXT_LIMITS } from '@shared/text-limits';
 import { isArticleDate } from '@shared/articles';
 import { contentfulRichText, htmlRichText, markdownRichText, plainRichText, type LinkRead } from './richtext';
 import { withoutArticleForms } from '@shared/richtext';
-import { decodeEntities } from '../posts-import/html';
+import { decodeEntities } from '@shared/html-entities';
 import type { FieldKinds, NormalizedRecord, SourceImageRef } from './protocol';
 
 /** A mapping problem, by the record's place in the list and the detail. */
