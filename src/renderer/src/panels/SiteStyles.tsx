@@ -658,7 +658,7 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
       </div>
       <Field
         label="Published by"
-        hint={kind === 'LocalBusiness' && (identity.areaServed || identity.openingHours || identity.priceRange || identity.geo) ? 'Another kind clears service areas, hours, prices and map position' : undefined}
+        hint={kind === 'LocalBusiness' && (identity.areaServed || identity.openingHours || identity.hoursNote || identity.priceRange || identity.geo) ? 'Another kind clears service areas, hours, prices and map position' : undefined}
         info="Who search engines and AI answer engines are told the site belongs to."
       >
         <select id="site-identity-kind" className="select" value={kind} onChange={(e) => onPatch({ kind: isEntityKind(e.target.value) ? e.target.value : null })}>
@@ -725,9 +725,9 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
             key={key('hours')}
             id="site-identity-hours"
             label="Opening hours"
-            hint="One period per line, 24-hour clock"
-            info={['Days then hours, such as Mo-Fr 09:00-17:00 or Sa 10:00-14:00.', shownAt('openingHours')].filter(Boolean).join(' ')}
-            placeholder="Mo-Fr 09:00-17:00"
+            hint="One period per line"
+            info={['Days then hours, such as Mon-Fri 9am-5pm, Saturday 10:00-14:00 or Mo-Fr 09:00-17:00.', shownAt('openingHours')].filter(Boolean).join(' ')}
+            placeholder="Mon-Fri 9am-5pm"
             value={linesOf(identity.openingHours)}
             multiline
             rows={3}
@@ -735,6 +735,9 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
             unusable={unusable}
             onCommit={(v) => commitChecked(checkHoursList(v), (openingHours) => onPatch({ openingHours }))}
           />
+          <Field label="Hours note" info={['Shown with the opening hours, or on its own for a business with no fixed hours, such as By appointment only. Search engines read only the periods.', shownAt('openingHours')].filter(Boolean).join(' ')}>
+            <DraftInput id="site-identity-hours-note" placeholder="By appointment only" value={textOf(identity.hoursNote)} limit={IDENTITY_LIMITS.hoursNote} quietCount onCommit={(v) => onPatch({ hoursNote: v.trim() || null })} />
+          </Field>
           <Field label="Price range">
             <DraftInput id="site-identity-price" placeholder="$$ or R100–R400" value={textOf(identity.priceRange)} limit={IDENTITY_LIMITS.priceRange} quietCount onCommit={(v) => onPatch({ priceRange: v.trim() || null })} />
           </Field>

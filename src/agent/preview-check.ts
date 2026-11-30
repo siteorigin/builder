@@ -7,7 +7,7 @@ import type { EditOperation, OperationType } from '@shared/ops';
 import { scopeForWidth } from '@shared/styles';
 import type { ProjectState } from '@shared/types';
 import { allTrees, placementCounts, shellMenu } from '@engine/tree';
-import { BUSINESS_DETAILS, changedDetailOwners } from '@engine/business-details';
+import { changedDetailOwners, namedDetails } from '@engine/business-details';
 import { patchIdentity } from '@shared/site-identity';
 import { hasDarkPalette, type PaletteScheme } from '@shared/color-scheme';
 import { TAGLINE_PROP, followsSiteDescription, taglinePlacements } from '@shared/site-name';
@@ -346,7 +346,7 @@ function fieldsReach(op: EditOperation, reach: Reach, before: ProjectState, arti
     const identity = op.identity === undefined ? undefined : patchIdentity(before.site.identity, op.identity, (id) => Object.hasOwn(before.assets.assets, id) && before.assets.assets[id].kind === 'image');
     if ((op.identity !== undefined || op.language !== undefined) && identity?.ok !== false) {
       const site = { ...before.site, ...(op.language !== undefined ? { language: op.language } : {}), ...(identity ? { identity: identity.value } : {}) };
-      const named = op.identity ? BUSINESS_DETAILS.filter((d) => Object.hasOwn(op.identity!, d) && op.identity![d] !== undefined) : [];
+      const named = namedDetails(op.identity);
       for (const owner of changedDetailOwners(before, site, named)) {
         if (owner.kind === 'page') reach.pages.add(owner.id);
         else {

@@ -55,7 +55,7 @@ export type ContentSetting =
  * The publisher's details Find reads as text: its name and contact details, each one line, and a local business's
  * service areas and opening periods, one per line. The rest are addresses, images and positions.
  */
-export type IdentityTextField = 'name' | 'address' | 'telephone' | 'email' | IdentityListField;
+export type IdentityTextField = 'name' | 'address' | 'telephone' | 'email' | 'hoursNote' | IdentityListField;
 
 /** The publisher's details kept as lists of lines: a local business's service areas and opening periods. */
 type IdentityListField = 'areaServed' | 'openingHours';
@@ -285,7 +285,7 @@ const IDENTITY_TEXT: Array<[Exclude<IdentityTextField, IdentityListField>, strin
 ];
 
 /**
- * The publisher's name and contact details, and a local business's service areas and opening periods, as stored: a
+ * The publisher's name and contact details, and a local business's service areas, opening periods and hours note, as stored: a
  * file edited by hand can hold anything, and only text is read. Each list is one field (each line searched on its
  * own), so a period removed or merged is reviewed as a change of the hours, not of the next period. Lists another
  * kind of publisher keeps are not published, so not found.
@@ -307,6 +307,8 @@ function identityFields(state: ProjectState, owner: SiteOwner): ContentField[] {
     const lines: unknown[] = identity.kind !== 'LocalBusiness' ? [] : Array.isArray(stored) ? stored : typeof stored === 'string' ? [stored] : [];
     if (lines.some((v) => typeof v === 'string' && v.trim())) out.push(field(name, lines, label));
   }
+  // The note said with the hours, which another kind of publisher does not publish either.
+  if (identity.kind === 'LocalBusiness' && typeof identity.hoursNote === 'string' && identity.hoursNote.trim()) out.push(field('hoursNote', identity.hoursNote, 'Hours note'));
   return out;
 }
 
