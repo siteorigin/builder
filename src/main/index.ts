@@ -1005,9 +1005,9 @@ function registerIpc() {
     const r = libraryRef(ref);
     return r && typeof opening === 'string' ? controller.addLibraryFont(r, opening) : { ok: false, message: 'That font is not in the font library.' };
   });
-  handle('project:fontLibraryPreview', (ref: unknown) => {
+  handle('project:fontLibraryPreview', (ref: unknown, text: unknown) => {
     const r = libraryRef(ref);
-    return r ? controller.fontLibraryPreview(r) : { ok: false, message: 'That font is not in the font library.' };
+    return r ? controller.fontLibraryPreview(r, typeof text === 'string' ? text.slice(0, 200) : '') : { ok: false, message: 'That font is not in the font library.' };
   });
   handle('project:fontsourceFamilies', () => controller.fontsourceFamilies());
   // External sources (#678): tested, saved and synced by the main process, with secrets that never reach the editor.

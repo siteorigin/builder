@@ -63,11 +63,25 @@ function drop(e: Entry) {
   e.faces = [];
 }
 
-/** Family faces go in the generated site's order, whichever file arrived first. */
-function reorderFamilies() {
-  const ready = [...entries.values()].filter((e) => e.status === 'ready' && e.faces.length === 2);
-  for (const e of ready) document.fonts.delete(e.faces[0]);
-  for (const e of ready.sort((a, b) => byText(familyKey(a.family), familyKey(b.family)) || byText(a.file, b.file) || byText(a.id, b.id))) document.fonts.add(e.faces[0]);
+/** Families with a file newly ready, put in order together once their files stop arriving. */
+const unordered = new Set<string>();
+let ordering: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * A family's faces go in the generated site's order, whichever file arrived first. Only that family's faces move, and
+ * files arriving together are ordered once: a Japanese family's hundred-odd pieces would otherwise each reorder all
+ * the others.
+ */
+function reorderFamily(family: string) {
+  unordered.add(familyKey(family));
+  ordering ??= setTimeout(() => {
+    ordering = null;
+    const keys = new Set(unordered);
+    unordered.clear();
+    const ready = [...entries.values()].filter((e) => e.status === 'ready' && e.faces.length === 2 && keys.has(familyKey(e.family)));
+    for (const e of ready) document.fonts.delete(e.faces[0]);
+    for (const e of ready.sort((a, b) => byText(familyKey(a.family), familyKey(b.family)) || byText(a.file, b.file) || byText(a.id, b.id))) document.fonts.add(e.faces[0]);
+  }, 16);
 }
 
 async function load(e: Entry, a: AssetRecord, at: string) {
@@ -92,7 +106,7 @@ async function load(e: Entry, a: AssetRecord, at: string) {
     document.fonts.add(file);
     e.coverage = data.coverage;
     e.status = 'ready';
-    reorderFamilies();
+    reorderFamily(e.family);
   } catch {
     if (entries.get(a.id) !== e) return;
     e.status = 'failed';

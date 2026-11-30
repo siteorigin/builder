@@ -542,7 +542,7 @@ export function remoteApi(joinId: string): RemoteApi {
       // The font library (#1916): a family is added to the project by the host; previews and Fontsource's list are this
       // computer's own, since they read no project.
       addLibraryFont: async () => ({ ok: false, message: 'In a live session, the host adds fonts to the project.' }),
-      fontLibraryPreview: (ref: LibraryFontRef) => local().project.fontLibraryPreview(ref),
+      fontLibraryPreview: (ref: LibraryFontRef, text?: string) => local().project.fontLibraryPreview(ref, text),
       fontsourceFamilies: () => local().project.fontsourceFamilies(),
       photoMetadata: async () => null,
       webCopyPlan: async () => null,

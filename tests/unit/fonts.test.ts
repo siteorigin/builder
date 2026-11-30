@@ -465,5 +465,8 @@ describe('unicodeRangeHas (#2329)', () => {
     expect(unicodeRangeHas(range, 0x400)).toBe(true);
     expect(unicodeRangeHas(range, 0x4ff)).toBe(true);
     expect(unicodeRangeHas(range, 0x500)).toBe(false);
+    // Past the Basic Multilingual Plane, as Japanese pieces' rare kanji are.
+    expect(unicodeRangeHas('U+25EE8,U+26FF6-26FF8', 0x26ff7)).toBe(true);
+    expect(unicodeRangeHas('U+25EE8,U+26FF6-26FF8', 0x26ff9)).toBe(false);
   });
 });

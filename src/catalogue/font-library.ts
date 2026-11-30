@@ -73,6 +73,18 @@ export const SCRIPT_SAMPLES: Readonly<Record<string, string>> = {
   hebrew: 'ברוכים הבאים לאתר שלנו',
   devanagari: 'हमारी वेबसाइट पर आपका स्वागत है',
   thai: 'ยินดีต้อนรับสู่เว็บไซต์ของเรา',
+  bengali: 'বাংলা',
+  gujarati: 'ગુજરાતી',
+  gurmukhi: 'ਪੰਜਾਬੀ',
+  kannada: 'ಕನ್ನಡ',
+  malayalam: 'മലയാളം',
+  tamil: 'தமிழ்',
+  telugu: 'తెలుగు',
+  sinhala: 'සිංහල',
+  khmer: 'ភាសាខ្មែរ',
+  lao: 'ພາສາລາວ',
+  myanmar: 'မြန်မာဘာသာ',
+  ethiopic: 'አማርኛ',
   cyrillic: 'Съешь же ещё этих мягких французских булок',
   greek: 'Καλώς ήρθατε στον ιστότοπό μας'
 };

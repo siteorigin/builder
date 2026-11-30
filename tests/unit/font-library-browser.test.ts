@@ -45,6 +45,7 @@ const BRIDGE = `
     apply: () => any('')
   });
   window.calls = [];
+  window.previews = [];
   let held = null;
   window.hold = () => { let r; held = new Promise((x) => (r = x)); window.release = r; };
   const project = {
@@ -54,7 +55,10 @@ const BRIDGE = `
       const family = ref.id.split('-').map((w) => w[0].toUpperCase() + w.slice(1)).join(' ');
       return { ok: true, family, stack: "'" + family + "', system-ui, sans-serif", assetIds: ['a_1'] };
     },
-    fontLibraryPreview: async () => ({ ok: true, sample: 'The quick brown fox', files: [{ bytes: Uint8Array.from(atob('${PREVIEW_FONT}'), (c) => c.charCodeAt(0)) }] }),
+    fontLibraryPreview: async (ref, text) => {
+      window.previews.push([ref.id, text ?? null]);
+      return { ok: true, sample: 'The quick brown fox', files: [{ file: 'a.woff2', bytes: Uint8Array.from(atob('${PREVIEW_FONT}'), (c) => c.charCodeAt(0)) }] };
+    },
     fontsourceFamilies: async () => ({ ok: true, families: [
       { id: 'alpha-serif', family: 'Alpha Serif', category: 'serif', subsets: ['latin'], italic: true },
       { id: 'zeta-sans', family: 'Zeta Sans', category: 'sans-serif', subsets: ['latin'], italic: false },
@@ -202,6 +206,9 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await expect.poll(() => sample.textContent()).toBe('The quick brown fox');
     await dialog.getByRole('textbox', { name: 'Sample text' }).fill('Acme & Co. 2026');
     await expect.poll(() => sample.textContent()).toBe('Acme & Co. 2026');
+    // The files those words need are asked for once typing stops, and the family stays drawn meanwhile.
+    await expect.poll(() => page.evaluate<Array<[string, string | null]>>('window.previews')).toContainEqual(['jetbrains-mono', 'Acme & Co. 2026']);
+    expect(await sample.evaluate((el) => [...document.fonts].some((f) => f.family.replace(/"/g, '') === el.style.fontFamily.replace(/"/g, '') && f.status === 'loaded'))).toBe(true);
     await dialog.getByRole('textbox', { name: 'Sample text' }).fill('');
     await expect.poll(() => sample.textContent()).toBe('The quick brown fox');
     // Fontsource's handwriting families; a filter and a search together.

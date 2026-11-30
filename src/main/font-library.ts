@@ -299,31 +299,34 @@ export function previewSample(subsets: readonly string[]): string {
   return (own && scriptSample(own)) || LIBRARY_SAMPLE;
 }
 
-/** At most this many files are drawn in a preview. */
-const PREVIEW_FILES = 8;
+/** At most this many files are drawn in a preview, its Latin file among them. */
+const PREVIEW_FILES = 12;
 
 /**
- * The files a preview draws with: the upright faces that have the sample's characters (a few of a family whose
- * script is split into numbered pieces) and its Latin face, for figures and the author's own words.
+ * The files a preview draws with: its Latin face, for figures and names, and the upright faces that have the
+ * characters of the sample and then of the author's own words (a few of a family whose script is split into numbered
+ * pieces). A character no face has is drawn in a fallback font, as on the site.
  */
-export function previewFaces<T extends LibraryFace>(faces: readonly T[], id: string, sample: string): T[] {
+export function previewFaces<T extends LibraryFace>(faces: readonly T[], id: string, text: string): T[] {
   const upright = faces.filter((f) => f.style === 'normal');
   const pool = upright.length ? upright : faces;
   const has = (f: LibraryFace, cp: number) => !f.unicodeRange || unicodeRangeHas(f.unicodeRange, cp);
-  const out: T[] = [];
-  for (const ch of new Set(sample.replace(/\s+/g, ''))) {
-    const cp = ch.codePointAt(0)!;
-    if (out.some((f) => has(f, cp))) continue;
-    const face = pool.find((f) => has(f, cp));
-    if (face && out.length < PREVIEW_FILES) out.push(face);
-  }
   const latin = pool.find((f) => subsetOf(id, f.file) === 'latin');
+  const out: T[] = [];
+  for (const ch of new Set(text.replace(/\s+/g, ''))) {
+    if (out.length >= PREVIEW_FILES - (latin && !out.includes(latin) ? 1 : 0)) break;
+    const cp = ch.codePointAt(0)!;
+    if (out.some((f) => has(f, cp)) || (latin?.unicodeRange && unicodeRangeHas(latin.unicodeRange, cp))) continue;
+    const face = pool.find((f) => has(f, cp));
+    if (face) out.push(face);
+  }
   if (latin && !out.includes(latin)) out.push(latin);
   return out.length ? out : pool.slice(0, 1);
 }
 
 /** A file to draw a preview with, and the characters it is for. */
 export interface PreviewFile {
+  file: string;
   bytes: Buffer;
   unicodeRange?: string;
 }
@@ -331,8 +334,12 @@ export interface PreviewFile {
 /** Preview files fetched this session, by package and file. */
 const previews = new Map<string, Promise<Buffer>>();
 
-/** The files of a family to draw a preview with, and the words to draw. */
-export async function previewFamily(ref: LibraryFontRef, opts: { resources: string; fetch?: Fetcher }): Promise<{ files: PreviewFile[]; sample: string }> {
+/**
+ * The files of a family to draw a preview with, and the words to draw: its sample, and `text`, the author's own, whose
+ * characters' files come too.
+ */
+export async function previewFamily(ref: LibraryFontRef, opts: { resources: string; fetch?: Fetcher; text?: string }): Promise<{ files: PreviewFile[]; sample: string }> {
+  const own = (opts.text ?? '').slice(0, 200);
   const range = (f: LibraryFace) => (f.unicodeRange ? { unicodeRange: f.unicodeRange } : {});
   if (ref.source === 'bundled') {
     const family = libraryFamily(ref.id);
@@ -340,21 +347,21 @@ export async function previewFamily(ref: LibraryFontRef, opts: { resources: stri
     const entry = family && (await readBundledLibrary(dir).catch(() => null))?.[ref.id];
     if (!family || !entry) throw new FontLibraryError('That font is not in the font library.');
     const sample = previewSample(family.subsets);
-    const faces = previewFaces(entry.faces, ref.id, sample);
+    const faces = previewFaces(entry.faces, ref.id, sample + own);
     if (!faces.length || faces.some((f) => !WOFF2_NAME.test(f.file) || f.bytes > FILE_MAX)) throw new FontLibraryError(`${family.name} has no file to preview.`);
     const files: PreviewFile[] = [];
     for (const face of faces) {
       // Checked as an Add checks it: a damaged file is never sent to be drawn.
       const bytes = await fs.readFile(join(dir, ref.id, face.file)).catch(() => null);
       if (!bytes || sha(bytes) !== face.sha256) throw new FontLibraryError(`${family.name} is damaged in the font library. Reinstall SiteOrigin Builder to restore it.`);
-      files.push({ bytes, ...range(face) });
+      files.push({ file: face.file, bytes, ...range(face) });
     }
     return { files, sample };
   }
   const fetcher = opts.fetch ?? platformFetch;
   const plan = await cachedPlan(ref.id, fetcher);
   const sample = previewSample(plan.subsets);
-  const faces = previewFaces(plan.faces, ref.id, sample);
+  const faces = previewFaces(plan.faces, ref.id, sample + own);
   if (!faces.length) throw new FontLibraryError(`${plan.family} has no file to preview.`);
   const files = await Promise.all(
     faces.map(async (face) => {
@@ -366,7 +373,7 @@ export async function previewFamily(ref: LibraryFontRef, opts: { resources: stri
         p.catch(() => previews.delete(key));
         if (previews.size > 32) previews.delete(previews.keys().next().value!);
       }
-      return { bytes: await p, ...range(face) };
+      return { file: face.file, bytes: await p, ...range(face) };
     })
   );
   return { files, sample };

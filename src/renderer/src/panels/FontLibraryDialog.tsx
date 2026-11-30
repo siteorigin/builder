@@ -51,49 +51,57 @@ type Preview = { status: 'loading' } | { status: 'ready'; alias: string; sample:
 let previewAliases = 0;
 
 /**
- * Previews of families, each drawn in a face the editor makes from the file the main process sends: a family the app
- * ships draws offline; one from Fontsource is downloaded to preview it. Every face is removed when the dialog closes,
- * and one that arrives after that is never added.
+ * Previews of families, each drawn in faces the editor makes from the files the main process sends: a family the app
+ * ships draws offline; one from Fontsource is downloaded to preview it. Asked again with the author's own words, the
+ * files their characters need join the family's faces. Every face is removed when the dialog closes, and one that
+ * arrives after that is never added.
  */
 function usePreviews() {
   const [previews, setPreviews] = useState<ReadonlyMap<string, Preview>>(new Map());
-  const faces = useRef(new Map<string, FontFace[]>());
+  /** Each family's private name and the faces under it, by file: each file draws its own characters. */
+  const families = useRef(new Map<string, { alias: string; faces: Map<string, FontFace> }>());
   const asked = useRef(new Set<string>());
   const live = useRef(true);
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
-      for (const family of faces.current.values()) for (const f of family) document.fonts.delete(f);
-      faces.current.clear();
+      for (const family of families.current.values()) for (const f of family.faces.values()) document.fonts.delete(f);
+      families.current.clear();
     };
   }, []);
   const keyOf = (ref: LibraryFontRef) => `${ref.source}:${ref.id}`;
-  const load = (ref: LibraryFontRef) => {
+  const load = (ref: LibraryFontRef, text = '') => {
     const key = keyOf(ref);
-    if (asked.current.has(key) || typeof document === 'undefined' || !document.fonts) return;
-    asked.current.add(key);
+    const ask = `${key}\n${text}`;
+    if (asked.current.has(ask) || typeof document === 'undefined' || !document.fonts) return;
+    asked.current.add(ask);
+    let family = families.current.get(key);
+    if (!family) families.current.set(key, (family = { alias: `__so-library-${++previewAliases}`, faces: new Map() }));
+    const fam = family;
     const set = (p: Preview) => live.current && setPreviews((was) => new Map(was).set(key, p));
-    set({ status: 'loading' });
+    // A family already drawn stays drawn while the files for the author's words arrive, and if they never do.
+    const fail = (message: string) => {
+      asked.current.delete(ask);
+      if (!fam.faces.size) set({ status: 'failed', message });
+    };
+    if (!fam.faces.size) set({ status: 'loading' });
     void (async () => {
-      const r = await api.project.fontLibraryPreview(ref).catch((e: Error) => ({ ok: false as const, message: e.message }));
+      const r = await api.project.fontLibraryPreview(ref, text || undefined).catch((e: Error) => ({ ok: false as const, message: e.message }));
       if (!live.current) return;
-      if (!r.ok) {
-        asked.current.delete(key);
-        return set({ status: 'failed', message: r.message });
-      }
+      if (!r.ok) return fail(r.message);
       try {
-        // One family of the files, each drawing its own characters: a Japanese sample's kana and kanji can be in two.
-        const alias = `__so-library-${++previewAliases}`;
-        const family = r.files.map((f) => new FontFace(alias, new Uint8Array(f.bytes), f.unicodeRange ? { unicodeRange: f.unicodeRange } : {}));
-        await Promise.all(family.map((f) => f.load()));
+        const fresh = r.files.filter((f) => !fam.faces.has(f.file)).map((f) => [f.file, new FontFace(fam.alias, new Uint8Array(f.bytes), f.unicodeRange ? { unicodeRange: f.unicodeRange } : {})] as const);
+        await Promise.all(fresh.map(([, f]) => f.load()));
         if (!live.current) return;
-        for (const f of family) document.fonts.add(f);
-        faces.current.set(key, family);
-        set({ status: 'ready', alias, sample: r.sample });
+        for (const [file, f] of fresh)
+          if (!fam.faces.has(file)) {
+            fam.faces.set(file, f);
+            document.fonts.add(f);
+          }
+        set({ status: 'ready', alias: fam.alias, sample: r.sample });
       } catch {
-        asked.current.delete(key);
-        set({ status: 'failed', message: 'The preview could not be drawn.' });
+        fail('The preview could not be drawn.');
       }
     })();
   };
@@ -156,6 +164,13 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
   useEffect(() => {
     if (current) load(current.ref);
   }, [current?.ref.source, current?.ref.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The files the author's own words need, once they stop typing.
+  const words = sampleText.trim();
+  useEffect(() => {
+    if (!current || !words) return;
+    const t = setTimeout(() => load(current.ref, words), 250);
+    return () => clearTimeout(t);
+  }, [current?.ref.source, current?.ref.id, words]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The project's own fonts and its theme's, by the family they declare and the name a person knows them by
   // ("Inter Variable", "Inter").
@@ -165,7 +180,9 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
     for (const f of projectFontFamilies(state)) have.set(f.family.toLowerCase(), f.family);
   }
   /** The theme's own font of the family shown, which the site already serves: choosing it adds nothing. */
-  const themeFont = current && state ? installedFonts(state).find((f) => [f.name, f.family].some((n) => n.toLowerCase() === current.name.toLowerCase())) : undefined;
+  // A family the project imports under this very name is its own, whatever the theme ships.
+  const ownFamily = current && state ? projectFontFamilies(state).some((f) => f.family.toLowerCase() === current.name.toLowerCase()) : false;
+  const themeFont = current && state && !ownFamily ? installedFonts(state).find((f) => [f.name, f.family].some((n) => n.toLowerCase() === current.name.toLowerCase())) : undefined;
   const inProject = current ? have.get(current.name.toLowerCase()) : undefined;
   const p = current ? preview(current.ref) : undefined;
   const busy = !!adding;
@@ -259,6 +276,7 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
               onClick={() => {
                 setCategory(c);
                 setShownCount(PAGE);
+                setError(null);
               }}
             >
               {c === 'all' ? 'All' : categoryLabel(c)}
@@ -285,7 +303,7 @@ export function FontLibraryDialog({ onClose, onAdded, purpose }: { onClose: () =
                 </button>
               </li>
             )}
-            {!shown.length && (source === 'bundled' || listing.status === 'ready') && <li className="muted font-library-state">{query.trim() ? `No ${category === 'all' ? '' : `${categoryLabel(category).toLowerCase()} `}families match “${query.trim()}”.` : `No ${categoryLabel(category).toLowerCase()} families here.`}</li>}
+            {!shown.length && (source === 'bundled' || listing.status === 'ready') && <li className="muted font-library-state">{query.trim() ? `No ${category === 'all' ? '' : `${categoryLabel(category).toLowerCase()} `}families match “${query.trim()}”.` : category === 'all' ? 'No families here.' : `No ${categoryLabel(category).toLowerCase()} families here.`}</li>}
             {shown.map((r) => (
               <li key={`${r.ref.source}:${r.ref.id}`}>
                 <button type="button" className="font-library-row" aria-pressed={sameRef(current?.ref, r.ref)} data-font-library={r.ref.id} disabled={busy} onClick={() => (setSelected(r.ref), setError(null))}>

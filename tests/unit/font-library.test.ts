@@ -285,9 +285,10 @@ describe('a Chinese, Japanese or Korean family from Fontsource (#2329)', () => {
     expect(asked.filter((a) => a.url.endsWith('.woff2')).length).toBeLessThan(20);
   });
 
-  it('refuses a family of more files than it adds at once', async () => {
-    const { fetcher } = testJp(300);
-    await expect(lib.acquireFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: fetcher })).rejects.toThrow('Test JP has more files than the font library adds at once.');
+  it('takes a family of up to 256 files, and refuses one of more', async () => {
+    // 255 numbered pieces and a Latin file.
+    expect((await lib.planFamily({ id: 'test-jp' }, testJp(255).fetcher)).faces).toHaveLength(256);
+    await expect(lib.planFamily({ id: 'test-jp' }, testJp(256).fetcher)).rejects.toThrow('Test JP has more files than the font library adds at once.');
   });
 
   it('previews in Japanese, from the pieces that have the sample’s characters and the Latin file', async () => {
@@ -320,15 +321,18 @@ describe('a Chinese, Japanese or Korean family from Fontsource (#2329)', () => {
 describe('font library previews (#2329)', () => {
   it('draw a family in the script it is for, else in Latin', () => {
     expect(lib.previewSample(['cyrillic', 'japanese', 'latin', 'latin-ext', 'vietnamese'])).toBe('日本語のウェブサイト');
-    expect(lib.previewSample(['cyrillic', 'korean', 'latin'])).toBe(SCRIPT_SAMPLES.korean);
-    expect(lib.previewSample(['chinese-traditional', 'latin'])).toBe(SCRIPT_SAMPLES['chinese-traditional']);
-    expect(lib.previewSample(['cyrillic-ext', 'greek-ext', 'hebrew', 'latin', 'latin-ext'])).toBe(SCRIPT_SAMPLES.hebrew);
-    expect(lib.previewSample(['arabic', 'latin'])).toBe(SCRIPT_SAMPLES.arabic);
-    expect(lib.previewSample(['devanagari', 'latin', 'latin-ext'])).toBe(SCRIPT_SAMPLES.devanagari);
+    // Each in its own script's characters.
+    expect(lib.previewSample(['cyrillic', 'korean', 'latin'])).toMatch(/^[\uAC00-\uD7AF ]+$/);
+    expect(lib.previewSample(['chinese-traditional', 'latin'])).toMatch(/^[\u4E00-\u9FFF]+$/);
+    expect(lib.previewSample(['chinese-traditional', 'latin'])).not.toBe(lib.previewSample(['chinese-simplified', 'latin']));
+    expect(lib.previewSample(['cyrillic-ext', 'greek-ext', 'hebrew', 'latin', 'latin-ext'])).toMatch(/^[\u0590-\u05FF ]+$/);
+    expect(lib.previewSample(['arabic', 'latin'])).toMatch(/^[\u0600-\u06FF ]+$/);
+    expect(lib.previewSample(['devanagari', 'latin', 'latin-ext'])).toMatch(/^[\u0900-\u097F ]+$/);
+    expect(lib.previewSample(['bengali', 'latin', 'latin-ext'])).toMatch(/^[\u0980-\u09FF]+$/);
+    expect(lib.previewSample(['cyrillic', 'cyrillic-ext'])).toMatch(/^[\u0400-\u04FF ]+$/);
     // A script with no line of its own draws in FONT_SCRIPTS' letters of it.
     expect(lib.previewSample(['armenian', 'latin'])).toBe('Աա Բբ Գգ');
     expect(lib.previewSample(['cyrillic', 'greek', 'latin', 'latin-ext'])).toBe(LIBRARY_SAMPLE);
-    expect(lib.previewSample(['cyrillic', 'cyrillic-ext'])).toBe(SCRIPT_SAMPLES.cyrillic);
     expect(lib.previewSample([])).toBe(LIBRARY_SAMPLE);
   });
 
@@ -347,6 +351,25 @@ describe('font library previews (#2329)', () => {
     expect(mono.sample).toBe(LIBRARY_SAMPLE);
     expect(mono.files).toHaveLength(1);
     expect(mono.files[0].bytes.equals(readFileSync(join(LIBRARY_DIR, 'jetbrains-mono', 'jetbrains-mono-latin-wght-normal.woff2')))).toBe(true);
+  });
+
+  it('bring the files the author’s own words need, Latin Extended for “Łódź”', async () => {
+    const r = await lib.previewFamily({ source: 'bundled', id: 'fira-code' }, { resources: process.cwd(), text: 'Łódź 2026' });
+    expect(r.sample).toBe(LIBRARY_SAMPLE);
+    expect(r.files.map((f) => f.file).sort()).toEqual(['fira-code-latin-ext-wght-normal.woff2', 'fira-code-latin-wght-normal.woff2']);
+    const ext = readFileSync(join(LIBRARY_DIR, 'fira-code', 'fira-code-latin-ext-wght-normal.woff2'));
+    expect(r.files.find((f) => f.file === 'fira-code-latin-ext-wght-normal.woff2')!.bytes.equals(ext)).toBe(true);
+    // Words Latin covers need nothing more.
+    expect((await lib.previewFamily({ source: 'bundled', id: 'fira-code' }, { resources: process.cwd(), text: 'Acme 2026' })).files.map((f) => f.file)).toEqual(['fira-code-latin-wght-normal.woff2']);
+  });
+
+  it('draw with at most twelve files, the Latin one always among them', async () => {
+    const { fetcher } = testJp(120);
+    // Kanji from many pieces.
+    const text = Array.from({ length: 40 }, (_, i) => String.fromCodePoint(0x4e00 + i * 176)).join('');
+    const r = await lib.previewFamily({ source: 'fontsource', id: 'test-jp' }, { resources: process.cwd(), fetch: fetcher, text });
+    expect(r.files).toHaveLength(12);
+    expect(r.files.at(-1)!.file).toBe('test-jp-latin-wght-normal.woff2');
   });
 });
 
