@@ -78,12 +78,12 @@ describe('the offline review sheet', () => {
   it('puts the round and the note for reviewers near the top, as text, and the round in its title (#2138)', async () => {
     const e = edition();
     const html = await reviewSheetHtml({ ...e, manifest: { ...e.manifest, round: 'Round 2: <script>alert(1)</script>', note: 'Check <b>pricing</b>.\nThen the menu.' } });
-    const round = html.indexOf('<p class="round" dir="auto">Round 2: &lt;script&gt;alert(1)&lt;/script&gt;</p>');
-    const note = html.indexOf('<strong>Note for reviewers</strong><p dir="auto">Check &lt;b&gt;pricing&lt;/b&gt;.\nThen the menu.</p>');
+    const round = html.indexOf('<p class="round" dir="auto">Round 2: &#60;script&#62;alert(1)&#60;/script&#62;</p>');
+    const note = html.indexOf('<strong>Note for reviewers</strong><p dir="auto">Check &#60;b&#62;pricing&#60;/b&#62;.\nThen the menu.</p>');
     expect(round).toBeGreaterThan(html.indexOf('<h1>'));
     expect(note).toBeGreaterThan(round);
     expect(html.indexOf('<nav')).toBeGreaterThan(note);
-    expect(html).toContain('– Round 2: &lt;script&gt;alert(1)&lt;/script&gt; – review 2026-11-27T10-00-00Z-0badc0de</title>');
+    expect(html).toContain('– Round 2: &#60;script&#62;alert(1)&#60;/script&#62; – review 2026-11-27T10-00-00Z-0badc0de</title>');
     expect(html).not.toContain('<script');
     // With neither, nothing stands in their place.
     const bare = await reviewSheetHtml(e);

@@ -1045,7 +1045,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const capture = page.locator('.client-review-actions button');
     await page.getByRole('button', { name: 'Clear' }).click();
     expect(await ticked()).toBe(0);
-    expect(await hint.innerText()).toBe('Choose at least one page.');
+    expect(await capture.getAttribute('aria-disabled')).toBe('true');
     // Every published page and entry, and no draft the author did not tick.
     await page.getByRole('button', { name: 'Select all published' }).click();
     expect(await ticked()).toBe(total - 1);
@@ -1443,7 +1443,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const about = page.locator('.client-review-pages label', { hasText: '/about/' }).getByRole('checkbox');
     await about.check();
     await page.getByRole('button', { name: 'Capture 2 pages' }).click();
-    await expect.poll(() => page.evaluate(`window.__calls.at(-1)`)).toEqual(['capture', { routes: ['/', '/about/'], id: expect.any(String) }]);
+    await expect.poll(() => page.evaluate(`window.__calls.at(-1)`)).toEqual(['capture', { routes: ['/', '/about/'], widths: DEFAULT_WIDTHS, id: expect.any(String) }]);
     // The section stays open while it works.
     await page.getByRole('button', { name: 'Client review pages' }).click({ force: true });
     expect(await page.getByRole('button', { name: 'Client review pages' }).getAttribute('aria-expanded')).toBe('true');
