@@ -892,8 +892,8 @@ const SRGB_PRIMARIES = [0.4361, 0.2225, 0.0139, 0.3851, 0.7169, 0.0971, 0.1431, 
 const hasSrgbPrimaries = (tags: Map<string, Buffer>) =>
   ['rXYZ', 'gXYZ', 'bXYZ'].flatMap((sig) => [8, 12, 16].map((at) => (tags.get(sig)!.length >= 20 ? tags.get(sig)!.readInt32BE(at) / 65536 : NaN))).every((v, i) => Math.abs(v - SRGB_PRIMARIES[i]) < 0.003);
 
-/** The most points a sampled tone curve may have: more than any real profile's, and few enough for every container. */
-const MAX_CURVE_POINTS = 4096;
+/** The most points a sampled tone curve may have: three of them still fit the profile any format can hold. */
+const MAX_CURVE_POINTS = 65536;
 
 function curveLength(d: Buffer): number {
   if (d.length < 12) return Infinity;

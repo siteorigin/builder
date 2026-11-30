@@ -190,6 +190,24 @@ describe('wide-gamut colour in the pictures made from a photo', () => {
     near(await stored(await sharp(icon).extract({ left: 30, top: 30, width: 1, height: 1 }).png().toBuffer()), [GREEN.r, GREEN.g, GREEN.b], 'icon');
   });
 
+  it('leaves a 16-bit photo’s samples alone when no colour engine can use its profile', async () => {
+    const p3 = await sharpsP3();
+    const junk = profileWith(p3, tagsOf(p3).map((t) => (t.sig.endsWith('TRC') ? { sig: t.sig, data: Buffer.from('junk\0\0\0\0') } : t)));
+    const source = pngWithProfile(await swatch(600, 400).toColourspace('rgb16').png().toBuffer(), junk)!;
+    expect((await sharp(source).metadata()).icc).toBeDefined();
+    const [copy] = await renderVariants(source, 'image/png', 600, [{ width: 480, mime: 'image/png' }]);
+    const edited = await renderEdit(source, 'image/png', { rotate: 180 });
+    for (const data of [copy.data, edited.data, (await renderWebCopy(source, 500)).data]) near(await stored(data), [GREEN.r, GREEN.g, GREEN.b], 'unusable');
+  });
+
+  it('fills a 16-bit photo’s icon with exactly the background asked for', async () => {
+    const source = await swatch(600, 400).toColourspace('rgb16').withIccProfile('p3').png().toBuffer();
+    // The picture is wider than it is tall: the top of its square icon is background.
+    const [icon] = await renderSiteIcons(source, 'image/png', [{ size: 60, background: '#4bbe28' }]);
+    near(await stored(icon), [75, 190, 40], 'background');
+    near(await stored(await sharp(icon).extract({ left: 30, top: 30, width: 1, height: 1 }).png().toBuffer()), [GREEN.r, GREEN.g, GREEN.b], 'picture');
+  });
+
   it('writes the credits beside the profile in WebP and AVIF copies', async () => {
     const source = await swatch(600, 400).withExif({ IFD0: { Artist: 'Ana Field' } }).withIccProfile('p3').jpeg({ quality: 100 }).toBuffer();
     const copies = await renderVariants(source, 'image/jpeg', 600, (['webp', 'avif'] as const).map((f) => ({ width: 480, mime: `image/${f}` as const })));
@@ -278,7 +296,14 @@ describe('the profile a copy carries', () => {
     [0, 20000, 65535].forEach((v, k) => curve.writeUInt16BE(v, 12 + k * 2));
     const p3 = await sharpsP3();
     const clean = copyColourProfile(profileWith(p3, tagsOf(p3).map((t) => (t.sig.endsWith('TRC') ? { sig: t.sig, data: Buffer.concat([curve, Buffer.from('SLACK')]) } : t))))!;
-    for (const t of tagsOf(clean).filter((x) => x.sig.endsWith('TRC'))) expect(t.data.equals(curve)).toBe(true);
+    const curves = tagsOf(clean).filter((x) => x.sig.endsWith('TRC'));
+    expect(curves).toHaveLength(3);
+    for (const t of curves) expect(t.data.equals(curve)).toBe(true);
+    // A finely sampled curve is as good a one.
+    const fine = Buffer.alloc(12 + 2 * 16384);
+    fine.write('curv', 0, 'latin1');
+    fine.writeUInt32BE(16384, 8);
+    expect(copyColourProfile(profileWith(p3, tagsOf(p3).map((t) => (t.sig.endsWith('TRC') ? { sig: t.sig, data: fine } : t))))).not.toBeNull();
   });
 
   it('is called by its neutral name only when that is all its description holds', () => {
@@ -330,9 +355,9 @@ describe('the profile a copy carries', () => {
     expect(copyColourProfile(profileWith(header, tags.filter((t) => t.sig !== 'gTRC')))).toBeNull();
     expect(copyColourProfile(profileWith(header, tags.map((t) => (t.sig === 'rTRC' ? { sig: t.sig, data: t.data.subarray(0, 14) } : t))))).toBeNull();
     // A tone curve too long for any container, however often the tags share it.
-    const long = Buffer.alloc(12 + 2 * 5000);
+    const long = Buffer.alloc(12 + 2 * 65537);
     long.write('curv', 0, 'latin1');
-    long.writeUInt32BE(5000, 8);
+    long.writeUInt32BE(65537, 8);
     expect(copyColourProfile(profileWith(header, tags.map((t) => (t.sig.endsWith('TRC') ? { sig: t.sig, data: long } : t))))).toBeNull();
     expect(copyColourProfile(good.subarray(0, 100))).toBeNull();
     expect(copyColourProfile(Buffer.from('not a profile'))).toBeNull();

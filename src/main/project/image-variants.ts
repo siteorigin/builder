@@ -111,12 +111,18 @@ async function keptProfile(meta: Metadata): Promise<Buffer | null> {
 }
 
 /**
- * `img`, of a picture whose profile is not kept, set to come out in sRGB. The decode of an 8-bit one sees to that
- * itself, but a 16-bit RGB one with a profile is worked on in Display P3 and would be written in those samples with
- * nothing to say so: it is converted as it is written.
+ * Whether the decoder would not bring a picture to sRGB itself: a 16-bit RGB one with a profile is worked on in
+ * Display P3 and written in those samples with nothing to say so. Such a picture, when its profile is not kept, goes
+ * through eightBit first, and the 8-bit decode that follows converts it, or leaves alone what its profile cannot.
  */
-function toSrgb(img: Sharp, meta: Metadata): Sharp {
-  return meta.icc && meta.depth === 'ushort' && meta.space === 'rgb16' ? img.withIccProfile('srgb', { attach: false }) : img;
+const isDeepProfiled = (meta: Metadata) => !!meta.icc && meta.depth === 'ushort' && meta.space === 'rgb16';
+
+/** `img`'s pixels at 8 bits a channel, still its picture's own samples under its own profile. */
+const eightBit = (img: Sharp): Promise<Buffer> => img.keepIccProfile().png({ compressionLevel: 0 }).toBuffer();
+
+/** `img`, of a picture whose profile is not kept, ready to be encoded in sRGB. */
+async function inSrgb(img: Sharp, meta: Metadata): Promise<Sharp> {
+  return isDeepProfiled(meta) ? sharp(await eightBit(img), { limitInputPixels: MAX_VARIANT_PIXELS }) : img;
 }
 
 /**
@@ -169,13 +175,11 @@ export async function renderVariants(buf: Buffer, mime: string, width: number, t
   const profile = await keptProfile(meta);
   const shared = (profile !== null || (meta.depth === 'uchar' && meta.space === 'srgb')) && (meta.channels === 3 || meta.channels === 4) && (meta.width ?? Infinity) * (meta.height ?? Infinity) <= SHARED_PIXELS && !targets && !credits.artist && !credits.copyright && !credits.xmp;
   // Never enlarged: a picture smaller than its header claimed keeps the size it has.
-  const sizedTo = (w: number) => {
-    const img = sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS }).autoOrient().resize({ width: w, withoutEnlargement: true });
-    return profile ? img : toSrgb(img, meta);
-  };
+  const sizedTo = (w: number) => sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS }).autoOrient().resize({ width: w, withoutEnlargement: true });
   /** What a copy `w` wide is encoded from, ready to be opened once for each. */
   const pixels = async (w: number): Promise<() => Sharp> => {
     if (profile) return inProfile(sizedTo(w), profile);
+    // Only an 8-bit picture's raw pixels are shared (see `shared`), so these are in sRGB.
     const { data, info } = await sizedTo(w).raw().toBuffer({ resolveWithObject: true });
     return () => sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
   };
@@ -191,7 +195,7 @@ export async function renderVariants(buf: Buffer, mime: string, width: number, t
       : // A profile is carried by those pixels, whoever asks; without one, the picture itself is the source.
         profile
         ? (await pixels(t.width))()
-        : sizedTo(t.width);
+        : await inSrgb(sizedTo(t.width), meta);
     if (t.mime === 'image/webp' || t.mime === 'image/avif') img = withCredits(img, (credits ??= creditText(cleanPhoto(buf)?.credits ?? {})));
     const made = () => tallied(tally, (n, ms) => ((n.encodes++), (n.formatMs[t.mime] = (n.formatMs[t.mime] ?? 0) + ms)), () => ENCODE[t.mime](img).toBuffer());
     const data = await (t.mime === 'image/avif' ? inAvifTurn(made) : made());
@@ -255,7 +259,7 @@ export async function renderWebCopy(buf: Buffer | string, maxEdge = WEB_EDGE, ta
   };
   const profile = await keptProfile(meta);
   const { data, info } = await tallied(tally, (t, ms) => ((t.encodes++), (t.webCopyMs += ms)), async () => {
-    const img = profile ? (await inProfile(turnedAndSized(), profile))() : toSrgb(turnedAndSized(), meta);
+    const img = profile ? (await inProfile(turnedAndSized(), profile))() : await inSrgb(turnedAndSized(), meta);
     return (clear ? img.png() : img.flatten({ background: '#ffffff' }).jpeg({ quality: 82 })).toBuffer({ resolveWithObject: true });
   });
   return { data, mime: clear ? 'image/png' : 'image/jpeg', width: info.width, height: info.height };
@@ -299,7 +303,7 @@ export async function renderEdit(buf: Buffer, mime: string, edit: ImageEdit, tal
   if (edit.rotate) img = img.rotate(edit.rotate);
   if (c) img = img.extract({ left: c.x, top: c.y, width: c.width, height: c.height });
   const profile = await keptProfile(meta);
-  img = profile ? (await inProfile(img, profile))() : toSrgb(img, meta);
+  img = profile ? (await inProfile(img, profile))() : await inSrgb(img, meta);
   if (mime === 'image/webp' || mime === 'image/avif') img = withCredits(img, creditText(cleanPhoto(buf)?.credits ?? {}));
   const { data, info } = await tallied(tally, (t, ms) => ((t.encodes++), (t.formatMs[mime] = (t.formatMs[mime] ?? 0) + ms)), () => EDIT_ENCODE[mime](img).toBuffer({ resolveWithObject: true }));
   return { data, width: info.width, height: info.height, source };
@@ -369,12 +373,16 @@ export async function renderSiteIcons(buf: Buffer, mime: string, icons: IconSpec
     if (edge > 0) density = Math.min(2400, Math.max(72, Math.ceil((72 * largest) / edge)));
   }
   const clear = { r: 0, g: 0, b: 0, alpha: 0 };
-  const meta = await sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error' }).metadata();
+  // Converted before it is fitted and filled, so the background asked for is never taken for the picture's colours.
+  if (mime !== 'image/svg+xml') {
+    const open = () => sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error', pages: 1, page: 0 });
+    if (isDeepProfiled(await open().metadata())) buf = await eightBit(open().autoOrient());
+  }
   const square = (size: number, background?: string) => {
     const img = sharp(buf, { limitInputPixels: MAX_VARIANT_PIXELS, failOn: 'error', pages: 1, page: 0, ...(density ? { density } : {}) })
       .autoOrient()
       .resize(size, size, { fit: 'contain', position: 'centre', background: background ?? clear });
-    return toSrgb((background ? img.flatten({ background }) : img).toColourspace('srgb'), meta);
+    return (background ? img.flatten({ background }) : img).toColourspace('srgb');
   };
   // The PNGs in an ICO are 32-bit RGBA (Windows reads no others), whatever channels the picture has.
   const draw = (size: number, icon: IconSpec) => (icon.ico ? square(size, icon.background).ensureAlpha() : square(size, icon.background)).png().toBuffer();
