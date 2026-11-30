@@ -865,6 +865,10 @@ describe('a full site’s variables on its host (#2522)', () => {
     };
     const shared = await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'local' });
     expect(shared).toEqual({ ok: false, code: 'unsupported-target', message: expect.stringContaining('together with other environments') });
+    host.duringEnv = async (call) => {
+      if (!call.name) throw new HostingError('unsupported-target', 'not here');
+    };
+    expect(await c.hostingEnv(binding.id)).toEqual({ ok: false, code: 'unsupported-target', message: 'The host could not say which variables are set on the site. Try again.' });
     const said = JSON.stringify([definite, listed, unknown, shared, sent, logged]);
     for (const v of [value, SEARCH_KEY, btoa(SEARCH_KEY), TOKEN, HOST_SECRET]) expect(said).not.toContain(v);
   });

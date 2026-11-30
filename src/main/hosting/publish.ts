@@ -80,11 +80,13 @@ async function listedFiles(root: string, paths: readonly string[], prefix: strin
     const refused = opts.inspect?.(prefix + path, bytes);
     if (refused) throw new DeployListError(refused, 'secret');
     const sha256 = createHash('sha256').update(bytes).digest('hex');
+    const mode = (await fs.lstat(abs)).mode;
     files.push({
       path,
       size: bytes.length,
       sha1: createHash('sha1').update(bytes).digest('hex'),
       sha256,
+      ...(mode & 0o111 ? { executable: true as const } : {}),
       read: async () => {
         // Still the plain file that was searched: never a link put there since, nor other bytes.
         const st = await fs.lstat(abs);
@@ -216,19 +218,26 @@ async function linkedFolders(
     const abs = join(root, ...shown.split('/'));
     const st = await fs.lstat(abs).catch(() => null);
     if (!st?.isSymbolicLink()) throw new DeployListError(`The website’s server build has ${shown}, which is not a link, so it was not published.`);
-    const target = await fs.readlink(abs).catch(() => null);
-    if (typeof target !== 'string' || !target || target.length > 1024 || isAbsolute(target) || target.includes('\\') || target.includes('\0')) throw refused();
+    const raw = await fs.readlink(abs).catch(() => null);
+    // Windows writes a relative link with its own separator; the host reads one with forward slashes.
+    const target = typeof raw === 'string' && sep === '\\' ? raw.replace(/\\/g, '/') : raw;
+    if (typeof target !== 'string' || !target || target.length > 1024 || isAbsolute(target) || /^[a-z]:/i.test(target) || target.includes('\\') || target.includes('\0')) throw refused();
     const bytes = Buffer.from(target, 'utf8');
     const why = opts.inspect?.(shown, bytes);
     if (why) throw new DeployListError(why, 'secret');
-    // Where it leads, as a path in the server's folder: inside it, and a folder some of its own listed files are in.
+    // Where it leads, as a path in the server's folder: steps up, then names down (so it leads where it says on any
+    // disk, whatever is on the way), inside the folder, to a folder some of its own listed files are in.
     const at: string[] = parent ? parent.split('/') : [];
+    let down = false;
     for (const part of target.replace(/\/+$/, '').split('/')) {
-      if (part === '' || part === '.') continue;
+      if (part === '' || part === '.' || (part === '..' && down)) throw refused();
       if (part === '..') {
         if (!at.length) throw refused();
         at.pop();
-      } else at.push(part);
+      } else {
+        down = true;
+        at.push(part);
+      }
     }
     const to = at.join('/');
     if (!to || to === path || path.startsWith(`${to}/`) || [...linked].some((l) => to === l || to.startsWith(`${l}/`)) || !serverFiles.some((f) => f.startsWith(`${to}/`))) throw refused();
@@ -241,7 +250,7 @@ async function linkedFolders(
       read: async () => {
         // Still the link that was checked, leading where it did.
         const now = await fs.lstat(abs).catch(() => null);
-        if (!now?.isSymbolicLink() || (await fs.readlink(abs).catch(() => null)) !== target) throw new DeployListError(`${shown} changed after the website was checked, so it was not uploaded.`);
+        if (!now?.isSymbolicLink() || (await fs.readlink(abs).catch(() => null)) !== raw) throw new DeployListError(`${shown} changed after the website was checked, so it was not uploaded.`);
         return Buffer.from(target, 'utf8');
       }
     });

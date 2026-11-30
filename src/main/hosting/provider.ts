@@ -30,6 +30,8 @@ export interface DeployFile {
    * relative path it leads to, as the host takes a link.
    */
   link?: true;
+  /** A file its owner may run (a program a function starts), as its mode said when it was listed. */
+  executable?: true;
 }
 
 export interface DeployRequest {
