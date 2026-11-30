@@ -1418,7 +1418,7 @@ function styleChecker({ state, tokenIds, groupOf }: StyleContext, out: Diagnosti
             // The generator leaves out an overlay naming a colour the site doesn't have, and paints the picture alone.
             const scrim = (v as BackgroundImageValue).scrim;
             const missing = typeof scrim === 'string' ? missingScrimColor(state, scrim) : undefined;
-            if (missing) out.push({ severity: 'warning', code: 'STYLE_VALUE_INVALID', message: `${label}: a background image's overlay names ${missing}, which is not one of the site's colors, so the picture shows without its overlay until it is changed.`, owner, nodeId, site });
+            if (missing) out.push({ severity: 'warning', code: 'STYLE_VALUE_INVALID', message: `${label}: a background image's overlay names ${missing}, which is not a site color an overlay can follow, so the picture shows without its overlay until it is changed.`, owner, nodeId, site });
           }
           continue;
         }

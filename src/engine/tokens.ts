@@ -2,7 +2,7 @@ import { variantOptions } from '@shared/variants';
 import type { NodeTree, OwnerRef, ProjectState, PropSchema, ResponsiveStyles, TokenDef } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { getTheme } from '@catalogue/index';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens, scrimColorVars } from '@generator/index';
 import { colorAtStrength, linkOf, scrimVars, tokenVar } from '@shared/styles';
 import { allTrees, instancesOf } from './tree';
 import { itemStyleRecords } from '@shared/item-styles';
@@ -268,11 +268,14 @@ export function tokenUsePlaces(state: ProjectState): Map<string, TokenUsePlaces>
   return uses;
 }
 
-/** The first variable a background image's scrim names that none of the site's colours writes, if there is one. */
+/**
+ * The first variable a background image's scrim names that is no site colour a scrim can follow (see scrimColorVars),
+ * if there is one: the generator leaves such a scrim out.
+ */
 export function missingScrimColor(state: ProjectState, scrim: string): string | undefined {
   const names = scrimVars(scrim);
   if (!names.length) return undefined;
-  const colors = new Set(declaredTokens(state).flatMap((t) => (t.group === 'color' ? [tokenVar(t.id)] : [])));
+  const colors = scrimColorVars(state);
   return names.find((n) => !colors.has(n));
 }
 

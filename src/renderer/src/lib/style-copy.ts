@@ -14,7 +14,7 @@ import { CONTAINER_SCOPE_LABEL, STYLE_PROP_MAP, containerStyleError, canonicalSt
 import { codeTakesOverrides, enclosingRepeatProp } from '@engine/tree';
 import { itemStylesOf, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { isBackgroundImageValue, isPictureAsset } from '@shared/background-image';
-import { effectiveTokens } from '@generator/index';
+import { effectiveTokens, scrimColorVars } from '@generator/index';
 import { resolveFontStack } from '@catalogue/fonts';
 import { boundaryOf, ownerLabel, pagesUsingShell, refLabel, treeFor } from './model';
 import { itemReachKey } from './item-reach';
@@ -365,7 +365,8 @@ function prepare(state: ProjectState, known: Known, property: string, v: unknown
     const asset = Object.hasOwn(state.assets.assets, v.assetId) ? state.assets.assets[v.assetId] : undefined;
     if (!isPictureAsset(asset)) return { error: 'The copied background image is not in this project’s library.' };
     // Its overlay may follow a site colour by its variable: only one this project has.
-    const missing = typeof v.scrim === 'string' ? scrimVars(v.scrim).find((name) => !known.vars.has(name)) : undefined;
+    const colors = scrimColorVars(state);
+    const missing = typeof v.scrim === 'string' ? scrimVars(v.scrim).find((name) => !colors.has(name)) : undefined;
     if (missing) return { error: `Its overlay follows the site style “${missing.slice(5)}”, which this project doesn’t have.` };
   }
   const token = tokenRef(property, v);

@@ -81,12 +81,15 @@ export function describeBackgroundImage(v: StyleValue | undefined): string {
 /** An overlay as a background layer: a gradient as it is, a colour as a flat gradient, so it can sit over another layer. */
 const overlayLayer = (scrim: string) => (/gradient\(/i.test(scrim) ? scrim : `linear-gradient(${scrim}, ${scrim})`);
 
-/** The colour a site colour paints, its links followed; undefined for one the site doesn't have. */
+/**
+ * The colour a site colour paints, its links followed, as an overlay takes it; undefined for one the site doesn't have,
+ * or whose value an overlay can't follow (see the generator's scrimColorVars).
+ */
 function siteColor(tokens: TokenDef[], id: string): string | undefined {
   for (let cur: string | null = id, depth = 0; cur && depth < 8; depth++) {
     const t = tokens.find((x) => x.id === cur);
     if (!t || t.group !== 'color') return undefined;
-    if (typeof t.value === 'string') return t.value;
+    if (typeof t.value === 'string') return isScrim(t.value) && !/gradient\(|var\(/i.test(t.value) ? t.value : undefined;
     cur = linkOf(t.value, 'color');
   }
   return undefined;
@@ -245,7 +248,7 @@ export function BackgroundImageControl({
                   problemOf={overlayProblem}
                   presets={tokens.flatMap((t) => {
                     const color = t.group === 'color' ? siteColor(tokens, t.id) : undefined;
-                    return color !== undefined && isScrim(color) ? [{ id: t.id, label: t.label, value: color }] : [];
+                    return color !== undefined ? [{ id: t.id, label: t.label, value: color }] : [];
                   })}
                   onPick={(next) => {
                     setDrafting(false);

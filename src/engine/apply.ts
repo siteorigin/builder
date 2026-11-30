@@ -2924,7 +2924,7 @@ function checkBackgroundAsset(state: ProjectState, value: BackgroundImageValue) 
   // A scrim may follow a site colour by its variable, but only one the site has: the generator leaves out a scrim
   // naming anything else.
   const missing = typeof value.scrim === 'string' ? missingScrimColor(state, value.scrim) : undefined;
-  if (missing) fail(`Background image scrim names ${missing}, which is not one of the site's colors. Use a site color's variable, such as var(${tokenVar('color.background')}), or a color written out.`);
+  if (missing) fail(`Background image scrim names ${missing}, which is not a site color an overlay can follow (one the site has, set to a color written out). Use one such as var(${tokenVar('color.background')}), or a color written out.`);
 }
 
 /** Style rules a definition's variant sets on one of its nodes. */

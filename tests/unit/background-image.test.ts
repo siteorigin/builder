@@ -348,7 +348,7 @@ describe('a scrim that follows a site colour (#2330)', () => {
   });
 
   it('refuses a site colour the site doesn’t have, and paints the picture alone if one goes missing', () => {
-    expect(() => setBg(studio(), { assetId: 'a_hero', scrim: 'color-mix(in srgb, var(--so-color-nowhere) 50%, transparent)' })).toThrow(/--so-color-nowhere, which is not one of the site's colors/);
+    expect(() => setBg(studio(), { assetId: 'a_hero', scrim: 'color-mix(in srgb, var(--so-color-nowhere) 50%, transparent)' })).toThrow(/--so-color-nowhere, which is not a site color an overlay can follow/);
     const s = studio();
     home(s).nodes.n_band.styles = { base: { backgroundImage: { assetId: 'a_hero', size: 'contain', scrim: 'linear-gradient(var(--so-color-nowhere), #000)' } } };
     const css = generateSiteCss(s);
@@ -358,6 +358,20 @@ describe('a scrim that follows a site colour (#2330)', () => {
     const found = validateState(s).filter((d) => d.nodeId === 'n_band' && !isSampleFinding(d));
     expect(found.map((d) => [d.severity, d.code, d.site])).toEqual([['warning', 'STYLE_VALUE_INVALID', 'n_band|own|base|backgroundImage']]);
     expect(found[0].message).toMatch(/overlay names --so-color-nowhere/);
+  });
+
+  it('follows only a colour whose value paints in every palette visitors see', () => {
+    // A dark value the colour field lets through but a browser can't paint would take the picture down with the scrim.
+    const s = studio();
+    s.tokens.colorSchemeMode = 'toggle';
+    s.tokens.darkOverrides = { ...s.tokens.darkOverrides, 'color.background': 'rgb(0 0)' };
+    expect(() => setBg(s, { assetId: 'a_hero', scrim: FADE })).toThrow(/--so-color-background, which is not a site color an overlay can follow/);
+    home(s).nodes.n_band.styles = { base: { backgroundImage: { assetId: 'a_hero', scrim: FADE } } };
+    expect(generateSiteCss(s)).toContain(`${band} {\n\t--so-bg-image: url("/assets/harbour-1a2b3c4d.jpg");\n\t--so-bg-size: cover;`);
+    // A dark palette visitors never see doesn't count.
+    const off = structuredClone(s);
+    off.tokens.colorSchemeMode = 'single';
+    expect(generateSiteCss(off)).toContain(`${band} {\n\t--so-bg-image: linear-gradient(${FADE}, ${FADE}), url(`);
   });
 
   it('keeps a custom colour a scrim names from being removed', () => {
