@@ -226,9 +226,21 @@ describe('the page at an old address (#2325)', () => {
     s = run(s, { type: 'site.update', visitorText: { language: 'fr', text: { redirect: 'Cette page a déménagé.' } } }, { type: 'page.update', pageId: 'pg_he', language: 'sv' });
     expect(link(generateRedirect(s, '/ancien/', s.pages.pg_fr))).toBe('<a bind:this={link} href={to} lang="fr">{"Cette page a déménagé."}</a>');
     expect(link(generateRedirect(s, '/ishan/', s.pages.pg_he))).toBe(`<a bind:this={link} href={to}>{${words('en')}}</a>`);
-    // The whole website: a page's old address speaks its page's language.
-    s = run(s, { type: 'redirect.add', from: '/ancien/', pageId: 'pg_fr' });
-    expect(link(generateProject(s).get(redirectFile('/ancien/'))!)).toContain('lang="fr">{"Cette page a déménagé."}');
+    // The whole website: an old address speaks its page's language, through a chain too, and again in a cached run
+    // once that page is in another language.
+    s = run(s, { type: 'redirect.add', from: '/ancien/', pageId: 'pg_fr' }, { type: 'redirect.add', from: '/plus-ancien/', to: '/ancien/' });
+    const cache = new GenerationCache();
+    for (const from of ['/ancien/', '/plus-ancien/']) expect(link(generateProject(s, {}, cache).get(redirectFile(from))!)).toContain('lang="fr">{"Cette page a déménagé."}');
+    s = run(s, { type: 'page.update', pageId: 'pg_fr', language: 'de' });
+    const cached = generateProject(s, {}, cache);
+    expect(link(cached.get(redirectFile('/plus-ancien/'))!)).toBe(`<a bind:this={link} href={to} lang="de">{${words('de')}}</a>`);
+    expect(cached).toEqual(generateProject(s));
+  });
+
+  it('marks English wording as English, and its direction, on a site written the other way', () => {
+    const s = run(createStarterState('business', 'Riverside Studio', false), { type: 'site.update', language: 'ar' }, { type: 'page.create', pageId: 'pg_ur', title: 'Urdu', route: '/ur/' }, { type: 'page.update', pageId: 'pg_ur', language: 'ur' });
+    expect(link(generateRedirect(s, '/old/', s.pages.pg_ur))).toBe(`<a bind:this={link} href={to} lang="en" dir="ltr">{${JSON.stringify(visitorTextFor(s.site, 'en').redirect)}}</a>`);
+    expect(link(generateRedirect(s, '/old/', pageAt(s, '/about/')))).toBe(`<a bind:this={link} href={to}>{${JSON.stringify(visitorTextFor(s.site, 'ar').redirect)}}</a>`);
   });
 });
 

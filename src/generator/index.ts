@@ -98,7 +98,7 @@ import { pickImagesField } from '@shared/image-lists';
 import { dialString } from '@shared/contact-links';
 import { HTML_ATTR, HTML_START, languageDirection, languageKey, pageDirection, pageLanguage, sameLanguage, siteDirection, siteLanguage, translationGroup, translationMembers, type TextDirection } from '@shared/languages';
 import { publicUrl } from '@shared/public-url';
-import { resolveVisitorText, visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
+import { resolveVisitorText, siteVisitorText, visitorTextLanguage, type VisitorTextKey } from '@shared/visitor-text';
 import { stableHash } from '@shared/ids';
 import { FONT_LICENSES_FILE, fontFaceCss, fontLicenseNotice, projectFontFamilies } from '@shared/fonts';
 import { colorSchemeMode, darkValue, withDarkPalette, type PaletteScheme } from '@shared/color-scheme';
@@ -5942,7 +5942,7 @@ export function generateExternalRedirect(state: ProjectState, from: string, url:
 	${SEARCH_NOINDEX_META}
 </svelte:head>
 
-<p><a bind:this={link} href={to}${marked}>{${js(words.redirect)}}</a>{@html go}</p>
+<p><a bind:this={link} href={to}>{${js(siteVisitorText(state.site).redirect)}}</a>{@html go}</p>
 `
   );
 }
