@@ -155,6 +155,59 @@
     true
   );
   for (const type of ['keyup', 'keypress']) window.addEventListener(type, swallow, true);
+
+  // Holding (#2185): while the host is away, no other page of the site can load, and a site's own router (SvelteKit's)
+  // shows its error page in place of this one when the page it asks for fails. So while the viewer asks, following a
+  // link to another of the site's pages, or sending a form, does nothing and the viewer says why; the page on screen
+  // stays as it is, to read and scroll, and a jump to a place on it still moves there.
+  let holding = false;
+  /** The link a click follows, when it would load another page of the site in this frame. */
+  const XLINK = 'http://www.w3.org/1999/xlink';
+  const attr = (el, name) => Element.prototype.getAttribute.call(el, name);
+  const leavingBy = (event) => {
+    const link = event.composedPath().find((el) => el instanceof Element && (el.localName === 'a' || el.localName === 'area') && (el.hasAttribute('href') || el.hasAttributeNS(XLINK, 'href')));
+    if (!link || link.hasAttribute('download')) return null;
+    // A new window or tab is the browser's own, and the relay tells it the host isn't connected. The link's own
+    // target wins over the page's <base target>; the frame's own name is this frame.
+    const target = (link.hasAttribute('target') ? attr(link, 'target') : (document.querySelector('base[target]')?.getAttribute('target') ?? '')) || '';
+    if (target && target.toLowerCase() !== '_self' && target !== window.name) return null;
+    let url;
+    try {
+      url = new URL(attr(link, 'href') ?? link.getAttributeNS(XLINK, 'href'), document.baseURI);
+    } catch {
+      return null;
+    }
+    if (url.origin !== location.origin) return null;
+    // A jump to a place on this page (`#`, `#top`) stays on it; `/?#top` from `/` is another document.
+    if (url.href.includes('#') && url.href.split('#')[0] === location.href.split('#')[0]) return null;
+    return link;
+  };
+  const hold = (event) => {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    window.parent.postMessage({ type: 'siteorigin-live:held' }, viewer);
+  };
+  window.addEventListener(
+    'click',
+    (event) => {
+      // A click with a modifier opens a new window or tab, as a middle click does: the relay tells that the host isn't connected.
+      if (!holding || pointing || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      if (leavingBy(event)) hold(event);
+    },
+    true
+  );
+  window.addEventListener(
+    'submit',
+    (event) => {
+      if (!holding || pointing) return;
+      const form = event.target;
+      // A submitter's formmethod, when it has one (an empty one is a GET), overrides the form's own method.
+      const by = event.submitter;
+      const method = ((by && by.hasAttribute('formmethod') ? attr(by, 'formmethod') : form instanceof Element ? attr(form, 'method') : '') || '').toLowerCase();
+      if (method !== 'dialog') hold(event);
+    },
+    true
+  );
   // The page is going (a link the site followed, a reload): the viewer stops pointing until the next page's bridge is there.
   window.addEventListener('pagehide', () => {
     stopPointing();
@@ -163,6 +216,10 @@
 
   window.addEventListener('message', (event) => {
     if (event.source !== window.parent || event.origin !== viewer || !event.data) return;
+    if (event.data.type === 'siteorigin-live:hold') {
+      holding = event.data.on === true;
+      return;
+    }
     if (event.data.type === 'siteorigin-live:point') {
       if (event.data.on === true) startPointing();
       else stopPointing();

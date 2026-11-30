@@ -52,7 +52,9 @@ export const BRIDGE_MESSAGES = Object.freeze({
   pointed: 'siteorigin-live:pointed',
   pointCancelled: 'siteorigin-live:point-cancelled',
   leaving: 'siteorigin-live:leaving',
-  where: 'siteorigin-live:where'
+  where: 'siteorigin-live:where',
+  hold: 'siteorigin-live:hold',
+  held: 'siteorigin-live:held'
 });
 
 /** As in src/shared/live/limits.ts: the longest ID a spotlight's element names, and how deep its path may reach. */

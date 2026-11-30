@@ -369,6 +369,68 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
     }
   });
 
+  it('keeps the page on screen when the guest follows a link while the host is away, and opens it once they are back (#2185)', async () => {
+    // A site with its own client-side router, as SvelteKit's: a link asks for the page's data, and an answer that is
+    // not ok replaces the page with the router's error page.
+    const router = `<script>
+      document.addEventListener('click', async (event) => {
+        const link = event.target.closest('a');
+        // A jump to a place on the page is the browser's own, as it is for SvelteKit.
+        if (!link || event.defaultPrevented || link.getAttribute('href').startsWith('#')) return;
+        event.preventDefault();
+        window.routed = (window.routed || 0) + 1;
+        const response = await fetch(new URL('__data.json', link.href)).catch(() => null);
+        if (!response || !response.ok) document.body.innerHTML = '<h1>500</h1><p>Internal Error</p>';
+        else {
+          history.pushState({}, '', link.href);
+          document.querySelector('h1').textContent = await response.text();
+        }
+      });
+    </script>`;
+    const site = new Map([
+      ['/', page('Home', router)],
+      ['/about/', page('About', router)],
+      ['/about/__data.json', 'About']
+    ]);
+    const s = await scene({ site });
+    try {
+      const guestId = await ask(s);
+      let frame = await admit(s, guestId);
+      s.host.close();
+      await s.tab.waitForSelector('#connection[data-state="host-away"]');
+      const asked = s.server.asked.length;
+
+      // The click is held before the site's router sees it: the page stays as it was, and the band says the other pages
+      // open once the host is back.
+      await frame.click('a[href="/about/"]');
+      expect(await frame.evaluate('window.routed ?? 0')).toBe(0);
+      expect(await frame.textContent('h1')).toBe('Home');
+      expect(new URL(frame.url()).pathname).toBe('/');
+      expect(await s.tab.isVisible('#host-note')).toBe(true);
+      expect(await s.tab.textContent('#host-note')).toContain('once they’re back');
+      await expect.poll(() => s.tab.textContent('#announce')).toContain('Other pages open once they’re back');
+      // A jump to a place on the same page still moves there.
+      await frame.evaluate(`document.body.insertAdjacentHTML('beforeend', '<div style="height:3000px"></div><a id="top-link" href="#">Top</a>')`);
+      await frame.click('#top-link');
+      await frame.waitForFunction(`location.hash === '' && location.href.endsWith('#')`);
+      expect(await frame.evaluate('window.routed ?? 0')).toBe(0);
+
+      s.host = (await reconnectHost(relay, s.room.roomId, s.room.keys)).host;
+      await s.tab.waitForSelector('#connection[data-state="live"]');
+      // The page is loaded again now the host is back, and its links are the site's own again.
+      await poll(async () => s.server.asked.slice(asked).includes('/'), 'the page to load again');
+      frame = await preview(s);
+      await frame.waitForFunction(`!document.getElementById('top-link') && document.readyState === 'complete'`);
+      await frame.click('a[href="/about/"]');
+      await frame.waitForFunction(`document.querySelector('h1')?.textContent === 'About'`);
+      expect(await frame.evaluate('window.routed')).toBe(1);
+      expect(s.server.asked).toContain('/about/__data.json');
+      expect(new URL(frame.url()).pathname).toBe('/about/');
+    } finally {
+      await s.done();
+    }
+  });
+
   it('takes its place back after its connection drops, and after the page is reloaded', async () => {
     const s = await scene();
     try {
