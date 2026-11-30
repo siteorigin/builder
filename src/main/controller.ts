@@ -5211,10 +5211,10 @@ export class Controller {
         }
       }
       // What the review shows, then the engine's check, which spends the plan's posts: only its problems are read after.
-      // With posts already in the project, skipping them and updating them are each checked, the second spending them.
+      // With posts or pages already in the project, skipping them and updating them are each checked, the second spending them.
       const preview = postImportPreview(id, plan);
       const skip = selectPlan(plan, 'skip');
-      const update = preview.existing ? selectPlan(plan, 'update') : null;
+      const update = preview.update ? selectPlan(plan, 'update') : null;
       if (stored) {
         if (update) checkPlan(s.state, skip);
         checkPlan(s.state, update ?? skip, { spend: true });
@@ -5286,7 +5286,8 @@ export class Controller {
     }
     // Every post and page was already in the project, and they are skipped: there is nothing to do, still for the review it was.
     const newPages = plan.pages.filter((p) => !p.existing).length;
-    if (!plan.posts.length && !newPages) return !open() ? closed : s.revision !== pending.revision ? stale : { ok: true, imported: 0, updated: 0, importedPages: 0 };
+    const updatedPages = plan.pages.length - newPages;
+    if (!plan.posts.length && !plan.pages.length) return !open() ? closed : s.revision !== pending.revision ? stale : { ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0 };
     // The pictures are written before their records exist, so the session holds off sweeping meanwhile.
     return this.serialImport(() =>
       s.withImport(async (): Promise<PostImportResult> => {
@@ -5345,8 +5346,8 @@ export class Controller {
         const n = plan.posts.length - updated;
         // As the review's button says it: "Import 3 posts and update 2", "Update a post", "Import 2 posts and 3 pages".
         const brings = [n ? (n === 1 ? 'a post' : `${n} posts`) : '', newPages ? (newPages === 1 ? 'a page' : `${newPages} pages`) : ''].filter(Boolean).join(' and ');
-        const updates = updated === 1 ? 'a post' : `${updated} posts`;
-        const label = !updated ? `Import ${brings}` : !brings ? `Update ${updates}` : newPages ? `Import ${brings}, and update ${updates}` : `Import ${brings} and update ${updated}`;
+        const updates = [updated ? (updated === 1 ? 'a post' : `${updated} posts`) : '', updatedPages ? (updatedPages === 1 ? 'a page' : `${updatedPages} pages`) : ''].filter(Boolean).join(' and ');
+        const label = !updates ? `Import ${brings}` : !brings ? `Update ${updates}` : newPages || updatedPages ? `Import ${brings}, and update ${updates}` : `Import ${brings} and update ${updated}`;
         const operations = planOperations(plan, assetIds, added, { addToNavigation });
         const r = await s.apply({ operations, expectedRevision: pending.revision }, { label, source: 'user' });
         if (!r.ok) {
@@ -5358,7 +5359,7 @@ export class Controller {
         const joined = made?.addedToNavigation;
         const footer = made?.addedToFooter;
         const first = plan.posts.find((p) => !p.existing) ?? plan.posts[0];
-        return { ok: true, imported: n, updated, importedPages: newPages, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
+        return { ok: true, imported: n, updated, importedPages: newPages, updatedPages, entryId: r.entryId, revision: r.revision, firstEntryId: first?.entryId, ...(typeof joined === 'boolean' ? { addedToNavigation: joined } : {}), ...(typeof footer === 'boolean' ? { addedToFooter: footer } : {}), ...(notes.length ? { notes } : {}) };
       })
     );
   }

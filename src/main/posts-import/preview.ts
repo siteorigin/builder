@@ -1,7 +1,7 @@
 /** A posts import's plan as the author reviews it (see PostImportPreview). */
 import type { PostImportPreview } from '@shared/api';
 import { isImageBlock } from '@shared/richtext';
-import { selectPlan, type PostImportPlan } from './plan';
+import { bringsSeo, selectPlan, type PostImportPlan } from './plan';
 
 /** The same file shown under two references (`photo.jpg`, `./photo.jpg`) is one picture. */
 const pictures = (plan: PostImportPlan) => new Set(plan.media.map((m) => m.path)).size;
@@ -31,7 +31,8 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
   const labels = (tax: 'categories' | 'tags', ids: string[] | undefined) => (ids ?? []).map((t) => plan.termLabels[tax][t] ?? t);
   const existing = plan.posts.filter((p) => p.existing).length;
   const skip = selectPlan(plan, 'skip');
-  const update = existing ? selectPlan(plan, 'update') : null;
+  // Pages already here are updated with the posts (#2276): either one offers the choice.
+  const update = existing || plan.pages.some((p) => p.existing) ? selectPlan(plan, 'update') : null;
   return {
     id,
     kind: plan.source.kind,
@@ -44,6 +45,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       date: p.date,
       ...(p.dateAssigned ? { dateAssigned: true } : {}),
       draft: p.draft,
+      ...(p.existing ? { draftHere: p.existing.draft } : {}),
       ...(p.draftReason ? { draftReason: p.draftReason } : {}),
       route: p.route,
       ...(p.wantedSlug ? { wantedSlug: p.wantedSlug } : {}),
@@ -59,11 +61,12 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       from: p.from,
       route: p.route,
       draft: p.draft,
+      ...(p.existing ? { draftHere: p.existing.draft } : {}),
       ...(p.draftReason ? { draftReason: p.draftReason } : {}),
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
       ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),
       ...(p.lostAddress ? { lostAddress: p.lostAddress } : {}),
-      ...(p.existing ? { existing: true } : {}),
+      ...(p.existing ? { existing: true, ...(p.existing.unread ? { unread: true } : {}), ...(p.existing.kept ? { kept: true } : {}) } : {}),
       notes: p.notes
     })),
     pageAddresses: pageAddresses(plan),
@@ -71,17 +74,18 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     pictures: pictures(skip),
     missing: missing(skip),
     newTerms: newTerms(skip),
-    redirects: plan.posts.filter((p) => p.redirectFrom).length,
-    redirectsPending: plan.posts.filter((p) => p.redirectFrom && p.draft).length,
-    redirectsLost: plan.posts.filter((p) => p.lostAddress).length,
-    // Only new posts are given them: one already here keeps its own, whichever way the import goes.
-    searchSettings: plan.posts.filter((p) => !p.existing && p.seo).length,
+    // The new posts': one already here keeps a new old address only when it is updated.
+    redirects: plan.posts.filter((p) => !p.existing && p.redirectFrom).length,
+    redirectsPending: plan.posts.filter((p) => !p.existing && p.redirectFrom && p.draft).length,
+    redirectsLost: plan.posts.filter((p) => !p.existing && p.lostAddress).length,
+    // The new posts': one already here takes those its source gives only when it is updated.
+    searchSettings: plan.posts.filter((p) => !p.existing && bringsSeo(p.seo)).length,
     skipped: plan.skipped,
     archiveRedirects: archiveRedirects(skip),
     oldSiteLinks: skip.oldSiteLinks,
     problems: skip.problems,
     ...(update
-      ? { update: { posts: update.posts.filter((p) => p.existing).length, pictures: pictures(update), missing: missing(update), newTerms: newTerms(update), oldSiteLinks: update.oldSiteLinks, archiveRedirects: archiveRedirects(update), problems: update.problems } }
+      ? { update: { posts: update.posts.filter((p) => p.existing).length, pages: update.pages.filter((p) => p.existing).length, pictures: pictures(update), missing: missing(update), newTerms: newTerms(update), oldSiteLinks: update.oldSiteLinks, archiveRedirects: archiveRedirects(update), problems: update.problems } }
       : {})
   };
 }

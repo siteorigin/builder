@@ -112,7 +112,7 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
     // The same export again: every post is known, and skipping them is no change at all.
     const again = await review(c, file);
     expect(again).toMatchObject({ existing: 3, pictures: 0, problems: [], update: { posts: 3, problems: [] } });
-    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toEqual({ ok: true, imported: 0, updated: 0, importedPages: 0 });
+    expect(await c.commitPostImport(again.id, key(), false, 'skip')).toEqual({ ok: true, imported: 0, updated: 0, importedPages: 0, updatedPages: 0 });
     expect(c.snapshot()!.revision).toBe(revision);
     expect(posts(c)).toEqual(before);
 
@@ -125,16 +125,17 @@ describe('importing a WordPress export again (#1519)', { timeout: 60_000 }, () =
       );
     writeFileSync(join(dir, 'later.xml'), later);
     const mixed = await review(c, join(dir, 'later.xml'));
-    expect(mixed).toMatchObject({ existing: 3, problems: [], update: { posts: 3 } });
+    expect(mixed).toMatchObject({ existing: 3, problems: [], update: { posts: 3, pages: 1 } });
     const r = await c.commitPostImport(mixed.id, key(), false, 'update');
-    expect(r).toMatchObject({ ok: true, imported: 1, updated: 3 });
+    // The export's page, imported the first time, is updated with the posts (#2276).
+    expect(r).toMatchObject({ ok: true, imported: 1, updated: 3, updatedPages: 1 });
     const after = posts(c);
     expect(after).toHaveLength(4);
     const winter = after.find((e) => e.id === before[0].id)!;
     expect([winter.title, winter.slug]).toEqual(['Winter workshop, revised', before[0].slug]);
     // The new post opens, not the first post updated.
     expect(r.firstEntryId).toBe(after.find((e) => e.title === 'Autumn')!.id);
-    expect(c.snapshot()!.history.undoLabel).toBe('Import a post and update 3');
+    expect(c.snapshot()!.history.undoLabel).toBe('Import a post, and update 3 posts and a page');
   });
 
   it('imports with the posts already here skipped when only updating them is stopped', async () => {

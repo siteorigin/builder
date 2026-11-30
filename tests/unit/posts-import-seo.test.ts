@@ -127,7 +127,8 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
       post(5, 'Padded', meta('_yoast_wpseo_canonical', `${' '.repeat(3990)}https://journal.example/padded/`)),
       post(6, 'SEOPress', meta('_seopress_robots_canonical', 'https://journal.example/seopress/'))
     );
-    expect(source.posts.map((p) => p.seo)).toEqual([undefined, { canonical: 'https://old.example/2018/original/' }, undefined, { canonical: 'https://journal.example/fallback/' }, { canonical: 'https://journal.example/padded/' }, { canonical: 'https://journal.example/seopress/' }]);
+    // Its own: the new page's, said outright so updating a post already here puts that back (#2276).
+    expect(source.posts.map((p) => p.seo)).toEqual([{ canonical: '' }, { canonical: 'https://old.example/2018/original/' }, undefined, { canonical: 'https://journal.example/fallback/' }, { canonical: 'https://journal.example/padded/' }, { canonical: 'https://journal.example/seopress/' }]);
     expect(source.posts[3].notes).toEqual([]);
     expect(source.posts[1].notes).toEqual(['Its canonical address (https://old.example/2018/original/) is on the old site: change it in Search & sharing if the new site replaces that address.']);
     expect(source.posts[2].notes).toEqual(['Its canonical address (/relative/) was left out: the canonical URL must be a full address starting with https:// (or http://).']);
@@ -135,7 +136,7 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
 
   it('takes a canonical address escaping its letters differently for the post’s own', async () => {
     const own = `<title>Café</title><link>https://old.example/caf%c3%a9/</link><wp:post_id>1</wp:post_id><wp:post_name>cafe</wp:post_name><wp:post_type>post</wp:post_type><wp:status>publish</wp:status><wp:post_date>2019-03-01 10:00:00</wp:post_date>${meta('_yoast_wpseo_canonical', 'https://old.example/caf%C3%A9')}`;
-    expect((await read(own)).posts[0].seo).toBeUndefined();
+    expect((await read(own)).posts[0].seo).toEqual({ canonical: '' });
     // An escaped delimiter is another address: one query value, not two.
     const other = own.replace('caf%c3%a9/', 'tags/?tag=a&amp;b=c').replace('https://old.example/caf%C3%A9', 'https://old.example/tags/?tag=a%26b=c');
     expect((await read(other)).posts[0].seo).toEqual({ canonical: 'https://old.example/tags/?tag=a%26b=c' });
@@ -148,7 +149,8 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
       post(2, 'Index', meta('_yoast_wpseo_meta-robots-noindex', '2')),
       post(3, 'Default', meta('_yoast_wpseo_meta-robots-noindex', '0'))
     );
-    expect(source.posts.map((p) => p.seo)).toEqual([undefined, undefined, undefined, undefined]);
+    // Listing it said outright, so updating a post already here clears a noindex it has (#2276).
+    expect(source.posts.map((p) => p.seo)).toEqual([undefined, undefined, { noindex: false }, undefined]);
     expect(source.posts[1].notes).toEqual(source.posts[0].notes);
     expect(source.posts[0].notes).toEqual(['Its SEO plugins disagree on whether search engines may list it, so it is listed as the site’s other posts are: check Search & sharing.']);
   });
@@ -171,21 +173,26 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
     expect(t).toBe(`${'😀'.repeat(59)}…`);
   });
 
-  it('leaves the search settings of a post already here as they are when updating it, and counts only new posts', async () => {
+  it('puts the search settings the export gives over a post already here when updating it (#2276), keeps the rest, and counts only new posts', async () => {
     const first = await read(post(1, 'Oats'));
     const { after } = commit(site(), first);
     const id = Object.values(after.collections.posts.entries)[0].id;
-    const edited = applyOperations(after, [{ type: 'entry.update', collectionId: 'posts', entryId: id, seoTitle: 'Hand-written' }]).state;
+    const edited = applyOperations(after, [{ type: 'entry.update', collectionId: 'posts', entryId: id, seoTitle: 'Hand-written', description: 'Written here.' }]).state;
     const again = await read(post(1, 'Oats', meta('_yoast_wpseo_title', 'From Yoast')), post(2, 'Barley', meta('_yoast_wpseo_metadesc', 'New.')));
     const preview = postImportPreview('r', planPostImport(edited, again, '2026-11-24'));
     expect(preview.searchSettings).toBe(1);
     const long = await read(post(1, 'Oats', meta('_yoast_wpseo_title', 'word '.repeat(40)), meta('_yoast_wpseo_meta-robots-noindex', '1')));
-    expect(selectPlan(planPostImport(edited, long, '2026-11-24'), 'update').posts[0].notes).toEqual([]);
-    const renamed = await read(post(1, 'Oats, again', meta('_yoast_wpseo_title', 'From Yoast'), meta('_yoast_wpseo_meta-robots-noindex', '1')));
+    expect(selectPlan(planPostImport(edited, long, '2026-11-24'), 'update').posts[0].notes).toEqual(['Its search title was shortened to 120 characters.']);
+    const renamed = await read(post(1, 'Oats, again', meta('_yoast_wpseo_title', 'From Yoast'), meta('_yoast_wpseo_canonical', 'https://journal.example/oats/'), meta('_yoast_wpseo_meta-robots-noindex', '1')));
+    // Skipped, it keeps its own.
+    expect(findEntry(commit(edited, renamed, 'skip').after, id)!.entry.seo).toEqual({ title: 'Hand-written', description: 'Written here.' });
     const { after: updated } = commit(edited, renamed, 'update');
-    // The update did happen, and left the search settings alone.
     expect(findEntry(updated, id)!.entry.title).toBe('Oats, again');
-    expect(findEntry(updated, id)!.entry.seo).toEqual({ title: 'Hand-written' });
+    // The export's title, canonical address and noindex; the description it does not give stays the one written here.
+    expect(findEntry(updated, id)!.entry.seo).toEqual({ title: 'From Yoast', description: 'Written here.', canonical: 'https://journal.example/oats/', noindex: true });
+    // An export with no search settings for it leaves them all.
+    const plain = await read(post(1, 'Oats'));
+    expect(findEntry(commit(updated, plain, 'update').after, id)!.entry.seo).toEqual({ title: 'From Yoast', description: 'Written here.', canonical: 'https://journal.example/oats/', noindex: true });
   });
 });
 

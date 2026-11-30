@@ -27,6 +27,7 @@ import { MAX_ENTRY_CHARS } from '@engine/values';
 import { resolveLink } from '../../src/generator/index';
 import { runSeoAudit } from '@engine/seo-audit';
 import { redirectRecords, resolveRedirects } from '@shared/redirects';
+import { findEntry } from '@shared/collections';
 import { readWordPress, wordpressDay } from '../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
 import { checkPlan, importedPageId, knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
@@ -2763,7 +2764,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(row('update')).toEqual([{ url: 'https://old.example/blog/news/', posts: 0, pages: 1, to: '/blog/news/', post: true, pending: true }]);
   });
 
-  it('knows the pages of an export imported before, wherever they are now, and leaves them as they are', async () => {
+  it('knows the pages of an export imported before, wherever they are now, and skipping them leaves them as they are', async () => {
     const s = site();
     const file = wxr([
       item(1, { title: 'News', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>See <a href="/membership/">membership</a>.</p>'),
@@ -2778,9 +2779,11 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     ] as EditOperation[]).state;
     const again = planPostImport(moved, await read(file, moved), '2026-11-24');
     expect(again.problems).toEqual([]);
-    expect(again.pages.map((p) => [p.pageId, p.title, p.route, p.existing])).toEqual([[membership.id, 'Join us', '/join/', true]]);
+    // As updating it would leave it, at its own address: the export's title and text.
+    expect(again.pages.map((p) => [p.pageId, p.title, p.route, p.existing])).toEqual([[membership.id, 'Membership', '/join/', { draft: false, textNodes: ['n_wptext1'], newTextNodes: [], textIndex: 2 }]]);
     const preview = postImportPreview('r', again);
-    expect(preview.pages).toEqual([{ title: 'Join us', from: 'Membership', route: '/join/', draft: false, oldPath: '/membership/', existing: true, notes: [] }]);
+    // Updating it would keep its WordPress address working (#2276), but the author's page has it now.
+    expect(preview.pages).toEqual([{ title: 'Membership', from: 'Membership', route: '/join/', draft: false, draftHere: false, oldPath: '/membership/', lostAddress: '/membership/', existing: true, notes: ['Its old address (/membership/) can’t keep working, because it is the address of the page “Members”.'] }]);
     expect(preview.pageAddresses).toEqual({ kept: 0, pending: 0, lost: 0 });
     // A later export without the page: a new post's link to it by its ID still goes to it, where it now is.
     const later = wxr([item(2, { title: 'Later', link: 'https://old.example/2020/later/', 'wp:status': 'publish', 'wp:post_date': '2020-02-01 00:00:00' }, '<p>See <a href="/?page_id=20">membership</a>.</p>')]);
@@ -3132,5 +3135,243 @@ describe('featured pictures’ descriptions and gallery captions (#2229)', () =>
     expect(TEXT_LIMITS.imageAlt).toBe(300);
     expect(plan.posts[0].featuredAlt).toBe(`${Array(60).fill('word').join(' ')}…`);
     expect(plan.posts[0].notes).toContain(`Its featured picture’s description was shortened to ${TEXT_LIMITS.imageAlt} characters.`);
+  });
+});
+
+describe('updating the posts and pages of a WordPress export imported before (#2276)', () => {
+  const page = (id: number, fields: Record<string, string>, body = '') =>
+    `<wp:post_id>${id}</wp:post_id><wp:post_type>page</wp:post_type>${Object.entries(fields)
+      .map(([k, v]) => `<${k}><![CDATA[${v}]]></${k}>`)
+      .join('')}<content:encoded><![CDATA[${body}]]></content:encoded>`;
+  const read = (file: string, s: ProjectState) => readWordPress(file, pages(s), undefined, knownPosts(s), true);
+  const news = (status: string, link = 'https://old.example/2020/news/') => item(1, { title: 'News', 'wp:post_name': 'news', link, 'wp:status': status, 'wp:post_date': '2030-01-01 00:00:00' }, '<p>Hello.</p>');
+  const entryOf = (s: ProjectState) => Object.values(s.collections.posts.entries).find((e) => e.title === 'News')!;
+
+  it('publishes a scheduled or draft post already here that the export now has published, and only when updating it', async () => {
+    const s = site();
+    const first = commit(s, await read(wxr([news('future')]), s)).after;
+    const id = entryOf(first).id;
+    expect(entryOf(first).draft).toBe(true);
+    // A published post written since links to it.
+    const again = await read(wxr([news('publish'), item(2, { title: 'Later', link: 'https://old.example/2020/later/', 'wp:status': 'publish', 'wp:post_date': '2020-02-01 00:00:00' }, '<p>See <a href="https://old.example/2020/news/">the news</a>.</p>')]), first);
+    const plan = planPostImport(first, again, '2026-11-24');
+    expect(plan.posts.find((p) => p.title === 'Later')!.notes).toEqual(['It links to “News”, which is a draft unless the posts already here are updated: publish that post, or change the link, before the website is exported.']);
+    const row = postImportPreview('r', plan).posts.find((p) => p.title === 'News')!;
+    expect([row.draft, row.draftHere]).toEqual([false, true]);
+    // Skipping it leaves it a draft; updating it publishes it, and its old address works at once.
+    expect(findEntry(commit(first, again, 'skip').after, id)!.entry.draft).toBe(true);
+    expect(selectPlan(plan, 'skip').postAddresses['/2020/news/']).toMatchObject({ pending: true });
+    expect(selectPlan(plan, 'update').postAddresses['/2020/news/']).toEqual({ to: `/blog/${entryOf(first).slug}/`, entryId: id });
+    const updated = commit(first, again, 'update').after;
+    expect(findEntry(updated, id)!.entry.draft).toBe(false);
+    // And one the export has as a draft again goes back to being one, its old address waiting for it.
+    const redrafted = await read(wxr([news('draft')]), updated);
+    expect(selectPlan(planPostImport(updated, redrafted, '2026-11-24'), 'update').postAddresses['/2020/news/']).toMatchObject({ pending: true });
+    expect(selectPlan(planPostImport(updated, redrafted, '2026-11-24'), 'skip').postAddresses['/2020/news/']).not.toHaveProperty('pending');
+    expect(findEntry(commit(updated, redrafted, 'update').after, id)!.entry.draft).toBe(true);
+  });
+
+  it('keeps a Markdown folder’s post a draft that is one here, whatever the folder says', async () => {
+    const dir = mkdtempSync(join(scratch, 'md-'));
+    writeFileSync(join(dir, 'oats.md'), '---\ntitle: Oats\n---\nText.');
+    const s = site();
+    const first = commit(s, await readMarkdownFolder(dir, pages(s))).after;
+    const e = Object.values(first.collections.posts.entries)[0];
+    const drafted = applyOperations(first, [{ type: 'entry.update', collectionId: 'posts', entryId: e.id, draft: true }]).state;
+    const updated = commit(drafted, await readMarkdownFolder(dir, pages(drafted)), 'update').after;
+    expect(findEntry(updated, e.id)!.entry.draft).toBe(true);
+  });
+
+  it('keeps a post’s new permalink working when updating it, after every new address, and never when skipping it', async () => {
+    const s = site();
+    const first = commit(s, await read(wxr([news('publish')]), s)).after;
+    const id = entryOf(first).id;
+    const route = `/blog/${entryOf(first).slug}/`;
+    const kept = (state: ProjectState) => redirectRecords(state).flatMap((r) => (r.entryId === id ? [r.from] : [])).sort();
+    expect(kept(first)).toEqual(['/2020/news/']);
+    // The same address again needs nothing.
+    expect(planPostImport(first, await read(wxr([news('publish')]), first), '2026-11-24').posts[0]).not.toHaveProperty('redirectFrom');
+    const renamed = await read(wxr([news('publish', 'https://old.example/2021/news-renamed/')]), first);
+    const plan = planPostImport(first, renamed, '2026-11-24');
+    expect(plan.posts[0].redirectFrom).toBe('/2021/news-renamed/');
+    expect(postImportPreview('r', plan).redirects).toBe(0);
+    expect(selectPlan(plan, 'skip').postAddresses).not.toHaveProperty('/2021/news-renamed/');
+    expect(selectPlan(plan, 'update').postAddresses['/2021/news-renamed/']).toEqual({ to: route, entryId: id });
+    expect(kept(commit(first, renamed, 'skip').after)).toEqual(['/2020/news/']);
+    const updated = commit(first, renamed, 'update').after;
+    expect(kept(updated)).toEqual(['/2020/news/', '/2021/news-renamed/']);
+    // Updated again, nothing more to keep.
+    expect(planPostImport(updated, renamed, '2026-11-24').posts[0]).not.toHaveProperty('redirectFrom');
+    // A new page of the same export at that address keeps it: the post's goes, and says why.
+    const taken = await read(wxr([news('publish', 'https://old.example/story/'), page(20, { title: 'About', 'wp:post_name': 'story', link: 'https://old.example/story/', 'wp:status': 'publish' }, '<p>Us.</p>')]), first);
+    const clash = planPostImport(first, taken, '2026-11-24');
+    expect(clash.pages[0].route).toBe('/story/');
+    expect(clash.posts[0].redirectFrom).toBeUndefined();
+    expect(clash.posts[0].notes).toEqual(['Its old address (/story/) can’t keep working, because an imported page has that address.']);
+    expect(postImportPreview('r', clash).redirectsLost).toBe(0);
+    commit(first, taken, 'update');
+  });
+
+  it('updates a page already here in place: its title, heading, status, search settings and the text the import made, keeping sections of the author’s own', async () => {
+    const s = site();
+    const about = (fields: Record<string, string>, body: string, ...metas: string[]) => page(20, { title: 'About', 'wp:post_name': 'story', link: 'https://old.example/story/', 'wp:status': 'publish', ...fields }, body) + metas.join('');
+    const first = commit(s, await read(wxr([about({}, '<p>Old words.</p>')]), s)).after;
+    const id = importedPageId('https://old.example', '20');
+    expect(first.pages[id].rootIds.slice(1)).toEqual(['n_wptext1']);
+    // The author adds a section of their own under the imported text.
+    const own = applyOperations(first, [{ type: 'node.insert', newNodeId: 'n_mine1', owner: { kind: 'page', id }, componentId: 'content.text', props: { heading: 'Ours', body: 'Kept.' } }] as EditOperation[]).state;
+    const long = Array.from({ length: 4 }, (_, i) => `<p>${`part${i} `.repeat(1200)}</p>`).join('');
+    const again = await read(wxr([about({ title: 'About us', 'wp:status': 'private' }, long, meta('_yoast_wpseo_title', 'About the bakery'))]), own);
+    const plan = planPostImport(own, again, '2026-11-24');
+    expect(postImportPreview('r', plan).update).toMatchObject({ posts: 0, pages: 1 });
+    // Skipped, it stays as it is.
+    expect(commit(own, again, 'skip').after.pages[id]).toEqual(own.pages[id]);
+    const updated = commit(own, again, 'update').after;
+    const p = updated.pages[id];
+    expect([p.title, p.route, !!p.draft, p.seo.title]).toEqual(['About us', '/story/', true, 'About the bakery']);
+    const node = (nid: string) => p.nodes[nid] as Extract<(typeof p.nodes)[string], { kind: 'instance' }>;
+    expect(node(p.rootIds[0]).props.heading).toBe('About us');
+    // Its text in two sections the import made, before the author's own, which stays.
+    expect(p.rootIds.slice(1)).toEqual(['n_wptext1', 'n_wptext2', 'n_mine1']);
+    expect(text(node('n_wptext1').props.body as RichText)[0]).toMatch(/^part0 /);
+    expect(text(node('n_wptext2').props.body as RichText).at(-1)).toMatch(/^part3 /);
+    expect(text(node('n_mine1').props.body as RichText)).toEqual(['Kept.']);
+    // Shorter again: the section left over goes, and the author's stays.
+    const short = commit(updated, await read(wxr([about({ title: 'About us' }, '<p>New words.</p>')]), updated), 'update').after.pages[id];
+    expect(short.rootIds.slice(1)).toEqual(['n_wptext1', 'n_mine1']);
+    expect(text((short.nodes.n_wptext1 as unknown as { props: { body: RichText } }).props.body)).toEqual(['New words.']);
+    expect(short.draft).toBeFalsy();
+  });
+
+  it('updates the Home page keeping its heading as the author wrote it, and never puts over it what the export keeps private', async () => {
+    const s = site();
+    const welcome = (title: string, status: string, body: string) => page(20, { title, 'wp:post_name': 'welcome', link: 'https://old.example/welcome/', 'wp:status': status }, body);
+    const first = commit(s, await read(wxr([welcome('Welcome', 'publish', '<p>Hi.</p>')]), s)).after;
+    const id = importedPageId('https://old.example', '20');
+    const intro = first.pages[id].rootIds[0];
+    const home = applyOperations(first, [
+      { type: 'page.setHome', pageId: id },
+      { type: 'instance.setProp', owner: { kind: 'page', id }, nodeId: intro, prop: 'heading', value: 'Hand-written' }
+    ] as EditOperation[]).state;
+    const heading = (state: ProjectState) => (state.pages[id].nodes[intro] as unknown as { props: { heading: string } }).props.heading;
+    const body = (state: ProjectState) => text((state.pages[id].nodes.n_wptext1 as unknown as { props: { body: RichText } }).props.body);
+    const updated = commit(home, await read(wxr([welcome('Welcome back', 'publish', '<p>Hello again.</p>')]), home), 'update').after;
+    expect([updated.pages[id].title, heading(updated), body(updated)]).toEqual(['Welcome back', 'Hand-written', ['Hello again.']]);
+    // Made private at the source: its secret text is never published as the Home page.
+    const hidden = await read(wxr([welcome('Members only', 'private', '<p>Secret.</p>')]), updated);
+    const plan = planPostImport(updated, hidden, '2026-11-24');
+    expect(plan.pages[0].notes).toEqual([`It is the website’s Home page, which can’t be a draft, and ${hidden.pages![0].draftReason}: updating leaves it as it is.`]);
+    expect(postImportPreview('r', plan).update).toMatchObject({ pages: 0 });
+    expect(commit(updated, hidden, 'update').after.pages[id]).toEqual(updated.pages[id]);
+  });
+
+  it('keeps a page’s new permalink deeper than a page can be, and at the blog’s address when the export brings no posts', async () => {
+    const s = site();
+    const story = (link: string) => page(25, { title: 'Story', 'wp:post_name': 'story', link, 'wp:status': 'publish' }, '<p>Words.</p>');
+    const first = commit(s, await read(wxr([story('https://old.example/story/')]), s)).after;
+    for (const at of ['/company/about/regions/africa/team/', '/blog/']) {
+      const again = await read(wxr([story(`https://old.example${at}`)]), first);
+      const plan = planPostImport(first, again, '2026-11-24');
+      expect(plan.pages[0].redirectFrom).toBe(at);
+      expect(redirectRecords(commit(first, again, 'update').after).map((r) => r.from)).toContain(at);
+    }
+    // A post's is checked as a new post's old address is: no deeper than a route can be.
+    const posted = commit(s, await read(wxr([news('publish')]), s)).after;
+    const deep = planPostImport(posted, await read(wxr([news('publish', 'https://old.example/company/about/regions/africa/team/')]), posted), '2026-11-24').posts[0];
+    expect(deep.redirectFrom).toBeUndefined();
+    expect(deep.lostAddress).toBe('/company/about/regions/africa/team/');
+  });
+
+  it('leaves a text section the author wrapped or changed into another kind of section, and names new ones apart from every node', async () => {
+    const s = site();
+    const story = (body: string) => page(21, { title: 'Story', 'wp:post_name': 'story', link: 'https://old.example/story/', 'wp:status': 'publish' }, body);
+    const first = commit(s, await read(wxr([story('<p>Old.</p>')]), s)).after;
+    const id = importedPageId('https://old.example', '21');
+    // Its imported text changed into a section of another kind, keeping its name.
+    const swapped = applyOperations(first, [
+      { type: 'node.remove', owner: { kind: 'page', id }, nodeId: 'n_wptext1' },
+      { type: 'node.insert', newNodeId: 'n_wptext1', owner: { kind: 'page', id }, componentId: 'faq.list' }
+    ] as EditOperation[]).state;
+    const again = await read(wxr([story('<p>New.</p>')]), swapped);
+    const plan = planPostImport(swapped, again, '2026-11-24');
+    expect(plan.pages[0].existing).toMatchObject({ textNodes: [], newTextNodes: ['n_wptext2'] });
+    const p = commit(swapped, again, 'update').after.pages[id];
+    // The author's section stays as it is; the text comes in after it, under a name of its own.
+    expect(p.rootIds.slice(1)).toEqual(['n_wptext1', 'n_wptext2']);
+    expect(swapped.components[(p.nodes.n_wptext1 as { definitionId: string }).definitionId].componentId).toBe('faq.list');
+    expect(text((p.nodes.n_wptext2 as unknown as { props: { body: RichText } }).props.body)).toEqual(['New.']);
+  });
+
+  it('sets the heading of the introduction alone, never a section of the author’s that shows the same words', async () => {
+    const s = site();
+    const story = (title: string) => page(22, { title, 'wp:post_name': 'tale', link: 'https://old.example/tale/', 'wp:status': 'publish' }, '<p>Words.</p>');
+    const first = commit(s, await read(wxr([story('Tale')]), s)).after;
+    const id = importedPageId('https://old.example', '22');
+    const intro = first.pages[id].rootIds[0];
+    const mine = applyOperations(first, [{ type: 'node.insert', newNodeId: 'n_mine2', owner: { kind: 'page', id }, index: 0, componentId: 'content.text', props: { heading: 'Tale', body: 'Ours.' } }] as EditOperation[]).state;
+    const p = commit(mine, await read(wxr([story('A longer tale')]), mine), 'update').after.pages[id];
+    const heading = (nid: string) => (p.nodes[nid] as unknown as { props: { heading: string } }).props.heading;
+    expect([heading('n_mine2'), heading(intro)]).toEqual(['Tale', 'A longer tale']);
+  });
+
+  it('keeps a page’s new permalink working when updating it, and never one the author let go of', async () => {
+    const s = site();
+    const story = (link: string) => page(23, { title: 'Story', 'wp:post_name': 'story', link, 'wp:status': 'publish' }, '<p>Words.</p>');
+    const first = commit(s, await read(wxr([story('https://old.example/story/')]), s)).after;
+    const id = importedPageId('https://old.example', '23');
+    const moved = await read(wxr([story('https://old.example/our-story/')]), first);
+    const plan = planPostImport(first, moved, '2026-11-24');
+    expect(plan.pages[0].redirectFrom).toBe('/our-story/');
+    expect(postImportPreview('r', plan).pageAddresses).toEqual({ kept: 0, pending: 0, lost: 0 });
+    const kept = (state: ProjectState) => redirectRecords(state).flatMap((r) => (r.pageId === id ? [r.from] : []));
+    expect(kept(commit(first, moved, 'skip').after)).toEqual([]);
+    const updated = commit(first, moved, 'update').after;
+    expect([updated.pages[id].route, kept(updated)]).toEqual(['/story/', ['/our-story/']]);
+    expect(planPostImport(updated, moved, '2026-11-24').pages[0]).not.toHaveProperty('redirectFrom');
+    // A post's address the author let go of after an export stays gone.
+    const post = news('publish', 'https://old.example/2021/renamed/');
+    const once = commit(first, await read(wxr([news('publish')]), first)).after;
+    const e = entryOf(once);
+    const dropped = { ...once, site: { ...once.site, droppedAddresses: [{ from: '/2021/renamed/', entryId: e.id }] } } as ProjectState;
+    expect(planPostImport(dropped, await read(wxr([post]), dropped), '2026-11-24').posts[0]).not.toHaveProperty('redirectFrom');
+  });
+
+  it('gives an old category address a post already here now has to the category’s archive, skipping or updating it', async () => {
+    const s = site();
+    const filed = '<category domain="category" nicename="soil"><![CDATA[Soil]]></category>';
+    const first = commit(s, await read(wxr([news('publish')]), s)).after;
+    const again = await read(wxr([news('publish', 'https://old.example/category/soil/'), item(2, { title: 'Dirt', link: 'https://old.example/2020/dirt/', 'wp:status': 'publish', 'wp:post_date': '2020-02-01 00:00:00' }, '<p>Dirt.</p>') + filed]), first);
+    const plan = planPostImport(first, again, '2026-11-24');
+    expect(plan.posts[0].redirectFrom).toBeUndefined();
+    expect(plan.posts[0].notes).toEqual(['Its old address (/category/soil/) can’t keep working, because it is the old address of a category’s or tag’s archive the import keeps.']);
+    for (const mode of ['skip', 'update'] as const) expect(selectPlan(plan, mode).archiveRedirects.map((r) => r.from)).toEqual(['/category/soil/']);
+    commit(first, again, 'update');
+  });
+
+  it('clears a noindex and a canonical address of a post already here that the export now says to list as its own', async () => {
+    const s = site();
+    const first = commit(s, await read(wxr([news('publish')]), s)).after;
+    const id = entryOf(first).id;
+    const set = applyOperations(first, [{ type: 'entry.update', collectionId: 'posts', entryId: id, noindex: true, canonical: 'https://elsewhere.example/news/', seoTitle: 'Mine' }]).state;
+    const listed = item(1, { title: 'News', 'wp:post_name': 'news', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2030-01-01 00:00:00' }, '<p>Hello.</p>') + meta('_yoast_wpseo_meta-robots-noindex', '2') + meta('_yoast_wpseo_canonical', 'https://old.example/2020/news/');
+    const again = await read(wxr([listed]), set);
+    expect(findEntry(commit(set, again, 'skip').after, id)!.entry.seo).toMatchObject({ noindex: true, canonical: 'https://elsewhere.example/news/' });
+    const seo = findEntry(commit(set, again, 'update').after, id)!.entry.seo ?? {};
+    expect([seo.noindex ?? false, seo.canonical ?? '', seo.title]).toEqual([false, '', 'Mine']);
+    // A new post said so takes nothing new.
+    expect(postImportPreview('r', planPostImport(s, again, '2026-11-24')).searchSettings).toBe(0);
+  });
+
+  it('warns of a link to a post or page already here that updating makes a draft, by whatever address the link has', async () => {
+    const s = site();
+    const story = (status: string) => page(24, { title: 'Story', 'wp:post_name': 'story', link: 'https://old.example/story/', 'wp:status': status }, '<p>Words.</p>');
+    const first = commit(s, await read(wxr([news('publish'), story('publish')]), s)).after;
+    const linker = item(3, { title: 'Links', link: 'https://old.example/2020/links/', 'wp:status': 'publish', 'wp:post_date': '2020-03-01 00:00:00' }, '<p><a href="https://old.example/2020/news/">News</a> and <a href="https://old.example/story/">our story</a>.</p>');
+    const again = await read(wxr([news('private', 'https://old.example/2021/news/'), story('private'), linker]), first);
+    const notes = planPostImport(first, again, '2026-11-24').posts.find((p) => p.title === 'Links')!.notes;
+    expect(notes).toEqual([
+      'It links to “News”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.',
+      'It links to the page “Story”, which updating the pages already here makes a draft: publish that page, or change the link, before the website is exported.'
+    ]);
   });
 });
