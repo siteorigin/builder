@@ -7,7 +7,7 @@ import type { PageDoc, ProjectState } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
 import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportNotesConsent, type ExportProgress, type ExportResult, type ExportStage, type RecentExport, type UnexportedChanges } from '@shared/api';
 import { api, editRunStatus, getState, keepSamples, setState, toast, useStore, type State } from '../store';
-import { Modal, Segmented, Spinner, openSection } from '../components/ui';
+import { Modal, Segmented, Spinner, SwitchRow, openSection } from '../components/ui';
 import { goToShellPart, openAsset, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
 import { treeFor } from '../lib/model';
 import { settleEdits } from '../lib/leave';
@@ -22,7 +22,7 @@ import { todayArticleDate } from '@shared/articles';
 import { showProjectTasks } from '../lib/project-tasks';
 import { unexportedSentences } from '../lib/unexported';
 import { openEditorDestination, SITE_SECTION_NAMES, siteSectionShown } from '../lib/open-destination';
-import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, uncheckedAddresses, type FixLine, type HealthNotes } from '../lib/export-summary';
+import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, editableExtrasText, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, uncheckedAddresses, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { auditForHealth } from '../lib/seo-health';
 import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../components/BlockedNote';
 import { ClientReview, type ReviewBusy } from './ClientReview';
@@ -793,6 +793,12 @@ export function ExportModal() {
   // retry keeps its id, a new one (even with the same words) gets another, so a test can tell them apart.
   const [result, setResult] = useState<(ExportResult & { report: string; fixesListed?: FixLine[] }) | null>(null);
   const [format, setFormat] = useState<ExportFormat>('folder');
+  // Published content only (#2140): the editable project without what the website keeps back. Chosen for this dialog
+  // alone, so a later export starts from the complete project again.
+  const [publishedOnly, setPublishedOnly] = useState(false);
+  const assetUsage = useStore((s) => s.snapshot?.assetUsage);
+  // What the complete editable project carries beyond the website, said on its card before it goes.
+  const extrasText = useMemo(() => (state ? editableExtrasText(state, assetUsage) : null), [state, assetUsage]);
   // The author's word to send the brief and to-do list with the editable project (#2194). It holds for the opening and
   // the documents the tick named, and is off again once an export has carried them.
   const [consent, setConsent] = useState<ExportNotesConsent | null>(null);
@@ -896,7 +902,7 @@ export function ExportModal() {
     : awaiting
       ? aiAwaiting('export')
       : aiChanging('export');
-  const availability = readOnlyReason ?? (aiBusy ? aiNote : heldBack ? (deletedCode || !conflicts ? conflictText : 'A project file changed outside SiteOrigin Builder. Resolve it in Project health before exporting.') : draftLinks.length ? 'The website cannot be exported until its links to drafts are changed. The editable project can still be exported.' : toolsSettingUp ? TOOLS_NOTE : 'Both exports are available.');
+  const availability = readOnlyReason ?? (aiBusy ? aiNote : heldBack ? (deletedCode || !conflicts ? conflictText : 'A project file changed outside SiteOrigin Builder. Resolve it in Project health before exporting.') : draftLinks.length ? (publishedOnly ? 'Neither the website nor the published content can be exported until the links to drafts are changed.' : 'The website cannot be exported until its links to drafts are changed. The editable project can still be exported.') : toolsSettingUp ? TOOLS_NOTE : 'Both exports are available.');
   const [announced, setAnnounced] = useState('');
   const lastAvailability = useRef(availability);
   useEffect(() => {
@@ -930,7 +936,7 @@ export function ExportModal() {
   }, [busy, result]);
   /** `from`: the receipt's Export updated website, which the receipt keeps when its picker is cancelled. */
   const run = async (kind: ExportKind, from?: 'later') => {
-    if (busy || reviewBusy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp))) return;
+    if (busy || reviewBusy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp)) || (kind === 'source' && publishedOnly && draftLinks.length)) return;
     setBusy(kind);
     setCancelled('');
     const job = kind === 'static' ? { id: newRunId(), asked: false, stopAsked: false } : null;
@@ -950,6 +956,7 @@ export function ExportModal() {
         () => settleEdits(),
         async (): Promise<(ExportResult & { endpointsWarned?: true }) | null> => {
           if (getState().snapshot?.workspaceKey !== opening) return null;
+          if (!job && publishedOnly) return await api.project.exportSource(format, standing.current ?? undefined, { publishedOnly: true });
           if (!job) return await api.project.exportSource(format, ...(standing.current ? [standing.current] : []));
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
           // Checked again once the edits are saved (#2141): an endpoint the warning did not name when the export was
@@ -1049,6 +1056,9 @@ export function ExportModal() {
   const blockedBy = [readOnly && 'export-blocked-read-only', aiBusy && !readOnly && 'export-blocked-ai', heldBack && 'export-blocked-conflict'].filter(Boolean) as string[];
   const websiteBlockedBy = [...blockedBy, ...(draftLinks.length ? ['export-draft-links-summary'] : []), ...(toolsSettingUp ? ['export-blocked-tools'] : [])];
   const websiteUnavailable = blocked || draftLinks.length > 0 || toolsSettingUp;
+  // Published content only leaves the drafts out too, so links to them stop it as they stop the website (#2140).
+  const sourceUnavailable = blocked || (publishedOnly && draftLinks.length > 0);
+  const sourceBlockedBy = [...blockedBy, ...(publishedOnly && draftLinks.length ? ['export-draft-links-summary'] : [])];
   const cardState = (kind: ExportKind) => (busy === kind ? ' is-running' : '');
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
@@ -1188,17 +1198,33 @@ export function ExportModal() {
           </span>
         </span>
       </button>
-      <button ref={(el) => void (buttons.current.source = el)} className={`action-card export-card secondary${cardState('source')}`} aria-disabled={!!busy || !!reviewBusy || blocked || undefined} aria-describedby={[...blockedBy, ...(includeNotes ? [`${notesHintId}-title`] : [])].join(' ') || undefined} onClick={() => void run('source')}>
+      <button ref={(el) => void (buttons.current.source = el)} className={`action-card export-card secondary${cardState('source')}`} aria-disabled={!!busy || !!reviewBusy || sourceUnavailable || undefined} aria-describedby={[...sourceBlockedBy, ...(includeNotes ? [`${notesHintId}-title`] : [])].join(' ') || undefined} onClick={() => void run('source')}>
         <span className="ico"><FolderCode size={18} /></span>
         <span className="grow">
           <span className="export-card-title">
             <strong>Editable project</strong>
-            {cardEnd('source', blocked)}
+            {cardEnd('source', sourceUnavailable)}
           </span>
-          <span className="export-card-line">Your site’s editable project, {formatWords}. Open it in SiteOrigin Builder for a backup, handover or class submission, or keep building it with standard developer tools.</span>
-          <span className="export-card-line export-card-photos">
-            <MapPin aria-hidden /> <span>Photos stay exactly as imported, including any location they record.</span>
-          </span>
+          {publishedOnly ? (
+            <>
+              <span className="export-card-line">Your site’s published pages and entries as an editable project, {formatWords}. Open it in SiteOrigin Builder for a handover, or keep building it with standard developer tools. Drafts, unused library files and the originals of cropped images are left out.</span>
+              <span className="export-card-line export-card-photos" data-testid="export-source-photo-privacy">
+                <MapPinOff aria-hidden /> <span>Removes where photos, videos and recordings were made, and the camera and device details.</span>
+              </span>
+            </>
+          ) : (
+            <>
+              <span className="export-card-line">Your site’s editable project, {formatWords}. Open it in SiteOrigin Builder for a backup, handover or class submission, or keep building it with standard developer tools.</span>
+              {extrasText && (
+                <span className="export-card-line" data-testid="export-source-extras">
+                  {extrasText}
+                </span>
+              )}
+              <span className="export-card-line export-card-photos" data-testid="export-source-photo-privacy">
+                <MapPin aria-hidden /> <span>Photos stay exactly as imported, including any location they record.</span>
+              </span>
+            </>
+          )}
         </span>
       </button>
       {/* What goes with the editable project only when asked for (#2194): the author's own notes, off each time. */}
@@ -1216,6 +1242,7 @@ export function ExportModal() {
       {/* Content mode (#2403) travels with the editable project: turned on here, the editor shows at once what a client
           opening it will have. */}
       <div className="export-content-mode">
+        <SwitchRow checked={publishedOnly} onChange={setPublishedOnly} label="Published content only" hint="For a handoff: the editable project leaves out drafts, unused library files and the originals of cropped images, and removes where photos were taken." disabled={!!busy || !!reviewBusy} />
         <ContentModeSetting disabled={!!busy || !!reviewBusy} hint="For a client: the editable project opens with its design protected. Words, pictures, SEO and posts stay editable." />
       </div>
     </div>
@@ -1442,7 +1469,7 @@ export function ExportModal() {
                     <span className="export-blocker-text" id="export-draft-links-summary">
                       <strong>{draftLinks.length === 1 ? 'A link to a draft stops the website export.' : `${draftLinks.length} links to ${draftTargets === 1 ? 'a draft' : 'drafts'} stop the website export.`}</strong>{' '}
                       <span>
-                        Change {draftLinks.length === 1 ? 'it' : 'them'}, or publish {draftTargets === 1 ? 'the draft' : 'those drafts'}.{!blocked && ' The editable project can still be exported.'}
+                        Change {draftLinks.length === 1 ? 'it' : 'them'}, or publish {draftTargets === 1 ? 'the draft' : 'those drafts'}.{!blocked && (publishedOnly ? ' They stop the editable project with published content only too.' : ' The editable project can still be exported.')}
                       </span>
                     </span>
                     {/* Only a folded list has a disclosure, so nothing hidden can take focus. It sits before the list it opens. */}

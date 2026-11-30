@@ -2324,8 +2324,8 @@ export interface BuilderApi {
     pinVersion(id: string, pinned: boolean, workspaceKey: string): Promise<{ ok: boolean; message?: string }>;
     /** Delete saved version `id`, freeing what only it held. A pinned one is refused. */
     deleteVersion(id: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; freed?: number }>;
-    /** `notes`: its author asked for the brief or to-do list to go too. */
-    exportSource(format?: ExportFormat, notes?: ExportNotesConsent): Promise<ExportResult>;
+    /** `notes`: its author asked for the brief or to-do list to go too. With `publishedOnly`, only what the website publishes (#2140). */
+    exportSource(format?: ExportFormat, notes?: ExportNotesConsent, options?: { publishedOnly?: boolean }): Promise<ExportResult>;
     /**
      * Build the website. `published` is the IDs of the pages the author was shown as published: an export whose
      * snapshot would publish other pages stops instead, so a page shown as a draft is never published unseen. With `id`,

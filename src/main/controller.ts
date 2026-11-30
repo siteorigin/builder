@@ -89,7 +89,7 @@ import {
 } from '@shared/hosting';
 import { httpsGitTransport, type RemotePushTransport } from './remote/transport';
 import { listSnapshotFiles, SNAPSHOT_ROOT_FILES } from './project/snapshot-inventory';
-import { commitPublication, credentialProblem, projectPublication, publishedTree, treeOid, type PreparedPublication, type Projection, type PublicationStatus } from './publication';
+import { commitPublication, credentialProblem, projectPublication, projectPublishedOnly, publishedTree, treeOid, type PreparedPublication, type Projection, type PublicationStatus } from './publication';
 import { redactSecrets } from './sources/redact';
 import { sampleSource, sourceDraftState, syncSource, type SourceSampleResult, type SourceSyncResult } from './sources/sync';
 import { keptSyncResult, readSourceSyncStatus, SOURCE_SYNC_FILE, withSyncResult, writeSourceSyncStatus } from './sources/sync-status';
@@ -189,6 +189,25 @@ type CodeFileRefused = { ok: false; reason: CodeFileRefusal; message: string; ta
 
 /** Said with every editable project export: a statement, never a note to review, since nothing needs doing about it. */
 const PRIVATE_FILES_LEFT_OUT = 'Private files such as .env, keys and credentials were left out.';
+/** What a published-only editable export (#2140) says it left out. */
+const PUBLISHED_ONLY_LEFT_OUT = 'It holds only the published content: drafts, unused library files and the originals of cropped or rotated images were left out, and photos no longer say where they were taken.';
+
+/** How an editable project is exported: with `publishedOnly`, only what the website publishes (#2140). */
+export interface SourceExportOptions {
+  publishedOnly?: boolean;
+}
+
+/** Why an editable export asked for with options that make no sense was refused. */
+export const BAD_SOURCE_EXPORT_OPTIONS = 'The export options could not be read, so nothing was exported. Close the Export dialog and try again.';
+
+/** The editable export's options as the renderer sent them, or null when they are malformed (no option means the complete project). */
+export function sourceExportOptions(value: unknown): SourceExportOptions | null {
+  if (value === undefined || value === null) return {};
+  if (typeof value !== 'object' || Object.getPrototypeOf(value) !== Object.prototype) return null;
+  const { publishedOnly, ...rest } = value as Record<string, unknown>;
+  if (Object.keys(rest).length || (publishedOnly !== undefined && typeof publishedOnly !== 'boolean')) return null;
+  return publishedOnly ? { publishedOnly: true } : {};
+}
 
 const INSTANCE_ID = randomUUID();
 
@@ -6938,9 +6957,10 @@ export class Controller {
 
   /**
    * Export the editable project, choosing where. `notes`: its author asked for the brief or to-do list to go too
-   * (#2194); asked of an opening since closed, it never sends another's.
+   * (#2194); asked of an opening since closed, it never sends another's. With `publishedOnly`, only what the website
+   * publishes (#2140).
    */
-  async exportSource(format: ExportFormat = 'folder', notes?: ExportNotesConsent): Promise<ExportResult> {
+  async exportSource(format: ExportFormat = 'folder', notes?: ExportNotesConsent, options: SourceExportOptions = {}): Promise<ExportResult> {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.session;
@@ -6948,11 +6968,14 @@ export class Controller {
     // Before asking where to save it: files kept aside by an earlier export stop this one until the author decides.
     const leftover = await heldDraftAssetFiles(s!.dir);
     if (leftover.length) return { ok: false, message: heldDraftAssetsStop(leftover), warnings: [] };
+    // Published content only (#2140) leaves the drafts out, so links to them stop it before anything is asked.
+    const draftStop = options.publishedOnly ? draftLinksStop(s!.state) : null;
+    if (draftStop) return { ok: false, ...draftStop };
     const dest = await this.chooseExportTarget('source', format);
     if (!dest) return { ok: false, message: '', warnings: [] };
     if (typeof dest !== 'string') return { ok: false, message: dest.refused, warnings: [] };
     if (this.session !== s) return { ok: false, message: 'The project was closed before the export started.', warnings: [] };
-    return this.exportSourceTo(dest, format, notes);
+    return this.exportSourceTo(dest, format, notes, options);
   }
 
   /** Export the website, choosing where; with `id`, its stages are said and the author can call it off (#1891). */
@@ -7219,9 +7242,10 @@ export class Controller {
 
   /**
    * Export the editable project to `dest` (a new folder, or a ZIP file). Used by export and tests. Its brief and to-do
-   * list stay behind unless `privateNotes` asks for them (#2194).
+   * list stay behind unless `privateNotes` asks for them (#2194). With `publishedOnly` (#2140), the project handed over
+   * holds only what the website publishes (projectPublishedOnly), and the notes asked for besides.
    */
-  async exportSourceTo(dest: string, format: ExportFormat = 'folder', privateNotes?: ExportNotesChoice): Promise<ExportResult> {
+  async exportSourceTo(dest: string, format: ExportFormat = 'folder', privateNotes?: ExportNotesChoice, options: SourceExportOptions = {}): Promise<ExportResult> {
     const blocked = this.exportBlocked();
     if (blocked) return blocked;
     const s = this.session!;
@@ -7248,47 +7272,56 @@ export class Controller {
       if (theme) warn(installedThemeNote(theme));
       await settleServerHook(folder);
       await settlePageModules(folder);
+      // Published content only (#2140): no draft, no file the website leaves out, no photo that says where it was taken.
+      const clean = options.publishedOnly ? await timed('export.publishedOnly', () => projectPublishedOnly(folder, snap.state))() : null;
+      if (clean && !clean.ok) return { ok: false, message: clean.message, warnings: clean.warnings };
+      // The state the handed-over project's documents hold.
+      const handed = clean?.state ?? snap.state;
       // The exported source is the published site; its drafts are kept to edit but not built.
       const live = publishedState(snap.state);
       // The project handed over knows the addresses this export publishes, as this one does once it records them: added
-      // to the record the copied folder holds, which is the project's as it is on disk.
-      const record = withPublished(await copiedRecord(folder, snap.state.published), live, deliveredEntries(live));
+      // to the record the copied folder holds, which is the project's as it is on disk. A published-only copy starts a
+      // record of its own, naming no draft: the addresses earlier exports delivered are its redirects already.
+      const record = clean ? withPublished(undefined, handed, deliveredEntries(handed)) : withPublished(await copiedRecord(folder, snap.state.published), live, deliveredEntries(live));
       if (record) await fs.writeFile(join(folder, PUBLISHED_FILE), toJson(record));
+      // Its README and notices say what it has now: no drafts, no originals, no sources to sync.
+      if (clean) await finishExportedSource(folder, handed, starterNotice(), null);
       // The forms the published site shows that visitors cannot send, each leading to its settings.
       notes.push(...websiteFormNotes(snap.state));
       // A Site search the published site shows that would ask SearchSocket with no address that works (#1903).
       const searchFails = searchSocketNote(snap.state);
       if (searchFails) notes.push(searchFails);
       warn(...overlongHostRules(live).map(overlongRuleMessage));
-      warn(...draftSourceNotes(snap.state), ...sectionLinkWarnings(live), ...blankPageWarnings(live), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live), ...formNameWarnings(live), ...runtimeFontWarnings(live));
+      warn(...(clean ? [] : draftSourceNotes(snap.state)), ...sectionLinkWarnings(live), ...blankPageWarnings(live), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live), ...formNameWarnings(live), ...runtimeFontWarnings(live));
       // The library files only drafts use, which a build of the handoff would publish from static/ (#1450): held apart
       // just before it is delivered, once everything said about the copy's files has looked at them where they are.
-      const draftOnly = await timed('export.draftAssets', () => draftOnlyAssetFiles(folder, snap.state, snap.drafts ?? new Map()))();
+      // A published-only copy has none of them: they went with its drafts and its library's unused files.
+      const draftOnly = clean ? [] : await timed('export.draftAssets', () => draftOnlyAssetFiles(folder, snap.state, snap.drafts ?? new Map()))();
       const heldNote = heldDraftAssetsNote(snap.state, draftOnly);
       if (heldNote) warn(heldNote);
       // And the pictures cropped or turned images were made from (#1932), which a build would serve uncropped: held with
       // them, for an opening to put back. One only a draft uses is held as a draft's file already.
-      const sources = (await timed('export.editSources', () => editSourceFiles(folder, snap.state))()).filter((f) => !draftOnly.includes(f));
+      const sources = clean ? [] : (await timed('export.editSources', () => editSourceFiles(folder, snap.state))()).filter((f) => !draftOnly.includes(f));
       const sourcesNote = heldEditSourcesNote(snap.state, sources);
       if (sourcesNote) warn(sourcesNote);
-      warn(...(await missingEditSourceWarnings(folder, snap.state)));
-      for (const { file, route, draft, markdown } of withheldStaticFiles(folder, snap.state))
+      if (!clean) warn(...(await missingEditSourceWarnings(folder, snap.state)));
+      for (const { file, route, draft, markdown } of clean ? [] : withheldStaticFiles(folder, snap.state))
         warn(
           markdown
             ? `${file} is served at ${route} as the Markdown copy of the draft ${draft}, so a build of the exported project publishes it there. Remove or move the file before building.`
             : `${file} is served at ${route}, the address of the draft ${draft}, so a build of the exported project publishes it there. Remove or move the file before building.`
         );
-      const kept = locationKeptNote(await locatedPhotos(folder, snap.state));
+      const kept = clean ? locationRemovedNote(clean.located, 'The exported project') : locationKeptNote(await locatedPhotos(folder, snap.state));
       if (kept) warn(kept);
-      const keptMedia = mediaLocationKeptNote(await locatedMedia(folder, snap.state));
+      const keptMedia = clean ? mediaLocationRemovedNote(clean.mediaLocated, 'The exported project') : mediaLocationKeptNote(await locatedMedia(folder, snap.state));
       if (keptMedia) warn(keptMedia);
-      warn(...missingSourceWarnings(snap.state, await findMissingAssetFiles(folder, snap.state.assets.assets)));
+      warn(...missingSourceWarnings(handed, await findMissingAssetFiles(folder, handed.assets.assets)));
       const ownNotFound = ownNotFoundFileNote(folder);
       if (ownNotFound) warn(ownNotFound);
       // The handoff is never built here: a server hook of its own that leaves the site's out is only seen in a build.
       const ownHook = await ownServerHookNote(folder);
       if (ownHook) warn(ownHook);
-      await holdDraftAssets(folder, [...draftOnly, ...sources]);
+      if (!clean) await holdDraftAssets(folder, [...draftOnly, ...sources]);
       // Whoever receives it keeps it as it was delivered (#2405).
       await markHandover(folder);
       // Written once everything has looked over the copy: what was asked for goes out as the snapshot holds it.
@@ -7299,7 +7332,7 @@ export class Controller {
       await this.notePublished(s, live, warn);
       await this.listExported(s, snap.milestone, warn);
       this.recordExport(s, { kind: 'source', format, path: dest, revision: snap.revision, exportedAt: new Date().toISOString(), notes, ...(included ? { privateNotes: true as const } : {}) });
-      return { ok: true, path: dest, message: [format === 'zip' ? 'Source project exported as a ZIP file.' : 'Source project exported.', PRIVATE_FILES_LEFT_OUT, included].filter(Boolean).join(' '), warnings: notes.map((n) => n.message), notes, revision: snap.revision };
+      return { ok: true, path: dest, message: [format === 'zip' ? 'Source project exported as a ZIP file.' : 'Source project exported.', clean ? PUBLISHED_ONLY_LEFT_OUT : null, PRIVATE_FILES_LEFT_OUT, included].filter(Boolean).join(' '), warnings: notes.map((n) => n.message), notes, revision: snap.revision };
     }).finally(() => held.forEach((release) => release()));
   }
 

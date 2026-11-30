@@ -12,7 +12,7 @@ import { createStarterState } from '@catalogue/starters';
 import { explainBuildFailure } from '../../src/main/export';
 import { applyOperations } from '@engine/apply';
 import { publicationPlan } from '@generator/checks';
-import { browserCheckByHand, browserCheckHeadline, dialogFixes, dialogFixLines, draftEntriesSentence, entryCounts, exportedCounts, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText, uncheckedAddresses } from '../../src/renderer/src/lib/export-summary';
+import { browserCheckByHand, browserCheckHeadline, dialogFixes, dialogFixLines, draftEntriesSentence, editableExtrasText, entryCounts, exportedCounts, failedExportLayout, failedExportPage, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, publishedEntriesSentence, sampleContactsLine, sampleItemsText, uncheckedAddresses } from '../../src/renderer/src/lib/export-summary';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const entry = (collectionId: string, id: string, draft: boolean): EditOperation => ({ type: 'entry.create', collectionId, entryId: id, title: `Entry ${id}`, publishedAt: '2026-01-12', draft });
@@ -347,5 +347,34 @@ describe('what an export says of its browser check (#1890)', () => {
     expect(browserCheckByHand(check(2, 0, { basePath: '/studio' }), 'zip')).toBe('Unzip the file, serve the unzipped folder from a web server at /studio/, then open each page’s path after the server’s address in a browser to check that it shows its content.');
     expect(browserCheckByHand(check(2, 0, { nodeServer: true }), 'zip')).toBe('Unzip the file, start the server as its README.md says, then open each page’s path after the server’s address in a browser to check that it shows its content.');
     expect(browserCheckByHand(check(2, 0, { nodeServer: true, basePath: '/studio' }), 'folder')).toBe('Start the server as its README.md says, then open each page’s path after the server’s address in a browser to check that it shows its content.');
+  });
+});
+
+describe('what the complete editable project carries beyond the website (#2140)', () => {
+  const record = (id: string, extra: object = {}) => ({ id, name: id, file: `static/assets/${id}-1a2b3c4d.jpg`, mime: 'image/jpeg', bytes: 1, hash: 'h', kind: 'image' as const, createdAt: '2026-01-01T00:00:00.000Z', ...extra });
+  const project = () => {
+    const start = createStarterState('blank', 'Studio', false);
+    const { state } = applyOperations(start, [
+      { type: 'page.create', pageId: 'pg_a', title: 'Plans' },
+      { type: 'page.update', pageId: 'pg_a', draft: true },
+      { type: 'page.create', pageId: 'pg_b', title: 'More plans' },
+      { type: 'page.update', pageId: 'pg_b', draft: true },
+      { type: 'collection.create', collectionId: 'posts' },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_live', title: 'Out', publishedAt: '2026-01-01', draft: false },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_soon', title: 'Soon', publishedAt: '2026-01-02', draft: true }
+    ]);
+    state.assets.assets = {
+      a_used: record('a_used', { edit: { rotate: 90, source: { file: 'static/assets/used-0a0b0c0d.jpg', mime: 'image/jpeg', bytes: 1, hash: 'h', width: 1, height: 1 } } }),
+      a_spare: record('a_spare'),
+      a_font: record('a_font', { kind: 'font', mime: 'font/woff2' })
+    } as ProjectState['assets']['assets'];
+    return state;
+  };
+
+  it('counts drafts, unused library files and kept originals, and says nothing when there are none', () => {
+    expect(editableExtrasText(project(), { a_used: 2 })).toBe('Also includes 2 draft pages, 1 draft entry, 1 unused library file and the original of 1 cropped or rotated image.');
+    // Uses not counted yet say nothing of unused files; a font is never counted as unused.
+    expect(editableExtrasText(project(), undefined)).toBe('Also includes 2 draft pages, 1 draft entry and the original of 1 cropped or rotated image.');
+    expect(editableExtrasText(createStarterState('blank', 'Studio', false), {})).toBeNull();
   });
 });

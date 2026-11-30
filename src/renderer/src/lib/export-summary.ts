@@ -1,4 +1,4 @@
-import { hasArchivePages, type SiteEntry } from '@shared/collections';
+import { hasArchivePages, isDraftEntry, type SiteEntry } from '@shared/collections';
 import type { SeoFinding } from '@shared/seo';
 import type { Diagnostic, ExportBrowserCheck, ExportFormat, ExportLayoutTarget } from '@shared/api';
 import type { PageDoc, ProjectState } from '@shared/types';
@@ -286,4 +286,24 @@ export function failedExportLayout(result: { ok: boolean; layout?: ExportLayoutT
   const settings = state.collections[target.collectionId].settings;
   if (target.archive) return settings.archiveTemplate && hasArchivePages(settings) ? { ...target, label: `${settings.name} index layout` } : null;
   return sampleEntries(state, target.collectionId).some((e) => e.id === target.entryId) ? { ...target, label: `${settings.name} layout` } : null;
+}
+
+/**
+ * What the complete editable project carries that the website keeps back (#2140), said on its card before it is
+ * exported: draft pages and entries, library files nothing in the project's documents uses (code of the author's
+ * own may still use one by its path), and the originals cropped or rotated images keep. Null when it carries none.
+ */
+export function editableExtrasText(state: ProjectState, assetUsage: Readonly<Record<string, number>> | undefined): string | null {
+  const count = (n: number, one: string, many: string) => (n ? [`${n} ${n === 1 ? one : many}`] : []);
+  const draftPages = Object.values(state.pages).filter((p) => p.draft).length;
+  const draftEntries = Object.values(state.collections ?? {}).reduce((n, c) => n + Object.values(c.entries).filter((e) => isDraftEntry(e)).length, 0);
+  const assets = Object.values(state.assets.assets);
+  // A font is used by the styles, by its family, which no count of uses sees.
+  // Uses not counted yet are none known.
+  const unused = assetUsage ? assets.filter((a) => a.kind !== 'font' && !(assetUsage[a.id] > 0)).length : 0;
+  const originals = assets.filter((a) => !!a.edit).length;
+  const parts = [...count(draftPages, 'draft page', 'draft pages'), ...count(draftEntries, 'draft entry', 'draft entries'), ...count(unused, 'unused library file', 'unused library files'), ...(originals ? [`the original${originals === 1 ? '' : 's'} of ${originals} cropped or rotated image${originals === 1 ? '' : 's'}`] : [])];
+  if (!parts.length) return null;
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+  return `Also includes ${list}.`;
 }

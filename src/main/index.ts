@@ -14,7 +14,7 @@ import type { PreviewControlRequest, PreviewControlResult, PreviewControlSetting
 import { editorBackground, editorScheme } from '@shared/appearance';
 import { externalLink } from '@shared/links';
 import { parseImageEdit } from '@shared/image-edit';
-import { Controller, isInside, resourcesDir, suggestedProjectsFolder } from './controller';
+import { BAD_SOURCE_EXPORT_OPTIONS, Controller, isInside, resourcesDir, sourceExportOptions, suggestedProjectsFolder } from './controller';
 import { installedCatalogue, loadInstalledPacks, packPreview, packRoots } from './packs/installed';
 import { createPacksGate } from './packs/gate';
 import { createCloudProviders } from './cloud-providers';
@@ -1107,7 +1107,12 @@ function registerIpc() {
     typeof id === 'string' && typeof key === 'string' ? controller.deleteVersion(id, key) : { ok: false, message: 'That saved version is no longer there.' }
   );
   // Export builds from the project folder and needs the writer lock (spec 20).
-  handle('project:exportSource', (format?: unknown, notes?: unknown) => (readOnlyReason() ? { ok: false, message: readOnlyReason(), warnings: [] } : controller.exportSource(format === 'zip' ? 'zip' : 'folder', exportNotesConsent(notes))));
+  // A malformed choice of what goes out is refused, never read as the complete project (#2140).
+  handle('project:exportSource', (format?: unknown, notes?: unknown, options?: unknown) => {
+    const opts = sourceExportOptions(options);
+    if (!opts) return { ok: false, message: BAD_SOURCE_EXPORT_OPTIONS, warnings: [] };
+    return readOnlyReason() ? { ok: false, message: readOnlyReason(), warnings: [] } : controller.exportSource(format === 'zip' ? 'zip' : 'folder', exportNotesConsent(notes), opts);
+  });
   handle('project:exportStatic', (format?: unknown, published?: unknown, id?: unknown) =>
     readOnlyReason()
       ? { ok: false, message: readOnlyReason(), warnings: [] }
@@ -1202,7 +1207,10 @@ function registerIpc() {
   // Development-only hooks used by the end-to-end tests in place of native save dialogs.
   if (!app.isPackaged) {
     handle('test:exportStatic', (dest: string, format?: unknown) => controller.buildStaticTo(dest, format === 'zip' ? 'zip' : 'folder'));
-    handle('test:exportSource', (dest: string, format?: unknown) => controller.exportSourceTo(dest, format === 'zip' ? 'zip' : 'folder'));
+    handle('test:exportSource', (dest: string, format?: unknown, options?: unknown) => {
+      const opts = sourceExportOptions(options);
+      return opts ? controller.exportSourceTo(dest, format === 'zip' ? 'zip' : 'folder', undefined, opts) : { ok: false, message: BAD_SOURCE_EXPORT_OPTIONS, warnings: [] };
+    });
     // The publication history (#1154) has no window of its own yet: the export script prepares one to build it.
     handle('test:preparePublication', () => controller.preparePublication());
     handle('test:publicationStatus', () => controller.publicationStatus());
