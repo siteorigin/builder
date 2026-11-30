@@ -239,6 +239,15 @@ describe('Custom', () => {
     const merged = `User-agent: *\nDisallow: /\n${file.split('\n').slice(1).join('\n')}`;
     for (const p of ['/', '/studio-next/', '/admin/']) expect(mayFetch(merged, 'Googlebot', p), p).toBe(false);
     expect(mayFetch(merged, 'Googlebot', '/studio/about/')).toBe(true);
+    // Nothing else is opened: the default group holds only the site's own addresses.
+    expect(file.split('\n\n')[0]).toBe('User-agent: *\nAllow: /studio$\nAllow: /studio/\nAllow: /studio?');
+    // A preset that keeps some crawlers out still lets the others into the site alone.
+    const training = robots(policy(seoSite().state, { preset: 'block-ai-training' }))!;
+    expect(training.startsWith('User-agent: *\nAllow: /studio$\nAllow: /studio/\nAllow: /studio?\n\n')).toBe(true);
+    // Under a deeper sub-path, the whole of it.
+    const deep = seoSite().state;
+    deep.site.baseUrl = 'https://example.com/docs/handbook';
+    expect(robots(deep)).toBe('User-agent: *\nAllow: /docs/handbook$\nAllow: /docs/handbook/\nAllow: /docs/handbook?\n\nSitemap: https://example.com/docs/handbook/sitemap.xml\n');
     // At the root of its domain it is the robots.txt it always was.
     expect(robots(rootSite())).toBe('User-agent: *\nAllow: /\n');
   });

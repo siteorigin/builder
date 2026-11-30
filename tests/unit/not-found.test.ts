@@ -827,18 +827,22 @@ describe('exporting the not-found page', () => {
 
   it('#2291: under a sub-path, says the host rules and robots.txt work only at a root', () => {
     const all = ['_headers', '_redirects', 'vercel.json', 'robots.txt'];
-    const cloudflare = notFoundHostNote('/handbook', 'cloudflare', [], ['_headers', 'robots.txt']);
-    expect(cloudflare).toBe(
-      `${notFoundHostNote('/handbook', 'cloudflare')} Cloudflare Pages reads _headers only at the root of what it publishes: when the website goes into /handbook/ there, move it up to that root, or merge its lines into the file already there (its paths already include /handbook/). Crawlers read robots.txt only at the root of the domain (/robots.txt): merge its lines into the domain’s own robots.txt, and give each crawler group the domain’s own rules for that crawler too.`
+    const robots = 'Crawlers read robots.txt only at the root of the domain (/robots.txt): put it there, or merge its lines into the domain’s own robots.txt and give each crawler group the domain’s own rules for that crawler too.';
+    expect(notFoundHostNote('/handbook', 'cloudflare', [], ['_headers', 'robots.txt'])).toBe(
+      `${notFoundHostNote('/handbook', 'cloudflare')} Cloudflare Pages reads _headers only at the root of what it publishes: when the website goes into /handbook/ there, move it up to that root, or add its lines to the file already there, ahead of any catch-all rule (the rules SiteOrigin Builder writes there already name /handbook/). ${robots}`
     );
     // _redirects is named only when the site keeps old addresses, so only when the build has it.
-    expect(notFoundHostNote('/handbook', 'netlify', [], ['_headers', '_redirects', 'robots.txt'])).toContain('Netlify reads _headers and _redirects only at the root of what it publishes: when the website goes into /handbook/ there, move them up to that root, or merge their lines into the files already there (their paths already include /handbook/).');
-    // Vercel reads vercel.json, never _headers or _redirects.
+    const netlify = notFoundHostNote('/docs/handbook', 'netlify', [], ['_headers', '_redirects']);
+    expect(netlify).toContain('Netlify reads _headers and _redirects only at the root of what it publishes: when the website goes into /docs/handbook/ there, move them up to that root, or add their lines to the files already there, ahead of any catch-all rule (the rules SiteOrigin Builder writes there already name /docs/handbook/).');
+    expect(netlify).not.toContain('robots.txt');
+    // Vercel reads vercel.json, never _headers or _redirects, and its JSON is added to, never merged line by line.
     const vercel = notFoundHostNote('/handbook', 'vercel', [], all);
-    expect(vercel).toContain('Vercel reads vercel.json only at the root of what it publishes');
+    expect(vercel).toContain('Vercel reads vercel.json only at the root of what you deploy: when the website goes into /handbook/ there, put the file at that root, or add its headers and redirects to the vercel.json already there');
+    expect(vercel.endsWith(robots)).toBe(true);
     expect(vercel).not.toMatch(/_headers|_redirects|Netlify|Cloudflare/);
+    expect(notFoundHostNote('/handbook', 'vercel', [], ['_headers', '_redirects', 'robots.txt'])).toBe(`${notFoundHostNote('/handbook', 'vercel')} ${robots}`);
     // After the language note, which still says the page changes language.
-    expect(notFoundHostNote('/handbook', 'netlify', ['/ar/'], all)).toMatch(/never redirect to it\. Netlify reads _headers and _redirects .* give each crawler group the domain’s own rules for that crawler too\.$/);
+    expect(notFoundHostNote('/handbook', 'netlify', ['/ar/'], all).endsWith(`never redirect to it. ${notFoundHostNote('/handbook', 'netlify', [], all).slice(notFoundHostNote('/handbook', 'netlify').length + 1)}`)).toBe(true);
     // At the root of the domain every file is already where it is read.
     expect(notFoundHostNote('', 'cloudflare', [], all)).toBe(notFoundHostNote('', 'cloudflare'));
     expect(notFoundHostNote('/handbook', 'cloudflare', [], [])).toBe(notFoundHostNote('/handbook', 'cloudflare'));
@@ -847,9 +851,13 @@ describe('exporting the not-found page', () => {
   it('#2291: lists the files a built website has that are read only at a root', () => {
     const out = scratch('root-only-out');
     expect(rootOnlyFiles(out)).toEqual([]);
-    for (const name of ['_headers', 'robots.txt', 'index.html']) writeFileSync(join(out, name), 'x');
+    for (const name of ['_headers', 'vercel.json', 'robots.txt', 'index.html']) writeFileSync(join(out, name), 'x');
     mkdirSync(join(out, '_redirects'));
-    expect(rootOnlyFiles(out)).toEqual(['_headers', 'robots.txt']);
+    expect(rootOnlyFiles(out)).toEqual(['_headers', 'vercel.json', 'robots.txt']);
+    writeFileSync(join(out, '.nojekyll'), '');
+    rmSync(join(out, '_redirects'), { recursive: true });
+    writeFileSync(join(out, '_redirects'), 'x');
+    expect(rootOnlyFiles(out)).toEqual(['_headers', '_redirects', 'vercel.json', 'robots.txt']);
   });
 
   it('reads 404.html only as a plain file, and stops a build that has a 404.html of its own', async () => {

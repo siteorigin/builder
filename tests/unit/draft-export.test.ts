@@ -156,6 +156,20 @@ describe('exporting a project with a draft', () => {
     expect((c.snapshot()!.recentExports[0].notes ?? []).filter((n) => /404\.html/.test(n.message))).toEqual([]);
   });
 
+  it('#2291: a site under a sub-path says where its host rules and robots.txt go, and its robots.txt opens only the site', async () => {
+    const dir = temp('project');
+    const state = cleanSite();
+    state.site.baseUrl = 'https://books.example/handbook';
+    await (await ProjectSession.create(dir, state)).close();
+    const c = await open(dir);
+    const r = await c.buildStaticTo(join(temp('out'), 'site'));
+    expect(r.ok).toBe(true);
+    expect(r.hosting).toContain('Cloudflare Pages reads _headers only at the root of what it publishes: when the website goes into /handbook/ there');
+    expect(r.hosting).toContain('Crawlers read robots.txt only at the root of the domain (/robots.txt)');
+    expect(r.hosting).not.toContain('_redirects');
+    expect(readFileSync(join(r.path!, 'robots.txt'), 'utf8')).toBe('User-agent: *\nAllow: /handbook$\nAllow: /handbook/\nAllow: /handbook?\n\nSitemap: https://books.example/handbook/sitemap.xml\n');
+  });
+
   it('#1903: a Site search asking SearchSocket with no address is named after the forms, leading to Site search, in both exports', async () => {
     const dir = temp('project');
     const clean = cleanSite();

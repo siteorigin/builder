@@ -2811,13 +2811,16 @@ export function rootOnlyFiles(out: string): string[] {
  */
 function rootPlacementNote(base: string, host: RedirectHost, files: string[]): string {
   const rules = files.filter((name) => (host === 'vercel' ? name === VERCEL_CONFIG_FILE : name === '_headers' || name === '_redirects'));
-  const named = host === 'vercel' ? 'Vercel' : host === 'netlify' ? 'Netlify' : 'Cloudflare Pages';
-  const one = rules.length === 1;
   const parts: string[] = [];
-  if (rules.length)
-    parts.push(`${named} reads ${rules.join(' and ')} only at the root of what it publishes: when the website goes into ${base}/ there, move ${one ? 'it' : 'them'} up to that root, or merge ${one ? 'its' : 'their'} lines into the ${one ? 'file' : 'files'} already there (${one ? 'its' : 'their'} paths already include ${base}/).`);
+  const named = `the rules SiteOrigin Builder writes there already name ${base}/`;
+  if (host === 'vercel' && rules.length)
+    parts.push(`Vercel reads vercel.json only at the root of what you deploy: when the website goes into ${base}/ there, put the file at that root, or add its headers and redirects to the vercel.json already there (${named}).`);
+  else if (rules.length) {
+    const one = rules.length === 1;
+    parts.push(`${host === 'netlify' ? 'Netlify' : 'Cloudflare Pages'} reads ${rules.join(' and ')} only at the root of what it publishes: when the website goes into ${base}/ there, move ${one ? 'it' : 'them'} up to that root, or add ${one ? 'its' : 'their'} lines to the ${one ? 'file' : 'files'} already there, ahead of any catch-all rule (${named}).`);
+  }
   if (files.includes('robots.txt'))
-    parts.push(`Crawlers read robots.txt only at the root of the domain (/robots.txt): merge its lines into the domain’s own robots.txt, and give each crawler group the domain’s own rules for that crawler too.`);
+    parts.push(`Crawlers read robots.txt only at the root of the domain (/robots.txt): put it there, or merge its lines into the domain’s own robots.txt and give each crawler group the domain’s own rules for that crawler too.`);
   return parts.join(' ');
 }
 
