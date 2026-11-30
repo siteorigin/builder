@@ -1,7 +1,8 @@
 import type { CopyOnlyGrant, ProjectSnapshot } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import { isBinding, type ElementRef, type ProjectState } from '@shared/types';
-import { copyEditorOperationProblem } from '@shared/live/copy-editor';
+import { copyEditableField, copyEditorOperationProblem } from '@shared/live/copy-editor';
+import { isSyncedCollection } from '@shared/collections';
 import { shownOnceIn } from '@engine/slots';
 
 /**
@@ -55,12 +56,28 @@ export function copyEditablePropsOf(state: ProjectState, grant: CopyOnlyGrant, r
  * Why a copy editor's editor does not send this batch to the host, naming the operation, or null when it goes: every
  * operation must be one the host lets a copy editor make (shared/live/copy-editor.ts), to text or a property this
  * editor offers. What the host checks against the project as the edit would leave it (a link retargeted in rich text,
- * a picture removed) is the host's to refuse.
+ * a picture removed) is the host's to refuse. A page's search title and description, and the words and search text of
+ * an entry of a collection kept in the project (not synced from elsewhere), or of a draft the batch adds (#2187).
  */
 export function copyBatchProblem(state: ProjectState, grant: CopyOnlyGrant, operations: readonly EditOperation[]): { message: string; operationIndex: number } | null {
+  const created = new Set<string>();
   for (const [operationIndex, op] of operations.entries()) {
     const shape = copyEditorOperationProblem(op);
     if (shape) return { message: shape, operationIndex };
+    if (op.type === 'page.update') {
+      if (!own(state.pages, op.pageId)) return { message: 'A copy editor changes only the site’s own pages.', operationIndex };
+      continue;
+    }
+    if (op.type === 'entry.create' || op.type === 'entry.update') {
+      const collection = own(state.collections, op.collectionId);
+      if (!collection || isSyncedCollection(collection.settings)) return { message: 'A copy editor writes only the entries of the site’s own collections.', operationIndex };
+      const key = `${op.collectionId}\u0000${op.entryId}`;
+      if (op.type === 'entry.create') created.add(key);
+      else if (!own(collection.entries, op.entryId) && !created.has(key)) return { message: 'A copy editor changes only entries the collection has.', operationIndex };
+      const field = Object.keys(op.values ?? {}).find((name) => !copyEditableField(own(collection.settings.fields, name)));
+      if (field !== undefined) return { message: `Only the host can change “${(own(collection.settings.fields, field)?.label ?? field).slice(0, 60)}”.`, operationIndex };
+      continue;
+    }
     if (op.type !== 'node.setContent' && op.type !== 'instance.setProp') return { message: 'A copy editor changes only text and pictures.', operationIndex };
     const ref: ElementRef = { owner: op.owner, instancePath: [], nodeId: op.nodeId };
     if (op.type === 'node.setContent' && !copyEditableText(state, ref)) return { message: 'A copy editor changes only the written words of a text element on a page.', operationIndex };

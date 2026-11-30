@@ -10,12 +10,12 @@
  * operations were allowed to change, each still a value of the kind allowed. One refusal refuses the whole batch.
  */
 import type { EditOperation } from '@shared/ops';
-import type { ComponentDefinition, GraphNode, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
+import type { Collection, ComponentDefinition, EntryDoc, GraphNode, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { isImageBlock, isRichBlock, spanRuns, toRichText, type RichBlock } from '@shared/richtext';
 import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
 import { sameValue } from '@shared/same';
-import { copyEditorOperationProblem } from '@shared/live/copy-editor';
+import { copyEditableField, copyEditorOperationProblem } from '@shared/live/copy-editor';
 import { formDestinationProps } from './form-destinations';
 import { guestDestinationChange } from './guest-edits';
 import { bindingSites, type BindingSite } from './schema';
@@ -225,10 +225,44 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
   const editable = copyEditableLookup(before);
   // The values the operations may change, by page and element.
   const allowed = new Map<string, Map<string, Leaf[]>>();
+  // A page's search settings the operations may change, by page; an entry's details, by collection and entry; and
+  // the entries they add, by collection, in order.
+  const pageSeo = new Map<string, Set<string>>();
+  const entryFields = new Map<string, Set<string>>();
+  const created = new Map<string, string[]>();
   for (const [operationIndex, op] of operations.entries()) {
     const refuse = (message: string): CopyEditorRefusal => ({ message, operationIndex });
     const shape = copyEditorOperationProblem(op);
     if (shape) return refuse(shape);
+    if (op.type === 'page.update') {
+      if (!own(before.pages, op.pageId)) return refuse('A copy editor changes only the site’s own pages.');
+      const fields = pageSeo.get(op.pageId) ?? new Set<string>();
+      if (op.seoTitle !== undefined) fields.add('title');
+      if (op.description !== undefined) fields.add('description');
+      pageSeo.set(op.pageId, fields);
+      continue;
+    }
+    if (op.type === 'entry.create' || op.type === 'entry.update') {
+      const collection = own(before.collections, op.collectionId);
+      if (!collection) return refuse('A copy editor writes the entries of the site’s collections, and adds none.');
+      const entryId = op.entryId!;
+      const key = `${op.collectionId}\u0000${entryId}`;
+      if (op.type === 'entry.create') created.set(op.collectionId, [...(created.get(op.collectionId) ?? []), entryId]);
+      else if (!own(collection.entries, entryId) && !created.get(op.collectionId)?.includes(entryId)) return refuse('A copy editor changes only entries the collection has.');
+      const fields = entryFields.get(key) ?? new Set<string>();
+      for (const [k, v] of Object.entries(op)) {
+        if (v === undefined || k === 'type' || k === 'collectionId' || k === 'entryId' || k === 'draft') continue;
+        if (k !== 'values') fields.add(k);
+        else
+          for (const name of Object.keys(v as Record<string, unknown>)) {
+            const schema = own(collection.settings.fields, name);
+            if (!copyEditableField(schema)) return refuse(`Only the host can change “${(schema?.label ?? name).slice(0, 60)}”.`);
+            fields.add(`values.${name}`);
+          }
+      }
+      entryFields.set(key, fields);
+      continue;
+    }
     if (op.type !== 'node.setContent' && op.type !== 'instance.setProp') return refuse(COPY_ONLY);
     const page = treeOf(before, op.owner);
     const node = page ? own(page.nodes, op.nodeId) : undefined;
@@ -257,6 +291,11 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
   // styles, collections, the library, the brief.
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (key === 'pages') continue;
+    if (key === 'collections') {
+      const problem = collectionsProblem(before, after, entryFields, created);
+      if (problem) return refused(problem);
+      continue;
+    }
     const was = (before as unknown as Record<string, unknown>)[key];
     const now = (after as unknown as Record<string, unknown>)[key];
     if (key === 'site') {
@@ -273,7 +312,10 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
     if (!was || !now) return refused();
     if (was === now) continue;
     // A version in another language marked for review by the edit is the engine's doing, from the edits checked above (#2127).
-    if (!sameExcept(was, now, 'nodes', 'translationReview')) return refused();
+    if (!sameExcept(was, now, 'nodes', 'translationReview', 'seo')) return refused();
+    // A page's search title and description, where its operations changed them (#2187).
+    const seo = key.startsWith('page:') ? pageSeo.get(key.slice('page:'.length)) : undefined;
+    if (!sameValue((was as { seo?: unknown }).seo, (now as { seo?: unknown }).seo) && !(seo && changedOnly((was as { seo?: unknown }).seo, (now as { seo?: unknown }).seo, seo))) return refused();
     const nodeIds = new Set([...Object.keys(was.nodes), ...Object.keys(now.nodes)]);
     for (const nodeId of nodeIds) {
       const a = own(was.nodes, nodeId);
@@ -287,6 +329,76 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
   }
   const destination = guestDestinationChange(before, after);
   return destination ? refused(destination) : null;
+}
+
+/** A record's fields, or none for a value that is not one. */
+const fieldsIn = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+
+/** A record of settings, or none at all (an entry left with no search settings keeps no record of them). */
+const recordOrNone = (v: unknown) => v === undefined || fieldsIn(v) === v;
+
+/**
+ * Whether `now` differs from `was`, two records of text settings, only at `keys`, each of which holds text or
+ * nothing. A value that is not a record stays as it was.
+ */
+function changedOnly(was: unknown, now: unknown, keys: ReadonlySet<string>): boolean {
+  if (sameValue(was, now)) return true;
+  if (!recordOrNone(was) || !recordOrNone(now)) return false;
+  return sameExcept(fieldsIn(was), fieldsIn(now), ...keys) && [...keys].every((k) => fieldsIn(now)[k] === undefined || typeof fieldsIn(now)[k] === 'string');
+}
+
+/** The details of an entry a copy editor's operation names, as the entry stores them. */
+const ENTRY_LEAVES: Record<string, keyof EntryDoc> = { title: 'title', author: 'author', excerpt: 'excerpt', body: 'body', featuredImageAlt: 'featuredImageAlt' };
+
+/**
+ * Why a Copy Editor's batch left the site's collections other than as its operations allowed (#2187), or null when it
+ * did not: each collection's settings as they were, but for the entries it added put at the end of a hand-made order;
+ * no entry deleted; each entry changed only at the details its operations named; and each new entry one of theirs, a
+ * draft with nothing set but those details and what the engine gives every new entry (its address and date).
+ */
+function collectionsProblem(before: ProjectState, after: ProjectState, fields: ReadonlyMap<string, ReadonlySet<string>>, created: ReadonlyMap<string, readonly string[]>): string | null {
+  const ids = new Set([...Object.keys(before.collections), ...Object.keys(after.collections)]);
+  for (const cid of ids) {
+    const was = own(before.collections, cid);
+    const now = own(after.collections, cid);
+    if (!was || !now) return COPY_ONLY;
+    if (was === now) continue;
+    const made = created.get(cid) ?? [];
+    if (!sameExcept(was, now, 'settings', 'entries') || !sameExcept(was.settings, now.settings, 'entryOrder')) return COPY_ONLY;
+    const order = Array.isArray(was.settings.entryOrder) ? [...was.settings.entryOrder, ...made] : was.settings.entryOrder;
+    if (!sameValue(order, now.settings.entryOrder)) return COPY_ONLY;
+    for (const id of new Set([...Object.keys(was.entries), ...Object.keys(now.entries)])) {
+      const prior = own(was.entries, id);
+      const entry = own(now.entries, id);
+      if (!entry) return 'Only the host can delete an entry.';
+      if (prior === entry || (prior && sameValue(prior, entry))) continue;
+      const named = fields.get(`${cid}\u0000${id}`);
+      if (!named || (!prior && !made.includes(id))) return COPY_ONLY;
+      const problem = entryProblem(prior ?? freshEntry(entry), entry, named, now);
+      if (problem) return problem;
+    }
+  }
+  return null;
+}
+
+/** A new entry as the engine starts it, before any detail is written: a draft at the address and date it was given. */
+const freshEntry = (entry: EntryDoc): EntryDoc => ({ schemaVersion: entry.schemaVersion, id: entry.id, slug: entry.slug, title: entry.title, publishedAt: entry.publishedAt, draft: true, terms: {}, values: {}, body: [] });
+
+/** Why `now` differs from `was` other than at the details `named` (their words and search text), or null. */
+function entryProblem(was: EntryDoc, now: EntryDoc, named: ReadonlySet<string>, collection: Collection): string | null {
+  const leaves = Object.keys(ENTRY_LEAVES).filter((k) => named.has(k));
+  if (!sameExcept(was, now, ...leaves, 'seo', 'values')) return 'A copy editor writes an entry’s words and search text, and nothing else of it.';
+  const seo = new Set([...(named.has('seoTitle') ? ['title'] : []), ...(named.has('description') ? ['description'] : [])]);
+  if (!changedOnly(was.seo, now.seo, seo)) return 'Only the host can change how search engines treat an entry.';
+  const values = new Set([...named].filter((k) => k.startsWith('values.')).map((k) => k.slice('values.'.length)));
+  if (!sameValue(was.values, now.values) && !sameExcept(fieldsIn(was.values), fieldsIn(now.values), ...values)) return COPY_ONLY;
+  // Each field written holds words of its own kind, as its collection describes it.
+  for (const name of values) {
+    const v = fieldsIn(now.values)[name];
+    const schema = own(collection.settings.fields, name);
+    if (v !== undefined && !(schema?.type === 'richtext' ? Array.isArray(v) : typeof v === 'string')) return COPY_ONLY;
+  }
+  return null;
 }
 
 /**
