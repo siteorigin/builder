@@ -204,10 +204,10 @@ export function defaultArchiveDescription(state: Pick<ProjectState, 'site' | 'pa
   return fillWords(words.archiveTermDescription, { ...fills, term: label, grouping: groupingName(collection, term.taxonomy) });
 }
 
-/** Whether an archive asks search engines not to list it: only a tag's archive can, by its tag's own setting. */
+/** Whether an archive asks search engines not to list it, by its term's own setting. An index has no such setting. */
 export function archiveNoindex(state: Pick<ProjectState, 'collections'>, archive: Pick<ArchivePage, 'collectionId' | 'term'>): boolean {
   const term = archive.term;
-  if (!term || term.taxonomy !== 'tags') return false;
+  if (!term) return false;
   const collection = Object.hasOwn(state.collections ?? {}, archive.collectionId) ? state.collections[archive.collectionId] : undefined;
   const found = collection ? archiveTerms(collection, term.taxonomy).find((t) => t.id === term.id) : undefined;
   const stored = found ? collection!.settings.taxonomies?.[term.taxonomy]?.terms?.[found.id] : undefined;

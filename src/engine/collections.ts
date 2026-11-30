@@ -154,6 +154,22 @@ function refuseSlugTaken(state: ProjectState, c: Collection, slug: string, entry
 }
 
 /**
+ * Why the entry can't have the slug `input` (as typed: "Spring Sale" is "spring-sale"), in the words `entry.update`
+ * refuses it with, or null: what an Address field shows beside itself before anything is sent.
+ */
+export function entrySlugProblem(state: ProjectState, collectionId: string, entryId: string, input: string): string | null {
+  try {
+    const c = getCollection(state, collectionId);
+    const entry = getEntry(c, entryId);
+    const slug = explicitSlug(input);
+    if (slug !== entry.slug) refuseSlugTaken(state, c, slug, entry.id);
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+}
+
+/**
  * Refuses an address for collection `collectionId`'s pages where an archive's could not have theirs: one inside
  * another collection's archive folders, or, when it has an archive (`archive`), one whose own archive folders
  * (`folders`: `page/`, `category/`, `tag/` and its own groupings', see archiveFolders) already hold a page, an old
@@ -447,7 +463,7 @@ function normalizeTaxonomies(
       const kept = Object.hasOwn(previous, id) && Object.hasOwn(previous[id]?.terms ?? {}, termId) ? previous[id].terms[termId]?.description : undefined;
       const description = term.description !== undefined ? descriptionOf(term.description) : typeof kept === 'string' ? descriptionOf(kept) : undefined;
       const keptTerm = Object.hasOwn(previous, id) && Object.hasOwn(previous[id]?.terms ?? {}, termId) ? previous[id].terms[termId] : undefined;
-      out[id].terms[termId] = { label, ...(description ? { description } : {}), ...((term.noindex ?? keptTerm?.noindex) === true && id === 'tags' ? { noindex: true as const } : {}) };
+      out[id].terms[termId] = { label, ...(description ? { description } : {}), ...((term.noindex ?? keptTerm?.noindex) === true ? { noindex: true as const } : {}) };
     }
   }
   return out;
@@ -933,9 +949,7 @@ export function collectionUpdate(state: ProjectState, op: Op<'collection.update'
     const kind = taxonomyId === 'categories' ? 'category' : taxonomyId === 'tags' ? 'tag' : `${t?.label ?? taxonomyId} term`;
     if (!t) fail(`${name} has no grouping "${taxonomyId.slice(0, 60)}".`);
     if (!terms || !Object.hasOwn(terms, termId)) fail(`${name} has no ${kind} "${termId.slice(0, 60)}".`);
-    if (description === undefined && noindex === undefined) fail(`Say what to change about the ${kind}: its description${taxonomyId === 'tags' ? ', or whether search engines may list it' : ''}.`);
-    // Only a tag's archive can ask search engines not to list it (see archiveNoindex).
-    if (noindex !== undefined && taxonomyId !== 'tags') fail(`Only a tag's archive can ask search engines not to list it, not a ${kind}'s.`);
+    if (description === undefined && noindex === undefined) fail(`Say what to change about the ${kind}: its description, or whether search engines may list it.`);
     const next = { ...terms[termId] };
     if (description !== undefined) {
       const text = descriptionOf(description);

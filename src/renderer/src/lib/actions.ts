@@ -15,13 +15,14 @@ import { missingSectionLinks } from '@generator/checks';
 import { api, applyOps, claimRefusals, commitOps, confirmDialog, copyTextAction, SAID_ELSEWHERE, setEditorOpener, setPageOpener, getState, inspectorFocusRequest, leaveSeoView, saveLocal, setState, toast, undoAction, useStore, type ConfirmDetail, type Modal, type PostTextAt, type RemoteAiPin, type State } from '../store';
 import { activeWorkspace, canvasCovered, panelAfterSeo } from './workspace';
 import { focusInspector } from './inspector-focus';
-import { sameSubject, seoDocument } from './seo-view';
+import { sameSubject, seoDocument, type SeoViewSubject } from './seo-view';
+import { leaveField } from './leave-field';
 import { postAt, postWorkspace } from './posts';
 import { withTypedSeo, type TypedSeo } from './seo-preview';
 import type { SeoSubject } from '@shared/seo';
 import { imageDropOps, imageInsertOps, type ImageTarget } from './image-drop';
 import { flushOpenPost, saveOpenPost, savePostIfOpen } from './post-draft';
-import { EARLIER_MS, appliesLanded, trackApply, within, type ApplyOutcome } from './pending';
+import { EARLIER_MS, appliesLanded, refusedWithin, trackApply, within, type ApplyOutcome } from './pending';
 import { keepUnshownLinks, storedEdit } from './richtext';
 import { linkShown } from '@shared/archives';
 import { COPYRIGHT_PROP, keptCopyrightYear, shownCopyright } from '@shared/site-name';
@@ -1709,6 +1710,91 @@ function panelShowingCanvas(s: State): State['leftTab'] {
   if (s.leftTab !== 'seo') return 'pages';
   const back = panelAfterSeo() as State['leftTab'];
   return canvasCovered(activeWorkspace({ ...s, leftTab: back })) ? 'pages' : back;
+}
+
+/** Whether the SEO view's open button leads to a collection's own index layout on the canvas. */
+function seoIndexLayout(s: State, subject: SeoViewSubject): boolean {
+  if (subject.kind !== 'archive' || subject.term || contentMode(s.snapshot)) return false;
+  const st = s.snapshot?.state;
+  const settings = st && Object.hasOwn(st.collections ?? {}, subject.collectionId) ? st.collections[subject.collectionId].settings : undefined;
+  return !!settings?.archiveTemplate && hasArchivePages(settings);
+}
+
+/**
+ * What the SEO view's open button says for the document shown, or null where there is none: a project open read-only,
+ * or a live session's guest. A page, an entry and a collection's own index layout open in the editor; any other index,
+ * and a term's archive (whose layout is the index's, shown at another address), open their collection.
+ */
+export function seoOpenLabel(s: State, subject: SeoViewSubject): 'Open in editor' | 'Open collection' | null {
+  if (!s.snapshot || s.snapshot.readOnly || isRemoteShell(s)) return null;
+  return subject.kind !== 'archive' || seoIndexLayout(s, subject) ? 'Open in editor' : 'Open collection';
+}
+
+/**
+ * Open what the SEO view shows where it is edited. What is being typed in the view (`root`) is saved first: text that
+ * can't be saved keeps the view as it is, with the field saying why, and anything the author goes to while the save
+ * runs takes its place. A collection's list or default index is only opened, never given a layout.
+ */
+export async function openFromSeoView(subject: SeoViewSubject, root: HTMLElement | null): Promise<void> {
+  const start = getState();
+  const workspaceKey = start.snapshot?.workspaceKey;
+  const here = (s: State) => s.snapshot?.workspaceKey === workspaceKey && activeWorkspace(s) === 'seo' && sameSubject(s.seoSubject, subject);
+  if (!here(start)) return;
+  // Away and back again is a change of mind too, and so is typing on in the view while the save runs.
+  let moved = false;
+  const off = useStore.subscribe((s) => {
+    if (!here(s)) moved = true;
+  });
+  const typed = () => (moved = true);
+  const still = () => !moved && here(getState()) && !getState().modal && !document.querySelector('[role="dialog"][aria-modal="true"]');
+  const refused = () => {
+    const kept = root && refusedWithin(root);
+    // Text too long to save is held by its field alone, never sent.
+    const long = kept ? null : root?.querySelector<HTMLElement>('[data-too-long]');
+    if (!kept && !long) return false;
+    toast(`${kept ? `${kept.message} Correct it` : 'Something you typed is too long to save. Shorten it'} or press Escape in it, then open this again.`, 'error');
+    (kept ? kept.field : long!).focus();
+    return true;
+  };
+  let cancelled = false;
+  try {
+    leaveField(root);
+    root?.addEventListener('input', typed);
+    const landed = (await appliesLanded()) as PromiseSettledResult<ApplyOutcome>[];
+    // A field hears its refusal after the change does.
+    await new Promise((r) => setTimeout(r));
+    // A save the project refused has said why: the view stays on it.
+    if (!still() || refused() || landed.some((r) => r.status === 'rejected' || !r.value.ok)) return;
+    if (subject.kind === 'entry' && getState().post?.entryId !== subject.entryId) {
+      // The post the writer holds is saved whole before another takes its place, as the command menu does.
+      const saved = (await saveOpenPost()) && (await flushOpenPost());
+      if (!still()) return;
+      if (!saved) return toast('The entry you are writing has a change that is not saved yet, so it stays open. See the note beside it.', 'error');
+    }
+    const now = getState();
+    if (!now.snapshot || !seoDocument(now.snapshot.state, subject)) return;
+    if (subject.kind === 'page') {
+      setMode('edit');
+      selectPage(subject.pageId);
+    } else if (subject.kind === 'entry') {
+      setState({ leftTab: 'posts', post: { collectionId: subject.collectionId, entryId: subject.entryId }, postView: 'write', postReveal: null, mode: 'edit' });
+    } else if (seoIndexLayout(now, subject)) {
+      showArchiveLayout(subject.collectionId);
+    } else {
+      // It may save the writer's entry first: asked to go elsewhere meanwhile, it doesn't.
+      await openCollectionList(subject.collectionId, () => !(cancelled = !still()));
+    }
+  } finally {
+    off();
+    root?.removeEventListener('input', typed);
+  }
+  // The button went with the view: focus goes to the rail, on the panel now showing.
+  if (cancelled) return;
+  requestAnimationFrame(() => {
+    const s = getState();
+    const tab = s.leftTab;
+    if (s.snapshot?.workspaceKey === workspaceKey && tab && tab !== 'seo') document.querySelector<HTMLElement>(`.rail [data-rail="${CSS.escape(tab)}"]`)?.focus();
+  });
 }
 
 /**

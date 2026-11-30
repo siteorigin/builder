@@ -193,6 +193,24 @@ describe('a collection’s archive pages when found or shared', () => {
     expect(() => run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns' } })).toThrow(/Say what to change/);
   });
 
+  it('let a category archive leave search engines, the sitemap and the graph', () => {
+    const category = '/blog/category/news/';
+    const other = '/blog/category/craft/';
+    let s = blog();
+    expect(files(s).get('static/sitemap.xml')).toContain(`https://example.com${category}`);
+    s = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', noindex: true } });
+    const out = files(s);
+    expect(out.get(route(category))).toContain('<meta name="robots" content="noindex" />');
+    expect(graph(out.get(route(category))!)).toBeNull();
+    expect(out.get('static/sitemap.xml')).not.toContain(category);
+    // Only the one asked for.
+    expect(out.get(route(other))).not.toContain('name="robots"');
+    expect(out.get('static/sitemap.xml')).toContain(`https://example.com${other}`);
+    s = run(s, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'categories', termId: 'news', noindex: false } });
+    expect(s.collections.posts.settings.taxonomies.categories.terms.news.noindex).toBeUndefined();
+    expect(files(s).get('static/sitemap.xml')).toContain(category);
+  });
+
   it('hold a tag description typed while the AI ran, and take noindex in the groupings of a new collection', () => {
     const s = run(blog(), { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'tags', label: 'Kilns', termId: 'kilns' }, { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns', description: 'Old.' } });
     const typed: EditOperation = { type: 'collection.update', collectionId: 'posts', termSearch: { taxonomyId: 'tags', termId: 'kilns', description: 'New.' } };

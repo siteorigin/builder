@@ -277,7 +277,7 @@ function archiveRefusal(ops: readonly EditOperation[], grant: Extract<Collection
   if (isSyncedCollection(c.settings)) return syncedRefusal(c.settings.name);
   if (!ops.length) return 'The archive tool sent nothing to change.';
   const term = grant.term;
-  const refused = 'The archive tool may change only the one index or archive it was asked to: its description and its name.';
+  const refused = `The archive tool may change only the one index or archive it was asked to: ${term ? 'its description, whether search engines may list it, and its name' : 'its description and its name'}.`;
   const allowed = term ? ['termSearch'] : ['description', 'name'];
   // At most one of each, as the tool sends them.
   if (ops.length > 2 || ops.filter((o) => o.type === 'collection.update').length > 1 || ops.filter((o) => o.type === 'collection.renameTerm').length > 1) return refused;
