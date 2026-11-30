@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent, type FocusEvent, type KeyboardEvent, type PointerEvent } from 'react';
 import { ArrowRight, CircleAlert, Folder, FolderOpen, Moon, Pin, Plus, Search, Settings, Sun, Users, X } from 'lucide-react';
 import type { RecentProject, TrustRequest } from '@shared/api';
 import { api, errorText, getState, memoryRelease, restoreLayout, setState, toast, useStore, whenThemesReady } from './store';
@@ -18,6 +18,7 @@ import { RecentPreviewIntent } from './lib/recent-preview-intent';
 import starterRoom from './assets/starter-room.webp';
 import './Welcome.css';
 import { prefetchKeptPage, releaseKeptPage } from './lib/kept-page';
+import { droppedProject, isFileDrag } from './lib/welcome-drop';
 
 export function BrandMark() {
   return (
@@ -138,6 +139,8 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
   // A project to trust before it opens, with the missing entry it was chosen for (Find folder…), if any.
   const [trust, setTrust] = useState<(TrustRequest & { replaces?: string }) | null>(null);
   const [opening, setOpening] = useState<string | null>(null);
+  // A project folder or ZIP file being dragged over the window, which a drop opens (#2406).
+  const [dropping, setDropping] = useState(false);
   const [filter, setFilter] = useState('');
   const filterInput = useRef<HTMLInputElement>(null);
   const filterSeen = useRef(false);
@@ -256,7 +259,7 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     if (!document.activeElement || document.activeElement === document.body) cardOf(moved)?.parentElement?.querySelector<HTMLElement>('.pin')?.focus();
   }, [recents]);
 
-  const open = async (dir?: string, opts?: { folder?: boolean; replaces?: string }) => {
+  const open = async (dir?: string, opts?: { folder?: boolean; replaces?: string; dropped?: boolean }) => {
     // One open at a time: a second request must not clear the busy state of the first, or race it in the main process.
     // The disabled buttons show it; this also stops the Open project menu command, which no button state reaches.
     if (openingRef.current) return;
@@ -540,8 +543,33 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     );
   };
 
+  // A drop opens a project as Open project… does, only while Welcome could start one: nothing on its way, no dialog up.
+  const takesDrop = () => !openingRef.current && !covered && openDialogs.length === 0;
+  const dragInto = (e: DragEvent<HTMLElement>) => {
+    if (!isFileDrag(e.dataTransfer.types)) return;
+    // Never the browser's own drop, which would try to show the file in the window.
+    e.preventDefault();
+    const takes = takesDrop();
+    e.dataTransfer.dropEffect = takes ? 'copy' : 'none';
+    if (takes !== dropping) setDropping(takes);
+  };
+  const dragOut = (e: DragEvent<HTMLElement>) => {
+    // Out of the window, or the drag called off: not when it only passes over the cue's own text.
+    if (!e.relatedTarget || !e.currentTarget.contains(e.relatedTarget as Node)) setDropping(false);
+  };
+  const drop = (e: DragEvent<HTMLElement>) => {
+    if (!isFileDrag(e.dataTransfer.types)) return;
+    e.preventDefault();
+    setDropping(false);
+    if (!takesDrop()) return;
+    const chosen = droppedProject([...e.dataTransfer.files].map((f) => api.pathForFile(f)));
+    if (!chosen) return;
+    if ('message' in chosen) toast(chosen.message, 'error');
+    else void open(chosen.path, { dropped: true });
+  };
+
   return (
-    <div className="welcome" hidden={covered || undefined}>
+    <div className="welcome" hidden={covered || undefined} onDragEnter={dragInto} onDragOver={dragInto} onDrop={drop}>
       <aside className="welcome-side drag">
         <div className="brand">
           <BrandMark />
@@ -783,6 +811,16 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       {/* Drawn over the window, not inside Welcome: they go with it while the outline covers it, a project having
           arrived from them (or, from a card, before either could have been asked for). */}
       {creating && !covered && <NewProjectModal onClose={() => setCreating(false)} />}
+      {/* Over the whole window, so the side rail (a title bar to the system) takes the drop too, and children never flicker it. */}
+      {dropping && (
+        <div className="welcome-drop no-drag" onDragLeave={dragOut}>
+          <div className="welcome-drop-card" aria-hidden="true">
+            <FolderOpen size={28} />
+            <strong>Drop to open</strong>
+            <span>A project folder, or the ZIP file it came in</span>
+          </div>
+        </div>
+      )}
       {trust && !covered && (
         <TrustProjectModal project={trust} onClose={() => setTrust(null)} />
       )}

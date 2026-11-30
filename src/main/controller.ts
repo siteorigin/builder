@@ -1882,11 +1882,11 @@ export class Controller {
    * Open a project folder, or a project ZIP file (#263). With no path, the author chooses one (`folder`: a folder).
    * `replaces` is the missing recent entry the author is finding this project for (#217): see addRecent.
    */
-  open(dirArg?: string, opts: { folder?: boolean; replaces?: string } = {}): Promise<OpenResult> {
+  open(dirArg?: string, opts: { folder?: boolean; replaces?: string; dropped?: boolean } = {}): Promise<OpenResult> {
     return timed('controller.open', () => this.openNow(dirArg, opts), (r) => ({ ok: r?.ok ?? false }))();
   }
 
-  private async openNow(dirArg: string | undefined, opts: { folder?: boolean; replaces?: string }): Promise<OpenResult> {
+  private async openNow(dirArg: string | undefined, opts: { folder?: boolean; replaces?: string; dropped?: boolean }): Promise<OpenResult> {
     // Called off from the start, so a window that goes while its picker is up never gets a ZIP file unpacked for it.
     const abort = new AbortController();
     this.openAborts.add(abort);
@@ -1895,7 +1895,7 @@ export class Controller {
     const warm = this.takeWarm(dirArg, opts);
     // Every exit is a structured result: a thrown error would reject the IPC call and leave the Welcome screen busy.
     try {
-      return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces, warm);
+      return await this.openChosen(dirArg, opts.folder === true, abort, opts.replaces, warm, opts.dropped === true);
     } catch (e) {
       return { ok: false, message: openFailure(e, dirArg) ?? `Could not open the project: ${(e as Error).message}` };
     } finally {
@@ -1905,7 +1905,7 @@ export class Controller {
     }
   }
 
-  private async openChosen(dirArg: string | undefined, folder: boolean, abort: AbortController, replaces?: string, warm?: WarmRuntime | null): Promise<OpenResult> {
+  private async openChosen(dirArg: string | undefined, folder: boolean, abort: AbortController, replaces?: string, warm?: WarmRuntime | null, dropped = false): Promise<OpenResult> {
     let dir = dirArg;
     if (!dir) {
       const win = this.getWindow();
@@ -1921,7 +1921,8 @@ export class Controller {
     }
     if (!existsSync(join(dir, MANIFEST_FILE))) {
       // A chosen folder that is not a project is most often one beside it: the project is named and offered (#1433).
-      if (dirArg === undefined) return { ok: false, ...(await notAProject(dir)) };
+      // A folder or file dropped on Welcome (#2406) was chosen too, by hand rather than in the picker.
+      if (dirArg === undefined || dropped) return { ok: false, ...(await notAProject(dir)) };
       return { ok: false, message: projectNotFound(dir) };
     }
     // A project reached through a link (macOS: /var is /private/var) is opened by its real path. Trust is never

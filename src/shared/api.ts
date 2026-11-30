@@ -2094,8 +2094,10 @@ export interface BuilderApi {
      * Linux). `replaces` is a missing recent entry's folder: once the chosen project opens, the entry is dropped if it
      * listed the same project (#217). Pass it on to trustAndOpen when the project asks for trust first. A chosen folder
      * that is not a project comes back with `nearby` when a project beside it is the one most likely meant (#1433).
+     * `dropped`: `dir` was dragged onto Welcome (#2406), so it was chosen by hand, and a folder or file that is not a
+     * project is answered as one chosen in the picker is, rather than as a listed project that has gone.
      */
-    open(dir?: string, opts?: { folder?: boolean; replaces?: string }): Promise<{ ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject; damaged?: DamagedProject }>;
+    open(dir?: string, opts?: { folder?: boolean; replaces?: string; dropped?: boolean }): Promise<{ ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject; damaged?: DamagedProject }>;
     /**
      * The picture kept of the first page of the project at `dir` (#1766), as it is on disk, to have ready while it
      * opens: shown only once the opening's snapshot names it (`keptPage`). Asking also begins the check of it.
