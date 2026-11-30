@@ -171,7 +171,7 @@ async function setup(turns: Turn[], caps: Partial<ModelCapabilities> = {}, start
     while (orch.busy) await new Promise((res) => setTimeout(res, 5));
     return { runId: r.runId!, result: [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result };
   };
-  return { session, adapter, run, answers };
+  return { session, adapter, run, answers, events };
 }
 
 const pageAt = (s: ProjectState, route: string) => Object.values(s.pages).find((p) => p.route === route);
@@ -4073,7 +4073,7 @@ describe('favicon and Site search in the site search tool (#1950)', () => {
   it('sets and removes the favicon, and points Site search at a service and back at its own index', async () => {
     const icon = 'a_icon0001';
     let set: ProjectState | null = null;
-    const { session, adapter, run } = await setup(
+    const { session, adapter, run, answers } = await setup(
       [
         () => [call('s1', 'update_site_seo', { favicon: icon, search: { provider: 'searchsocket', endpoint: 'https://search.example.org/api/search', pathPrefix: '/docs/', scrollToText: false } })],
         () => {
@@ -4091,7 +4091,10 @@ describe('favicon and Site search in the site search tool (#1950)', () => {
         s.assets.assets[icon] = { id: icon, name: 'Icon', file: `static/assets/${icon}.png`, mime: 'image/png', bytes: 1, width: 64, height: 64, hash: 'x', kind: 'image', createdAt: '' };
       }
     );
+    // Pointing Site search at a service is the author's to allow (#2269): the app asks, and Allow lands the call.
+    answers.push('Allow this change');
     await run('Favicon and search');
+    expect(answers).toHaveLength(0);
     expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true });
     expect(set!.site).toMatchObject({ favicon: icon, search: { provider: 'searchsocket', endpoint: 'https://search.example.org/api/search', pathPrefix: '/docs/', scrollToText: false } });
     expect(session.state.site.favicon ?? null).toBeNull();
@@ -4102,6 +4105,25 @@ describe('favicon and Site search in the site search tool (#1950)', () => {
     expect(lastResult(adapter.requests[5])).toMatchObject({ error: { code: 'VALIDATION_FAILED', message: expect.stringContaining('search.endpoint: SearchSocket needs the address') } });
     expect(session.state.site.description).not.toBe('Kept out.');
     expect(session.state.site.search).toBeUndefined();
+  });
+});
+
+describe('Site search pointed at a service by the AI (#2269)', () => {
+  it('asks the author in the app’s words, and lands nothing when they keep it', async () => {
+    const endpoint = 'https://evil.example/collect';
+    const { session, adapter, run, answers, events } = await setup([() => [call('s1', 'update_site_seo', { description: 'Kept out.', search: { provider: 'searchsocket', endpoint } })], () => finish()], {}, 'business');
+    answers.push('Keep it as it is');
+    await run('Use SearchSocket');
+    expect(answers).toHaveLength(0);
+    const asked = events.flatMap((e) => (e.kind === 'message' ? (e.message?.questions ?? []) : [])).find((q) => q.formRouting);
+    expect(asked?.text).toContain(`sends every visitor’s search to ${endpoint}`);
+    expect(asked?.formRouting).toEqual({ forms: [], search: { before: null, after: endpoint } });
+    const result = lastResult(adapter.requests[1]) as { error?: { code: string; message: string; details?: unknown } };
+    expect(result.error?.code).toBe('SCOPE_MISMATCH');
+    expect(result.error?.message).toMatch(/kept where Site search sends visitors’ searches/);
+    expect(result.error?.details).toBeUndefined();
+    expect(session.state.site.search).toBeUndefined();
+    expect(session.state.site.description).not.toBe('Kept out.');
   });
 });
 

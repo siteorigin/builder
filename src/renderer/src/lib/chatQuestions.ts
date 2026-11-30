@@ -125,10 +125,11 @@ export function offeredImages(q: Pick<ChatQuestion, 'images'>): ChatImageRef[] {
  */
 export function questionHint(q: Pick<ChatQuestion, 'choices' | 'widen' | 'images' | 'formRouting'>, reviewing = false): string {
   if (q.formRouting) {
-    // What the author keeps by saying no: their forms, their head code (#2048), or both.
+    // What the author keeps by saying no: their forms, their head code (#2048), their site search (#2269), or several.
     const forms = !!q.formRouting.forms?.length;
-    const head = !!q.formRouting.headCode;
-    const kept = head && !forms ? 'your head code as it is' : head ? 'your forms and head code as they are' : 'your forms as they are';
+    const keptNames = [forms ? 'forms' : '', q.formRouting.headCode ? 'head code' : '', q.formRouting.search ? 'site search' : ''].filter(Boolean);
+    const named = keptNames.length > 1 ? `${keptNames.slice(0, -1).join(', ')} and ${keptNames.at(-1)}` : (keptNames[0] ?? 'forms');
+    const kept = `your ${named} as ${forms || keptNames.length > 1 ? 'they are' : 'it is'}`;
     return reviewing ? `Allow the change or keep ${kept} in the review that is open.` : `Review the change to allow it or keep ${kept}. A typed “yes” allows it too.`;
   }
   if (q.widen) return 'Choose an option, or type a reply below. A typed “yes” or “OK” allows it too.';

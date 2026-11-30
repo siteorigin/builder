@@ -170,12 +170,12 @@ describe('head code changes', () => {
 
   it('are asked about in the app’s words, with the markup whole for its dialog', () => {
     const head = headCodeChange(site(META), site(`${META}${SCRIPT}`))!;
-    const q = formRoutingQuestion([], head);
+    const q = formRoutingQuestion([], { headCode: head });
     expect(q.text).toMatch(/^Let the assistant change your site’s head code\? The site’s head code changes\. Code in it runs on every page of the published website/);
     expect(q.choices).toEqual(['Keep it as it is', 'Allow this change']);
-    expect(formRoutingPrompt([], head)).toEqual({ forms: [], headCode: { before: META, after: `${META}${SCRIPT}` } });
+    expect(formRoutingPrompt([], { headCode: head })).toEqual({ forms: [], headCode: { before: META, after: `${META}${SCRIPT}` } });
     expect(q.allow).toBe(q.choices[1]);
-    expect(formRoutingRefusal([], head)).toBe('Only the user can allow a change to the site’s head code: code in it runs on every page of the published website. Nothing in this batch was applied.');
+    expect(formRoutingRefusal([], { headCode: head })).toBe('Only the user can allow a change to the site’s head code: code in it runs on every page of the published website. Nothing in this batch was applied.');
   });
 
   it('are carried by a refusal only in its review, which needs a form change or a head change', () => {
