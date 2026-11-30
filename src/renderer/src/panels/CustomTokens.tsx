@@ -162,7 +162,7 @@ function NewStyle({ tokens, state, say, onAdded, away, onShow }: { tokens: Token
         </Field>
       ) : group === 'font' ? (
         <Field label="Font" controlId={`${uid}-value`}>
-          <FontSelect id={`${uid}-value`} state={state} stack={value} onChoose={(next) => setValue(next)} />
+          <FontSelect id={`${uid}-value`} state={state} stack={value} importable={label.trim() || 'the new style'} onChoose={(next) => setValue(next)} />
         </Field>
       ) : (
         <Field label="Value" controlId={`${uid}-value`} error={refused}>

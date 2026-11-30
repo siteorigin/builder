@@ -654,7 +654,7 @@ function RemoveFontDialog({ a, onClose, onRemoved }: { a: AssetRecord; onClose: 
                   <div className="font-remove-replacement">
                     <div className="field">
                       <label htmlFor={`${id}-replacement`}>Font to use instead</label>
-                      <FontSelect id={`${id}-replacement`} state={snap.state} stack={replacement} exclude={family} onChoose={(next) => setReplacement(next)} />
+                      <FontSelect id={`${id}-replacement`} state={snap.state} stack={replacement} exclude={family} importable={`the font replacing ${family}`} onChoose={(next) => setReplacement(next)} />
                     </div>
                     {/* After the field, so choosing a font never moves the select that was just used. */}
                     {replacement && (

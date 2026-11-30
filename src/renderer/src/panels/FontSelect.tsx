@@ -43,6 +43,7 @@ export function FontSelect({
   label,
   exclude,
   importable,
+  autoFocus,
   onChoose
 }: {
   id?: string;
@@ -57,6 +58,8 @@ export function FontSelect({
   exclude?: string;
   /** Offer "Add a font file" beside the list, choosing the added font here; the button is named for this (as "Add a font file for {importable}"). */
   importable?: string;
+  /** Focus the list as it appears. */
+  autoFocus?: boolean;
   onChoose: (stack: string) => unknown;
 }) {
   const imported = projectFontFamilies(state)
@@ -101,11 +104,16 @@ export function FontSelect({
   const fallback = askFallback ? stackFallback(stack) : undefined;
   /** Bring in a web font and use it straight away. */
   const importFont = async () => {
+    const key = getState().snapshot?.workspaceKey;
     const r: { ok: boolean; assetIds: string[]; message?: string; note?: string } = await api.project.importAssets(undefined, 'font').catch((e: Error) => ({ ok: false, assetIds: [] as string[], message: `The font couldn’t be added: ${e.message}` }));
     const said = [r.note, r.message].filter(Boolean).join(' ');
     if (said) toast(said, r.message && !r.assetIds.length ? 'error' : 'info');
     const doc = getState().snapshot?.state.assets.assets ?? {};
+    // A picker since gone, or a project since closed, chooses nothing.
+    if (!mounted.current || getState().snapshot?.workspaceKey !== key) return;
     const font = r.assetIds.map((a) => doc[a]).find((a) => a?.kind === 'font' && a.font);
+    // The family being removed is never its own replacement.
+    if (font?.font && font.font.family.toLowerCase() === exclude?.toLowerCase()) return toast(`${font.font.family} is the font being removed. Choose another font.`, 'error');
     // Its family as the project has it now, with any files it joined, so its fallback is the family's kind.
     const now = getState().snapshot?.state;
     if (font?.font) onChoose(now ? projectFontStack(now, font.font.family) : importedFontStack(font.font.family, font.font.category));
@@ -116,6 +124,7 @@ export function FontSelect({
       id={id}
       className="select sm"
       aria-label={label}
+      autoFocus={autoFocus}
       value={follows ? FOLLOWING : (selected?.value ?? '')}
       disabled={!!adding}
       aria-busy={adding ? true : undefined}
@@ -164,7 +173,7 @@ export function FontSelect({
       <button type="button" className="icon-btn sm" title="Add a font file and use it here" aria-label={`Add a font file for ${importable}`} disabled={!!adding} onClick={() => void importFont()}>
         <Upload />
       </button>
-      {browsing && <FontLibraryDialog purpose={`Use for ${importable}`} onClose={() => setBrowsing(false)} onAdded={(f) => onChoose(f.stack)} />}
+      {browsing && <FontLibraryDialog purpose={`Use for ${importable}`} exclude={exclude} onClose={() => setBrowsing(false)} onAdded={(f) => onChoose(f.stack)} />}
     </div>
   ) : (
     select
