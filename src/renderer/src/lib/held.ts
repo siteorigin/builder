@@ -478,7 +478,7 @@ function entryConditionRead(state: ProjectState, owner: OwnerRef, nodeId: string
   try {
     tree = getTree(state, owner);
   } catch {
-    return { found: false, what: owner.kind === 'template' ? 'layout' : 'page' };
+    return { found: false, what: owner.kind === 'template' ? 'layout' : owner.kind === 'component' ? 'component' : 'page' };
   }
   const node = has(tree.nodes, nodeId);
   if (!node) return { found: false, what: 'element' };

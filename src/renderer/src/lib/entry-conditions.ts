@@ -44,22 +44,29 @@ export function readEntryRule(node: GraphNode, key: EntryReadKey): EntryRule | n
   return field ? { field, test: 'set' } : 'other';
 }
 
-/** The operations that save `rule` on a node (`null`: shown on every entry), clearing whatever the node held before. */
+/**
+ * The operations that save `rule` on a node (`null`: shown on every entry). Each saves the whole rule, clearing the
+ * other test's slot whatever the node shown holds, so a rule chosen before the last one is answered never leaves both
+ * set. A new value for the comparison shown is the one exception: a single operation, so a value typed there is
+ * guarded like any typed edit (lib/held) against a change made meanwhile.
+ */
 export function entryRuleOps(owner: OwnerRef, node: GraphNode, key: EntryReadKey, rule: EntryRule | null): EditOperation[] {
   const ref = (field: string) => (key === '$entry' ? { $entry: field } : { $item: field }) as BindingRef;
   const ops: EditOperation[] = [];
   const clear = (field: 'when' | 'unless') => ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field, binding: null });
   if (!rule) {
-    if (node.when !== undefined) clear('when');
-    if (node.unless !== undefined) clear('unless');
+    clear('when');
+    clear('unless');
     return ops;
   }
   if (rule.test === 'unset') {
-    if (node.when !== undefined) clear('when');
+    clear('when');
     ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'unless', binding: ref(rule.field) });
     return ops;
   }
-  if (node.unless !== undefined) clear('unless');
+  const shown = readEntryRule(node, key);
+  const sameComparison = shown && shown !== 'other' && shown.field === rule.field && shown.test === rule.test && (rule.test === 'eq' || rule.test === 'ne');
+  if (!sameComparison) clear('unless');
   const compared = (rule.test === 'eq' || rule.test === 'ne') && rule.value !== undefined ? { [rule.test]: rule.value } : {};
   ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'when', binding: ref(rule.field), ...compared } as EditOperation);
   return ops;

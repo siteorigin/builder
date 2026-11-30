@@ -16,7 +16,7 @@ import { acceptedTypes, type BindField } from '@engine/schema';
 import { loopCollection, loopMembers } from '@engine/collection-sources';
 import { formDestinationLookup } from '@engine/form-destinations';
 import { getTree } from '@engine/tree';
-import { applyOps, getState } from '../store';
+import { applyOps } from '../store';
 import { Field, Section, SwitchRow } from '../components/ui';
 import { comparisonInput, shownLiteral, startValue, type ConditionSource } from '../lib/conditions';
 import { entryRead, entryRuleOps, readEntryRule, type EntryRule, type EntryTest } from '../lib/entry-conditions';
@@ -183,33 +183,14 @@ function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNo
     const schema = schemaOf(f);
     return schema && !reference(f) && !entryComparisonProblem(collection, f) ? comparisonInput(schema) : null;
   };
-  // A rule saved while the last is still being answered is planned once that answer is in, against the node it left:
-  // planned against the node shown, it would leave the other test's slot set (`when` and `unless` both).
-  const pending = useRef<Promise<unknown> | null>(null);
-  const latest = (): GraphNode => {
-    const project = getState().snapshot?.state;
-    try {
-      return (project && getTree(project, owner).nodes[node.id]) || node;
-    } catch {
-      return node;
-    }
-  };
   const save = (next: EntryRule | null) => {
     typed.current = next && next.value !== undefined ? { field: next.field, value: next.value } : null;
     const words = next ? `Show only where ${nameOf(next.field)} ${TEST_WORDS[next.test]}${next.value !== undefined ? ` ${shownLiteral(next.value, sourceOf(next.field))}` : ''}` : 'Show on every entry';
-    const send = (target: GraphNode) => {
-      const ops = entryRuleOps(owner, target, key, next);
-      return ops.length ? applyOps(ops, words) : Promise.resolve([]);
-    };
     inFlight.current++;
-    // The first is sent at once, so a value typed and committed goes with what was typed.
-    const sent = pending.current ? pending.current.then(() => send(latest())) : send(node);
-    const done = sent.then((r) => {
+    void applyOps(entryRuleOps(owner, node, key, next), words).then((r) => {
       inFlight.current--;
       if (!r) typed.current = null;
-      if (pending.current === done) pending.current = null;
     });
-    pending.current = done;
   };
   const pickField = (f: string) => {
     if (!f) return save(null);

@@ -2500,7 +2500,7 @@ function nodeWrap(state: ProjectState, op: Op<'node.wrap'>): OpResult {
   // Inside a group that hides when everything in it is hidden, the new container hides with what it holds, so the group
   // still hides (and a list's placeholder for its images moves to it).
   // A collection's layout hides its containers the same way (by the entry's own values).
-  if ((def || op.owner.kind === 'template') && parent?.kind === 'element' && parent.collapseEmpty) wrapper.collapseEmpty = true;
+  if ((def || (op.owner.kind === 'template' && !loopMembers(tree).has(parent?.id ?? ''))) && parent?.kind === 'element' && parent.collapseEmpty) wrapper.collapseEmpty = true;
   tree.nodes[wrapper.id] = wrapper;
   run.list.splice(run.start, run.ids.length, wrapper.id);
   landed([wrapper.id]);

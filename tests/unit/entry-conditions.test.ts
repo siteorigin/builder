@@ -104,6 +104,44 @@ describe('Entry content Show control', () => {
     const replaced = nodes(save(both, { field: 'excerpt', test: 'unset' }))[id];
     expect(replaced.when).toBeUndefined();
     expect(replaced.unless).toEqual({ $entry: 'excerpt' });
+    // From "has no value" back to "has a value", the "unless" goes.
+    const back = nodes(save(save(s, { field: 'title', test: 'unset' }), { field: 'title', test: 'set' }))[id];
+    expect(back).toMatchObject({ when: { $entry: 'title' } });
+    expect(back.unless).toBeUndefined();
+  });
+
+  it('saves a whole rule even when planned against the node as it was before the last save', () => {
+    const s = blog();
+    const id = named(s, 'Links').id;
+    const shown = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'title' } });
+    const stale = nodes(shown)[id];
+    // "Has no value" chosen, then another field before that was answered: both are planned against `stale`.
+    const first = run(shown, ...entryRuleOps(POSTS, stale, '$entry', { field: 'title', test: 'unset' }));
+    const second = nodes(run(first, ...entryRuleOps(POSTS, stale, '$entry', { field: 'excerpt', test: 'set' })))[id];
+    expect(second.when).toEqual({ $entry: 'excerpt' });
+    expect(second.unless).toBeUndefined();
+    expect(readEntryRule(second, '$entry')).toEqual({ field: 'excerpt', test: 'set' });
+    // A new value for the comparison shown is one operation, which a typed edit's guard can read.
+    const compared = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'title' }, eq: 'Draft' });
+    expect(entryRuleOps(POSTS, nodes(compared)[id], '$entry', { field: 'title', test: 'eq', value: 'Ready' })).toEqual([{ type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'title' }, eq: 'Ready' }]);
+    expect(entryRuleOps(POSTS, nodes(compared)[id], '$entry', { field: 'title', test: 'ne', value: 'Draft' })).toHaveLength(2);
+  });
+
+  it('clears a page loop row’s rule, with nothing set in the other test', () => {
+    let s = blog();
+    const home: OwnerRef = { kind: 'page', id: s.site.homePageId };
+    const loopR = applyOperations(s, [{ type: 'node.insert', owner: home, parentId: null, primitive: 'repeat', query: { collectionId: 'posts' } } as EditOperation]);
+    const box = applyOperations(loopR.state, [{ type: 'node.insert', owner: home, parentId: loopR.results[0].nodeId as string, primitive: 'container' } as EditOperation]);
+    const id = box.results[0].nodeId as string;
+    const tree = (st: ProjectState) => st.pages[home.id].nodes;
+    s = run(box.state, ...entryRuleOps(home, tree(box.state)[id], '$item', { field: 'field.featured', test: 'eq', value: true }));
+    expect(tree(s)[id].when).toEqual({ ref: { $item: 'field.featured' }, eq: true });
+    s = run(s, ...entryRuleOps(home, tree(s)[id], '$item', { field: 'field.featured', test: 'unset' }));
+    expect(tree(s)[id].when).toBeUndefined();
+    expect(tree(s)[id].unless).toEqual({ $item: 'field.featured' });
+    s = run(s, ...entryRuleOps(home, tree(s)[id], '$item', null));
+    expect(tree(s)[id].when).toBeUndefined();
+    expect(tree(s)[id].unless).toBeUndefined();
   });
 
   it('shows what it cannot read as one rule as set elsewhere', () => {
@@ -119,6 +157,8 @@ describe('Entry content Show control', () => {
     // A comparison in "unless", or a read of a loop row's field in the layout itself.
     delete node.when;
     node.unless = { ref: { $entry: 'field.availability' }, eq: 'lead-time' };
+    expect(readEntryRule(node, '$entry')).toBe('other');
+    node.unless = { ref: { $entry: 'field.availability' }, ne: 'lead-time' };
     expect(readEntryRule(node, '$entry')).toBe('other');
     delete node.unless;
     node.when = { $item: 'title' };
