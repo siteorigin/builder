@@ -102,7 +102,7 @@ function namesOf(titles: string[]): string {
  * Post types WordPress (and the plugins most sites run) keep for themselves, never content an author would import into
  * a collection: the review never offers them (#2132). Any type starting `wp_` is WordPress's own too.
  */
-const INTERNAL_TYPES = new Set(['post', 'page', 'attachment', 'revision', 'nav_menu_item', 'custom_css', 'customize_changeset', 'oembed_cache', 'user_request', 'acf-field', 'acf-field-group', 'acf-post-type', 'acf-taxonomy', 'acf-ui-options-page', 'wpcf7_contact_form', 'shop_order', 'shop_order_refund', 'shop_order_placehold', 'shop_coupon', 'shop_webhook', 'product_variation', 'scheduled-action', 'elementor_library', 'jp_mem_plan', 'feedback']);
+const INTERNAL_TYPES = new Set(['post', 'page', 'attachment', 'revision', 'nav_menu_item', 'custom_css', 'customize_changeset', 'oembed_cache', 'user_request', 'acf-field', 'acf-field-group', 'acf-post-type', 'acf-taxonomy', 'acf-ui-options-page', 'wpcf7_contact_form', 'shop_order', 'shop_order_refund', 'shop_order_placehold', 'shop_coupon', 'shop_webhook', 'product_variation', 'scheduled-action', 'elementor_library', 'elementor-hf', 'elementor_font', 'elementor_icons', 'elementor_snippet', 'jp_mem_plan', 'feedback']);
 /** A post type key as WordPress allows one: lowercase letters, digits, dashes and underscores, at most 20. */
 const TYPE_KEY = /^[a-z0-9_-]{1,20}$/;
 /** A custom post type an import may bring into a collection (#2132): one of the site's own, not WordPress's. */
@@ -227,6 +227,8 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     }
     else if (chosen.has(type)) items.push(item);
     else if (type === 'page' && withPages) pageItems.push(item);
+    // A type not chosen is named with the items choosing it would bring: one in the trash never comes.
+    else if (available.has(type) && !statusDraft(childText(item, 'wp:status').trim(), childText(item, 'wp:post_password').trim())) continue;
     else {
       const kind = type || 'other';
       const titles = skipped.get(kind) ?? [];

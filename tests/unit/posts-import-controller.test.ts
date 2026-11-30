@@ -255,6 +255,8 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     // A type the review never offered, and a review that is not this one, are refused.
     expect(await c.refreshPostImport(r.preview.id, key(), ['page'])).toEqual({ ok: false, message: 'Those post types can’t be imported.' });
     expect(await c.refreshPostImport('another', key(), ['portfolio'])).toMatchObject({ ok: false });
+    expect(await c.refreshPostImport(r.preview.id, key(), ['tribe_events'])).toEqual({ ok: false, message: 'Those post types can’t be imported.' });
+    expect(env.postTypes).toEqual([undefined]);
 
     const again = await c.refreshPostImport(r.preview.id, key(), ['portfolio']);
     if (!again.ok) throw new Error(again.message);
@@ -297,6 +299,21 @@ describe('choosing a WordPress export’s post types (#2132)', { timeout: 60_000
     // Canceled meanwhile: no review comes of it, and nothing is left to import.
     expect(await reading).toEqual({ ok: false });
     expect(await c.commitPostImport(r.preview.id, key(), false)).toMatchObject({ ok: false });
+
+    // While it is read again, the review it replaces can't be imported; once it is in place, canceling that one leaves it.
+    const kept = await c.reviewPostImport('wordpress', key(), 'work', file);
+    if (!kept.ok) throw new Error(kept.message);
+    let on!: () => void;
+    env.hold = () => new Promise<void>((res) => (on = res));
+    const swapping = c.refreshPostImport(kept.preview.id, key(), ['portfolio']);
+    await vi.waitFor(() => expect(on).toBeTypeOf('function'));
+    env.hold = undefined;
+    expect(await c.commitPostImport(kept.preview.id, key(), false)).toMatchObject({ ok: false, message: expect.stringMatching(/being read again/) });
+    on();
+    const swapped = await swapping;
+    if (!swapped.ok) throw new Error(swapped.message);
+    c.cancelPostImport(kept.preview.id);
+    expect(await c.commitPostImport(swapped.preview.id, key(), false)).toMatchObject({ ok: true, imported: 2 });
 
     // Another review begun meanwhile is the one that stays.
     const first = await c.reviewPostImport('wordpress', key(), 'work', file);

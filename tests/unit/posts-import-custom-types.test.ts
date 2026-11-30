@@ -63,7 +63,7 @@ describe('custom post types in a WordPress export (#2132)', () => {
     // Posts by default, the rest named as not chosen.
     expect(source.posts.map((p) => p.title)).toEqual(['Studio news']);
     expect(source.skipped).toEqual([
-      '3 “jetpack-portfolio” items (“River bridge”, “Old tower” and “Binned”): its type is not chosen for this import.',
+      '2 “jetpack-portfolio” items (“River bridge” and “Old tower”): its type is not chosen for this import.',
       '1 “tribe_events” item (“Open day”): its type is not chosen for this import.',
       '1 reusable block (“Call to action”): only posts are imported.',
       '1 other item (“theme”): only posts are imported.',
@@ -71,7 +71,12 @@ describe('custom post types in a WordPress export (#2132)', () => {
       '1 menu item: only posts are imported.'
     ]);
     expect(['portfolio', 'jetpack-portfolio', 'tribe_events', 'case_study'].every(isCustomPostType)).toBe(true);
-    expect(['post', 'page', 'attachment', 'revision', 'nav_menu_item', 'wp_block', 'custom_css', 'customize_changeset', 'wp_template', 'acf-field', 'Not A Key'].some(isCustomPostType)).toBe(false);
+    expect(['post', 'page', 'attachment', 'revision', 'nav_menu_item', 'wp_block', 'custom_css', 'customize_changeset', 'wp_template', 'acf-field', 'elementor-hf', 'Not A Key'].some(isCustomPostType)).toBe(false);
+    // Posts are offered first, wherever the export has them.
+    const late = await readWordPress(wxr([...EXPORT.slice(1), EXPORT[0]]), {});
+    expect(late.postTypes?.map((t) => t.type)).toEqual(['post', 'jetpack-portfolio', 'tribe_events']);
+    // Nothing chosen brings nothing, where the default would bring posts.
+    expect((await readWordPress(wxr(EXPORT), {}, undefined, undefined, false, [])).posts).toEqual([]);
   });
 
   it('reads a chosen custom type as posts: title, slug, text, featured picture, its own taxonomies, search settings and old address', async () => {
@@ -87,6 +92,9 @@ describe('custom post types in a WordPress export (#2132)', () => {
     expect(bridge.categories).toEqual([{ label: 'News', slug: 'news' }, { label: 'Bridges' }]);
     expect(bridge.tags).toEqual([{ label: 'Steel' }]);
     expect(tower.categories).toEqual([{ label: 'News' }]);
+    // One item filed under the same name twice is filed under it once.
+    const twice = await readWordPress(wxr([entry(2, 'portfolio', 'Mill', 'mill', 'https://old.example/portfolio/mill/', term('portfolio_category', 'news', 'News') + term('portfolio_type', 'news-2', 'news') + term('category', 'news', 'News'))]), {});
+    expect(twice.posts[0].categories).toEqual([{ label: 'News', slug: 'news' }]);
     expect(bridge.seo).toEqual({ description: 'A steel bridge over the river.' });
     expect(source.skipped).toContain('1 post (“Studio news”): posts are not chosen for this import.');
     expect(source.skipped).toContain('1 post (“Binned”) in the trash or never started.');

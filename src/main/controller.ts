@@ -5109,7 +5109,7 @@ export class Controller {
    * waits on disk while the review is open (review-store.ts), or, when something stops it, only the reason does: for
    * each way of importing the posts already in the project (#1519), which is chosen when importing.
    */
-  private postImport: { id: string; session: ProjectSession; opening: string; revision: number; stored: StoredPlan | null; problems: Record<PostImportExisting, string | null>; realRoot: string; read: PostReviewRead } | null = null;
+  private postImport: { id: string; session: ProjectSession; opening: string; revision: number; stored: StoredPlan | null; problems: Record<PostImportExisting, string | null>; realRoot: string; read: PostReviewRead; refreshing?: boolean } | null = null;
   /** Reviews begun (and projects closed): a review that ends after a later one began, or its project closed, is no one's. */
   private postReviews = 0;
   /** Plans being kept or removed on disk: a close waits for them, so none outlives its project. */
@@ -5196,7 +5196,13 @@ export class Controller {
     const pagesMayCome = (pending.read.collectionId === null || pending.read.collectionId === POSTS_COLLECTION_ID) && Object.hasOwn(s.state.collections, POSTS_COLLECTION_ID);
     if (target && !pagesMayCome) return { ok: false, message: target };
     const generation = this.postReviews;
-    return this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending);
+    // Read again, it is never imported as it was: the author is choosing other types (#2132).
+    pending.refreshing = true;
+    try {
+      return await this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending);
+    } finally {
+      pending.refreshing = false;
+    }
   }
 
   /**
@@ -5295,6 +5301,7 @@ export class Controller {
   private async commitPostImportNow(id: string, opening: string, addToNavigation: boolean, existing: PostImportExisting): Promise<PostImportResult> {
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
+    if (pending.refreshing) return { ok: false, message: 'The export is being read again with the post types chosen. Import once its review shows.' };
     // Taken, once: its plan on disk goes whatever comes of it.
     this.postImport = null;
     try {

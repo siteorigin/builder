@@ -275,6 +275,19 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   // The latest review this dialog holds, for a read that comes back after it closed.
   const shown = useRef(preview.id);
   shown.current = preview.id;
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
+  const typesRef = useRef<HTMLSpanElement>(null);
+  // Read again, the button that had focus is gone: focus goes back to the types chosen, once they can take it.
+  const refocus = useRef(false);
+  useEffect(() => {
+    if (!refocus.current || reading) return;
+    refocus.current = false;
+    typesRef.current?.querySelector<HTMLInputElement>('input:checked, input')?.focus();
+  }, [preview.id, reading]);
   const [done, setDone] = useState<PostImportResult | null>(null);
   const [own] = useState(() => getState().modal);
   const resultRef = useRef<HTMLParagraphElement>(null);
@@ -297,13 +310,14 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     if (getState().modal === own) setState({ modal: null });
   };
   const cancel = () => {
-    if (busy || reading) return;
+    // Reading again is no reason to stay: the review goes, and the one read for it is canceled when it comes.
+    if (busy) return;
     if (!done) void api.project.cancelPostImport(preview.id);
     close();
   };
   // The project it was made for has closed: the review goes with it.
   useEffect(() => {
-    if (workspaceKey !== opening && !busy && !reading) {
+    if (workspaceKey !== opening && !busy) {
       if (!done) void api.project.cancelPostImport(preview.id);
       close();
     }
@@ -351,14 +365,16 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       setReading(false);
     }
     // Closed meanwhile: the new review is no one's.
-    if (getState().modal !== own || getState().snapshot?.workspaceKey !== opening || shown.current !== preview.id) {
+    if (!mounted.current || getState().modal !== own || getState().snapshot?.workspaceKey !== opening || shown.current !== preview.id) {
       if (r.ok) void api.project.cancelPostImport(r.preview.id);
       return;
     }
     if (!r.ok) return void (r.message && toast(r.message, 'error'));
     setPreview(r.preview);
     setTypes(chosenTypes(r.preview));
-    setExisting('skip');
+    // The choice made for what is already here stands, while the new review still offers it.
+    setExisting((was) => (was === 'update' && r.preview.update ? 'update' : 'skip'));
+    refocus.current = true;
   };
   const run = async () => {
     setBusy(true);
@@ -590,16 +606,16 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       }
       icon={blocked ? <TriangleAlert className="import-review-icon-blocked" /> : <FileDown />}
       onClose={cancel}
-      busy={busy || reading}
+      busy={busy}
       wide
       footer={
         blocked || nothing ? (
-          <button className="btn" onClick={cancel} disabled={reading}>
+          <button className="btn" onClick={cancel}>
             Close
           </button>
         ) : (
           <>
-            <button className="btn" onClick={cancel} disabled={busy || reading}>
+            <button className="btn" onClick={cancel} disabled={busy}>
               Cancel
             </button>
             <button className="btn btn-primary" data-testid="post-import-confirm" onClick={() => void run()} disabled={busy || reading || typesChanged}>
@@ -636,10 +652,10 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
               <span data-testid="post-import-existing-count">{alreadyLabel}.</span>
               <span className="post-import-existing" role="radiogroup" aria-label={`What to do with the ${already.length && pagesHere.length ? 'posts and pages' : pagesHere.length ? 'pages' : 'posts'} already in the project`}>
                 <label>
-                  <input type="radio" name={`post-import-existing-${preview.id}`} checked={existing === 'skip'} disabled={busy} onChange={() => setExisting('skip')} /> Skip them
+                  <input type="radio" name={`post-import-existing-${preview.id}`} checked={existing === 'skip'} disabled={busy || reading} onChange={() => setExisting('skip')} /> Skip them
                 </label>
                 <label>
-                  <input type="radio" name={`post-import-existing-${preview.id}`} checked={existing === 'update'} disabled={busy} onChange={() => setExisting('update')} data-testid="post-import-update" /> Update them from {fromSource}
+                  <input type="radio" name={`post-import-existing-${preview.id}`} checked={existing === 'update'} disabled={busy || reading} onChange={() => setExisting('update')} data-testid="post-import-update" /> Update them from {fromSource}
                 </label>
               </span>
             </>
@@ -668,7 +684,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
           offersTypes && [
             'Post types',
             <>
-              <span className="post-import-types" role="group" aria-label="Post types to import" data-testid="post-import-types">
+              <span className="post-import-types" role="group" aria-label="Post types to import" data-testid="post-import-types" ref={typesRef}>
                 {preview.postTypes!.map((t) => (
                   <label key={t.type}>
                     <input
@@ -687,12 +703,14 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
                   <button className="btn btn-sm" data-testid="post-import-types-apply" onClick={() => void reread()} disabled={busy || reading || !typesChanged}>
                     {reading ? 'Reading…' : 'Update review'}
                   </button>
-                  <span className="muted">The review shows the ticked types once it is updated.</span>
+                  <span className="muted" role="status">
+                    {reading ? 'Reading the export again with the ticked types.' : 'The review shows the ticked types once it is updated.'}
+                  </span>
                 </span>
               )}
             </>
           ],
-          (withPosts || offersTypes) && ['Into', where],
+          withPosts && ['Into', where],
           ['From', sourceOf(preview)],
           (preview.redirects > 0 || !!preview.redirectsLost || chosen.archiveRedirects.kept > 0 || chosen.archiveRedirects.lost.length > 0 || preview.pageAddresses.kept > 0 || preview.pageAddresses.lost > 0) && [
             'Old addresses',
