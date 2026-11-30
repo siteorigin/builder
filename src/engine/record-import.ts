@@ -315,7 +315,7 @@ const isBlank = (v: unknown) => v === null || (typeof v === 'string' && !v.trim(
 // Each run of digits has one place to end, so no cell, however long, takes the pattern long to read.
 const NUMBER = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 /** The currency marks a cell may carry before or after a number. */
-const CURRENCY_SYMBOL = /[$€£¥₹₩₽₺₪฿₫₴₦₱₼₾₸]/;
+const CURRENCY_SYMBOL = /[$€£¥₹₩₽₺₪฿₫₴₦₱₼₾₸₡]/;
 /** Digits grouped in threes by commas or spaces, with any fraction ("240,000", "1 234.5"). Each group has one place to end. */
 const GROUPED = /^\d{1,3}(?:,\d{3})+(?:\.\d*)?$|^\d{1,3}(?:[ \u00a0\u202f]\d{3})+(?:\.\d*)?$/;
 const ISO_CURRENCIES: ReadonlySet<string> = new Set(CURRENCY_CODES);
