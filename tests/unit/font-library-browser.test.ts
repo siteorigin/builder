@@ -198,7 +198,7 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await open();
     await page.getByRole('button', { name: 'Browse the font library for Display font' }).click();
     const dialog = page.getByRole('dialog', { name: 'Font library' });
-    const ids = () => dialog.locator('[data-font-library]').evaluateAll((rows) => rows.map((r) => r.getAttribute('data-font-library')));
+    const ids = () => dialog.locator('[data-font-library]').evaluateAll((rows) => rows.map((r) => (r as unknown as { getAttribute(name: string): string | null }).getAttribute('data-font-library')));
     await dialog.getByRole('group', { name: 'Kind of font' }).getByRole('button', { name: 'Monospace' }).click();
     expect(await ids()).toEqual(FONT_LIBRARY.filter((f) => f.category === 'monospace').map((f) => f.id));
     // The sample is the family's own until the author types theirs, and again once it is cleared.
@@ -208,7 +208,11 @@ describe.skipIf(!browserInstalled)('the font library in the font select (#1916)'
     await expect.poll(() => sample.textContent()).toBe('Acme & Co. 2026');
     // The files those words need are asked for once typing stops, and the family stays drawn meanwhile.
     await expect.poll(() => page.evaluate<Array<[string, string | null]>>('window.previews')).toContainEqual(['jetbrains-mono', 'Acme & Co. 2026']);
-    expect(await sample.evaluate((el) => [...document.fonts].some((f) => f.family.replace(/"/g, '') === el.style.fontFamily.replace(/"/g, '') && f.status === 'loaded'))).toBe(true);
+    expect(await sample.evaluate((el) => {
+      const { document } = globalThis as unknown as { document: { fonts: Iterable<{ family: string; status: string }> } };
+      const family = (el as unknown as { style: { fontFamily: string } }).style.fontFamily.replace(/"/g, '');
+      return [...document.fonts].some((f) => f.family.replace(/"/g, '') === family && f.status === 'loaded');
+    })).toBe(true);
     await dialog.getByRole('textbox', { name: 'Sample text' }).fill('');
     await expect.poll(() => sample.textContent()).toBe('The quick brown fox');
     // Fontsource's handwriting families; a filter and a search together.
