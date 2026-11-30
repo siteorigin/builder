@@ -226,6 +226,28 @@ export function checkCrawlerPath(input: string): Checked<string> {
 /** A path pattern that matches every address of the website: "/", "/*" or "/*$". "/$" is the home page alone. */
 export const isWholeSitePattern = (path: string) => /^\/(\*+\$?)?$/.test(path);
 
+/**
+ * Whether a checked path pattern matches an address of the website (its path from the site's root, percent-encoded as
+ * browsers send it), as RFC 9309 matches: from the start of the address, "*" standing for any characters, and a "$"
+ * at the end for the end of the address.
+ */
+export function crawlerPathMatches(pattern: string, address: string): boolean {
+  const anchored = pattern.endsWith('$');
+  const body = anchored ? pattern.slice(0, -1) : pattern;
+  const source = body
+    .split('*')
+    .map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+    .join('.*');
+  return new RegExp(`^${source}${anchored ? '$' : ''}`).test(address);
+}
+
+/**
+ * Whether robots.txt closes an address of the website to every crawler: one of the paths Custom closes matches it.
+ * Every crawler robots.txt lets in is kept off those paths, so the sitemap, llms.txt and the Markdown copies leave out
+ * what is there rather than send crawlers to addresses robots.txt forbids.
+ */
+export const crawlerPathClosed = (rules: Pick<CrawlerRules, 'paths'>, address: string) => rules.paths.some((p) => crawlerPathMatches(p, address));
+
 /** Paths checked, without repeats, in the order robots.txt lists them (by their characters). */
 function checkPathList(list: readonly string[]): Checked<string[]> {
   const out = new Set<string>();

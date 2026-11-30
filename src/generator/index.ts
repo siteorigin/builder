@@ -128,7 +128,7 @@ import { MARKDOWN_MIRROR_FILE } from '@shared/llms';
 import { crawlerRules, NOAI_META, siteMount, siteRobotsTxt } from '@shared/crawler-policy';
 import { runsOnNode } from '@shared/deploy-target';
 import { derived, isTracked, type GenerationCache } from './cache';
-import { createSeoResolver, entryMetadata, pageMetadata, sameAddress, type SeoMetadata } from './seo-metadata';
+import { createSeoResolver, entryMetadata, pageMetadata, routeClosed, sameAddress, type SeoMetadata } from './seo-metadata';
 import { ogLocale, twitterHandle, type EffectiveSeo } from '@shared/seo';
 import { VIDEO_HELPER_FILE, VIDEO_JS, VIDEO_PLAYER_FILE, usesVideo, videoPlayerSvelte } from './video';
 import { MAP_FRAME_FILE, MAP_HELPER_FILE, MAP_JS, mapFrameSvelte, usesMap } from './map';
@@ -5919,7 +5919,7 @@ export function generateSitemap(state: ProjectState): string | null {
   }
   // Then each collection's index and category archives, every page of each.
   for (const archive of siteArchives(state)) {
-    if (archiveNoindex(state, archive)) continue;
+    if (archiveNoindex(state, archive) || routeClosed(state, archive.route)) continue;
     const { route } = archive;
     urls.push(`\t<url><loc>${escapeHtmlAttr(base + routeUrl(route))}</loc></url>`);
   }
