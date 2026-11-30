@@ -18,7 +18,7 @@ import { isBindingRef } from '@shared/types';
 import type { EffectiveSeo, SeoSubject } from '@shared/seo';
 import { isArticleDate } from '@shared/articles';
 import { partsShown, showsPart, type ShellPart } from '@shared/page-shell';
-import { isHomeVersion, languageKey, pageLanguage, siteLanguage, translationGroup } from '@shared/languages';
+import { isHomeVersion, pageLanguage, sameLanguage, siteLanguage, translationGroup } from '@shared/languages';
 import { pageShell } from '@engine/tree';
 import { seoText } from '@shared/seo';
 import { inspectEntryStructuredData, PUBLISHER_ROLES } from '@shared/entry-structured-data';
@@ -303,27 +303,26 @@ const firstListed = (docs: readonly EffectiveSeo[]): EffectiveSeo | null => docs
 function searchPageIn(state: ProjectState, pages: readonly EffectiveSeo[], language?: string): EffectiveSeo | null {
   const main = firstListed(pages);
   if (!main || language === undefined) return main;
-  const key = languageKey(language);
-  const inLanguage = pages.filter((d) => d.subject.kind === 'page' && languageKey(pageLanguage(state.site, state.pages[d.subject.pageId])) === key);
+  // Compared as the website's search compares the pages it finds: by the code as written, in any case.
+  const inLanguage = pages.filter((d) => d.subject.kind === 'page' && sameLanguage(pageLanguage(state.site, state.pages[d.subject.pageId]), language));
   const group = main.subject.kind === 'page' ? translationGroup(state.pages[main.subject.pageId]) : undefined;
   const version = group && inLanguage.find((d) => d.subject.kind === 'page' && translationGroup(state.pages[d.subject.pageId]) === group);
   return version || firstListed(inLanguage) || main;
 }
 
-/** The website's search pages, read once for each resolver: every document of its graph asks for one. */
-const searchPagesOf = new WeakMap<SeoResolver, EffectiveSeo[]>();
-const resolverSearchPages = (state: ProjectState, resolver: SeoResolver): EffectiveSeo[] => {
-  let pages = searchPagesOf.get(resolver);
-  if (!pages) searchPagesOf.set(resolver, (pages = searchPages(state, resolver)));
-  return pages;
-};
+/** The website's search page for each language, read once for each resolver: every document of its graph asks for one. */
+const searchPagesOf = new WeakMap<SeoResolver, { pages: EffectiveSeo[]; urls: Map<string, string | null> }>();
 
 /**
  * The search page's public URL (searchPageIn), for the SearchAction of a document in `language`: none without a public
  * URL.
  */
 export function searchPageUrl(state: ProjectState, resolver: SeoResolver, language?: string): string | null {
-  return searchPageIn(state, resolverSearchPages(state, resolver), language)?.url ?? null;
+  let found = searchPagesOf.get(resolver);
+  if (!found) searchPagesOf.set(resolver, (found = { pages: searchPages(state, resolver), urls: new Map() }));
+  const key = language === undefined ? '' : `:${language.toLowerCase()}`;
+  if (!found.urls.has(key)) found.urls.set(key, searchPageIn(state, found.pages, language)?.url ?? null);
+  return found.urls.get(key)!;
 }
 
 /** Where the site's search pages are, by the language of the visitors they are for (searchPageRoutes). */

@@ -124,24 +124,28 @@ describe('the search page a visitor is sent to', () => {
 
 describe('the not-found page’s ways on', () => {
   const withRecovery = (s: ProjectState) =>
-    run(s, {
+    run(s, { type: 'collection.create', collectionId: 'posts' } as EditOperation, {
       type: 'site.update',
       notFoundSearch: true,
       notFoundLinks: [
         { label: 'زورونا', link: { type: 'page', target: 'pg_visit' } },
         { label: 'خطط لزيارتك', link: { type: 'page', target: 'pg_visit' } },
-        { label: 'المعارض', link: { type: 'page', target: 'pg_shows' } }
+        { label: 'المعارض', link: { type: 'page', target: 'pg_shows' } },
+        { label: 'المدونة', link: { type: 'collection', target: 'posts' } }
       ]
     } as EditOperation);
 
   it('lead to the versions in the language read, named by their titles, and mark the rest with their own language', () => {
     const s = withRecovery(site());
+    const journal = notFoundRecovery(s).links[3].route;
+    expect(journal).toMatch(/^\/[a-z]+\/$/);
     expect(notFoundRecovery(s)).toEqual({
       search: '/search/',
       links: [
         { label: 'زورونا', route: '/visit/' },
         { label: 'خطط لزيارتك', route: '/visit/' },
-        { label: 'المعارض', route: '/exhibitions/' }
+        { label: 'المعارض', route: '/exhibitions/' },
+        { label: 'المدونة', route: journal }
       ]
     });
     expect(notFoundRecovery(s, 'en')).toEqual({
@@ -152,14 +156,17 @@ describe('the not-found page’s ways on', () => {
         // The author's own label stays, marked as Arabic, and leads to the English version.
         { label: 'خطط لزيارتك', route: '/en/visit/', lang: 'ar', dir: 'rtl' },
         // A page with no English version: the Arabic one, marked.
-        { label: 'المعارض', route: '/exhibitions/', lang: 'ar', dir: 'rtl' }
+        { label: 'المعارض', route: '/exhibitions/', lang: 'ar', dir: 'rtl' },
+        // A collection's index is in the site's language.
+        { label: 'المدونة', route: journal, lang: 'ar', dir: 'rtl' }
       ]
     });
     // French has no version of either page.
     expect(notFoundRecovery(s, 'fr').links).toEqual([
       { label: 'زورونا', route: '/visit/', lang: 'ar', dir: 'rtl' },
       { label: 'خطط لزيارتك', route: '/visit/', lang: 'ar', dir: 'rtl' },
-      { label: 'المعارض', route: '/exhibitions/', lang: 'ar', dir: 'rtl' }
+      { label: 'المعارض', route: '/exhibitions/', lang: 'ar', dir: 'rtl' },
+      { label: 'المدونة', route: journal, lang: 'ar', dir: 'rtl' }
     ]);
     // A drafted version is no way on: the published page is.
     expect(notFoundRecovery(run(s, { type: 'page.update', pageId: 'pg_en_visit', draft: true } as EditOperation), 'en').links[0]).toEqual({ label: 'زورونا', route: '/visit/', lang: 'ar', dir: 'rtl' });
@@ -194,8 +201,10 @@ describe('Site search on a site in several languages', () => {
   it('finds the pages in the language searched from while any match, and the rest, marked, only when none does', async () => {
     const dir = scratch();
     const pages: SearchEntry[] = [
-      { route: '/exhibitions/', title: 'معرض الفخار', language: 'ar', dir: 'rtl', text: 'Pottery معرض الفخار Pottery Pottery' },
-      { route: '/en/exhibitions/', title: 'Exhibitions', language: 'en', dir: 'ltr', text: 'A pottery show.' },
+      // Named by the words searched for, so it ranks above the others.
+      { route: '/exhibitions/', title: 'Pottery معرض الفخار', language: 'ar', dir: 'rtl', text: 'معرض الفخار' },
+      { route: '/en/exhibitions/', title: 'Exhibitions', language: 'en-AU', dir: 'ltr', text: 'A pottery show.' },
+      { route: '/en/classes/', title: 'Classes', language: 'en-AU', dir: 'ltr', text: 'Pottery classes.' },
       { route: '/fr/expositions/', title: 'Expositions', language: 'fr', dir: 'ltr', text: 'Pottery et céramique.' }
     ];
     writeFileSync(join(dir, SEARCH_HELPER_FILE), SEARCH_JS);
@@ -203,19 +212,21 @@ describe('Site search on a site in several languages', () => {
     const { searchPages } = (await import(/* @vite-ignore */ pathToFileURL(join(dir, SEARCH_HELPER_FILE)).href)) as {
       searchPages: (pages: unknown, query: string, limit?: number, language?: string) => { total: number; results: Array<{ route: string; lang?: string; dir?: string }> };
     };
-    // From an English page: the English page alone, though the Arabic one matches better, and counted alone.
-    const en = searchPages(pages, 'pottery', 1, 'en');
-    expect(en.total).toBe(1);
+    expect(searchPages(pages, 'pottery').results[0].route).toBe('/exhibitions/');
+    // From an Australian English page (as the layout names it, in lower case): its pages alone, though the Arabic one
+    // matches better, counted alone, and the first of them within the limit.
+    const en = searchPages(pages, 'pottery', 1, 'en-au');
+    expect(en.total).toBe(2);
     expect(en.results).toEqual([expect.objectContaining({ route: '/en/exhibitions/' })]);
     expect(en.results[0]).not.toHaveProperty('lang');
-    expect(searchPages(pages, 'pottery', 20, 'EN').results.map((r) => r.route)).toEqual(['/en/exhibitions/']);
+    expect(searchPages(pages, 'pottery', 20, 'EN-AU').results.map((r) => r.route)).toEqual(['/en/exhibitions/', '/en/classes/']);
     // Words found only in Arabic: the Arabic page, in its own language and direction.
-    const fallback = searchPages(pages, 'الفخار', 20, 'en');
+    const fallback = searchPages(pages, 'الفخار', 20, 'en-au');
     expect(fallback.total).toBe(1);
     expect(fallback.results).toEqual([expect.objectContaining({ route: '/exhibitions/', lang: 'ar', dir: 'rtl' })]);
     // Without a language, every page, as before.
     const all = searchPages(pages, 'pottery');
-    expect(all.total).toBe(3);
+    expect(all.total).toBe(4);
     expect(all.results.every((r) => !('lang' in r) && !('dir' in r))).toBe(true);
   });
 });
