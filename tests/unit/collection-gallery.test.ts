@@ -208,6 +208,11 @@ describe('a layout showing the photos', () => {
     expect(empty).not.toContain('>Photos<');
   });
 
+  it('opens each photo full size in the page\'s image viewer, as a Gallery\'s photos do by default (#2226)', async () => {
+    const html = await serverHtml(generateProject(publishedState(agency())), 'entry-gallery-', 'src/routes/homes/harbour-view/+page.svelte');
+    expect(html.match(/<a[^>]*\bso-action--image\b/g)).toHaveLength(3);
+  });
+
   it('binds a placed Carousel to the field, and refuses a list that has no picture for each photo', async () => {
     let s = agency();
     const r = applyOperations(s, [{ type: 'node.insert', owner: LISTINGS, parentId: null, componentId: 'media.carousel' }]);
