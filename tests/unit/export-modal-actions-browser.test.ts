@@ -729,6 +729,29 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(errors).toEqual([]);
   });
 
+  it('offers a draft entry that is linked to, and captures it once ticked (#2327)', async () => {
+    const state = applyOperations(draftLinked, [
+      { type: 'page.update', pageId: 'pg_plan', draft: false },
+      { type: 'entry.create', collectionId: 'posts', entryId: 'en_next', title: 'Summer closures', publishedAt: '2026-12-01', body: ['Soon.'] },
+      { type: 'entry.update', collectionId: 'posts', entryId: 'en_notes', body: ['Read [the closures](/blog/summer-closures/) first.'] }
+    ]).state;
+    state.site.baseUrl = 'https://studio.example';
+    await open(1100, 900, { quiet: true, bridge: REVIEW_BRIDGE, state });
+    await page.getByRole('button', { name: 'Client review pages' }).click();
+    await expect.poll(() => page.locator('.client-review-editions > ul > li').count()).toBe(1);
+    const draft = page.locator('.client-review-pages li', { hasText: '/blog/summer-closures/' });
+    expect(await draft.locator('.badge').innerText()).toBe('Draft');
+    expect(await draft.getByRole('checkbox').isChecked()).toBe(false);
+    const capture = page.locator('.client-review-actions button');
+    expect(await capture.getAttribute('aria-disabled')).toBe('true');
+    expect(await page.locator('.client-review-hint').innerText()).toBe('The website links to Summer closures, a draft this review leaves out. Choose it too, or change the link, to capture. Earlier editions can still be saved.');
+    await draft.getByRole('checkbox').check();
+    expect(await capture.getAttribute('aria-disabled')).toBeNull();
+    await capture.click();
+    await expect.poll(() => page.evaluate(`window.__calls.at(-1)`)).toEqual(['capture', { routes: ['/', '/blog/summer-closures/'], id: expect.any(String), draftEntries: ['en_next'] }]);
+    expect(errors).toEqual([]);
+  });
+
   it('says how far a capture has got and stops it, keeping the editions captured before (#1413)', async () => {
     await open(1100, 900, { bridge: REVIEW_BRIDGE });
     await page.getByRole('button', { name: 'Client review pages' }).click();

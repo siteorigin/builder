@@ -633,6 +633,92 @@ describe('capturing a draft page (#1848)', () => {
   });
 });
 
+describe('capturing a draft collection entry (#2327)', () => {
+  const changed = { ok: false, message: 'The pages to capture changed. Check them, then capture again.' };
+
+  /** The bookshop with a published post whose text links to a draft one, as an import leaves it. */
+  async function blog() {
+    const made = await bookshop({ base: '/client' });
+    const r = await made.c.apply({
+      operations: [
+        { type: 'collection.create', collectionId: 'posts' },
+        { type: 'entry.create', collectionId: 'posts', entryId: 'en_next', title: 'Summer hours', publishedAt: '2026-12-01', body: ['Soon.'] },
+        { type: 'entry.create', collectionId: 'posts', entryId: 'en_opening', title: 'Opening day', publishedAt: '2026-11-01', draft: false, body: ['See [summer hours](/blog/summer-hours/).'] }
+      ]
+    });
+    expect(r).toMatchObject({ ok: true });
+    made.c.reviewShoot = fakeShooter().shoot;
+    return made;
+  }
+
+  /** Make a change after the capture is asked for, before its snapshot is taken. */
+  function beforeSnapshot(c: InstanceType<typeof Controller>, change: () => Promise<unknown>) {
+    const ctl = c as unknown as { snapshotSource: (...args: unknown[]) => Promise<unknown> };
+    const sitting = ctl.snapshotSource.bind(c);
+    let once = true;
+    ctl.snapshotSource = async (...args: unknown[]) => {
+      if (once) {
+        once = false;
+        await change();
+      }
+      return sitting(...args);
+    };
+  }
+
+  it('stops over a link to a draft entry left out, and shows a chosen one in the review alone, labelled a draft', async () => {
+    const { c, dir } = await blog();
+    const { shoot, seen } = fakeShooter();
+    c.reviewShoot = shoot;
+    const records = recordFiles(dir);
+    const stopped = await c.captureReviewEdition({ routes: ['/blog/opening-day/'] });
+    expect(!stopped.ok && stopped.message).toMatch(/A published entry links to Summer hours, which is a draft/);
+    seen.length = 0;
+    const r = await c.captureReviewEdition({ routes: ['/blog/opening-day/', '/blog/summer-hours/'], draftEntries: ['en_next'] });
+    expect(r).toMatchObject({ ok: true, message: 'Captured 4 pictures.' });
+    if (!r.ok) return;
+    expect(r.edition.routes).toEqual([
+      { route: '/blog/opening-day/', title: 'Opening day' },
+      { route: '/blog/summer-hours/', title: 'Summer hours', draft: true }
+    ]);
+    expect(seen.map((x) => [new URL(x.url).pathname, x.status])).toEqual([
+      ['/client/blog/opening-day/', 200],
+      ['/client/blog/opening-day/', 200],
+      ['/client/blog/summer-hours/', 200],
+      ['/client/blog/summer-hours/', 200]
+    ]);
+    // The published post's link leads to the draft in the build pictured.
+    expect(seen[0].body).toContain('summer-hours');
+    // Nothing was published: the entry is a draft still, the records are as they were, and a build without it chosen
+    // has no page of it.
+    expect(c.snapshot()!.state.collections.posts.entries.en_next.draft).toBe(true);
+    expect(recordFiles(dir)).toEqual(records);
+    const built = await c.stageReviewBuild(join(temp('out'), 'review'));
+    expect(built.ok).toBe(false);
+  });
+
+  it('captures a draft entry only when asked for by its ID, at its address', async () => {
+    const { c } = await blog();
+    expect(await c.captureReviewEdition({ routes: ['/blog/summer-hours/'] })).toEqual({ ok: false, message: 'The website has no page at /blog/summer-hours/ to capture.' });
+    expect(await c.captureReviewEdition({ routes: ['/'], draftEntries: ['en_next'] })).toEqual(changed);
+    expect(await c.captureReviewEdition({ routes: ['/blog/summer-hours/'], draftEntries: ['en_gone'] })).toEqual(changed);
+    // An entry's ID asked for as a page's is no page.
+    expect(await c.captureReviewEdition({ routes: ['/blog/summer-hours/'], drafts: ['en_next'] })).toEqual(changed);
+    expect(await c.captureReviewEdition({ routes: ['/blog/summer-hours/'], draftEntries: [42] })).toEqual({ ok: false, message: 'Each draft entry must be given by its ID.' });
+    expect(env.builds).toBe(0);
+  });
+
+  it.each([
+    ['published', { draft: false }],
+    ['moved', { slug: 'winter-hours' }]
+  ])('refuses a draft entry %s while the build is prepared', async (_how, fields) => {
+    const { c } = await blog();
+    beforeSnapshot(c, async () => expect((await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_next', ...fields }] })).ok).toBe(true));
+    expect(await c.captureReviewEdition({ routes: ['/blog/summer-hours/'], draftEntries: ['en_next'] })).toEqual(changed);
+    expect(env.builds).toBe(0);
+    expect(await c.reviewEditions()).toEqual([]);
+  });
+});
+
 describe('writing a review edition', () => {
   /** A tiny website folder, served as the review server serves it. */
   async function site(pages: Record<string, string>) {

@@ -2293,9 +2293,10 @@ export interface BuilderApi {
     /**
      * Build the site for review and picture each page at `routes` at each of `widths` (a desktop and a phone width when
      * none are given), keeping the pictures as a new review edition in the project. Its `review:progress` events carry
-     * `id` (#1413). `drafts` names, by their page IDs, the draft pages among `routes` the review shows (#1848).
+     * `id` (#1413). `drafts` names, by their page IDs, the draft pages among `routes` the review shows (#1848), and
+     * `draftEntries`, by their IDs, the draft collection entries among them (#2327).
      */
-    captureReviewEdition(request: { routes: string[]; widths?: Array<{ label: string; width: number }>; id?: string; drafts?: string[] }): Promise<ReviewEditionResult>;
+    captureReviewEdition(request: { routes: string[]; widths?: Array<{ label: string; width: number }>; id?: string; drafts?: string[]; draftEntries?: string[] }): Promise<ReviewEditionResult>;
     /** Stop the review edition being captured with `id`, if it is still being captured (#1413): nothing of it is kept, and its capture answers `stopped`. */
     stopReviewCapture(id: string): Promise<void>;
     /** Save review edition `editionId` as one HTML file that opens from disk with no Builder, server or network (#1134); the chooser says where. */

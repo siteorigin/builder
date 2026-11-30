@@ -6,9 +6,9 @@
  * faithfully (a font that never settled, an image or stylesheet that failed to load) is recorded as unavailable at
  * that width, never kept as a blank or half-drawn picture.
  */
-import type { ProjectState } from './types';
+import type { EntryDoc, ProjectState } from './types';
 import { archivePages, archiveWords } from './archives';
-import { siteEntries } from './collections';
+import { findEntry, isDraftEntry, siteEntries, type SiteEntry } from './collections';
 
 /** Where a project keeps its review editions, relative to its folder: private, never exported or built. */
 export const REVIEWS_DIR = '.siteorigin/reviews';
@@ -27,9 +27,25 @@ export interface ReviewPage {
   draft?: true;
 }
 
-/** A page the author can choose to capture; a draft carries its page's ID, by which the capture asks for it (#1848). */
+/**
+ * A page the author can choose to capture; a draft carries its page's ID (#1848) or its collection entry's (#2327), by
+ * which the capture asks for it.
+ */
 export interface ReviewChoice extends ReviewPage {
   pageId?: string;
+  entryId?: string;
+}
+
+/** Drafts of each kind, by ID (#1848, #2327): kept apart, as nothing says a page and an entry cannot share one. */
+export interface ReviewDrafts {
+  pages: readonly string[];
+  entries: readonly string[];
+}
+
+/** The drafts a review shows, of each kind, by ID. */
+export interface ReviewShown {
+  pages: ReadonlySet<string>;
+  entries: ReadonlySet<string>;
 }
 
 /** A viewport width to capture at, in CSS pixels, with the name it is shown by ("Desktop", "Phone"). */
@@ -41,16 +57,19 @@ export interface ReviewWidth {
 /** A title as text: a damaged document's title that is not text names nothing (the page is shown by its address). */
 const titleText = (t: unknown): string => (typeof t === 'string' ? t : '');
 
+/** An entry the site has a page for, as one that can be captured. */
+const entryPage = (e: SiteEntry, drafts?: ReviewShown): ReviewPage => ({ route: e.route, title: titleText(e.entry.title), ...(drafts?.entries.has(e.entry.id) ? { draft: true as const } : {}) });
+
 /**
  * Every page the published site `live` has, with the title the edition names it by: its pages in the site's order,
  * then each collection's entries, then the archive pages listing them. Drafts, old addresses kept working and the
- * not-found page are not pages of the site, and are not offered. A page whose ID is in `drafts` is a draft shown for
+ * not-found page are not pages of the site, and are not offered. A page or entry named in `drafts` is a draft shown for
  * the review alone (reviewState), and is marked as one.
  */
-export function reviewPages(live: ProjectState, drafts?: ReadonlySet<string>): ReviewPage[] {
+export function reviewPages(live: ProjectState, drafts?: ReviewShown): ReviewPage[] {
   return [
-    ...live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => ({ route: live.pages[id].route, title: titleText(live.pages[id].title), ...(drafts?.has(id) ? { draft: true as const } : {}) })),
-    ...siteEntries(live).map((e) => ({ route: e.route, title: titleText(e.entry.title) })),
+    ...live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => ({ route: live.pages[id].route, title: titleText(live.pages[id].title), ...(drafts?.pages.has(id) ? { draft: true as const } : {}) })),
+    ...siteEntries(live).map((e) => entryPage(e, drafts)),
     ...archivePages(live).map((a) => ({ route: a.route, title: archiveWords(live, a).name }))
   ];
 }
@@ -58,47 +77,87 @@ export function reviewPages(live: ProjectState, drafts?: ReadonlySet<string>): R
 /** Whether page `id` of `state` is a draft: kept out of the website (Home never is). As the generator's isDraftPage. */
 const isDraft = (state: ProjectState, id: string): boolean => state.pages[id]?.draft === true && id !== state.site.homePageId;
 
+/** The addresses the published site `live` answers with a page, in lowercase: a draft at one is not offered. */
+const takenRoutes = (live: ProjectState): Set<string> => new Set(reviewPages(live).map((p) => p.route.toLowerCase()));
+
+const draftPageIds = (state: ProjectState, taken: ReadonlySet<string>): string[] =>
+  state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id) && isDraft(state, id) && typeof state.pages[id].route === 'string' && !taken.has(state.pages[id].route.toLowerCase()));
+
+/** Of `entries` (siteEntries of the whole project, so each address is one entry's), the drafts a review can show. */
+const draftEntriesOf = (entries: readonly SiteEntry[], taken: ReadonlySet<string>): SiteEntry[] => entries.filter((e) => isDraftEntry(e.entry) && !taken.has(e.route.toLowerCase()));
+
 /**
- * The draft pages of `state` a review can show (#1848), in the site's order: each one the published site `live` has no
- * page at the address of. One whose address the website answers with a page of its own (a collection's archive) would
- * be built over it, and the review would show the client something the website never does there.
+ * The draft pages and draft collection entries of `state` a review can show (#1848, #2327), each in the site's order:
+ * each one the published site `live` has no page at the address of. One whose address the website answers with a page
+ * of its own (a collection's archive, a published entry) would be built over it, and the review would show the client
+ * something the website never does there. Of two drafts at one address, only the one the site gives it to.
  */
-export function reviewDraftIds(state: ProjectState, live: ProjectState): string[] {
-  const taken = new Set(reviewPages(live).map((p) => p.route.toLowerCase()));
-  return state.site.pageOrder.filter((id) => Object.hasOwn(state.pages, id) && isDraft(state, id) && typeof state.pages[id].route === 'string' && !taken.has(state.pages[id].route.toLowerCase()));
+export function reviewDraftIds(state: ProjectState, live: ProjectState): ReviewDrafts {
+  const taken = takenRoutes(live);
+  return { pages: draftPageIds(state, taken), entries: draftEntriesOf(siteEntries(state), taken).map((e) => e.entry.id) };
 }
 
 /**
- * The pages the author can choose to capture (#1848): every page the published site `live` has, and every draft page of
- * `state` a review can show, among the site's pages in its order and marked as a draft with its page's ID.
+ * The pages the author can choose to capture (#1848, #2327): every page the published site `live` has, and every draft
+ * page and draft entry of `state` a review can show, each among its kind in the site's order and marked as a draft with
+ * its ID.
  */
 export function reviewChoices(state: ProjectState, live: ProjectState): ReviewChoice[] {
-  const drafts = new Set(reviewDraftIds(state, live));
+  const taken = takenRoutes(live);
+  const drafts = new Set(draftPageIds(state, taken));
   const published = reviewPages(live);
   const pageCount = live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).length;
   const pages = state.site.pageOrder.flatMap((id): ReviewChoice[] =>
     drafts.has(id) ? [{ route: state.pages[id].route, title: titleText(state.pages[id].title), draft: true, pageId: id }] : Object.hasOwn(live.pages, id) ? [{ route: live.pages[id].route, title: titleText(live.pages[id].title) }] : []
   );
-  return [...pages, ...published.slice(pageCount)];
+  const all = siteEntries(state);
+  const shown = new Set(draftEntriesOf(all, taken));
+  // Each published entry where the project's order has its address; one the project gives that address to something
+  // else (a draft page the website leaves out) comes after.
+  const websiteEntries = siteEntries(live);
+  const liveEntries = new Map(websiteEntries.map((e) => [e.route, entryPage(e)]));
+  const entries = all.flatMap((e): ReviewChoice[] => {
+    if (shown.has(e)) return [{ route: e.route, title: titleText(e.entry.title), draft: true, entryId: e.entry.id }];
+    const page = liveEntries.get(e.route);
+    liveEntries.delete(e.route);
+    return page ? [page] : [];
+  });
+  return [...pages, ...entries, ...liveEntries.values(), ...published.slice(pageCount + websiteEntries.length)];
 }
 
 /**
- * The site a review edition is built from (#1848): `state` with each draft page `drafts` names that a review can show
- * (reviewDraftIds) published, for the review build alone; and the IDs of those it shows. Nothing of it is kept: the
- * project, its website export and what it records still have them as drafts.
+ * The site a review edition is built from (#1848, #2327): `state` with each draft page and draft entry `drafts` names
+ * that a review can show (reviewDraftIds) published, for the review build alone; and the IDs of those it shows. Only
+ * the draft flag changes, as publishing changes it: dates stay as written. Nothing of it is kept: the project, its
+ * website export and what it records still have them as drafts.
  */
-export function reviewState(state: ProjectState, live: ProjectState, drafts: readonly string[]): { state: ProjectState; shown: Set<string> } {
-  const offered = new Set(reviewDraftIds(state, live));
-  const shown = new Set(drafts.filter((id) => offered.has(id)));
-  if (!shown.size) return { state, shown };
-  return { state: { ...state, pages: Object.fromEntries(Object.entries(state.pages).map(([id, p]) => [id, shown.has(id) ? { ...p, draft: false } : p])) }, shown };
+export function reviewState(state: ProjectState, live: ProjectState, drafts: ReviewDrafts): { state: ProjectState; shown: ReviewShown } {
+  const offered = drafts.pages.length || drafts.entries.length ? reviewDraftIds(state, live) : { pages: [], entries: [] };
+  const shownOf = (asked: readonly string[], can: readonly string[]) => {
+    const set = new Set(can);
+    return new Set(asked.filter((id) => set.has(id)));
+  };
+  const shown = { pages: shownOf(drafts.pages, offered.pages), entries: shownOf(drafts.entries, offered.entries) };
+  if (!shown.pages.size && !shown.entries.size) return { state, shown };
+  const pages = shown.pages.size ? Object.fromEntries(Object.entries(state.pages).map(([id, p]) => [id, shown.pages.has(id) ? { ...p, draft: false } : p])) : state.pages;
+  let collections = state.collections;
+  for (const id of shown.entries) {
+    const { collection, entry } = findEntry(state, id)!;
+    const key = collection.settings.id;
+    const published: EntryDoc = { ...entry, draft: false };
+    collections = { ...collections, [key]: { ...collections[key], entries: { ...collections[key].entries, [id]: published } } };
+  }
+  return { state: { ...state, pages, collections }, shown };
 }
 
-/** The draft pages asked for (#1848), by their IDs: absent means none. */
-export function reviewDraftsAsked(asked: unknown): string[] | { error: string } {
-  if (asked === undefined) return [];
-  if (!Array.isArray(asked) || !asked.every((id) => typeof id === 'string' && id)) return { error: 'Each draft must be given by its page’s ID.' };
-  return [...new Set(asked as string[])];
+const idList = (asked: unknown): string[] | null => (asked === undefined ? [] : Array.isArray(asked) && asked.every((id) => typeof id === 'string' && id) ? [...new Set(asked as string[])] : null);
+
+/** The draft pages and draft entries asked for (#1848, #2327), by their IDs: absent means none. */
+export function reviewDraftsAsked(pages: unknown, entries: unknown): ReviewDrafts | { error: string } {
+  const found = { pages: idList(pages), entries: idList(entries) };
+  if (!found.pages) return { error: 'Each draft must be given by its page’s ID.' };
+  if (!found.entries) return { error: 'Each draft entry must be given by its ID.' };
+  return { pages: found.pages, entries: found.entries };
 }
 
 /** Why one page could not be captured at one width. */
