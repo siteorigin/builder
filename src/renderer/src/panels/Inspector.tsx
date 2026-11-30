@@ -740,22 +740,24 @@ function CopyPropFields({ state, owner, node, def, props }: { state: ProjectStat
     <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
       {props.map((key) => {
         const schema = def.properties[key];
+        // Named by its property, as a placement's own Content names it, so Find and replace's Open lands on it.
         return (
-          <PropField
-            key={key}
-            name={key}
-            schema={schema}
-            value={node.props[key] ?? schema.default}
-            onChange={(v, edit) => claim(key, {}, () => set(key, v, edit))}
-            onList={() => undefined}
-            onTable={async () => false}
-            read={() => readProp(owner, node.id, key)}
-            alive={propAlive(owner, node.id, key)}
-            refused={refused(key)}
-            state={state}
-            typedAt={def.kind === 'code' ? here : undefined}
-            copyOnly
-          />
+          <div key={key} data-field={key}>
+            <PropField
+              name={key}
+              schema={schema}
+              value={node.props[key] ?? schema.default}
+              onChange={(v, edit) => claim(key, {}, () => set(key, v, edit))}
+              onList={() => undefined}
+              onTable={async () => false}
+              read={() => readProp(owner, node.id, key)}
+              alive={propAlive(owner, node.id, key)}
+              refused={refused(key)}
+              state={state}
+              typedAt={def.kind === 'code' ? here : undefined}
+              copyOnly
+            />
+          </div>
         );
       })}
     </FieldHome>

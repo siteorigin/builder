@@ -1,10 +1,15 @@
 import { useDeferredValue, useEffect, useId, useMemo, useRef, useState, type InputHTMLAttributes, type KeyboardEvent } from 'react';
 import { ArrowRight, ChevronRight, ChevronsDownUp, ChevronsUpDown, CircleAlert, CircleCheck, FileText, Globe, Link2, ListChecks, ListX, Lock, Newspaper, PanelBottom, PanelRightOpen, PanelTop, Replace, Search, SearchX, Undo2 } from 'lucide-react';
 import { Modal, openSection } from '../components/ui';
-import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
+import { BlockedNote, BlockedStatus, projectBlock, type Blocked } from '../components/BlockedNote';
 import { api, commitOps, getState, setState, toast, trackHistory, undoAction, undoAvailable, useStore, type PostTextAt } from '../store';
 import { pageOutOfSight, selectPage } from '../lib/actions';
 import { openEditorDestination, openEntryField } from '../lib/open-destination';
+import { copyEditing, copyGrant } from '../lib/copy-only';
+import { guestBatchProblem, guestMatches } from '../lib/find-guest';
+import { guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
+import type { GuestRole } from '@shared/live/limits';
+import type { ProjectState } from '@shared/types';
 import { contentFields, contentTarget, entryTarget, entryTextAt, findContent, literalResult, placeKey, placeQualifiers, planReplace, sampleContactMatches, type ContentChange, type ContentField, type ContentMatch } from '../lib/find-content';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { pagesShowing } from '@shared/page-shell';
@@ -49,6 +54,9 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
   const s = getState();
   const state = s.snapshot?.state;
   if (!state) return;
+  // A live session's guest is never taken where its editor can't go: the dialog stays, and says so.
+  const role = shellRole(s);
+  if (role && !guestOpens(state, field, role)) return toast(GUEST_CANT_OPEN, 'info');
   if (field.entry) {
     const at = entryTarget(state, field);
     if (!at) return toast('That entry is no longer on the site.', 'error');
@@ -62,8 +70,12 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
   if (pageOutOfSight(s, target.pageId)) selectPage(target.pageId);
   setState({ mode: 'edit', selection: target.selection, rightTab: 'inspect', dockOpen: true });
   // Content may have been closed: open it once the new selection's inspector is there (and again, in case it was late).
-  const openContent = (frame: number) => (frame === 1 || frame === 12) && openSection(target.section);
+  // A copy editor's Inspector is its own, with one Content section for whatever it selects.
+  const section = copyGrant(s.snapshot) ? 'copy-content' : target.section;
+  const openContent = (frame: number) => (frame === 1 || frame === 12) && openSection(section);
   const { reveal, focus, table } = target;
+  // A copy editor's Inspector has no table editor: the table's element is selected, and that is all.
+  if (table && copyGrant(s.snapshot)) return;
   if (table) {
     // A cell's value in the grid opens its row with the cell's field focused; a column's name is in the Columns list.
     const at = () => {
@@ -77,7 +89,7 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
   }
   if (!reveal) {
     if (focus) whenShown(target.selection, () => controlIn(panel()?.querySelector(anchor(focus))), (el) => el.focus(), openContent);
-    else whenShown(target.selection, () => (openSection(target.section), panel()), () => undefined);
+    else whenShown(target.selection, () => (openSection(section), panel()), () => undefined);
     return;
   }
   const list = () => panel()?.querySelector<HTMLElement>(`[data-list="${CSS.escape(reveal.prop)}"]`);
@@ -93,6 +105,28 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
     },
     openContent
   );
+}
+
+const GUEST_CANT_OPEN = 'Only the host can open this. Ask them to change it.';
+
+/**
+ * Whether a live session's guest holding `role` can be shown where a field is changed: never in the post writer
+ * (Content is the host's) or the site's details, a page's search settings where its editor has them, and an element
+ * on a page or the shared parts.
+ */
+function guestOpens(state: ProjectState, field: ContentField, role: GuestRole): boolean {
+  // The site's details show in Site styles, but saving them there is the host's: Open would lead to fields that fail.
+  if (field.entry || field.setting?.kind === 'site' || field.setting?.kind === 'identity') return false;
+  if (field.destination) return guestReaches(field.destination, role, state);
+  return field.owner.kind !== 'site' && field.owner.kind !== 'entry' && guestReachesOwner(state, field.owner);
+}
+
+/** `projectBlock` for Find and replace: the project's read-only hold, but for a copy editor while it can edit. */
+function useFindBlock(action: string): Blocked | null {
+  const readOnly = useStore((s) => (copyEditing(s.snapshot) ? null : (s.snapshot?.readOnly?.reason ?? null)));
+  const aiBusy = useStore((s) => !!s.snapshot?.aiBusy);
+  const runStatus = useStore((s) => s.runStatus);
+  return projectBlock({ readOnly: readOnly === null ? null : { reason: readOnly }, aiBusy }, action, runStatus);
 }
 
 /** A short fingerprint of text (53-bit cyrb53): equal text, equal fingerprint; different text, almost never. */
@@ -115,6 +149,7 @@ const readOnlyEntry = (m: ContentMatch) => !!m.field.entry && (m.field.entry.syn
 /** Why a group's held matches are held: "2 read-only" (a synced entry, or text the writer cannot show), "1 needs the writer" or "3 need the inspector". */
 function lockedSay(g: { entry: boolean; matches: ContentMatch[] }, locked: number | 'all'): string {
   const held = g.matches.filter((m) => m.blocked);
+  if (held.every((m) => m.hostOnly)) return `${locked} for the host only`;
   if (g.entry && held.every(readOnlyEntry)) return `${locked} read-only`;
   return `${locked} ${locked === 1 ? 'needs' : 'need'} the ${g.entry ? 'writer' : 'inspector'}`;
 }
@@ -345,6 +380,9 @@ const mod = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform) ?
  */
 export function FindReplaceModal({ initial, sample: forSample }: { initial?: string; sample?: SampleContactKind }) {
   const snap = useStore((s) => s.snapshot);
+  // A live session's guest (#2189): the matches outside its role are held, and the places it can't go aren't offered.
+  const role = useStore(shellRole);
+  const grant = copyGrant(snap);
   // Back from looking at a match in the same project: the search, replacement and choices are as they were.
   const [resumed] = useState(() => (initial === undefined && kept?.workspaceKey === getState().snapshot?.workspaceKey ? kept : null));
   const [sample] = useState<SampleSearch | null>(() => (forSample && initial !== undefined ? { kind: forSample, query: initial } : (resumed?.sample ?? null)));
@@ -379,11 +417,12 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   const state = snap?.state;
   const fields = useMemo(() => (state ? contentFields(state) : []), [state]);
   const sampleShown = !!sample && searched === sample.query;
-  const matches = useMemo(() => {
+  const found = useMemo(() => {
     if (!state) return [];
     if (sampleShown) return sampleContactMatches(state).find((g) => g.kind === sample!.kind)?.matches ?? [];
     return findContent(state, searched, { matchCase }, fields);
   }, [state, searched, matchCase, fields, sampleShown, sample]);
+  const matches = useMemo(() => (state ? guestMatches(state, found, role, grant) : found), [state, found, role, grant]);
   const search = `${sampleShown ? `sample:${sample!.kind}\u0000` : ''}${searched}\u0000${matchCase}`;
   // The search as typed right now (not as last settled), so Undo and stale notes compare against what the author sees.
   const liveSearch = `${sample && query === sample.query ? `sample:${sample.kind}\u0000` : ''}${query}\u0000${matchCase}`;
@@ -415,16 +454,19 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   const replaceable = matches.filter((m) => !m.blocked).length;
   // A synced entry's match is read-only: it changes at the source, not in the inspector. So is one in text the writer
   // cannot show.
-  const syncedOnly = matches.filter((m) => m.blocked && readOnlyEntry(m)).length;
+  const syncedOnly = matches.filter((m) => m.blocked && !m.hostOnly && readOnlyEntry(m)).length;
   // Any other entry's held match (part of it linked, say) is changed in the post writer.
-  const needWriter = matches.filter((m) => m.blocked && m.field.entry && !readOnlyEntry(m)).length;
-  const needInspector = matches.length - replaceable - syncedOnly - needWriter;
-  const readOnly = !!snap?.readOnly;
+  const needWriter = matches.filter((m) => m.blocked && !m.hostOnly && m.field.entry && !readOnlyEntry(m)).length;
+  // A live session's guest leaves what its role does not reach to the host.
+  const hostOnly = matches.filter((m) => m.hostOnly).length;
+  const needInspector = matches.length - replaceable - syncedOnly - needWriter - hostOnly;
+  // A copy editor's project is read-only but for its words and pictures, which it changes here while it can edit.
+  const readOnly = !!snap?.readOnly && !copyEditing(snap);
   const aiBusy = !!snap?.aiBusy;
   // Read-only or the AI at work holds every replacement: said once, on its own row above the buttons.
-  const block = useProjectBlock(matches.length === 1 ? 'replace it' : 'replace these');
-  const undoBlock = useProjectBlock('undo it');
-  const inspectBlock = useProjectBlock('change them in the inspector');
+  const block = useFindBlock(matches.length === 1 ? 'replace it' : 'replace these');
+  const undoBlock = useFindBlock('undo it');
+  const inspectBlock = useFindBlock('change them in the inspector');
   // Where one field holds several matches, each row says which one it is.
   const nth = useMemo(() => {
     const seen = new Map<string, string[]>();
@@ -498,7 +540,9 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
     return differs ? `Will show as: ${c.after}` : undefined;
   };
   const verb = removing ? 'Remove' : 'Replace';
-  const canReplace = !!plan && settled && !plan.error && plan.operations.length > 0 && !busy && !readOnly && !aiBusy && finished?.phase !== 'undoing';
+  // A guest's batch the host would refuse by its edits alone is not sent: the host refuses all of it, not just one.
+  const guestRefusal = useMemo(() => (state && plan && !plan.error ? guestBatchProblem(state, plan, role, grant) : null), [state, plan, role, grant]);
+  const canReplace = !!plan && settled && !plan.error && !guestRefusal && plan.operations.length > 0 && !busy && !readOnly && !aiBusy && finished?.phase !== 'undoing';
   const undoTarget = finished ? undoAction(finished.result)?.undoes : undefined;
   const canUndo = !!undoTarget && undoAvailable(undoTarget, snap ?? null);
   // Matches only the inspector can change: while held they can still be opened, just not changed there.
@@ -519,6 +563,8 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
     handOffUndo();
     setState({ modal: null });
   };
+  /** Whether Open can show this match: anywhere on the host's own project, and where a guest's editor goes. */
+  const opens = (m: ContentMatch) => !role || !state || guestOpens(state, m.field, role);
   const openMatch = (m: ContentMatch) => {
     // While an entry waits for the open post to save, another Open would be overtaken when that save lands.
     if (entryOpening.current) return;
@@ -692,6 +738,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
         needInspector ? `${needInspector} ${needInspector === 1 ? 'needs' : 'need'} the inspector` : '',
         needWriter ? `${needWriter} ${needWriter === 1 ? 'needs' : 'need'} the writer` : '',
         syncedOnly ? `${syncedOnly} read-only` : '',
+        hostOnly ? `${hostOnly} for the host only` : '',
         refusedCount ? `${plural(refusedCount, 'link')} ${refusedCount === 1 ? 'needs' : 'need'} an address` : '',
         needAnotherLook ? `the site changed, so ${needAnotherLook === 1 ? '1 choice needs' : `${needAnotherLook} choices need`} another look` : ''
       ].filter(Boolean)
@@ -725,8 +772,10 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   const inspectorHint = (
     <span className="find-foot-note">
       <Lock aria-hidden />
-      {matches.every((m) => m.field.entry?.synced)
-        ? 'These are synced from an external source. Change them there.'
+      {matches.every((m) => m.hostOnly)
+        ? 'Only the host can change these.'
+        : matches.every((m) => m.field.entry?.synced)
+          ? 'These are synced from an external source. Change them there.'
         : !needInspector && needWriter
           ? 'Open each match to change it in the writer.'
           : !needInspector
@@ -740,7 +789,12 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
     inspectorOnly ? inspectorHint : null
   ) : inspectorOnly ? (
     inspectorHint
-  ) : block ? null : replaceable && !chosen.length && settled ? (
+  ) : block ? null : guestRefusal ? (
+    <span className="find-foot-note find-foot-refused">
+      <CircleAlert aria-hidden />
+      {guestRefusal} Leave that match out, or ask the host.
+    </span>
+  ) : replaceable && !chosen.length && settled ? (
     <span className="find-foot-note">
       <CircleAlert aria-hidden />
       Choose at least one match to {verb.toLowerCase()}.
@@ -1153,7 +1207,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
                               </span>
                             )}
                           </div>
-                          <button className="btn btn-sm btn-ghost" disabled={busy || finished?.phase === 'undoing'} aria-label={m.field.entry ? `Open ${name} in the post writer` : `Open ${name} in the inspector`} aria-describedby={rowId} onClick={() => openMatch(m)} title={m.field.entry ? 'Show it in the post writer' : 'Show it on the page and in the inspector'}>
+                          <button className="btn btn-sm btn-ghost" disabled={busy || finished?.phase === 'undoing' || !opens(m)} aria-label={m.field.entry ? `Open ${name} in the post writer` : `Open ${name} in the inspector`} aria-describedby={rowId} onClick={() => openMatch(m)} title={!opens(m) ? GUEST_CANT_OPEN : m.field.entry ? 'Show it in the post writer' : 'Show it on the page and in the inspector'}>
                             <PanelRightOpen /> Open
                           </button>
                         </li>

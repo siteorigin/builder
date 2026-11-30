@@ -132,6 +132,8 @@ export interface ContentMatch {
   after: string;
   /** Why this match cannot be replaced here. It can still be opened. */
   blocked?: string;
+  /** Held because only a live session's host can change it (find-guest.ts), whatever else would hold it. */
+  hostOnly?: boolean;
   /** For a match in an entry's text: where its words are in the writer, to select there (see entryTextAt). */
   writer?: EntryTextAt;
 }
