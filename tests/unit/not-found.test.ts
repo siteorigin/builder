@@ -620,14 +620,14 @@ describe('#1934: ways on from the not-found page', () => {
   it('is named in turn review and said to be out of reach of a page check', () => {
     const s = withPages();
     const after = run(s, { type: 'site.update', notFoundSearch: true, notFoundLinks: [{ label: 'Courses', link: { type: 'page', target: 'pg_courses' } }] });
-    const changes = docChanges({ path: 'siteorigin/site.json', before: s.site, after: after.site }, after).map((c) => c.property);
+    const changes = docChanges({ path: 'siteorigin/site.json', before: s.site, after: after.site }, after)!.map((c) => c.property);
     expect(changes).toEqual(expect.arrayContaining(['Not-found search box', 'Not-found recovery links']));
     // Reordering the links is a change too.
     const two = run(after, { type: 'site.update', notFoundLinks: [...after.site.notFoundLinks!, { label: 'Home', link: { type: 'page', target: after.site.homePageId } }] });
     const swapped = run(two, { type: 'site.update', notFoundLinks: [...two.site.notFoundLinks!].reverse() });
-    expect(docChanges({ path: 'siteorigin/site.json', before: two.site, after: swapped.site }, swapped).map((c) => c.property)).toEqual(['Not-found recovery links']);
+    expect(docChanges({ path: 'siteorigin/site.json', before: two.site, after: swapped.site }, swapped)!.map((c) => c.property)).toEqual(['Not-found recovery links']);
     const cleared = run(swapped, { type: 'site.update', notFoundLinks: [] });
-    expect(docChanges({ path: 'siteorigin/site.json', before: swapped.site, after: cleared.site }, cleared).map((c) => c.property)).toEqual(['Not-found recovery links']);
+    expect(docChanges({ path: 'siteorigin/site.json', before: swapped.site, after: cleared.site }, cleared)!.map((c) => c.property)).toEqual(['Not-found recovery links']);
     for (const op of [
       { type: 'site.update' as const, notFoundSearch: true },
       { type: 'site.update' as const, notFoundSearch: false },
