@@ -34,15 +34,18 @@ export const CLOUDFLARE_API = 'https://api.cloudflare.com/client/v4';
 
 /** The largest file Cloudflare Pages serves. */
 export const CLOUDFLARE_MAX_ASSET = 25 * 1024 * 1024;
-/** The most bytes (before base64) and files sent in one upload request, and how many requests go at once. */
+/**
+ * The most bytes (before base64) and files sent in one upload request. Batches go one at a time: three at once, as
+ * wrangler starts, would share a slow connection three ways and run out of time where one at a time would not.
+ */
 export const BUCKET_BYTES = 25 * 1024 * 1024;
 export const BUCKET_FILES = 1000;
-const UPLOAD_CONCURRENCY = 3;
 /** How many times a request that got no answer, or found Cloudflare busy, is made in all. */
 const ATTEMPTS = 3;
-/** The longest a request may take, and an upload of a batch of files or the deployment. */
+/** The longest a request may take, and the deployment; a batch of files also has a second for each 32 KiB it sends. */
 const REQUEST_MS = 30_000;
 const UPLOAD_MS = 120_000;
+const uploadMs = (bytes: number) => UPLOAD_MS + Math.ceil(bytes / 32_768) * 1000;
 /** How long a deployment is followed until it is live, and how often it is asked after. */
 export const DEPLOY_WAIT_MS = 180_000;
 export const POLL_MS = 1_500;
@@ -93,13 +96,17 @@ const CONTENT_TYPES: Record<string, string> = {
   ttf: 'font/ttf',
   otf: 'font/otf',
   wasm: 'application/wasm',
+  vtt: 'text/vtt',
   gz: 'application/gzip'
 };
 
 /** A file's extension, without its dot and as written (as wrangler takes it, `.htaccess` has none): its key and type come from it. */
 const extensionOf = (path: string): string => posix.extname(path).slice(1);
 
-export const contentTypeOf = (path: string): string => CONTENT_TYPES[extensionOf(path).toLowerCase()] ?? 'application/octet-stream';
+export const contentTypeOf = (path: string): string => {
+  const ext = extensionOf(path).toLowerCase();
+  return Object.hasOwn(CONTENT_TYPES, ext) ? CONTENT_TYPES[ext] : 'application/octet-stream';
+};
 
 /** The key Cloudflare keeps a file's bytes under, as wrangler names it. */
 export const assetKey = (bytes: Buffer, path: string): string => bytesToHex(blake3(Buffer.from(bytes.toString('base64') + extensionOf(path), 'utf8'))).slice(0, 32);
@@ -147,19 +154,23 @@ const RATE_LIMITED = 'Cloudflare is limiting requests made with this token. Wait
 const MAY_BE_LIVE = 'Publishing stopped after Cloudflare was sent the deployment, so it may be live.';
 
 /** Cloudflare's codes for a token it does not accept at all (as against one without the permission asked for). */
-const BAD_TOKEN_CODES = new Set([1000, 6003, 6111, 9103, 9106, 9109, 10001]);
+const BAD_TOKEN_CODES = new Set([1000, 6003, 6111, 9103, 9106, 10001]);
+/** A code Cloudflare gives both a token it does not accept and one without the permission: its words tell them apart. */
+const AMBIGUOUS_TOKEN_CODE = 9109;
 /** Cloudflare's code for a Pages project name another project in the account has. */
 const NAME_TAKEN_CODES = new Set([8000002]);
+/** The steps of a deployment, as Cloudflare names them: only these are repeated to the author. */
+const STAGES = new Set(['queued', 'initialize', 'clone_repo', 'build', 'deploy']);
 /** Cloudflare's code for an upload token it no longer accepts. */
 const UPLOAD_TOKEN_CODES = new Set([8000013]);
 
-const tokenRefused = (e: CloudflareRefused) => e.status === 401 || e.codes.some((c) => BAD_TOKEN_CODES.has(c));
+const tokenRefused = (e: CloudflareRefused) => e.status === 401 || e.codes.some((c) => BAD_TOKEN_CODES.has(c)) || (e.codes.includes(AMBIGUOUS_TOKEN_CODE) && /invalid|expired|revoked/i.test(e.said));
 const busy = (e: unknown) => e instanceof CloudflareRefused && (e.status === 429 || e.status >= 500);
 
 /** Any failure of a request as the author is told it, while `doing` something (worded to follow "permission to"). */
 function hostingErrorOf(e: unknown, doing: string, notFound: string): HostingError {
   if (e instanceof HostingError) return e;
-  if (e instanceof Stopped) return new HostingError('cancelled', HOSTING_CANCELLED);
+  if (e instanceof Stopped) return new HostingError('cancelled', 'Canceled.');
   if (e instanceof DeployListError) return new HostingError('failed', e.message);
   if (e instanceof CloudflareUnreachable) return new HostingError('failed', e.timedOut ? TOO_SLOW : CHECK_CONNECTION);
   if (!(e instanceof CloudflareRefused)) return new HostingError('failed', `Something went wrong while trying to ${doing}. Try again.`);
@@ -195,14 +206,14 @@ const realSleep = (ms: number, signal?: AbortSignal): Promise<void> =>
 
 interface Envelope<T> {
   result: T;
-  info: { total_pages?: unknown; per_page?: unknown } | null;
+  info: { total_pages?: unknown; per_page?: unknown; total_count?: unknown } | null;
 }
 
 interface CallOptions {
   /** The bearer: the API token, or a project's upload token. */
   auth: string;
   method?: string;
-  body?: BodyInit;
+  body?: FormData;
   json?: unknown;
   signal?: AbortSignal;
   timeoutMs?: number;
@@ -352,8 +363,11 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
       if (seen === previous) throw new HostingError('failed', `Cloudflare sent the same page of ${what} twice. Try again.`);
       previous = seen;
       items.push(...result);
+      // Pages projects say how many pages there are; accounts, only how many items and how many to a page.
       const pages = typeof info?.total_pages === 'number' ? info.total_pages : null;
+      const count = typeof info?.total_count === 'number' ? info.total_count : null;
       const perPage = typeof info?.per_page === 'number' && info.per_page > 0 ? info.per_page : null;
+      if (count !== null && items.length >= count) return items;
       if (pages !== null ? page >= pages : perPage !== null && result.length < perPage) return items;
     }
     throw new HostingError('failed', `There are more ${what} than can be listed here (over ${MAX_PAGES * PAGE_SIZE}).`);
@@ -380,7 +394,11 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
     return out;
   }
 
-  /** Each account's Pages projects (the first page alone when `probe`), or null where the token may not read them. */
+  /**
+   * Each account's Pages projects, or null where the token may not use them. When `probe`, only the first project is
+   * read, and an upload token asked for it: listing needs only read access, publishing needs Pages › Edit. An account
+   * with no project yet cannot be checked that way, and is offered (making a project there says if it may not).
+   */
   async function projectsByAccount(token: string, list: HostingAccount[], signal: AbortSignal | undefined, probe: boolean): Promise<(PagesProject[] | null)[]> {
     const out: (PagesProject[] | null)[] = new Array(list.length).fill(null);
     let next = 0;
@@ -391,10 +409,14 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
         const path = `${accountPath(list[i].id)}/pages/projects`;
         try {
           const raw = probe ? (await retried<unknown>(`${path}?page=1&per_page=1`, { auth: token, signal })).result : await listAll(path, { auth: token, signal }, 'Cloudflare Pages projects');
-          out[i] = (Array.isArray(raw) ? raw : []).map(projectOf).filter((p): p is PagesProject => !!p);
+          const projects = (Array.isArray(raw) ? raw : []).map(projectOf).filter((p): p is PagesProject => !!p);
+          // The upload token it gives is not kept: asking is the check.
+          if (probe && projects.length) await retried<unknown>(`${path}/${projects[0].name}/upload-token`, { auth: token, signal });
+          out[i] = projects;
         } catch (e) {
           // An account the token has no Pages permission for is one it cannot publish to: it is left out.
-          if (!(e instanceof CloudflareRefused && e.status === 403 && !tokenRefused(e))) failure ??= e;
+          if (e instanceof CloudflareRefused && e.status === 403 && !tokenRefused(e)) out[i] = null;
+          else failure ??= e;
         }
       }
     };
@@ -459,8 +481,15 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
   async function deployFiles(token: string, request: DeployRequest): Promise<DeployOutcome> {
     const { signal, files } = request;
     const total = files.length;
-    const progress = (done: number) => request.onProgress?.(Math.min(done, total), total);
-    const notFound = `Cloudflare has no Pages project named ${request.siteId} in this account. It may have been deleted: choose or create another, then publish again.`;
+    const progress = (done: number) => {
+      // Said to the caller, and never a reason for the publish to fail.
+      try {
+        request.onProgress?.(Math.min(done, total), total);
+      } catch {
+        /* the count is only shown */
+      }
+    };
+    const notFound = 'Cloudflare has no such Pages project in this account. It may have been deleted: choose or create another, then publish again.';
     // Before the deployment is asked for, nothing can be live: every failure is definite, a cancellation `cancelled`.
     const before = (e: unknown, doing: string): HostingError => (signal.aborted || e instanceof Stopped ? new HostingError('cancelled', HOSTING_CANCELLED) : hostingErrorOf(e, doing, notFound));
 
@@ -522,8 +551,8 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
       }
     };
     // What Cloudflare says with the upload token is said without it too.
-    const uploading = (e: unknown): HostingError => {
-      const err = before(e, 'upload the website to Cloudflare Pages');
+    const uploading = (e: unknown, doing = 'upload the website to Cloudflare Pages'): HostingError => {
+      const err = before(e, doing);
       return new HostingError(err.code, redactSecrets(err.message, jwts));
     };
 
@@ -558,37 +587,23 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
       }
       if (bucket.length) buckets.push(bucket);
 
-      // Up to UPLOAD_CONCURRENCY batches at once. The first failure stops the rest, and nothing is thrown until none
-      // of them is still reading a file or waiting on Cloudflare: the files are removed as soon as this settles.
-      const stop = new AbortController();
-      const both = AbortSignal.any([signal, stop.signal]);
-      let failure: unknown = null;
-      let next = 0;
-      const worker = async () => {
-        while (next < buckets.length && !both.aborted) {
-          const b = buckets[next++];
-          try {
-            const payload = [];
-            for (const { key, file } of b) {
-              if (both.aborted) throw new Stopped();
-              const data = await bytesOf(file);
-              if (assetKey(data, file.path) !== key) throw new DeployListError(`${file.path} changed after the website was checked, so it was not uploaded.`);
-              payload.push({ key, value: data.toString('base64'), metadata: { contentType: contentTypeOf(file.path) }, base64: true });
-            }
-            if (both.aborted) throw new Stopped();
-            await withJwt('/pages/assets/upload', { method: 'POST', json: payload, signal: both, timeoutMs: UPLOAD_MS });
-            done += b.reduce((n, { key }) => n + (paths.get(key) ?? 0), 0);
-            progress(done);
-          } catch (e) {
-            // A batch stopped because another failed is no failure of its own.
-            if (failure === null && !(e instanceof Stopped && !signal.aborted)) failure = e;
-            stop.abort();
-          }
+      // One batch at a time: each file read again, as it was checked, and sent under its key.
+      for (const b of buckets) {
+        const payload = [];
+        let size = 0;
+        for (const { key, file } of b) {
+          if (signal.aborted) throw new Stopped();
+          const data = await bytesOf(file);
+          if (assetKey(data, file.path) !== key) throw new DeployListError(`${file.path} changed after the website was checked, so it was not uploaded.`);
+          const value = data.toString('base64');
+          size += value.length;
+          payload.push({ key, value, metadata: { contentType: contentTypeOf(file.path) }, base64: true });
         }
-      };
-      await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, buckets.length) }, worker));
-      if (signal.aborted) throw new Stopped();
-      if (failure !== null) throw failure;
+        if (signal.aborted) throw new Stopped();
+        await withJwt('/pages/assets/upload', { method: 'POST', json: payload, signal, timeoutMs: uploadMs(size) });
+        done += b.reduce((n, { key }) => n + (paths.get(key) ?? 0), 0);
+        progress(done);
+      }
 
       // Every key the deployment names, kept from expiring. Cloudflare keeps them a while anyway: only a cancellation stops it.
       if (keys.length)
@@ -601,23 +616,27 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
 
     // 4. The deployment: the manifest, and the rule files as parts of their own, all read before it is asked for.
     const form = new FormData();
-    const manifest: Record<string, string> = {};
-    for (const a of assets) manifest[`/${a.file.path}`] = a.key;
-    form.append('manifest', JSON.stringify(manifest));
     try {
-      for (const r of rules) form.append(r.path, new Blob([new Uint8Array(await bytesOf(r))]), r.path);
+      const manifest: Record<string, string> = {};
+      for (const a of assets) manifest[`/${a.file.path}`] = a.key;
+      form.append('manifest', JSON.stringify(manifest));
+      for (const r of rules) {
+        if (signal.aborted) throw new Stopped();
+        form.append(r.path, new Blob([new Uint8Array(await bytesOf(r))]), r.path);
+      }
     } catch (e) {
-      throw before(e, 'publish to Cloudflare Pages');
+      throw uploading(e);
     }
     if (signal.aborted) throw new HostingError('cancelled', HOSTING_CANCELLED);
 
     let deployment: PagesDeployment | null;
     try {
       // Asked for once: a deployment is no file Cloudflare can be sent twice without a second going live.
-      deployment = deploymentOf((await call<unknown>(`${path}/deployments`, { auth: token, method: 'POST', body: form, signal, timeoutMs: UPLOAD_MS })).result);
+      deployment = deploymentOf((await call<unknown>(`${path}/deployments`, { auth: token, secrets: jwts, method: 'POST', body: form, signal, timeoutMs: UPLOAD_MS })).result);
     } catch (e) {
-      // A refusal made nothing; no answer, a 5xx or a cancellation may have left it made.
-      if (e instanceof CloudflareRefused && e.status < 500 && !signal.aborted) throw hostingErrorOf(e, 'publish to Cloudflare Pages', notFound);
+      // Cloudflare's own refusal (a 4xx with its error codes) made nothing. No answer, a 5xx, a timeout (408) or a bare
+      // refusal from something between, or a cancellation, may have left it made.
+      if (e instanceof CloudflareRefused && e.status < 500 && e.status !== 408 && e.codes.length && !signal.aborted) throw uploading(e, 'publish to Cloudflare Pages');
       throw new HostingError('outcome-unknown', MAY_BE_LIVE);
     }
     if (!deployment) throw new HostingError('outcome-unknown', MAY_BE_LIVE);
@@ -625,20 +644,29 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
 
     // 5. Followed until Cloudflare says it is live, or that it is not.
     const deadline = now() + DEPLOY_WAIT_MS;
+    let wait = POLL_MS;
     for (;;) {
       const stage = deployment.stage;
-      if (deployment.skipped || (stage && ['failure', 'canceled', 'skipped'].includes(stage.status)))
-        throw new HostingError('failed', `Cloudflare did not put the new version live (its ${stage?.name ?? 'deploy'} step ${stage?.status === 'failure' ? 'failed' : 'was skipped'}). The site still serves the version before.`);
+      if (deployment.skipped || (stage && ['failure', 'canceled', 'skipped'].includes(stage.status))) {
+        const step = stage && STAGES.has(stage.name) ? stage.name : 'deploy';
+        throw new HostingError('failed', `Cloudflare did not put the new version live (its ${step} step ${stage?.status === 'failure' ? 'failed' : 'was skipped'}). The site still serves the version before.`);
+      }
       if (stage?.name === 'deploy' && stage.status === 'success') break;
       const left = deadline - now();
       if (left <= 0) throw new HostingError('outcome-unknown', 'Cloudflare took too long to say whether the new version is live. Check the site at Cloudflare before publishing again.');
       try {
-        await sleep(Math.min(POLL_MS, left), signal);
-        const d = deploymentOf((await call<unknown>(`${path}/deployments/${deployment.id}`, { auth: token, signal, timeoutMs: Math.max(1_000, Math.min(REQUEST_MS, deadline - now())) })).result);
+        await sleep(Math.min(wait, left), signal);
+        wait = POLL_MS;
+        // Asked again only with time left to answer; out of time, the loop says so.
+        const remaining = deadline - now();
+        if (remaining <= 0) continue;
+        const d = deploymentOf((await call<unknown>(`${path}/deployments/${deployment.id}`, { auth: token, signal, timeoutMs: Math.min(REQUEST_MS, remaining) })).result);
         if (d && d.id === deployment.id) deployment = d;
       } catch (e) {
-        // While it is followed, a busy moment or a dropped connection is waited out; anything else leaves it unknown.
+        // While it is followed, a busy moment or a dropped connection is waited out (as long as Cloudflare asks, within
+        // the time left); anything else leaves it unknown.
         if (signal.aborted || !(e instanceof CloudflareUnreachable || busy(e))) throw new HostingError('outcome-unknown', MAY_BE_LIVE);
+        if (e instanceof CloudflareRefused && e.retryAfterMs !== null) wait = Math.max(POLL_MS, e.retryAfterMs);
       }
     }
 
