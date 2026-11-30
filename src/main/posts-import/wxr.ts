@@ -15,7 +15,7 @@ import { MediaTable } from './media';
 import { readContained } from './files';
 import { MAX_EXPORT_BYTES, MAX_IMPORT_PAGES, MAX_IMPORT_POSTS, PICTURE_EXTENSIONS, POSTS_PER_BATCH, importedPageId, type KnownPosts, type ParsedSource, type SourcePage, type SourcePost, type SourceTerm } from './source';
 import { entryLink, importedPageLink, linkNotes, pageLink, postLink, reportNotes } from './notes';
-import { wordpressSeo } from './wordpress-seo';
+import { wordpressSeo, type SeoItem } from './wordpress-seo';
 
 /** The calendar day a WordPress date (`2019-03-01 10:00:00`) or an RSS date (`Fri, 01 Mar 2019 10:00:00 +0000`) names. */
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
@@ -151,6 +151,23 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   // Plain text, as WordPress keeps it: never read as HTML.
   const siteName = decodeEntities(childText(channel, 'title').slice(0, FIELD_CHARS), true).replace(/\s+/g, ' ').trim();
   const authors = new Map(childElements(channel, 'wp:author').map((a) => [childText(a, 'wp:author_login').trim(), childText(a, 'wp:author_display_name').trim()]));
+  const categorySlugs = new Map(childElements(channel, 'wp:category').map((c) => [childText(c, 'wp:term_id').trim(), decodeSlug(childText(c, 'wp:category_nicename').trim())]));
+  const language = childText(channel, 'language').trim().slice(0, 40);
+  /** What the export says of `item` that its SEO plugin's placeholders can stand for. */
+  const seoItem = (item: XmlElement, title: string): SeoItem => ({
+    title,
+    site: siteName,
+    excerpt: excerptOf(item),
+    protected: !!childText(item, 'wp:post_password').trim(),
+    // Uncategorized too, which the plugins name though the import files nothing under it.
+    categories: terms(item, 'category', true),
+    tags: terms(item, 'post_tag'),
+    categorySlugs,
+    date: wordpressDay(childText(item, 'wp:post_date'), childText(item, 'wp:post_date_gmt'), childText(item, 'pubDate')),
+    modified: wordpressDay(childText(item, 'wp:post_modified'), childText(item, 'wp:post_modified_gmt')),
+    author: (authors.get(childText(item, 'dc:creator').trim()) ?? '').slice(0, FIELD_CHARS),
+    language
+  });
   /** Each attachment the export lists, by its ID, and the IDs attached to each post, in WordPress's gallery order. */
   const attachments = new Map<string, HtmlImage>();
   const attachedTo = new Map<string, Array<{ id: string; order: number }>>();
@@ -372,7 +389,8 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const ownLink = childText(item, 'link').trim();
     const oldPath = oldPathOf(ownLink, siteOrigin);
     const title = htmlToPlain(childText(item, 'title').slice(0, FIELD_CHARS)) || 'Untitled post';
-    const search = wordpressSeo(item, title, siteName, ownLink, siteOrigin);
+    const about = seoItem(item, title);
+    const search = wordpressSeo(item, about, ownLink, siteOrigin);
     const read = readText(item, false);
     if ('failed' in read) {
       const failed = failedPost(item, key, read.failed, oldPath);
@@ -383,7 +401,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const thumbId = thumb ? childText(thumb, 'wp:meta_value').trim() : '';
     const thumbUrl = thumbId ? attachments.get(thumbId)?.src : undefined;
     const login = childText(item, 'dc:creator').trim();
-    const date = wordpressDay(childText(item, 'wp:post_date'), childText(item, 'wp:post_date_gmt'), childText(item, 'pubDate'));
+    const { date } = about;
     const notes = [...read.notes, ...search.notes];
     if (thumbId && !thumbUrl) notes.push('Its featured picture was left out: the export does not include it. Export All content to bring pictures’ details along.');
     add({
@@ -397,8 +415,9 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
       ...(status.reason ? { draftReason: status.reason } : !date && !status.draft ? { draftReason: 'it has no publication date' } : {}),
       ...(login ? { author: (authors.get(login) || login).slice(0, FIELD_CHARS) } : {}),
       ...(() => {
-        const excerpt = htmlToPlain(childText(item, 'excerpt:encoded').slice(0, 200 * FIELD_CHARS)) || teaser(childText(item, 'content:encoded'));
-        return excerpt ? { excerpt } : {};
+        // The entry's excerpt may be the teaser; a placeholder takes only the one the author wrote.
+        const shown = about.excerpt || teaser(childText(item, 'content:encoded'));
+        return shown ? { excerpt: shown } : {};
       })(),
       categories: terms(item, 'category'),
       tags: terms(item, 'post_tag'),
@@ -419,7 +438,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const { url } = ownUrl(item);
     const frontPage = !!oldPath && !!url && !url.search && sitePath(url.pathname) === sitePath(`${home}/`);
     const title = htmlToPlain(childText(item, 'title').slice(0, FIELD_CHARS)) || 'Untitled page';
-    const search = wordpressSeo(item, title, siteName, ownLink, siteOrigin);
+    const search = wordpressSeo(item, seoItem(item, title), ownLink, siteOrigin);
     const read = readText(item, true);
     const failed = 'failed' in read;
     sourcePages.push({
@@ -454,6 +473,11 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   if (over) out.push(`${over} more ${over === 1 ? 'post' : 'posts'}: an import brings at most ${MAX_IMPORT_POSTS}.`);
   if (overPages) out.push(`${overPages} more ${overPages === 1 ? 'page' : 'pages'}: an import brings at most ${MAX_IMPORT_PAGES}.`);
   return { kind: 'wordpress', label, root, realRoot, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), media: media.items, skipped: out };
+}
+
+/** An item's own excerpt as plain text; empty when it has none. */
+function excerptOf(item: XmlElement): string {
+  return htmlToPlain(childText(item, 'excerpt:encoded').slice(0, 200 * FIELD_CHARS));
 }
 
 /** The post's ID on its site, when the export gives a real one. */
@@ -521,13 +545,13 @@ function decodeSlug(s: string): string {
 }
 
 /** The post's categories or tags: their names, and the IDs WordPress gave them. WordPress's own "Uncategorized" is left out. */
-function terms(item: XmlElement, domain: string): SourceTerm[] {
+function terms(item: XmlElement, domain: string, uncategorized = false): SourceTerm[] {
   const out: SourceTerm[] = [];
   for (const c of childElements(item, 'category')) {
     if (c.attrs.domain !== domain) continue;
     const label = htmlToPlain(textOf(c).slice(0, FIELD_CHARS));
     const slug = decodeSlug(c.attrs.nicename ?? '');
-    if (!label || (domain === 'category' && slug === 'uncategorized')) continue;
+    if (!label || (!uncategorized && domain === 'category' && slug === 'uncategorized')) continue;
     if (!out.some((t) => t.label.toLowerCase() === label.toLowerCase())) out.push({ label, ...(slug ? { slug } : {}) });
   }
   return out;
