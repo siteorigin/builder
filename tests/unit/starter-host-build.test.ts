@@ -17,6 +17,8 @@ import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { generateProject } from '@generator/index';
 import { SERVER_HOST_VARIABLE, type ServerHost } from '@shared/deploy-target';
+import { locateServerBuild, unservedBuiltFile } from '../../src/main/hosting/server-build';
+import { serverArtifact } from '../../src/main/hosting/publish';
 
 const STARTER = join(__dirname, '../../templates/sveltekit-brochure/files');
 const npmCli = join(dirname(createRequire(import.meta.url).resolve('npm/package.json')), 'bin', 'npm-cli.js');
@@ -115,6 +117,19 @@ process.exit(0);
   return JSON.parse(out.trim().split('\n').at(-1)!) as Record<string, { status: number; location: string | null; hook: string | null; body: unknown }>;
 }
 
+/**
+ * The build as the app hands it to the publish runner (#2524, hosting/server-build.ts): found in its parts, with every
+ * file SvelteKit built for visitors among those the host serves, and listed with no link or stray file in it.
+ */
+async function expectHandedOver(host: ServerHost) {
+  const located = await locateServerBuild(site, host);
+  expect(await unservedBuiltFile(site, join(located.assetsRoot, 'venue'))).toBeNull();
+  const artifact = await serverArtifact(located.build, { within: site });
+  expect(artifact.assets.files.map((f) => f.path)).toContain('venue/index.html');
+  expect(artifact.server.entries.length).toBeGreaterThan(0);
+  return { located, artifact };
+}
+
 /** The endpoint answered through the server hook, and the old address redirected for good to where it leads now. */
 function expectServerCode(got: Awaited<ReturnType<typeof answers>>) {
   expect(got['/venue/api/hello?name=pier']).toEqual({ status: 200, location: null, hook: 'on', body: { [ENDPOINT]: 'pier' } });
@@ -187,6 +202,10 @@ describe('a website built as a server, for each host', () => {
     expect(existsSync(join(fn, vc.handler))).toBe(true);
     expect(holding(fn, HOOK).length).toBeGreaterThan(0);
     expectServerCode(await answers(fn, join(fn, vc.handler), '(r) => m.default.fetch(r)'));
+    // Handed over as plain files: the route's link is gone, and its route leads to the function itself.
+    const { artifact } = await expectHandedOver('vercel');
+    expect(artifact.server.entries).toEqual([`${relative(join(output, 'functions'), fn).split('\\').join('/')}/${vc.handler}`]);
+    expect(existsSync(join(output, 'functions/api/hello.func'))).toBe(false);
   }, CASE_MS);
 
   it('builds for Netlify: the page in the folder it publishes, the server code as a function', async () => {
@@ -206,6 +225,8 @@ describe('a website built as a server, for each host', () => {
     expect(manifest).toContain('id: "/old"');
     expect(holding(join(v1, 'server'), HOOK).length).toBeGreaterThan(0);
     expectServerCode(await answers(site, fn, '(r) => m.default(r, { ip: "127.0.0.1" })'));
+    const { artifact } = await expectHandedOver('netlify');
+    expect(artifact.server.entries).toEqual(['functions/sveltekit-render.mjs']);
   }, CASE_MS);
 
   it('builds for Cloudflare: a Worker with static assets, which Wrangler is pointed at', async () => {
@@ -243,6 +264,9 @@ describe('a website built as a server, for each host', () => {
     expect(dry.out).toMatch(new RegExp(`Read \\d+ files from the assets directory ${join(out, 'client').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
     expect(dry.out).toMatch(/env\.ASSETS\s+Assets/);
     expect(dry.out).toContain('--dry-run: exiting now.');
+    const { artifact } = await expectHandedOver('cloudflare');
+    expect(artifact.server.entries).toEqual(['index.js']);
+    expect(artifact.config.files.map((f) => f.path)).toEqual(['.svelte-kit/cloudflare/worker/wrangler.json', '.wrangler/deploy/config.json']);
   }, CASE_MS);
 
   it('builds a Node.js server again without the variable, with nothing of a host in it', async () => {
