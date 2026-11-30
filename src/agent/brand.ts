@@ -11,7 +11,8 @@ import { contrastBetween, evaluatePairs, isFailing, pairsOf, relativeLuminance }
 import { colorSchemeMode, hasDarkPalette } from '@shared/color-scheme';
 import { parseColor } from '@shared/color';
 import { PALETTE_MOODS, PALETTE_MOOD_INFO, darkPins, darkSection, harmonizePalette, onBrandFor, paletteChanges, paletteSeed, strongShade } from '@shared/palette';
-import { installedFonts, resolveFontStack } from '@catalogue/fonts';
+import { fontFamilies, installedFonts, resolveFontStack } from '@catalogue/fonts';
+import { FONT_LIBRARY, type LibraryFamily } from '@catalogue/font-library';
 import { effectiveTokens } from '@generator/index';
 import { getTheme, listThemes } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
@@ -27,7 +28,7 @@ import { BRAND_PROP, COPYRIGHT_PROP, TAGLINE_PROP, brandLabel, brandPlacements, 
 import { fieldError, type FieldIssue } from './macros';
 import type { JsonSchema } from './propschema';
 import type { ToolHost, ToolOutcome } from './tools';
-import { applyFailure } from './result';
+import { applyFailure, toolError } from './result';
 
 export const BRAND_ARGS = z.object({
   theme: z.string().max(40).optional(),
@@ -156,9 +157,61 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
 /** Always available without loading anything. */
 const SYSTEM_FONTS = ['system-ui', 'Georgia', 'ui-serif', 'ui-monospace'];
 
-/** Every font a brand can use: the fonts installed with the site, the project's imported fonts, then system fonts. */
+/**
+ * Every font a brand can use: the fonts installed with the site, the project's imported fonts, system fonts, then the
+ * families the font library ships that the project has yet to add (#2284), which choosing adds.
+ */
 export function installedFontNames(state: ProjectState): string[] {
-  return [...new Set([...installedFonts(state).map((f) => f.name), ...projectFontFamilies(state).map((f) => f.family), ...SYSTEM_FONTS])];
+  return [...new Set([...installedFonts(state).map((f) => f.name), ...projectFontFamilies(state).map((f) => f.family), ...SYSTEM_FONTS, ...libraryFamiliesToAdd(state).map((f) => f.name)])];
+}
+
+const fontKey = (name: string) => name.trim().replace(/^['"]|['"]$/g, '').replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * The families the font library ships (#2284) that the site can't draw yet: neither the project's own fonts nor its
+ * theme's. Choosing one adds its files and licence to the project, as the font picker does.
+ */
+export function libraryFamiliesToAdd(state: ProjectState): LibraryFamily[] {
+  const have = new Set([...installedFonts(state).flatMap((f) => [f.name, f.family]), ...projectFontFamilies(state).map((f) => f.family)].map(fontKey));
+  return FONT_LIBRARY.filter((f) => !have.has(fontKey(f.name)));
+}
+
+/** A family the font library ships that the site can't draw yet, by the name a font choice gives it. */
+const libraryFamilyToAdd = (state: ProjectState, name: string): LibraryFamily | undefined => libraryFamiliesToAdd(state).find((f) => fontKey(f.name) === fontKey(name));
+
+/** Why a request that can't add fonts can't use a family of the font library. */
+const cannotAdd = (f: LibraryFamily) => `${f.name} is in the font library but not in this project yet, and this request cannot add fonts. Choose an installed font, or ask the user to add ${f.name} from the font picker in Site styles.`;
+
+/**
+ * Add the font library's families an edit batch's font choices name (#2284) before the batch is applied, as runs of
+ * the run's own: a site style's font stack (token.set, token.create), or a text style's family, naming one the site
+ * can't draw yet. Answers with the revision the batch now applies on (`expectedRevision` moved past the families'
+ * own change, when it was current), or the refusal to send back, with nothing of the batch applied.
+ */
+export async function addLibraryFontsFor(ops: EditOperation[], expectedRevision: number, host: ToolHost): Promise<{ ok: true; revision: number; ops: EditOperation[]; families: string[] } | { ok: false; outcome: ToolOutcome }> {
+  const state = host.state();
+  const stacks: string[] = [];
+  for (const op of ops) {
+    if (op.type !== 'token.set' && op.type !== 'token.create') continue;
+    const v: unknown = op.value;
+    if (typeof v === 'string') stacks.push(v);
+    else if (v && typeof v === 'object' && typeof (v as { family?: unknown }).family === 'string') stacks.push((v as { family: string }).family);
+  }
+  const wanted = [...new Map(stacks.flatMap(fontFamilies).map((n) => libraryFamilyToAdd(state, n)).filter((f): f is LibraryFamily => !!f).map((f) => [f.id, f])).values()];
+  if (!wanted.length) return { ok: true, revision: expectedRevision, ops: [], families: [] };
+  const refuse = (outcome: ToolOutcome) => ({ ok: false as const, outcome });
+  if (!host.addLibraryFont) return refuse(toolError('SCOPE_MISMATCH', `${wanted.map(cannotAdd).join(' ')} Nothing in this batch was applied.`, { recoverable: true, revision: host.revision() }));
+  const current = expectedRevision === host.revision();
+  const added: EditOperation[] = [];
+  for (const f of wanted) {
+    const r = await host.addLibraryFont(f.id);
+    if (!r.ok) return refuse({ ok: false, content: { revision: r.revision, error: { ...r.error, message: `${f.name} could not be added from the font library, so nothing in this batch was applied: ${r.error.message}` } } });
+    added.push(...r.ops);
+    // Its files matched a family the project already has under a name of the author's own: the batch names that one.
+    if (fontKey(r.family) !== fontKey(f.name))
+      return refuse(toolError('INVALID_ARGUMENT', `${f.name} is in this project as "${r.family}", the name the author gave its files. Nothing in this batch was applied: send it again naming "${r.family}" (font stack ${r.stack}).`, { recoverable: true, revision: host.revision() }));
+  }
+  return { ok: true, revision: current ? host.revision() : expectedRevision, ops: added, families: wanted.map((f) => f.name) };
 }
 
 /** The font stack for a name, by the same rules as a font token, or an error naming the choices. */
@@ -314,13 +367,23 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
     }
     if (accent) setToken('color.accent', toHex(accent));
   }
+  // The font library's families chosen (#2284): added once the whole call checks out, each token then set to the stack
+  // the project names it by, in its place among the call's changes.
+  const fromLibrary: Array<{ at: number; family: LibraryFamily }> = [];
   for (const [field, tokenId] of [['headingFont', 'font.display'], ['bodyFont', 'font.body']] as const) {
     const name = args[field];
     if (name === undefined) continue;
     const font = fontStackFor(state, name);
     const current = state.tokens.overrides[tokenId];
     const unknownKind = projectFontFamilies(state).find((f) => !f.category && f.family.toLowerCase() === name.trim().replace(/^['"]|['"]$/g, '').toLowerCase());
-    if ('error' in font) issues.push({ field, message: font.error });
+    const library = 'error' in font ? libraryFamilyToAdd(state, name) : undefined;
+    if (library && !host.addLibraryFont) issues.push({ field, message: cannotAdd(library) });
+    else if (library) {
+      if (tokens.has(tokenId)) {
+        fromLibrary.push({ at: ops.length, family: library });
+        ops.push({ type: 'token.set', tokenId, value: importedFontStack(library.name, library.category) });
+      }
+    } else if ('error' in font) issues.push({ field, message: font.error });
     // An imported font of no known kind that the style already uses keeps the fallback the author chose for it (#1490).
     else if (!(unknownKind && typeof current === 'string' && stackLeadsWith(current, unknownKind.family))) setToken(tokenId, font.stack);
   }
@@ -476,7 +539,25 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   }
 
   if (!ops.length) return { ok: true, content: { ok: true, revision: host.revision(), note: 'The brand already matches.', ...(warnings.length ? { warnings } : {}) } };
+  // Only now the call checks out, its library families are added (#2284), one change of the run's each, before the
+  // tokens name them: by the name and stack the project gives each, which may be the author's for matching files.
+  const added: EditOperation[] = [];
+  const stacks = new Map<string, string>();
+  for (const { at, family } of fromLibrary) {
+    let stack = stacks.get(family.id);
+    if (stack === undefined) {
+      const r = await host.addLibraryFont!(family.id);
+      if (!r.ok) {
+        const before = added.length ? ' The fonts added before it stay in the project.' : '';
+        return { ok: false, content: { revision: r.revision, error: { ...r.error, message: `${family.name} could not be added from the font library, so nothing else in this call was applied: ${r.error.message}${before}` } } };
+      }
+      added.push(...r.ops);
+      stacks.set(family.id, (stack = r.stack));
+    }
+    const op = ops[at] as Extract<EditOperation, { type: 'token.set' }>;
+    ops[at] = { ...op, value: stack };
+  }
   const res = await host.apply(ops, host.revision(), 'Update site brand', callId);
-  if (!res.ok) return applyFailure(res);
-  return { ok: true, mutated: true, ops, results: res.results, content: { ok: true, revision: res.revision, changed: ops.length, ...(warnings.length ? { warnings } : {}) } };
+  if (!res.ok) return applyFailure(res, added.length ? `The fonts added from the font library (${[...new Set(fromLibrary.map((f) => f.family.name))].join(', ')}) stay in the project.` : undefined);
+  return { ok: true, mutated: true, ops: [...added, ...ops], results: [...added.map(() => ({})), ...(res.results ?? [])], content: { ok: true, revision: res.revision, changed: ops.length, ...(added.length ? { fontsAdded: [...new Set(fromLibrary.map((f) => f.family.name))] } : {}), ...(warnings.length ? { warnings } : {}) } };
 }

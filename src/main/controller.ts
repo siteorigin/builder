@@ -96,7 +96,7 @@ import { holdsSecretValue, sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
 import { createAgentEndpoints, staticExportEndpoints } from './project/agent-endpoints';
-import type { AgentLibrary, AuthorSave } from '@agent/orchestrator';
+import type { AgentFontLibrary, AgentLibrary, AuthorSave } from '@agent/orchestrator';
 import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, selectPlan, widgetPictures, type PostImportPlan } from './posts-import/plan';
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
 import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable } from '@shared/record-table';
@@ -471,6 +471,8 @@ interface LibraryImport {
   /** The family its package names, and the kind of face it is, which new files take over what their tables say. */
   family: string;
   category?: FontCategory;
+  /** The AI run that chose the family (#2284): its files land as one of that run's own changes, while it holds the project. */
+  run?: LandingRun;
 }
 
 const sameFontSource = (a: FontSource | undefined, b: FontSource) => !!a && a.package === b.package && a.license === b.license && a.notice === b.notice && a.unicodeRange === b.unicodeRange;
@@ -483,6 +485,8 @@ export interface LibraryFontResult {
   assetIds?: string[];
   message?: string;
   note?: string;
+  /** For an AI run's import (#2284): what landed, for its report of the change. */
+  ops?: EditOperation[];
 }
 
 export function resourcesDir(): string {
@@ -4659,7 +4663,7 @@ export class Controller {
     only?: AssetRecord['kind'],
     choices?: ImportChoices,
     library?: LibraryImport
-  ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string }> {
+  ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }> {
     const s = this.session;
     if (!s) return { ok: false, assetIds: [] };
     if (library && library.session !== s) return { ok: false, assetIds: [], message: 'The project was closed before the font could be added.' };
@@ -4697,14 +4701,14 @@ export class Controller {
     only: AssetRecord['kind'] | undefined,
     askingRun: string | null,
     library?: LibraryImport
-  ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string }> {
+  ): Promise<{ ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }> {
     // Files are written before their asset records exist, so the session holds off sweeping assets meanwhile. The editor
     // has its answer once the pictures have landed; their copies follow in the same turn (#979), which the span covers.
     return this.serialImportAnswering(async () => {
       const span = perf.span('controller.importAssets');
       let added = 0;
       try {
-        const { answer, rest } = await s.withImport(async (): Promise<{ answer: { ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string }; rest?: Promise<void> }> => {
+        const { answer, rest } = await s.withImport(async (): Promise<{ answer: { ok: boolean; assetIds: string[]; restoredAssetIds?: string[]; message?: string; note?: string; ops?: EditOperation[] }; rest?: Promise<void> }> => {
           const ids: string[] = [];
           // Fonts already in the library whose missing file this import put back (#1425).
           const restored: string[] = [];
@@ -4779,9 +4783,15 @@ export class Controller {
             // A file matching another of this same family (the same bytes under two names) is the record being added.
             const adding = new Set(ops.map((o) => o.asset.id));
             const changes = [...ops, ...backfills.filter((b) => !adding.has(b.assetId))];
-            const r = changes.length ? await s.apply({ operations: changes }, { label: library.label, source: 'user' }) : null;
+            // An AI run's family is one of its own changes, which the run's one History step takes back (#2284), landing only
+            // while that run still holds the project; the library's word on where the files came from is trusted.
+            const run = library.run;
+            const as = run
+              ? { source: 'ai' as const, runId: run.id, history: false, fontLibrary: true, guard: () => (run.signal.aborted || this.aiRunId() !== run.id ? { code: 'CANCELLED' as const, message: 'Canceled', recoverable: false } : null) }
+              : { source: 'user' as const };
+            const r = changes.length ? await s.apply({ operations: changes }, { label: library.label, ...as }) : null;
             if (r && !r.ok) return { answer: { ok: false, assetIds: [], ...(restored.length ? { restoredAssetIds: restored } : {}), message: r.error?.message ?? 'The font could not be added.' } };
-            return { answer: { ok: true, assetIds: ids, ...(restored.length ? { restoredAssetIds: restored } : {}), ...(notes.length ? { note: notes.join(' ') } : {}) } };
+            return { answer: { ok: true, assetIds: ids, ...(restored.length ? { restoredAssetIds: restored } : {}), ...(notes.length ? { note: notes.join(' ') } : {}), ...(run ? { ops: r ? changes : [] } : {}) } };
           }
           // Project health and Assets stop saying a restored font is missing as soon as the answer arrives.
           if (restored.length) await this.checkAssetFiles(s);
@@ -4825,10 +4835,13 @@ export class Controller {
    * from these very files is the same family, with no new history entry. Answers with the family and its stack, for
    * the picker that asked to choose.
    */
-  async addLibraryFont(ref: LibraryFontRef, key: string): Promise<LibraryFontResult> {
+  async addLibraryFont(ref: LibraryFontRef, key: string, run?: LandingRun): Promise<LibraryFontResult> {
     const s = this.openedAs(key);
     if (!s) return { ok: false, message: 'That project is no longer open.' };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
+    // The editor's own picker waits for the assistant; an AI run's family (#2284) is that run's, while it still holds the project.
+    const held = () => (run ? (run.signal.aborted || this.aiRunId() !== run.id ? { ok: false, message: 'Canceled' } : null) : null);
+    if (held()) return held()!;
     if ((ref.source !== 'bundled' && ref.source !== 'fontsource') || typeof ref.id !== 'string' || !FONTSOURCE_ID_RE.test(ref.id) || (ref.source === 'bundled' && !libraryFamily(ref.id)))
       return { ok: false, message: 'That font is not in the font library.' };
     let got: Awaited<ReturnType<typeof acquireFamily>>;
@@ -4850,6 +4863,7 @@ export class Controller {
       if (problem) return { ok: false, message: `${got.family} was not added because ${f.name} is not a font the site can use (${problem}). Try again later.` };
     }
     if (this.openedAs(key) !== s) return { ok: false, message: 'The project was closed before the font could be added.' };
+    if (held()) return held()!;
     // The importer reads files: the family is written to a folder of its own, gone once the import has answered.
     const dir = await fs.mkdtemp(join(tmpdir(), 'siteorigin-font-'));
     try {
@@ -4859,16 +4873,27 @@ export class Controller {
         await fs.writeFile(path, f.bytes);
         sources.set(path, f.fontSource);
       }
-      const r = await this.importAssets([...sources.keys()], 'font', undefined, { session: s, sources, label: `Add ${got.family}`, family: got.family, ...(got.category ? { category: got.category } : {}) });
+      const r = await this.importAssets([...sources.keys()], 'font', undefined, { session: s, sources, label: `Add ${got.family}`, family: got.family, ...(got.category ? { category: got.category } : {}), ...(run ? { run } : {}) });
       if (!r.ok) return { ok: false, message: r.message ?? `${got.family} could not be added.` };
       // The family as the project names it now: one already there keeps its name.
       const fonts = s.state.assets.assets;
       const family = r.assetIds.map((id) => (Object.hasOwn(fonts, id) ? fonts[id]?.font?.family : undefined)).find((f): f is string => !!f);
       if (!family) return { ok: false, message: `${got.family} could not be added.` };
-      return { ok: true, family, stack: projectFontStack(s.state, family), assetIds: r.assetIds, ...(r.note ? { note: r.note } : {}) };
+      return { ok: true, family, stack: projectFontStack(s.state, family), assetIds: r.assetIds, ...(r.note ? { note: r.note } : {}), ...(run ? { ops: r.ops ?? [] } : {}) };
     } finally {
       await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
+  }
+
+  /**
+   * The families the app ships, as an AI request on the project open now reaches them (#2284): one it chose is added as
+   * one of run `runId`'s own changes, as the picker adds it (`signal`: aborted when the run is stopped). Null with no
+   * project open.
+   */
+  agentFontLibrary(): AgentFontLibrary | null {
+    const opening = this.workspaceKey;
+    if (!opening || !this.openedAs(opening)) return null;
+    return { add: (runId, id, signal) => this.addLibraryFont({ source: 'bundled', id }, opening, { id: runId, signal }) };
   }
 
   /** The files of a font library family to preview it with, and the words to show (#1916). */

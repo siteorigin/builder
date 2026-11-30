@@ -4210,6 +4210,11 @@ export class ProjectSession extends EventEmitter {
       formRouting?: FormRoutingGrant;
       stillWanted?: () => boolean;
       /**
+       * The font library's own import of a family it ships, for an AI run that chose it (#2284): only the main process's
+       * importer sets it, so the files and the licence they record are the library's, never the assistant's word.
+       */
+      fontLibrary?: boolean;
+      /**
        * The author's held edit, saved while AI run `runId` waits for their answer (#1281), with what each field it writes
        * held when they made it (`base`): it lands only while every one still holds that both in the project and in the
        * run's checkpoint, which it is saved into too. `imports` instead: images the author added as their answer (#1968),
@@ -4377,7 +4382,7 @@ export class ProjectSession extends EventEmitter {
       if ((opts.source === 'ai' || opts.runId) && ops.some((o) => o.type === 'asset.remove' && o.fontUses !== undefined))
         return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the editor can remove a file of a font the site uses. Change the styles that use the font first, or ask the user to remove the file in Assets, where they see what changes.', recoverable: true } };
       // A font's licence and origin are the font library's record of where its file came from, never the assistant's word.
-      if ((opts.source === 'ai' || opts.runId) && ops.some((o) => (o.type === 'asset.update' && o.fontSource !== undefined) || (o.type === 'asset.add' && o.asset.fontSource !== undefined)))
+      if ((opts.source === 'ai' || opts.runId) && !opts.fontLibrary && ops.some((o) => (o.type === 'asset.update' && o.fontSource !== undefined) || (o.type === 'asset.add' && o.asset.fontSource !== undefined)))
         return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: 'Only the font library can record where a font file came from. Ask the user to add the font from the font library.', recoverable: true } };
       let next: ProjectState;
       let results;

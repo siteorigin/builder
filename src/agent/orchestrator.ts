@@ -2,6 +2,7 @@ import type { PaletteScheme } from '@shared/color-scheme';
 import { retiredArticleProblem } from './retired-articles';
 import { installedFonts } from '@catalogue/fonts';
 import { projectFontFamilies } from '@shared/fonts';
+import { libraryFamiliesToAdd } from './brand';
 import { cutAtWord, plainText, turnName } from './turn-name';
 import { promises as fs } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -237,6 +238,15 @@ export interface AgentLibrary {
   insert(runId: string, id: string, digest: string, place: SavedInsertPlace, revision: number, signal: AbortSignal): Promise<SavedInsertResult & { stale?: boolean; rejected?: boolean; ops?: EditOperation[]; results?: unknown[] }>;
 }
 
+/**
+ * The families the app ships (#2284), as the main process lets a request on the project open now add one: its files and
+ * licence land as one of run `runId`'s own changes, as the font picker adds them (`signal`: aborted when the run is
+ * stopped). The answer names the family as the project has it, which may be the name the author gave matching files.
+ */
+export interface AgentFontLibrary {
+  add(runId: string, id: string, signal: AbortSignal): Promise<{ ok: boolean; family?: string; stack?: string; message?: string; ops?: EditOperation[] }>;
+}
+
 export interface OrchestratorDeps {
   /** Starts a timing span (src/main/perf.ts) while timing marks are on; absent otherwise. */
   perfSpan?: (name: string) => () => void;
@@ -275,6 +285,8 @@ export interface OrchestratorDeps {
   codeEnabled?(): Promise<boolean>;
   /** The personal component library for the project open now (#1970), or null; without it no request reaches the library. */
   library?(): AgentLibrary | null;
+  /** The font library's shipped families for the project open now (#2284), or null; without it no request adds one. */
+  fontLibrary?(): AgentFontLibrary | null;
   /** Timing spans for the benchmark (scripts/perf, the main process's `perf`); absent or off, they cost nothing. */
   perf?: AgentPerf;
   /** Learning mode's recorder (#1566), asked as each request is admitted: null or absent while it is off. */
@@ -1100,7 +1112,7 @@ Working rules:
 
 Things that are easy to get wrong:
 - The site name (site.update name) sets the browser title and metadata, and the shared header's and footer's "siteName" and the footer's "© {year} Name" copyright line ({year} shows the year the site is built in; keep it when you edit the line, and write digits only for a fixed year the user asks for) wherever they showed the old name. A name or copyright line the author wrote themselves is kept: change it only when the user asks for that. The footer's "tagline" and "contact" list (email and phone links) do not follow the name: when you rebrand the site, update them and replace placeholder contact details.
-- Fonts: only these font families are installed: ${[...new Set([...installedFonts(state).map((f) => f.family), ...projectFontFamilies(state).map((f) => f.family)])].join(', ')}${projectFontFamilies(state).length ? ` (${projectFontFamilies(state).map((f) => f.family).join(', ')} uploaded to Assets by the author: read_project lists their files and where they are used)` : ''}. Any other family name falls back to a system font. System stacks (system-ui, Georgia, ui-serif, ui-monospace) are always fine. Change fonts with token.set on font.body / font.display.
+- Fonts: these font families are installed: ${[...new Set([...installedFonts(state).map((f) => f.family), ...projectFontFamilies(state).map((f) => f.family)])].join(', ')}${projectFontFamilies(state).length ? ` (${projectFontFamilies(state).map((f) => f.family).join(', ')} imported into Assets: read_project lists their files and where they are used)` : ''}. System stacks (system-ui, Georgia, ui-serif, ui-monospace) are always fine.${libraryFamiliesToAdd(state).length ? ` The font library also ships these families, which choosing adds to the project with their files and licence: ${libraryFamiliesToAdd(state).map((f) => `${f.name} (${f.category})`).join(', ')}.` : ''} Any other family name falls back to a system font. Change fonts with update_site_brand (headingFont, bodyFont) or token.set on font.body / font.display.
 - Icons: icon props accept only the icon names listed by read_project with sections ["icons"] (for example sparkles, compass, leaf, phone, mail), or an SVG's iconValue from search_assets. Unknown names are rejected.
 - Text styles: textStyle is always a token reference such as { "token": "text.h2" }, never a bare string.
 - ${SEO_GUIDANCE}${componentGuidance(run.tools)}
@@ -2422,6 +2434,8 @@ export class Orchestrator {
     const codeEnabled = delegation ? false : ((await this.deps.codeEnabled?.()) ?? true);
     /** The author's personal component library (#1970): never a guest's to read, since it is this computer's. */
     const library = delegation ? null : (this.deps.library?.() ?? null);
+    // A guest's request adds no fonts: in a live session the host adds them, as the editor says (#2284).
+    const fontLibrary = delegation || ask ? null : (this.deps.fontLibrary?.() ?? null);
     // The site's own API endpoints (#1974): only with Developer mode as Settings says it (never taken as on when the app
     // cannot say), never for a collaborator, and only in the project the run started in.
     const endpointHost = !delegation && codeEnabled && this.deps.codeEnabled && this.deps.endpoints ? this.deps.endpoints(session, runId, signal) : null;
@@ -3031,6 +3045,23 @@ export class Orchestrator {
       insertsByCall.set(key, { args, result });
       return result;
     };
+    /**
+     * Add a family the app ships to the project (#2284) as one of this run's changes, before a font token names it: its
+     * files and licence, as the font picker adds them. Font tokens are the whole site's, so it needs a run that may
+     * change the whole site.
+     */
+    const addLibraryFont = async (id: string): Promise<Awaited<ReturnType<NonNullable<ToolHost['addLibraryFont']>>>> => {
+      if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
+      if (restored) return refused('CONFLICT', restoredNothingMore(restored), false);
+      if (authority.kind !== 'site') {
+        const widen = current.tools.some((t) => t.name === 'request_wider_scope') ? 'request_wider_scope' : 'request_clarification (widenScope: true)';
+        return refused('SCOPE_MISMATCH', `A font from the font library is added to the whole site's fonts, which this request may not change. Nothing was added. Ask the user with ${widen} before choosing it.`, true, 'This would change more than the assistant set out to change, so nothing was changed.');
+      }
+      const r = await fontLibrary!.add(runId, id, signal);
+      if (signal.aborted) return refused('CANCELLED', 'Canceled', false);
+      if (!r.ok || !r.family || !r.stack) return refused('CONFLICT', r.message ?? 'The font could not be added.', false);
+      return { ok: true, family: r.family, stack: r.stack, ops: r.ops ?? [], revision: readRevision() };
+    };
     /** What the request may do with the library besides reading it: save to it, or insert from it, as its message asked. */
     const libraryWrites: Pick<ToolHost, 'saveToLibrary' | 'insertSaved'> = {
       ...(offersLibrary && libraryWanted.save ? { saveToLibrary: async (definitionId: string): Promise<SaveToLibraryResult> => (signal.aborted ? { ok: false, message: 'Canceled' } : library!.save(definitionId, () => !signal.aborted)) } : {}),
@@ -3049,6 +3080,7 @@ export class Orchestrator {
           }
         : {}),
       ...libraryWrites,
+      ...(fontLibrary ? { addLibraryFont } : {}),
       // Stays valid for the rest of a turn in which the user widens the scope.
       selection: () => selected,
       definitionTarget: () => startDefinition,
