@@ -23,10 +23,10 @@ export const copyEditing = (snap: Snap): CopyOnlyGrant | null => {
 
 const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined => (record && Object.hasOwn(record, key) ? record[key] : undefined);
 
-/** A page's own element, placed on it at the top (not inside a placed component), shown once: what a copy editor can reach. */
+/** An element of a page's own, or of the shared header or footer, placed on it at the top (not inside a placed component), shown once: what a copy editor can reach. */
 function pageNode(state: ProjectState, ref: Pick<ElementRef, 'owner' | 'instancePath' | 'nodeId' | 'itemPath' | 'partId' | 'slot'>) {
-  if (ref.owner.kind !== 'page' || ref.instancePath.length || ref.itemPath?.length || ref.partId !== undefined || ref.slot !== undefined) return null;
-  const page = own(state.pages, ref.owner.id);
+  if (ref.instancePath.length || ref.itemPath?.length || ref.partId !== undefined || ref.slot !== undefined) return null;
+  const page = ref.owner.kind === 'page' ? own(state.pages, ref.owner.id) : ref.owner.kind === 'shell' && (ref.owner.id === 'header' || ref.owner.id === 'footer') ? state.site.shell[ref.owner.id] : undefined;
   const node = page ? own(page.nodes, ref.nodeId) : undefined;
   return page && node && shownOnceIn(state, page, node.id) ? node : null;
 }

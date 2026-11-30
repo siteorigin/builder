@@ -393,7 +393,9 @@ describe('what a copy editor may not change', () => {
   it('keeps to the site’s pages and their written content', () => {
     const { state, owner, hero, paragraph } = project();
     const header: OwnerRef = { kind: 'shell', id: 'header' };
-    expect(copyEditorOperationProblem({ type: 'node.setContent', owner: header, nodeId: 'x', field: 'text', value: 'Hi' })).toMatch(/pages/);
+    expect(copyEditorOperationProblem({ type: 'node.setContent', owner: header, nodeId: 'x', field: 'text', value: 'Hi' })).toBeNull();
+    expect(copyEditorOperationProblem({ type: 'node.setContent', owner: { kind: 'shell', id: 'sidebar' }, nodeId: 'x', field: 'text', value: 'Hi' })).toMatch(/pages/);
+    expect(copyEditorOperationProblem({ type: 'node.setContent', owner: { kind: 'template', id: 'posts' }, nodeId: 'x', field: 'text', value: 'Hi' })).toMatch(/pages/);
     expect(copyEditorOperationProblem({ type: 'node.setContent', owner: { kind: 'component', id: HERO }, nodeId: 'heading', field: 'text', value: 'Hi' })).toMatch(/pages/);
     expect(copyEditorOperationProblem({ type: 'node.setContent', owner, nodeId: paragraph, field: 'tag', value: 'h2' })).toMatch(/words/);
     expect(copyEditorOperationProblem({ type: 'instance.setProp', owner, nodeId: hero, prop: 'heading', value: { $prop: 'x' } })).toMatch(/connection/);
@@ -491,6 +493,85 @@ describe('what a copy editor may not change', () => {
     // Two lists of a kind with nothing between them show as one, and are reworded as one.
     const split = withNode(state, owner, rich, { ...node<TextNode>(state, owner, rich), text: [{ type: 'ol', items: [[{ text: 'One' }]] }, { type: 'p', spans: [] }, { type: 'ol', items: [[{ text: 'Two' }]] }] });
     expect(copyEdit(split, [{ type: 'node.setContent', owner, nodeId: rich, field: 'text', value: [{ type: 'ol', items: [[{ text: 'First' }], [{ text: 'Second' }]] }] }]).problem).toBeNull();
+  });
+});
+
+describe('the shared header and footer (#2340)', () => {
+  const grantOf = (state: ProjectState) => ({ props: copyEditableProps(state), paused: false });
+  const at = (owner: OwnerRef, nodeId: string): ElementRef => ({ owner, instancePath: [], nodeId });
+  /** The project with a notice line in the header and a copyright line in the footer. */
+  function shellProject() {
+    const base = project();
+    let state = base.state;
+    const header: OwnerRef = { kind: 'shell', id: 'header' };
+    const footer: OwnerRef = { kind: 'shell', id: 'footer' };
+    const put = (owner: OwnerRef, text: string) => {
+      const r = applyOperations(state, [{ type: 'node.insert', owner, parentId: null, primitive: 'paragraph', text }]);
+      state = r.state;
+      return r.results[0].nodeId as string;
+    };
+    const notice = put(header, 'Free delivery this week.');
+    const copyright = put(footer, '© 2026 Copy Ltd.');
+    return { ...base, state, header, footer, notice, copyright };
+  }
+
+  it('lets a copy editor reword the words of the header and the footer', () => {
+    const { state, header, footer, notice, copyright, owner, paragraph } = shellProject();
+    const ops: EditOperation[] = [
+      { type: 'node.setContent', owner: header, nodeId: notice, field: 'text', value: 'Free delivery all month.' },
+      { type: 'node.setContent', owner: footer, nodeId: copyright, field: 'text', value: '© 2027 Copy Ltd.' },
+      { type: 'node.setContent', owner, nodeId: paragraph, field: 'text', value: 'Open every day.' }
+    ];
+    const { problem, after } = copyEdit(state, ops);
+    expect(problem).toBeNull();
+    expect(after.site.shell.header.nodes[notice]).toMatchObject({ text: 'Free delivery all month.' });
+    expect(copyEditableText(state, at(header, notice))).toBe(true);
+    expect(copyBatchProblem(state, grantOf(state), ops)).toBeNull();
+  });
+
+  it('refuses structure in the header and the footer, from the operation and from the project it would leave', () => {
+    const { state, header, footer, notice, copyright } = shellProject();
+    const shape: EditOperation[] = [
+      { type: 'node.insert', owner: header, parentId: null, primitive: 'paragraph', text: 'More' },
+      { type: 'node.remove', owner: footer, nodeId: copyright },
+      { type: 'node.setContent', owner: header, nodeId: notice, field: 'tag', value: 'h2' }
+    ];
+    for (const op of shape) expect(copyEdit(state, [op]).problem, op.type).not.toBeNull();
+    expect(copyBatchProblem(state, grantOf(state), [shape[2]])).not.toBeNull();
+    // Tampered projects: another shell element changed, the shell reordered, the site's other settings.
+    const ops: EditOperation[] = [{ type: 'node.setContent', owner: header, nodeId: notice, field: 'text', value: 'Sale' }];
+    const { after } = copyEdit(state, ops);
+    const f = after.site.shell.footer;
+    const h = after.site.shell.header;
+    const tampered: Array<[string, ProjectState]> = [
+      ['footer text', { ...after, site: { ...after.site, shell: { ...after.site.shell, footer: { ...f, nodes: { ...f.nodes, [copyright]: { ...f.nodes[copyright], text: 'Free for all' } as never } } } } }],
+      ['header tag', { ...after, site: { ...after.site, shell: { ...after.site.shell, header: { ...h, nodes: { ...h.nodes, [notice]: { ...h.nodes[notice], tag: 'h2' } as never } } } } }],
+      ['header section', { ...after, site: { ...after.site, shell: { ...after.site.shell, header: { ...h, rootIds: [...h.rootIds, 'n_extra'] } } } }],
+      ['site name', { ...after, site: { ...after.site, name: 'Renamed' } }]
+    ];
+    for (const [what, t] of tampered) expect(copyEditorBatchProblem(state, t, ops), what).not.toBeNull();
+  });
+});
+
+describe('the footer Foundation ships (#2340)', () => {
+  it('lets a copy editor reword its tagline and copyright, even after a site rename made them follow it, but nothing else', () => {
+    let state = createStarterState('blank', 'Copy', false);
+    const footer: OwnerRef = { kind: 'shell', id: 'footer' };
+    const id = Object.values(state.site.shell.footer.nodes).find((n) => n.kind === 'instance' && state.components[n.definitionId]?.componentId === 'shell.footer')?.id;
+    expect(id).toBeDefined();
+    const props = copyEditableProps(state)[(state.site.shell.footer.nodes[id!] as InstanceNode).definitionId];
+    expect(props).toEqual(expect.arrayContaining(['tagline', 'copyright']));
+    const set = (prop: string, value: unknown): EditOperation => ({ type: 'instance.setProp', owner: footer, nodeId: id!, prop, value } as EditOperation);
+    // Shown, as the host left them: rewording never adds or clears one.
+    state = applyOperations(state, [set('tagline', 'Words'), set('copyright', '© Me')]).state;
+    expect(copyEdit(state, [set('tagline', 'Words that sell'), set('copyright', '© Someone')]).problem).toBeNull();
+    // A link of the footer, or its layout, is the host's.
+    const other = Object.keys((state.components[(state.site.shell.footer.nodes[id!] as InstanceNode).definitionId]).properties).find((p) => !props.includes(p) && typeof (state.components[(state.site.shell.footer.nodes[id!] as InstanceNode).definitionId].properties[p] as { default?: unknown }).default === 'string');
+    if (other) expect(copyEdit(state, [set(other, 'x')]).problem).not.toBeNull();
+    // Text kept through a site rename stops following it once reworded.
+    const kept = applyOperations(state, [set('siteName', 'Copy')]).state;
+    const keeping: ProjectState = { ...kept, site: { ...kept.site, shell: { ...kept.site.shell, footer: { ...kept.site.shell.footer, nodes: { ...kept.site.shell.footer.nodes, [id!]: { ...kept.site.shell.footer.nodes[id!], keepsText: ['siteName'] } as never } } } } };
+    expect(copyEdit(keeping, [set('siteName', 'Copy Studio')]).problem).toBeNull();
   });
 });
 
@@ -696,7 +777,7 @@ describe('what a copy editor’s editor offers (#1318)', () => {
     expect(copyEditablePropsOf(state, grant, at(owner, hero, { partId: 'root' }))).toEqual([]);
     expect(copyEditableText(state, at(owner, paragraph, { instancePath: [hero] }))).toBe(false);
     const header = Object.keys(state.site.shell?.header?.nodes ?? {})[0];
-    if (header) expect(copyEditableText(state, at({ kind: 'shell', id: 'header' }, header))).toBe(false);
+    if (header) expect(copyEditableText(state, at({ kind: 'shell', id: 'header' }, header))).toBe(state.site.shell.header.nodes[header].kind === 'text');
     // Bound to other content: never offered.
     const bound = withNode(state, owner, hero, { ...node<InstanceNode>(state, owner, hero), props: { ...node<InstanceNode>(state, owner, hero).props, heading: { $entry: 'title' } } });
     expect(copyEditablePropsOf(bound, grant, at(owner, hero))).not.toContain('heading');

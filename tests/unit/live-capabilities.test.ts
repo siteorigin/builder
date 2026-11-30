@@ -332,10 +332,12 @@ describe('checking a batch', () => {
       expect(checkEditBatch('collaborator', { operations: [op] }), op.type).toMatchObject({ ok: true });
       expect(checkEditBatch('copy-editor', { operations: [setText, op] }), op.type).toMatchObject({ ok: false, error: { code: 'PERMISSION_DENIED', operationIndex: 1 } });
     }
-    // The operations it may make, reaching past what it may change: the shared header, a list item's field, a binding,
+    // The shared header and footer's words are a page's copy (#2340).
+    expect(checkEditBatch('copy-editor', { operations: [{ ...setText, owner: { kind: 'shell', id: 'header' } }] })).toMatchObject({ ok: true });
+    // The operations it may make, reaching past what it may change: a component's design, a list item's field, a binding,
     // where a contact form sends, an element's link.
     for (const op of [
-      { ...setText, owner: { kind: 'shell', id: 'header' } },
+      { ...setText, owner: { kind: 'component', id: 'hero' } },
       { ...setProp, itemId: 'i_1' },
       { ...setProp, field: 'title' },
       { ...setProp, value: { $entry: 'title' } },
