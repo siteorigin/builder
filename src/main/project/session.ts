@@ -5728,6 +5728,19 @@ export class ProjectSession extends EventEmitter {
   private leavingAbort = new AbortController();
 
   /**
+   * What tells whether a project handed over (#2405) changed between attempts to save it: its documents, and each media
+   * file a version of them holds by size and time. The record of what was published and the brief are no part of one.
+   */
+  private async handoverContents(): Promise<Array<[string, string]>> {
+    const contents = [...this.docs].filter(([p]) => p !== BRIEF_FILE && p !== PUBLISHED_FILE);
+    for (const rel of await this.versionMediaPaths(this.docs)) {
+      const st = await fs.lstat(join(this.dir, rel)).catch(() => null);
+      contents.push([rel, st ? `${st.size}:${st.mtimeMs}` : '']);
+    }
+    return contents;
+  }
+
+  /**
    * Save the "Starting version" (#1156) of a project that has never had a version saved: a new project once it is
    * created, locked and generated, or an existing one on its first writable opening. A project with a list of versions
    * (even one whose versions were all deleted) gets none, so reopening never adds another. Queued in turn with every
@@ -5735,7 +5748,7 @@ export class ProjectSession extends EventEmitter {
    * as ever, with a notice saying so; the next opening tries again. Gives back whether one was saved.
    *
    * A project marked as handed over (#2405) gets "Original handover" instead, pinned, while History holds no change
-   * and its documents are those the first attempt found (stampHandover): one changed since it was delivered is never
+   * and its documents and media are those the first attempt found (stampHandover): one changed since it was delivered is never
    * saved as what was delivered. The mark is removed once a version is listed.
    */
   recordStartingVersion(): Promise<boolean> {
@@ -5755,8 +5768,7 @@ export class ProjectSession extends EventEmitter {
       try {
         // A change outside the app not loaded yet: the next opening saves it, loaded.
         if (await this.unloadedEdit(new Set())) return false;
-        // The record of what was published and the brief are no part of a version.
-        if (marked) handover = (await stampHandover(this.dir, [...this.docs].filter(([p]) => p !== BRIEF_FILE && p !== PUBLISHED_FILE))) && !this.history.entries.length;
+        if (marked) handover = (await stampHandover(this.dir, await this.handoverContents())) && !this.history.entries.length;
         const captured = await this.captureAuto(handover ? ORIGINAL_HANDOVER : STARTING_VERSION, { stop: () => this.leaving, signal: this.leavingAbort.signal });
         const v: SavedVersion = handover ? { ...captured, pinned: true, handover: true } : captured;
         if (this.leaving) return false;

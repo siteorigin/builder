@@ -241,9 +241,9 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
     const r = await api.project.pinVersion(version.id, pinned, key).catch((err: Error) => ({ ok: false, message: err.message }));
     setBusy(false);
     if (getState().snapshot?.workspaceKey !== key) return;
+    // The button was disabled while saving, which drops focus: it goes back, unless the author has moved on.
+    requestAnimationFrame(() => (!document.activeElement || document.activeElement === document.body) && focusRow(version.id, 'pin'));
     if (!r.ok) return setError(r.message ?? `The version could not be ${pinned ? 'pinned' : 'unpinned'}.`);
-    // The button was disabled while saving, which drops focus: it goes back.
-    focusRow(version.id, 'pin');
     toast(pinned ? `Pinned “${version.name}”. It can’t be deleted until you unpin it.` : `Unpinned “${version.name}”.`, 'success');
   };
 
@@ -290,7 +290,9 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
     // review() is recreated each render; the revisions say when to run it.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [revision, open?.review?.revision, busy, aiBusy]);
-  const canRestore = !!r && !r.problem && !r.unchanged && !blocked && !busy;
+  // A saved version holds the design too, which Content mode (#2403) never puts back.
+  const contentMode = contentModeOn(snap?.state);
+  const canRestore = !!r && !r.problem && !r.unchanged && !blocked && !busy && !contentMode;
   // A failure is said as one; a state that only holds things up (the AI working, read-only) is said as that.
   // Each keeps its own note: an earlier failure never takes the place of the reason the form is held now.
   const failure = error ?? info?.problem ?? null;
@@ -360,7 +362,7 @@ export function SavedVersionsPanel({ active, foot, onBusy }: { active: boolean; 
             {reviewTwin && ` (${reviewTwin.precise}, ${reviewTwin.place})`}
           </p>
           {note}
-          {contentModeOn(snap?.state) && <p className="muted">Restoring brings back the version’s design too. {CONTENT_MODE_UNLOCK}</p>}
+          {contentMode && <p className="muted">Restoring brings back the version’s design too. {CONTENT_MODE_UNLOCK}</p>}
           {!r ? (
             <p className="version-loading">
               <Spinner decorative /> Checking what restoring it changes…

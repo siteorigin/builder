@@ -2,7 +2,7 @@
  * A project handed over (#2405): the editable export marks it, its first writable opening saves "Original handover",
  * pinned, and a pinned version can't be deleted until it is unpinned.
  */
-import { cpSync, existsSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -31,9 +31,9 @@ async function session(dir: string) {
   return s;
 }
 /** A project as it arrives: its source alone (no `.siteorigin/`), marked. */
-async function delivered() {
+async function delivered(name = 'Handed Over') {
   const from = temp();
-  const s = await ProjectSession.create(from, createStarterState('business', 'Handed Over', false));
+  const s = await ProjectSession.create(from, createStarterState('business', name, false));
   await s.close();
   const dir = temp();
   await copyProjectSource(from, dir);
@@ -83,6 +83,21 @@ describe('the first opening of a project handed over', () => {
     expect(marked(dir)).toBe(false);
   });
 
+  it('never calls a project whose media were replaced after a failed attempt the original', async () => {
+    // The site's name names the picture, so a version of it holds the file.
+    const dir = await delivered('brand.png');
+    mkdirSync(join(dir, 'static/assets'), { recursive: true });
+    writeFileSync(join(dir, 'static/assets/brand.png'), 'delivered');
+    const s = await session(dir);
+    vi.spyOn(VersionStore.prototype, 'add').mockRejectedValueOnce(new Error('The disk is full.'));
+    expect(await s.recordStartingVersion()).toBe(false);
+    await s.close();
+    writeFileSync(join(dir, 'static/assets/brand.png'), 'replaced outside the app');
+    const again = await session(dir);
+    expect(await again.recordStartingVersion()).toBe(true);
+    expect(rows(again)).toEqual([{ name: STARTING_VERSION, pinned: false, handover: false }]);
+  });
+
   it('never calls a project changed since it arrived the original', async () => {
     const dir = await delivered();
     const s = await session(dir);
@@ -110,13 +125,13 @@ describe('the first opening of a project handed over', () => {
     }
   });
 
-  it('marking leaves a file already there as it is', async () => {
-    const dir = temp();
-    writeFileSync(join(dir, HANDOVER_MARKER), 'mine');
+  it('starts a delivery’s mark afresh, forgetting what one that came with it noted', async () => {
+    const dir = await delivered();
+    writeFileSync(join(dir, HANDOVER_MARKER), `documents: ${'0'.repeat(64)}\n`);
     await markHandover(dir);
-    const copy = temp();
-    cpSync(dir, copy, { recursive: true });
-    expect(marked(copy)).toBe(true);
+    const s = await session(dir);
+    expect(await s.recordStartingVersion()).toBe(true);
+    expect(rows(s)).toEqual([{ name: ORIGINAL_HANDOVER, pinned: true, handover: true }]);
   });
 });
 

@@ -4,7 +4,7 @@
  * and removes the mark. No copy of the project (an export, Duplicate project) ever takes it along, and no saved
  * version holds it.
  *
- * The first attempt to save writes a digest of the project's documents into the mark: a later one calls the project
+ * The first attempt to save writes a digest of the project's documents and media into the mark: a later one calls the project
  * the original only while they are still those. History can't say so (Free up space drops its steps, and a change made
  * outside the app while it was closed has none).
  */
@@ -16,11 +16,9 @@ export const HANDOVER_MARKER = '.siteorigin-handover';
 
 const TEXT = 'SiteOrigin Builder saves this project as it was handed over, then removes this file, the first time it opens it.\n';
 
-/** Mark the project in `dir`, leaving whatever is at the mark's name as it is. */
+/** Mark the project in `dir` as just delivered: a mark that came with it, and what it noted, is replaced. */
 export async function markHandover(dir: string): Promise<void> {
-  await fs.writeFile(join(dir, HANDOVER_MARKER), TEXT, { flag: 'wx' }).catch((e: NodeJS.ErrnoException) => {
-    if (e.code !== 'EEXIST') throw e;
-  });
+  await atomicWrite(join(dir, HANDOVER_MARKER), TEXT);
 }
 
 /** Whether the project in `dir` is marked: by a plain file only, never a link or a folder of that name. */
@@ -35,12 +33,12 @@ export async function clearHandoverMark(dir: string): Promise<void> {
 const STAMP = /^documents: ([a-f0-9]{64})$/m;
 
 /**
- * Whether the project in `dir`, whose documents are `docs`, is still as the first attempt to save it found it, noting
- * them in the mark when this is the first. A mark that can't take the note is removed, so no later attempt calls a
+ * Whether the project in `dir`, holding `contents` (each document with its text, each media file with its size and
+ * time), is still as the first attempt to save it found it, noting them in the mark when this is the first. A mark that can't take the note is removed, so no later attempt calls a
  * project it cannot compare the original; this one still may.
  */
-export async function stampHandover(dir: string, docs: Iterable<readonly [string, string]>): Promise<boolean> {
-  const digest = sha(JSON.stringify([...docs].sort(([a], [b]) => (a < b ? -1 : 1))));
+export async function stampHandover(dir: string, contents: Iterable<readonly [string, string]>): Promise<boolean> {
+  const digest = sha(JSON.stringify([...contents].sort(([a], [b]) => (a < b ? -1 : 1))));
   const path = join(dir, HANDOVER_MARKER);
   const noted = STAMP.exec(await fs.readFile(path, 'utf8'))?.[1];
   if (noted) return noted === digest;
