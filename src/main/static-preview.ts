@@ -2,7 +2,7 @@ import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { createReadStream, existsSync, lstatSync, promises as fs, type BigIntStats } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
-import { extname, isAbsolute, join, normalize, relative } from 'node:path';
+import { extname, isAbsolute, join, normalize, relative, sep } from 'node:path';
 import { DOCUMENT_FORMATS } from '@shared/document-files';
 import { VIDEO_FORMATS } from '@shared/video-files';
 import { AUDIO_FORMATS } from '@shared/audio-files';
@@ -36,6 +36,9 @@ export function byteRange(header: string | undefined, size: number): { start: nu
  * open in a browser keeps serving its own files while the author compares it with the next one (issue 212). They all
  * belong to the project that exported them and stop together when it closes.
  */
+/** A hidden file or folder's name, which the preview never serves (`.well-known` is published, so it is not one). */
+const hidden = (part: string) => part.startsWith('.') && part !== '.' && part !== '..' && part.toLowerCase() !== '.well-known';
+
 export class StaticPreviews {
   private servers = new Map<string, Server>();
   /** Bumped by stopAll, so a listener still binding when the project closed is stopped instead of kept. */
@@ -45,7 +48,9 @@ export class StaticPreviews {
    * Serve an exported folder over loopback HTTP so it can be previewed as a real static site, under the
    * site's base path when it is published in a sub-folder.
    */
-  async serve(root: string, base = ''): Promise<string> {
+  async serve(root: string, base = '', only?: ReadonlySet<string>): Promise<string> {
+    // Compared without case: a disk that folds it can name a delivered file with the spelling of a folder already there.
+    const delivered = only && new Set([...only].map((p) => p.toLowerCase()));
     const generation = this.generation;
     // The folder this export was written to. Whatever is at the path later (the folder moved away and another export,
     // or anything else, put there) is not this proof, and is never served under its address.
@@ -72,12 +77,17 @@ export class StaticPreviews {
           return res.end();
         }
         if (base && !pathname.startsWith(`${base}/`)) throw new Error('outside base');
+        // A website folder updated in place (#2300) can hold the author's own files too (a Git repository, a .env): no
+        // hidden file or folder is served, but for .well-known, which websites publish.
+        if (pathname.split('/').some(hidden)) throw new Error('denied');
         let p = base ? pathname.slice(base.length) : pathname;
         const realRoot = await fs.realpath(root);
         const contained = async (path: string) => {
           const real = await fs.realpath(normalize(join(root, path)));
           const rel = relative(realRoot, real);
           if (rel.startsWith('..') || isAbsolute(rel)) throw new Error('denied');
+          // Nor through a link that leads into one.
+          if (rel.split(sep).some(hidden)) throw new Error('denied');
           return real;
         };
         let real = await contained(p);
@@ -93,6 +103,8 @@ export class StaticPreviews {
         const type = types[extname(real).toLowerCase()] ?? 'application/octet-stream';
         const stat = await fs.stat(real);
         if (!stat.isFile()) throw new Error('not a file');
+        // `only`: the files the export delivered, by forward-slash path; anything else in the folder is not the website.
+        if (delivered && !delivered.has(relative(realRoot, real).split(sep).join('/').toLowerCase())) throw new Error('not delivered');
         const size = stat.size;
         // Ranges are a GET's alone; one that asks for them only if the file is unchanged (If-Range) gets all of it, as
         // there is no validator here to say it is.
