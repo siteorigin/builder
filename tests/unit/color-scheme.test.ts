@@ -9,7 +9,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
 import { applyOperations } from '@engine/apply';
-import { findTokenCycle } from '@engine/tokens';
+import { darkBlocksKeep, findTokenCycle } from '@engine/tokens';
 import { validateState } from '@engine/validate';
 import { RUNTIME_DIR, STYLES_DIR, effectiveTokens, generateProject, generateTokensCss } from '@generator/index';
 import { GenerationCache } from '@generator/cache';
@@ -192,6 +192,9 @@ describe('choosing the palettes', () => {
     const home = s.pages[s.site.homePageId];
     const styled = run(s, { type: 'node.setStyle', owner: { kind: 'page', id: home.id }, nodeId: home.rootIds[0], scope: 'base', property: 'color', value: { token: sea } } as EditOperation);
     expect(() => run(styled, { type: 'token.remove', tokenId: sea, detach: true })).toThrow(/different color in the dark palette/);
+    // The panel never offers keeping the value there (#2307): it agrees with the engine.
+    expect(darkBlocksKeep(styled, styled.tokens.custom.find((t) => t.id === sea)!)).toBe(true);
+    expect(darkBlocksKeep(s, s.tokens.custom.find((t) => t.id === sea)!)).toBe(false);
     // So too while the dark palette is turned off: turning it back on must find the page as it was.
     expect(() => run(withMode(styled, 'single'), { type: 'token.remove', tokenId: sea, detach: true })).toThrow(/kept for when it is turned back on/);
     expect(run(withMode(styled, 'single'), { type: 'token.remove', tokenId: sea, replacementTokenId: 'color.brand' }).tokens.custom.some((t) => t.id === sea)).toBe(false);
