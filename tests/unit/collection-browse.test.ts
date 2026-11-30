@@ -202,7 +202,8 @@ describe('the browse index', () => {
   it('finds an entry by what the site shows of it: never by a field no control shows', () => {
     const s = homes(FULL);
     const text = buildBrowseIndex(s, 'homes').find((r) => r.id === 'en_cliff')!.text!;
-    expect(text.split('\n')).toEqual(['Cliff Cottage', 'Sea views from every room.', 'North Coast', 'For sale']);
+    // Its card's facts (a number as the card writes it), then the options its filters show.
+    expect(text.split('\n')).toEqual(['Cliff Cottage', 'Sea views from every room.', '450,000', '2', 'For sale', 'North Coast']);
     expect(text).not.toMatch(/Distressed|Zoë/);
     // Without a search, no words at all.
     expect(buildBrowseIndex(homes({ filters: ['terms.region'] }), 'homes').some((r) => 'text' in r)).toBe(false);

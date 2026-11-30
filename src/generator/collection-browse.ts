@@ -197,13 +197,17 @@ function controlValue(ctx: EntryReadContext, key: string, kind: BrowseFilterKind
     return Array.isArray(ids) ? [...new Set(ids.filter((id): id is string => typeof id === 'string' && !!own(terms, id)))] : [];
   }
   const raw = entryFieldValue(ctx, key, 'raw');
-  if (kind === 'choice') return typeof raw === 'string' ? [raw] : [];
+  // A choice holds one option; a reference names one entry, or a list of them (none as '' or []).
+  if (kind === 'choice') return Array.isArray(raw) ? [...new Set(raw.filter((v): v is string => typeof v === 'string' && v !== ''))] : typeof raw === 'string' && raw !== '' ? [raw] : [];
   if (kind === 'yesno') return raw === true;
   if (kind === 'range' || kind === 'number') return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
   return typeof raw === 'string' ? raw : '';
 }
 
-/** The labels of a choice control's options, by value. */
+/**
+ * The labels of a choice control's options, by value: a grouping's terms, a choice field's options, or the published
+ * entries of the collection a reference field names, in the order that collection lists them, each by its title.
+ */
 function choiceOptions(state: ProjectState, collectionId: string, key: string): Array<{ value: string; label: string }> {
   const settings = state.collections[collectionId].settings;
   if (key.startsWith('terms.')) {
@@ -211,6 +215,10 @@ function choiceOptions(state: ProjectState, collectionId: string, key: string): 
     return Object.keys(terms).map((id) => ({ value: id, label: typeof terms[id]?.label === 'string' && terms[id].label.trim() ? terms[id].label.trim() : id }));
   }
   const f = own(settings.fields, key.slice(6));
+  if (f?.type === 'reference') {
+    const target = own(state.collections, f.collection);
+    return target ? publishedEntries(state, target).flatMap((e) => (typeof e.title === 'string' && e.title.trim() ? [{ value: e.id, label: e.title.trim() }] : [])) : [];
+  }
   const options = f?.type === 'enum' && Array.isArray(f.options) ? f.options : [];
   return options.filter((o) => typeof o?.value === 'string').map((o) => ({ value: o.value, label: typeof o.label === 'string' && o.label.trim() ? o.label.trim() : o.value }));
 }
@@ -252,10 +260,11 @@ export const controlsAct = (c: BrowseControls | undefined): c is BrowseControls 
 
 /**
  * How the matching code reads each entry of a collection for a set of controls: the value each control reads and, while
- * visitors can search, the words a search finds it by (its title and excerpt, and the labels of its categories and of
- * the options its choice filters show: nothing the site does not show of it).
+ * visitors can search, the words a search finds it by (its title and excerpt, the labels of its categories, the facts
+ * its card shows when `facts` says the cards show them, and the labels of the options its choice filters show: nothing
+ * the site does not show of it).
  */
-function matchReader(state: ProjectState, collection: Collection, controls: BrowseControls): (entry: EntryDoc) => BrowseMatch & { row: ReturnType<typeof entryRow>; categories: string[] } {
+function matchReader(state: ProjectState, collection: Collection, controls: BrowseControls, facts = false): (entry: EntryDoc) => BrowseMatch & { row: ReturnType<typeof entryRow>; categories: string[] } {
   const terms = new Map(archiveTerms(collection, 'categories').map((t) => [t.id, t.label]));
   const keys = [...new Set([...controls.filters.map((f) => f.key), ...controls.sorts.map((s) => s.key)])];
   const kinds = new Map<string, BrowseFilterKind | BrowseSortKind>([...controls.sorts.map((s) => [s.key, s.kind] as const), ...controls.filters.map((f) => [f.key, f.kind] as const)]);
@@ -272,7 +281,9 @@ function matchReader(state: ProjectState, collection: Collection, controls: Brow
         const v = values[f.key];
         return Array.isArray(v) ? f.options.filter((o) => v.includes(o.value)).map((o) => o.label) : [];
       });
-      out.text = [...new Set([row.title, row.excerpt, ...categories.map((t) => terms.get(t)!), ...labels].map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean))].join('\n');
+      // A fact's value, never its label, which every card shows over it.
+      const shown = facts ? recordFacts(state, collection, entry).map((f) => f.value) : [];
+      out.text = [...new Set([row.title, row.excerpt, ...categories.map((t) => terms.get(t)!), ...shown, ...labels].map((t) => t.replace(/\s+/g, ' ').trim()).filter(Boolean))].join('\n');
     }
     return out;
   };
@@ -289,7 +300,8 @@ const matchOnly = ({ id, text, values }: BrowseMatch): BrowseMatch => (text === 
 export function buildBrowseIndex(state: ProjectState, collectionId: string): BrowseEntry[] {
   const collection = state.collections[collectionId];
   const settings = collection.settings;
-  const read = matchReader(state, collection, browseControls(state, collectionId));
+  // The ready-made cards show a record's facts, so a search finds it by them (#2228).
+  const read = matchReader(state, collection, browseControls(state, collectionId), true);
   const archives = new Map(
     siteArchives(state)
       .filter((p) => p.collectionId === collectionId && p.term?.taxonomy === 'categories' && p.page === 1)

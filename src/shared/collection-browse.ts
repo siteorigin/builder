@@ -4,7 +4,8 @@
  * browser. The collection names the fields each control uses as queries name them (`terms.<grouping>`,
  * `field.<name>`, `title`, `publishedAt`), and its fields decide what kind of control each is:
  *
- * - a filter over a grouping or a choice field picks any of its terms or options (`choice`);
+ * - a filter over a grouping, a choice field or a reference field picks any of its terms, options or the entries it
+ *   names (`choice`);
  * - a filter over a yes/no field picks yes or no (`yesno`);
  * - a filter over a number field takes a minimum and a maximum (`range`);
  * - a sort over the title or a text field goes by letters, over a number by size, over a date by day.
@@ -39,6 +40,7 @@ export function browseFilterKind(settings: Shape, key: unknown): BrowseFilterKin
   }
   const f = customField(settings, key);
   if (f?.type === 'enum') return Array.isArray(f.options) ? 'choice' : null;
+  if (f?.type === 'reference') return typeof f.collection === 'string' ? 'choice' : null;
   if (f?.type === 'boolean') return 'yesno';
   if (f?.type === 'number') return 'range';
   return null;
