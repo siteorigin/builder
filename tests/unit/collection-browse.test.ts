@@ -456,3 +456,70 @@ describe('the index page', () => {
     expect(files.has(`${RUNTIME_DIR}/${BROWSE_HELPER_FILE}`)).toBe(false);
   });
 });
+
+describe('a structured collection with a reference and facts on its cards (#2228)', () => {
+  /** Wheel workshops, each led by an instructor (a record of another collection), and the glaze its pots get. */
+  function workshops(browse: Record<string, unknown>): ProjectState {
+    const s = run(
+      createStarterState('business', 'Clay Studio', false),
+      { type: 'collection.create', collectionId: 'instructors', name: 'Instructors', kind: 'structured', route: '/instructors/', fields: {} } as EditOperation,
+      { type: 'entry.create', collectionId: 'instructors', entryId: 'en_meiling', title: 'Mei-Ling Zhou', publishedAt: '2026-01-01', draft: false, values: {} } as EditOperation,
+      { type: 'entry.create', collectionId: 'instructors', entryId: 'en_tomr', title: 'Tom Reyes', publishedAt: '2026-01-02', draft: false, values: {} } as EditOperation,
+      { type: 'entry.create', collectionId: 'instructors', entryId: 'en_anas', title: 'Ana Silva', publishedAt: '2026-01-03', draft: false, values: {} } as EditOperation,
+      {
+        type: 'collection.create',
+        collectionId: 'workshops',
+        name: 'Workshops',
+        kind: 'structured',
+        route: '/wheel-workshops/',
+        fields: {
+          instructor: { type: 'reference', label: 'Instructor', collection: 'instructors', default: '' },
+          assistants: { type: 'reference', label: 'Assistants', collection: 'instructors', multiple: true, default: [] },
+          glaze: { type: 'string', label: 'Glaze' }
+        }
+      } as EditOperation
+    );
+    const entry = (id: string, title: string, day: string, values: Record<string, unknown>): EditOperation =>
+      ({ type: 'entry.create', collectionId: 'workshops', entryId: id, title, publishedAt: day, draft: false, values }) as EditOperation;
+    const out = run(
+      s,
+      entry('en_bowls', 'Throwing Bowls', '2026-02-01', { instructor: 'en_meiling', assistants: ['en_tomr'], glaze: 'Celadon' }),
+      entry('en_mugs', 'Pulling Handles', '2026-02-02', { instructor: 'en_tomr', assistants: [], glaze: 'Tenmoku' }),
+      entry('en_vases', 'Tall Vases', '2026-02-03', { instructor: 'en_meiling', assistants: ['en_tomr', 'en_anas'] }),
+      entry('en_open', 'Open Studio', '2026-02-04', {})
+    );
+    return run(out, { type: 'collection.update', collectionId: 'workshops', browse } as EditOperation);
+  }
+
+  it('lets visitors filter by the entry a reference field names', () => {
+    const s = workshops({ filters: ['field.instructor', 'field.assistants'] });
+    expect(s.collections.workshops.settings.browse).toEqual({ filters: ['field.instructor', 'field.assistants'] });
+    expect(validateState(s).filter((p) => /brows/i.test(p.message))).toEqual([]);
+    // Only the entries some workshop names, in the order their collection lists them, by title.
+    expect(browseControls(s, 'workshops').filters).toEqual([
+      { key: 'field.instructor', kind: 'choice', label: 'Instructor', options: [{ value: 'en_tomr', label: 'Tom Reyes' }, { value: 'en_meiling', label: 'Mei-Ling Zhou' }] },
+      { key: 'field.assistants', kind: 'choice', label: 'Assistants', options: [{ value: 'en_anas', label: 'Ana Silva' }, { value: 'en_tomr', label: 'Tom Reyes' }] }
+    ]);
+    const rows = buildBrowseIndex(s, 'workshops');
+    expect(Object.fromEntries(rows.map((r) => [r.id, r.values]))).toEqual({
+      en_open: { 'field.instructor': [], 'field.assistants': [] },
+      en_vases: { 'field.instructor': ['en_meiling'], 'field.assistants': ['en_tomr', 'en_anas'] },
+      en_mugs: { 'field.instructor': ['en_tomr'], 'field.assistants': [] },
+      en_bowls: { 'field.instructor': ['en_meiling'], 'field.assistants': ['en_tomr'] }
+    });
+  });
+
+  it('finds an entry by the facts its card shows, a referenced entry by its title', () => {
+    const s = workshops({ search: true });
+    const rows = buildBrowseIndex(s, 'workshops');
+    const bowls = rows.find((r) => r.id === 'en_bowls')!;
+    expect(bowls.facts).toEqual([
+      { label: 'Instructor', value: 'Mei-Ling Zhou' },
+      { label: 'Assistants', value: 'Tom Reyes' },
+      { label: 'Glaze', value: 'Celadon' }
+    ]);
+    expect(bowls.text!.split('\n')).toEqual(['Throwing Bowls', 'Mei-Ling Zhou', 'Tom Reyes', 'Celadon']);
+    // The labels the card puts over its facts find nothing on their own: every card has them.
+    expect(rows.find((r) => r.id === 'en_open')!.text).toBe('Open Studio');
+  });
+});
