@@ -441,8 +441,11 @@ describe('downloading a WordPress export’s missing pictures from the old site 
     const r = await c.refreshPostImport(first.id, key(), ['post'], 'skip');
     if (!r.ok) throw new Error(r.message);
     expect(asked).toEqual([]);
-    // The new one is offered, for the author to choose.
+    // The new one is offered, for the author to choose, and importing without choosing asks for nothing.
     expect(r.preview.downloads).toEqual({ offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 });
+    expect(r.preview.missing.map((m) => m.ref)).toEqual(['https://riverside.example/wp-content/uploads/2019/05/other.jpg']);
+    expect(await c.commitPostImport(r.preview.id, key(), false)).toMatchObject({ ok: true, imported: 3 });
+    expect(asked).toEqual([]);
   });
 
   it('stops downloading when the review is canceled, and removes what it downloaded', async () => {

@@ -11,6 +11,7 @@ import sharp from 'sharp';
 import { MediaTable } from '../../src/main/posts-import/media';
 import { applyDownloads, createDownloadStore, downloadAddressProblem, downloadPictures, DOWNLOAD_STALLS, dropDownloads, type DownloadStore } from '../../src/main/posts-import/download';
 import { AdapterError } from '../../src/main/sources/registry';
+import { createFetchImage } from '../../src/main/sources/fetch-image';
 import type { ImageFetcher } from '../../src/main/sources/run';
 import type { SourceMedia } from '../../src/main/posts-import/source';
 
@@ -62,6 +63,8 @@ describe('the addresses a missing picture may be downloaded from', () => {
       'https://flickr.example/photo.jpg',
       'uploads/local.jpg',
       'https://user:pw@riverside.example/secret.jpg',
+      'https://riverside.example:80/odd-port.jpg',
+      `https://riverside.example/${'a'.repeat(2100)}.jpg`,
       'data:image/png;base64,AAAA'
     ]);
     expect(items.map((m) => m.download)).toEqual([
@@ -73,6 +76,9 @@ describe('the addresses a missing picture may be downloaded from', () => {
       'https://i0.wp.com/riverside.example/wp-content/uploads/2019/03/jetpack.jpg?w=600',
       'https://flickr.example/photo.jpg',
       undefined,
+      undefined,
+      // An HTTPS address's port stays as written; one too long to ask is not offered.
+      'https://riverside.example:80/odd-port.jpg',
       undefined,
       undefined
     ]);
@@ -133,13 +139,40 @@ describe('downloading the pictures the author asked for', () => {
     expect(asked).toHaveLength(1);
   });
 
-  it('asks for a resized copy’s original first, and the copy the post names when the original is not there', async () => {
+  it('asks for the very address offered and nothing else, keeping a picture by the type its server says', async () => {
     const s = await store();
-    const bytes = await jpeg();
-    const { asked, fetchImage } = fakeFetch({ 'https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg': { mime: 'image/jpeg', bytes } });
-    await downloadPictures(s, ['https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg'], { signal: new AbortController().signal, fetchImage });
-    expect(asked).toEqual(['https://riverside.example/wp-content/uploads/2019/03/loaf.jpg', 'https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg']);
-    expect(s.outcomes.get('https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg')).toHaveProperty('path');
+    const png = new Uint8Array(await sharp({ create: { width: 8, height: 8, channels: 3, background: { r: 1, g: 2, b: 3 } } }).png().toBuffer());
+    const { asked, fetchImage } = fakeFetch({ 'https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg?v=2': { mime: 'image/png', bytes: png } });
+    await downloadPictures(s, ['https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg?v=2'], { signal: new AbortController().signal, fetchImage });
+    // Never the original's address, which the author was not shown.
+    expect(asked).toEqual(['https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg?v=2']);
+    const got = s.outcomes.get('https://riverside.example/wp-content/uploads/2019/03/loaf-300x200.jpg?v=2') as { path: string };
+    expect(basename(got.path)).toBe('loaf-300x200.png');
+  });
+
+  it('names a file within what a file name holds, whatever script its address is written in', async () => {
+    const s = await store();
+    const url = `https://riverside.example/${encodeURIComponent('写'.repeat(90))}.jpg`;
+    const { fetchImage } = fakeFetch({ [url]: { mime: 'image/jpeg', bytes: await jpeg() } });
+    await downloadPictures(s, [url], { signal: new AbortController().signal, fetchImage });
+    const got = s.outcomes.get(url) as { path: string };
+    expect(Buffer.byteLength(basename(got.path))).toBeLessThanOrEqual(255);
+    expect(basename(got.path).endsWith('.jpg')).toBe(true);
+  });
+
+  it('refuses a redirect to an address that is not secure, before asking it', async () => {
+    const s = await store();
+    const requests: string[] = [];
+    const fetchImage = createFetchImage(
+      async () => [{ address: '93.184.216.34' }],
+      async (input) => {
+        requests.push(String(input));
+        return new Response(null, { status: 301, headers: { location: 'http://riverside.example/a.jpg' } });
+      }
+    );
+    await downloadPictures(s, ['https://riverside.example/a.jpg'], { signal: new AbortController().signal, fetchImage });
+    expect(requests).toEqual(['https://riverside.example/a.jpg']);
+    expect(s.outcomes.get('https://riverside.example/a.jpg')).toEqual({ problem: 'it is not at a secure (HTTPS) address' });
   });
 
   it('says why each picture could not be downloaded: an error answer, the wrong type, damaged bytes, an address refused', async () => {
@@ -177,6 +210,28 @@ describe('downloading the pictures the author asked for', () => {
     expect(s.outcomes.has(urls[DOWNLOAD_STALLS])).toBe(false);
   });
 
+  it('counts only stalls in a row: a picture that arrives starts the count again', async () => {
+    const s = await store();
+    const bytes = await jpeg();
+    const urls = Array.from({ length: DOWNLOAD_STALLS * 2 }, (_, i) => `https://slow.example/${i}.jpg`);
+    // Every picture but the one in the middle stalls.
+    const middle = DOWNLOAD_STALLS - 1;
+    const { asked, fetchImage } = fakeFetch(Object.fromEntries(urls.map((u, i) => [u, i === middle ? { mime: 'image/jpeg', bytes } : ('hang' as const)])));
+    await downloadPictures(s, urls, { signal: new AbortController().signal, fetchImage, timeoutMs: 20, concurrency: 1 });
+    expect(asked).toHaveLength(middle + 1 + DOWNLOAD_STALLS);
+    expect(s.outcomes.get(urls[middle])).toHaveProperty('path');
+  });
+
+  it('stops at its deadline, leaving the pictures not asked for to offer again', async () => {
+    const s = await store();
+    const bytes = await jpeg();
+    const urls = ['https://riverside.example/1.jpg', 'https://riverside.example/2.jpg'];
+    const { asked, fetchImage } = fakeFetch(Object.fromEntries(urls.map((u) => [u, { mime: 'image/jpeg', bytes }])));
+    await downloadPictures(s, urls, { signal: new AbortController().signal, fetchImage, concurrency: 1, deadlineMs: 0 });
+    expect(asked).toEqual([]);
+    expect(s.outcomes.size).toBe(0);
+  });
+
   it('stops when the review goes, saying nothing of the pictures it was fetching', async () => {
     const s = await store();
     const stop = new AbortController();
@@ -187,6 +242,19 @@ describe('downloading the pictures the author asked for', () => {
     await done;
     expect(asked).toEqual(['https://riverside.example/a.jpg']);
     expect(s.outcomes.size).toBe(0);
+    // A picture whose bytes arrive once it was stopped is not kept either, and a fetch that never settles is not waited for.
+    const late = new AbortController();
+    let send!: (v: { mime: string; bytes: Uint8Array; size: number }) => void;
+    const slow: ImageFetcher = () => new Promise((r) => (send = r));
+    const ending = downloadPictures(s, ['https://riverside.example/c.jpg'], { signal: late.signal, fetchImage: slow });
+    await new Promise((r) => setTimeout(r, 10));
+    late.abort();
+    await ending;
+    const bytes = await jpeg();
+    send({ mime: 'image/jpeg', bytes, size: bytes.byteLength });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(s.outcomes.size).toBe(0);
+    expect(s.files).toBe(0);
     await dropDownloads(s);
     expect(existsSync(s.dir)).toBe(false);
   });
@@ -196,13 +264,13 @@ describe('downloading the pictures the author asked for', () => {
     s.outcomes.set('https://riverside.example/a.jpg', { path: join(s.dir, '1', 'a.jpg') });
     s.outcomes.set('https://riverside.example/b.jpg', { problem: 'riverside.example answered 404' });
     const media: SourceMedia[] = [
-      { key: 'm1', ref: 'https://riverside.example/a.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/a.jpg' },
+      { key: 'm1', ref: 'http://riverside.example/a.jpg#top', problem: 'it is not in the chosen folder', download: 'https://riverside.example/a.jpg' },
       { key: 'm2', ref: 'https://riverside.example/b.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/b.jpg' },
       { key: 'm3', ref: 'https://riverside.example/c.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/c.jpg' }
     ];
     applyDownloads(media, s);
     expect(media).toEqual([
-      { key: 'm1', ref: 'https://riverside.example/a.jpg', path: join(s.dir, '1', 'a.jpg'), downloaded: true },
+      { key: 'm1', ref: 'http://riverside.example/a.jpg#top', path: join(s.dir, '1', 'a.jpg'), downloaded: true },
       { key: 'm2', ref: 'https://riverside.example/b.jpg', problem: 'it could not be downloaded: riverside.example answered 404', downloadFailed: true },
       { key: 'm3', ref: 'https://riverside.example/c.jpg', problem: 'it is not in the chosen folder', download: 'https://riverside.example/c.jpg' }
     ]);

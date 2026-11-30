@@ -195,7 +195,8 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
 
   it('issue 2131: offers the missing pictures to download, naming the hosts, and downloads only when asked', async () => {
     const missing = [{ post: 'Autumn', ref: 'https://riverside.example/wp-content/uploads/a.jpg', problem: 'it is not in the chosen folder' }];
-    const p = preview([post('Autumn'), post('Winter', { existing: true })], { missing, downloads: { offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 } });
+    const postTypes = [{ type: 'post', count: 2, chosen: true }];
+    const p = preview([post('Autumn'), post('Winter', { existing: true })], { postTypes, missing, downloads: { offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 } });
     p.update!.missing = [...missing, { post: 'Winter', ref: 'https://cdn.example/b.jpg', problem: 'it is not in the chosen folder' }];
     p.update!.downloads = { offered: 2, hosts: ['riverside.example', 'cdn.example'], downloaded: 0, failed: 0 };
     await open(p);
@@ -210,6 +211,7 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await offer.textContent()).toContain('connects to riverside.example, cdn.example over the internet');
     const after = preview([post('Autumn'), post('Winter', { existing: true })], {
       id: 'r2',
+      postTypes,
       pictures: 1,
       missing: [],
       downloads: { offered: 0, hosts: [], downloaded: 1, failed: 0 }
@@ -217,15 +219,41 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     after.update!.missing = [{ post: 'Winter', ref: 'https://cdn.example/b.jpg', problem: 'it could not be downloaded: cdn.example answered 404' }];
     after.update!.downloads = { offered: 0, hosts: [], downloaded: 1, failed: 1 };
     await page.evaluate((r) => void ((window as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }), after);
+    // While it downloads, importing waits, and the status says where it is asking.
+    await page.evaluate('void (window.__reading = new Promise((r) => (window.__go = r)))');
     await page.getByTestId('post-import-download-apply').click();
+    await page.getByText('Downloading from riverside.example, cdn.example.', { exact: false }).waitFor();
+    expect(await page.getByTestId('post-import-confirm').isDisabled()).toBe(true);
+    expect(await page.getByTestId('post-import-download-apply').isDisabled()).toBe(true);
+    await page.evaluate('window.__go()');
     await page.getByTestId('post-import-download-result').waitFor();
-    expect(await page.evaluate('window.__calls')).toEqual([['refresh', 'r1', 'w1', [], 'update']]);
+    expect(await page.evaluate('window.__calls')).toEqual([['refresh', 'r1', 'w1', ['post'], 'update']]);
     expect(await page.getByTestId('post-import-download-result').textContent()).toBe('1 picture was downloaded, and is added to Assets when you import. 1 picture could not be downloaded: it is listed with the pictures left out, with why.');
     // The result has focus, the choice to update stands, and nothing more is offered.
     expect(await page.evaluate('document.activeElement?.dataset.testid')).toBe('post-import-download-result');
     expect(await page.getByTestId('post-import-update').isChecked()).toBe(true);
     expect(await page.getByTestId('post-import-download-apply').count()).toBe(0);
     expect(await page.getByTestId('post-import-downloaded').textContent()).toBe(' (1 downloaded from the old site)');
+
+    // Imported, the picture that could not be downloaded is listed with why, and the result stays to say so.
+    await page.getByTestId('post-import-confirm').click();
+    await page.getByTestId('post-import-result-lead').waitFor();
+    expect(await page.getByTestId('post-import-result-lead').textContent()).toBe('The import is done, but 1 picture was left out during review, as it could not be downloaded from the old site, so its post or page shows without it.');
+    expect(await page.getByText('it could not be downloaded: cdn.example answered 404', { exact: false }).count()).toBe(1);
+    expect(await page.evaluate('window.__toasts ?? []')).toEqual([]);
+  });
+
+  it('issue 2131: says what came of a download in which every picture arrived, and asks nothing on Skip', async () => {
+    const p = preview([post('Autumn')], { missing: [{ post: 'Autumn', ref: 'https://riverside.example/a.jpg', problem: 'it is not in the chosen folder' }], downloads: { offered: 1, hosts: ['riverside.example'], downloaded: 0, failed: 0 }, update: undefined });
+    await open(p, 'post-import-download');
+    await page.evaluate((r) => void ((window as unknown as { __refresh: unknown }).__refresh = { ok: true, preview: r }), preview([post('Autumn')], { id: 'r2', pictures: 1, downloads: { offered: 0, hosts: [], downloaded: 1, failed: 0 }, update: undefined }));
+    await page.getByTestId('post-import-download-apply').click();
+    await page.getByTestId('post-import-download-result').waitFor();
+    expect(await page.evaluate('window.__calls')).toEqual([['refresh', 'r1', 'w1', [], 'skip']]);
+    expect(await page.getByTestId('post-import-download-result').textContent()).toBe('1 picture was downloaded, and is added to Assets when you import.');
+    expect(await page.evaluate('document.activeElement?.dataset.testid')).toBe('post-import-download-result');
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
   });
 
   it('stops only updating when only updating has a problem', async () => {

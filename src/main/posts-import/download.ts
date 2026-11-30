@@ -24,6 +24,8 @@ export const DOWNLOAD_TIMEOUT_MS = 30_000;
 export const DOWNLOAD_CONCURRENCY = 4;
 /** Pictures in a row whose server could not be reached or stalled: the rest wait for the next download. */
 export const DOWNLOAD_STALLS = 8;
+/** The longest one download runs: the pictures not asked for by then wait for the next. */
+export const DOWNLOAD_DEADLINE_MS = 15 * 60_000;
 
 /** The pictures an import takes, by the type the server says. */
 const EXTENSIONS: Readonly<Record<string, string>> = { 'image/jpeg': '.jpg', 'image/png': '.png', 'image/webp': '.webp', 'image/gif': '.gif', 'image/avif': '.avif' };
@@ -44,7 +46,12 @@ export interface DownloadStore {
 export async function createDownloadStore(root: string): Promise<DownloadStore> {
   await fs.mkdir(root, { recursive: true, mode: 0o700 });
   const dir = await fs.mkdtemp(join(root, 'media-'));
-  return { dir, realDir: await fs.realpath(dir), outcomes: new Map(), files: 0 };
+  try {
+    return { dir, realDir: await fs.realpath(dir), outcomes: new Map(), files: 0 };
+  } catch (e) {
+    await dropDownloads({ dir });
+    throw e;
+  }
 }
 
 /** Remove a review's downloads; a folder already gone is fine. */
@@ -99,27 +106,14 @@ function fileName(url: string, ext: string): string {
     last = '';
   }
   const seg = safeSegments(last)?.[0] ?? '';
-  const stem = (extname(seg) ? seg.slice(0, -extname(seg).length) : seg)
+  let stem = (extname(seg) ? seg.slice(0, -extname(seg).length) : seg)
     .replace(/[^\p{L}\p{N} ._-]+/gu, '-')
     .replace(/^[.\s-]+/, '')
     .slice(0, 100)
     .trim();
-  return `${stem || 'image'}${ext}`;
-}
-
-/** WordPress's resized copy (`photo-300x200.jpg`) of an upload: the original's address is tried first. */
-function originalOf(url: string): string | null {
-  try {
-    const u = new URL(url);
-    if (!/\/wp-content\/uploads\//.test(u.pathname)) return null;
-    const m = /^(.*\/[^/]+)-\d{2,5}x\d{2,5}(\.[A-Za-z0-9]+)$/.exec(u.pathname);
-    if (!m) return null;
-    u.pathname = `${m[1]}${m[2]}`;
-    u.search = '';
-    return u.href;
-  } catch {
-    return null;
-  }
+  // A file name holds at most 255 bytes, and a letter of some scripts takes three or four.
+  while (Buffer.byteLength(stem) > 200) stem = [...stem].slice(0, -1).join('');
+  return `${stem.trim() || 'image'}${ext}`;
 }
 
 export interface DownloadOptions {
@@ -127,6 +121,7 @@ export interface DownloadOptions {
   fetchImage?: ImageFetcher;
   timeoutMs?: number;
   concurrency?: number;
+  deadlineMs?: number;
 }
 
 /**
@@ -138,31 +133,41 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
   const fetchImage = opts.fetchImage ?? platformFetchImage;
   const timeoutMs = opts.timeoutMs ?? DOWNLOAD_TIMEOUT_MS;
   const queue = [...new Set(urls)].filter((u) => !store.outcomes.has(u)).slice(0, MAX_DOWNLOADS);
+  const deadline = Date.now() + (opts.deadlineMs ?? DOWNLOAD_DEADLINE_MS);
+  // Bytes kept, and the most the pictures being fetched may still bring: a picture is asked for only while a whole
+  // picture's worth of the budget is left, so the fetches at once never bring more than it.
   let bytes = 0;
+  let reserved = 0;
   let stalls = 0;
-  const stopped = () => opts.signal.aborted || stalls >= DOWNLOAD_STALLS || bytes >= MAX_DOWNLOAD_BYTES;
+  const stopped = () => opts.signal.aborted || stalls >= DOWNLOAD_STALLS || Date.now() >= deadline || bytes + reserved + MAX_PICTURE_BYTES > MAX_DOWNLOAD_BYTES;
+  /** Settles when the download is stopped: a fetch still finding its host's address is not waited for. */
+  const stop = new Promise<null>((resolve) => {
+    if (opts.signal.aborted) resolve(null);
+    else opts.signal.addEventListener('abort', () => resolve(null), { once: true });
+  });
 
-  /** One address's bytes and type, or why it has none. */
+  /** The bytes and type of the very address offered, or why it has none; null when the download was stopped. */
   const fetchOne = async (url: string): Promise<{ bytes: Uint8Array; mime: string } | { problem: string; stalled: boolean } | null> => {
     const timer = AbortSignal.timeout(timeoutMs);
     const signal = AbortSignal.any([opts.signal, timer]);
-    const max = Math.min(MAX_PICTURE_BYTES, MAX_DOWNLOAD_BYTES - bytes);
+    reserved += MAX_PICTURE_BYTES;
     try {
-      const got = await fetchImage(url, max, signal, downloadAddressProblem);
+      const got = await Promise.race([fetchImage(url, MAX_PICTURE_BYTES, signal, downloadAddressProblem), stop]);
+      if (!got) return null;
       if (!got.bytes) return { problem: `${hostOf(url)} did not send it`, stalled: false };
+      bytes += got.bytes.byteLength;
       return { bytes: got.bytes, mime: got.mime };
     } catch (e) {
       // Stopped by the author: nothing is said of it, and it is offered again.
       if (opts.signal.aborted) return null;
       return failure(url, e, timer.aborted);
+    } finally {
+      reserved -= MAX_PICTURE_BYTES;
     }
   };
 
   const one = async (url: string) => {
-    const original = originalOf(url);
-    let got = original ? await fetchOne(original) : null;
-    // The original is not there (or not a picture): the copy the post names.
-    if (!got || 'problem' in got) got = opts.signal.aborted ? null : await fetchOne(url);
+    const got = await fetchOne(url);
     if (!got) return;
     if ('problem' in got) {
       stalls = got.stalled ? stalls + 1 : 0;
@@ -170,7 +175,6 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
       return;
     }
     stalls = 0;
-    bytes += got.bytes.byteLength;
     const mime = got.mime.split(';')[0].trim().toLowerCase();
     const ext = Object.hasOwn(EXTENSIONS, mime) ? EXTENSIONS[mime] : undefined;
     if (!ext) return void store.outcomes.set(url, { problem: 'it is not a JPEG, PNG, WebP, GIF or AVIF picture' });
@@ -178,13 +182,15 @@ export async function downloadPictures(store: DownloadStore, urls: readonly stri
     const bad = imageProblem(buf, mime);
     if (bad) return void store.outcomes.set(url, { problem: bad === 'incomplete' ? 'it arrived incomplete' : bad === 'empty' ? 'it arrived empty' : 'it is damaged, or not the picture its type says' });
     if (opts.signal.aborted) return;
+    const folder = join(store.dir, String(++store.files));
     try {
-      const folder = join(store.dir, String(++store.files));
       await fs.mkdir(folder, { mode: 0o700 });
       const path = join(folder, fileName(url, ext));
       await fs.writeFile(path, buf, { flag: 'wx', mode: 0o600 });
       store.outcomes.set(url, { path });
     } catch {
+      // Nothing half written is left.
+      await fs.rm(folder, { recursive: true, force: true }).catch(() => undefined);
       store.outcomes.set(url, { problem: 'it could not be kept on this computer' });
     }
   };

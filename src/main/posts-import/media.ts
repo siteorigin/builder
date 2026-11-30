@@ -58,8 +58,11 @@ export function downloadAddress(url: URL): string | undefined {
   if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
   if (url.username || url.password) return undefined;
   const u = new URL(url.href);
-  u.protocol = 'https:';
-  if (u.port === '80') u.port = '';
+  // An http:// address's port 80 is its scheme's own: over HTTPS it is 443. Any other port stays as written.
+  if (u.protocol === 'http:') {
+    u.protocol = 'https:';
+    if (u.port === '80') u.port = '';
+  }
   u.hash = '';
   return u.href.length <= 2048 ? u.href : undefined;
 }

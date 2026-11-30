@@ -22,7 +22,8 @@ function downloads(plan: PostImportPlan): PostImportDownloads | undefined {
   }
   const hosts = [...byHost].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([h]) => h);
   const downloaded = new Set(plan.media.flatMap((m) => (m.downloaded ? [m.path] : []))).size;
-  const failed = plan.missing.filter((m) => m.downloadFailed).length;
+  // Each picture once, however many posts show it.
+  const failed = new Set(plan.missing.flatMap((m) => (m.downloadFailed ? [m.ref] : []))).size;
   return offered.length || downloaded || failed ? { offered: offered.length, hosts, downloaded, failed } : undefined;
 }
 const newTerms = (plan: PostImportPlan) => ({ categories: plan.newTerms.categories, tags: plan.newTerms.tags });
