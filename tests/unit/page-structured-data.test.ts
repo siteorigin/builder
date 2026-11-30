@@ -1,6 +1,6 @@
 /**
  * Typed page structured data (#595): what a page is beyond a web page (an About or Contact page, or one of the
- * publisher's own services, products, events or guides), the facts `page.update` saves for it, the entity the page's
+ * publisher's own services, products or events), the facts `page.update` saves for it, the entity the page's
  * connected Schema.org graph names once those facts are complete, and the hints the SEO audit and the Inspector give
  * while they are not.
  */
@@ -16,7 +16,7 @@ import { runSeoAudit } from '@engine/seo-audit';
 import { generateProject } from '@generator/index';
 import { documentGraph } from '@generator/structured-data';
 import type { GraphNode, SeoGraph } from '@generator/seo-graph';
-import { checkCurrency, checkEventDate, checkPrice, checkSteps, endsBeforeStart, inspectPageStructuredData, patchPageStructuredData } from '@shared/page-structured-data';
+import { checkCurrency, checkEventDate, checkPrice, endsBeforeStart, inspectPageStructuredData, patchPageStructuredData } from '@shared/page-structured-data';
 import { fieldKey, readField, shownField, typedText } from '../../src/renderer/src/lib/held';
 import { checkAuthority } from '../../src/agent/scope';
 import { FOCUSED_PAGE_OPERATIONS, PAGE_OPERATIONS, toolDefinitions } from '../../src/agent/tools';
@@ -123,9 +123,6 @@ describe('the facts page.update saves for a page type', () => {
     expect(checkEventDate('2027-05-14T19:30-14:00')).toEqual({ ok: true, value: '2027-05-14T19:30-14:00' });
     // Only the letters A to Z spell a code: "ß" upper-cased would be "SS".
     expect(checkCurrency('ßP').ok).toBe(false);
-    expect(checkSteps('Wedge the clay\n\n  Centre it on   the wheel \n')).toEqual({ ok: true, value: ['Wedge the clay', 'Centre it on the wheel'] });
-    expect(checkSteps(['x'.repeat(501)]).ok).toBe(false);
-    expect(checkSteps(Array.from({ length: 51 }, (_, i) => `Step ${i}`)).ok).toBe(false);
     // An end compared with its start: days by day, times on the same clock by the instant, a day and a time by the day.
     expect(endsBeforeStart('2027-05-14', '2027-05-13')).toBe(true);
     expect(endsBeforeStart('2027-05-14T19:00+02:00', '2027-05-14T18:30+01:00')).toBe(false);
@@ -142,10 +139,22 @@ describe('the facts page.update saves for a page type', () => {
     expect(endsBeforeStart('2027-05-14', '2027-05-13T23:00Z')).toBe(false);
   });
 
+  it('refuses a how-to guide and its steps, which search engines no longer show, and reads one saved by hand as an unknown type', () => {
+    const { state } = seoSite();
+    const update = (structuredData: Record<string, unknown>) => ({ type: 'page.update', pageId: 'pg_services', structuredData });
+    for (const structuredData of [{ type: 'HowTo' }, { type: 'HowTo', steps: ['Wedge the clay'] }, { steps: ['Wedge the clay'] }]) {
+      expect(OPERATION_SCHEMAS['page.update'].safeParse(update(structuredData)).success, JSON.stringify(structuredData)).toBe(false);
+      expect(refusal(state, update(structuredData) as EditOperation), JSON.stringify(structuredData)).not.toBeNull();
+    }
+    expect(inspectPageStructuredData({ type: 'HowTo', steps: ['Wedge the clay'] })).toMatchObject({ type: 'WebPage', ready: false, issues: [{ field: 'type', blocking: true }] });
+    // Neither the choices the AI is given nor their descriptions offer it.
+    for (const tool of toolDefinitions({ codeEnabled: false, operations: PAGE_OPERATIONS })) expect(JSON.stringify(tool), tool.name).not.toMatch(/HowTo|How-to (?:guide|JSON-LD)|steps replaces/);
+  });
+
   it('patches whatever was stored by hand without trusting it, and drops it when another type is chosen', () => {
     expect(patchPageStructuredData({ type: 'Banana', price: '1' }, { price: '2' })).toEqual({ ok: false, message: expect.stringMatching(/Choose what the page is first/) });
     expect(patchPageStructuredData('Product', { type: 'Product', price: '2' })).toEqual({ ok: true, value: { type: 'Product', price: '2' } });
-    expect(patchPageStructuredData({ type: 'HowTo', steps: [null] }, { type: 'Service' })).toEqual({ ok: true, value: { type: 'Service' } });
+    expect(patchPageStructuredData({ type: 'Event', startDate: 5 }, { type: 'Service' })).toEqual({ ok: true, value: { type: 'Service' } });
     // A fact of another type, written in by hand, goes with the next edit rather than staying out of reach.
     expect(patchPageStructuredData({ type: 'Product', price: '10', currency: 'ZAR', venue: 'Old Hall' }, { price: '12' })).toEqual({ ok: true, value: { type: 'Product', price: '12', currency: 'ZAR' } });
     expect(patchPageStructuredData({ type: 'Product', price: '10', venue: 'Old Hall' }, { type: 'Product' })).toEqual({ ok: true, value: { type: 'Product', price: '10' } });
@@ -172,7 +181,6 @@ describe('the facts page.update saves for a page type', () => {
     const parse = (structuredData: Record<string, unknown>) => OPERATION_SCHEMAS['page.update'].safeParse({ type: 'page.update', pageId: 'pg_services', structuredData }).success;
     expect(parse({ serviceType: '🏺'.repeat(160) })).toBe(true);
     expect(parse({ currency: ' zar ' })).toBe(true);
-    expect(parse({ steps: [...Array.from({ length: 50 }, (_, i) => `Step ${i}`), ''] })).toBe(true);
     const service = typed(state, { type: 'Service', serviceType: '🏺'.repeat(160) });
     expect(stored(service)).toMatchObject({ serviceType: '🏺'.repeat(160) });
     expect(refusal(service, { type: 'page.update', pageId: 'pg_services', structuredData: { serviceType: '🏺'.repeat(161) } })).toMatch(/at most 160 characters/);
@@ -213,7 +221,7 @@ describe('the typed entity in the page’s connected graph', () => {
     });
   });
 
-  it('names an event the publisher organizes, at its venue, and a guide with its steps in order', () => {
+  it('names an event the publisher organizes, at its venue', () => {
     const { state } = seoSite();
     const event = graph(typed(state, { type: 'Event', startDate: '2027-05-14T19:30+02:00', endDate: '2027-05-14T22:00+02:00', venue: 'Riverside Studio', address: '1 River Road, Millbrook' }));
     expectLinked(event);
@@ -227,17 +235,6 @@ describe('the typed entity in the page’s connected graph', () => {
     });
     // An address alone is somewhere too.
     expect(node(graph(typed(state, { type: 'Event', startDate: '2027-05-14', address: '1 River Road' })), `${SERVICES}#event`).location).toEqual({ '@type': 'Place', address: '1 River Road' });
-    const guide = graph(typed(state, { type: 'HowTo', steps: ['Wedge the clay', 'Centre it on the wheel', 'Open and pull the walls'] }));
-    expectLinked(guide);
-    expect(node(guide, `${SERVICES}#howto`)).toMatchObject({
-      '@type': 'HowTo',
-      publisher: { '@id': `${ROOT}#organization` },
-      step: [
-        { '@type': 'HowToStep', position: 1, text: 'Wedge the clay' },
-        { '@type': 'HowToStep', position: 2, text: 'Centre it on the wheel' },
-        { '@type': 'HowToStep', position: 3, text: 'Open and pull the walls' }
-      ]
-    });
   });
 
   it('makes an About or Contact page that kind of web page, and keeps the Home page about the publisher', () => {
@@ -249,11 +246,11 @@ describe('the typed entity in the page’s connected graph', () => {
     expect(node(graph(typed(state, { type: 'ContactPage' })), `${SERVICES}#webpage`)['@type']).toEqual(['WebPage', 'ContactPage']);
   });
 
-  /** A Person's site with a HowTo guide page made from the FAQ starter, its FAQ the release's code component. */
+  /** A Person's site with a Service page made from the FAQ starter, its FAQ the release's code component. */
   const guide = () => {
     const { state } = seoSite();
     const s = run(state, { type: 'site.update', identity: { kind: 'Person', name: 'Ana Ruiz' } }, { type: 'page.create', pageId: 'pg_guide', title: 'Glazing guide', route: '/guide/', starter: 'faq' });
-    return typed(s, { type: 'HowTo', steps: ['Dip the pot', 'Fire it'] }, 'pg_guide');
+    return typed(s, { type: 'Service', serviceType: 'Glazing lessons' }, 'pg_guide');
   };
 
   it('names the publisher whatever kind it is, and keeps a page’s FAQ beside its typed entity', () => {
@@ -265,13 +262,13 @@ describe('the typed entity in the page’s connected graph', () => {
     const webpage = node(g, `${ROOT}guide/#webpage`);
     expect(webpage['@type']).toEqual(['WebPage', 'FAQPage']);
     expect((webpage.mainEntity as unknown[]).length).toBeGreaterThan(0);
-    expect(node(g, `${ROOT}guide/#howto`)).toMatchObject({ name: 'Glazing guide', publisher: { '@id': `${ROOT}#person` } });
+    expect(node(g, `${ROOT}guide/#service`)).toMatchObject({ name: 'Glazing guide', provider: { '@id': `${ROOT}#person` } });
   });
 
   it('names the publisher whatever kind it is beside the shipped theme’s FAQ', () => {
     const g = graph(guide(), 'pg_guide');
     expectLinked(g);
-    expect(node(g, `${ROOT}guide/#howto`)).toMatchObject({ name: 'Glazing guide', publisher: { '@id': `${ROOT}#person` } });
+    expect(node(g, `${ROOT}guide/#service`)).toMatchObject({ name: 'Glazing guide', provider: { '@id': `${ROOT}#person` } });
   });
 
   it('keeps the shipped theme’s FAQ beside a page’s typed entity', () => {
@@ -283,7 +280,7 @@ describe('the typed entity in the page’s connected graph', () => {
   it('says nothing of an entity whose facts are incomplete, contradict each other or were saved unusable, and keeps the rest of the graph', () => {
     const { state } = seoSite();
     const core = ids(graph(state));
-    for (const patch of [{ type: 'Product', price: '10' }, { type: 'Event', venue: 'Studio' }, { type: 'Event', startDate: '2027-05-14' }, { type: 'Service', areaServed: 'Millbrook' }, { type: 'HowTo' }, { type: 'Event', startDate: '2027-05-14', endDate: '2027-05-13', venue: 'Studio' }] as const) {
+    for (const patch of [{ type: 'Product', price: '10' }, { type: 'Event', venue: 'Studio' }, { type: 'Event', startDate: '2027-05-14' }, { type: 'Service', areaServed: 'Millbrook' }, { type: 'Service' }, { type: 'Event', startDate: '2027-05-14', endDate: '2027-05-13', venue: 'Studio' }] as const) {
       const g = graph(typed(state, patch as never));
       expect(ids(g), JSON.stringify(patch)).toEqual(core);
       expect(node(g, `${SERVICES}#webpage`)['@type']).toBe('WebPage');
@@ -298,11 +295,11 @@ describe('the typed entity in the page’s connected graph', () => {
     expect(ids(graph(damaged))).toEqual(core);
     (damaged.pages.pg_services as PageDoc).seo.structuredData = { type: 'Product', price: '10', currency: 'USD', offerUrl: 'not a url', availability: 'Soon' } as never;
     expect(node(graph(damaged), `${SERVICES}#product`).offers).toEqual({ '@type': 'Offer', price: '10', priceCurrency: 'USD', seller: { '@id': `${ROOT}#organization` } });
-    (damaged.pages.pg_services as PageDoc).seo.structuredData = { type: 'HowTo', steps: [null, 'Fire it', ''] } as never;
+    (damaged.pages.pg_services as PageDoc).seo.structuredData = { type: 'Service', serviceType: 12 } as never;
     expect(ids(graph(damaged))).toEqual(core);
-    expect(inspectPageStructuredData({ type: 'HowTo', steps: [null] }).issues).toEqual([
-      { field: 'steps', message: expect.stringMatching(/The saved steps can’t be used/), blocking: false },
-      { field: 'steps', message: 'Add at least one step.', blocking: true }
+    expect(inspectPageStructuredData({ type: 'Service', serviceType: 12 }).issues).toEqual([
+      { field: 'serviceType', message: expect.stringMatching(/The saved service type can’t be used/), blocking: false },
+      { field: 'serviceType', message: 'Say what kind of service it is.', blocking: true }
     ]);
   });
 });
@@ -339,7 +336,7 @@ describe('hints for incomplete page facts', () => {
 
   it('judges only the pages whose structured data the website writes', () => {
     const { state } = seoSite();
-    const s = typed(state, { type: 'HowTo' });
+    const s = typed(state, { type: 'Service' });
     expect(findings(s)).toHaveLength(1);
     expect(findings(run(s, { type: 'page.update', pageId: 'pg_services', noindex: true }))).toEqual([]);
     expect(findings(run(s, { type: 'page.update', pageId: 'pg_services', draft: true }))).toEqual([]);
@@ -431,7 +428,6 @@ describe('typed page facts in a project session and the exported website', () =>
       ['pg_kiln', 'Kiln hire', { type: 'Service', serviceType: 'Kiln hire' }],
       ['pg_bowl', 'Rice bowl', { type: 'Product', price: '240', currency: 'ZAR', availability: 'InStock' }],
       ['pg_open', 'Open studio', { type: 'Event', startDate: '2027-06-01T10:00+02:00', venue: 'Riverside Studio' }],
-      ['pg_glaze', 'Glazing at home', { type: 'HowTo', steps: ['Mix the glaze', 'Dip the pot'] }],
       ['pg_mug', 'Mug', { type: 'Product', price: '120' }]
     ];
     for (const [id, title, structuredData] of pages) s = run(s, { type: 'page.create', pageId: id, title, route: `/${id.slice(3)}/` }, { type: 'page.update', pageId: id, structuredData } as EditOperation);
@@ -447,8 +443,7 @@ describe('typed page facts in a project session and the exported website', () =>
       pg_contact: [['WebPage', 'ContactPage']],
       pg_kiln: ['service', 'provider'],
       pg_bowl: ['product', 'offers'],
-      pg_open: ['event', 'organizer'],
-      pg_glaze: ['howto', 'publisher']
+      pg_open: ['event', 'organizer']
     };
     for (const [id] of pages) {
       const g = graphOf(id);

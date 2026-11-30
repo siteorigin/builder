@@ -178,18 +178,6 @@ await apply(
     },
     {
       type: 'page.create',
-      pageId: 'pg_kiln',
-      title: 'Firing a kiln at home',
-      starter: 'intro'
-    },
-    {
-      type: 'page.create',
-      pageId: 'pg_wedge',
-      title: 'Wedging clay',
-      starter: 'intro'
-    },
-    {
-      type: 'page.create',
       pageId: 'pg_mugs',
       title: 'Hand-thrown mugs',
       starter: 'intro'
@@ -223,19 +211,6 @@ await apply(
       type: 'page.update',
       pageId: 'pg_open',
       structuredData: { type: 'Event' }
-    },
-    {
-      type: 'page.update',
-      pageId: 'pg_kiln',
-      structuredData: {
-        type: 'HowTo',
-        steps: ['Load the shelves with the bisque-fired pieces, leaving a finger’s width between them.', 'Close the lid and set the controller to the glaze programme.', 'Let it cool for a full day before you open it.']
-      }
-    },
-    {
-      type: 'page.update',
-      pageId: 'pg_wedge',
-      structuredData: { type: 'HowTo' }
     }
   ],
   'Seed structured data'
@@ -261,8 +236,6 @@ await inspect('Pottery classes');
 await shot('insp-service', '#page-structured-serviceType', inspSection);
 await inspect('Studio glaze kit');
 await shot('insp-product', '#page-structured-price', inspSection);
-await inspect('Firing a kiln at home');
-await shot('insp-howto', '#page-structured-steps', inspSection, LIGHT);
 
 // An event just chosen: nothing said yet, so everything it needs is missing.
 await inspect('Spring open studio');
@@ -288,10 +261,6 @@ await shot('insp-event-filled', '#page-structured-venue', inspSection);
 await typeInto('#page-structured-endDate', '2027-05-13');
 await inspect('Spring open studio');
 await shot('insp-event-ends-before', '#page-structured-endDate', inspSection, LIGHT);
-
-// A guide with no steps yet.
-await inspect('Wedging clay');
-await shot('insp-howto-empty', '#page-structured-steps', inspSection, LIGHT);
 
 // Text the field can't take, kept unsaved beside the saved value.
 await inspect('Studio glaze kit');

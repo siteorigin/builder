@@ -16,7 +16,7 @@ export interface SummaryRow {
 /** Values that come as a list, in the order the graph gives them. */
 export interface SummaryList {
   label: string;
-  /** Whether their order means something (a trail, a guide's steps). */
+  /** Whether their order means something (a trail, a page's questions). */
   ordered: boolean;
   items: Array<{ text: string; detail?: string }>;
 }
@@ -224,14 +224,13 @@ function articleSection(node: GraphNode, text: Text, type: 'BlogPosting' | 'Arti
 }
 
 /**
- * What a page or an entry's page is about (a service, a product, an event, a guide; an entry's person, course or local
+ * What a page or an entry's page is about (a service, a product, an event; an entry's person, course or local
  * business or creative work): what each is called, and the sentence that says it.
  */
 const ENTITIES: Record<string, { heading: string; what: string }> = {
   Service: { heading: 'Service', what: 'the service' },
   Product: { heading: 'Product', what: 'the product' },
   Event: { heading: 'Event', what: 'the event' },
-  HowTo: { heading: 'How-to guide', what: 'the how-to guide' },
   Person: { heading: 'Person', what: 'the person' },
   Course: { heading: 'Course', what: 'the course' },
   LocalBusiness: { heading: 'Local business', what: 'the local business' },
@@ -286,11 +285,6 @@ function entitySection(node: GraphNode, text: Text, type: string): Section {
       g.rows.push(...p.rest().rows);
     } else g.row('Location', text(place));
     g.say('Organized by', 'organizer');
-  }
-  if (type === 'HowTo') {
-    const steps = many(g.take('step')).map((s) => ({ text: isObject(s) ? text(s.text) : text(s) }));
-    if (steps.length) g.lists.push({ label: 'Steps', ordered: true, items: steps });
-    g.say('Publisher', 'publisher');
   }
   const { heading, what } = ENTITIES[type];
   return { heading, statement: name ? `The page is about ${what} “${name}”.` : `The page is about ${what}, with no name.`, ...g.rest() };

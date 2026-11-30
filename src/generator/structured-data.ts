@@ -180,9 +180,9 @@ const opt = (key: string, value: JsonValue | undefined) => (value === undefined 
 
 /**
  * What the author says a page is (shared/page-structured-data.ts). An About or Contact page is that kind of web page.
- * The page of one of the publisher's own services, products, events or guides is about that entity, named by the
+ * The page of one of the publisher's own services, products or events is about that entity, named by the
  * page's title and described by its own description: a Service the publisher provides, a Product with the publisher's
- * offer of it, an Event the publisher organizes at its venue, a HowTo with its steps in order. The entity names the
+ * offer of it, an Event the publisher organizes at its venue. The entity names the
  * page as the one it is the main entity of, so the page's FAQ and the Home page's subject stay as they are. Nothing is
  * said until the facts it needs are there: a product without a price is no product to compare.
  */
@@ -221,19 +221,17 @@ const typedPage: GraphContributor = ({ state, meta, ids }) => {
         }
       ]
     };
-  if (type === 'Event')
-    return {
-      nodes: [
-        {
-          ...entity('event'),
-          startDate: facts.startDate!,
-          ...opt('endDate', facts.endDate),
-          location: { '@type': 'Place', ...opt('name', facts.venue), ...opt('address', facts.address) },
-          organizer: publisher
-        }
-      ]
-    };
-  return { nodes: [{ ...entity('howto'), step: facts.steps!.map((text, i) => ({ '@type': 'HowToStep', position: i + 1, text })), publisher }] };
+  return {
+    nodes: [
+      {
+        ...entity('event'),
+        startDate: facts.startDate!,
+        ...opt('endDate', facts.endDate),
+        location: { '@type': 'Place', ...opt('name', facts.venue), ...opt('address', facts.address) },
+        organizer: publisher
+      }
+    ]
+  };
 };
 
 /**

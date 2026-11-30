@@ -136,14 +136,6 @@ describe('the sections of a graph', () => {
     expect(rows(event)).toMatchObject({ Starts: '14 May 2027 at 19:30 (UTC+02:00)', Ends: '15 May 2027', Venue: 'The Boathouse', 'Venue address': '2 River Road', 'Organized by': 'Riverside Studio' });
   });
 
-  it('lists a guide’s steps in order', () => {
-    const { state } = seoSite();
-    const guide = at(sections(typed(state, { type: 'HowTo', steps: ['Wedge the clay', 'Centre it', 'Open it'] })), 'How-to guide');
-    expect(guide.statement).toBe('The page is about the how-to guide “Services”.');
-    expect(guide.lists).toEqual([{ label: 'Steps', ordered: true, items: [{ text: 'Wedge the clay' }, { text: 'Centre it' }, { text: 'Open it' }] }]);
-    expect(rows(guide).Publisher).toBe('Riverside Studio');
-  });
-
   /** A page made from the FAQ starter, its FAQ the release's code component. */
   const faqPage = () => run(seoSite().state, { type: 'page.create', pageId: 'pg_faq', title: 'Questions', route: '/faq/', starter: 'faq' });
 
