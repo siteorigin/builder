@@ -145,7 +145,9 @@ describe.skipIf(!browserInstalled)('sample content in Project health (#1640)', {
     await page.evaluate(`window.__send(${json([{ severity: 'warning', code: 'ASSET_LARGE', message: 'Tour is 10.7 MB.', owner: { kind: 'asset', id: 'a_tour' } }])})`);
     const large = warnings().filter({ hasText: 'Tour is 10.7 MB.' });
     await expect.poll(() => large.getByRole('button').allTextContents()).toEqual(['Open in Assets']);
+    await page.evaluate(`window.__shown = []; window.addEventListener('builder-show-asset', (e) => window.__shown.push(e.detail.assetId))`);
     await large.getByRole('button', { name: 'Open in Assets' }).click();
+    expect(await page.evaluate('window.__shown')).toEqual(['a_tour']);
     expect(await page.evaluate('window.__where()')).toEqual([null, 'assets']);
   });
 

@@ -30,8 +30,8 @@ const MESSAGES = [
 describe('large library files (#2173)', () => {
   it('each warn in Project health on their own asset, in the words for their kind, and a download not at all', () => {
     const found = validateState(site()).filter((d) => d.code === 'ASSET_LARGE');
-    expect(found.map((d) => ({ message: d.message, owner: d.owner }))).toEqual(
-      ['a_photo', 'a_clip', 'a_face'].map((id, i) => ({ message: MESSAGES[i], owner: { kind: 'asset', id } }))
+    expect(found.map((d) => ({ severity: d.severity, message: d.message, owner: d.owner }))).toEqual(
+      ['a_photo', 'a_clip', 'a_face'].map((id, i) => ({ severity: 'warning', message: MESSAGES[i], owner: { kind: 'asset', id } }))
     );
   });
 
