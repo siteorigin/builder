@@ -299,9 +299,14 @@ describe.skipIf(!browserInstalled)('the imports each collection offers (#1917)',
     expect(await dialog.getByTestId('record-import-column-1').inputValue()).toBe('status');
     expect(await dialog.getByTestId('record-import-column-2').inputValue()).toBe('terms:categories');
     expect(await dialog.getByTestId('record-import-column-3').inputValue()).toBe('author');
-    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('2, as drafts to publish once checked, with 1 new term.');
+    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('2, as drafts to publish once checked.');
+    expect(await dialog.getByTestId('record-import-terms').textContent()).toBe('1 term the file names, added to Courses.');
     await dialog.getByTestId('record-import-publish').check();
-    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('2, as 1 draft and 1 published, with 1 new term.');
+    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('2, as 1 draft and 1 published.');
+    // Choosing drafts again takes it back.
+    await dialog.getByTestId('record-import-draft').check();
+    await expect.poll(() => dialog.getByTestId('record-import-new').textContent()).toBe('2, as drafts to publish once checked.');
+    await dialog.getByTestId('record-import-publish').check();
     await dialog.getByTestId('record-import-confirm').click();
     await dialog.waitFor({ state: 'detached' });
     const batches = await so<Array<{ operations: Array<{ type: string }> }>>('batches');

@@ -50,10 +50,12 @@ const EXCERPT_MAX = 320;
 const AUTHOR_MAX = 80;
 /** The longest name a term may have (as engine/terms.ts takes it). */
 const TERM_LABEL_MAX = 80;
+/** The most terms of one grouping an entry may be filed under (as an entry's operation takes them). */
+const ENTRY_TERMS_MAX = 50;
 const BUILT_IN_LABELS: Record<BuiltIn, string> = { slug: 'Slug', title: 'Title', excerpt: 'Excerpt', status: 'Status', publishedAt: 'Publication date', updatedAt: 'Revision date', author: 'Author' };
 /** Other names a column may give a built-in target or a standard grouping by, as other tools' spreadsheets name them. */
 const ALIASES: Record<string, string[]> = {
-  status: ['published', 'draft', 'state'],
+  status: ['published', 'draft', 'state', 'is published', 'is draft'],
   publishedAt: ['date', 'published at', 'publication date', 'publish date', 'pubdate'],
   updatedAt: ['updated', 'modified', 'last updated', 'updated at', 'modified at'],
   'terms:categories': ['category'],
@@ -110,14 +112,17 @@ export function recordTargets(collection: Pick<Collection, 'settings'>): RecordT
   ];
 }
 
+/** The groupings a collection's spreadsheet names by their own IDs; any other is `terms.<ID>`, never taken for another column. */
+const STANDARD_GROUPINGS = new Set(['categories', 'tags']);
+
 /**
- * The column name a collection's spreadsheet gives a target: a grouping its ID, or `terms.<ID>` for one with a built-in
- * detail's name; a field its name, or `field.<name>` for one named as a built-in detail or a grouping.
+ * The column name a collection's spreadsheet gives a target: `categories` or `tags` for those groupings, `terms.<ID>`
+ * for any other; a field its name, or `field.<name>` for one named as a built-in detail or a grouping.
  */
 function exportHeader(collection: Pick<Collection, 'settings'>, target: RecordTarget): string {
   if (isBuiltIn(target)) return target;
   const name = target.slice(6);
-  if (target.startsWith('terms:')) return BUILT_IN_NAMES.has(lower(name)) ? `terms.${name}` : name;
+  if (target.startsWith('terms:')) return STANDARD_GROUPINGS.has(name) ? name : `terms.${name}`;
   const groupings = new Set(recordTaxonomies(collection).map(([id]) => lower(id)));
   return BUILT_IN_NAMES.has(lower(name)) || groupings.has(lower(name)) ? `field.${name}` : name;
 }
@@ -196,19 +201,45 @@ const asText = (s: string) => (guarded(s) ? `'${s}` : s);
 const fromText = (s: string) => (s.startsWith("'") && guarded(s.slice(1)) ? s.slice(1) : s);
 
 /**
- * An entry's terms of a grouping as a cell holds them: their names between commas, in the entry's order. A term whose
- * name has a comma of its own is written by its ID, which reading the cell back takes as that term.
+ * An entry's terms of a grouping as a cell holds them: their names between commas, in the entry's order. A name with a
+ * comma of its own, or starting with a quote, is written in double quotes (a quote in it doubled), as a spreadsheet
+ * writes such a cell, and reading the cell back takes it whole.
  */
 function termsText(taxonomy: CollectionTaxonomy, entry: EntryDoc, taxonomyId: string): string {
   const ids = own(entry.terms ?? {}, taxonomyId);
   if (!Array.isArray(ids)) return '';
   return ids
     .flatMap((id) => {
-      const label = own(taxonomy.terms, id)?.label;
-      if (typeof label !== 'string' || !label.trim()) return [];
-      return [label.includes(',') ? id : label.trim()];
+      const label = own(taxonomy.terms, id)?.label?.trim();
+      if (typeof label !== 'string' || !label) return [];
+      return [label.includes(',') || label.startsWith('"') ? `"${label.replace(/"/g, '""')}"` : label];
     })
     .join(', ');
+}
+
+/** The names a cell of terms gives, as termsText writes them: between commas, a name in double quotes taken whole. */
+function splitTerms(text: string): string[] {
+  const names: string[] = [];
+  let i = 0;
+  while (i <= text.length) {
+    while (text[i] === ' ' || text[i] === '\t') i++;
+    let name = '';
+    if (text[i] === '"') {
+      // Quoted: to the quote that closes it, "" a quote of its own; anything after it before the comma is kept too.
+      for (i++; i < text.length; i++) {
+        if (text[i] !== '"') name += text[i];
+        else if (text[i + 1] === '"') name += text[++i];
+        else break;
+      }
+      i++;
+    }
+    const comma = text.indexOf(',', i);
+    const end = comma < 0 ? text.length : comma;
+    name += text.slice(i, end);
+    names.push(name.trim());
+    i = end + 1;
+  }
+  return names;
 }
 
 /**
@@ -357,10 +388,7 @@ function dayValue(cell: unknown): string {
 /** The names of the terms a cell gives: written between commas, or a JSON list of them. Blank names are left out. */
 function termNames(cell: unknown, grouping: string): string[] {
   if (Array.isArray(cell)) return cell.map((v) => (typeof v === 'string' ? v.trim() : refuse(`it lists something other than names, where ${grouping} takes the names of its terms`))).filter(Boolean);
-  return textCell(cell, `${grouping} takes the names of its terms, between commas`)
-    .split(',')
-    .map((n) => n.trim())
-    .filter(Boolean);
+  return splitTerms(textCell(cell, `${grouping} takes the names of its terms, between commas`)).filter(Boolean);
 }
 
 /** One way the import changes the project, with the record it is for. */
@@ -377,6 +405,11 @@ export interface RecordImportPlan {
   creates: number;
   /** Of the new entries, those published rather than drafts. */
   published: number;
+  /** Of the new entries, those whose record gives no status, made as the import's choice says. */
+  defaulted: number;
+  /** Of the entries updated, those the import publishes, and those it makes drafts. */
+  publishing: number;
+  unpublishing: number;
   /** The terms the import adds to the collection's groupings, for names no term has. */
   newTerms: number;
   updates: number;
@@ -413,7 +446,7 @@ export function planRecordImport(
   existing: ExistingRecords,
   { check = true, newStatus = 'draft' }: { check?: boolean; newStatus?: NewRecordStatus } = {}
 ): RecordImportPlan {
-  const plan: RecordImportPlan = { records: [], creates: 0, published: 0, newTerms: 0, updates: 0, existing: 0, unchanged: 0, problems: [] };
+  const plan: RecordImportPlan = { records: [], creates: 0, published: 0, defaulted: 0, publishing: 0, unpublishing: 0, newTerms: 0, updates: 0, existing: 0, unchanged: 0, problems: [] };
   const target = recordImportTargetProblem(state, collectionId);
   if (target) return { ...plan, problems: [target] };
   const c = state.collections[collectionId];
@@ -473,8 +506,10 @@ export function planRecordImport(
       }
       planned.add(lower(slug));
     });
-  // The terms the import adds, by grouping: each new name, in lowercase, with the ID it is made with.
+  // The terms the import adds, by grouping: each new name, in lowercase, with the ID it is made with, and every ID a new
+  // term can't take (the grouping's, those entries are still filed under, and those already planned).
   const adding = new Map<string, Map<string, string>>();
+  const takenIds = new Map<string, Set<string>>();
   const termOps: PlannedRecord[] = [];
   /** The term of grouping `taxonomyId` a name gives: one by that name, then one this import adds, then one by that ID; else one added. */
   const termFor = (taxonomyId: string, t: CollectionTaxonomy, name: string, row: number): string => {
@@ -486,12 +521,15 @@ export function planRecordImport(
     adding.set(taxonomyId, added);
     const planned = added.get(key);
     if (planned) return planned;
-    const byId = ids.find((id) => lower(id) === key);
+    const byId = ids.find((id) => lower(id) === key) ?? [...added.values()].find((id) => id === key);
     if (byId) return byId;
     if (name.length > TERM_LABEL_MAX) return refuse(`“${name.slice(0, 40)}…” is longer than ${TERM_LABEL_MAX} characters, the most a term’s name can have`);
     if (name.includes(',')) return refuse(`“${name.slice(0, 40)}” has a comma in it, which a term’s name can’t have`);
-    const termId = termIdFor({ ...t.terms, ...Object.fromEntries([...added.values()].map((id) => [id, true])) }, name, undefined, assignedTermIds(c, taxonomyId));
+    let taken = takenIds.get(taxonomyId);
+    if (!taken) takenIds.set(taxonomyId, (taken = new Set([...ids, ...assignedTermIds(c, taxonomyId)])));
+    const termId = termIdFor({}, name, undefined, taken);
     added.set(key, termId);
+    taken.add(termId);
     termOps.push({ row, op: { type: 'collection.createTerm', collectionId, taxonomyId, label: name, termId } });
     return termId;
   };
@@ -578,12 +616,18 @@ export function planRecordImport(
       const taxonomy = taxonomies.get(taxonomyId)!;
       const v = cells[column];
       if (v === undefined) return;
-      const ids = isBlank(v) ? [] : reading(column, () => [...new Set(termNames(v, taxonomy.label).map((n) => termFor(taxonomyId, taxonomy, n, row)))]);
+      const ids = isBlank(v)
+        ? []
+        : reading(column, () => {
+            const names = termNames(v, taxonomy.label);
+            // Said before any is looked up: a cell of thousands of names is refused at once.
+            if (new Set(names.map(lower)).size > ENTRY_TERMS_MAX) refuse(`it names more than ${ENTRY_TERMS_MAX} terms, the most an entry can have in ${taxonomy.label}`);
+            return [...new Set(names.map((n) => termFor(taxonomyId, taxonomy, n, row)))];
+          });
       if (ids === undefined) return;
-      // Compared with the terms the entry has that are still terms: an ID no term has is never written back.
+      // Compared with every ID the entry is filed under, so one no term has any more is cleared too.
       const had = own(entry?.terms ?? {}, taxonomyId);
-      const has = Array.isArray(had) ? had.filter((id) => Object.hasOwn(taxonomy.terms, id)) : [];
-      if (JSON.stringify(ids) !== JSON.stringify(has)) terms[taxonomyId] = ids;
+      if (JSON.stringify(ids) !== JSON.stringify(Array.isArray(had) ? had : [])) terms[taxonomyId] = ids;
     });
     if (Object.keys(terms).length) op.terms = terms;
     const values: Record<string, unknown> = {};
@@ -629,6 +673,8 @@ export function planRecordImport(
     if (entry) {
       if (Object.keys(op).length === 3) return void plan.unchanged++;
       plan.updates++;
+      if (op.draft === false) plan.publishing++;
+      if (op.draft === true) plan.unpublishing++;
     } else {
       let made = slug;
       if (made === undefined) {
@@ -642,6 +688,7 @@ export function planRecordImport(
       op.slug = made;
       plan.creates++;
       if (op.draft === false) plan.published++;
+      if (draft === undefined) plan.defaulted++;
     }
     plan.records.push({ row, op: op as EditOperation });
   });

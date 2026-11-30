@@ -72,7 +72,7 @@ async function opened({ synced = false } = {}) {
     },
     { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'categories', label: 'Earth' },
     { type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'categories', label: 'Lab work' },
-    { type: 'entry.create', collectionId: 'courses', title: 'Soil science, part 1', slug: 'soil', publishedAt: '2026-03-04', draft: false, author: 'Dr Rose', terms: { categories: ['earth', 'lab-work'] }, values: { code: 'S-1', tuition: 1200 } }
+    { type: 'entry.create', collectionId: 'courses', title: 'Soil science, part 1', slug: 'soil', publishedAt: '2026-03-04', updatedAt: '2026-04-05', draft: false, author: 'Dr Rose', terms: { categories: ['earth', 'lab-work'] }, values: { code: 'S-1', tuition: 1200 } }
   ] as EditOperation[]).state;
   if (synced) site.collections.courses.settings.sourceId = 'feed';
   await (await ProjectSession.create(dir, site)).close();
@@ -130,9 +130,9 @@ describe('exporting a collection as a spreadsheet', () => {
     const out = join(tmp('so-records-out-'), 'courses.csv');
     expect(await c.exportCollectionCsv(opening, 'courses', out)).toEqual({ ok: true, path: out, entries: 2 });
     const text = readFileSync(out, 'utf8');
-    expect(text).toBe('﻿slug,title,excerpt,status,publishedAt,updatedAt,author,categories,code,tuition\r\nsoil,"Soil science, part 1",,published,2026-03-04,,Dr Rose,"Earth, Lab work",S-1,1200\r\nclay,Clay,,draft,2020-01-01,,,,,\r\n');
+    expect(text).toBe('﻿slug,title,excerpt,status,publishedAt,updatedAt,author,categories,code,tuition\r\nsoil,"Soil science, part 1",,published,2026-03-04,2026-04-05,Dr Rose,"Earth, Lab work",S-1,1200\r\nclay,Clay,,draft,2020-01-01,,,,,\r\n');
     expect(readCsvTable('courses.csv', text).rows).toEqual([
-      ['soil', 'Soil science, part 1', '', 'published', '2026-03-04', '', 'Dr Rose', 'Earth, Lab work', 'S-1', '1200'],
+      ['soil', 'Soil science, part 1', '', 'published', '2026-03-04', '2026-04-05', 'Dr Rose', 'Earth, Lab work', 'S-1', '1200'],
       ['clay', 'Clay', '', 'draft', '2020-01-01', '', '', '', '', '']
     ]);
     // Inside the project, it would be one of the project's own files, outside its history.
@@ -144,6 +144,6 @@ describe('exporting a collection as a spreadsheet', () => {
     const { c, opening } = await opened({ synced: true });
     const out = join(tmp('so-records-out-'), 'courses.csv');
     expect(await c.exportCollectionCsv(opening, 'courses', out)).toMatchObject({ ok: true, entries: 1 });
-    expect(readFileSync(out, 'utf8')).toContain('soil,"Soil science, part 1",,published,2026-03-04,,Dr Rose,"Earth, Lab work",S-1,1200');
+    expect(readFileSync(out, 'utf8')).toContain('soil,"Soil science, part 1",,published,2026-03-04,2026-04-05,Dr Rose,"Earth, Lab work",S-1,1200');
   });
 });

@@ -101,14 +101,16 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
   const noun = entryNounLower(collection);
   const nouns = pluralNoun(noun);
   const targets = recordTargets(collection);
-  // A field or grouping called as another target is told apart by what it is.
+  // A field or grouping called as another target is told apart by what it is, and by its name or ID.
   const labels = new Map(targets.map((t) => [t, targetLabel(collection, t)]));
   const shown = (t: RecordTarget) => {
     const label = labels.get(t) ?? t;
-    if ([...labels.values()].filter((l) => l.toLowerCase() === label.toLowerCase()).length < 2) return label;
-    return t.startsWith('field:') ? `${label} (field)` : t.startsWith('terms:') ? `${label} (grouping)` : label;
+    if ([...labels.values()].filter((l) => l.toLowerCase() === label.toLowerCase()).length < 2 || !/^(field|terms):/.test(t)) return label;
+    return `${label} (${t.startsWith('field:') ? 'field' : 'grouping'} “${t.slice(6)}”)`;
   };
   const statusMapped = mapping.includes('status');
+  // Updating can publish an entry here or take one off the website: said, since the review shows no entry by name.
+  const changing = [plan.publishing ? `publishes ${counted(plan.publishing, noun, nouns)}` : '', plan.unpublishing ? `makes ${counted(plan.unpublishing, `${noun} a draft`, `${nouns} drafts`)} again` : ''].filter(Boolean);
   const leftOut = fieldsLeftOut(collection);
   const blocked = plan.problems.length > 0;
   const nothing = !blocked && !plan.records.length;
@@ -167,18 +169,20 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
             `New ${nouns}`,
             plan.creates ? (
               <>
-                <span data-testid="record-import-new">
-                  {plan.creates.toLocaleString()}, {plan.published ? `as ${newStatusText(plan.creates, plan.published)}` : 'as drafts to publish once checked'}
-                  {plan.newTerms ? `, with ${counted(plan.newTerms, 'new term', 'new terms')}` : ''}.
+                <span data-testid="record-import-new" aria-live="polite">
+                  {plan.creates.toLocaleString()}, {plan.published ? `as ${newStatusText(plan.creates, plan.published)}` : 'as drafts to publish once checked'}.
                 </span>
-                <span className="post-import-existing" role="radiogroup" aria-label={statusMapped ? `New ${nouns} whose status is blank` : `New ${nouns}`}>
-                  <label>
-                    <input type="radio" name={`${uid}-new`} checked={newStatus === 'draft'} disabled={busy} onChange={() => setNewStatus('draft')} /> {statusMapped ? 'Blank status: draft' : 'Import as drafts'}
-                  </label>
-                  <label>
-                    <input type="radio" name={`${uid}-new`} checked={newStatus === 'published'} disabled={busy} onChange={() => setNewStatus('published')} data-testid="record-import-publish" /> {statusMapped ? 'Blank status: published' : 'Import published'}
-                  </label>
-                </span>
+                {/* Offered only while a new record takes it: one whose status the file leaves blank, or has no column for. */}
+                {plan.defaulted > 0 && (
+                  <span className="post-import-existing" role="radiogroup" aria-label={statusMapped ? `New ${nouns} whose status is blank` : `New ${nouns}`}>
+                    <label>
+                      <input type="radio" name={`${uid}-new`} checked={newStatus === 'draft'} disabled={busy} onChange={() => setNewStatus('draft')} data-testid="record-import-draft" /> {statusMapped ? 'Blank status: draft' : 'Import as drafts'}
+                    </label>
+                    <label>
+                      <input type="radio" name={`${uid}-new`} checked={newStatus === 'published'} disabled={busy} onChange={() => setNewStatus('published')} data-testid="record-import-publish" /> {statusMapped ? 'Blank status: published' : 'Import published'}
+                    </label>
+                  </span>
+                )}
               </>
             ) : (
               'None'
@@ -191,6 +195,11 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
                 {alreadyLabel}
                 {existing === 'update' && plan.unchanged ? ` (${counted(plan.unchanged, 'is', 'are')} already as the file has ${plan.unchanged === 1 ? 'it' : 'them'})` : ''}.
               </span>
+              {existing === 'update' && changing.length > 0 && (
+                <span data-testid="record-import-status-changes">
+                  {' '}Updating {changing.join(' and ')}, as the file’s status says.
+                </span>
+              )}
               <span className="post-import-existing" role="radiogroup" aria-label={`What to do with the ${nouns} already in ${name}`}>
                 <label>
                   <input type="radio" name={`${uid}-existing`} checked={existing === 'skip'} disabled={busy} onChange={() => setExisting('skip')} /> Leave them as they are
@@ -201,6 +210,7 @@ export function RecordImportDialog({ collectionId, opening, table }: { collectio
               </span>
             </>
           ],
+          plan.newTerms > 0 && ['New terms', <span data-testid="record-import-terms">{counted(plan.newTerms, 'term', 'terms')} the file names, added to {name}.</span>],
           leftOut.length > 0 && ['Not from the file', `${leftOut.join(', ')}: ${leftOut.length === 1 ? 'it is' : 'they are'} chosen in the editor.`]
         ]}
       >
