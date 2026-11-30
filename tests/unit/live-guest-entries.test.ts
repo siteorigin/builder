@@ -137,7 +137,7 @@ describe('what the host lets a copy editor save (#2187)', () => {
     expect(copyEdit(state, ops)).toBeNull();
     const after = applyOperations(state, ops).state;
     expect(after.collections.posts.settings.entryOrder).toEqual(['en_draft1', 'en_live01', 'en_new001']);
-    expect(after.collections.posts.entries.en_new001.draft).toBe(true);
+    expect(after.collections.posts.entries.en_new001).toMatchObject({ draft: true, seo: { title: 'Autumn at the studio' } });
     const forged = (change: (s: ProjectState) => void) => {
       const s = structuredClone(after);
       change(s);
@@ -153,7 +153,7 @@ describe('what the host lets a copy editor save (#2187)', () => {
     const state = project();
     const synced = structuredClone(state);
     synced.collections.posts.settings.sourceId = 'src_sheet';
-    const grant = { props: {} };
+    const grant = { props: {}, paused: false };
     const ops: EditOperation[] = [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', title: 'X' }];
     expect(copyBatchProblem(state, grant, ops)).toBeNull();
     expect(copyBatchProblem(synced, grant, ops)).toMatchObject({ operationIndex: 0 });
@@ -197,7 +197,8 @@ describe('what the host lets any guest save of an entry (#2187)', () => {
     const state = project();
     const kept = structuredClone(state);
     kept.site.redirects = [{ from: '/blog/old-post/', entryId: 'en_gone01' }];
-    const r = applyOperations(kept, [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_gone01', title: 'Old post' }]);
+    // Under another title, at another address: the ID alone is what the kept address follows.
+    const r = applyOperations(kept, [{ type: 'entry.create', collectionId: 'posts', entryId: 'en_gone01', title: 'Something new' }]);
     expect(guestEditProblem(kept, r.state)).toMatch(/taken/);
     const delivered = structuredClone(state);
     delivered.published = { pages: {}, entries: { '/blog/old-post/': 'en_gone01' } };

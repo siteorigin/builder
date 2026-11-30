@@ -16,8 +16,7 @@ import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
 import { api, applyOps, applyWith, commitIfUnchanged, commitOps, confirmDialog, tentativeCommit, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
 import { AutosaveFields, ChoiceField, DraftInput, Field, LockedFields, Modal, Section, Spinner, SwitchRow } from '../components/ui';
-import { shellRole } from '../lib/remote-session';
-import { copyGrant } from '../lib/copy-only';
+import { guestHeld, shellRole } from '../lib/remote-session';
 import { copyEditableField } from '@shared/live/copy-editor';
 import { RevisionDateField } from '../components/SeoFields';
 import { LinkRelControls } from '../components/LinkRelControls';
@@ -339,9 +338,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   }, [dialogOpen]);
   const readOnlyRef = useRef(false);
   // A live session's guest (#2187): it writes and saves drafts, but publishing, dates and addresses are the host's, and
-  // a copy editor writes only words, nothing while its editing is paused; a viewer writes nothing.
+  // a copy editor writes only words; nothing while its editing is paused, nor as a viewer.
   const role = useStore(shellRole);
-  const paused = useStore((s) => !!copyGrant(s.snapshot)?.paused);
+  const guestHolds = useStore(guestHeld);
   /** The latest drop of image files, and whether this writer is still mounted: a late import is checked against both. */
   const dropRun = useRef(0);
   const mounted = useRef(true);
@@ -1201,7 +1200,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const structured = collectionKind(collection.settings) === 'structured';
   const paged = hasDetailPages(collection.settings);
   const synced = isReadOnlyCollection(collection);
-  const readOnly = synced || role === 'viewer' || paused;
+  const readOnly = synced || guestHolds;
   readOnlyRef.current = readOnly;
   const guest = role !== null;
   const copyOnly = role === 'copy-editor';
@@ -1269,10 +1268,10 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       </div>
       {/* The image editor's picker: a thumbnail of the one chosen, the library to browse, import or drop, and Remove. */}
       {/* A copy editor writes words: the picture and the groupings are a collaborator's and the host's (#2187). */}
-      <fieldset disabled={copyOnly} style={{ display: 'contents' }}>
+      <fieldset className="post-fields-lock" disabled={copyOnly} style={{ display: 'contents' }}>
       <LockedFields value={copyOnly}>
       <SiteImageField title="Featured image" plain="featured" state={state} value={entry.featuredImage} onChange={(id) => void update({ featuredImage: id }, 'Change featured image', id === (entry.featuredImage ?? null))} />
-      {!structured && <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} />}
+      {!structured && <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} canAddTerms={!guest} />}
       </LockedFields>
       </fieldset>
     </div>
@@ -1491,7 +1490,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           {structured ? (
             <div className="post-record">
               {values}
-              <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} />
+              <fieldset disabled={copyOnly} style={{ display: 'contents' }}>
+                <PostTermFields post={post} collection={collection} entry={entry} sendAt={sendAt} track={track} refused={refused} canAddTerms={!guest} />
+              </fieldset>
             </div>
           ) : null}
           </fieldset>

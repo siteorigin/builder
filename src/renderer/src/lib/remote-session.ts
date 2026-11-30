@@ -83,6 +83,11 @@ export function guestSeoScope(s: Pick<State, 'remote' | 'snapshot'>): GuestSeoSc
   const role = shellRole(s);
   return role === 'collaborator' ? 'sharing' : role === 'copy-editor' ? 'text' : 'none';
 }
+/**
+ * Whether a live session's guest can't write the host's project now: a viewer, or a collaborator or copy editor whose
+ * editing is paused (the host's AI making changes, the project read-only). False over this computer's own project.
+ */
+export const guestHeld = (s: Pick<State, 'remote' | 'snapshot'>): boolean => isRemoteShell(s) && !!s.snapshot?.readOnly && !copyEditing(s.snapshot);
 /** Whether the editor offers the SEO view: over this computer's own project, or to a guest whose role writes search text (#2187). */
 export const seoViewOffered = (s: Pick<State, 'remote' | 'snapshot'>): boolean => !isRemoteShell(s) || remoteLeftTabs(shellRole(s)).has('seo');
 /** The right panel's views a guest has: the Inspector and Site styles. The project brief is the host's. */

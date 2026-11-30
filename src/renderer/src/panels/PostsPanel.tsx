@@ -3,8 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { flushSync } from 'react-dom';
 import { ArrowLeft, Check, ChevronDown, Copy, FileDown, FilePen, FileText, FileUp, Globe, LayoutTemplate, Library, ListChecks, MoreHorizontal, Newspaper, Plug, Plus, Search, Settings2, Sparkles, Tags, Trash2, X } from 'lucide-react';
 import { api, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, setState, shownAt, toast, undoAction, useStore } from '../store';
-import { shellRole } from '../lib/remote-session';
-import { copyGrant } from '../lib/copy-only';
+import { guestHeld, shellRole } from '../lib/remote-session';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { Field, Modal, Segmented, Spinner, rovingKeys, useMenu, type MenuItem } from '../components/ui';
 import { ListPeek, Marked, fold, found, shortDate } from '../components/ListText';
@@ -627,6 +626,10 @@ export function PostsPanel() {
   useLayoutEffect(() => {
     fitFiltersNow.current();
   });
+  // A live session's guest (#2187) writes entries and adds drafts (never while its editing is paused, nor as a viewer),
+  // and sorts and finds them; the collections themselves, imports, groupings, publishing and deleting are the host's.
+  const role = useStore(shellRole);
+  const held = useStore(guestHeld);
   if (!snap || !state) return null;
   const all = collection ? Object.keys(collection.entries).length : 0;
   // The status filter counts what the other filters leave (the words found, the term chosen), so a pill never
@@ -647,14 +650,10 @@ export function PostsPanel() {
   const noun = entryNounLower(collection);
   // Where a count is said, the collection's own noun: "posts", "essays", "advisors", "properties" ("entries" with none).
   const plural = (n: number) => (n === 1 ? noun : pluralNoun(noun));
-  // A live session's guest (#2187) writes entries and adds drafts (never while a copy editor's editing is paused), and
-  // sorts and finds them; the collections themselves, imports, groupings, publishing and deleting are the host's.
-  const role = useStore(shellRole);
-  const paused = useStore((s) => !!copyGrant(s.snapshot)?.paused);
   const guest = role !== null;
   const synced = isReadOnlyCollection(collection);
   const readOnly = synced || guest;
-  const canDraft = !synced && (!guest || ((role === 'collaborator' || role === 'copy-editor') && !paused));
+  const canDraft = !synced && !held && (!guest || role === 'collaborator' || role === 'copy-editor');
   // What the new-entry form makes, named as the collection it was opened for, whichever the list shows by now.
   const formTarget = addTarget.current && Object.hasOwn(state.collections, addTarget.current.collectionId) ? state.collections[addTarget.current.collectionId] : collection;
   const dated = collectionKind(collection?.settings) === 'editorial';

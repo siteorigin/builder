@@ -30,7 +30,8 @@ const ENTRY = [
   'const role = window.__role;',
   // Admitted as `role` to the host's project, shown under its remote opening; or the project on this computer.
   "const remote = role ? { phase: 'admitted', joinId: 'join-1', role, projectName: 'Acme', participants: [] } : { phase: 'idle', ended: null };",
-  "const readOnly = role === 'copy-editor' ? { reason: 'You edit words and pictures.', copyOnly: { props: {}, paused: false } } : null;",
+  // Paused (the host's AI making changes), a guest's project is read-only to it, a copy editor's grant paused with it.
+  "const readOnly = role === 'copy-editor' ? { reason: 'You edit words and pictures.', copyOnly: { props: {}, paused: !!window.__paused } } : window.__paused ? { reason: 'The host’s AI is making changes.' } : null;",
   "const snapshot = { state: window.__project, revision: 1, dir: '/acme', workspaceKey: role ? 'remote:join-1' : 'w1', conflicts: [], recentExports: [], savedCopies: [], assetUsage: {}, diagnostics: [], missingAssets: [], history: { canUndo: false, canRedo: false, entries: [] }, readOnly };",
   "flushSync(() => useStore.setState({ screen: 'editor', remote, snapshot, pageId: window.__project.site.homePageId, modal: null, leftTab: 'posts', postView: 'write', contentCollection: 'posts', post: window.__post }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(PostsPanel), h(PostWriter, { hidden: false }))));"
@@ -64,12 +65,13 @@ type Role = 'collaborator' | 'copy-editor' | null;
 
 const asset = (id: string): AssetRecord => ({ id, name: id, file: `${id}.png`, mime: 'image/png', bytes: 1, hash: id, kind: 'image', createdAt: '2026-01-01T00:00:00.000Z' });
 
-/** A blog with a published post and a draft. */
+/** A blog with a category, a published post and a draft. */
 function project(): ProjectState {
   let state = createStarterState('blank', 'Acme', false);
   state = { ...state, assets: { ...state.assets, assets: { ...state.assets.assets, pic1: asset('pic1') } } };
   return applyOperations(state, [
     { type: 'collection.create', collectionId: 'posts' },
+    { type: 'collection.createTerm', collectionId: 'posts', taxonomyId: 'categories', label: 'News' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_live01', title: 'Spring opening', body: 'We open in spring.' },
     { type: 'entry.update', collectionId: 'posts', entryId: 'en_live01', draft: false, publishedAt: '2026-03-01' },
     { type: 'entry.create', collectionId: 'posts', entryId: 'en_draft1', title: 'Summer plans' }
@@ -95,7 +97,7 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     expect(errors).toEqual([]);
   });
 
-  const load = async (role: Role, entryId: string) => {
+  const load = async (role: Role, entryId: string, paused = false) => {
     page = await (await browser.newContext({ viewport: { width: 1280, height: 1000 }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -105,7 +107,7 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
       return route.fulfill({
         contentType: 'text/html; charset=utf-8',
-        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__role = ${json(role)}; window.__post = ${json({ collectionId: 'posts', entryId })};</script><script src="/app.js"></script>`
+        body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${BRIDGE}window.__project = ${json(state)}; window.__packs = ${json(listThemes())}; window.__role = ${json(role)}; window.__post = ${json({ collectionId: 'posts', entryId })}; window.__paused = ${paused};</script><script src="/app.js"></script>`
       });
     });
     await page.goto(`${SITE}/`);
@@ -147,6 +149,22 @@ describe.skipIf(!browserInstalled)('the Content view for a live session’s gues
     await page.context().close();
     await load('copy-editor', 'en_live01');
     expect(await picker().isDisabled()).toBe(true);
+  });
+
+  it('files a guest’s entry under the categories there are, but adds none', async () => {
+    await load('collaborator', 'en_draft1');
+    const terms = page.locator('.post-fields .post-terms[data-taxonomy="categories"]');
+    await page.getByRole('button', { name: /^Post details/ }).click();
+    await terms.locator('.post-terms-add input').fill('Events');
+    expect(await terms.locator('.post-terms-add-btn').isDisabled()).toBe(true);
+    expect(await terms.locator('.post-terms-hint').textContent()).toBe('No category is called “Events”. Only the host can add one.');
+  });
+
+  it.each(['collaborator', 'copy-editor'] as const)('locks the writer and adds no draft while a %s’s editing is paused', async (role) => {
+    await load(role, 'en_draft1', true);
+    expect(await bar().getByRole('button', { name: 'Save draft' }).count()).toBe(0);
+    expect(await page.getByRole('button', { name: 'New post' }).count()).toBe(0);
+    expect(await page.getByLabel('Author').isDisabled()).toBe(true);
   });
 
   it('offers the host everything as before', async () => {
