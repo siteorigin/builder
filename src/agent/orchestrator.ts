@@ -160,7 +160,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
  * them; `node`, whether the site is built as a Node.js server, which runs them for visitors.
  */
 export function endpointGuidance(writes: boolean, node: boolean): string {
-  const deploy = node ? 'The site is built as a Node.js server, which runs them for visitors.' : 'The site is built as a static website: an endpoint that answers each request differently needs the Node.js server deployment (deployTarget "node"), or the export stops.';
+  const deploy = node ? 'The site is built as a full site (a server), which runs them for visitors.' : 'The site is built as a static site: an endpoint that answers each request differently needs the Full site deployment (deployTarget "node"), or the export stops.';
   if (!writes) return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js) can be listed and read (list_endpoints, read_endpoint). ${deploy}`;
   return `The site's own server code under /api/ (src/routes/api/**/+server.ts or .js): list_endpoints, read_endpoint, create_endpoint, update_endpoint, declare_endpoint_variables, test_endpoint. Once their names are declared, read each variable by a named import of its own name, as import { CRM_KEY } from "$app/env/private" (there is no env object there); never write a secret into code: the author types values in Site settings > Endpoints. The author allows each save and each test request in the app's words. ${deploy}`;
 }

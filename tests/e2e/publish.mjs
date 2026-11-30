@@ -190,7 +190,7 @@ try {
   await radio('Full site').click();
   await eventually(async () => assert.equal(await siteSettings(), 'node', 'the site is set to run as a server'));
   await eventually(async () => assert.equal(await radio('Full site').getAttribute('aria-checked'), 'true'));
-  await eventually(async () => assert.match(await target.innerText(), /This site was chosen for a static site\. Choose a site for the full site below to publish it\./));
+  await eventually(async () => assert.match(await target.innerText(), /This site was chosen for a static site\. Choosing a site for the full site at Netlify isn’t available in this version yet/));
   const goButton = target.getByRole('button', { name: 'Publish' });
   assert.equal(await goButton.getAttribute('aria-disabled'), 'true', 'the static site’s target takes no full site');
   await goButton.click({ force: true });
@@ -223,6 +223,7 @@ try {
   // The host's address is the fake's: the check there is answered by the test, as the host would answer it.
   await app.evaluate(() =>
     globalThis[Symbol.for('siteorigin.hostingTestHook')].smokeFetch(async (url) => {
+      (globalThis.__fakeNetlify.asked ??= []).push(String(url));
       const path = new URL(url).pathname;
       if (path === '/') return new Response('<!doctype html><title>Harbour Lane</title>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } });
       if (path === '/api/hello') return Response.json({ hello: 'world' });
@@ -246,6 +247,8 @@ try {
   assert.equal(fullReceipt?.mode, 'full', 'its receipt is a full site’s');
   assert.equal(fullReceipt.smoke?.status, 'passed', `checked at the host: ${JSON.stringify(fullReceipt.smoke)}`);
   assert.ok(fullReceipt.smoke.checks.some((c) => c.kind === 'endpoint' && c.result === 'passed' && c.path === '/api/hello'), 'its endpoint answered there');
+  const asked = await app.evaluate(() => globalThis.__fakeNetlify.asked ?? []);
+  assert.ok(asked.length > 0 && asked.every((u) => new URL(u).origin === new URL(LIVE).origin), `the check asked the address the host gave: ${asked.join(', ')}`);
   await app.evaluate(() => globalThis[Symbol.for('siteorigin.hostingTestHook')].smokeFetch(null));
   await win.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
   await dialog.waitFor({ state: 'hidden' });

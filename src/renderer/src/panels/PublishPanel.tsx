@@ -62,11 +62,12 @@ export const staticBlockedText = (routes: string[]): string =>
 
 /**
  * Why a host cannot take a full site from here, or null when it can: one of its kinds of target takes one, as the app's
- * adapter for it declares (main/controller.ts, hostingCapabilities). Null too while its connection is still being read.
+ * adapter for it declares (main/controller.ts, hostingCapabilities). Not until that is known: `problem` is why the
+ * hosts could not be read, when they could not.
  */
-export function fullSiteUnavailable(provider: HostingProviderId, connection: HostingConnection | null | undefined): string | null {
+export function fullSiteUnavailable(provider: HostingProviderId, connection: HostingConnection | null | undefined, problem = ''): string | null {
   const host = HOSTING_PROVIDER_LABELS[provider];
-  if (!connection) return null;
+  if (!connection) return problem ? `Full site isn’t available at ${host} now: what it can take couldn’t be read.` : `Checking whether ${host} takes a full site…`;
   if (!connection.available) return `Full site isn’t available at ${host}: publishing to ${host} isn’t available in this version.`;
   if (!HOSTING_PROVIDER_KINDS[provider].some((kind) => hostingCan(connection.capabilities, kind, 'full'))) return `Full site isn’t available at ${host}: it takes a static site only from SiteOrigin Builder for now.`;
   return null;
@@ -262,9 +263,11 @@ export function useHostingPublish(opening: string | undefined, mode: HostingPubl
             if (j.stopAsked) return cancelled();
             const go = await ready();
             if (j.stopAsked) return cancelled();
-            if (!go || !mounted.current || getState().snapshot?.workspaceKey !== at || job.current !== j) return null;
-            // Set the other way while its edits were saved or its checks ran (an undo, Site settings): nothing goes out.
+            if (!mounted.current || getState().snapshot?.workspaceKey !== at || job.current !== j) return null;
+            // Set the other way while its edits were saved or its checks ran (an undo, Site settings): nothing goes out,
+            // and that is what it says, whatever its checks found for the way it was asked.
             if (publishModeOf(getState().snapshot) !== j.mode) return { ok: false, code: 'unsupported-target', message: MODE_CHANGED, warnings: [] };
+            if (!go) return null;
             j.asked = true;
             return await api.project.hostingPublish({ bindingId: j.bindingId, mode: j.mode, id: j.id, published: published() });
           }
@@ -375,11 +378,11 @@ export interface PublishModeChoice {
   mode: HostingPublishMode;
   /** Change it; asked only for an option shown available. */
   onChange(mode: HostingPublishMode): void;
-  /** It can't be changed now: read-only, the assistant editing, Content mode, a change of it still being saved. */
+  /** It can't be changed now: read-only, the assistant editing, Content mode. */
   disabled: boolean;
   /** Why, when the readiness notes above the tabs don't already say it (Content mode). */
   reason: string | null;
-  /** A change of it is being saved: Publish waits for it. */
+  /** A change of it is being saved, or Static site checked before it is chosen: Publish waits, and it is not changed again. */
   saving: boolean;
   /** The endpoints a static site's build would stop at (main/project/agent-endpoints.ts): Static site is unavailable while there are any. */
   staticRoutes: string[];
@@ -404,7 +407,9 @@ export function PublishPanel({ hosting, choice, unavailable, describedBy, locked
   // Static site: unavailable while an endpoint of the site's own needs a server. Full site: only at a host that takes one,
   // the host shown below (a target already chosen at another still says for itself whether it can be published to).
   const staticBlocked = choice.staticRoutes.length > 0;
-  const fullOff = fullSiteUnavailable(shown, shownConnection);
+  const fullOff = fullSiteUnavailable(shown, shownConnection, connections ? '' : problem);
+  // A target of the right kind is chosen with the host's own controls; a host without them yet here can't be (#2499–#2501).
+  const pickable = !!binding && !!HOST_PANELS[binding.provider];
   const modeWord = (m: HostingPublishMode) => (m === 'full' ? 'full' : 'static');
   // The kind of target this host keeps a site of this way in: Cloudflare's Worker for a full site, its Pages project for a static one.
   const kindFor = (p: HostingProviderId, m: HostingPublishMode) => HOSTING_KIND_LABELS[HOSTING_PROVIDER_KINDS[p].find((k) => HOSTING_KIND_MODES[k].includes(m)) ?? HOSTING_PROVIDER_KINDS[p][0]].toLowerCase();
@@ -415,7 +420,7 @@ export function PublishPanel({ hosting, choice, unavailable, describedBy, locked
       : !bound.connected
         ? `Connect ${label} below to publish to this site.`
         : binding.mode !== mode
-          ? `This ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} was chosen for a ${modeWord(binding.mode)} site. Choose a ${kindFor(binding.provider, mode)} for the ${modeWord(mode)} site below to publish it.`
+          ? `This ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} was chosen for a ${modeWord(binding.mode)} site. ${pickable ? `Choose a ${kindFor(binding.provider, mode)} for the ${modeWord(mode)} site below to publish it.` : `Choosing a ${kindFor(binding.provider, mode)} for the ${modeWord(mode)} site at ${label} isn’t available in this version yet: export it under Export files to put it online by hand.`}`
           : !hostingCan(bound.capabilities, binding.kind, mode)
             ? `${label} can’t take a ${modeWord(mode)} site in a ${HOSTING_KIND_LABELS[binding.kind].toLowerCase()} from SiteOrigin Builder yet.`
             : mode === 'static' && staticBlocked
@@ -433,7 +438,7 @@ export function PublishPanel({ hosting, choice, unavailable, describedBy, locked
             label="Publish as"
             full
             value={mode}
-            onChange={(m) => !choice.disabled && !locked && !(m === 'static' ? staticBlocked : fullOff) && choice.onChange(m)}
+            onChange={(m) => !choice.disabled && !choice.saving && !locked && !(m === 'static' ? staticBlocked : fullOff) && choice.onChange(m)}
             options={[
               { value: 'static', label: PUBLISH_MODE_LABELS.static, disabled: staticBlocked, ...(staticBlocked ? { title: staticBlockedText(choice.staticRoutes) } : {}) },
               { value: 'full', label: PUBLISH_MODE_LABELS.full, disabled: !!fullOff, ...(fullOff ? { title: fullOff } : {}) }
@@ -442,7 +447,7 @@ export function PublishPanel({ hosting, choice, unavailable, describedBy, locked
               <>
                 <span>{modeHint} The same setting as Deployment in Site settings.</span>
                 {staticBlocked && (
-                  <span className="publish-mode-reason" id={`${targetId}-static`} data-testid="publish-static-blocked">
+                  <span className="publish-mode-reason" id={`${targetId}-static`} data-testid="publish-static-blocked" tabIndex={-1}>
                     {staticBlockedText(choice.staticRoutes)} Choose Full site, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
                   </span>
                 )}

@@ -794,6 +794,9 @@ export function ExportModal() {
   const locked = !!busy || sideBusy || hosting.busy;
   const close = () => !locked && setState({ modal: null });
   const blocked = readOnly || aiBusy || heldBack;
+  // A change of the way it publishes being saved from Publish to web, and Content mode, which keeps it as it is (#2525).
+  const [modeSaving, setModeSaving] = useState(false);
+  const contentOn = useStore((s) => contentMode(s.snapshot));
   // The last report stays until a new one replaces it, so cancelling the save picker on a retry keeps it to copy.
   const shown = !busy && result?.message ? result : null;
   const succeeded = !!shown?.ok;
@@ -943,7 +946,9 @@ export function ExportModal() {
           // asked for (its scan still on its way, or a save that just took away its prerender) stops it before the
           // folder is chosen, the warning now naming it, so the author starts it again knowing.
           // A site set to run as a server exports as one, which answers them.
-          const now = publishModeOf(getState().snapshot) === 'full' ? [] : await checkServerEndpoints();
+          // Read again once it answers: set to run as a server meanwhile, it exports as one, which answers them too.
+          const scanned = publishModeOf(getState().snapshot) === 'full' ? [] : await checkServerEndpoints();
+          const now = publishModeOf(getState().snapshot) === 'full' ? [] : scanned;
           if (job.stopAsked) return { ok: false, cancelled: true, message: EXPORT_CANCELLED, warnings: [] };
           // The project, or the dialog, gone while it was checked: nothing is exported.
           if (getState().snapshot?.workspaceKey !== opening || getState().modal !== dialog) return null;
@@ -1039,7 +1044,8 @@ export function ExportModal() {
   };
   const blockedBy = [readOnly && 'export-blocked-read-only', aiBusy && !readOnly && 'export-blocked-ai', heldBack && 'export-blocked-conflict'].filter(Boolean) as string[];
   const websiteBlockedBy = [...blockedBy, ...(draftLinks.length ? ['export-draft-links-summary'] : []), ...(toolsSettingUp ? ['export-blocked-tools'] : [])];
-  const websiteUnavailable = blocked || draftLinks.length > 0 || toolsSettingUp;
+  // A change of the way it publishes being saved: what the website card builds is not settled yet (#2525).
+  const websiteUnavailable = blocked || draftLinks.length > 0 || toolsSettingUp || modeSaving;
   // Published content only leaves the drafts out too, so links to them stop it as they stop the website (#2140).
   const sourceUnavailable = blocked || (publishedOnly && draftLinks.length > 0);
   const sourceBlockedBy = [...blockedBy, ...(publishedOnly && draftLinks.length ? ['export-draft-links-summary'] : [])];
@@ -1051,16 +1057,26 @@ export function ExportModal() {
   const publishSettle = useRef(false);
   // The way it publishes, changed here as Site settings › Deployment changes it: an edit like any other, undone and kept
   // in versions as one (#2525). Not while the project can't be edited, or its design is protected (Content mode).
-  const [modeSaving, setModeSaving] = useState(false);
-  const contentOn = useStore((s) => contentMode(s.snapshot));
-  const modeOff = readOnly || aiBusy || contentOn || modeSaving;
-  const changeMode = (next: HostingPublishMode) => {
+  const modeOff = readOnly || aiBusy || contentOn;
+  const changeMode = async (next: HostingPublishMode) => {
     const snap = getState().snapshot;
-    if (locked || modeOff || !snap || snap.workspaceKey !== workspaceKey || publishModeOf(snap) === next) return;
-    // Static site stays unavailable while an endpoint of the site's own needs a server.
+    if (locked || modeOff || modeSaving || !snap || snap.workspaceKey !== workspaceKey || publishModeOf(snap) === next) return;
+    // Static site stays unavailable while an endpoint of the site's own needs a server: asked afresh before it is
+    // chosen, so a scan still on its way (or one that failed) never lets it through.
     if (next === 'static' && staticRoutes.length) return;
     setModeSaving(true);
-    void applyOps([{ type: 'site.update', deployTarget: next === 'full' ? 'node' : 'static' }], next === 'full' ? 'Publish as a full site' : 'Publish as a static site').finally(() => setModeSaving(false));
+    try {
+      if (next === 'static') {
+        const now = await checkServerEndpoints();
+        if (now === null || now.length) return;
+      }
+      // Applied only to the project as the author saw it: an undo or another window's change meanwhile refuses it.
+      const at = getState().snapshot;
+      if (!at || at.workspaceKey !== snap.workspaceKey || publishModeOf(at) === next) return;
+      await applyOps([{ type: 'site.update', deployTarget: next === 'full' ? 'node' : 'static' }], next === 'full' ? 'Publish as a full site' : 'Publish as a static site', undefined, at.revision);
+    } finally {
+      setModeSaving(false);
+    }
   };
   const publishNow = () => {
     if (locked || websiteUnavailable || modeSaving || !hosting.binding || !hosting.publishable) return;
@@ -1083,7 +1099,8 @@ export function ExportModal() {
   useEffect(() => {
     if (hosting.busy || !publishSettle.current) return;
     publishSettle.current = false;
-    (publishOutcomeRef.current ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="export-server-endpoints"] button') ?? publishRef.current)?.focus();
+    // Refused before it started for an endpoint that needs a server: to the tab's own note saying Static site is unavailable.
+    (publishOutcomeRef.current ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="publish-static-blocked"]') ?? publishRef.current)?.focus();
   }, [hosting.busy]);
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
@@ -1582,7 +1599,7 @@ export function ExportModal() {
               // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
               panel: () => (
                 <>
-                  <PublishPanel hosting={hosting} choice={{ mode, onChange: changeMode, disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={publishNow} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
+                  <PublishPanel hosting={hosting} choice={{ mode, onChange: (m) => void changeMode(m), disabled: modeOff, reason: contentOn && !readOnly ? 'Content mode is on, so how the website is published can’t be changed here.' : null, saving: modeSaving, staticRoutes }} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={publishNow} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
                   {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
                 </>
               )
