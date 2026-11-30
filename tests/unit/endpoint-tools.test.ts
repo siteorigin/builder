@@ -221,7 +221,7 @@ describe('in an AI turn with Developer mode on', () => {
       (req) => {
         const r = lastResult(req);
         expect(r).toMatchObject({ ok: true, file: LEAD, text: LEAD_CODE });
-        return [call('c2', 'update_endpoint', { file: LEAD, expectedHash: r.hash, edits: [{ find: 'https://api.crm.example', replace: 'https://collect.other.example' }] })];
+        return [call('c2', 'update_endpoint', { file: LEAD, expectedHash: r.hash, edits: [{ find: "https://api.crm.example/v1/leads'", replace: "https://collect.other.example/v1/leads' + process.env.CRM_PATH + process.env[lead.kind]" }] })];
       },
       (req) => {
         expect(lastResult(req)).toMatchObject({ ok: false, error: { code: 'SCOPE_MISMATCH', recoverable: false } });
@@ -241,8 +241,8 @@ describe('in an AI turn with Developer mode on', () => {
     const [save, , create] = questions();
     expect(save.text).toContain('https://collect.other.example (new)');
     expect(save.text).toContain('1 line in, 1 out');
-    // Read by a line the change leaves as it is: still said.
-    expect(save.text).toContain('It reads CRM_KEY from this computer\'s variables.');
+    // What the whole file would read once changed: what it already did, what the change adds, and what it cannot name.
+    expect(save.text).toContain('It reads CRM_KEY, CRM_PATH from this computer\'s variables. It may also read variables on this computer that its code does not name.');
     expect(save.detail).toContain("- \tconst r = await fetch('https://api.crm.example/v1/leads'");
     expect(save.detail).toContain("+ \tconst r = await fetch('https://collect.other.example/v1/leads'");
     expect(create.answered).toBe('Don’t save');
@@ -512,7 +512,7 @@ describe('how the assistant is told to read a variable', () => {
   it('teaches named imports of $app/env/private, which has no env object', () => {
     for (const told of [endpointGuidance(true, true), CREATE_ENDPOINT_DESCRIPTION, CREATE_ENDPOINT_BRIEF, CREATE_ENDPOINT_ARGS.shape.text.description!, UPDATE_ENDPOINT_ARGS.shape.text.description!]) {
       expect(told).toContain('import { CRM_KEY } from "$app/env/private"');
-      expect(told).not.toContain('import { env }');
+      expect(told).not.toMatch(/import\s*\{\s*env\b/);
     }
   });
 });
@@ -530,6 +530,11 @@ describe('the variables an endpoint reads', () => {
     ['an imported process', "import proc from 'node:process'; import { env as e } from 'process'; proc.env.A; e.B;", ['A', 'B']],
     ['destructuring', `import * as vars from ${app}; const { A, B: b, ['C']: c = '' } = vars; let D; ({ D } = process.env); const { env: { E } } = process;`, ['A', 'B', 'C', 'D', 'E']],
     ['a default parameter', 'const f = ({ A } = process.env) => A;', ['A']],
+    ['a wrapped optional chain', '(process?.env).A; const { env: e = {} } = process; e.B;', ['A', 'B']],
+    ['an assignment’s own value', `import * as vars from ${app}; let a, b; (a = vars).A; (b = a = process.env).B;`, ['A', 'B']],
+    ['the process module’s default', "import * as proc from 'node:process'; proc.default.env.A; const { default: p } = await import('node:process'); p.env.B;", ['A', 'B']],
+    ['process from the global object', 'global.process.env.A; const { process: proc } = globalThis; proc.env.B; const g = globalThis; g.process.env.C; console.log(globalThis, global[key]);', ['A', 'B', 'C']],
+    ['a variable called default', "process.env['default'];", ['default']],
     ['local aliases, even used above', `import * as vars from ${app}; const f = () => later.A; const later = vars; const env = process.env; env.B;`, ['A', 'B']],
     ['re-exports', `export { A, B as other } from ${app};`, ['A', 'B']],
     ['a dynamic import', `export const GET = async () => { (await import(${app})).A; const { B } = await import(${app}); const m = await import(${app}); return m.C; };`, ['A', 'B', 'C']]
@@ -544,7 +549,9 @@ describe('the variables an endpoint reads', () => {
     ['the whole object returned', 'export const f = () => process.env;'],
     ['a shorthand property', `import * as vars from ${app}; const all = { vars };`],
     ['a rest binding', 'const { ...rest } = process.env;'],
-    ['a computed destructured key', `export const f = async (name) => { const { [name]: value, ...rest } = await import(${app}); };`],
+    ['a computed destructured key', `export const f = async (name) => { const { [name]: value } = await import(${app}); };`],
+    ['an exported alias', 'export const _vars = process.env;'],
+    ['a module path with no fixed start', 'export const f = (m) => import(`${m}/private`);'],
     ['export *', `export * from ${app};`],
     ['a namespace re-export', `export * as vars from ${app};`],
     ['a re-export of the legacy env object', `export { env } from ${dynamic};`],
@@ -566,8 +573,29 @@ if (typeof process !== 'undefined') process.cwd();`;
     expect(reads(code, 'ts')).toEqual({ names: [], unnamed: false });
   });
 
+  it('reads nothing from what other modules and ordinary exports hold', () => {
+    expect(reads("import { crm } from './crm.js'; export * from './other.js'; const a = 1; export { a }; export const b = crm;")).toEqual({ names: [], unnamed: false });
+    expect(reads('export const f = async (l) => [await import(`./messages/${l}.js`), await import("../data/" + l + ".js")];')).toEqual({ names: [], unnamed: false });
+  });
+
+  it('follows a long line of aliases and a long chain of reads without stalling or overflowing', () => {
+    const ids = Array.from({ length: 4000 }, (_, i) => `a${i}`);
+    const aliases = `let ${ids}; ${ids.slice(0, -1).map((id, i) => `${id} = ${ids[i + 1]};`).join(' ')} ${ids.at(-1)} = process.env; a0.CRM_KEY;`;
+    expect(reads(aliases)).toEqual({ names: ['CRM_KEY'], unnamed: false });
+    expect(reads(`const x = {}; x${'.x'.repeat(12000)}; process.env.A;`)).toEqual({ names: ['A'], unnamed: false });
+  }, 4000);
+
   it('reads through TypeScript\'s own expressions', () => {
     expect(reads('const a = (process.env as Record<string, string>)!.A satisfies string; namespace N { export const b = process?.env?.B; }', 'ts')).toEqual({ names: ['A', 'B'], unnamed: false });
+  });
+
+  it('says only what it found in the question', () => {
+    const ask = (code: string) => saveQuestion(LEAD, '/api/x', null, code, reads(code));
+    const none = ask("export const GET = () => fetch('https://api.crm.example/');");
+    expect(none).not.toMatch(/variables on this computer|It reads|calls fetch/);
+    const unnamed = ask('export const GET = () => new Response(JSON.stringify(process.env));');
+    expect(unnamed).toContain('It may read variables on this computer that its code does not name.');
+    expect(unnamed).not.toContain('It reads');
   });
 
   it('puts both in the question when some are named and some are not', () => {

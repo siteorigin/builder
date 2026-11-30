@@ -4,7 +4,8 @@
  * `$env/dynamic/private` and `process.env` through any name they are given: named and namespace imports, re-exports,
  * `await import(…)`, member reads, destructuring and local aliases. A use that reaches variables without spelling their
  * names out sets `unnamed`. Names are matched without scopes, so a doubtful use is reported rather than missed. It reads
- * this one file: what a module it imports reads is not seen.
+ * this one file: what a module it imports reads is not seen, nor what code reaches another way (a string it evaluates,
+ * Node's own module loaders, the .env file itself). The author is shown the code with the question.
  */
 
 export interface EndpointReads {
@@ -16,9 +17,17 @@ export interface EndpointReads {
 
 /**
  * What a value holds: `vars`, an object whose keys are the variables (`process.env`, `$app/env/private` as a namespace);
- * `dynamic`, `$env/dynamic/private` as a namespace, whose `env` is one; `process`, Node's, whose `env` is one.
+ * `dynamic`, `$env/dynamic/private` as a namespace, whose `env` is one; `process`, Node's (or its module), whose `env`
+ * is one; `global`, the global object, whose `process` is that.
  */
-type Holds = 'vars' | 'dynamic' | 'process';
+type Holds = 'vars' | 'dynamic' | 'process' | 'global';
+
+/** The names that hold something before the code gives any of its own. */
+const GLOBALS: Array<[string, Holds]> = [
+  ['process', 'process'],
+  ['global', 'global'],
+  ['globalThis', 'global']
+];
 
 type Node = { type: string; [key: string]: unknown };
 
@@ -52,6 +61,14 @@ const specifierName = (n: unknown): string => {
   return String(at?.name ?? at?.value ?? '');
 };
 
+/** Whether a module worked out as the code runs starts as a path, so it can be none of the modules above. */
+function startsAsPath(n: Node | null): boolean {
+  let at = n;
+  while (at?.type === 'BinaryExpression' && at.operator === '+') at = node(at.left);
+  const start = at?.type === 'TemplateLiteral' ? (list(at.quasis)[0]?.value as { cooked?: string } | undefined)?.cooked : spelled(at);
+  return !!start && (start.startsWith('./') || start.startsWith('../') || start.startsWith('/'));
+}
+
 /** Expressions that give their inner expression's value. */
 const WRAPPERS = new Set(['ChainExpression', 'ParenthesizedExpression', 'TSAsExpression', 'TSSatisfiesExpression', 'TSNonNullExpression', 'TSTypeAssertion', 'TSInstantiationExpression']);
 /** Keys that hold types, which read nothing. */
@@ -60,28 +77,34 @@ const TYPE_KEYS = new Set(['typeAnnotation', 'returnType', 'typeParameters', 'ty
 export function variablesRead(program: unknown): EndpointReads {
   const names = new Set<string>();
   let unnamed = false;
-  // The names that hold variables. `process` is Node's from the start; the rest are what the code imports or assigns.
-  const held = new Map<string, Set<Holds>>([['process', new Set<Holds>(['process'])]]);
-  let grew = true;
+  const parents = new Map<Node, Node>();
+  /** Each name's reads in the code, followed once for each thing the name comes to hold. */
+  const reads = new Map<string, Node[]>();
+  const held = new Map<string, Set<Holds>>();
+  const queue: Array<[string, Holds]> = [];
+  /** Names the file exports: one that holds variables hands them on to whoever imports it. */
+  const handedOn = new Set<string>();
 
   const hold = (name: string, holds: Holds) => {
     const at = held.get(name) ?? new Set<Holds>();
     if (at.has(holds)) return;
     held.set(name, at.add(holds));
-    grew = true;
+    queue.push([name, holds]);
+  };
+
+  /** A use of a value holding `holds` whose names cannot be told. The global object has too many other uses to say so. */
+  const doubt = (holds: Holds) => {
+    if (holds !== 'global') unnamed = true;
   };
 
   /** The value of `key` read from a value holding `holds`: a variable's name noted, or what the read itself holds. */
   const member = (holds: Holds, key: string | null): Holds | null => {
-    if (key === null) {
-      unnamed = true;
-      return null;
-    }
-    if (holds === 'vars') {
-      if (key !== 'default') names.add(key);
-      return null;
-    }
-    return key === 'env' ? 'vars' : null;
+    if (key === null) doubt(holds);
+    else if (holds === 'vars') names.add(key);
+    else if (holds === 'global') return key === 'process' ? 'process' : null;
+    else if (key === 'env') return 'vars';
+    else if (key === 'default' && holds === 'process') return 'process';
+    return null;
   };
 
   /** A value holding `holds`, put into `target`: a name that then holds it too, or keys taken out of it. */
@@ -91,38 +114,44 @@ export function variablesRead(program: unknown): EndpointReads {
     else if (target?.type === 'ObjectPattern') {
       for (const p of list(target.properties)) {
         if (p.type === 'RestElement') {
-          unnamed = true;
+          doubt(holds);
           continue;
         }
         const inner = member(holds, keyOf(node(p.key), !!p.computed));
         if (inner) bind(node(p.value), inner);
       }
-    } else unnamed = true;
+    } else doubt(holds);
   };
 
-  /** An expression holding `holds`, as `above` (its ancestors, nearest last) use it. */
-  const use = (expression: Node, holds: Holds, above: Node[]): void => {
+  /** An expression holding `holds`, as the expressions around it use it. */
+  const use = (expression: Node, holds: Holds): void => {
     let at = expression;
-    let i = above.length - 1;
-    while (i >= 0 && WRAPPERS.has(above[i].type)) at = above[i--];
-    const parent = above[i];
-    if (!parent) return;
-    if (parent.type === 'MemberExpression' && parent.object === at) {
-      const inner = member(holds, keyOf(node(parent.property), !!parent.computed));
-      if (inner) use(parent, inner, above.slice(0, i));
-    } else if (parent.type === 'VariableDeclarator' && parent.init === at) bind(node(parent.id), holds);
-    else if ((parent.type === 'AssignmentExpression' || parent.type === 'AssignmentPattern') && parent.right === at) bind(node(parent.left), holds);
-    else if (parent.type === 'ExpressionStatement' || (parent.type === 'UnaryExpression' && parent.operator === 'typeof')) return;
-    else if (parent.type === 'CallExpression' && parent.callee === at) return;
-    else unnamed = true;
+    let what = holds;
+    for (let parent = parents.get(at); parent; at = parent, parent = parents.get(at)) {
+      if (WRAPPERS.has(parent.type)) continue;
+      if (parent.type === 'MemberExpression' && parent.object === at) {
+        const inner = member(what, keyOf(node(parent.property), !!parent.computed));
+        if (!inner) return;
+        what = inner;
+      } else if (parent.type === 'AssignmentExpression' && parent.right === at) {
+        // The assignment gives the value too: `(vars = process.env).A`.
+        bind(node(parent.left), what);
+      } else {
+        if (parent.type === 'VariableDeclarator' && parent.init === at) bind(node(parent.id), what);
+        else if (parent.type === 'AssignmentPattern' && parent.right === at) bind(node(parent.left), what);
+        else if (parent.type === 'ExpressionStatement' || (parent.type === 'UnaryExpression' && parent.operator === 'typeof')) return;
+        else if (!(parent.type === 'CallExpression' && parent.callee === at)) doubt(what);
+        return;
+      }
+    }
   };
 
   /** Whether `n`, a child of `parent` at `key`, names something rather than reading it. */
-  const isName = (n: Node, parent: Node, key: string, above: Node[]): boolean => {
+  const isName = (n: Node, parent: Node, key: string): boolean => {
     if (parent.type === 'MemberExpression') return key === 'property' && !parent.computed;
     if (parent.type === 'Property') {
       if (key === 'key') return !parent.computed;
-      return above[above.length - 2]?.type === 'ObjectPattern';
+      return parents.get(parent)?.type === 'ObjectPattern';
     }
     if (key === 'key') return !parent.computed;
     if (key === 'id' || key === 'params' || key === 'label' || key === 'param') return true;
@@ -141,16 +170,14 @@ export function variablesRead(program: unknown): EndpointReads {
         if (holds === 'process') hold(local, holds);
       } else {
         const name = specifierName(s.imported);
-        if (name === 'default' && holds === 'process') hold(local, holds);
-        else {
-          const inner = member(holds, name);
-          if (inner) hold(local, inner);
-        }
+        if (name === 'default' && holds !== 'process') continue;
+        const inner = member(holds, name);
+        if (inner) hold(local, inner);
       }
     }
   };
 
-  const exported = (n: Node, above: Node[]) => {
+  const exported = (n: Node) => {
     if (n.exportKind === 'type') return;
     const source = node(n.source);
     const from = source ? moduleHolds(String(source.value)) : null;
@@ -161,51 +188,75 @@ export function variablesRead(program: unknown): EndpointReads {
     for (const s of list(n.specifiers)) {
       if (s.exportKind === 'type') continue;
       const name = specifierName(s.local);
-      // Handed on to whoever imports it: all of it, unless it is one variable by name.
-      if (!source) {
-        if (held.has(name) && name !== 'process') unnamed = true;
-      } else if (from && (member(from, name) || name === 'default')) unnamed = true;
+      if (!source) handedOn.add(name);
+      // All of a module handed on, unless it is one variable by name.
+      else if (from && (member(from, name) || name === 'default')) unnamed = true;
     }
-    const declaration = node(n.declaration);
-    if (declaration) walk(declaration, [...above, n]);
+    for (const d of list(node(n.declaration)?.declarations)) {
+      const id = node(d.id);
+      if (id?.type === 'Identifier') handedOn.add(id.name as string);
+    }
   };
 
-  const walk = (n: Node, above: Node[]): void => {
-    if (n.type === 'ImportDeclaration') return imported(n);
-    if (n.type === 'ExportNamedDeclaration' || n.type === 'ExportAllDeclaration') return exported(n, above);
-    if (n.type === 'TSTypeAliasDeclaration' || n.type === 'TSInterfaceDeclaration') return;
-    const parent = above[above.length - 1];
-    if (n.type === 'Identifier') {
-      for (const holds of held.get(n.name as string) ?? []) use(n, holds, above);
+  const dynamicImport = (n: Node) => {
+    const source = node(n.source);
+    const specifier = spelled(source);
+    if (specifier === null) {
+      // A module worked out as the code runs could be any of these.
+      if (!startsAsPath(source)) unnamed = true;
       return;
     }
-    if (n.type === 'MemberExpression' && node(n.object)?.name === 'globalThis' && keyOf(node(n.property), !!n.computed) === 'process') use(n, 'process', above);
-    if (n.type === 'ImportExpression') {
-      const specifier = spelled(node(n.source));
-      const holds = specifier === null ? null : moduleHolds(specifier);
-      // A module worked out as the code runs could be any of these.
-      if (specifier === null) unnamed = true;
-      else if (holds) {
-        if (parent?.type === 'AwaitExpression') use(parent, holds, above.slice(0, -1));
-        else unnamed = true;
-      }
+    const holds = moduleHolds(specifier);
+    if (!holds) return;
+    const awaited = parents.get(n);
+    if (awaited?.type === 'AwaitExpression') use(awaited, holds);
+    else unnamed = true;
+  };
+
+  for (const [name, holds] of GLOBALS) hold(name, holds);
+
+  // One pass over the program, kept on a stack of its own: a long chain of reads is as deep as it is long. Dynamic
+  // imports wait for it, so everything around each has its parent.
+  const dynamic: Node[] = [];
+  const pending: Node[] = isNode(program) ? [program] : [];
+  for (let n = pending.pop(); n; n = pending.pop()) {
+    if (n.type === 'TSTypeAliasDeclaration' || n.type === 'TSInterfaceDeclaration' || n.type === 'ImportDeclaration') {
+      if (n.type === 'ImportDeclaration') imported(n);
+      continue;
     }
+    if (n.type === 'ExportNamedDeclaration' || n.type === 'ExportAllDeclaration') {
+      exported(n);
+      const declaration = node(n.declaration);
+      if (declaration && n.exportKind !== 'type') {
+        parents.set(declaration, n);
+        pending.push(declaration);
+      }
+      continue;
+    }
+    if (n.type === 'Identifier') {
+      const name = n.name as string;
+      const at = reads.get(name);
+      if (at) at.push(n);
+      else reads.set(name, [n]);
+      continue;
+    }
+    if (n.type === 'ImportExpression') dynamic.push(n);
     for (const [key, value] of Object.entries(n)) {
       if (TYPE_KEYS.has(key)) continue;
       for (const child of Array.isArray(value) ? value : [value]) {
         if (!isNode(child)) continue;
-        const path = [...above, n];
-        if (child.type === 'Identifier' && isName(child, n, key, path)) continue;
-        walk(child, path);
+        parents.set(child, n);
+        if (child.type === 'Identifier' && isName(child, n, key)) continue;
+        pending.push(child);
       }
     }
-  };
-
-  // Again while another name has come to hold variables: it may be used above where it is given them.
-  const root = node(program);
-  while (root && grew) {
-    grew = false;
-    walk(root, []);
   }
+  dynamic.forEach(dynamicImport);
+  // The queue grows as names are followed: each takes its turn once.
+  for (let i = 0; i < queue.length; i++) {
+    const [name, holds] = queue[i];
+    for (const at of reads.get(name) ?? []) use(at, holds);
+  }
+  for (const name of handedOn) if (!GLOBALS.some(([g]) => g === name) && held.has(name)) unnamed = true;
   return { names: [...names].sort(), unnamed };
 }
