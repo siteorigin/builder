@@ -4,11 +4,12 @@
  * analytics, verification, redirects and exported addresses, where its forms send, and the brief and to-do list.
  */
 import { describe, expect, it } from 'vitest';
-import type { InstanceNode, ListItem, OwnerRef, ProjectState } from '@shared/types';
+import type { ComponentDefinition, InstanceNode, ListItem, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
-import { startFreshSite } from '@engine/fresh-site';
+import { clearFormDestinations, startFreshSite } from '@engine/fresh-site';
+import { makeInstance } from '@engine/install';
 import { SAMPLE_CONTACT } from '@shared/sample-contact';
 
 const FORM = 'foundation.contact.form';
@@ -119,5 +120,49 @@ describe('a new site from a project (#2133)', () => {
 
     const tooLong = structuredClone(state);
     expect(startFreshSite(tooLong, '   ')).toBe('The site needs a name.');
+  });
+
+  it('empties a form destination each item of a list hands on, the list field’s default too, and leaves a property that only shares a name', () => {
+    const { state } = clientSite();
+    const s = structuredClone(state);
+    // A form repeated per office, sending to each office's inbox.
+    const form = makeInstance(s.components[FORM], { provider: 'endpoint', endpoint: { $item: 'inbox' } });
+    const repeat = { id: 'n_offrep1', kind: 'repeat', list: { $prop: 'offices' }, children: [form.id] };
+    const root = { id: 'n_offroot', kind: 'element', tag: 'div', children: [repeat.id] };
+    s.components['project.offices'] = {
+      schemaVersion: 1,
+      id: 'project.offices',
+      componentId: 'project.offices',
+      contractVersion: 1,
+      kind: 'managed',
+      owner: 'project',
+      name: 'Office forms',
+      description: '',
+      category: 'custom',
+      tags: [],
+      properties: {
+        offices: { type: 'list', label: 'Offices', itemLabel: 'Office', fields: { name: { type: 'string', label: 'Name', default: 'Office' }, inbox: { type: 'string', label: 'Inbox', default: DESK } }, default: [{ id: 'i_cpt', name: 'Cape Town', inbox: SALES }] },
+        // An outside service's address that is no form's.
+        endpoint: { type: 'string', label: 'Catalog API', default: '/api/catalog' }
+      },
+      parts: { root: { nodeId: root.id, label: 'Root' } },
+      tree: { rootIds: [root.id], nodes: { [root.id]: root, [repeat.id]: repeat, [form.id]: form } }
+    } as unknown as ComponentDefinition;
+    const page = s.pages[s.site.homePageId];
+    const placed = makeInstance(s.components['project.offices'], { offices: [{ id: 'i_jhb', name: 'Joburg', inbox: SUPPORT }], endpoint: '/api/products' });
+    page.nodes[placed.id] = placed;
+    page.rootIds.push(placed.id);
+
+    clearFormDestinations(s);
+    const def = s.components['project.offices'].properties as Record<string, { default?: unknown; fields?: Record<string, { default?: unknown }> }>;
+    expect(def.offices.default).toEqual([{ id: 'i_cpt', name: 'Cape Town', inbox: '' }]);
+    // A new office starts with no inbox.
+    expect(def.offices.fields!.inbox.default).toBe('');
+    expect(def.offices.fields!.name.default).toBe('Office');
+    expect((page.nodes[placed.id] as InstanceNode).props.offices).toEqual([expect.objectContaining({ name: 'Joburg', inbox: '' })]);
+    // The form still reads each office's inbox.
+    expect((s.components['project.offices'].tree!.nodes[form.id] as InstanceNode).props.endpoint).toEqual({ $item: 'inbox' });
+    expect(def.endpoint.default).toBe('/api/catalog');
+    expect((page.nodes[placed.id] as InstanceNode).props.endpoint).toBe('/api/products');
   });
 });

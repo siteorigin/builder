@@ -50,7 +50,7 @@ import { pickReviewPages, reviewDraftsAsked, reviewPages, reviewRoutes, reviewSt
 import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, fileAtAddress, spelledExactly, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, shipFeedSizes, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedNotes, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
-import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, stateToDocs, type DamagedFile } from './project/documents';
+import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, readState, stateToDocs, type DamagedFile } from './project/documents';
 import { startFreshSite } from '@engine/fresh-site';
 import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, fontName, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewAudioFile, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
@@ -310,15 +310,18 @@ async function writeChangedDocs(dir: string, prev: ProjectState, next: ProjectSt
   // The addresses an export delivered are the first site's, whatever the project held of them when it was copied.
   if (!next.published) await fs.rm(safeJoin(dir, PUBLISHED_FILE), { force: true });
   const manifest = await readIfExists(join(dir, GENERATED_MANIFEST));
-  let claimed: unknown;
+  let parsed: { files?: unknown; pending?: unknown } | null = null;
   try {
-    claimed = manifest ? (JSON.parse(manifest) as { files?: unknown }).files : undefined;
+    parsed = manifest ? JSON.parse(manifest) : null;
   } catch {
-    claimed = undefined;
+    parsed = null;
   }
-  if (!claimed || typeof claimed !== 'object') return;
-  for (const [path, hash] of Object.entries(claimed as Record<string, unknown>)) {
-    if ((CONFIG_FILES as readonly string[]).includes(path) || typeof hash !== 'string') continue;
+  // A file is the app's as it was last written, or as a publication that stopped part way was about to write it.
+  const claims = new Map<string, Set<string>>();
+  for (const list of [parsed?.files, parsed?.pending])
+    if (list && typeof list === 'object') for (const [path, hash] of Object.entries(list)) if (typeof hash === 'string') claims.set(path, (claims.get(path) ?? new Set()).add(hash));
+  for (const [path, hashes] of claims) {
+    if ((CONFIG_FILES as readonly string[]).includes(path)) continue;
     let abs: string;
     try {
       abs = safeJoin(dir, path);
@@ -326,7 +329,7 @@ async function writeChangedDocs(dir: string, prev: ProjectState, next: ProjectSt
       continue;
     }
     const bytes = await fs.readFile(abs).catch(() => null);
-    if (bytes && sha(bytes) === hash) await fs.rm(abs, { force: true });
+    if (bytes && hashes.has(sha(bytes))) await fs.rm(abs, { force: true });
   }
 }
 
@@ -4200,17 +4203,23 @@ export class Controller {
         // brief and to-do list, and rewrites the documents its client's details were in.
         const sources = await this.sourcesCopyProblem(s);
         if (sources) throw Object.assign(new Error(sources), { code: 'SOURCES' });
-        const fresh = opts.mode === 'fresh' ? structuredClone(s.state) : null;
-        if (fresh) {
+        const freshSite = opts.mode === 'fresh';
+        await copyProjectSource(s.dir, tmp, { keepPrivate: !freshSite });
+        await writeExportedSources(tmp, s.state, { keep: true });
+        let kept = s.state;
+        if (freshSite) {
+          // Started over from the documents the copy holds, which a project open read-only here may hold newer than
+          // it shows: nothing of the first client's in them is left behind.
+          const staged = await readState(tmp);
+          const fresh = structuredClone(staged);
           const problem = startFreshSite(fresh, name);
           if (problem) throw Object.assign(new Error(problem), { code: 'FRESH' });
+          await writeChangedDocs(tmp, staged, fresh);
+          kept = fresh;
         }
-        await copyProjectSource(s.dir, tmp, { keepPrivate: !fresh });
-        if (fresh) await writeChangedDocs(tmp, s.state, fresh);
-        await writeExportedSources(tmp, fresh ?? s.state, { keep: true });
         // Not the files kept only for the original's undo and saved versions, which the copy doesn't take (#1378): by
         // everything the copy holds, its sources' settings and converters too.
-        await leaveOutRetiredAssets(tmp, fresh ?? s.state);
+        await leaveOutRetiredAssets(tmp, kept);
       });
       const manifestPath = join(tmp, MANIFEST_FILE);
       const manifest = JSON.parse(await fs.readFile(manifestPath, 'utf8'));

@@ -70,7 +70,9 @@ export function clearFormDestinations(state: ProjectState): void {
     set.set(keyOf(t), t);
     return true;
   };
-  for (const d of defs) for (const k of FORM_DESTINATIONS) if (Object.hasOwn(d.properties, k) && (sendsFormMessages(d) || d.properties[k].type === 'string')) add(d.id, { prop: k });
+  // Only a form's own settings, and what is handed on to them: a property that only shares a name (another code
+  // component's API address) is someone else's.
+  for (const d of defs) if (sendsFormMessages(d)) for (const k of FORM_DESTINATIONS) if (Object.hasOwn(d.properties, k)) add(d.id, { prop: k });
   // A design that hands one of its own values on to a destination: that value is one too.
   for (let changed = true; changed; ) {
     changed = false;
@@ -99,8 +101,13 @@ export function clearFormDestinations(state: ProjectState): void {
   for (const d of defs) {
     if (d.owner === 'theme') continue;
     for (const t of targets.get(d.id)?.values() ?? []) {
-      const schema = d.properties[t.prop] as PropSchema & { default?: unknown };
-      if (schema && 'default' in schema) schema.default = cleared(schema.default, t, true);
+      const schema = d.properties[t.prop] as PropSchema & { default?: unknown; fields?: Record<string, { default?: unknown }> };
+      if (!schema) continue;
+      if ('default' in schema) schema.default = cleared(schema.default, t, true);
+      // The field's own default too: a new item of a list, or an object that leaves the field out, starts with it.
+      const field = t.field ?? t.item;
+      const own = field && schema.fields && Object.hasOwn(schema.fields, field) ? schema.fields[field] : undefined;
+      if (own && typeof own.default === 'string') own.default = '';
     }
   }
   for (const tree of treesOf(state))
