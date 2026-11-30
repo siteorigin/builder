@@ -14,7 +14,7 @@ const transport = readFileSync('src/renderer/src/lib/transport.ts', 'utf8');
 const deviceChannels = transport.slice(transport.indexOf('DEVICE_CHANNELS'), transport.indexOf(']);', transport.indexOf('DEVICE_CHANNELS')));
 
 describe('the hosting IPC', () => {
-  it.each(['hostingStatus', 'hostingConnect', 'hostingDisconnect', 'hostingListSites', 'hostingCreateSite', 'hostingBinding', 'hostingSetBinding', 'hostingPublish', 'hostingCancel'])(
+  it.each(['hostingStatus', 'hostingConnect', 'hostingDisconnect', 'hostingListSites', 'hostingCreateSite', 'hostingBinding', 'hostingSetBinding', 'hostingPublish', 'hostingCancel', 'hostingEnv', 'hostingSetEnv'])(
     'project.%s invokes its own channel, which the main process hands to the controller',
     (method) => {
       expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
@@ -26,13 +26,23 @@ describe('the hosting IPC', () => {
     }
   );
 
-  it('refuses choosing the target or publishing in a project open read-only, before the controller is asked', () => {
-    for (const method of ['hostingSetBinding', 'hostingPublish']) {
+  it('refuses choosing the target, publishing or setting a host variable in a project open read-only, before the controller is asked', () => {
+    for (const method of ['hostingSetBinding', 'hostingPublish', 'hostingSetEnv']) {
       const at = main.indexOf(`handle('project:${method}'`);
       const body = main.slice(at, main.indexOf('handle(', at + 1));
-      expect(body.indexOf('readOnlyReason()')).toBeGreaterThan(-1);
-      expect(body.indexOf('readOnlyReason()')).toBeLessThan(body.indexOf(`controller.${method}(`));
+      // Read-only answers the refusal; only a writable project reaches the controller.
+      expect(body).toMatch(new RegExp(`\\(readOnlyReason\\(\\) \\? \\{ ok: false, code: 'read-only', message: readOnlyReason\\(\\)[^}]*\\} : controller\\.${method}\\(`));
     }
+  });
+
+  it('hands every argument on: the kind of site to make, and the binding and request a variable is read or set with', () => {
+    const body = (method: string) => {
+      const at = main.indexOf(`handle('project:${method}'`);
+      return main.slice(at, main.indexOf('handle(', at + 1));
+    };
+    expect(body('hostingCreateSite')).toContain('(provider: unknown, accountId: unknown, name: unknown, kind?: unknown) => controller.hostingCreateSite(provider, accountId, name, kind)');
+    expect(body('hostingEnv')).toContain('(bindingId: unknown) => controller.hostingEnv(bindingId)');
+    expect(body('hostingSetEnv')).toMatch(/\(request: unknown\) =>[^\n]*controller\.hostingSetEnv\(request\)/);
   });
 
   it('lets the editor hear a publish’s stages, as the shown project’s events, never the device’s', () => {

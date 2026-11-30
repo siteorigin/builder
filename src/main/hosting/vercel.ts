@@ -393,11 +393,13 @@ export function createVercelAdapter(options: VercelAdapterOptions = {}): Hosting
     if (!isRecord(v) || !str(v.id) || !str(v.name)) return null;
     const targets = isRecord(v.targets) && isRecord(v.targets.production) ? v.targets.production.alias : null;
     const aliases = Array.isArray(v.alias) ? v.alias.filter((a) => isRecord(a) && (a.target === 'PRODUCTION' || a.target === undefined)).map((a) => (a as Record<string, unknown>).domain) : null;
-    return { id: v.id as string, name: v.name as string, accountId, url: productionUrl(targets, v.name as string) ?? productionUrl(aliases, v.name as string) };
+    return { id: v.id as string, name: v.name as string, accountId, kind: 'site', url: productionUrl(targets, v.name as string) ?? productionUrl(aliases, v.name as string) };
   };
 
   return {
     id: 'vercel',
+    // Static sites for now: a full site and its variables come with Vercel's full-site deploy (#2527).
+    capabilities: { targets: { site: { modes: ['static'], env: false } } },
 
     async verifyToken(token, signal) {
       try {

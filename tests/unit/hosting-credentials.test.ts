@@ -75,13 +75,14 @@ describe('the hosting credential store', () => {
 });
 
 describe('the project’s deployment target', () => {
-  const binding: HostingBinding = { id: 'hb_0123456789abcdef01234567', provider: 'netlify', accountId: 'team_bookshop', siteId: 'site-42', siteName: 'bookshop', receipt: null };
+  const binding: HostingBinding = { id: 'hb_0123456789abcdef01234567', provider: 'netlify', accountId: 'team_bookshop', kind: 'site', siteId: 'site-42', siteName: 'bookshop', mode: 'static', receipt: null };
+  const receiptOf = (over: Record<string, unknown> = {}) => ({ url: 'https://bookshop.example/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'd', kind: 'site', mode: 'static', ...over });
 
   it('is kept in .siteorigin/deploy.json with its owner, and read back without it', async () => {
     const dir = temp('project');
     const owner = { projectId: 'prj_books', dir };
     expect(await readDeployBinding(dir, owner)).toBeNull();
-    const receipt = { url: 'https://bookshop.netlify.app/', revision: 12, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_9' };
+    const receipt = { url: 'https://bookshop.netlify.app/', revision: 12, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'dpl_9', kind: 'site' as const, mode: 'static' as const };
     await writeDeployBinding(dir, owner, { ...binding, receipt });
     expect(await readDeployBinding(dir, owner)).toEqual({ ...binding, receipt });
     expect(JSON.parse(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8'))).toEqual({ ...binding, receipt, owner });
@@ -90,6 +91,17 @@ describe('the project’s deployment target', () => {
     expect(readFileSync(join(dir, DEPLOY_STATE_FILE), 'utf8')).not.toContain(VERCEL);
     await writeDeployBinding(dir, owner, null);
     expect(await readDeployBinding(dir, owner)).toBeNull();
+  });
+
+  it('keeps a Cloudflare Worker for a full site, and a Pages project for a static one, as targets of their own', async () => {
+    const dir = temp('project');
+    const owner = { projectId: 'prj_books', dir };
+    const worker: HostingBinding = { ...binding, provider: 'cloudflare', kind: 'worker', mode: 'full', receipt: receiptOf({ kind: 'worker', mode: 'full' }) as HostingBinding['receipt'] };
+    await writeDeployBinding(dir, owner, worker);
+    expect(await readDeployBinding(dir, owner)).toEqual(worker);
+    const pages: HostingBinding = { ...binding, provider: 'cloudflare', kind: 'pages', mode: 'static' };
+    await writeDeployBinding(dir, owner, pages);
+    expect(await readDeployBinding(dir, owner)).toEqual(pages);
   });
 
   it('reads as none for another project or folder: a copy made outside the app never publishes over the original', async () => {
@@ -106,14 +118,30 @@ describe('the project’s deployment target', () => {
       { ...binding, id: 'rb_0123456789abcdef01234567' },
       { ...binding, provider: 'heroku' },
       { ...binding, siteName: 'two\nlines' },
-      { ...binding, receipt: { url: 'http://bookshop.example/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'd' } },
-      { ...binding, receipt: { url: 'https://user:pass@bookshop.example/', revision: 1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'd' } },
-      { ...binding, receipt: { url: 'https://bookshop.example/', revision: -1, publishedAt: '2026-11-30T10:00:00.000Z', deployId: 'd' } }
+      { ...binding, receipt: receiptOf({ url: 'http://bookshop.example/' }) },
+      { ...binding, receipt: receiptOf({ url: 'https://user:pass@bookshop.example/' }) },
+      { ...binding, receipt: receiptOf({ revision: -1 }) },
+      // A kind or way of publishing that is none, or that the provider's targets cannot take (#2522).
+      { ...binding, kind: 'bucket' },
+      { ...binding, mode: 'server' },
+      { ...binding, kind: 'worker' },
+      { ...binding, kind: 'worker', mode: 'full' },
+      { ...binding, provider: 'cloudflare', kind: 'pages', mode: 'full' },
+      { ...binding, provider: 'cloudflare', kind: 'worker', mode: 'static' },
+      // A receipt of a publish to another kind of target, or the other way, is none of this target's.
+      { ...binding, receipt: receiptOf({ mode: 'full' }) },
+      { ...binding, receipt: receiptOf({ kind: 'pages' }) },
+      { ...binding, receipt: receiptOf({ kind: undefined }) }
     ])
       await expect(writeDeployBinding(dir, owner, bad as HostingBinding)).rejects.toThrow(/not a deployment target/);
     mkdirSync(join(dir, '.siteorigin'), { recursive: true });
     writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify({ ...binding, owner, extra: { provider: 'x' }, siteId: '' }));
     await expect(readDeployBinding(dir, owner)).rejects.toThrow(/could not be read/);
+    // Edited by hand to another kind or way, or a receipt of the other way: refused as read, not only as written.
+    for (const bad of [{ ...binding, kind: 'worker', mode: 'full' }, { ...binding, mode: undefined }, { ...binding, provider: 'cloudflare', kind: 'pages', mode: 'full' }, { ...binding, receipt: receiptOf({ mode: 'full' }) }]) {
+      writeFileSync(join(dir, DEPLOY_STATE_FILE), JSON.stringify({ ...bad, owner }));
+      await expect(readDeployBinding(dir, owner), JSON.stringify(bad)).rejects.toThrow(/could not be read/);
+    }
   });
 
   it('is never read or written through a link out of the project', async () => {

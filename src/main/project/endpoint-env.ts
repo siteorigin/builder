@@ -7,8 +7,9 @@
  * depends on Electron, so it is unit tested directly.
  */
 import { randomBytes } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import { constants as fsConstants, promises as fs } from 'node:fs';
 import { join } from 'node:path';
+import { parseEnv } from 'node:util';
 import { dotenvNames, ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envNamesJson, envValueProblem, LOCAL_ENV_FILE, managedDeclarations, MAX_DOTENV_BYTES, MAX_ENV_NAMES, OTHER_DECLARATION_FILES, readEnvNames, setDotenv, type EndpointEnvironment, type EnvChange } from '@shared/endpoint-env';
 import { atomicWrite } from './fsutil';
 import { lookPlain } from './endpoints';
@@ -52,6 +53,38 @@ export async function readEndpointEnvironment(dir: string): Promise<EndpointEnvi
   };
 }
 
+/** The names src/env-names.json declares: what the site's endpoints read, whatever .env holds. */
+export async function readDeclaredEnvNames(dir: string): Promise<string[]> {
+  return readEnvNames(await readPlain(dir, ENV_NAMES_FILE, 64 * 1024));
+}
+
+/**
+ * The value the project's .env gives `name`, as Vite reads it back (Node's parseEnv, then dotenv-expand's `\$` for a
+ * plain `$`), or null when .env does not set it. Read for the main process alone, to send to the site's host when the
+ * author asks (#2522): it is never returned to the editor. Nothing is taken from this process's own environment.
+ */
+export async function readLocalEnvValue(dir: string, name: string): Promise<string | null> {
+  // Read through the file opened, never a link put in its place since it was looked at: what is read goes to a host.
+  const { abs, kind } = plainAt(dir, LOCAL_ENV_FILE);
+  if (kind === 'missing') return null;
+  const handle = await fs.open(abs, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0)).catch((e: NodeJS.ErrnoException) => (e.code === 'ENOENT' ? null : Promise.reject(e)));
+  if (!handle) return null;
+  let text: string;
+  try {
+    const st = await handle.stat();
+    // Where a link cannot be refused as it is opened (Windows), the file opened must still be the plain file there.
+    const at = await fs.lstat(abs).catch(() => null);
+    if (!st.isFile() || !at?.isFile() || at.ino !== st.ino || at.dev !== st.dev) throw new Error(`${LOCAL_ENV_FILE} is not a plain file in the project, so it is left as it is.`);
+    if (st.size > MAX_DOTENV_BYTES) throw new Error(`${LOCAL_ENV_FILE} is too large to read here.`);
+    text = await handle.readFile('utf8');
+  } finally {
+    await handle.close();
+  }
+  if (!dotenvNames(text).includes(name)) return null;
+  const parsed = parseEnv(text) as Record<string, string | undefined>;
+  const value = Object.prototype.hasOwnProperty.call(parsed, name) ? parsed[name] : undefined;
+  return typeof value === 'string' ? value.replace(/\\\$/g, '$') : null;
+}
 
 /** Why `change` cannot be made, or null. */
 export function envChangeProblem(change: EnvChange): string | null {

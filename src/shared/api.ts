@@ -8,7 +8,7 @@ import type { ReviewCaptureProgress, ReviewEditionManifest, ReviewEditionResult,
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
-import type { HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget } from './hosting';
+import type { HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingEnvResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSetEnvRequest, HostingSetEnvResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget, HostingTargetKind } from './hosting';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
 import type { CodeFileChange, CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
@@ -2365,28 +2365,43 @@ export interface BuilderApi {
     stopExport(id: string): Promise<void>;
     /** Open a delivered website folder's unchecked pages in a browser again, from its preview (RecentExport.browserCheck). */
     recheckExportPages(id: string): Promise<RecheckExportResult>;
-    /** Every hosting provider (#2492): whether the app can publish to it yet, and whether a token is saved for it. Never a token. */
+    /**
+     * Every hosting provider (#2492): whether the app can publish to it yet, whether a token is saved for it, and what it
+     * can take, by kind of target (a static site, a full site, its variables: #2522). Never a token.
+     */
     hostingStatus(): Promise<HostingStatusResult>;
     /** Check `token` with `provider` and keep it in the user's own credential file once it is accepted. Never sent back. */
     hostingConnect(provider: HostingProviderId, token: string): Promise<HostingConnectResult>;
     /** Forget the token kept for `provider`. Projects keep the sites they publish to. */
     hostingDisconnect(provider: HostingProviderId): Promise<HostingConnectResult>;
-    /** The accounts the saved token for `provider` reaches, every one of them, and their sites. */
+    /** The accounts the saved token for `provider` reaches, every one of them, and their sites of every kind. */
     hostingListSites(provider: HostingProviderId): Promise<HostingSitesResult>;
-    /** Make a site named `name` in account `accountId` at `provider`; no project's target until one chooses it. */
-    hostingCreateSite(provider: HostingProviderId, accountId: string, name?: string): Promise<HostingSiteResult>;
+    /**
+     * Make a target of `kind` named `name` (one the provider chooses when none is given) in account `accountId` at
+     * `provider`; `kind` need not be named at a provider with one kind of target alone. No project's target until one
+     * chooses it.
+     */
+    hostingCreateSite(provider: HostingProviderId, accountId: string, name?: string, kind?: HostingTargetKind): Promise<HostingSiteResult>;
     /** The open project's deployment target and its last receipt, or null when it has none here. */
     hostingBinding(): Promise<HostingBindingResult>;
-    /** Choose the site the open project publishes to, or none (null). */
+    /** Choose the site the open project publishes to, and whether as a static or a full site, or none (null). */
     hostingSetBinding(target: HostingTarget | null): Promise<HostingBindingResult>;
     /**
-     * Publish the open project's static website straight to the target the author confirmed (`bindingId`): built and
-     * checked as exportStatic builds it, uploaded, and recorded once the provider confirms it. With `id`, its stages are
-     * sent as `hosting:progress` events carrying it, and hostingCancel(id) calls it off. `published` is as exportStatic's.
+     * Publish the open project's website straight to the target the author confirmed (`bindingId`), the way they chose
+     * (`mode`: a static site, or a full site with its server code, #2522): built and checked as exportStatic builds it,
+     * uploaded, and recorded once the provider confirms it. With `id`, its stages are sent as `hosting:progress` events
+     * carrying it, and hostingCancel(id) calls it off. `published` is as exportStatic's.
      */
     hostingPublish(request: HostingPublishRequest): Promise<HostingPublishResult>;
     /** Call off the publish asked for with `id`, unless the provider already confirmed it. */
     hostingCancel(id: string): Promise<HostingCancelResult>;
+    /**
+     * The variables the open project's endpoints read, and whether each is set on its full site's target (`bindingId`)
+     * and in its .env (#2522). Never a value.
+     */
+    hostingEnv(bindingId: string): Promise<HostingEnvResult>;
+    /** Set or replace one variable on the full site's target, to a value entered or the one in .env. Never sent back. */
+    hostingSetEnv(request: HostingSetEnvRequest): Promise<HostingSetEnvResult>;
     /** The project's review editions (#1133), newest first. */
     reviewEditions(): Promise<ReviewEditionManifest[]>;
     /**

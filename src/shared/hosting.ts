@@ -1,7 +1,10 @@
 /**
- * Publishing a static website straight to a hosting provider (#2490, #2492): the providers, what the editor is told of
- * a connection, a project's deployment target, and a publish run's stages and results. A provider's API token is the
- * main process's alone (main/hosting/credentials.ts): the editor sends one only to connect, and is never sent one back.
+ * Publishing a website straight to a hosting provider (#2490, #2492): the providers, what the editor is told of a
+ * connection, a project's deployment target, and a publish run's stages and results. A website goes out as a static
+ * site (every page prebuilt into plain files) or, where the host can take one, as a full site, with its own server code
+ * and the environment variables its endpoints read (#2521, #2522). A provider's API token is the main process's alone
+ * (main/hosting/credentials.ts): the editor sends one only to connect, and is never sent one back. Nor is it ever sent
+ * the value of a variable set on a host.
  */
 import type { ExportBrowserCheck, ExportNote } from './api';
 
@@ -24,26 +27,82 @@ export const MAX_HOSTING_TOKEN = 4096;
 /** Whether `token` is one a provider could have issued: one line, no spaces, of a token's length. */
 export const hostingTokenOk = (token: unknown): token is string => typeof token === 'string' && token.length >= MIN_HOSTING_TOKEN && token.length <= MAX_HOSTING_TOKEN && /^[\x21-\x7e]+$/.test(token);
 
+/**
+ * How a website goes out: `static`, every page prebuilt into plain files any host serves; `full`, the site's own server
+ * code with it (API endpoints, server hooks), built with the host's SvelteKit adapter. The same choice as Site
+ * settings › Deployment: a full site is a website set to run as a server (shared/deploy-target.ts).
+ */
+export type HostingPublishMode = 'static' | 'full';
+export const HOSTING_PUBLISH_MODES: readonly HostingPublishMode[] = ['static', 'full'];
+export const isHostingPublishMode = (v: unknown): v is HostingPublishMode => v === 'static' || v === 'full';
+
+/**
+ * What a target at a host is: a `site` (Netlify's site, Vercel's project) takes a static or a full site; Cloudflare
+ * keeps them apart, a static site in a `pages` project and a full site in a `worker`, each with IDs of its own.
+ */
+export type HostingTargetKind = 'site' | 'pages' | 'worker';
+export const HOSTING_TARGET_KINDS: readonly HostingTargetKind[] = ['site', 'pages', 'worker'];
+export const isHostingTargetKind = (v: unknown): v is HostingTargetKind => typeof v === 'string' && (HOSTING_TARGET_KINDS as readonly string[]).includes(v);
+
+/** The kinds of target each provider has, its static one first. */
+export const HOSTING_PROVIDER_KINDS: Record<HostingProviderId, readonly HostingTargetKind[]> = {
+  vercel: ['site'],
+  netlify: ['site'],
+  cloudflare: ['pages', 'worker']
+};
+
+/** The ways of publishing each kind of target can take, whatever an adapter claims. */
+export const HOSTING_KIND_MODES: Record<HostingTargetKind, readonly HostingPublishMode[]> = {
+  site: ['static', 'full'],
+  pages: ['static'],
+  worker: ['full']
+};
+
+/** Whether `provider` has targets of `kind`, and they can take `mode`. */
+export const hostingKindTakes = (provider: HostingProviderId, kind: HostingTargetKind, mode: HostingPublishMode): boolean => HOSTING_PROVIDER_KINDS[provider].includes(kind) && HOSTING_KIND_MODES[kind].includes(mode);
+
+/** Each kind of target as the editor names it, by provider. */
+export const HOSTING_KIND_LABELS: Record<HostingTargetKind, string> = {
+  site: 'Site',
+  pages: 'Pages project',
+  worker: 'Worker'
+};
+
+/**
+ * What the app can do at a provider, by kind of target: the ways of publishing it can take there, and whether it can
+ * read and set the environment variables a full site's endpoints read. A kind it lists nothing for is one it cannot
+ * publish to; a provider the app has no adapter for lists none.
+ */
+export interface HostingCapabilities {
+  targets: Partial<Record<HostingTargetKind, { modes: HostingPublishMode[]; env: boolean }>>;
+}
+
+/** Whether `caps` lets a target of `kind` take `mode`. */
+export const hostingCan = (caps: HostingCapabilities | undefined, kind: HostingTargetKind, mode: HostingPublishMode): boolean => !!caps?.targets[kind]?.modes.includes(mode);
+
 /** A provider's account or team, which owns sites. */
 export interface HostingAccount {
   id: string;
   name: string;
 }
 
-/** A site (Vercel and Cloudflare call it a project) at a provider, in one of its accounts. */
+/** A site (Vercel calls it a project; Cloudflare has Pages projects and Workers) at a provider, in one of its accounts. */
 export interface HostingSite {
   id: string;
   name: string;
   accountId: string;
+  /** What kind of target it is: its ID is the provider's for that kind alone. */
+  kind: HostingTargetKind;
   /** The address the provider serves it at, when it has one yet. */
   url: string | null;
 }
 
-/** Whether a provider can be used here (the app has its adapter) and whether a token is saved for it. */
+/** Whether a provider can be used here (the app has its adapter), whether a token is saved for it, and what it can take. */
 export interface HostingConnection {
   provider: HostingProviderId;
   available: boolean;
   connected: boolean;
+  capabilities: HostingCapabilities;
 }
 
 /** What a provider said of the last publish that went live from this project. */
@@ -56,14 +115,23 @@ export interface HostingReceipt {
   publishedAt: string;
   /** The provider's own name for the deployment. */
   deployId: string;
+  /** The kind of target it went to, and how: always the binding's own. */
+  kind: HostingTargetKind;
+  mode: HostingPublishMode;
 }
 
-/** Where a project publishes to: a site in an account at a provider. Never a token. */
+/**
+ * Where a project publishes to, and how: a target of a kind in an account at a provider, for a static or a full site.
+ * Never a token. A target chosen for one way of publishing is never published to the other way: the author chooses
+ * one for it again, even the same Netlify site.
+ */
 export interface HostingTarget {
   provider: HostingProviderId;
   accountId: string;
+  kind: HostingTargetKind;
   siteId: string;
   siteName: string;
+  mode: HostingPublishMode;
 }
 
 /** A project's deployment target and its last receipt, as kept in `.siteorigin/deploy.json`. */
@@ -96,7 +164,7 @@ export type HostingErrorCode =
   | 'not-bound'
   /** The site, account or deployment is not at the provider. */
   | 'not-found'
-  /** A Node.js server cannot be published to a static host. */
+  /** The website, the host or the target cannot take the way of publishing asked for (a full site to a static host). */
   | 'unsupported-target'
   /** A publish is under way. */
   | 'busy'
@@ -140,9 +208,14 @@ export type HostingPublishResult =
     }
   | (HostingFailure & { warnings: string[]; details?: string });
 
-/** What a publish asks for: the target the author confirmed (its binding's ID), and as exportStatic's, `id` and `published`. */
+/**
+ * What a publish asks for: the target the author confirmed (its binding's ID) and the way of publishing they chose,
+ * and as exportStatic's, `id` and `published`. A mode that is not the target's, or not Site settings › Deployment's, is
+ * refused (`unsupported-target`), never published the other way.
+ */
 export interface HostingPublishRequest {
   bindingId: string;
+  mode: HostingPublishMode;
   /** Up to 64 characters: its stages carry it, and hostingCancel(id) calls it off. */
   id?: string;
   published?: string[];
@@ -155,3 +228,25 @@ export type HostingCancelResult = 'requested' | 'too-late' | 'not-found';
 export const HOSTING_CANCELLED = 'Publishing was canceled before the new version went live. The site at the host is unchanged.';
 /** What a publish called off or cut off during its upload says. */
 export const HOSTING_OUTCOME_UNKNOWN = 'Publishing stopped during the upload, so the host may or may not have the new version. Check the site at the host before publishing again.';
+
+/**
+ * A variable the site's endpoints read (src/env-names.json), and where it is set: on the target (`host`), and in the
+ * project's `.env` on this computer (`local`). Never its value, from either.
+ */
+export interface HostingEnvVariable {
+  name: string;
+  host: boolean;
+  local: boolean;
+}
+
+export type HostingEnvResult = { ok: true; variables: HostingEnvVariable[] } | HostingFailure;
+
+/**
+ * Set or replace one variable on the project's target (its binding's ID, as the author confirmed it): to a value the
+ * author `entered`, or to the one the project's `.env` holds (`local`), which never leaves the main process. Only a
+ * name src/env-names.json declares.
+ */
+export type HostingSetEnvRequest = { bindingId: string; name: string } & ({ source: 'entered'; value: string } | { source: 'local' });
+
+/** What setting a variable did; never its value. `outcome-unknown`: the host may or may not have the new value. */
+export type HostingSetEnvResult = { ok: true; variable: HostingEnvVariable } | HostingFailure;

@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { loadEnv, resolveConfig } from 'vite';
 import { dotenvNames, ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, LOCAL_ENV_FILE, readEnvNames, setDotenv } from '@shared/endpoint-env';
-import { changeEndpointVariable, readEndpointEnvironment } from '../../src/main/project/endpoint-env';
+import { changeEndpointVariable, readEndpointEnvironment, readLocalEnvValue } from '../../src/main/project/endpoint-env';
 import { copyProjectSource } from '../../src/main/export';
 import { snapshotPlace } from '../../src/main/project/snapshot-inventory';
 import { isPrivateFileName } from '../../src/main/project/private-files';
@@ -27,7 +27,7 @@ const open = async (w: () => Promise<void>) => (await w(), true);
 describe('a variable’s name and value', () => {
   it('is a name a shell and SvelteKit take, and not one the server or JavaScript keeps', () => {
     for (const n of ['SEARCH_API_KEY', '_private', 'key2']) expect(envNameProblem(n), n).toBeNull();
-    for (const n of ['2KEY', 'MY-KEY', 'MY KEY', '', 'PORT', 'origin', 'NODE_ENV', 'PUBLIC_KEY', 'class', 'eval', 'arguments', 'x'.repeat(129)]) expect(envNameProblem(n), n).not.toBeNull();
+    for (const n of ['2KEY', 'MY-KEY', 'MY KEY', '', 'PORT', 'origin', 'NODE_ENV', 'PUBLIC_KEY', 'class', 'eval', 'arguments', '__proto__', 'x'.repeat(129)]) expect(envNameProblem(n), n).not.toBeNull();
     // Vite sends its own prefix's values to the browser with any module that reads import.meta.env.
     expect(envNameProblem('VITE_SERVICE_TOKEN')).toContain('VITE_');
     expect(envNameProblem('vite_token')).toContain('VITE_');
@@ -48,6 +48,43 @@ describe('a variable’s name and value', () => {
     expect(read.OTHER).toBe('1');
     expect(read.KEPT).toBe('kept value');
     expect(text.startsWith('# keys for local testing\nOTHER=1\n\nexport KEPT="kept value"\n')).toBe(true);
+  });
+
+  it('is read back for the main process as Vite reads it, to send to the host (#2522), and none for a name .env does not set', async () => {
+    const dir = temp();
+    const values = ['plain', 'with space', 'sk_live$abc${HOME}', "it's", 'say "hi" $x', `it's "both"`, 'a#b', 'back\\slash', 'tab\there', '=leading', ''];
+    let text = '# keys\nexport KEPT="kept value"\n';
+    values.forEach((v, i) => (text = setDotenv(text, `V${i}`, v)));
+    writeFileSync(join(dir, '.env'), text);
+    const read = loadEnv('development', dir, '');
+    for (const [i, v] of values.entries()) {
+      expect(await readLocalEnvValue(dir, `V${i}`), JSON.stringify(v)).toBe(v);
+      expect(read[`V${i}`]).toBe(v);
+    }
+    expect(await readLocalEnvValue(dir, 'KEPT')).toBe('kept value');
+    expect(await readLocalEnvValue(dir, 'MISSING')).toBeNull();
+    // Never this process's own environment: neither in place of a name .env lacks, nor over one it sets.
+    process.env.SO_TEST_HOST_ONLY = 'from-process';
+    process.env.V0 = 'from-process';
+    try {
+      expect(await readLocalEnvValue(dir, 'SO_TEST_HOST_ONLY')).toBeNull();
+      expect(await readLocalEnvValue(dir, 'V0')).toBe('plain');
+    } finally {
+      delete process.env.SO_TEST_HOST_ONLY;
+      delete process.env.V0;
+    }
+    expect(await readLocalEnvValue(temp(), 'V0')).toBeNull();
+  });
+
+  it('never reads a value through a link, or from a .env too large to read', async () => {
+    const dir = temp();
+    const outside = temp();
+    writeFileSync(join(outside, 'other.env'), 'SECRET=elsewhere\n');
+    symlinkSync(join(outside, 'other.env'), join(dir, '.env'));
+    await expect(readLocalEnvValue(dir, 'SECRET')).rejects.toThrow(/through a link|not a plain file/);
+    rmSync(join(dir, '.env'));
+    writeFileSync(join(dir, '.env'), `SECRET=x\nPAD=${'a'.repeat(1024 * 1024)}\n`);
+    await expect(readLocalEnvValue(dir, 'SECRET')).rejects.toThrow(/too large/);
   });
 
   it('reads a quoted value over several lines as one, never a line inside it as a variable, and clears all of it', () => {
