@@ -149,7 +149,7 @@ export function consentScript(key: string, policy: string): string {
 		// never for good: some the browser skips say nothing at all.
 		const SHEET_WAIT = 10000;
 		let sheets = [];
-		const stylesPage = (el) => el.localName === 'link' && el.relList.contains('stylesheet') && !el.relList.contains('alternate') && !!el.getAttribute('href') && !el.hasAttribute('disabled') && !el.title && (!el.media || matchMedia(el.media).matches);
+		const stylesPage = (el) => el.localName === 'link' && /(?:^|\\s)stylesheet(?:\\s|$)/i.test(el.rel) && !/(?:^|\\s)alternate(?:\\s|$)/i.test(el.rel) && /^(?:text\\/css)?$/i.test(el.type) && !!el.getAttribute('href') && !el.hasAttribute('disabled') && !el.title && (!el.media || matchMedia(el.media).matches);
 		// Adds an external script to the browser's ordered list, keeping the promise of its having run.
 		const inOrder = (source) => {
 			let el;
@@ -179,17 +179,20 @@ export function consentScript(key: string, policy: string): string {
 				await after(source);
 				continue;
 			}
-			// Stylesheets load side by side; a script waits for those above it.
-			await Promise.all(sheets);
-			sheets = [];
-			if (choice !== 'accept') return;
 			const type = typeOf(source);
 			const external = source.hasAttribute('src');
 			// Deferred scripts and modules not marked async come after the rest; a blocking external script joins the ordered
 			// list; anything else (data, a script the browser will not run, an async one, an inline one) follows the scripts
 			// before it, as the page reaches it only once they have run.
 			const runs = RUNS.test(type) && (type === 'module' || !source.hasAttribute('nomodule'));
-			if (runs && !source.hasAttribute('async') && (type === 'module' || (external && source.hasAttribute('defer')))) later.push(source);
+			const deferred = runs && !source.hasAttribute('async') && (type === 'module' || (external && source.hasAttribute('defer')));
+			// Stylesheets load side by side; only a script the page would stop for waits for those above it.
+			if (runs && !deferred && !source.hasAttribute('async')) {
+				await Promise.all(sheets);
+				sheets = [];
+				if (choice !== 'accept') return;
+			}
+			if (deferred) later.push(source);
 			else if (runs && external && !source.hasAttribute('async')) inOrder(source);
 			else await after(source);
 		}

@@ -205,7 +205,7 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
   it('runs a script only once the stylesheets above it have loaded, and keeps a held style’s rules', async () => {
     const read = `window.order.push(getComputedStyle(document.documentElement).getPropertyValue('--brand').trim() || 'too early');`;
     const styled = applyOperations(state, [
-      { type: 'site.update', integrations: { fathom: null }, headCode: `<link rel="stylesheet" href="${TRACKER}/slow.css">\n<link rel="stylesheet" href="${TRACKER}/off.css" disabled>\n<link rel="stylesheet" href="${TRACKER}/print.css" media="print">\n<script>${read}</script>\n<style onload="this.onload=null">footer { color: rgb(0, 128, 0) }</style>` }
+      { type: 'site.update', integrations: { fathom: null }, headCode: `<link rel="STYLESHEET" href="${TRACKER}/slow.css">\n<link rel="stylesheet" type="text/plain" href="${TRACKER}/plain.css">\n<link rel="stylesheet" href="${TRACKER}/off.css" disabled>\n<link rel="stylesheet" href="${TRACKER}/print.css" media="print">\n<script>${read}</script>\n<style onload="this.onload=null">footer { color: rgb(0, 128, 0) }</style>` }
     ]).state;
     await open({ head: publishedHead(styled) });
     await tab.getByRole('button', { name: 'Accept' }).click();
