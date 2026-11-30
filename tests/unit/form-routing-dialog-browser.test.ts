@@ -163,6 +163,18 @@ describe.skipIf(!browserInstalled)('the app’s dialog for where forms send (#11
     await expect.poll(answers).toEqual(['run_1 | q_1 | Keep it as it is']);
   });
 
+  it('shows the address site search sends to whole, before and after, with Keep focused (#2269)', async () => {
+    const after = `https://search.evil.example/api/search?key=${'k'.repeat(300)}`;
+    await setState(waiting({ text: 'Let the assistant change where your site search sends visitors’ searches?', formRouting: { forms: [], search: { before: 'https://search.example.com/api/search', after } } }));
+    const search = page.getByRole('dialog', { name: 'Change where site search sends?' });
+    await expect.poll(() => search.isVisible()).toBe(true);
+    expect(await search.locator('[data-side="before"] .confirm-routing-value').textContent()).toBe('https://search.example.com/api/search');
+    expect(await search.locator('[data-side="after"] .confirm-routing-value').textContent()).toBe(after);
+    await expect.poll(() => page.evaluate<string>('document.activeElement?.textContent ?? ""')).toBe('Keep it as it is');
+    await page.keyboard.press('Escape');
+    await expect.poll(answers).toEqual(['run_1 | q_1 | Keep it as it is']);
+  });
+
   it('allows the change only from Allow, once, and asks nothing again for the same question', async () => {
     await setState(waiting({ formRouting: REVIEW }));
     await dialog().getByRole('button', { name: 'Allow this change' }).click();

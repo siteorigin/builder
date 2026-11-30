@@ -13,7 +13,7 @@ export interface RoutingDialogRequest {
   key: string;
   title: string;
   body: string;
-  icon: 'email' | 'code';
+  icon: 'email' | 'code' | 'web';
   confirmLabel: string;
   cancelLabel: string;
   formRouting: FormRoutingPrompt;
@@ -33,26 +33,35 @@ export const routingKey = (q: WaitingQuestion) => `form-routing:${q.runId}:${q.q
 
 /**
  * The dialog for the question: its review, its two answers as the question words them, and what each one does. A
- * review of the site's head code (#2048) says what that code does, alone or beside the forms the batch changes too.
+ * review of the site's head code (#2048), or of where Site search sends visitors' searches (#2269), says what that
+ * change does, alone or beside the other changes the batch makes too.
  */
 export function routingDialog(q: RoutingQuestion): RoutingDialogRequest {
   const [keep, allow] = q.question.choices;
   const forms = q.question.formRouting.forms.length;
   const head = !!q.question.formRouting.headCode;
+  const search = !!q.question.formRouting.search;
   const many = forms > 1;
   const details: RoutingDialogRequest['details'] = [
     ...(forms ? [{ kind: 'risk' as const, text: 'Whoever owns an address below receives what visitors write. Allow only addresses you recognize.' }] : []),
     ...(head ? [{ kind: 'risk' as const, text: 'Head code runs in every visitor’s browser on the published website, and never in the editor’s preview. Allow it only if you recognize every script and address in it.' }] : []),
+    ...(search ? [{ kind: 'risk' as const, text: 'Every search a visitor makes on the published website goes to the After address, and whoever runs it sees what they search for. Allow it only if you recognize that address.' }] : []),
     { kind: 'keep', text: `${keep}: nothing in this change is applied, and the AI carries on without it.` }
   ];
-  const formsWhat = `where ${many ? 'these contact forms send' : 'this contact form sends'} visitors’ messages`;
-  const title = head && forms ? 'Change your forms and head code?' : head ? 'Change published head code?' : many ? 'Change where your forms send?' : 'Change where your form sends?';
-  const what = head && forms ? `${formsWhat}, and the head code of every page of the published website` : head ? 'the head code of every page of the published website' : formsWhat;
+  const kinds = [forms ? 'forms' : '', head ? 'head code' : '', search ? 'site search' : ''].filter(Boolean);
+  const alone = forms ? (many ? 'Change where your forms send?' : 'Change where your form sends?') : head ? 'Change published head code?' : 'Change where site search sends?';
+  const title = kinds.length > 1 ? `Change your ${kinds.slice(0, -1).join(', ')} and ${kinds.at(-1)}?` : alone;
+  const whats = [
+    forms ? `where ${many ? 'these contact forms send' : 'this contact form sends'} visitors’ messages` : '',
+    head ? 'the head code of every page of the published website' : '',
+    search ? 'where the published website’s site search sends visitors’ searches' : ''
+  ].filter(Boolean);
+  const what = whats.length > 1 ? `${whats.slice(0, -1).join(', ')}, and ${whats.at(-1)}` : whats[0];
   return {
     key: routingKey(q),
     title,
     body: `The AI wants to change ${what}. Nothing changes unless you allow it.`,
-    icon: head && !forms ? 'code' : 'email',
+    icon: forms ? 'email' : head ? 'code' : 'web',
     confirmLabel: allow,
     cancelLabel: keep,
     formRouting: q.question.formRouting,

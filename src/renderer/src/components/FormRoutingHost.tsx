@@ -11,12 +11,16 @@ const subscribe = (fn: () => void) => {
 /** Whether the form-routing review is the dialog on screen (#1322), so other prompts for its question can step back. */
 const reviewShown = () => routingReviewShown(getConfirm());
 export const useRoutingReviewShown = () => useSyncExternalStore(subscribe, reviewShown, reviewShown);
-/** Whether the review on screen is of the site's head code alone (#2048), so its prompts can say so. */
-const headCodeShown = () => {
+/**
+ * What the review on screen asks to change, in the words its prompts use: where forms send, the site's head code
+ * (#2048), where site search sends (#2269), or several of them.
+ */
+const reviewSubject = () => {
   const prompt = getConfirm()?.formRouting;
-  return !!prompt?.headCode && !prompt.forms.length;
+  const parts = [prompt?.forms.length ? 'where your forms send' : '', prompt?.headCode ? 'your site’s head code' : '', prompt?.search ? 'where your site search sends' : ''].filter(Boolean);
+  return parts.length > 1 ? `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}` : (parts[0] ?? 'where your forms send');
 };
-export const useHeadCodeReviewShown = () => useSyncExternalStore(subscribe, headCodeShown, headCodeShown);
+export const useRoutingReviewSubject = () => useSyncExternalStore(subscribe, reviewSubject, reviewSubject);
 
 /**
  * Shows the app's question about an AI change to where contact forms send in the app's own dialog (#1130), whether or

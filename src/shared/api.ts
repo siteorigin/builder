@@ -1202,6 +1202,11 @@ export interface FormRoutingPrompt {
    * stored before (empty when there was none) and after, which runs on every page of the published website.
    */
   headCode?: { before: string; after: string };
+  /**
+   * Where the website's Site search sends visitors' searches, when the batch changes it (#2269, engine/search-review.ts):
+   * the SearchSocket address before (null when searches went to none) and after, whole.
+   */
+  search?: { before: string | null; after: string };
 }
 
 /** Plain affirmative answers that grant a scope-widening question (or the app's own) when typed instead of clicked. */

@@ -62,11 +62,17 @@ function Address({ href }: { href: string }) {
   );
 }
 
-/** A review of where forms send, as words to announce: each form, then each setting, before and after; then head code. */
+const NO_SEARCH_ADDRESS = 'No search address in use';
+
+/**
+ * A review of where forms send, as words to announce: each form, then each setting, before and after; then head code;
+ * then where site search sends.
+ */
 const routingText = (req: ConfirmRequest): string[] => [
   ...(req.formRouting?.forms ?? []).flatMap((f) => [`${f.title}.`, ...f.rows.map((r) => (r.before === r.after ? `${r.label}: stays ${r.after}.` : `${r.label}: before ${r.before}, after ${r.after}.`)), ...(f.note ? [f.note] : [])]),
   // Head code is read from the dialog itself: announced whole, a long script would come before the warning about it.
-  ...(req.formRouting?.headCode ? ['The head code is shown before and after.'] : [])
+  ...(req.formRouting?.headCode ? ['The head code is shown before and after.'] : []),
+  ...(req.formRouting?.search ? [`Site search address: before ${req.formRouting.search.before ?? NO_SEARCH_ADDRESS}, after ${req.formRouting.search.after}.`] : [])
 ];
 
 const NO_HEAD_CODE = 'No head code';
@@ -80,6 +86,7 @@ const markup = (text: string) => text.replace(BIDI, (c) => `<U+${c.codePointAt(0
  */
 function FormRoutingList({ prompt }: { prompt: FormRoutingPrompt }) {
   const head = prompt.headCode;
+  const search = prompt.search;
   return (
     <div className="confirm-routing">
       {/* Head code is shown whole, as text, on each side (#2048): what the author allows is what they read. */}
@@ -94,6 +101,25 @@ function FormRoutingList({ prompt }: { prompt: FormRoutingPrompt }) {
             <span className="confirm-routing-side">After</span>
             <pre className="confirm-head-markup">{markup(head.after)}</pre>
           </div>
+        </section>
+      )}
+      {/* The address site search sends visitors' searches to, whole on each side (#2269). */}
+      {search && (
+        <section className="confirm-routing-form confirm-search" aria-label="Site search">
+          <h3 className="confirm-routing-title">Site search on the published website</h3>
+          <dl className="confirm-routing-rows">
+            <div className="confirm-routing-row">
+              <dt>Sends visitors’ searches to</dt>
+              <dd data-side="before">
+                <span className="confirm-routing-side">Before</span>
+                <span className="confirm-routing-value">{search.before ?? NO_SEARCH_ADDRESS}</span>
+              </dd>
+              <dd data-side="after">
+                <span className="confirm-routing-side">After</span>
+                <span className="confirm-routing-value">{search.after}</span>
+              </dd>
+            </div>
+          </dl>
         </section>
       )}
       {prompt.forms.map((f, i) => (

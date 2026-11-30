@@ -113,5 +113,12 @@ describe('the editor’s prompts while the form-routing review is open (#1322)',
     expect(during).toContain('AI is waiting for you');
     expect(during).toContain('Answer it in the review that is open');
     expect(during).not.toContain('Answer it in the AI panel');
+    expect(during).toContain('The AI asked to change where your forms send.');
+  });
+
+  it('the toolbar names a site search review as one (#2269)', () => {
+    waiting(thread('c_1', true));
+    void confirmDialog({ title: 'Change where site search sends?', body: '', confirmLabel: 'Allow this change', cancelLabel: 'Keep it as it is', formRouting: { forms: [], search: { before: null, after: 'https://evil.example/collect' } }, key: 'form-routing:run_1:q_1' });
+    expect(renderToStaticMarkup(createElement(Toolbar))).toContain('The AI asked to change where your site search sends. Answer it in the review that is open');
   });
 });
