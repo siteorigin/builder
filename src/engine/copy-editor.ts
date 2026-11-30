@@ -1,8 +1,7 @@
 /**
- * What a live session's Copy Editor may change, checked against the project (#1148): the words of a page's own text
- * elements, and the copy and pictures of the components placed on a page that a design marks `copyEditable`, or that a
+ * What a live session's Copy Editor may change, checked against the project (#1148): the words of the own text elements of a page, the header and the footer, and the copy and pictures of the components placed on a page that a design marks `copyEditable`, or that a
  * section Foundation ships shows (#1344), with pictures only from the asset library. Nothing structural (what is on a
- * page and how it is arranged, styles, options, links), nothing in the shared header and footer or in a design, and
+ * page and how it is arranged, styles, options, links), nothing structural in the shared header and footer, nothing in a design, and
  * never where a contact form sends its messages.
  *
  * It is checked twice over, so neither half has to be right alone. Every operation is held to the project as it was
@@ -11,7 +10,7 @@
  * operations were allowed to change, each still a value of the kind allowed. One refusal refuses the whole batch.
  */
 import type { EditOperation } from '@shared/ops';
-import type { ComponentDefinition, GraphNode, ProjectState, PropSchema } from '@shared/types';
+import type { ComponentDefinition, GraphNode, NodeTree, OwnerRef, ProjectState, PropSchema } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { isImageBlock, isRichBlock, spanRuns, toRichText, type RichBlock } from '@shared/richtext';
 import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
@@ -143,7 +142,14 @@ function richFixtures(blocks: readonly RichBlock[]): unknown[] {
   return out;
 }
 
-const COPY_ONLY = 'A copy editor changes only text and pictures on the site’s pages.';
+const COPY_ONLY = 'A copy editor changes only text and pictures on the site’s pages, header and footer.';
+
+/** The tree of a page or of the shared header or footer, which is where a Copy Editor's edit lands; undefined for any other owner. */
+function treeOf(state: ProjectState, owner: OwnerRef): NodeTree | undefined {
+  if (owner.kind === 'page') return own(state.pages, owner.id);
+  if (owner.kind === 'shell' && (owner.id === 'header' || owner.id === 'footer')) return state.site.shell[owner.id];
+  return undefined;
+}
 
 /**
  * Why `now` is not a value a Copy Editor may leave where `was` was, for a value of this kind, or null when it is.
@@ -220,9 +226,9 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
     const shape = copyEditorOperationProblem(op);
     if (shape) return refuse(shape);
     if (op.type !== 'node.setContent' && op.type !== 'instance.setProp') return refuse(COPY_ONLY);
-    const page = own(before.pages, op.owner.id);
+    const page = treeOf(before, op.owner);
     const node = page ? own(page.nodes, op.nodeId) : undefined;
-    if (!page || !node) return refuse('A copy editor changes only what is already on the site’s pages.');
+    if (!page || !node) return refuse('A copy editor changes only what is already on the site’s pages, header and footer.');
     // A repeat, or a component that shows a slot more than once, shows what it holds once for every row: changing
     // that changes the design of every row.
     if (!shownOnceIn(before, page, node.id)) return refuse('A copy editor cannot change what is shown once for each item of a list.');
@@ -238,20 +244,28 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
       if (isBinding(own(node.props, op.prop))) return refuse('A copy editor cannot change content that comes from elsewhere.');
       leaf = { kind: 'prop', prop: op.prop, type, schema };
     }
-    const nodes = allowed.get(page.id) ?? new Map<string, Leaf[]>();
-    allowed.set(page.id, nodes.set(node.id, [...(nodes.get(node.id) ?? []), leaf]));
+    const ownerKey = `${op.owner.kind}:${op.owner.id}`;
+    const nodes = allowed.get(ownerKey) ?? new Map<string, Leaf[]>();
+    allowed.set(ownerKey, nodes.set(node.id, [...(nodes.get(node.id) ?? []), leaf]));
   }
   const refused = (message = COPY_ONLY): CopyEditorRefusal => ({ message });
-  // Everything but the pages stays exactly as it was: the site and its header and footer, designs, styles, collections,
-  // the library, the brief.
+  // Everything but the pages and the shared header and footer stays exactly as it was: the rest of the site, designs,
+  // styles, collections, the library, the brief.
   for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
     if (key === 'pages') continue;
-    if (!sameValue((before as unknown as Record<string, unknown>)[key], (after as unknown as Record<string, unknown>)[key])) return refused();
+    const was = (before as unknown as Record<string, unknown>)[key];
+    const now = (after as unknown as Record<string, unknown>)[key];
+    if (key === 'site') {
+      if (!sameExcept(before.site, after.site, 'shell') || !sameValue({ ...before.site.shell, header: null, footer: null }, { ...after.site.shell, header: null, footer: null })) return refused();
+      continue;
+    }
+    if (!sameValue(was, now)) return refused();
   }
-  const pageIds = new Set([...Object.keys(before.pages), ...Object.keys(after.pages)]);
-  for (const id of pageIds) {
-    const was = own(before.pages, id);
-    const now = own(after.pages, id);
+  const trees: [string, NodeTree | undefined, NodeTree | undefined][] = [
+    ...[...new Set([...Object.keys(before.pages), ...Object.keys(after.pages)])].map((id): [string, NodeTree | undefined, NodeTree | undefined] => [`page:${id}`, own(before.pages, id), own(after.pages, id)]),
+    ...(['header', 'footer'] as const).map((part): [string, NodeTree | undefined, NodeTree | undefined] => [`shell:${part}`, before.site.shell[part], after.site.shell[part]])
+  ];
+  for (const [key, was, now] of trees) {
     if (!was || !now) return refused();
     if (was === now) continue;
     if (!sameExcept(was, now, 'nodes')) return refused();
@@ -261,7 +275,7 @@ export function copyEditorBatchProblem(before: ProjectState, after: ProjectState
       const b = own(now.nodes, nodeId);
       if (!a || !b) return refused();
       if (a === b || sameValue(a, b)) continue;
-      const leaves = allowed.get(id)?.get(nodeId);
+      const leaves = allowed.get(key)?.get(nodeId);
       const problem = leaves ? nodeProblem(a, b, leaves, before) : COPY_ONLY;
       if (problem) return refused(problem);
     }
