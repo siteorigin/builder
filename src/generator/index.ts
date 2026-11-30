@@ -143,6 +143,7 @@ import { generateWebManifest, siteColors, HEAD_ASSET, HEAD_ASSET_SCRIPT, siteIco
 import { WEB_MANIFEST } from '@shared/site-icons';
 import { SO_STAGGER_ATTR, childLists, elementKind, entranceCapable, isEmptyLayout, liveShell, shellMenus } from '@engine/tree';
 import { menuItems } from '@engine/header-order';
+import { rendersAsShipped } from '@engine/shipped-copy';
 import { shellLanguage, shellLanguages, shellMarkFor, shownShellRoots } from '@shared/shell-languages';
 import { languageSwitch, type LanguageSwitch } from './language-switcher';
 // checks imports this module too: only its functions are used here, at generation time, never while loading.
@@ -4176,9 +4177,69 @@ function emptyImageListMarker(ctx: EmitCtx, node: GraphNode & { kind: 'element' 
   // A list a feed fills has no images to choose: the Inspector shows its entries instead.
   const listProp = repeatProp(child);
   if (schema?.type !== 'list' || schema.feed || listProp === undefined || !pickImagesField(ctx.def, listProp, schema)) return '';
+  return imageListPlaceholder(listProp, schema);
+}
+
+/** The placeholder for an empty list of images from Assets (see emptyImageListMarker and withEmptyListCue). */
+function imageListPlaceholder(listProp: string, schema: PropSchema): string {
   // A definition saved by hand may have lost its label.
   const label = ((typeof schema.label === 'string' && schema.label.trim()) || 'Images').toLowerCase();
   return `<div class="so-list-empty" data-so-editor-only="" data-so-list-empty={${js(listProp)}}><strong>{${js(`No ${label} yet`)}}</strong><span>{${js('Choose images from Assets in the inspector. Visitors won’t see this box.')}}</span></div>`;
+}
+
+/**
+ * The editor's variant of a code Gallery or Carousel as Foundation ships it (rendersAsShipped), whose markup shows
+ * nothing at all while its list of images is empty (`{#if has(slides)}`), so the canvas showed its heading over blank
+ * space (#2334). Its code has no tree to write the placeholder into, so the editor's copy of the file gains the same
+ * `{:else if so_editing}` branch a managed design's list has, in the section where the list goes. Only the release's
+ * own markup is read this way: code changed from it decides for itself what it shows, and the website's copy is the
+ * code as written.
+ */
+function withEmptyListCue(def: ComponentDefinition, source: string): string {
+  if (def.kind !== 'code' || !rendersAsShipped(def)) return source;
+  let out = source;
+  for (const [prop, schema] of Object.entries(def.properties)) {
+    if (schema.type !== 'list' || schema.feed || !pickImagesField(def, prop, schema)) continue;
+    const open = `{#if has(${prop})}`;
+    const at = out.indexOf(open);
+    if (at < 0 || out.indexOf(open, at + 1) >= 0) continue;
+    const close = matchingIfClose(out, at + open.length);
+    if (close < 0) continue;
+    const indent = /[\t ]*$/.exec(out.slice(0, at))![0];
+    out = `${out.slice(0, close)}{:else if so_editing}\n${indent}\t${imageListPlaceholder(prop, schema)}\n${indent}${out.slice(close)}`;
+  }
+  if (out === source) return out;
+  // The component's own script, never a module script before it.
+  const end = out.indexOf('</script>');
+  if (end < 0 || /<script\b[^>]*\b(module|context=)/.test(out.slice(0, end))) return source;
+  const state = [
+    '\t// The editor\'s preview only: whether the editor shows the page in Edit, for the empty list\'s placeholder.',
+    '\tlet so_editing = $state(false);',
+    '\t$effect(() => {',
+    '\t\tconst html = globalThis.document.documentElement;',
+    "\t\tconst sync = () => (so_editing = html.hasAttribute('data-so-editing'));",
+    '\t\tsync();',
+    '\t\tconst watch = new globalThis.MutationObserver(sync);',
+    "\t\twatch.observe(html, { attributes: true, attributeFilter: ['data-so-editing'] });",
+    '\t\treturn () => watch.disconnect();',
+    '\t});'
+  ].join('\n');
+  return `${out.slice(0, end)}${state}\n${out.slice(end)}`;
+}
+
+/** Where the `{/if}` that closes an `{#if}` block opened just before `from` starts, when the block has no `{:else}` of its own; -1 otherwise. */
+function matchingIfClose(source: string, from: number): number {
+  const tag = /\{#if\b|\{:else\b|\{\/if\}/g;
+  tag.lastIndex = from;
+  let depth = 0;
+  for (let m = tag.exec(source); m; m = tag.exec(source)) {
+    if (m[0] === '{#if') depth++;
+    else if (m[0] === '{:else') {
+      if (!depth) return -1;
+    } else if (!depth) return m.index;
+    else depth--;
+  }
+  return -1;
 }
 
 /**
@@ -6547,7 +6608,12 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   for (const def of sortedDefs(state)) {
     if (def.kind === 'managed' && def.tree) put(defFile(def), () => file(`component:${def.id}${mode}`, (s) => generateManagedComponent(s, s.components[def.id], opts)));
     // A theme component installed before links had relationships renders them too (see withAuthoredRel).
-    else if (def.kind === 'code' && def.source) put(defFile(def), () => (def.owner === 'theme' ? withAuthoredRel(def.source!) : def.source!));
+    else if (def.kind === 'code' && def.source) {
+      put(defFile(def), () => {
+        const source = def.owner === 'theme' ? withAuthoredRel(def.source!) : def.source!;
+        return opts.instrument ? withEmptyListCue(def, source) : source;
+      });
+    }
   }
   // While the site declares WebMCP tools, each contact form's code that can declare one has a copy that does, which the
   // visitor's website places (see generator/webmcp.ts). Never in the editor's preview, and never with WebMCP off.

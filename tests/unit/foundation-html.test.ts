@@ -1452,14 +1452,15 @@ describe('media.carousel (issue #381)', () => {
   const rendered = (props: Record<string, unknown>) => bare(authoredHtml('media.carousel', props));
   const list = (out: string) => out.match(/<ul\b([^>]*)>([\s\S]*)<\/ul>/);
 
-  it('renders every slide as an item of one list that scrolls, named by the heading and reachable by keyboard', () => {
+  it('renders every slide as an item of one list that scrolls, named by the heading, and no tab stop until measured', () => {
     const out = rendered({ heading: 'Kitchens we have built', slides: SLIDES });
     expect(out.match(/<ul\b/g)).toHaveLength(1);
     const [, attrs, inner] = list(out)!;
     expect(attrs).toMatch(classed('so-carousel__list'));
     expect(attrs).toMatch(classed(partClass('media.carousel', 'track')));
     expect(attrs).toContain('aria-label="Kitchens we have built"');
-    expect(attrs).toContain('tabindex="0"');
+    // The script makes the list a tab stop once it has measured that it scrolls (#2334); the server cannot know.
+    expect(attrs).not.toContain('tabindex');
     // Each slide is a list item holding a figure: its image, and its caption while it has one.
     expect(inner.match(/<li\b/g)).toHaveLength(3);
     expect(tags(inner, 'figcaption')).toEqual(['Measuring the room', 'Choosing the finishes']);

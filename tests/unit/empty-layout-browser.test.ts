@@ -329,8 +329,8 @@ describe.skipIf(!browserInstalled)('empty containers and slots in the editor pre
     }
   });
 
-  // Release gap: the empty-list placeholder is written into a managed design's list only (emptyImageListMarker in src/generator/index.ts), and a release code component has no tree, so an empty release Gallery or Carousel shows nothing in Edit.
-  it.fails('shows where the release’s empty Gallery’s and Carousel’s images will go in Edit', async () => {
+  // A release code component has no tree, so its placement's editor wrapper shows the placeholder (#2334).
+  it('shows where the release’s empty Gallery’s and Carousel’s images will go in Edit', async () => {
     const { site, close } = await open();
     try {
       await expect.poll(() => site.evaluate<number>(`document.querySelectorAll('[data-so-list-empty]').length`)).toBe(2);

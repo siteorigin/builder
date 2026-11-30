@@ -138,8 +138,10 @@ export const CAROUSEL_SVELTE = String.raw`<script>
 	const text = visitorText();
 	const listId = $derived(id || 'so-carousel-' + uid);
 	let list = $state();
-	// Until the script has measured it, the list is taken to scroll, so a keyboard can always reach it.
-	let shown = $state({ total: 0, first: 0, last: 0, scrolls: true, back: false, forward: false });
+	// Until the script has measured it, the list is not taken to scroll, so the page as the server writes it has no
+	// tab stop on a list that fits (#2334). Without the script, a browser that makes a scrolling list reachable by
+	// keyboard on its own does so; once measured, a list that scrolls takes focus itself.
+	let shown = $state({ total: 0, first: 0, last: 0, scrolls: false, back: false, forward: false });
 	let said = $state('');
 	let ready = $state(false);
 	let frame = 0;
