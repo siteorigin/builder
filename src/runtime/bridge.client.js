@@ -2055,16 +2055,12 @@ function pageForms() {
       const label = (heading?.textContent || formAttr(form, 'aria-label') || '').replace(/\s+/g, ' ').trim().slice(0, 80);
       const shell = Element.prototype.closest.call(form, '[data-so-ctx^="shell:"]')?.getAttribute('data-so-ctx').slice(6).split('|')[0];
       const action = formAttr(form, 'action');
-      const destination = isNetlify(form) || !action ? '' : targetOf(action);
       return {
         id: formIdOf(form),
         label,
         place: shell === 'header' || shell === 'footer' ? shell : 'page',
         service: isNetlify(form) ? 'netlify' : action ? 'endpoint' : 'none',
-        destination,
-        // Posts to this site itself (one of its own /api/… endpoints, #2235): the address above is the preview
-        // server's, whose port changes every run, so the editor names the site's route instead.
-        site: !!destination && new URL(destination).origin === location.origin,
+        destination: isNetlify(form) || !action ? '' : targetOf(action),
         live: !!liveTarget(form)
       };
     });

@@ -15,11 +15,6 @@ export interface PreviewForm {
   service: 'endpoint' | 'netlify' | 'none';
   /** Where it posts, without the fragment; '' unless `service` is `endpoint`. */
   destination: string;
-  /**
-   * It posts to the previewed site itself (one of its own /api/… endpoints): `destination` is then the preview
-   * server's address, on a port that changes every run, never where the published site sends.
-   */
-  site: boolean;
   /** Whether a live test can reach its service from the editor. */
   live: boolean;
 }
@@ -64,7 +59,7 @@ export function formsOf(value: unknown): PreviewForm[] {
     // An address too long to show whole is shown cut short, and never offered for a live test: the author would confirm
     // an address they could not read, and the page would refuse the shortened one.
     const destination = whole.slice(0, MAX_DESTINATION);
-    return [{ id, label: str(r.label, 80), place: r.place === 'header' || r.place === 'footer' ? r.place : 'page', service, destination, site: r.site === true && !!destination, live: r.live === true && !!destination && destination === whole }];
+    return [{ id, label: str(r.label, 80), place: r.place === 'header' || r.place === 'footer' ? r.place : 'page', service, destination, live: r.live === true && !!destination && destination === whole }];
   });
 }
 
@@ -91,51 +86,49 @@ export function shortDestination(url: string): string {
 }
 
 /**
- * Where a form of the site's own sends once published: under the site's public URL (`base`) when it has one, and
- * otherwise as the site's route, never the preview server's passing address.
+ * Where the previewed site is, for naming an address of its own (#2235): `origin` is the preview server's, whose port
+ * changes every run, and `base` the site's public URL ('' when it has none).
  */
-function publishedSiteDestination(url: string, base: string): string {
-  const route = routeOf(url);
-  if (route === null) return url;
-  return base ? shortDestination(base.replace(/\/+$/, '') + route) : `this site’s ${route}`;
+export interface SiteAddress {
+  origin?: string | null;
+  base?: string;
 }
 
-/** The path and query of an address, or null when it is not one. */
-function routeOf(url: string): string | null {
+/** The route of an address on the previewed site itself (path and query), or null when it is elsewhere. */
+function siteRoute(url: string, site: SiteAddress | undefined): string | null {
+  if (!site?.origin) return null;
   try {
     const u = new URL(url);
-    return u.pathname + u.search;
+    return u.origin === site.origin ? u.pathname + u.search : null;
   } catch {
     return null;
   }
 }
 
-/** Whether `url` is on the previewed site itself: a form of the site's own, and the same origin it posts to. */
-function onSite(url: string, form: PreviewForm | undefined): boolean {
-  if (!form?.site) return false;
-  try {
-    return new URL(url).origin === new URL(form.destination).origin;
-  } catch {
-    return false;
-  }
-}
-
 /**
- * Where a form sends once the site is published, as the author reads it. `base` is the site's public URL, or ''
- * when it has none.
+ * Where an address sends once the site is published, as the author reads it. One of the site's own is named under
+ * its public URL when that is the domain's root, and otherwise by its route: a form's literal "/api/…" still posts to
+ * the root of a site published under a sub-path, while one the site builds goes under the sub-path.
  */
-export function publishedDestination(form: PreviewForm, base = ''): string {
-  return form.site ? publishedSiteDestination(form.destination, base) : shortDestination(form.destination);
+export function publishedDestination(url: string, site?: SiteAddress): string {
+  const route = siteRoute(url, site);
+  if (route === null) return shortDestination(url);
+  try {
+    const base = site?.base ? new URL(site.base) : null;
+    if (base && base.pathname === '/') return shortDestination(base.origin + route);
+  } catch {
+    // No public URL to name it under.
+  }
+  return `this site’s ${route}`;
 }
 
 /**
- * Where a real test from the editor goes, as the author reads it. A form of the site's own sends to the endpoint
+ * Where a real test from the editor goes, as the author reads it. One of the site's own addresses is the endpoint
  * the preview runs, named by its route rather than the preview server's port.
  */
-export function testDestination(url: string, form?: PreviewForm): string {
-  if (!onSite(url, form)) return shortDestination(url);
-  const route = routeOf(url);
-  return route === null ? url : `this site’s ${route} in Preview`;
+export function testDestination(url: string, site?: SiteAddress): string {
+  const route = siteRoute(url, site);
+  return route === null ? shortDestination(url) : `this site’s ${route} in Preview`;
 }
 
 /** A form as the editor names it: by its heading, and where it is when that is the header or footer. */
@@ -145,10 +138,10 @@ export function formName(form: PreviewForm): string {
 }
 
 /** Where a form sends once the site is published, said before the author sends anything. */
-export function formDestinationNote(form: PreviewForm, base = ''): string {
+export function formDestinationNote(form: PreviewForm, site?: SiteAddress): string {
   const name = formName(form);
   if (form.service === 'netlify') return `${name} sends to Netlify Forms once the site is deployed on Netlify. Test delivery there.`;
-  if (form.service === 'endpoint') return `On the published site, ${lower(name)} sends to ${publishedDestination(form, base)}.`;
+  if (form.service === 'endpoint') return `On the published site, ${lower(name)} sends to ${publishedDestination(form.destination, site)}.`;
   return `${name} is not connected to a form service yet. Choose one in its settings.`;
 }
 
@@ -158,9 +151,9 @@ const lower = (name: string) => (name.startsWith('The form') ? 'the form' + name
  * What happened to a send, in the editor's words. `named` says which form it was, for a page with several, where
  * nothing else in a report would.
  */
-export function formSendNote(send: FormSend, form?: PreviewForm, named?: string): string {
+export function formSendNote(send: FormSend, form?: PreviewForm, named?: string, site?: SiteAddress): string {
   const to = send.destination || form?.destination;
-  const where = to ? testDestination(to, form) : 'the form service';
+  const where = to ? testDestination(to, site) : 'the form service';
   const it = named ? lower(named) : 'the form';
   const from = named ? ` from ${lower(named)}` : '';
   if (send.kind === 'practice') {
@@ -171,9 +164,9 @@ export function formSendNote(send: FormSend, form?: PreviewForm, named?: string)
     case 'sending':
       return `Sending one real test message${from} to ${where}…`;
     case 'sent':
-      return `Real test${from} sent to ${where}${passedOn(send, form)}. Check the service to see the message arrived.`;
+      return `Real test${from} sent to ${where}${passedOn(send, site)}. Check the service to see the message arrived.`;
     case 'refused':
-      return `Real test${from} sent to ${where}${passedOn(send, form)}, but the service refused it (status ${send.status}). Check the form’s settings with the service.`;
+      return `Real test${from} sent to ${where}${passedOn(send, site)}, but the service refused it (status ${send.status}). Check the form’s settings with the service.`;
     case 'unreadable':
       return `The real test${from} to ${where} got no reply the editor could read. The message may still have arrived: check the service before you test again.`;
     case 'invalid':
@@ -186,7 +179,7 @@ export function formSendNote(send: FormSend, form?: PreviewForm, named?: string)
 }
 
 /** Where the service passed a real test on to, when it did. */
-const passedOn = (send: FormSend, form?: PreviewForm) => (send.redirected ? `, which passed it on to ${testDestination(send.redirected, form)}` : '');
+const passedOn = (send: FormSend, site?: SiteAddress) => (send.redirected ? `, which passed it on to ${testDestination(send.redirected, site)}` : '');
 
 /** Whether a send's report is the last word on it, rather than one saying it has started. */
 export const sendSettled = (send: FormSend) => send.result !== 'sending';
