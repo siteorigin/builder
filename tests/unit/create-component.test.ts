@@ -307,7 +307,17 @@ describe('a theme section set up on a page (#2148)', () => {
     const unique = applyOperations(state, [{ type: 'component.makeUnique', owner: at(placed['cta.banner']).owner, nodeId: placed['cta.banner'] }]).state;
     expect(createComponentTarget({ state: unique }, at(placed['cta.banner']))).toBeNull();
     expect(configuredThemeSection(state, state.components['foundation.shell.header'] ?? getTheme(state.site.themeId).components.find((d) => d.componentId === 'shell.header'))).toBe(false);
+    // A theme's section designed in the editor is made unique instead, which needs no Developer mode.
+    const designed = foundationDesign({ componentId: 'designed.band', name: 'Band', properties: {}, parts: { root: { nodeId: 'root', label: 'Band' } }, build: (b) => b.el('root', 'section', {}, []) });
+    expect(designed).toMatchObject({ owner: 'theme', kind: 'managed' });
+    expect(configuredThemeSection(state, designed)).toBe(false);
     expect(createComponentTarget({ state, readOnly: true }, at(placed['cta.banner']))).toBeNull();
+    // Content mode protects how the site is built: the project would refuse it, so it is not offered. A live session's
+    // guest edits by the role the host gave it.
+    const content = structuredClone(state);
+    content.manifest.editingMode = 'content';
+    expect(createComponentTarget({ state: content }, at(placed['cta.banner']))).toBeNull();
+    expect(createComponentTarget({ state: content, workspaceKey: 'remote:room' }, at(placed['cta.banner']))).toEqual(at(placed['cta.banner']));
   });
 
   it('packages its copy, design and phone styles, places it again with shared updates, and makes one unique, all without Developer mode', () => {
@@ -333,13 +343,14 @@ describe('a theme section set up on a page (#2148)', () => {
     const root = def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode;
     expect(root).toMatchObject({ kind: 'instance', definitionId: configured.definitionId, props: configured.props, variants: configured.variants, overrides: configured.overrides });
     expect(root.overrides!.panel!.phone!.paddingInline).toBe('1rem');
+    expect(root.anchor).toBeUndefined();
     expect(Object.values(s.components).filter((d) => d.owner === 'project' && d.kind === 'code')).toEqual([]);
     // The page's anchor stays on the placement, which takes the section's place.
     const placement = made.results[0].nodeId as string;
     expect(s.pages[page.id].rootIds.indexOf(placement)).toBe(get().pages[page.id].rootIds.indexOf(nodeId));
     expect(s.pages[page.id].nodes[placement]).toMatchObject({ kind: 'instance', definitionId: def.id, anchor: 'tour' });
 
-    // Placed on another page, both show the same banner; an edit everywhere shows on both.
+    // Placed on another page, both show the one shared design, and an edit everywhere changes it for both.
     const other = applyOperations(s, [{ type: 'page.create', title: 'Visit' }]);
     s = other.state;
     const visit: OwnerRef = { kind: 'page', id: other.results[0].pageId as string };
@@ -353,6 +364,9 @@ describe('a theme section set up on a page (#2148)', () => {
     expect(shared).toContain('Tours every Saturday');
     expect(shared).not.toContain('Book a studio tour');
     expect(instancesOf(s, def.id)).toHaveLength(2);
+    // Its design choices are changed everywhere too.
+    s = applyOperations(s, [{ type: 'instance.setVariant', owner: { kind: 'component', id: def.id }, nodeId: root.id, axis: 'tone', variant: 'muted' }]).state;
+    expect((s.components[def.id].tree!.nodes[root.id] as InstanceNode).variants?.tone).toBe('muted');
 
     // Make unique detaches one placement into a design of its own, still on the theme's code.
     const detach: EditOperation = { type: 'component.makeUnique', owner: visit, nodeId: again.results[0].nodeId as string };
@@ -360,7 +374,7 @@ describe('a theme section set up on a page (#2148)', () => {
     const unique = applyOperations(s, [detach]);
     const copy = unique.state.components[unique.results[0].definitionId as string];
     expect(copy).toMatchObject({ kind: 'managed', owner: 'project' });
-    expect((copy.tree!.nodes[copy.tree!.rootIds[0]] as InstanceNode).definitionId).toBe(configured.definitionId);
+    expect(copy.tree!.nodes[copy.tree!.rootIds[0]]).toMatchObject({ definitionId: configured.definitionId, props: { heading: 'Tours every Saturday' }, overrides: configured.overrides });
     expect(instancesOf(unique.state, def.id)).toHaveLength(1);
   });
 
@@ -370,8 +384,11 @@ describe('a theme section set up on a page (#2148)', () => {
     const s = applyOperations(get(), [{ type: 'instance.setProp', owner: page, nodeId, prop: 'items', value: [{ id: 'q1', question: 'Do you open on Sundays?', answer: 'From ten.' }, { id: 'q2', question: 'Is there parking?', answer: 'Behind the hall.' }] }]).state;
     const made = applyOperations(s, [{ type: 'component.createFromNode', owner: page, nodeId, name: 'Visitor FAQ' }]);
     const def = made.state.components[made.results[0].definitionId as string];
-    const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{ question: string }>;
-    expect(items.map((i) => i.question)).toEqual(['Do you open on Sundays?', 'Is there parking?']);
+    const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{ question: string; answer: string }>;
+    expect(items.map((i) => [i.question, i.answer])).toEqual([
+      ['Do you open on Sundays?', 'From ten.'],
+      ['Is there parking?', 'Behind the hall.']
+    ]);
     const part = Object.keys(made.state.components[(s.pages[page.id].nodes[nodeId] as InstanceNode).definitionId].parts).find((p) => p !== 'root' && repeatedPartList(made.state.components[(s.pages[page.id].nodes[nodeId] as InstanceNode).definitionId], p) === 'items');
     expect(part).toBeDefined();
     const styled = applyOperations(s, [{ type: 'node.setStyle', owner: page, nodeId, partId: part!, itemId: 'q2', scope: 'phone', property: 'paddingBlock', value: '2rem' }]).state;

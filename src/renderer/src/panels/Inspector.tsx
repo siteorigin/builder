@@ -1276,6 +1276,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const scope = useStore((s) => s.styleScope);
   const dev = useStore((s) => !!s.settings?.developerMode);
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
   // Its design can't be changed from here: read-only, in Content mode (#2403), or as a live session's guest.
   const designLocked = useStore((s) => !!s.snapshot?.readOnly || contentMode(s.snapshot) || isRemoteShell(s));
   const devUrl = useDevUrl();
@@ -1350,7 +1351,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const swapDesign = () => setState({ modal: { kind: 'swap-component', owner, nodeId: node.id, definitionId: def.id } });
   // A section holding content of its own (not a copy of its design, which Make unique makes) becomes a component
   // with that content. Not while other layers are selected with it: the menu's other commands act on them all.
-  const create = plan?.several ? null : createComponentTarget({ state, readOnly }, selection);
+  const create = plan?.several ? null : createComponentTarget({ state, readOnly, workspaceKey }, selection);
   const viewSource = () => setState({ modal: { kind: 'source', definitionId: def.id } });
   // The copy's structure is now edited in source, so offer to open it straight away.
   const convertToCode = async () => {
@@ -2456,6 +2457,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
   const plan = planLayers();
   const scope = useStore((s) => s.styleScope);
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
   const devUrl = useDevUrl();
   // A way to its image, link or text from elsewhere (Project health): Content opens at the field.
   useFieldReveal(selection, 'prim-content');
@@ -2474,7 +2476,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
   const clipboard = useCopyPasteItems(clipboardActions(owner, plan));
   const structural = !!t && owner.kind !== 'shell';
   // Not while other layers are selected with this one: the menu's other commands act on them all.
-  const create = plan?.several ? null : createComponentTarget({ state, readOnly }, selection);
+  const create = plan?.several ? null : createComponentTarget({ state, readOnly, workspaceKey }, selection);
   const items = groupedItems(
     plan,
     title,
@@ -2918,6 +2920,39 @@ function designTag(def: ComponentDefinition, node: GraphNode): { source: 'design
   return schema?.type === 'enum' ? { source: 'default', prop: node.tag.$prop, schema } : null;
 }
 
+/**
+ * A component placed in the design: its design choices (a tone, a layout), the same in every placement. A theme's
+ * section made into a component keeps the choices it was placed with, and changes them here (#2148).
+ */
+function NestedDesign({ state, def, node, placedDef }: { state: ProjectState; def: ComponentDefinition; node: InstanceNode; placedDef: ComponentDefinition }) {
+  const owner: OwnerRef = { kind: 'component', id: def.id };
+  const axes = axesOf(placedDef).filter(([, a]) => Object.keys(a.options).length > 1);
+  if (!axes.length) return null;
+  const chosen = selectedVariants(placedDef, node.variants);
+  return (
+    <Section title="Design" id="design" level={LEVEL} scope="Same in every placement">
+      {axes.map(([axisId, axis]) => (
+        <Field key={axisId} label={axis.label}>
+          {isBinding(chosen[axisId]) ? (
+            // Chosen by a property of this component: each placement picks it.
+            <select className="select" value="" disabled>
+              <option value="">Set by a property</option>
+            </select>
+          ) : (
+            <select className="select" value={String(chosen[axisId])} onChange={(e) => void applyOps([{ type: 'instance.setVariant', owner, nodeId: node.id, axis: axisId, variant: e.target.value }], `Change ${axis.label.toLowerCase()} of ${subjectWords(state, refTo(owner, node.id))}`)}>
+              {Object.entries(axis.options).map(([id, v]) => (
+                <option key={id} value={id}>
+                  {v.label}
+                </option>
+              ))}
+            </select>
+          )}
+        </Field>
+      ))}
+    </Section>
+  );
+}
+
 /** A component placed in the design: the inputs the design gives it, the same in every placement. */
 function NestedInputs({ state, def, node, placedDef }: { state: ProjectState; def: ComponentDefinition; node: InstanceNode; placedDef: ComponentDefinition }) {
   const owner: OwnerRef = { kind: 'component', id: def.id };
@@ -3070,10 +3105,11 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
   // The look's preview renders only while the Inspector is on screen: a hidden one would prepare it again on every change.
   const inspecting = useStore((s) => s.dockOpen && s.rightTab === 'inspect');
   const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
   // Several layers selected together in Layers: Create would package only this one, so it is not offered.
   const several = useStore((s) => (s.layerSet ? (liveGroup(s)?.ids.length ?? 0) > 1 : false));
   // The design's own node, even when it was reached through a placement on the page.
-  const create = several ? null : createComponentTarget({ state, readOnly }, { owner, instancePath: [], nodeId: node.id });
+  const create = several ? null : createComponentTarget({ state, readOnly, workspaceKey }, { owner, instancePath: [], nodeId: node.id });
   // A container of the design becomes the item of a new list: the same as the canvas and Layers.
   // Worked out once for each version of the project, not on every render: it reads the design (and, for rich text, every placement).
   const repeat = useMemo(() => (several ? null : repeatAsListTarget({ state, readOnly }, { owner: { kind: 'component', id: def.id }, instancePath: [], nodeId: node.id })), [several, state, readOnly, def.id, node.id]);
@@ -3225,6 +3261,7 @@ function DefinitionNodeInspector({ state, def, node, tokens }: { state: ProjectS
       <DesignContentSection state={state} def={def} node={node} />
       {/* A component placed in the design: what it is given here, the same in every placement. */}
       {node.kind === 'instance' && placedDef && <NestedInputs state={state} def={def} node={node} placedDef={placedDef} />}
+      {node.kind === 'instance' && placedDef && <NestedDesign state={state} def={def} node={node} placedDef={placedDef} />}
       <PartSection def={def} node={node} level={LEVEL} />
       {isRoot && <PlacementRoleSection state={state} def={def} />}
       {isRoot && <PropertiesSection def={def} level={LEVEL} />}

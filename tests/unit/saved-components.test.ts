@@ -623,6 +623,8 @@ describe('the library through the app (#372)', () => {
     const r = await b.insertSavedComponent(banner.id, banner.digest, { owner: home(s), parentId: null }, b.openingKey!, s.revision);
     expect(r).toMatchObject({ ok: true, name: 'Tour banner' });
     expect(env.asked).toEqual([]);
+    expect(s.state.pages[home(s).id].nodes[r.nodeId!]).toMatchObject({ kind: 'instance', definitionId: r.definitionId });
+    expect(s.state.pages[home(s).id].rootIds).toContain(r.nodeId);
     const def = s.state.components[r.definitionId!];
     expect(def).toMatchObject({ kind: 'managed', owner: 'project' });
     const root = def.tree!.nodes[def.tree!.rootIds[0]];

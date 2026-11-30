@@ -246,7 +246,12 @@ export function CreateComponentModal({ target }: { target: ElementRef }) {
   const [targetName] = useState(() => (st && targetNode ? displayName(st, targetNode) : null));
   const [where] = useState(() => (st ? `${placeOf(st, target.owner)}${whereItShows(st, target.owner)}` : ''));
   // A theme's configured section goes into the component as it is set up: its copy is the design's, not each placement's.
-  const [configured] = useState(() => !!st && targetNode?.kind === 'instance' && configuredThemeSection(st, Object.hasOwn(st.components, targetNode.definitionId) ? st.components[targetNode.definitionId] : undefined));
+  // Read from the element as it is now (another change can swap it while the dialog is open), and kept once it is
+  // replaced by its component, while the form stays up.
+  const configuredNow = !!st && targetNode?.kind === 'instance' && configuredThemeSection(st, Object.hasOwn(st.components, targetNode.definitionId) ? st.components[targetNode.definitionId] : undefined);
+  const lastConfigured = useRef(configuredNow);
+  if (targetNode) lastConfigured.current = configuredNow;
+  const configured = lastConfigured.current;
   const input = useRef<HTMLInputElement>(null);
   useHeldFocus(input);
   const [name, setName] = useState('');
@@ -321,7 +326,7 @@ export function CreateComponentModal({ target }: { target: ElementRef }) {
               configured
                 ? [
                     { kind: 'keep', icon: <ShieldCheck />, text: 'Keeps its text, items, design and styles, the same in every placement.' },
-                    { kind: 'note', icon: <Info />, text: 'Change them everywhere with Edit everywhere, or use Make unique on one placement.' }
+                    { kind: 'note', icon: <Info />, text: 'Change its text, items and design choices everywhere with Edit everywhere, or use Make unique on one placement.' }
                   ]
                 : [{ kind: 'keep', icon: <ShieldCheck />, text: 'Each placement keeps its own text, images and buttons.' }]
             }
