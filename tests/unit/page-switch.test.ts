@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
 import { validateState } from '@engine/validate';
-import { commandText, exactDetailFirst, matchesWords, pageChoices, pageMenuItems } from '../../src/renderer/src/lib/page-switch';
+import { commandText, exactDetailFirst, isAddress, matchesWords, pageChoices, pageMenuItems } from '../../src/renderer/src/lib/page-switch';
 
 /** The issue's studio site: two pages titled Portfolio, at /lookbook/ and /portfolio-archive/. */
 function twoPortfolios() {
@@ -92,5 +92,27 @@ describe('page switchers', () => {
     expect(exactDetailFirst(entries, '/lookbook/').slice(1).map((e) => e.id)).toEqual(entries.slice(0, 45).map((e) => e.id));
     expect(exactDetailFirst(entries, '')).toBe(entries);
     expect(exactDetailFirst(entries, 'lookbook')[0].id).toBe('n0');
+  });
+
+  it('matches without the accents a title or address is written with, as the sidebar lists do (#2296)', () => {
+    expect(matchesWords('cafe terrace', 'Go to Café Terrace /cafe-terrace/')).toBe(true);
+    expect(matchesWords('zurich', 'Go to Zürich')).toBe(true);
+    // Decomposed accents fold the same as precomposed ones, in the text and in the query.
+    expect(matchesWords('zurich', 'Go to Zu\u0308rich')).toBe(true);
+    expect(matchesWords('Zu\u0308rich', 'Go to Zürich')).toBe(true);
+    expect(matchesWords('zurich', 'Go to Zagreb')).toBe(false);
+  });
+
+  it('takes an address typed without its closing slash, or in other case or accents, as that address (#2296)', () => {
+    expect(isAddress('/departments/transport/', '/departments/transport')).toBe(true);
+    expect(isAddress('/departments/transport/', ' /Departments/Transport/ ')).toBe(true);
+    expect(isAddress('/zürich/', '/zurich')).toBe(true);
+    expect(isAddress('/', '/')).toBe(true);
+    expect(isAddress('/departments/transport/', '/departments')).toBe(false);
+    expect(isAddress('/departments/transport/', 'departments/transport')).toBe(false);
+    expect(isAddress('/', '')).toBe(false);
+    expect(isAddress(undefined, '/')).toBe(false);
+    const entries = [...Array.from({ length: 45 }, (_, i) => ({ id: `n${i}`, detail: `/departments/transport/route-${i}/` })), { id: 'exact', detail: '/departments/transport/' }];
+    expect(exactDetailFirst(entries, '/departments/transport')[0].id).toBe('exact');
   });
 });

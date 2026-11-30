@@ -1,4 +1,5 @@
 import type { ProjectState } from '@shared/types';
+import { fold } from './fold';
 
 /** One page as the toolbar switcher and the command menu list it: the title, and the address that tells same-title pages apart. */
 export interface PageChoice {
@@ -37,12 +38,10 @@ export function pageMenuItems(state: ProjectState, checked: string | null, open:
   return pageChoices(state).map((p) => ({ id: p.id, label: p.title, checked: p.id === checked, hint: p.home ? 'Home page · /' : p.address, onSelect: () => open(p.id) }));
 }
 
-/** Whether every word of the query is in the text, in any order and case; an empty query matches everything. */
+/** Whether every word of the query is in the text, in any order, case or accents ("zurich" finds Zürich, as the sidebar lists find it); an empty query matches everything. */
 export function matchesWords(query: string, text: string): boolean {
-  const hay = text.toLowerCase();
-  return query
-    .trim()
-    .toLowerCase()
+  const hay = fold(text);
+  return fold(query.trim())
     .split(/\s+/)
     .filter(Boolean)
     .every((w) => hay.includes(w));
@@ -51,10 +50,21 @@ export function matchesWords(query: string, text: string): boolean {
 /** The text a command is searched by: its label, then its detail (a page's address) when it has one. */
 export const commandText = (label: string, detail?: string): string => (detail ? `${label} ${detail}` : label);
 
+/** An address as typed or listed, compared: folded, and without a closing slash, so "/departments/transport" is the page at /departments/transport/. */
+const addressKey = (s: string): string => {
+  const f = fold(s.trim());
+  return f.length > 1 ? f.replace(/\/+$/, '') || '/' : f;
+};
+
+/** Whether a page's address is the query, in any case or accents and with or without its closing slash. */
+export function isAddress(address: string | undefined, query: string): boolean {
+  const q = addressKey(query);
+  return !!q && address !== undefined && addressKey(address) === q;
+}
+
 /** Puts the entries whose detail is exactly the query first (stable otherwise), so a page typed by its full address survives a result cap. */
 export function exactDetailFirst<T extends { detail?: string }>(entries: T[], query: string): T[] {
-  const q = query.trim().toLowerCase();
-  if (!q) return entries;
-  const exact = (e: T) => e.detail?.toLowerCase() === q;
+  if (!query.trim()) return entries;
+  const exact = (e: T) => isAddress(e.detail, query);
   return [...entries.filter(exact), ...entries.filter((e) => !exact(e))];
 }

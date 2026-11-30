@@ -749,7 +749,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
   ) : !settled ? (
     'Searching…'
   ) : !matches.length ? (
-    caseless && !doneHere ? `${emptyHead} ${matchCount(caseless)} ${caseless === 1 ? 'differs' : 'differ'} only in capitals.` : emptyHead
+    caseless && !doneHere ? `${emptyHead} ${matchCount(caseless)} ${caseless === 1 ? 'differs' : 'differ'} only in capitals or accents.` : emptyHead
   ) : (
     <>
       <strong>{matchCount(matches.length)}</strong> {placesText(groups, true, samePages)}
@@ -1051,7 +1051,7 @@ export function FindReplaceModal({ initial, sample: forSample }: { initial?: str
                       ? 'Search for the new words to see each place they landed.'
                       : 'Every match you chose has been removed.'
                     : caseless
-                      ? `${matchCount(caseless)} ${caseless === 1 ? 'differs' : 'differ'} only in capitals.`
+                      ? `${matchCount(caseless)} ${caseless === 1 ? 'differs' : 'differ'} only in capitals or accents.`
                       : 'Check the spelling, or try fewer words.'}
                 </p>
                 {doneHere && finished?.phase === 'done' && finished.to.trim() && (

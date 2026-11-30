@@ -14,6 +14,7 @@ import { BUSINESS_DETAILS, DETAIL_NAMES, detailTexts, says } from '@engine/busin
 import { normalizeImage, normalizeLink } from '@engine/values';
 import { childLists, displayName, itemLinkPairs } from '@engine/tree';
 import { partIdFor } from './model';
+import { fold, foldedRanges } from './fold';
 import { columnTitle, readTable, rowTitle } from './table-editor';
 import { pageShowing, pagesShowing } from '@shared/page-shell';
 import { SAMPLE_CONTACT, SAMPLE_CONTACT_VALUES, SAMPLE_PATTERNS, type SampleContactKind } from '@shared/sample-contact';
@@ -651,7 +652,8 @@ function partsOf(state: ProjectState, f: ContentField): Part[] {
   return parts;
 }
 
-/** The search as a pattern: the words in order, any spacing between them, literal characters only. */
+/** The search as a pattern: the words in order, any spacing between them, literal characters only. Applied as is, it
+ *  compares the characters as written; contentSearch folds the text first when case does not matter. */
 export function contentPattern(query: string, opts: FindOptions = {}): RegExp | null {
   const words = query.trim().split(/\s+/).filter(Boolean);
   if (!words.length) return null;
@@ -663,6 +665,34 @@ export function contentPattern(query: string, opts: FindOptions = {}): RegExp | 
   const lead = opts.wholeWord && word.test(words[0]) ? '(?<![\\p{L}\\p{M}\\p{N}_])' : '';
   const trail = opts.wholeWord && word.test(last) ? '(?![\\p{L}\\p{M}\\p{N}_])' : '';
   return new RegExp(lead + body + trail, opts.matchCase ? 'gu' : 'giu');
+}
+
+/**
+ * Where a search is in a run of text, as [start, end) ranges of the text as written. With Match case off, case and
+ * accents never stop a match ("zurich" finds Zürich, as the sidebar lists find it); with it on, the characters must be
+ * the same. Null when there is nothing to search for (a search of accents alone folds to nothing).
+ */
+export function contentSearch(query: string, opts: FindOptions = {}): ((text: string) => Array<[number, number]>) | null {
+  const re = contentPattern(opts.matchCase ? query : fold(query), opts);
+  if (!re) return null;
+  if (opts.matchCase) return (text) => [...text.matchAll(re)].map((m): [number, number] => [m.index ?? 0, (m.index ?? 0) + m[0].length]);
+  return (text) => {
+    const f = foldedRanges(text);
+    const out: Array<[number, number]> = [];
+    re.lastIndex = 0;
+    for (let m = re.exec(f.text); m; m = re.exec(f.text)) {
+      const a = m.index;
+      const b = a + m[0].length;
+      // A match that starts or ends inside what one character folds to (a Hangul syllable's letters) is not one: the
+      // search goes on from the next character, so it never hides a match that follows.
+      if (!f.first[a] || !f.last[b - 1]) {
+        re.lastIndex = a + 1;
+        continue;
+      }
+      out.push([f.from[a], f.to[b - 1]]);
+    }
+    return out;
+  };
 }
 
 /** Whether a range of rich text runs across the edge of a link (part of it linked, part not, or two links). */
@@ -703,15 +733,15 @@ function blockedReason(f: ContentField, part: Part, start: number, end: number):
  * Matches inside one field never overlap. `fields` lets a caller reuse one listing for several searches.
  */
 export function findContent(state: ProjectState, query: string, opts: FindOptions = {}, fields: ContentField[] = contentFields(state)): ContentMatch[] {
-  const re = contentPattern(query, opts);
-  if (!re) return [];
+  const search = contentSearch(query, opts);
+  if (!search) return [];
   const out: ContentMatch[] = [];
   const limit = opts.limit ?? Infinity;
   for (const f of fields) {
     for (const part of partsOf(state, f)) {
-      for (const m of part.text.matchAll(re)) {
+      for (const [start, end] of search(part.text)) {
         if (out.length >= limit) return out;
-        out.push(matchAt(f, part, m.index ?? 0, (m.index ?? 0) + m[0].length));
+        out.push(matchAt(f, part, start, end));
       }
     }
   }
@@ -1451,7 +1481,7 @@ export function placedSections(state: ProjectState): PlacedSection[] {
 
 /** Whether every word of a search appears in a section's terms. */
 export function sectionMatches(s: PlacedSection, query: string): boolean {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
-  const terms = s.terms.toLowerCase();
+  const words = fold(query.trim()).split(/\s+/).filter(Boolean);
+  const terms = fold(s.terms);
   return words.length > 0 && words.every((w) => terms.includes(w));
 }
