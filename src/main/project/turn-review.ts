@@ -145,9 +145,24 @@ const PAGE_FIELDS: Array<[string, (p: Obj) => unknown]> = [
   ['Language', (p) => p.language]
 ];
 
-function pageChanges(a: Obj | null, b: Obj | null, state: ProjectState): StepChange[] {
+/**
+ * A new page's sections, in page order, each by the name the editor gives it (#2275). `names` holds the definitions the
+ * step itself wrote, for a section whose definition the project no longer has (the turn taken back since).
+ */
+function sectionsAdded(owner: string, page: Obj, state: ProjectState, names: ReadonlyMap<string, string>): StepChange[] {
+  const nodes = isObj(page.nodes) ? (page.nodes as Record<string, GraphNode>) : {};
+  const roots = Array.isArray(page.rootIds) ? page.rootIds : [];
+  return roots.flatMap((id): StepChange[] => {
+    const n = typeof id === 'string' && Object.hasOwn(nodes, id) ? nodes[id] : undefined;
+    if (!isObj(n)) return [];
+    const recorded = n.kind === 'instance' && !n.name && !state.components[n.definitionId] ? names.get(n.definitionId) : undefined;
+    return [{ owner, property: 'Section', change: 'added', after: recorded ?? displayName(state, n) }];
+  });
+}
+
+function pageChanges(a: Obj | null, b: Obj | null, state: ProjectState, names: ReadonlyMap<string, string>): StepChange[] {
   const owner = words((b ?? a)?.title) ?? 'A page';
-  if (!a) return [{ owner, property: 'Page', change: 'added', ...(typeof b?.route === 'string' ? { after: b.route } : {}) }];
+  if (!a) return [{ owner, property: 'Page', change: 'added', ...(typeof b?.route === 'string' ? { after: b.route } : {}) }, ...(b ? sectionsAdded(owner, b, state, names) : [])];
   if (!b) return [{ owner, property: 'Page', change: 'removed', ...(typeof a.route === 'string' ? { before: a.route } : {}) }];
   const out = PAGE_FIELDS.map(([name, read]) => valueChange(owner, name, read(a), read(b))).filter((c): c is StepChange => !!c);
   const seo = (p: Obj) => (isObj(p.seo) ? { ...p.seo, title: undefined, description: undefined } : p.seo);
@@ -178,7 +193,8 @@ const SITE_FIELDS: Array<[string, string]> = [
   ['notFoundSearch', 'Not-found search box']
 ];
 
-function siteChanges(a: Obj, b: Obj, state: ProjectState): StepChange[] {
+/** Null when all that changed is the page order gaining or losing a page, which that page's own document says (#2275). */
+function siteChanges(a: Obj, b: Obj, state: ProjectState): StepChange[] | null {
   const owner = 'Site settings';
   const out = SITE_FIELDS.map(([key, name]) => valueChange(owner, name, a[key], b[key])).filter((c): c is StepChange => !!c);
   if (!same(a.favicon, b.favicon)) out.push({ owner, property: 'Site icon', change: 'changed' });
@@ -204,18 +220,34 @@ function siteChanges(a: Obj, b: Obj, state: ProjectState): StepChange[] {
     ['footer', 'Footer']
   ] as const)
     if (!same(shell(a, part), shell(b, part))) out.push(...treeChanges(name, shell(a, part), shell(b, part), state));
+  if (!out.length && !same(a.pageOrder, b.pageOrder) && same({ ...a, pageOrder: undefined }, { ...b, pageOrder: undefined })) return null;
   return out;
 }
 
-/** What one document's change was, in the editor's words. */
-export function docChanges({ path, before, after }: DocVersions, state: ProjectState): StepChange[] {
+/**
+ * Whether a theme lock's change only pins what the step brought in of the same theme (#2275): a built-in section
+ * placed for the first time is pinned as it is written, which is no change to the site's styles. A different theme,
+ * or a pin changed or taken out, is.
+ */
+function pinsAdded(a: Obj, b: Obj): boolean {
+  if (!isObj(a.theme) || !same(a.theme, b.theme) || !isObj(a.components) || !isObj(b.components)) return false;
+  const [p, q] = [a.components, b.components];
+  return Object.keys(p).every((id) => Object.hasOwn(q, id) && same(p[id], q[id]));
+}
+
+/**
+ * What one document's change was, in the editor's words. Null when there is nothing to say of it apart from what
+ * another document of the step says: a built-in section's definition and pin written the first time it is placed, or
+ * a page added to the page order. `names` holds the names of the definitions the step wrote.
+ */
+export function docChanges({ path, before, after }: DocVersions, state: ProjectState, names: ReadonlyMap<string, string> = new Map()): StepChange[] | null {
   const a = isObj(before) ? before : null;
   const b = isObj(after) ? after : null;
-  if (PAGE_DOC.test(path)) return pageChanges(a, b, state);
+  if (PAGE_DOC.test(path)) return pageChanges(a, b, state, names);
   if (path === `${DOC_DIR}/site.json` && a && b) return siteChanges(a, b, state);
   const existence = (owner: string, property: string): StepChange[] => [{ owner, property, change: !a && before === null ? 'added' : !b && after === null ? 'removed' : 'changed' }];
   if (path === `${DOC_DIR}/tokens.json`) return existence('Site styles', 'Colors, fonts and spacing');
-  if (path === `${DOC_DIR}/theme-lock.json`) return existence('Site styles', 'Theme');
+  if (path === `${DOC_DIR}/theme-lock.json`) return a && b && pinsAdded(a, b) ? null : existence('Site styles', 'Theme');
   if (path === MANIFEST_FILE) return existence('Project', 'Project details');
   // The brief's text is the author's own: History names the field that changed, never what it says.
   if (path === BRIEF_FILE) {
@@ -237,6 +269,8 @@ export function docChanges({ path, before, after }: DocVersions, state: ProjectS
     return out.length ? out : existence('Library', 'Image and file details');
   }
   const component = path.match(COMPONENT_DOC);
+  // The page it is placed on names it.
+  if (component && before === null && b?.owner === 'theme') return null;
   if (component) return existence(words((b ?? a)?.name) ?? component[1], 'Component');
   if (CUSTOM_SOURCE_RE.test(path)) return existence(Object.values(state.components).find((d) => d.sourcePath === path)?.name ?? path.split('/').at(-1)!.replace(/\.svelte$/, ''), 'Component code');
   const collection = collectionPathOf(path);
@@ -284,17 +318,23 @@ function docOwner({ path, before, after }: DocVersions): string {
 /**
  * What a History step changed across its documents, each document's list capped and the rest summed up. A document
  * whose change has no words here (its versions are not in the form the editor writes, or differ only in ways no row
- * names) is still listed, as changed.
+ * names) is still listed, as changed; one whose change another of the step's documents says (see docChanges) is not.
  */
 export function stepChanges(docs: DocVersions[], state: ProjectState): StepChange[] {
   const out: StepChange[] = [];
+  const names = new Map<string, string>();
+  for (const { path, before, after } of docs) {
+    const def = COMPONENT_DOC.test(path) ? (isObj(after) ? after : isObj(before) ? before : null) : null;
+    if (def && typeof def.id === 'string' && typeof def.name === 'string') names.set(def.id, def.name);
+  }
   for (const d of docs) {
-    let list: StepChange[];
+    let list: StepChange[] | null;
     try {
-      list = docChanges(d, state);
+      list = docChanges(d, state, names);
     } catch {
       list = [];
     }
+    if (list === null) continue;
     if (!list.length) list = [{ owner: docOwner(d), property: 'Details', change: d.before === null ? 'added' : d.after === null ? 'removed' : 'changed' }];
     out.push(...list.slice(0, MAX_PER_DOC));
     if (list.length > MAX_PER_DOC) out.push({ owner: list[0].owner, property: 'Other changes', change: 'changed', detail: `${list.length - MAX_PER_DOC} more` });

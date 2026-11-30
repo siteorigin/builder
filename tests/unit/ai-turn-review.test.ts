@@ -699,6 +699,61 @@ describe('the chat card and History’s words for an earlier AI turn (issue 164)
     expect(stepChanges([{ path: 'src/lib/siteorigin/custom/Thing.svelte', before: 'null', after: '<p>x</p>' }], s.state)).toEqual([{ owner: 'Thing', property: 'Component code', change: 'changed' }]);
   });
 
+  it('#2275: a new page with a theme section it brings in says the page and its sections, not a theme change or a new component', async () => {
+    const { s } = await make();
+    expect(Object.values(s.state.components).some((d) => d.componentId === 'hero.centered')).toBe(false);
+    const lockBefore = JSON.stringify(s.state.themeLock);
+    expect(await s.beginRun('run_workshops')).toBeNull();
+    await ok(
+      s.apply(
+        {
+          operations: [
+            { type: 'page.create', pageId: 'pg_workshops', title: 'Workshops', route: '/workshops/', starter: 'empty' },
+            { type: 'node.insert', owner: { kind: 'page', id: 'pg_workshops' }, parentId: null, index: 0, componentId: 'hero.centered' }
+          ]
+        },
+        { label: 'AI', source: 'ai', runId: 'run_workshops', history: false }
+      )
+    );
+    expect(await s.completeRun('AI: Add a Workshops page')).toBe(true);
+    // The section's definition and its pin were written with it.
+    expect(JSON.stringify(s.state.themeLock)).not.toBe(lockBefore);
+    const hero = Object.values(s.state.components).find((d) => d.componentId === 'hero.centered')!;
+    expect(hero.owner).toBe('theme');
+    const entryId = s.historyInfo().entries.find((e) => e.runId === 'run_workshops')!.id;
+    const changes = (await s.reviewAiEntry(entryId)).review!.changes;
+    expect(changes).toEqual([
+      { owner: 'Workshops', property: 'Page', change: 'added', after: '/workshops/' },
+      { owner: 'Workshops', property: 'Section', change: 'added', after: hero.name }
+    ]);
+    // Taken back, the section is still named by the definition the turn wrote.
+    await ok(s.undo());
+    expect(s.state.components[hero.id]).toBeUndefined();
+    expect((await s.reviewAiEntry(entryId)).review!.changes).toEqual(changes);
+  });
+
+  it('#2275: still says a theme switched, a theme section updated or removed, and a project component added', async () => {
+    const { s } = await make();
+    const lock = s.state.themeLock;
+    const pin = { componentId: 'hero.centered', version: '1.0.0', hash: 'abc' };
+    const at = (path: string, before: unknown, after: unknown) => stepChanges([{ path, before, after }], s.state);
+    const LOCK = 'siteorigin/theme-lock.json';
+    // A pin added for a section brought in, the theme the same: nothing to say.
+    expect(at(LOCK, lock, { ...lock, components: { ...lock.components, theme_x: pin } })).toEqual([]);
+    expect(at(LOCK, lock, { ...lock, theme: { ...lock.theme, id: 'other' } })).toEqual([{ owner: 'Site styles', property: 'Theme', change: 'changed' }]);
+    const [first] = Object.keys(lock.components);
+    expect(at(LOCK, lock, { ...lock, components: { ...lock.components, [first]: { ...lock.components[first], hash: 'new' } } })).toEqual([{ owner: 'Site styles', property: 'Theme', change: 'changed' }]);
+    const { [first]: _gone, ...rest } = lock.components;
+    expect(at(LOCK, lock, { ...lock, components: rest })).toEqual([{ owner: 'Site styles', property: 'Theme', change: 'changed' }]);
+    expect(at(LOCK, null, lock)).toEqual([{ owner: 'Site styles', property: 'Theme', change: 'added' }]);
+    const DOC = 'siteorigin/components/theme_x/component.json';
+    const theme = { id: 'theme_x', name: 'Centered hero', owner: 'theme' };
+    expect(at(DOC, null, theme)).toEqual([]);
+    expect(at(DOC, theme, { ...theme, name: 'Centered hero 2' })).toEqual([{ owner: 'Centered hero 2', property: 'Component', change: 'changed' }]);
+    expect(at(DOC, theme, null)).toEqual([{ owner: 'Centered hero', property: 'Component', change: 'removed' }]);
+    expect(at(DOC, null, { ...theme, owner: 'project', name: 'Shop' })).toEqual([{ owner: 'Shop', property: 'Component', change: 'added' }]);
+  });
+
   it('#1910: names a change to the not-found page’s wording, in any language, apart from the rest of the site’s wording', async () => {
     const { s } = await make();
     const site = (visitorText?: unknown) => ({ ...s.state.site, visitorText });
