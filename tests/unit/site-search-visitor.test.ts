@@ -211,14 +211,19 @@ describe.skipIf(!browserInstalled)('site search for a visitor', () => {
   const status = (page: Page) => page.getByRole('status');
   const results = (page: Page) => page.locator('.so-search__result');
 
-  it('is left out of a page whose scripts never ran, where it could find nothing (#885)', async () => {
+  it('leaves its form out of a page whose scripts never ran, where it could find nothing, and says why (#885, #2256)', async () => {
+    const notice = 'Searching this site needs JavaScript. Turn it on in your browser and reload the page.';
     await withSearch(async (page) => {
       expect(await page.getByRole('search', { name: 'Find a project' }).count()).toBe(1);
-      expect(await page.evaluate(`getComputedStyle(document.querySelector('.so-search')).display`)).not.toBe('none');
-      // The same page without the mark its head's script sets.
+      expect(await page.getByText(notice).isVisible()).toBe(false);
+      // The same page without the mark its head's script sets: the heading stays, with the notice in place of the form,
+      // so a visitor who followed the header's search link is not left on an empty page.
       await page.evaluate(`document.documentElement.classList.remove('so-js')`);
-      expect(await page.evaluate(`getComputedStyle(document.querySelector('.so-search')).display`)).toBe('none');
       expect(await page.getByRole('search').count()).toBe(0);
+      expect(await page.getByRole('searchbox').count()).toBe(0);
+      expect(await page.getByRole('heading', { name: 'Find a project' }).isVisible()).toBe(true);
+      expect(await page.getByText(notice).isVisible()).toBe(true);
+      expect(await page.evaluate(`document.querySelector('.so-search').getBoundingClientRect().height`)).toBeGreaterThan(0);
     });
   });
 

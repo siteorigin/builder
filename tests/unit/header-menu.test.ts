@@ -77,6 +77,27 @@ function staticSite() {
   return { files, css, plain: staticHeaderPageIds(s).includes(home) };
 }
 
+/** A short menu whose About and Contact each hold two pages in a submenu (#2256). */
+const SUBMENU_LINKS: Array<[label: string, sub: boolean]> = [
+  ['Home', false],
+  ['About', false],
+  ['Our team', true],
+  ['History', true],
+  ['Services', false],
+  ['Contact', false],
+  ['Visit us', true],
+  ['Write to us', true]
+];
+function submenuSite() {
+  const s = createStarterState('business', 'Studio North', false);
+  const targets = s.site.pageOrder;
+  const header = s.site.shell.header.nodes[s.site.shell.header.rootIds[0]] as InstanceNode;
+  header.props = { ...header.props, siteName: 'Studio North', sticky: true, notice: '', links: SUBMENU_LINKS.map(([label, sub], i) => ({ id: `i${i + 1}`, label, link: { type: 'page', target: targets[i % targets.length] }, sub })) };
+  const files = generateProject(s);
+  const css = ['tokens', 'theme', 'components', 'site'].map((n) => files.get(`${STYLES_DIR}/${n}.css`) ?? '').join('\n');
+  return { files, css };
+}
+
 const STUBS: Record<string, string> = {
   '\0$app/paths': 'export const base = ""; export const resolve = (p) => p; export const asset = (p) => "/" + p;',
   // What the route's module loaded, as the server rendered it: a page served as plain HTML says so.
@@ -293,7 +314,8 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
     ...(Object.fromEntries(THEMES.map((theme) => [theme, exportedSite(false, WIDE_BRAND, theme)])) as Record<(typeof THEMES)[number], ReturnType<typeof exportedSite>>),
     short: exportedSite(false, 'Studio North', 'foundation', SHORT_LABELS),
     medium: exportedSite(false, 'Studio North', 'foundation', MEDIUM_LABELS),
-    plain: staticSite()
+    plain: staticSite(),
+    subs: submenuSite()
   };
 
   beforeAll(async () => {
@@ -600,6 +622,75 @@ describe.each(ENGINES)('the phone menu in %s', (engineName, engine) => {
       const reached: string[] = [];
       for (let i = 0; i < MENU_LINKS.length; i++) reached.push((await tab(page))?.text ?? '');
       expect(reached).toEqual(MENU_LINKS);
+    });
+  }, 60_000);
+
+  /** Whether each submenu link shows on screen, by its words. */
+  const subShown = (page: Page) =>
+    page.evaluate<Record<string, boolean>>(`Object.fromEntries([...document.querySelectorAll('.so-header__sub a')].map((a) => [a.textContent.trim(), a.checkVisibility() && a.getBoundingClientRect().height > 0]))`);
+  const SUB_LABELS = SUBMENU_LINKS.filter(([, sub]) => sub).map(([label]) => label);
+
+  it('opens a submenu under the pointer on a desktop when the browser runs no scripts, and follows its links (#2256)', async () => {
+    await withSite('subs', { width: 1280, height: 800 }, 'off', async (page) => {
+      expect((await page.evaluate(ARRANGEMENT)) as Arrangement).toMatchObject({ compact: false });
+      expect(Object.values(await subShown(page))).toEqual([false, false, false, false]);
+      // Over About, its pages show; on the way down to them, across the gap above the panel, they stay.
+      const about = page.locator('.so-header__group > .so-header__link', { hasText: 'About' });
+      await about.hover();
+      expect(await subShown(page)).toEqual({ 'Our team': true, History: true, 'Visit us': false, 'Write to us': false });
+      const box = (await about.boundingBox())!;
+      const team = (await page.locator('.so-header__sub a', { hasText: 'Our team' }).boundingBox())!;
+      for (let y = box.y + box.height / 2; y < team.y + team.height / 2; y += 2) await page.mouse.move(box.x + 12, y);
+      expect((await subShown(page))['Our team']).toBe(true);
+      expect(await page.evaluate(tappable('.so-header__sub a[href]'))).toBe(true);
+      const href = await page.locator('.so-header__sub a', { hasText: 'Our team' }).getAttribute('href');
+      const [followed] = await Promise.all([page.waitForRequest((r) => r.isNavigationRequest()), page.mouse.click(team.x + 12, team.y + team.height / 2)]);
+      expect(followed.url()).toBe(`${ORIGIN}${href}`);
+    });
+  }, 60_000);
+
+  it('lists every submenu open in the phone menu when the browser runs no scripts (#2256)', async () => {
+    await withSite('subs', { width: 390, height: 844 }, 'off', async (page) => {
+      await page.locator('.so-header__toggle').tap();
+      await expect.poll(() => menuOpen(page)).toBe(true);
+      expect(Object.values(await subShown(page))).toEqual(SUB_LABELS.map(() => true));
+      // The buttons that would fold them away do nothing without scripts, so they are left out.
+      expect(await page.locator('.so-header__sub-toggle').evaluateAll((all) => all.map((b) => b.checkVisibility()))).toEqual([false, false]);
+    });
+  }, 60_000);
+
+  it('reaches every submenu link by keyboard without scripts, and keeps one focus is in as the script starts (#2256)', async () => {
+    if (engineName !== 'chromium') return;
+    await withSite('subs', { width: 1280, height: 800 }, 'off', async (page) => {
+      const reached: string[] = [];
+      for (let i = 0; i < 12 && reached.at(-1) !== 'Write to us'; i++) reached.push((await tab(page))?.text ?? '');
+      // The submenu buttons are no stop of their own until the script starts; focus on a link opens its pages.
+      expect(reached.slice(reached.indexOf('Home'))).toEqual(SUBMENU_LINKS.map(([label]) => label));
+      expect(await subShown(page)).toEqual({ 'Our team': false, History: false, 'Visit us': true, 'Write to us': true });
+    });
+    await withSite('subs', { width: 1280, height: 800 }, 'late', async (page, start) => {
+      const sub = page.locator('.so-header__sub a', { hasText: 'History' });
+      await page.locator('.so-header__group > .so-header__link', { hasText: 'About' }).focus();
+      await page.keyboard.press('Tab');
+      await page.keyboard.press('Tab');
+      expect((await focus(page))?.text).toBe('History');
+      await start();
+      await page.evaluate(SETTLED);
+      // Its submenu stays open, now behind its button, with focus where it was.
+      expect((await focus(page))?.text).toBe('History');
+      expect(await sub.isVisible()).toBe(true);
+      const toggle = page.locator('.so-header__sub-toggle').first();
+      expect(await toggle.getAttribute('aria-expanded')).toBe('true');
+      expect(await toggle.getAttribute('tabindex')).toBeNull();
+      expect(await subShown(page)).toEqual({ 'Our team': true, History: true, 'Visit us': false, 'Write to us': false });
+      await page.keyboard.press('Escape');
+      await expect.poll(() => sub.isVisible()).toBe(false);
+      expect(await toggle.evaluate((el) => el === document.activeElement)).toBe(true);
+      // Started, a pointer over a link no longer opens its pages: its button does.
+      await page.locator('.so-header__group > .so-header__link', { hasText: 'Contact' }).hover();
+      expect((await subShown(page))['Visit us']).toBe(false);
+      await page.locator('.so-header__sub-toggle').last().click();
+      expect((await subShown(page))['Visit us']).toBe(true);
     });
   }, 60_000);
 
