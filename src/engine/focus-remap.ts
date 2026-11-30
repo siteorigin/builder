@@ -119,11 +119,8 @@ export function moveImageFocus(state: ProjectState, assetId: string, move: Focus
     const value = u.value as unknown as BackgroundImageValue;
     const next = movedFocus(value.position, move);
     if (next === undefined) continue;
-    const moved: BackgroundImageValue = { ...value };
-    // Stored as the canonical value stores it: the centre is what is assumed anyway.
-    if (next === '50% 50%') delete moved.position;
-    else moved.position = next;
-    u.holder.backgroundImage = moved;
+    // Kept even at the centre, so showing the picture as it was moves it back.
+    u.holder.backgroundImage = { ...value, position: next } satisfies BackgroundImageValue;
   }
   for (const t of allTrees(state)) {
     const def = t.owner.kind === 'component' && Object.hasOwn(state.components, t.owner.id) ? state.components[t.owner.id] : undefined;

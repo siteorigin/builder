@@ -26,10 +26,12 @@ const picture = (id: string, over: Partial<AssetRecord> = {}): AssetRecord => ({
 
 /** Turned a quarter clockwise, then cut to 200 × 100 from (10, 20) of the turned 300 × 400 picture. */
 const TURN_AND_CROP = { rotate: 90 as const, crop: { x: 10, y: 20, width: 200, height: 100 } };
-const editOp = (edit: typeof TURN_AND_CROP | { rotate: 0 | 90 | 180 | 270 } | null): EditOperation =>
-  edit
-    ? { type: 'asset.edit', assetId: 'a_photo', edit, file: 'static/assets/a_photo-5e6f7a8b.jpg', mime: 'image/jpeg', bytes: 800, hash: '2'.repeat(64), width: 'crop' in edit ? 200 : edit.rotate % 180 ? 300 : 400, height: 'crop' in edit ? 100 : edit.rotate % 180 ? 400 : 300 }
-    : { type: 'asset.edit', assetId: 'a_photo', edit: null, file: 'static/assets/a_photo-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, hash: '1'.repeat(64), width: 400, height: 300 };
+type Edit = { rotate: 0 | 90 | 180 | 270; crop?: { x: number; y: number; width: number; height: number } };
+const editOp = (edit: Edit | null): EditOperation => {
+  if (!edit) return { type: 'asset.edit', assetId: 'a_photo', edit: null, file: 'static/assets/a_photo-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 1000, hash: '1'.repeat(64), width: 400, height: 300 };
+  const shown = edit.crop ?? (edit.rotate % 180 ? { width: 300, height: 400 } : { width: 400, height: 300 });
+  return { type: 'asset.edit', assetId: 'a_photo', edit, file: 'static/assets/a_photo-5e6f7a8b.jpg', mime: 'image/jpeg', bytes: 800, hash: '2'.repeat(64), width: shown.width, height: shown.height };
+};
 
 const home = (s: ProjectState): PageDoc => s.pages[s.site.pageOrder[0]];
 
@@ -164,6 +166,15 @@ describe('cropping and turning a picture moves its focus', () => {
     const turned = applyOperations(s, [editOp({ rotate: 180 })]).state;
     expect(node(turned, 'n_fixed').styles).toEqual({ base: { objectPosition: '75% 60%' }, phone: { objectPosition: 'center' }, 'tablet:hover': { objectPosition: '50% 100%' } });
     expect(node(turned, 'n_grid').overrides).toEqual({ tile: { base: { objectPosition: '75% 60%' } } });
+  });
+
+  it('keeps a background moved onto the centre there, so it moves back when the picture is shown as it was', () => {
+    const s = project();
+    (node(s, 'n_bg').styles!.base.backgroundImage as { position: string }).position = '25% 50%';
+    const cropped = applyOperations(s, [editOp({ rotate: 0, crop: { x: 0, y: 0, width: 200, height: 300 } })]).state;
+    expect(node(cropped, 'n_bg').styles!.base.backgroundImage).toEqual({ assetId: 'a_photo', position: '50% 50%', scrim: 'rgba(0, 0, 0, 0.5)' });
+    const back = applyOperations(cropped, [editOp(null)]).state;
+    expect(node(back, 'n_bg').styles!.base.backgroundImage).toEqual({ assetId: 'a_photo', position: '25% 50%', scrim: 'rgba(0, 0, 0, 0.5)' });
   });
   it('moves the focus a placement sets for a code component’s picture (the business hero’s image)', () => {
     const s = createStarterState('business', 'Hero', true);
