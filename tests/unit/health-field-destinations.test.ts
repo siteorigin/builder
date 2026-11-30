@@ -102,6 +102,27 @@ describe('a link to a draft', () => {
   });
 });
 
+describe('links to one draft', () => {
+  /** A site with a draft page Soon and its address. */
+  const drafted = () => run(fresh(), { type: 'site.update', baseUrl: 'https://example.com' }, { type: 'page.create', pageId: 'pg_soon', title: 'Soon', route: '/soon/' }, { type: 'page.update', pageId: 'pg_soon', draft: true });
+
+  it('in two fields of one section each lead to their own field', () => {
+    let s = drafted();
+    const banner = placed(s, 'cta.banner');
+    const set = (prop: string, value: unknown): EditOperation => ({ type: 'instance.setProp', owner: home(s), nodeId: banner.id, prop, value });
+    s = run(s, set('primaryLabel', 'First'), set('primaryLink', { type: 'page', target: 'pg_soon' }), set('secondaryLabel', 'Second'), set('secondaryLink', { type: 'page', target: 'pg_soon' }));
+    const found = of(s, 'LINK_TO_DRAFT').filter((d) => d.nodeId === banner.id);
+    expect(found.map((d) => d.at?.prop).sort()).toEqual(['primaryLink', 'secondaryLink']);
+  });
+
+  it('in a basic text’s words lands on the words, not their formatting buttons', () => {
+    const s = drafted();
+    addToHome(s, { id: 'n_words', kind: 'text', tag: 'p', rich: true, text: [{ type: 'p', spans: [{ text: 'See what is ' }, { text: 'coming', link: { type: 'page', target: 'pg_soon' } }] }], styles: {} } as unknown as TextNode);
+    const found = of(s, 'LINK_TO_DRAFT').find((d) => d.nodeId === 'n_words')!;
+    expect(destinationForDiagnostic(s, found)).toEqual({ kind: 'prop', owner: home(s), nodeId: 'n_words', prop: 'text', control: 'text' });
+  });
+});
+
 describe('the content field holding a value', () => {
   it('is narrowed to the list item’s field, and is none for a value the node does not hold', () => {
     const s = fresh();
@@ -139,6 +160,8 @@ describe('text too faint to read', () => {
     expect(styleDestination(s, home(s), media.id, JSON.stringify([media.id, heading, 'low']))).toEqual({ kind: 'style', owner: home(s), nodeId: media.id, partId: 'heading', prop: 'color' });
     // Text in another part: the placement's own background.
     expect(styleDestination(s, home(s), media.id, JSON.stringify([media.id, 'elsewhere', 'low']))).toEqual({ kind: 'style', owner: home(s), nodeId: media.id, prop: 'background', scope: 'tablet' });
+    // A code component's markup names the part with its prefix.
+    expect(styleDestination(s, home(s), media.id, JSON.stringify([media.id, `media__${heading}`, 'low']))).toMatchObject({ partId: 'heading', prop: 'color' });
     media.overrides = {};
     expect(styleDestination(s, home(s), media.id)).toEqual({ kind: 'style', owner: home(s), nodeId: media.id });
   });
@@ -151,6 +174,8 @@ describe('a finding’s element', () => {
     const at = (owner: OwnerRef, nodeId: string) => diagnosticTarget(s, { severity: 'warning', code: 'X', message: '', owner, nodeId });
     expect(at({ kind: 'template', id: 'posts' }, 'n_layout')).toEqual({ owner: { kind: 'template', id: 'posts' }, instancePath: [], nodeId: 'n_layout' });
     expect(at({ kind: 'template', id: 'posts' }, 'n_gone')).toBeNull();
+    // An index layout only while the index is shown: a collection with none has nowhere to open it.
+    expect(at({ kind: 'archive', id: 'posts' }, 'n_layout')).toBeNull();
     const design = (id: string, owner: 'theme' | 'project') =>
       (s.components[id] = { ...Object.values(s.components)[0], id, owner, kind: 'managed', tree: { rootIds: ['d_root'], nodes: { d_root: { id: 'd_root', kind: 'element', tag: 'div', children: [], styles: {} } as unknown as GraphNode } } } as ComponentDefinition);
     design('c_theme', 'theme');

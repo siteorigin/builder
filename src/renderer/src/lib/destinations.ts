@@ -6,7 +6,7 @@ import { publicUrl } from '@shared/public-url';
 import { searchService } from '@shared/site-search';
 import { formFieldsAsSent, formKeyClashes, formServiceSetup, formUnchoosable, isFormContract } from '@shared/form-contract';
 import { websiteTrees } from '@engine/validate';
-import { findEntry } from '@shared/collections';
+import { findEntry, hasArchivePages } from '@shared/collections';
 import { publishedState } from '@generator/index';
 import { showsSiteSearch } from '@generator/webmcp';
 import { treeFor } from './model';
@@ -106,9 +106,22 @@ function fieldDestination(state: ProjectState, d: Diagnostic): EditorDestination
   if (!FIELD_CODES.has(d.code) || !d.at || !d.nodeId || !d.owner || !['page', 'shell', 'template', 'archive'].includes(d.owner.kind)) return null;
   const owner = d.owner as OwnerRef;
   const tree = treeFor(state, owner);
-  if (!tree || !Object.hasOwn(tree.nodes, d.nodeId)) return null;
+  const node = tree && Object.hasOwn(tree.nodes, d.nodeId) ? tree.nodes[d.nodeId] : undefined;
+  if (!node || !layoutReachable(state, owner)) return null;
   const { prop, itemId, field } = d.at;
-  return { kind: 'prop', owner, nodeId: d.nodeId, prop, ...(itemId !== undefined ? { itemId } : {}), ...(field !== undefined ? { field } : {}), ...(d.code === 'ALT_MISSING' ? { control: 'alt' as const } : {}) };
+  // A link in text is changed in the text, not its formatting buttons: the words themselves take focus.
+  const def = node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const schema = def && Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
+  const inText = d.code === 'LINK_TO_DRAFT' && itemId === undefined && field === undefined && ((node.kind === 'text' && !!node.rich) || schema?.type === 'richtext');
+  const control = d.code === 'ALT_MISSING' ? ('alt' as const) : inText ? ('text' as const) : undefined;
+  return { kind: 'prop', owner, nodeId: d.nodeId, prop, ...(itemId !== undefined ? { itemId } : {}), ...(field !== undefined ? { field } : {}), ...(control ? { control } : {}) };
+}
+
+/** Whether a collection's index layout can be opened (only while the index is shown); any other place, true. */
+export function layoutReachable(state: ProjectState, owner: OwnerRef): boolean {
+  if (owner.kind !== 'archive') return true;
+  const settings = Object.hasOwn(state.collections ?? {}, owner.id) ? state.collections[owner.id].settings : undefined;
+  return !!settings?.archiveTemplate && hasArchivePages(settings);
 }
 
 type StyleDestination = Extract<EditorDestination, { kind: 'style' }>;
@@ -145,7 +158,8 @@ export function styleDestination(state: ProjectState, owner: OwnerRef, nodeId: s
     } catch {
       shown = undefined;
     }
-    const part = def && typeof shown === 'string' ? Object.keys(def.parts ?? {}).find((p) => p !== 'root' && def.parts[p].nodeId === shown) : undefined;
+    // A code component's part is named in the markup with its component's prefix ("hero__lead" for "lead").
+    const part = def && typeof shown === 'string' ? Object.keys(def.parts ?? {}).find((p) => p !== 'root' && (def.parts[p].nodeId === shown || shown.endsWith(`__${def.parts[p].nodeId}`))) : undefined;
     for (const partId of [part, 'root']) {
       const set = partId ? colourSet(node.overrides?.[partId]) : null;
       if (set) return { kind: 'style', owner, nodeId, ...(partId !== 'root' ? { partId } : {}), ...set };
@@ -155,7 +169,8 @@ export function styleDestination(state: ProjectState, owner: OwnerRef, nodeId: s
   for (let at: string | null = nodeId, hops = 0; at && hops < 64; hops++) {
     const n: GraphNode | undefined = Object.hasOwn(tree.nodes, at) ? tree.nodes[at] : undefined;
     if (!n) break;
-    const set = n.kind !== 'instance' ? colourSet(n.styles) : null;
+    // A placement around it paints it with its own colours.
+    const set = n.kind === 'instance' ? (at !== nodeId ? colourSet(n.overrides?.root) : null) : colourSet(n.styles);
     if (set) return { kind: 'style', owner, nodeId: at, ...set };
     at = findParent(tree, at)?.parentId ?? null;
   }

@@ -18,7 +18,7 @@ import { SO_ID_ATTR, anchorCapable, anchorsInUse, childLists, displayName, findP
 import { shellLanguages } from '@shared/shell-languages';
 import { siteLanguage } from '@shared/languages';
 import { declaredState } from '@engine/schema';
-import { contentFieldHolding, type ContentField } from '@engine/content-field';
+import { contentFieldsHolding, type ContentField } from '@engine/content-field';
 import { formFieldSettingsHidden, isFormContract, namesFormFields, netlifyFormName, offersFormChoices } from '@shared/form-contract';
 import { inGenerationRun } from './structured-data';
 import { codeTakesBlocks, defFile, isDraftEntry, isDraftPage, keptPanels, liveRedirects, optionalTabGates, publishedState, resolveAudio, resolveLink, resolveVideo, siteEntries, stateActionWorks } from './index';
@@ -3498,6 +3498,16 @@ export interface DraftLink {
 /** Whether `x` is a stored link going where `link` goes. */
 const sameLink = (x: unknown, link: LinkValue) => !!x && typeof x === 'object' && (x as LinkValue).type === link.type && (x as LinkValue).target === link.target;
 
+/**
+ * Of the fields holding a link to the same place, the one the rendered link's key names (a code component's link is
+ * keyed by its property, and its list item and field): two buttons going to one draft each lead to their own.
+ */
+function linkField(fields: ContentField[], key: string): ContentField | undefined {
+  const parts = new Set(key.split(':'));
+  const score = (f: ContentField) => Number(parts.has(f.prop)) + Number(f.itemId !== undefined && parts.has(f.itemId)) + Number(f.field !== undefined && parts.has(f.field));
+  return fields.reduce<ContentField | undefined>((best, f) => (!best || score(f) > score(best) ? f : best), undefined);
+}
+
 /** A draft a link can lead to: a page, or a collection entry. */
 type DraftTarget = { pageId: string; entryId?: undefined } | { entryId: string; pageId?: undefined };
 
@@ -3662,7 +3672,7 @@ export function publicationPlan(state: ProjectState, parts?: CheckParts): Public
       if (seen.has(id)) continue;
       seen.add(id);
       // On a page or a shared part, the field holding it, found by the link itself: its node's own, or the placement's.
-      const at = src.owner.kind === 'page' || src.owner.kind === 'shell' ? contentFieldHolding(state, src.tree().nodes[reportId], (x) => sameLink(x, link)) : undefined;
+      const at = src.owner.kind === 'page' || src.owner.kind === 'shell' ? linkField(contentFieldsHolding(state, src.tree().nodes[reportId], (x) => sameLink(x, link)), key) : undefined;
       draftLinks.push({ owner: src.owner, nodeId: reportId, label, key, inText, ...to, ...(src.shownOn ? { shownOn: src.shownOn } : {}), ...(at ? { at } : {}) });
     }
   // A published entry's text: a link to a draft entry, a page link to a draft page, or a typed address of one.

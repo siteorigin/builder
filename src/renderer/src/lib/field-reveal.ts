@@ -5,10 +5,10 @@ import { fieldControl } from './inspector-focus';
  * What names a content field: the component's property, and for a list item or a table cell, the item (row) and field
  * (column); and which of its controls to land on, when not its first (`alt`: an image's description, not its picker).
  */
-export type FieldRequest = { prop: string; itemId?: string; field?: string; control?: 'alt' };
+export type FieldRequest = { prop: string; itemId?: string; field?: string; control?: 'alt' | 'text' };
 
 /** The controls a request can name within a field. */
-const CONTROLS: Record<NonNullable<FieldRequest['control']>, string> = { alt: 'textarea.insp-alt' };
+const CONTROLS: Record<NonNullable<FieldRequest['control']>, string> = { alt: 'textarea.insp-alt', text: 'textarea, [contenteditable="true"]' };
 
 /** Bring a content field into view, put focus on its control and ring it briefly. Nothing is clicked or changed. */
 export function revealField(slot: HTMLElement, control?: FieldRequest['control']) {

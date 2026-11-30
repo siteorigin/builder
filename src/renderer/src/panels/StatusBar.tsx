@@ -17,7 +17,7 @@ import { isRemoteOpening } from '../lib/remote-snapshot';
 import { aiHandoffOffered, guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
 import { goToShellPart, groupCount, liveGroup, openAsset, openOutline, pageOutOfSight, selectPage } from '../lib/actions';
-import { destinationForDiagnostic, destinationLabel } from '../lib/destinations';
+import { destinationForDiagnostic, destinationLabel, layoutReachable } from '../lib/destinations';
 import { openEditorDestination } from '../lib/open-destination';
 import { healthDiagnostics, sampleGroups, sampleInventory, sampleKindOf, type SampleArea, type SampleItem } from '../lib/sample-review';
 import type { SampleContactKind } from '@shared/sample-contact';
@@ -408,8 +408,10 @@ function assetLead(state: ProjectState, d: Diagnostic): { lead: string; rest: st
 export function diagnosticTarget(state: ProjectState, d: Diagnostic): ElementRef | null {
   if (!d.nodeId || !d.owner || !['page', 'shell', 'template', 'archive', 'component'].includes(d.owner.kind)) return null;
   const owner = d.owner as ElementRef['owner'];
-  // A theme's own design is not edited where it is (Component Studio edits a copy of it).
+  // A theme's own design is not edited where it is (Component Studio edits a copy of it); an index layout only while
+  // the collection's index is shown.
   if (owner.kind === 'component' && (!Object.hasOwn(state.components, owner.id) || state.components[owner.id].owner === 'theme')) return null;
+  if (owner.kind === 'archive' && !layoutReachable(state, owner)) return null;
   const tree = treeFor(state, owner);
   if (!tree || !Object.hasOwn(tree.nodes, d.nodeId)) return null;
   return { owner, instancePath: [], nodeId: d.nodeId };
@@ -1268,12 +1270,13 @@ export function HealthModal() {
   // Opened from a status-bar item that is gone by the time the dialog closes (a preview that recovered): carry on from
   // the Project health count, which is always there.
   useEffect(
-    () => () =>
-      void requestAnimationFrame(() => {
-        // Not when it closed on the way to a fix, which takes focus there (claimDialogFocus).
-        if (dialogFocusClaimed()) return;
+    () => () => {
+      // Not when it closed on the way to a fix, which takes focus there (claimDialogFocus): read as it closes.
+      if (dialogFocusClaimed()) return;
+      requestAnimationFrame(() => {
         if (!document.activeElement || document.activeElement === document.body) document.querySelector<HTMLElement>('.status-bar .problems')?.focus();
-      }),
+      });
+    },
     []
   );
   // Settling a problem (or removing a saved copy) removes the row holding the focused button, and one that failed may

@@ -220,12 +220,13 @@ function openCollectionShell(state: ProjectState): boolean {
  * Select an element where it is: its page, a page showing the shared header or footer, or its collection's layout
  * (on the entry named, else the first). One no longer there is said, and nothing moves.
  */
-function showElement(state: ProjectState, dest: Extract<EditorDestination, { kind: 'element' }>, sidebar: DestinationSidebar, focus?: InspectorFocus, style?: { partId?: string }): boolean {
+function showElement(state: ProjectState, dest: Extract<EditorDestination, { kind: 'element' }>, sidebar: DestinationSidebar, focus?: InspectorFocus, style?: { part?: { id: string; nodeId: string } }): boolean {
   const s = getState();
   const { owner, nodeId } = dest;
   const tree = treeFor(state, owner);
   if (!tree || !Object.hasOwn(tree.nodes, nodeId)) return void toast('That element is no longer on the site.', 'info'), false;
-  const ref: ElementRef = { owner, instancePath: [], nodeId, ...(style?.partId ? { partId: style.partId } : {}) };
+  // A part of a placement is selected as the Inspector's part picker selects it: inside the placement, at its node.
+  const ref: ElementRef = style?.part ? { owner, instancePath: [nodeId], nodeId: style.part.nodeId, partId: style.part.id } : { owner, instancePath: [], nodeId };
   if (s.mode !== 'edit') setMode('edit');
   if (owner.kind === 'page') selectPage(owner.id, ref);
   else if (owner.kind === 'template') openLayout(owner.id, dest.entryId);
@@ -257,7 +258,7 @@ function showElement(state: ProjectState, dest: Extract<EditorDestination, { kin
 /** How long a field or Style row has to take focus after a dialog's jump to it, before the Inspector takes it instead. */
 const LOST_FOCUS_MS = 1500;
 
-const sameSelection = (a: ElementRef | null, b: ElementRef) => !!a && a.owner.kind === b.owner.kind && a.owner.id === b.owner.id && a.nodeId === b.nodeId && !a.instancePath.length && (a.partId ?? undefined) === (b.partId ?? undefined);
+const sameSelection = (a: ElementRef | null, b: ElementRef) => !!a && a.owner.kind === b.owner.kind && a.owner.id === b.owner.id && a.nodeId === b.nodeId && a.instancePath.join('/') === b.instancePath.join('/') && (a.partId ?? undefined) === (b.partId ?? undefined);
 
 /** A basic element's own content fields, by the label its Inspector gives each. */
 const NODE_FIELDS: Record<string, Partial<Record<GraphNode['kind'], string>>> = { image: { image: 'Image' }, link: { link: 'Link' }, text: { text: 'Text' } };
@@ -270,14 +271,17 @@ function showStyle(state: ProjectState, dest: Extract<EditorDestination, { kind:
   const tree = treeFor(state, dest.owner);
   const node = tree && Object.hasOwn(tree.nodes, dest.nodeId) ? tree.nodes[dest.nodeId] : undefined;
   if (!node) return toast('That element is no longer on the site.', 'info');
-  const partId = node.kind === 'instance' && dest.partId && dest.partId !== 'root' ? dest.partId : undefined;
-  if (!showElement(state, { kind: 'element', owner: dest.owner, nodeId: dest.nodeId }, sidebar, undefined, { partId })) return;
-  // The size the colour was set for, so its row shows that value.
-  setState({ styleScope: dest.scope ?? 'base' });
-  const section = node.kind !== 'instance' ? 'prim-style' : partId ? 'part-style' : 'style';
+  const def = node.kind === 'instance' && Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const declared = def && dest.partId && dest.partId !== 'root' && Object.hasOwn(def.parts ?? {}, dest.partId) ? def.parts[dest.partId] : undefined;
+  const part = declared ? { id: dest.partId!, nodeId: declared.nodeId } : undefined;
+  if (!showElement(state, { kind: 'element', owner: dest.owner, nodeId: dest.nodeId }, sidebar, undefined, { part })) return;
+  // The resting style, at the size the colour was set for, so its row shows (and edits) that value. With no colour
+  // named, the size being edited stays as it was.
+  setState({ styleState: null, styleStatePart: null, ...(dest.prop ? { styleScope: dest.scope ?? 'base' } : {}) });
+  const section = node.kind !== 'instance' ? 'prim-style' : part ? 'part-style' : 'style';
   // The colour's row, or the first row of the section.
   const control = `.style-row${dest.prop ? `[data-prop="${dest.prop}"]` : ''} :is(select, input, textarea, button:not(.reset-dot))`;
-  const ref: ElementRef = { owner: dest.owner, instancePath: [], nodeId: dest.nodeId, ...(partId ? { partId } : {}) };
+  const ref: ElementRef = part ? { owner: dest.owner, instancePath: [dest.nodeId], nodeId: part.nodeId, partId: part.id } : { owner: dest.owner, instancePath: [], nodeId: dest.nodeId };
   revealWhenShown(section, control, () => sameSelection(getState().selection, ref), () => focusInspector(0, () => sameSelection(getState().selection, ref)));
 }
 

@@ -23,29 +23,34 @@ function within(v: unknown, holds: (x: unknown) => boolean, depth = 0): boolean 
  * item's field it is in. None when no field the Inspector edits holds it.
  */
 export function contentFieldHolding(state: ProjectState, node: GraphNode | undefined, holds: (x: unknown) => boolean): ContentField | undefined {
-  if (!node) return undefined;
-  if (node.kind === 'image') return within(node.image, holds) ? { prop: 'image' } : undefined;
-  if (node.kind === 'link') return within(node.link, holds) ? { prop: 'link' } : undefined;
-  if (node.kind === 'text') return within(node.text, holds) ? { prop: 'text' } : undefined;
-  if (node.kind !== 'instance') return undefined;
+  return contentFieldsHolding(state, node, holds)[0];
+}
+
+/** Every content field of `node` holding a value `holds` picks out, in the order its Inspector shows them (see contentFieldHolding). */
+export function contentFieldsHolding(state: ProjectState, node: GraphNode | undefined, holds: (x: unknown) => boolean): ContentField[] {
+  if (!node) return [];
+  if (node.kind === 'image') return within(node.image, holds) ? [{ prop: 'image' }] : [];
+  if (node.kind === 'link') return within(node.link, holds) ? [{ prop: 'link' }] : [];
+  if (node.kind === 'text') return within(node.text, holds) ? [{ prop: 'text' }] : [];
+  if (node.kind !== 'instance') return [];
   const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
-  if (!def) return undefined;
+  if (!def) return [];
+  const out: ContentField[] = [];
   for (const [prop, schema] of Object.entries(def.properties)) {
     if (!Object.hasOwn(node.props, prop)) continue;
     const v = node.props[prop];
     if (!within(v, holds)) continue;
+    const before = out.length;
     if (schema.type === 'list' && Array.isArray(v)) {
       for (const item of v as Array<Record<string, unknown>>) {
         if (!item || typeof item !== 'object' || typeof item.id !== 'string') continue;
-        const field = Object.keys(schema.fields).find((f) => Object.hasOwn(item, f) && within(item[f], holds));
-        if (field !== undefined) return { prop, itemId: item.id, field };
+        for (const f of Object.keys(schema.fields)) if (Object.hasOwn(item, f) && within(item[f], holds)) out.push({ prop, itemId: item.id, field: f });
       }
     } else if (schema.type === 'object' && v && typeof v === 'object' && !Array.isArray(v) && !holds(v)) {
       const o = v as Record<string, unknown>;
-      const field = Object.keys(schema.fields).find((f) => Object.hasOwn(o, f) && within(o[f], holds));
-      if (field !== undefined) return { prop, field };
+      for (const f of Object.keys(schema.fields)) if (Object.hasOwn(o, f) && within(o[f], holds)) out.push({ prop, field: f });
     }
-    return { prop };
+    if (out.length === before) out.push({ prop });
   }
-  return undefined;
+  return out;
 }
