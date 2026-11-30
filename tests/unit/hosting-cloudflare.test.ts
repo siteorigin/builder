@@ -311,6 +311,8 @@ describe('Cloudflare Pages projects', () => {
 
     const before = cf.requests.length;
     expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT, name: '¡¿!' }))).toMatchObject({ code: 'invalid' });
+    // Cloudflare names no project itself: one asked for without a name is refused here, before any request.
+    expect(await failure(adapter.createSite(TOKEN, { accountId: ACCOUNT }))).toMatchObject({ code: 'invalid', message: expect.stringContaining('Give the Cloudflare Pages project a name') });
     expect(cf.requests).toHaveLength(before);
   });
 

@@ -476,8 +476,9 @@ export function createCloudflarePagesAdapter(opts: CloudflareOptions = {}): Host
     return { accounts: reached.map((r) => r.account), sites };
   }
 
-  async function createSite(token: string, o: { accountId: string; name: string }, signal?: AbortSignal): Promise<HostingSite> {
-    const name = pagesProjectName(o.name);
+  async function createSite(token: string, o: { accountId: string; name?: string }, signal?: AbortSignal): Promise<HostingSite> {
+    // Cloudflare names no project itself: one without a name is asked for again.
+    const name = pagesProjectName(o.name ?? '');
     if (!name) throw new HostingError('invalid', 'Give the Cloudflare Pages project a name with letters or numbers in it.');
     let result: unknown;
     try {
