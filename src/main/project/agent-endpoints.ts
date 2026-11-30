@@ -10,6 +10,7 @@
 import { parse as parseModule } from 'acorn';
 import { parse } from 'svelte/compiler';
 import { endpointAnswers, endpointFileFor, endpointLanguage, endpointMethods, endpointRoute, isApiEndpointFile, MAX_ENDPOINT_BYTES, newEndpointProblem, type EndpointFile, type EndpointLanguage } from '@shared/endpoints';
+import { variablesRead } from '@shared/endpoint-reads';
 import { ENV_DECLARATIONS, ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envNamesJson, MAX_ENV_NAMES, readEnvNames } from '@shared/endpoint-env';
 import type { EndpointMediaType, EndpointSyntax, EndpointTestCheck, EndpointTestRequest, EndpointTestResult, EndpointToolHost, EndpointWriteResult, JsonKind } from '@agent/endpoint-tools';
 import { endpointHash, endpointInventory, endpointRefusal, listEndpoints, readEndpoint } from './endpoints';
@@ -44,15 +45,13 @@ const scriptOpen = (language: EndpointLanguage) => `<script module${language ===
 
 /**
  * Whether an endpoint's text parses as a JavaScript or TypeScript module, without running or resolving anything:
- * JavaScript by acorn, TypeScript by the Svelte compiler's parser (acorn, with TypeScript) as a module script.
+ * JavaScript by acorn, TypeScript by the Svelte compiler's parser (acorn, with TypeScript) as a module script. The
+ * program parsed also says which variables the code reads.
  */
 export function endpointSyntax(language: EndpointLanguage, text: string): EndpointSyntax {
   try {
     // JavaScript is read as it is, a module of its own.
-    if (language === 'js') {
-      parseModule(text, { ecmaVersion: 'latest', sourceType: 'module', locations: true });
-      return { ok: true };
-    }
+    if (language === 'js') return { ok: true, reads: variablesRead(parseModule(text, { ecmaVersion: 'latest', sourceType: 'module', locations: true })) };
     // TypeScript is read as a component's module script, which a closing tag anywhere in it would end early: written
     // as <\/script, which means the same in a string or a pattern, it cannot.
     const close = /<\/script/i.exec(text);
@@ -60,8 +59,8 @@ export function endpointSyntax(language: EndpointLanguage, text: string): Endpoi
       const line = text.slice(0, close.index).split('\n').length;
       return { ok: false, message: `Line ${line}: write </script as <\\/script, which means the same in a string or a pattern.`, line };
     }
-    parse(`${scriptOpen(language)}${text}</script>`, { modern: true });
-    return { ok: true };
+    const script = parse(`${scriptOpen(language)}${text}</script>`, { modern: true }).module;
+    return { ok: true, reads: variablesRead(script?.content) };
   } catch (e) {
     // Acorn's own position: line from 1, column from 0.
     const loc = (e as { loc?: { line?: unknown; column?: unknown } }).loc;

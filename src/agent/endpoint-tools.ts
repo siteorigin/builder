@@ -13,6 +13,7 @@ import { TYPED_YES } from '@shared/api';
 import { ENDPOINT_METHODS, endpointLanguage, endpointOrigins, endpointStarter, MAX_ENDPOINT_BYTES, newEndpointProblem, newEndpointRoute, type EndpointFile, type EndpointLanguage, type EndpointMethod } from '@shared/endpoints';
 import { envNameProblem, type EndpointEnvironment } from '@shared/endpoint-env';
 import { runsOnNode } from '@shared/deploy-target';
+import type { EndpointReads } from '@shared/endpoint-reads';
 import type { ToolHost, ToolOutcome } from './tools';
 import { toolError } from './result';
 
@@ -49,8 +50,8 @@ export type EndpointTestResult =
   | { ok: true; status: number; ms: number; contentType: EndpointMediaType | null; bytes: number; truncated: boolean; json: boolean; root?: JsonKind; size?: number; checks: EndpointTestCheck[] }
   | { ok: false; message: string; retry?: boolean };
 
-/** Whether an endpoint's text parses, and where it does not. */
-export type EndpointSyntax = { ok: true } | { ok: false; message: string; line?: number; column?: number };
+/** Whether an endpoint's text parses, and where it does not; one that does, with the variables its code reads. */
+export type EndpointSyntax = { ok: true; reads: EndpointReads } | { ok: false; message: string; line?: number; column?: number };
 
 export type EndpointWriteResult = { ok: true; endpoint: EndpointFile; hash: string } | { ok: false; message: string; conflict?: boolean };
 
@@ -75,7 +76,7 @@ export interface EndpointToolHost {
 }
 
 const file = z.string().min(1).max(400).describe('Its path, as list_endpoints gives it: src/routes/api/…/+server.ts or .js.');
-const SOURCE_NOTE = 'Read variables with `import { env } from "$app/env/private"` (declare their names first with declare_endpoint_variables); never write a secret into the code.';
+const SOURCE_NOTE = 'Read each variable by a named import of its own name, as `import { CRM_KEY } from "$app/env/private"`, then CRM_KEY (there is no env object there); declare their names first with declare_endpoint_variables; never write a secret into the code.';
 
 export const LIST_ENDPOINTS_ARGS = z.object({}).strict();
 export const READ_ENDPOINT_ARGS = z.object({ file, offset: z.number().int().min(0).optional().describe('Where to go on reading a long file: the nextOffset a read gave.') }).strict();
@@ -147,18 +148,6 @@ export const ENDPOINT_READ_CHARS = 16000;
 
 const cannot = () => toolError('SCOPE_MISMATCH', 'The site\'s API endpoints cannot be reached from this request: they need Developer mode, and are never a live-session guest\'s. Tell the author.', { recoverable: false });
 
-/** Variables an endpoint's text reads, by name: `env.NAME`, `env['NAME']`, and names from `$env/static/private` and friends. */
-export function variablesRead(text: string): string[] {
-  const found = new Set<string>();
-  for (const m of text.matchAll(/\benv\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|\[\s*['"`]([A-Za-z_][A-Za-z0-9_]*)['"`]\s*\])/g)) found.add(m[1] ?? m[2]);
-  for (const m of text.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]\$env\/(?:static|dynamic)\/private['"]/g))
-    for (const part of m[1].split(',')) {
-      const name = part.trim().split(/\s+as\s+/)[0]?.trim();
-      if (name && /^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) found.add(name);
-    }
-  return [...found].sort();
-}
-
 /** Whether `text` calls fetch with an address it does not spell out (a variable, a value built at run time). */
 export const fetchesElsewhere = (text: string) => /\bfetch\s*\(\s*(?!['"`](?:https?:\/\/|\/))/.test(text);
 
@@ -219,7 +208,7 @@ export function testDetail(req: EndpointTestRequest): string {
 const CONTENT_TYPE_NAMES = { json: 'application/json', form: 'application/x-www-form-urlencoded', text: 'text/plain; charset=utf-8' } as const;
 
 /** The app's question before an endpoint is saved: what it is, where it sends requests, what it reads. */
-export function saveQuestion(path: string, route: string, before: string | null, after: string): string {
+export function saveQuestion(path: string, route: string, before: string | null, after: string, { names, unnamed }: EndpointReads): string {
   const change = before === null ? `the new endpoint ${path} (${route}, ${lines(after)} lines)` : (() => {
     const { added, removed } = lineChange(before, after);
     return `the change to ${path} (${route}: ${added} line${added === 1 ? '' : 's'} in, ${removed} out)`;
@@ -229,9 +218,9 @@ export function saveQuestion(path: string, route: string, before: string | null,
   const fresh = origins.filter((o) => !had.has(o));
   const sends = origins.length ? `It names ${origins.map((o) => (fresh.includes(o) ? `${o} (new)` : o)).join(', ')}.` : 'It names no outside address.';
   const elsewhere = fetchesElsewhere(after) ? ' It also calls fetch with an address this file does not spell out (one from a variable, say).' : '';
-  const vars = variablesRead(after);
-  const reads = vars.length ? ` It reads ${vars.join(', ')} from this computer's variables.` : '';
-  return `Save the AI's ${change}? ${sends}${elsewhere}${reads} Endpoint code runs on this computer, with its variable values, whenever a request reaches it: read the code below before you allow it.`;
+  const reads = names.length ? ` It reads ${names.join(', ')} from this computer's variables.` : '';
+  const others = unnamed ? ` It may ${names.length ? 'also ' : ''}read variables on this computer that its code does not name.` : '';
+  return `Save the AI's ${change}? ${sends}${elsewhere}${reads}${others} Endpoint code runs on this computer, with its variable values, whenever a request reaches it: read the code below before you allow it.`;
 }
 
 /** The app's question before a test request is sent. */
@@ -284,11 +273,12 @@ async function allowSave(host: ToolHost, question: string, detail: string): Prom
   return allows(answer, ALLOW_SAVE) ? null : toolError('SCOPE_MISMATCH', 'The author kept the endpoint as it was: nothing was saved. Do not save it again unless they ask.', { recoverable: false });
 }
 
-/** Why `text` cannot be saved as it is (too large, or code that does not parse), before the author is asked; or null. */
-function fitToSave(ep: EndpointToolHost, language: EndpointLanguage, text: string): ToolOutcome | null {
-  if (Buffer.byteLength(text) > MAX_ENDPOINT_BYTES) return toolError('INVALID_ARGUMENT', `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB. Nothing was saved.`);
+/** The variables `text` reads, when it can be saved; or why it cannot (too large, or code that does not parse), before the author is asked. */
+function fitToSave(ep: EndpointToolHost, language: EndpointLanguage, text: string): { reads: EndpointReads } | { refused: ToolOutcome } {
+  if (Buffer.byteLength(text) > MAX_ENDPOINT_BYTES) return { refused: toolError('INVALID_ARGUMENT', `An endpoint can be at most ${MAX_ENDPOINT_BYTES / 1024} KB. Nothing was saved.`) };
   const syntax = ep.check(language, text);
-  return syntax.ok ? null : toolError('VALIDATION_FAILED', `The code does not parse, so nothing was saved and the author was not asked. ${syntax.message} Fix it and send it again.`, { details: { ...(syntax.line ? { line: syntax.line } : {}), ...(syntax.column ? { column: syntax.column } : {}) } });
+  if (syntax.ok) return { reads: syntax.reads };
+  return { refused: toolError('VALIDATION_FAILED', `The code does not parse, so nothing was saved and the author was not asked. ${syntax.message} Fix it and send it again.`, { details: { ...(syntax.line ? { line: syntax.line } : {}), ...(syntax.column ? { column: syntax.column } : {}) } }) };
 }
 
 const written = (r: Extract<EndpointWriteResult, { ok: true }>, extra: Record<string, unknown> = {}): ToolOutcome => ({
@@ -305,11 +295,11 @@ export async function runCreateEndpoint(a: z.infer<typeof CREATE_ENDPOINT_ARGS>,
   if (!route) return toolError('INVALID_ARGUMENT', newEndpointProblem(a.route.trim().replace(/\/+$/, '')) ?? 'Give the endpoint an address under /api/, such as /api/search.');
   const text = a.text ?? endpointStarter(route, a.language);
   const path = `src/routes${route}/+server.${a.language}`;
-  const unfit = fitToSave(ep, a.language, text);
-  if (unfit) return unfit;
+  const fit = fitToSave(ep, a.language, text);
+  if ('refused' in fit) return fit.refused;
   const detail = saveDetail(null, text);
   if (detail.length > MAX_REVIEW_CHARS) return TOO_LARGE('This endpoint');
-  const refused = await allowSave(host, saveQuestion(path, route, null, text), detail);
+  const refused = await allowSave(host, saveQuestion(path, route, null, text, fit.reads), detail);
   if (refused) return refused;
   const r = await ep.create(route, a.language, text);
   if (!r.ok) return toolError(r.conflict ? 'CONFLICT' : 'INVALID_ARGUMENT', r.message);
@@ -331,12 +321,12 @@ export async function runUpdateEndpoint(a: z.infer<typeof UPDATE_ENDPOINT_ARGS>,
     next = next.slice(0, at) + e.replace + next.slice(at + e.find.length);
   }
   if (next === r.text) return { ok: true, content: { file: a.file, hash: r.hash, changed: false, note: 'The file already holds this: nothing was saved.' } };
-  const unfit = fitToSave(ep, endpointLanguage(a.file), next);
-  if (unfit) return unfit;
+  const fit = fitToSave(ep, endpointLanguage(a.file), next);
+  if ('refused' in fit) return fit.refused;
   const detail = saveDetail(r.text, next);
   if (detail.length > MAX_REVIEW_CHARS) return TOO_LARGE('This change');
   const route = (await ep.list().then((l) => (l.ok ? l.endpoints.find((e) => e.file === a.file)?.route : undefined))) ?? a.file;
-  const refused = await allowSave(host, saveQuestion(a.file, route, r.text, next), detail);
+  const refused = await allowSave(host, saveQuestion(a.file, route, r.text, next, fit.reads), detail);
   if (refused) return refused;
   const saved = await ep.save(a.file, next, a.expectedHash);
   if (!saved.ok) return toolError(saved.conflict ? 'STALE_REVISION' : 'INVALID_ARGUMENT', saved.message);
