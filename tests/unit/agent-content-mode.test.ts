@@ -5,7 +5,7 @@
  * operation is checked before the run's scope.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
@@ -78,12 +78,12 @@ async function setup(turns: Turn[], opts: { full?: boolean; capabilities?: Parti
     codeEnabled: async () => true
   });
   const ctx: ChatContext = { pageId: session.state.site.homePageId, pageTitle: 'Home', selection: null, selectionLabel: null, viewport: 1280, scope: 'site' };
-  const run = async (text: string) => {
-    const r = await orch.send(text, ctx);
+  const run = async (text: string, extra: Partial<ChatContext> = {}) => {
+    const r = await orch.send(text, { ...ctx, ...extra });
     expect(r.ok).toBe(true);
     while (orch.busy || busy) await new Promise((res) => setTimeout(res, 10));
   };
-  return { session, adapter, run };
+  return { session, adapter, run, events };
 }
 
 /** The Home page's placement of `definitionId`. */
@@ -143,8 +143,12 @@ describe('a whole-site AI request in Content mode', () => {
   });
 
   it('keeps every tool and operation of a project in full editing', async () => {
-    const { adapter, run } = await setup([() => finish('Ok.')], { full: true });
+    const { session, adapter, run } = await setup([() => [call('b1', 'update_site_brand', { brandColor: '#112233' })], () => finish('Ok.')], { full: true });
+    const tokens = structuredClone(session.state.tokens);
     await run('Redesign the site with new brand colors');
+    // The same brand change Content mode refuses lands.
+    expect(resultOf(adapter.requests[1], 'b1').isError).toBe(false);
+    expect(session.state.tokens).not.toEqual(tokens);
     const req = adapter.requests[0];
     expect(req.tools.map((t) => t.name)).toEqual(expect.arrayContaining(['update_site_brand', 'upsert_page_with_sections']));
     expect(offeredOperations(req.tools)).toEqual(expect.arrayContaining(['theme.apply', 'token.set', 'node.remove']));
@@ -163,12 +167,12 @@ describe('a whole-site AI request in Content mode', () => {
   it('refuses update_site_brand, theme.apply, theme.refresh, token.set and a section’s removal, changing nothing', async () => {
     let cta = { owner: { kind: 'page' as const, id: '' }, nodeId: '' };
     const attempts: Array<[string, string, () => unknown]> = [
-      ['c1', 'update_site_brand', () => ({ primaryColor: '#112233' })],
+      ['c1', 'update_site_brand', () => ({ brandColor: '#112233' })],
       ['c2', 'apply_operations', () => ({ expectedRevision: 0, operations: [{ type: 'theme.apply', themeId: 'foundation', preset: 'dark' }] })],
       ['c3', 'apply_operations', () => ({ expectedRevision: 0, operations: [{ type: 'theme.refresh' }] })],
       ['c4', 'apply_operations', () => ({ expectedRevision: 0, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#112233' }] })],
       ['c5', 'apply_operations', () => ({ expectedRevision: 0, operations: [{ type: 'node.remove', ...cta }] })],
-      ['c6', 'create_endpoint', () => ({ route: '/api/lead', method: 'POST', code: 'export const POST = () => new Response("ok");' })]
+      ['c6', 'create_endpoint', () => ({ route: '/api/lead', language: 'ts' })]
     ];
     const turns: Turn[] = attempts.map(([id, name, args]) => () => [call(id, name, args())]);
     const { session, adapter, run } = await setup([...turns, () => finish('The design is protected in Content mode.')]);
@@ -194,7 +198,7 @@ describe('a whole-site AI request in Content mode', () => {
   it('refuses a batch that mixes copy with a design change whole, and says to send the copy alone', async () => {
     let cta = { owner: { kind: 'page' as const, id: '' }, nodeId: '' };
     const { session, adapter, run } = await setup([
-      () => [call('m1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'instance.setProp', ...cta, prop: 'heading', value: 'Book a visit' }, { type: 'node.setStyle', ...cta, scope: 'base', property: 'paddingTop', value: '4rem' }] })],
+      () => [call('m1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'instance.setProp', ...cta, prop: 'heading', value: 'Book a visit' }, { type: 'node.setStyle', ...cta, scope: 'base', property: 'paddingBlock', value: '96px' }] })],
       () => finish('Done.')
     ]);
     cta = placed(session.state, 'foundation.cta.banner');
@@ -204,6 +208,48 @@ describe('a whole-site AI request in Content mode', () => {
     expect(r.isError).toBe(true);
     expect(r.text).toMatch(/send the content changes on their own/);
     expect((session.state.pages[cta.owner.id].nodes[cta.nodeId] as InstanceNode).props.heading).toBe(heading);
+  });
+
+  it('keeps the copy already changed when a design change is asked for again and again, and owes no refused page', async () => {
+    let cta = { owner: { kind: 'page' as const, id: '' }, nodeId: '' };
+    const { session, adapter, run, events } = await setup([
+      () => [call('r1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'instance.setProp', ...cta, prop: 'heading', value: 'Book a visit' }] })],
+      () => [call('r2', 'apply_operations', { expectedRevision: 1, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#112233' }] })],
+      () => [call('r3', 'apply_operations', { expectedRevision: 1, operations: [{ type: 'token.set', tokenId: 'color.brand', value: '#112233' }] })],
+      () => [call('r4', 'apply_operations', { expectedRevision: 1, operations: [{ type: 'page.create', title: 'Pricing', route: '/pricing/' }] })],
+      () => finish('Changed the heading. The brand color and a new page are design changes, which Content mode protects.')
+    ]);
+    cta = placed(session.state, 'foundation.cta.banner');
+    await run('Change the heading, make the brand color darker and add a pricing page');
+    expect(resultOf(adapter.requests[1], 'r1').isError).toBe(false);
+    for (const [i, id] of ['r2', 'r3', 'r4'].entries()) expect(resultOf(adapter.requests[i + 2], id).text).toMatch(/Content mode/);
+    // The run ends on the model's own answer, its copy kept: never rolled back as a failing step, nor asked to go on for the page.
+    expect(adapter.requests).toHaveLength(5);
+    expect((session.state.pages[cta.owner.id].nodes[cta.nodeId] as InstanceNode).props.heading).toBe('Book a visit');
+    expect(Object.values(session.state.pages).some((p) => p.route === '/pricing/')).toBe(false);
+    const result = [...events].reverse().find((e) => e.kind === 'message' && e.message?.result)?.message?.result;
+    expect(JSON.stringify(result)).not.toMatch(/Stopped because the same step failed/);
+    expect(JSON.stringify(result)).not.toMatch(/Pricing/);
+  });
+
+  it('refuses a selected placement’s design property through the selection tool, before its scope', async () => {
+    let cta = { owner: { kind: 'page' as const, id: '' }, nodeId: '' };
+    let prop = '';
+    const { session, adapter, run } = await setup([() => [call('s1', 'update_selected_props', { props: { [prop]: session.state.components['foundation.cta.banner'].properties[prop].default } })], () => finish('That is part of the design.')]);
+    cta = placed(session.state, 'foundation.cta.banner');
+    // A setting of the section that is not its words, pictures or links.
+    prop = Object.entries(session.state.components['foundation.cta.banner'].properties).find(([, p]) => !['string', 'richtext', 'image', 'link', 'list', 'object'].includes(p.type))![0];
+    const revision = session.revision;
+    await run('Change how this section looks', { selection: { ...cta, instancePath: [] }, selectionLabel: 'Call to action', scope: undefined });
+    const names = adapter.requests[0].tools.map((t) => t.name);
+    expect(names).toContain('update_selected_props');
+    expect(names).not.toContain('style_selected_element');
+    expect(names).not.toContain('edit_selected_list');
+    expect(offeredOperations(adapter.requests[0].tools)).toEqual(CONTENT_OPERATIONS);
+    const r = resultOf(adapter.requests[1], 's1');
+    expect(r.isError).toBe(true);
+    expect(r.text).toMatch(/Content mode/);
+    expect(session.revision).toBe(revision);
   });
 
   it('makes copy, button label, image, alt text, page SEO and post edits as one undoable step', async () => {
@@ -260,5 +306,15 @@ describe('an AI run’s endpoint files in Content mode', () => {
     const r = await s.writeRunFiles('run_lead', [{ path: 'src/routes/api/lead/+server.ts', expected: null, next: 'export const POST = () => new Response("ok");' }]);
     expect(r.ok).toBe(false);
     expect(!r.ok && r.message).toMatch(/Content mode/);
+    expect(existsSync(join(dir, 'src/routes/api/lead/+server.ts'))).toBe(false);
+  });
+
+  it('are written in full editing', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'so-run-files-full-'));
+    dirs.push(dir);
+    const s = await ProjectSession.create(dir, createStarterState('business', 'Handoff', false));
+    sessions.push(s);
+    await s.beginRun('run_lead');
+    expect((await s.writeRunFiles('run_lead', [{ path: 'src/routes/api/lead/+server.ts', expected: null, next: 'export const POST = () => new Response("ok");' }])).ok).toBe(true);
   });
 });

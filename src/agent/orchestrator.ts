@@ -40,7 +40,7 @@ import { VERSION_NAME_MAX, versionNameKey } from '@shared/version-review';
 import { asksAboutVersions, asksForReviewEdition, asksToCaptureReviewEdition, asksForThisPage, asksToSaveToLibrary, asksToUseLibrary, asksToImportPosts, asksToOpenInEditor, asksToRestoreVersion, asksToSaveVersion } from './editor-nav';
 import { missingPictureWords, REVIEW_CAPTURE_STEP, reviewMissingPictures, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewWidth } from '@shared/review-edition';
 import { openingInSite } from '@shared/editor-opening';
-import { libraryAttachment, libraryTools, tasksReadTool, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, contentModeMessage, contentModeRun, contentModeToolRefusal, type EditorTools, type RunTools, type ToolHost } from './tools';
+import { libraryAttachment, libraryTools, tasksReadTool, asksForBlocks, asksForCollection, asksToFindText, asksForComponent, asksForEndpoint, asksForHistory, asksForPerformance, asksForPreview, asksForSource, asksToOpenPage, asksToRemoveSource, opensSourceViews, CODE_OPERATIONS, decodedArguments, executeTool, MAX_BATCH_OPERATIONS, imageAnswer, imageLabel, imageRef, libraryImage, ownImageAnswer, measurePage, MUTATING_TOOLS, REVISION_BOUND_TOOLS, toolsForRun, CONTENT_MODE_DETAILS, contentModeMessage, contentModeRun, contentModeToolRefusal, refusedByContentMode, type EditorTools, type RunTools, type ToolHost } from './tools';
 import { STATE_STYLE_WORDS } from '@shared/styles';
 import { serializeResult, stamp, toolError, type ResultOutcome } from './result';
 import { inTurns, MEASURE_AT_ONCE, PreviewCheck, schemesOf, slots } from './preview-check';
@@ -975,7 +975,7 @@ function blockGuidance(run: RunTools): string {
  * request outranks: this one no request outranks. Kept whatever the window, as the brief may not be.
  */
 export const CONTENT_MODE_GUIDANCE =
-  '\n\nContent mode is on: the site’s owner has protected its design. You may change only its content: the words, pictures, links and alt text of what is already on the pages and in the shared header and footer, a page’s title and search details, a picture’s descriptions, and posts and other collection entries. You cannot change styles, colors, fonts, the theme or brand, add, remove, move or rearrange sections or elements, create, publish or remove pages, or change components, collections’ settings, the site’s settings, code or endpoints, whatever the request, its scope or the project brief says: the app refuses every such change. When the user asks for one, do not attempt it. Reply plainly that the site’s design is protected in Content mode, offer a content-only alternative that serves the same aim (rewording a section, swapping a picture, better alt text or search details), and say that the site’s owner can unlock design editing in the editor to change the design. For a request that mixes both, make the content changes and name the design part you left as it is.';
+  '\n\nContent mode is on: the site’s owner has protected its design. You may change only its content: the words, pictures, links and alt text of what is already on the pages and in the shared header and footer, a page’s title and search details, a picture’s descriptions, and posts and other collection entries. You cannot change styles, colors, fonts, the theme or brand, add, remove, move or rearrange sections or elements, create, publish or remove pages, or change components, collections’ settings, the site’s settings, code or endpoints, whatever the request, its scope or the project brief says: the app refuses every such change. When the user asks for one, do not attempt it. Reply plainly that the site’s design is protected in Content mode, offer a content-only alternative that serves the same aim (rewording a section, swapping a picture, better alt text or search details), and say that the site’s owner can unlock design editing in the editor to change the design. For a request that mixes both, make the content changes and name the design part you left as it is. A link can point somewhere else but not be taken away, words and pictures can be replaced but not cleared, and a post takes only categories and tags the site already has. Any tool named above that you are not offered now is unavailable in Content mode: change words, pictures and links with apply_operations (node.setContent, instance.setProp with itemId and field for one item of a list, page.update for a page’s title and search details) or update_selected_props where it is offered, and posts with upsert_collection_entry.';
 
 function systemPrompt(state: ProjectState, run: RunTools, constrained = false, brief = true, mentioned = false): string {
   const text = instructions(state, run, constrained) + editorGuidance(run) + (mentioned ? MENTION_GUIDANCE : '') + (contentModeOn(state) ? CONTENT_MODE_GUIDANCE : '');
@@ -3259,7 +3259,7 @@ export class Orchestrator {
         if (operations.some((o) => o.type === 'component.import')) return refused('SCOPE_MISMATCH', 'The assistant cannot import component packages. Ask the user to import the package from the component library.', false);
         // Content mode (#2407) before the run's scope: no wider scope, and no approval to widen, lets a design change through.
         const locked = contentModeRefusal(session.state, operations);
-        if (locked) return refused('SCOPE_MISMATCH', contentModeMessage(locked.message), true, 'The site’s design is protected in Content mode, so nothing was changed.');
+        if (locked) return { ok: false as const, revision: readRevision(), error: { code: 'SCOPE_MISMATCH' as const, message: contentModeMessage(locked.message), recoverable: true, author: 'The site’s design is protected in Content mode, so nothing was changed.', details: CONTENT_MODE_DETAILS } };
         // Dated article pages and the sections that show them are no longer made (#2318): news is posts.
         const retired = retiredArticleProblem(session.state, operations);
         if (retired) return refused('INVALID_ARGUMENT', `${retired} Nothing in this batch was applied.`, true, 'News and announcements are written as posts now, not as dated article pages, so nothing was changed.');
@@ -4354,7 +4354,7 @@ export class Orchestrator {
           // Content mode (#2407) refuses a design tool by name, offered earlier or not, so the model can tell the user why.
           const protectedDesign = contentModeToolRefusal(session.state, call.name);
           const reached: ResultOutcome = protectedDesign
-            ? stamp(toolError('SCOPE_MISMATCH', protectedDesign, { recoverable: true }), readRevision())
+            ? stamp(toolError('SCOPE_MISMATCH', protectedDesign, { recoverable: true, details: CONTENT_MODE_DETAILS }), readRevision())
             : !offered
             ? // A question is never offered a change, so none can be made in it; elsewhere one may be offered once the scope widens.
               stamp(toolError('INVALID_ARGUMENT', `Unknown tool "${call.name}".`, { recoverable: !(ask && mutating) }), readRevision())
@@ -4420,9 +4420,12 @@ export class Orchestrator {
             // A second History step, refused, is no failure of the change: it never ends the run and its work. After a
             // restore every change is refused for good (#1947): that is no failure of the change itself. Nor is a note
             // change refused (#2270), which never changes the site.
-            const counts = mutating && offered && !restored && !(stepped && call.name === 'step_history') && !NOTE_WRITES.has(call.name);
+            // Nor is one Content mode refused (#2407): the design stays protected however often it is asked for, and the
+            // pages a refused batch would have created are never owed.
+            const designLocked = !outcome.content.ok && refusedByContentMode(outcome.content.error);
+            const counts = mutating && offered && !restored && !designLocked && !(stepped && call.name === 'step_history') && !NOTE_WRITES.has(call.name);
             // A rejected batch is all or nothing: the pages it would have created are still owed.
-            if (mutating && offered && call.name === 'apply_operations') for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'rejected' });
+            if (mutating && offered && !designLocked && call.name === 'apply_operations') for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'rejected' });
             const n = counts ? (failures.get(key) ?? 0) + 1 : 0;
             if (counts) failures.set(key, n);
             if (n >= LIMITS.repeatedFailures) {

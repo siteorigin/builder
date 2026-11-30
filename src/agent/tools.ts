@@ -1145,13 +1145,24 @@ const CONTENT_MODE_WITHHELD: ReadonlySet<string> = new Set<string>([
   ...DEFINITION_TOOLS
 ]);
 
-/** What a Content mode refusal tells the model: the reason, that no wider scope allows it, and what it can do instead. */
+/** What a Content mode refusal of a batch tells the model: the reason, that no wider scope allows it, and what it can do instead. */
 export const contentModeMessage = (reason: string): string =>
   `${reason} The site’s owner has turned on Content mode, so no request or scope can change the design. Nothing in this batch was applied: send the content changes on their own, and tell the user the design is protected.`;
 
+/**
+ * Marks a Content mode refusal (#2407): the design stays as it is however often it is asked for, so a refusal is the
+ * answer, never a failure of the change that ends the run, nor a page still owed.
+ */
+export const CONTENT_MODE_DETAILS = { contentMode: true } as const;
+
+/** Whether a refused call was refused by Content mode. */
+export const refusedByContentMode = (error: { details?: unknown } | undefined): boolean => !!error?.details && typeof error.details === 'object' && (error.details as { contentMode?: unknown }).contentMode === true;
+
 /** Why a run in Content mode may not call `name`, or null when it may (or the project is not in Content mode). */
 export function contentModeToolRefusal(state: ProjectState, name: string): string | null {
-  return contentModeOn(state) && CONTENT_MODE_WITHHELD.has(name) ? contentModeMessage('That tool changes the site’s design or code.') : null;
+  return contentModeOn(state) && CONTENT_MODE_WITHHELD.has(name)
+    ? `${name} changes or runs the site’s design, structure or code, which the site’s owner has protected with Content mode: nothing was changed, and no request or scope can allow it. Tell the user the design is protected, offer a content-only alternative, and say that the site’s owner can unlock design editing in the editor.`
+    : null;
 }
 
 /**
@@ -1169,7 +1180,7 @@ export function contentModeRun(run: RunTools, state: ProjectState): RunTools {
     if (at >= 0) tools[at] = content;
     else tools.push(content);
   }
-  return { ...run, tools, code: false };
+  return { ...run, tools };
 }
 
 /**
@@ -2455,7 +2466,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const ops = a.operations as unknown as EditOperation[];
       // Content mode (#2407) names the design change first, before any guidance toward a tool it withholds.
       const locked = contentModeRefusal(state, ops);
-      if (locked) return toolError('SCOPE_MISMATCH', contentModeMessage(locked.message));
+      if (locked) return toolError('SCOPE_MISMATCH', contentModeMessage(locked.message), { details: CONTENT_MODE_DETAILS });
       // Page IDs are allocated by the app; only its own page tool may pass one through.
       if (ops.some((o) => o.type === 'page.create' && o.pageId !== undefined)) return toolError('INVALID_ARGUMENT', 'page.create does not take a pageId.');
       // Node IDs too: the result of each node.insert names the node it made.
