@@ -121,10 +121,13 @@ describe('Entry content Show control', () => {
     expect(second.when).toEqual({ $entry: 'excerpt' });
     expect(second.unless).toBeUndefined();
     expect(readEntryRule(second, '$entry')).toEqual({ field: 'excerpt', test: 'set' });
-    // A new value for the comparison shown is one operation, which a typed edit's guard can read.
-    const compared = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'title' }, eq: 'Draft' });
-    expect(entryRuleOps(POSTS, nodes(compared)[id], '$entry', { field: 'title', test: 'eq', value: 'Ready' })).toEqual([{ type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'title' }, eq: 'Ready' }]);
-    expect(entryRuleOps(POSTS, nodes(compared)[id], '$entry', { field: 'title', test: 'ne', value: 'Draft' })).toHaveLength(2);
+    // A value picked in the control shown for a comparison that a pending save has since moved to "has no value".
+    const compared = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'field.availability' }, eq: 'in-stock' });
+    const before = nodes(compared)[id];
+    const moved = run(compared, ...entryRuleOps(POSTS, before, '$entry', { field: 'field.availability', test: 'unset' }));
+    const picked = nodes(run(moved, ...entryRuleOps(POSTS, before, '$entry', { field: 'field.availability', test: 'eq', value: 'lead-time' })))[id];
+    expect(picked.when).toEqual({ ref: { $entry: 'field.availability' }, eq: 'lead-time' });
+    expect(picked.unless).toBeUndefined();
   });
 
   it('clears a page loop row’s rule, with nothing set in the other test', () => {
@@ -270,13 +273,19 @@ describe('Entry content Show control', () => {
     const s = blog();
     const id = named(s, 'Links').id;
     const base = run(s, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'title' }, eq: 'Draft' });
-    const op: EditOperation = { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'title' }, eq: 'Ready' };
-    const reads = readFields(base, [op])!;
-    expect(reads[0].found).toBe(true);
+    const ops = entryRuleOps(POSTS, nodes(base)[id], '$entry', { field: 'title', test: 'eq', value: 'Ready' });
+    // The typed comparison first (what the edit is known by), then the other slot it clears.
+    expect(ops.map((o) => (o as { field: string }).field)).toEqual(['when', 'unless']);
+    const reads = readFields(base, ops)!;
+    expect(reads.map((r) => r.found)).toEqual([true, true]);
     const before = reads.map((r) => (r.found ? r.value : undefined));
-    expect(checkHeld(base, [op], before)).toEqual({ kind: 'apply' });
-    // Changed meanwhile (another window, the AI), it is not written over.
+    expect(checkHeld(base, ops, before)).toEqual({ kind: 'apply' });
+    // Changed meanwhile (another window, the AI) in either slot, it is not written over.
     const moved = run(base, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'when', binding: { $entry: 'title' }, eq: 'Elsewhere' });
-    expect(checkHeld(moved, [op], before)).not.toEqual({ kind: 'apply' });
+    expect(checkHeld(moved, ops, before)).toMatchObject({ kind: 'changed' });
+    const added = run(base, { type: 'node.setBinding', owner: POSTS, nodeId: id, field: 'unless', binding: { $entry: 'excerpt' } });
+    expect(checkHeld(added, ops, before)).toMatchObject({ kind: 'changed' });
+    // A clear on its own stays a gesture, never held.
+    expect(readFields(base, entryRuleOps(POSTS, nodes(base)[id], '$entry', null))).toBeNull();
   });
 });

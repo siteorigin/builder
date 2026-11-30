@@ -514,8 +514,27 @@ export function sameValue(a: unknown, b: unknown): boolean {
 /** The fields a batch writes, as it is in `state`; null when any operation is not a field edit. */
 export function readFields(state: ProjectState, operations: EditOperation[]): FieldRead[] | null {
   if (!operations.length) return null;
-  const reads = operations.map((op) => readField(state, op));
+  const reads = operations.map((op) => readField(state, op) ?? companionClear(state, op, operations));
   return reads.every((r): r is FieldRead => r !== null) ? reads : null;
+}
+
+/**
+ * A condition cleared in the same batch as a value typed for the node's other condition (Entry content saves a whole
+ * rule: `when` compared, `unless` cleared), read too, so a rule changed meanwhile in either slot is never written over.
+ * Cleared on its own, a condition is a gesture and is not read.
+ */
+function companionClear(state: ProjectState, op: EditOperation, operations: EditOperation[]): FieldRead | null {
+  if (op.type !== 'node.setBinding' || op.binding !== null || (op.field !== 'when' && op.field !== 'unless')) return null;
+  const typed = operations.find((o) => o !== op && o.type === 'node.setBinding' && o.nodeId === op.nodeId && JSON.stringify(o.owner) === JSON.stringify(op.owner) && (o.field === 'when' || o.field === 'unless') && o.field !== op.field && o.binding && (typeof (o.eq ?? o.ne) === 'string' || typeof (o.eq ?? o.ne) === 'number'));
+  if (!typed) return null;
+  let tree: NodeTree;
+  try {
+    tree = getTree(state, op.owner);
+  } catch {
+    return gone('element');
+  }
+  const node = has(tree.nodes, op.nodeId);
+  return node ? found({ value: node[op.field] ?? null }) : gone('element');
 }
 
 export type HeldCheck =

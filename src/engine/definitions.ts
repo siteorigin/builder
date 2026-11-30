@@ -941,7 +941,7 @@ function loopSetBinding(state: ProjectState, op: Op<'node.setBinding'>): OpResul
     const current = holder?.[op.field === 'prop' ? op.prop ?? '' : op.field];
     const condition = op.field === 'when' || op.field === 'unless';
     // A row's condition that is not set has nothing to clear (Entry content clears the other test's with each rule).
-    if (condition && current === undefined) return {};
+    if (condition && current === undefined && op.eq === undefined && op.ne === undefined) return {};
     const ref = condition ? conditionRef(current) : current;
     if (!(isBinding(ref) && '$item' in ref)) return undefined;
   }
