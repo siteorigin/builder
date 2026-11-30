@@ -1,6 +1,7 @@
 /**
  * How Earlier conversations and the conversation manager word what they list (issue 235).
  */
+import type { ConversationSummary } from '@shared/api';
 import type { ConversationMatch } from '@shared/conversations';
 
 const dayStart = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
@@ -30,6 +31,15 @@ export function activityPhrase(iso: string, now = new Date(), locale?: string): 
   if (!hint) return '';
   const days = Math.round((dayStart(now) - dayStart(new Date(iso))) / 86400000);
   return days === 0 ? `today at ${hint}` : days === 1 ? 'yesterday' : `on ${hint}`;
+}
+
+/**
+ * An unnamed title cut from the first request: that request, whole, says it better. A request that is its title, ending
+ * in an ellipsis of its own, was never cut.
+ */
+export function cutFromRequest(c: Pick<ConversationSummary, 'title' | 'named' | 'prompts'>): boolean {
+  const first = c.prompts[0]?.replace(/\s+/g, ' ').trim();
+  return !c.named && !!first && first !== c.title && c.title.endsWith('…') && first.startsWith(c.title.slice(0, -1));
 }
 
 /**

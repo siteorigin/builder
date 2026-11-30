@@ -8,7 +8,7 @@ import { Modal, Spinner } from '../components/ui';
 import { draftFor, imagesFor, textFilesFor, withDraft, withImages, withTextFiles } from '../lib/chatDrafts';
 import { queuedFor, withQueued } from '../lib/chatQueue';
 import { retargetDrops } from '../lib/chat-drop';
-import { activityPhrase, matchExcerpt, runLabel } from '../lib/conversations';
+import { activityPhrase, cutFromRequest, matchExcerpt, runLabel } from '../lib/conversations';
 import { isImeComposing } from '../lib/ime';
 import { plural } from '../lib/storage';
 import { clock, dayKey, dayName, fullWhen } from '../lib/when';
@@ -32,11 +32,6 @@ const quoted = (text: string, max = 140) => {
   return chars.length > max ? `${chars.slice(0, max).join('').trimEnd()}…` : chars.join('');
 };
 
-/** An unnamed title cut from the first request: that request, whole, says it better. */
-const cutFromRequest = (c: ConversationSummary) => {
-  const first = c.prompts[0];
-  return !c.named && !!first && c.title.endsWith('…') && flat(first).startsWith(c.title.slice(0, -1));
-};
 /** The name a conversation goes by here: its whole first request when its title was cut from it. */
 const shownTitle = (c: ConversationSummary) => (cutFromRequest(c) ? flat(c.prompts[0]) : c.title);
 /** What Rename starts from: a cut title without its ellipsis, so text added to it reads on. */

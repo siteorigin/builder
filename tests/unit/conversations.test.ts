@@ -9,11 +9,12 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AiEvent, ChatContext, ChatMessage, Conversation } from '@shared/api';
 import { createStarterState } from '@catalogue/starters';
+import { mentionToken, plainMentions } from '@shared/chat-mentions';
 import { Orchestrator } from '@agent/orchestrator';
 import type { AgentModelAdapter, ModelEvent } from '@agent/types';
 import { autoTitle, byRecentActivity, cleanTitle, matchConversation, storedTitle, summarize, TITLE_MAX } from '@shared/conversations';
 import { ProjectSession } from '../../src/main/project/session';
-import { activityHint, activityPhrase, matchExcerpt, runLabel } from '../../src/renderer/src/lib/conversations';
+import { activityHint, activityPhrase, cutFromRequest, matchExcerpt, runLabel } from '../../src/renderer/src/lib/conversations';
 
 describe('conversation titles', () => {
   it('cuts a long first request at the end of a word, never mid-word', () => {
@@ -112,6 +113,40 @@ describe('finding a conversation', () => {
     expect(s.prompts).toEqual(['Make a hero']);
     expect(s.replies).toEqual(['Done, the hero is in.', 'Built a hero']);
     expect(s.changes).toEqual(['Added Hero section']);
+  });
+
+  it('reads each @mention as its name, never its token, in what the list shows and searches', () => {
+    const at = '2026-11-25T10:00:00.000Z';
+    const posts = mentionToken({ kind: 'collection', collectionId: 'posts', label: 'Policy Briefings' });
+    const lanes = mentionToken({ kind: 'page', pageId: 'pg_8swgtvf1', label: 'Protected Lanes' });
+    const request = `Summarise ${posts} for the readers of the page we keep about our streets, then link ${lanes}`;
+    const messages: ChatMessage[] = [
+      { id: '1', role: 'user', text: request, time: at },
+      { id: '2', role: 'assistant', text: `Linked ${lanes}.`, time: at, result: { status: 'completed', summary: `Summarised ${posts}`, changes: [{ label: `Linked ${lanes}` }], validation: [], canUndo: true } as ChatMessage['result'] }
+    ];
+    const s = summarize({ id: 'a', title: autoTitle(plainMentions(request)), createdAt: at, messages } as Conversation);
+    const plain = 'Summarise @Policy Briefings for the readers of the page we keep about our streets, then link @Protected Lanes';
+    expect(s.prompts).toEqual([plain]);
+    expect(s.replies).toEqual(['Linked @Protected Lanes.', 'Summarised @Policy Briefings']);
+    expect(s.changes).toEqual(['Linked @Protected Lanes']);
+    // The title cut from the request is still its beginning, which is what lets the list show the request whole.
+    expect(s.title.endsWith('…')).toBe(true);
+    expect(cutFromRequest(s)).toBe(true);
+    // A name the author gave is theirs, even when it reads like a cut of the request.
+    expect(cutFromRequest({ ...s, named: true })).toBe(false);
+    // A search finds the name shown, not the IDs behind it.
+    expect(matchConversation(s, 'protected lanes')!.text).toBe(plain);
+    expect(matchConversation(s, 'pg_8swgtvf1')).toBeNull();
+    expect(matchConversation(s, 'collection:posts')).toBeNull();
+  });
+
+  it('reads a request ending in an ellipsis of its own as whole, not cut', () => {
+    const at = '2026-11-25T10:00:00.000Z';
+    const text = `${mentionToken({ kind: 'collection', collectionId: 'posts', label: 'Policy Briefings' })}…`;
+    const s = summarize({ id: 'a', title: autoTitle(plainMentions(text)), createdAt: at, messages: [{ id: '1', role: 'user', text, time: at }] } as Conversation);
+    expect(s.title).toBe('@Policy Briefings…');
+    expect(s.prompts).toEqual(['@Policy Briefings…']);
+    expect(cutFromRequest(s)).toBe(false);
   });
 
   it('marks a match as written: a decomposed accent, a ligature and a final sigma', () => {
