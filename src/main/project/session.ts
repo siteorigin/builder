@@ -167,12 +167,15 @@ export const LOCK_STALE_MS = 2 * 60_000;
 /** Pictures and fonts written by the asset importer: name-hash8.ext, plus -480w style responsive copies. */
 const IMPORTED_ASSET_RE = IMPORTED_MEDIA_FILE;
 /**
- * Documents, videos and recordings named as the importer names them, never searched for the names of other files.
+ * Documents, videos and recordings named as the importer names them, never searched for the names of other files
+ * unless they are text (WHOLE_TEXT_RE).
  * Authors placed such files in static/assets/ by hand before the library took them, often with dated names
  * ("rates-20240131.pdf") that look imported, and those must never be counted as removed or deleted: one counts as the
  * importer's only while its bytes still have the hash its name gives (see wroteWhole), as exports decide too.
  */
 const IMPORTED_WHOLE_RE = IMPORTED_WHOLE_FILE;
+/** Documents that are text, which the site may serve and which may name other files, so they are searched like any file. */
+const WHOLE_TEXT_RE = /\.(csv|txt)$/;
 /** An imported file is never collected this soon after it was written (its asset may still be on its way in). */
 const ASSET_GRACE_MS = 10 * 60_000;
 const ASSETS_DOC = `${DOC_DIR}/assets.json`;
@@ -214,6 +217,7 @@ interface AssetFile {
   name: string;
   bytes: number;
   mtimeMs: number;
+  ctimeMs: number;
   ino: number;
   token: string;
 }
@@ -4902,19 +4906,20 @@ export class ProjectSession extends EventEmitter {
    * hash its name gives. The answer is kept for as long as the file stays as it was, so a large video is read once.
    */
   private async wroteWhole(dir: string, f: AssetFile): Promise<boolean> {
+    const stamp = `${f.ino}:${f.bytes}:${f.mtimeMs}:${f.ctimeMs}`;
     const known = this.wholeFiles.get(f.name);
-    if (known && known.ino === f.ino && known.bytes === f.bytes && known.mtimeMs === f.mtimeMs) return known.own;
+    if (known?.stamp === stamp) return known.own;
     const read = await hashFileAt(join(dir, f.name), () => undefined);
     if (typeof read !== 'object') return false;
     // Only an answer about the very file the inventory saw counts, and is kept.
     const st = await fs.lstat(join(dir, f.name)).catch(() => null);
-    if (!st?.isFile() || st.ino !== f.ino || st.size !== f.bytes || st.mtimeMs !== f.mtimeMs) return false;
+    if (!st?.isFile() || `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}` !== stamp) return false;
     const own = read.hash.startsWith(f.token);
-    this.wholeFiles.set(f.name, { ino: f.ino, bytes: f.bytes, mtimeMs: f.mtimeMs, own });
+    this.wholeFiles.set(f.name, { stamp, own });
     return own;
   }
-  /** wroteWhole's answers, by file name. */
-  private wholeFiles = new Map<string, { ino: number; bytes: number; mtimeMs: number; own: boolean }>();
+  /** wroteWhole's answers, by file name, with the stat of the file each is about. */
+  private wholeFiles = new Map<string, { stamp: string; own: boolean }>();
 
   /** What each stored version names, by hash and token. Versions never change, so the answers are kept. */
   private mentions = new Map<string, Map<string, boolean>>();
@@ -5017,7 +5022,7 @@ export class ProjectSession extends EventEmitter {
         const child = rel ? `${rel}/${e.name}` : e.name;
         if (e.isDirectory() || (!rel && e.isSymbolicLink() && OWN_FOLDERS.has(e.name))) {
           if (!NEVER_SEARCHED.has(e.name) && !(!rel && NOT_SEARCHED.has(e.name))) await walk(child);
-        } else if (e.isFile() && !(rel === 'static/assets' && (IMPORTED_ASSET_RE.test(e.name) || IMPORTED_WHOLE_RE.test(e.name)))) {
+        } else if (e.isFile() && !(rel === 'static/assets' && (IMPORTED_ASSET_RE.test(e.name) || (IMPORTED_WHOLE_RE.test(e.name) && !WHOLE_TEXT_RE.test(e.name))))) {
           const hits = await this.namedInFile(child, open);
           if (hits) hits.forEach((t) => found.add(t));
           else complete = false;
@@ -5047,14 +5052,15 @@ export class ProjectSession extends EventEmitter {
     const files: AssetFile[] = [];
     for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
       const st = await fs.lstat(join(dir, name)).catch(() => null);
-      if (st?.isFile()) files.push({ name, bytes: st.size, mtimeMs: st.mtimeMs, ino: st.ino, token: assetToken(name) });
+      if (st?.isFile()) files.push({ name, bytes: st.size, mtimeMs: st.mtimeMs, ctimeMs: st.ctimeMs, ino: st.ino, token: assetToken(name) });
     }
     // The library names its files outright; only the other imported files need a closer look.
     const library = new Set([...libraryFiles(this.docs.get(ASSETS_DOC)), ...libraryFiles(await this.diskContent(ASSETS_DOC))]);
     const listed = (f: AssetFile) => library.has(`static/assets/${f.name}`);
-    // A document, video or recording the library no longer lists is read for its hash: an author's own file never counts.
+    // A document, video or recording the library no longer lists is read for its hash: an author's own file never
+    // counts. A sweep leaves one in its grace period unread, as it would leave it in place.
     const wrote = new Set<string>();
-    for (const f of files) if (!listed(f) && IMPORTED_WHOLE_RE.test(f.name) && (await this.wroteWhole(dir, f))) wrote.add(f.name);
+    for (const f of files) if (!listed(f) && IMPORTED_WHOLE_RE.test(f.name) && (mode === 'storage' || now - f.mtimeMs >= ASSET_GRACE_MS) && (await this.wroteWhole(dir, f))) wrote.add(f.name);
     const imported = (f: AssetFile) => IMPORTED_ASSET_RE.test(f.name) || wrote.has(f.name);
     const candidates = files.filter((f) => imported(f) && !listed(f));
     const tokens = [...new Set(candidates.map((f) => f.token))];

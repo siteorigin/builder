@@ -418,24 +418,29 @@ describe('project storage', () => {
     expect((await s.storageInfo()).kept).toEqual({ files: 0, bytes: 0 });
   });
 
-  it('sweeps a removed document the importer wrote once history lets it go, and leaves one whose bytes no longer match its name', async () => {
+  it('sweeps a removed document the importer wrote once history lets it go, and leaves one whose bytes no longer match its name, or one a text document names', async () => {
     const { dir, s } = await make();
     const pdf = whole(dir, 'brochure', 'pdf', 'document', 'application/pdf');
     const edited = whole(dir, 'menu', 'pdf', 'document', 'application/pdf');
     const own = whole(dir, 'rates', 'pdf', 'document', 'application/pdf', 700, 'rates-20240131.pdf');
-    await add(s, [pdf.asset, edited.asset, own.asset], 'Import 3 documents');
-    await remove(s, [pdf.asset, edited.asset, own.asset], 'Remove 3 documents');
+    const listedInCsv = whole(dir, 'terms', 'pdf', 'document', 'application/pdf');
+    await add(s, [pdf.asset, edited.asset, own.asset, listedInCsv.asset], 'Import 4 documents');
+    await remove(s, [pdf.asset, edited.asset, own.asset, listedInCsv.asset], 'Remove 4 documents');
+    // An author's own list of downloads, which the site serves, still links to one of them.
+    write(dir, `${ASSETS}/downloads-20240131.csv`, `Terms,/assets/${listedInCsv.file}\n`);
     await site(s, { name: 'Later' }, 'Later edit');
     // Changed by hand since it was imported: it is the author's now, whatever its name says.
     writeFileSync(join(dir, ASSETS, edited.file), 'edited by hand');
     const old = new Date(Date.now() - 60 * 60_000);
-    for (const f of [pdf.file, edited.file, own.file]) utimesSync(join(dir, ASSETS, f), old, old);
+    for (const f of [pdf.file, edited.file, own.file, listedInCsv.file]) utimesSync(join(dir, ASSETS, f), old, old);
     s.historyByteLimit = 1;
     await s.collectGarbage();
     expect(labels(s)).toEqual(['Later edit']);
     expect(has(dir, pdf.file)).toBe(false);
     expect(has(dir, edited.file)).toBe(true);
     expect(has(dir, own.file)).toBe(true);
+    expect(has(dir, listedInCsv.file)).toBe(true);
+    expect(has(dir, 'downloads-20240131.csv')).toBe(true);
   });
 });
 
