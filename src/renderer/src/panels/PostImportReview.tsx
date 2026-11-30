@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { FileDown, TriangleAlert } from 'lucide-react';
+import { NOT_IN_FOLDER } from '@shared/api';
 import type { PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult } from '@shared/api';
 import { formatArticleDate } from '@shared/articles';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
@@ -580,7 +581,7 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
               {missing.length > 0 && (
                 <>
                   {' · '}
-                  <span className="import-summary-loss">{missing.length.toLocaleString()} missing</span>
+                  <span className="import-summary-loss">{missing.length.toLocaleString()} {missing.every((m) => m.problem === NOT_IN_FOLDER) ? 'missing' : 'left out'}</span>
                 </>
               )}
             </>

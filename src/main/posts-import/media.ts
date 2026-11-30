@@ -5,8 +5,9 @@
  */
 import { extname } from 'node:path';
 import type { SourceMedia } from './source';
-import { MAX_PICTURE_BYTES, NOT_IN_FOLDER, PICTURE_EXTENSIONS } from './source';
+import { MAX_PICTURE_BYTES, PICTURE_EXTENSIONS } from './source';
 import { containedFile, safeSegments } from './files';
+import { NOT_IN_FOLDER } from '@shared/api';
 
 /**
  * A reference's path segments from the folder's root, read against `dir` (the segments of the folder the post is

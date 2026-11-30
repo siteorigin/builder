@@ -21,10 +21,11 @@ import { MAX_CAPTION, MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, MAX_RICH_BLOCKS, MAX_RI
 import { catalogueComponent } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
-import { NOT_IN_FOLDER, PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm } from './source';
+import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm } from './source';
 import { redirectRecords, redirectSourceProblem } from '@shared/redirects';
 import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
+import { NOT_IN_FOLDER } from '@shared/api';
 
 /** Groupings an import fills, with the labels a new one gets. */
 const TAXONOMIES = { categories: 'Categories', tags: 'Tags' } as const;
@@ -1164,6 +1165,9 @@ function sectionCheck(state: ProjectState): SectionCheck {
   };
 }
 
+/** The most reasons for leaving pictures out that a post's notes spell out. */
+const MAX_REASONS_NOTED = 3;
+
 /**
  * A post's text as the entry keeps it: pictures that were not found left out (and named), links to other imported
  * posts pointed at their entries, descriptions and captions kept within their limits, and the whole within what an
@@ -1182,7 +1186,7 @@ function planBody(p: SourcePost, media: Map<string, SourceMedia>, missing: PostI
     });
   let lost = 0;
   /** The pictures left out for another reason than not being there, by that reason. */
-  const skipped = new Map<string, string[]>();
+  const skipped = new Map<string, { first: string; count: number }>();
   let shortened = 0;
   const out: RichBlock[] = [];
   for (const b of p.body) {
@@ -1192,7 +1196,11 @@ function planBody(p: SourcePost, media: Map<string, SourceMedia>, missing: PostI
         const ref = m?.ref ?? b.assetId;
         const problem = m?.problem ?? 'it was not found';
         if (problem === NOT_IN_FOLDER) lost++;
-        else skipped.set(problem, [...(skipped.get(problem) ?? []), ref]);
+        else {
+          const group = skipped.get(problem);
+          if (group) group.count++;
+          else skipped.set(problem, { first: ref, count: 1 });
+        }
         missing.push({ post: p.title, key: p.key, ref, problem });
         continue;
       }
@@ -1204,11 +1212,15 @@ function planBody(p: SourcePost, media: Map<string, SourceMedia>, missing: PostI
   }
   if (shortened) notes.push(`${shortened === 1 ? 'A picture’s description or caption was' : `${shortened} pictures’ descriptions or captions were`} shortened to ${MAX_CAPTION} characters.`);
   if (lost) notes.push(`${lost === 1 ? 'A picture it shows was' : `${lost} pictures it shows were`} not found in the chosen folder, so ${lost === 1 ? 'it was' : 'they were'} left out.`);
-  for (const [problem, [first, ...rest]] of skipped) {
+  // A web picture's reason names its host, so a text can bring any number of reasons: the first few are said.
+  const reasons = [...skipped];
+  for (const [problem, { first, count }] of reasons.slice(0, MAX_REASONS_NOTED)) {
     // A `data:` address can be hundreds of characters long.
     const named = first.length > 80 ? `${first.slice(0, 80)}…` : first;
-    notes.push(rest.length ? `${rest.length + 1} pictures it shows (${named} and ${rest.length} more) were left out, each because ${problem}.` : `A picture it shows (${named}) was left out: ${problem}.`);
+    notes.push(count > 1 ? `${count} pictures it shows (${named} and ${count - 1} more) were left out, each because ${problem}.` : `A picture it shows (${named}) was left out: ${problem}.`);
   }
+  const others = reasons.slice(MAX_REASONS_NOTED).reduce((n, [, g]) => n + g.count, 0);
+  if (others) notes.push(`${others} more ${others === 1 ? 'picture it shows was' : 'pictures it shows were'} left out for other reasons.`);
   // An entry's text has room for a long read; anything past that is cut, and said.
   notes.push(...sections.list());
   let blocks = cleanBlocks(out);
