@@ -14,7 +14,7 @@ import { STARTER_ASSETS, createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { installComponent, makeInstance } from '@engine/install';
 import { validateState, type Diagnostic } from '@engine/validate';
-import { keptSampleKey, sampleContentDiagnostics, sampleFixtures, samplePlace, withoutKeptSamples } from '@engine/sample-content';
+import { keptSampleKey, sampleContentDiagnostics, sampleFixtures, samplePlace, suppliedDescription, withoutKeptSamples } from '@engine/sample-content';
 import { freshKeeper } from '@engine/validation-cache';
 import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/migrations';
@@ -594,5 +594,87 @@ describe('keeping sample content as it is', () => {
     } finally {
       await session.close();
     }
+  });
+});
+
+describe('a sample photo’s description left on a picture of the author’s (#2288)', () => {
+  const HERO = STARTER_ASSETS.find((a) => a.id === 'a_hero')!;
+  const PORTRAIT = STARTER_ASSETS.find((a) => a.id === 'a_person1')!;
+  /** The Business starter with a photo of the author's in the library, and the hero's picture swapped for it, its description kept. */
+  function swapped(alt = HERO.alt, extra: Record<string, unknown> = {}): { s: ProjectState; hero: Diagnostic } {
+    const s = business();
+    s.assets.assets.a_own = { ...s.assets.assets.a_hero, id: 'a_own', name: 'Our clinic', file: 'static/assets/own.jpg', originalName: 'clinic.jpg' } as AssetRecord;
+    const hero = samples(s, 'SAMPLE_STARTER_PHOTO').find((d) => d.message.includes('“Hero interior”'))!;
+    return { s: setPropsAt(s, hero, { image: { assetId: 'a_own', alt, ...extra } }), hero };
+  }
+
+  it('names none in a new project, whose sample photos have their own descriptions', () => {
+    expect(samples(business(), 'SAMPLE_STARTER_ALT')).toEqual([]);
+  });
+
+  it('names the picture, leading to its field, once the photo is replaced and its description kept', () => {
+    const { s, hero } = swapped();
+    const found = samples(s, 'SAMPLE_STARTER_ALT');
+    expect(found.map((d) => d.message)).toEqual(['Home: Split hero’s Image still has the description of the sample photo “Hero interior”, “A bright living room with oak furniture and linen curtains”. Describe your own picture, or keep it as it is.']);
+    expect(found[0].nodeId).toBe(hero.nodeId);
+    expect(placeOf(found[0])).toEqual({ kind: 'prop', nodeId: hero.nodeId, prop: 'image' });
+    expect(found[0].sample).toEqual({ what: 'Image description', words: HERO.alt });
+    expect(destinationForDiagnostic(s, found[0])).toMatchObject({ kind: 'prop', nodeId: hero.nodeId, prop: 'image' });
+    // The words with space around them are still the sample's.
+    expect(samples(swapped(`  ${HERO.alt} `).s, 'SAMPLE_STARTER_ALT')).toHaveLength(1);
+  });
+
+  it('still names it once every sample photo is gone from the library, and on a sample photo given a file of the author’s', () => {
+    const { s } = swapped();
+    for (const a of STARTER_ASSETS) delete s.assets.assets[a.id];
+    expect(samples(s, 'SAMPLE_STARTER_PHOTO')).toEqual([]);
+    expect(samples(s, 'SAMPLE_STARTER_ALT')).toHaveLength(1);
+    // The hero photo relinked to a file of the author's, under the same ID: the photo is theirs, the words are not.
+    const relinked = business();
+    relinked.assets.assets.a_hero = { ...relinked.assets.assets.a_hero, originalName: 'clinic.jpg' } as AssetRecord;
+    expect(samples(relinked, 'SAMPLE_STARTER_ALT').map((d) => d.message)).toEqual([expect.stringContaining('Split hero’s Image still has the description of the sample photo “Hero interior”')]);
+  });
+
+  it('names a list item’s picture by its row', () => {
+    const s = business();
+    s.assets.assets.a_own = { ...s.assets.assets.a_person1, id: 'a_own', name: 'Dr Patel', file: 'static/assets/own.jpg', originalName: 'patel.jpg' } as AssetRecord;
+    const portrait = samples(s, 'SAMPLE_STARTER_PHOTO').find((d) => d.message.includes('“Portrait 1”'))!;
+    const node = s.pages[(portrait.owner as OwnerRef).id].nodes[portrait.nodeId!] as InstanceNode;
+    const people = (node.props.people as ListItem[]).map((it) => (it.id === (placeOf(portrait) as { itemId: string }).itemId ? { ...it, portrait: { assetId: 'a_own', alt: PORTRAIT.alt } } : it));
+    const next = setPropsAt(s, portrait, { people });
+    const found = samples(next, 'SAMPLE_STARTER_ALT');
+    expect(found).toHaveLength(1);
+    expect(found[0].message).toMatch(/^About: Person 1 of Team’s People still has the description of the sample photo “Portrait 1”, “Portrait of Hannah Wells”/);
+    expect(placeOf(found[0])).toMatchObject({ kind: 'prop', prop: 'people', itemId: (placeOf(portrait) as { itemId: string }).itemId, field: 'portrait' });
+  });
+
+  it('names none for a description of the author’s own, or a picture marked decorative', () => {
+    expect(samples(swapped('Our clinic’s waiting room').s, 'SAMPLE_STARTER_ALT')).toEqual([]);
+    expect(samples(swapped(HERO.alt, { decorative: true }).s, 'SAMPLE_STARTER_ALT')).toEqual([]);
+  });
+
+  it('stops naming the one kept as it is, and names it again when the words change to another sample’s', () => {
+    const { s, hero } = swapped();
+    const [found] = samples(s, 'SAMPLE_STARTER_ALT');
+    expect(withoutKeptSamples(validateState(s), new Set([keptSampleKey(found)]), new Set()).filter((d) => d.code === 'SAMPLE_STARTER_ALT')).toEqual([]);
+    const other = setPropsAt(s, hero, { image: { assetId: 'a_own', alt: PORTRAIT.alt } });
+    expect(withoutKeptSamples(validateState(other), new Set([keptSampleKey(found)]), new Set()).filter((d) => d.code === 'SAMPLE_STARTER_ALT')).toHaveLength(1);
+  });
+});
+
+describe('a description that came with a picture (#2288)', () => {
+  const HERO = STARTER_ASSETS.find((a) => a.id === 'a_hero')!;
+  it('is its library suggestion, or the sample photo’s own words on that photo or on no picture', () => {
+    const s = business();
+    s.assets.assets.a_hero = { ...s.assets.assets.a_hero, altSuggestion: HERO.alt } as AssetRecord;
+    s.assets.assets.own = { ...s.assets.assets.a_hero, id: 'own', altSuggestion: 'A sunny reception desk' } as AssetRecord;
+    expect(suppliedDescription(s, 'a_hero', HERO.alt)).toBe(true);
+    expect(suppliedDescription(s, 'own', ' A sunny reception desk ')).toBe(true);
+    // A starter made without its photos: no picture, and the sample's words.
+    expect(suppliedDescription(s, null, HERO.alt)).toBe(true);
+    // Words of the author's, none at all, or one sample's words on another photo, are the author's to check.
+    expect(suppliedDescription(s, 'a_hero', 'Our waiting room')).toBe(false);
+    expect(suppliedDescription(s, 'a_hero', '')).toBe(false);
+    expect(suppliedDescription(s, 'a_kitchen', HERO.alt)).toBe(false);
   });
 });

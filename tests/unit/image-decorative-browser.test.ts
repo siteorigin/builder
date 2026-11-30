@@ -156,3 +156,78 @@ describe.skipIf(!browserInstalled)('An image description still being typed survi
     expect((await writes()).at(-1)).toMatchObject({ assetId: null, alt: 'A new description' });
   });
 });
+
+/**
+ * Replacing a picture keeps a description written for its use, and drops one that came with the old picture: its
+ * suggestion, or a bundled sample photo's, which would describe someone else's living room on the author's photo (#2288).
+ */
+describe.skipIf(!browserInstalled)('A picture chosen in place of a sample photo leaves its description behind (#2288)', { timeout: 30_000 }, () => {
+  const SAMPLE = 'A bright living room with oak furniture and linen curtains';
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+
+  /** The Business starter's hero photo, as a new project has it, and a photo of the author's with no suggestion. */
+  function library(): ProjectState {
+    const state = project();
+    state.assets.assets.a_hero = { ...state.assets.assets.hero, id: 'a_hero', name: 'Hero interior', hash: 'a_hero', altSuggestion: SAMPLE } as AssetRecord;
+    state.assets.assets.own = { ...state.assets.assets.hero, id: 'own', name: 'Our clinic', hash: 'own', originalName: 'clinic.jpg' } as AssetRecord;
+    delete state.assets.assets.hero;
+    return state;
+  }
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 1000, height: 800 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${DEV}/**`, (route) => route.fulfill({ contentType: 'image/png', body: PNG }));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><style>@layer tokens, reset, base, primitives, layout, components;\n${CSS}</style><body><aside class="dock" style="width: 340px; height: 760px; overflow: auto"><div id="dock-panel-inspect"><div id="root"></div></div></aside><script>${BRIDGE}</script><script src="/app.js"></script></body>` })
+    );
+    await page.goto(`${SITE}/`);
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  const mount = (start: ImageValue) => page.evaluate(([s, v]) => (globalThis as unknown as { image(s: unknown, v: unknown): void }).image(s, v), [library() as unknown, start] as const);
+  const settled = () => page.evaluate<ImageValue>('window.value()');
+  const kept = () => page.getByText('Kept from the previous image');
+  const replaceWithOwn = async (start: ImageValue) => {
+    await mount(start);
+    await page.getByRole('button', { name: start.assetId ? 'Change…' : 'Choose image…', exact: true }).click();
+    await page.locator('.insp-image-pop [role="option"]', { hasText: 'Our clinic' }).or(page.getByRole('option', { name: /^Our clinic/ })).first().click();
+    await expect.poll(settled).toMatchObject({ assetId: 'own' });
+  };
+
+  it('drops the sample photo’s description, and says nothing was kept', async () => {
+    await replaceWithOwn({ assetId: 'a_hero', alt: SAMPLE });
+    expect((await settled()).alt).toBe('');
+    expect(await kept().count()).toBe(0);
+  });
+
+  it('drops it from a starter made without its photos, whose picture has the words and no file', async () => {
+    await replaceWithOwn({ assetId: null, alt: SAMPLE });
+    expect((await settled()).alt).toBe('');
+  });
+
+  it('keeps a description the author wrote, flagged to be checked', async () => {
+    await replaceWithOwn({ assetId: 'a_hero', alt: 'Our waiting room' });
+    expect((await settled()).alt).toBe('Our waiting room');
+    await expect.poll(() => kept().count()).toBeGreaterThan(0);
+  });
+});

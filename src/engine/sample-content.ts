@@ -25,8 +25,11 @@ import type { Diagnostic, SampleNaming } from './validate';
 import type { CheckedTree, Keeper } from './validation-cache';
 import { cellWords } from '@shared/table-cells';
 
-/** The codes of these findings: a design's sample default, an element's first words, the Business starter's copy and photos. */
-export const SAMPLE_CODES: ReadonlySet<string> = new Set(['SAMPLE_DEFAULT', 'SAMPLE_ELEMENT_STUB', 'SAMPLE_STARTER_COPY', 'SAMPLE_STARTER_PHOTO']);
+/**
+ * The codes of these findings: a design's sample default, an element's first words, the Business starter's copy and
+ * photos, and a sample photo's description left on a picture of the author's.
+ */
+export const SAMPLE_CODES: ReadonlySet<string> = new Set(['SAMPLE_DEFAULT', 'SAMPLE_ELEMENT_STUB', 'SAMPLE_STARTER_COPY', 'SAMPLE_STARTER_PHOTO', 'SAMPLE_STARTER_ALT']);
 
 export const isSampleFinding = (d: Pick<Diagnostic, 'code'>) => SAMPLE_CODES.has(d.code);
 
@@ -193,6 +196,27 @@ function isStarterCopy(written: string[] | undefined, v: unknown, names: readonl
 // ---------------------------------------------------------------------------
 // The findings
 // ---------------------------------------------------------------------------
+
+/** The bundled sample photo whose description `alt` is, word for word. */
+export function starterPhotoFor(alt: unknown): StarterAsset | undefined {
+  const text = typeof alt === 'string' ? alt.trim() : '';
+  return text ? STARTER_ASSETS.find((a) => a.alt === text) : undefined;
+}
+
+/**
+ * Whether `alt`, on a use of `assetId` (or of no picture), is a description that came with the picture rather than one
+ * written for the use: the library's suggestion for it, or the bundled sample photo's own (#2288). A picture chosen to
+ * replace it takes its own suggestion, or none, as asset.replace does, rather than keeping words about another photo.
+ */
+export function suppliedDescription(state: ProjectState, assetId: string | null | undefined, alt: unknown): boolean {
+  const text = typeof alt === 'string' ? alt.trim() : '';
+  if (!text) return false;
+  const record = assetId && Object.hasOwn(state.assets.assets, assetId) ? state.assets.assets[assetId] : undefined;
+  if (record?.kind === 'image' && typeof record.altSuggestion === 'string' && record.altSuggestion.trim() === text) return true;
+  // A Business starter made without its photos fills its pictures' descriptions all the same.
+  const sample = starterPhotoFor(text);
+  return !!sample && (!assetId || sample.id === assetId);
+}
 
 /** The bundled starter photos still in the library, by ID: a file the author picked to replace one (a relink) has its name. */
 function starterPhotos(state: ProjectState): Map<string, StarterAsset> {
@@ -366,31 +390,33 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
   }
 
   // The starter's photos, wherever the tree holds one: a placement's picture (one of its list items', or an object's),
-  // a basic image, or a background.
-  if (photos.size)
-    for (const [nodeId, n] of Object.entries(tree.nodes)) {
-      if (!n || typeof n !== 'object') continue;
-      const walk = (v: unknown, path: Array<string | number>) => {
-        if (Array.isArray(v)) {
-          const ids = v.map((x) => (x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string' ? (x as { id: string }).id : undefined));
-          return v.forEach((x, i) => walk(x, [...path, ids[i] && ids.filter((id) => id === ids[i]).length === 1 ? ids[i]! : i]));
-        }
-        if (!v || typeof v !== 'object') return;
-        const id = (v as { assetId?: unknown }).assetId;
-        const asset = typeof id === 'string' ? photos.get(id) : undefined;
-        if (asset) photo(nodeId, n, path, asset);
-        for (const [k, x] of Object.entries(v)) walk(x, [...path, k]);
-      };
-      walk(n, []);
-    }
+  // a basic image, or a background. And a picture of the author's still described in a sample photo's words, which
+  // stays when the photo is replaced (#2288).
+  for (const [nodeId, n] of Object.entries(tree.nodes)) {
+    if (!n || typeof n !== 'object') continue;
+    const walk = (v: unknown, path: Array<string | number>) => {
+      if (Array.isArray(v)) {
+        const ids = v.map((x) => (x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string' ? (x as { id: string }).id : undefined));
+        return v.forEach((x, i) => walk(x, [...path, ids[i] && ids.filter((id) => id === ids[i]).length === 1 ? ids[i]! : i]));
+      }
+      if (!v || typeof v !== 'object') return;
+      const id = (v as { assetId?: unknown }).assetId;
+      const asset = typeof id === 'string' ? photos.get(id) : undefined;
+      if (asset) photo(nodeId, n, path, asset);
+      else if (typeof id === 'string') sampleAlt(nodeId, n, path, id, v as { alt?: unknown; decorative?: unknown });
+      for (const [k, x] of Object.entries(v)) walk(x, [...path, k]);
+    };
+    walk(n, []);
+  }
   return out;
 
-  function photo(nodeId: string, n: (typeof tree.nodes)[string], path: Array<string | number>, asset: StarterAsset) {
+  /** Where a picture at `path` of a node is fixed, and its names; null when a collection or the site's pages fill it. */
+  function pictureAt(nodeId: string, n: (typeof tree.nodes)[string], path: Array<string | number>): { at: SamplePlace; where: string; what: string } | null {
     const p = n.kind === 'instance' && path[0] === 'props' ? placed(nodeId) : null;
     const prop = p ? String(path[1]) : undefined;
     const schema = own(p?.def.properties, prop);
     // A list its collection fills, or the site's pages, shows their pictures, not the ones it keeps.
-    if (p && prop && (Object.hasOwn(p.n.listSources ?? {}, prop) || (schema?.type === 'list' && schema.feed))) return;
+    if (p && prop && (Object.hasOwn(p.n.listSources ?? {}, prop) || (schema?.type === 'list' && schema.feed))) return null;
     let at: SamplePlace = { kind: 'element', nodeId };
     const named = typeof n.name === 'string' && n.name.trim() ? n.name.trim() : '';
     let where = isBackgroundPath(path) ? 'a background' : n.kind === 'image' ? 'an image' : named || 'an element';
@@ -407,7 +433,29 @@ function treeFindings(live: ProjectState, t: CheckedTree, copy: CopyLookup | nul
         what = `${schema.itemLabel?.trim() ? `${schema.itemLabel.trim()} ${index + 1}` : `${schema.label} item ${index + 1}`}${fieldLabel ? ` → ${fieldLabel}` : ''}`;
       }
     }
+    return { at, where, what };
+  }
+
+  function photo(nodeId: string, n: (typeof tree.nodes)[string], path: Array<string | number>, asset: StarterAsset) {
+    const place = pictureAt(nodeId, n, path);
+    if (!place) return;
+    const { at, where, what } = place;
     found('SAMPLE_STARTER_PHOTO', `${where} still shows the sample photo “${asset.name}”. Replace it with a picture of your own, or keep it as it is.`, nodeId, at, [asset.id, path], naming(what, asset.name, true));
+  }
+
+  /**
+   * A picture in the library, other than a bundled sample photo, whose description is still one of theirs word for
+   * word: the photo it replaced was described, and the words were kept for a picture they don't describe.
+   */
+  function sampleAlt(nodeId: string, n: (typeof tree.nodes)[string], path: Array<string | number>, assetId: string, v: { alt?: unknown; decorative?: unknown }) {
+    if (v.decorative === true || isBackgroundPath(path)) return;
+    const record = own(live.assets.assets, assetId);
+    const sample = record?.kind === 'image' ? starterPhotoFor(v.alt) : undefined;
+    const place = sample ? pictureAt(nodeId, n, path) : null;
+    if (!sample || !place) return;
+    const { at, where, what } = place;
+    const alt = String(v.alt);
+    found('SAMPLE_STARTER_ALT', `${where} still has the description of the sample photo “${sample.name}”, ${quoted(alt)}. Describe your own picture, or keep it as it is.`, nodeId, at, [assetId, alt.trim()], naming(`${what} description`, alt));
   }
 
   /** A basic element still showing the words it was inserted with, in the shape it was inserted as. */
