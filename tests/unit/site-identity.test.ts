@@ -19,7 +19,7 @@ import { buildSeoGraph, type GraphContributor, type GraphNode, type SeoGraph } f
 import { documentGraph, searchPageUrl } from '@generator/structured-data';
 import { validateOperation } from '@shared/ops';
 import { SITE_SEO_ARGS } from '../../src/agent/seo-tools';
-import { checkAreaList, checkCoordinates, checkEmail, checkOpeningHours, checkProfileUrl, checkTwitterHandle, coordinatesText, openingHoursText, sitePublisher } from '@shared/site-identity';
+import { checkAreaList, checkCoordinates, checkEmail, checkHoursList, checkOpeningHours, checkProfileUrl, checkTwitterHandle, coordinatesText, openingHoursText, sitePublisher } from '@shared/site-identity';
 import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { ProjectSession } from '../../src/main/project/session';
@@ -556,7 +556,13 @@ describe('opening hours as people write them (#2123)', () => {
       ['Sat 1-5pm', 'Sa 13:00-17:00'],
       ['Fri 8-2am', 'Fr 20:00-02:00'],
       ['Mon 9am-5', 'Mo 09:00-17:00'],
+      ['Mon 1pm-5', 'Mo 13:00-17:00'],
+      ['Mon 9am-5:30', 'Mo 09:00-17:30'],
+      ['Mon noon-5', 'Mo 12:00-17:00'],
       ['Fri 9pm-2', 'Fr 21:00-02:00'],
+      // A leading zero is a 24-hour clock's.
+      ['Mon 09-11pm', 'Mo 09:00-23:00'],
+      ['Sun 9am-5pm', 'Su 09:00-17:00'],
       // 12am starts the day and midnight ends it.
       ['Sat 12am-6am', 'Sa 00:00-06:00'],
       ['Sat 6pm-midnight', 'Sa 18:00-24:00']
@@ -569,10 +575,12 @@ describe('opening hours as people write them (#2123)', () => {
       const shown = openingHoursText([period]);
       expect(checkOpeningHours(shown), shown).toEqual({ ok: true, value: period });
     }
+    // Several periods written out together are taken back as the list.
+    expect(checkHoursList(openingHoursText(['Mo-Fr 09:00-17:00', 'Sa']))).toEqual({ ok: true, value: ['Mo-Fr 09:00-17:00', 'Sa'] });
   });
 
   it('refuses what is not a period, naming the line, rather than guessing', () => {
-    for (const typed of ['Mo-Fr 9-5', 'By appointment only', '9am-5pm', 'Monday-', 'Monday- 9am-5pm', 'Mon to', 'Mon 13pm-5pm', 'Mon-Fir 9am-5pm', 'Mon 9am-5pm, 6pm-9pm', 'Mon-Fri 0900-1700']) {
+    for (const typed of ['Mo-Fr 9-5', 'By appointment only', '9am-5pm', 'Monday-', 'Monday- 9am-5pm', 'Mon,', 'Mon-Fri:', 'Mon 9:99am-5pm', 'Mon to', 'Mon 13pm-5pm', 'Mon-Fir 9am-5pm', 'Mon 9am-5pm, 6pm-9pm', 'Mon-Fri 0900-1700']) {
       expect(checkOpeningHours(typed), typed).toEqual({ ok: false, message: expect.stringContaining(`“${typed}” is not a period such as Mon-Fri 9am-5pm`) });
     }
     expect(checkOpeningHours(`Monday ${'and Tuesday '.repeat(20)}9am-5pm`)).toEqual({ ok: false, message: expect.stringMatching(/at most 160 characters/) });
@@ -582,8 +590,8 @@ describe('opening hours as people write them (#2123)', () => {
     const typed = 'Monday, Tuesday, Wednesday, Thursday and Friday, 9:30am to 5:30pm';
     expect(typed.length).toBeGreaterThan(60);
     const op = { type: 'site.update', identity: { kind: 'LocalBusiness', openingHours: [typed], hoursNote: 'Closed public holidays' } } as EditOperation;
-    expect(validateOperation(op).ok).toBe(true);
-    expect(SITE_SEO_ARGS.safeParse({ identity: { openingHours: [typed], hoursNote: 'Closed public holidays' } }).success).toBe(true);
+    expect(validateOperation(op)).toMatchObject({ ok: true, op: { identity: { openingHours: [typed], hoursNote: 'Closed public holidays' } } });
+    expect(SITE_SEO_ARGS.safeParse({ identity: { openingHours: [typed], hoursNote: 'Closed public holidays' } })).toMatchObject({ success: true, data: { identity: { openingHours: [typed], hoursNote: 'Closed public holidays' } } });
     const s = run(site().state, op);
     expect(s.site.identity).toMatchObject({ openingHours: ['Mo,Tu,We,Th,Fr 09:30-17:30'], hoursNote: 'Closed public holidays' });
   });

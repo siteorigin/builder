@@ -130,9 +130,11 @@ interface ClockTime {
   min: number;
   /** am or pm, when written. */
   half?: 'am' | 'pm';
-  /** Whether it can only be read on a 24-hour clock: minutes written, or an hour of 0 or past 12. */
-  fixed: boolean;
   word?: 'noon' | 'midnight';
+  /** Whether minutes were written ("5:30"). */
+  minutes: boolean;
+  /** Whether the hour was written with a leading zero ("09"), which only a 24-hour clock does. */
+  padded: boolean;
 }
 
 /** Minutes into the day, `half` given or not: 12am is the day's start, and an end at midnight is its end (24:00). */
@@ -153,25 +155,32 @@ function periodHours(text: string): string | null {
   const m = TIMES.exec(text);
   if (!m) return null;
   const read = (h?: string, min?: string, half?: string, word?: string): ClockTime =>
-    word ? { h: 0, min: 0, fixed: true, word: word as ClockTime['word'] } : { h: Number(h), min: Number(min ?? 0), half: half as ClockTime['half'], fixed: !half && (min !== undefined || Number(h) === 0 || Number(h) > 12) };
+    word ? { h: 0, min: 0, word: word as ClockTime['word'], minutes: false, padded: false } : { h: Number(h), min: Number(min ?? 0), half: half as ClockTime['half'], minutes: min !== undefined, padded: h!.length > 1 && h![0] === '0' };
   const from = read(m[1], m[2], m[3], m[4]);
   const to = read(m[5], m[6], m[7], m[8]);
-  const loose = (t: ClockTime) => !t.half && !t.fixed;
-  if (loose(from) && loose(to)) return null;
+  // The half of the day an end says: its am or pm, noon's afternoon, and midnight's night either side of it.
+  const said = (t: ClockTime, end: boolean): ClockTime['half'] => t.half ?? (t.word === 'noon' ? 'pm' : t.word ? (end ? 'pm' : 'am') : undefined);
+  // An hour from 1 to 12 with no am or pm and no leading zero ("5", "5:30") can be read on either clock.
+  const either = (t: ClockTime) => !t.half && !t.word && !t.padded && t.h >= 1 && t.h <= 12;
+  const fromHalf = said(from, false);
+  const toHalf = said(to, true);
+  const flip = (half: 'am' | 'pm') => (half === 'am' ? 'pm' : 'am');
   let a: number | null;
   let b: number | null;
-  if (loose(from) && to.half) {
+  if (either(from) && toHalf) {
     // "10-2pm" opens at 10am, "1-5pm" at 1pm, "8-2am" at 8pm: the half that opens before it closes, or the evening
     // before a close after midnight.
     b = minutesOf(to, to.half, true);
-    a = minutesOf(from, to.half, false);
-    if (a !== null && b !== null && a >= b) a = minutesOf(from, to.half === 'am' ? 'pm' : 'am', false);
-  } else if (loose(to) && from.half) {
-    // "9am-5" closes at 5pm, "1pm-5" at 5pm: the half that closes after it opens.
+    a = minutesOf(from, toHalf, false);
+    if (a !== null && b !== null && a >= b) a = minutesOf(from, flip(toHalf), false);
+  } else if (either(to) && fromHalf) {
+    // "9am-5" and "9am-5:30" close in the afternoon, "noon-5" at 5pm: the half that closes after it opens.
     a = minutesOf(from, from.half, false);
-    b = minutesOf(to, from.half, true);
-    if (a !== null && b !== null && b <= a) b = minutesOf(to, from.half === 'am' ? 'pm' : 'am', true);
+    b = minutesOf(to, fromHalf, true);
+    if (a !== null && b !== null && b <= a) b = minutesOf(to, flip(fromHalf), true);
   } else {
+    // Neither end says a half: a 24-hour clock, unless both are bare hours ("9-5"), which could be either.
+    if (either(from) && either(to) && !from.minutes && !to.minutes) return null;
     a = minutesOf(from, from.half, false);
     b = minutesOf(to, to.half, true);
   }
@@ -202,8 +211,9 @@ export function checkOpeningHours(input: string): Checked<string> {
     .replace(/\b(?:7 days(?: a week)?|every ?day)\b/g, 'daily');
   // The days end where the hours begin: the first figure, or a word that says when.
   const at = text.search(/\d|\b(?:noon|midnight|all day|open)\b/);
-  // A range left open ("Monday-") is no day.
-  const days = periodDays((at < 0 ? text : text.slice(0, at)).replace(/[\s,:]+$/, ''));
+  // A separator before the hours is no part of the days; one with no hours after it ("Mon,", "Monday-") leaves them
+  // unfinished.
+  const days = periodDays(at < 0 ? text : text.slice(0, at).replace(/[\s,:]+$/, ''));
   if (!days) return refused;
   const timePart = at < 0 ? '' : text.slice(at).trim();
   let period: string;
@@ -346,7 +356,8 @@ export function checkProfiles(input: string | readonly unknown[]): Checked<strin
 /** Opening hours, one period per line or a list, each checked and kept once, in order. */
 export function checkHoursList(input: string | readonly unknown[]): Checked<string[]> {
   if (typeof input !== 'string' && input.some((v) => typeof v !== 'string')) return no('Each opening period is text, such as Mo-Fr 09:00-17:00.');
-  const lines = typeof input === 'string' ? input.split(/\r?\n/) : (input as string[]);
+  // Periods written on one line are parted by semicolons, as the website writes them out.
+  const lines = typeof input === 'string' ? input.split(/\r?\n|;/) : (input as string[]);
   const out: string[] = [];
   for (const line of lines) {
     const c = checkOpeningHours(line);

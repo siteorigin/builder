@@ -119,6 +119,10 @@ describe('the site’s business details on its pages', () => {
     expect(s.site.identity).toMatchObject({ hoursNote: 'By appointment only' });
     expect(s.site.identity?.openingHours).toBeUndefined();
     expect(details(s)[3][0]).toBe('By appointment only');
+    // A note-only schedule follows a new note.
+    s = apply(s, identity({ hoursNote: 'Call to book a visit' }));
+    expect(details(s)[3][0]).toBe('Call to book a visit');
+    s = apply(s, identity({ hoursNote: 'By appointment only' }));
     // Periods again: the note stays with them, and clearing it leaves the periods.
     s = apply(s, identity({ openingHours: ['Tue-Sat 10am-4pm'] }));
     expect(details(s)[3][0]).toBe('Tuesday to Saturday, 10am – 4pm; By appointment only');
