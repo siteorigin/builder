@@ -174,6 +174,54 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
     }
   });
 
+  /** The address a link prints after itself: nothing on screen. */
+  const printedAddress = (site: Frame, link: string) =>
+    site.evaluate<Record<string, string>>(
+      `(() => { const s = getComputedStyle(document.querySelector('${link}'), '::after'); return { content: s.content, display: s.display, textTransform: s.textTransform, whiteSpace: s.whiteSpace }; })()`
+    );
+
+  it('prints an unpressed button as the content’s name and address, and a shown frame at its own size', async () => {
+    const cases = [
+      { props: { kind: 'map', ...PLACE, title: 'Our studio' }, root: 'map', link: '.so-map__directions', href: mapDirectionsUrl(readMap(PLACE)!) },
+      { props: { kind: 'embed', url: BOOKING, title: 'Our studio' }, root: 'embed', link: '.so-embed__open', href: BOOKING },
+      { props: { kind: 'embed', url: BOOKING, title: 'Our studio', size: 'fixed', height: 650 }, root: 'embed', link: '.so-embed__open', href: BOOKING, fixed: 650 }
+    ];
+    for (const { props, root, link, href, fixed } of cases) {
+      const { page, site, hosts } = await open(props);
+      try {
+        const frame = site.locator(`.so-${root}__frame`);
+        const height = async () => (await frame.boundingBox())!.height;
+        const onScreen = await height();
+        expect(onScreen).toBeGreaterThan(200);
+        if (fixed) expect(Math.round(onScreen)).toBe(fixed);
+        expect((await printedAddress(site, link)).content).toBe('none');
+        // A theme's capitals and unbroken lines would spoil an address typed from paper.
+        await site.addStyleTag({ content: '#app { text-transform: uppercase; white-space: nowrap; }' });
+        await page.emulateMedia({ media: 'print' });
+        const title = (await site.locator(`.so-${root}__title`).boundingBox())!;
+        expect(Math.abs((await height()) - title.height)).toBeLessThan(2);
+        expect(await site.locator(`.so-${root}__title`).isVisible()).toBe(true);
+        for (const part of ['icon', 'label', 'note']) expect(await site.locator(`.so-${root}__${part}`).isVisible()).toBe(false);
+        expect(await printedAddress(site, link)).toEqual({ content: `"${href}"`, display: 'block', textTransform: 'none', whiteSpace: 'normal' });
+        if (root === 'map') expect(await site.getByText(PLACE.address).isVisible()).toBe(true);
+        expect(hosts).toEqual([]);
+        // Content the visitor chose to show prints in its frame.
+        await page.emulateMedia({ media: 'screen' });
+        expect(await height()).toBe(onScreen);
+        await site.getByRole('button').click();
+        await expect.poll(() => frames(site)).toBe(1);
+        await site.frameLocator('iframe').getByRole('button', { name: 'Inside' }).waitFor();
+        const shown = await site.locator('iframe').boundingBox();
+        await page.emulateMedia({ media: 'print' });
+        expect(await site.locator('iframe').isVisible()).toBe(true);
+        expect(await site.locator('iframe').boundingBox()).toEqual(shown);
+        expect(await height()).toBe(onScreen);
+      } finally {
+        await page.close();
+      }
+    }
+  });
+
   it('frames embedded content sandboxed on a press, or at once when the placement says so', async () => {
     const pressed = await open({ kind: 'embed', url: BOOKING, title: 'Book a consultation' });
     try {
@@ -232,6 +280,11 @@ describe.skipIf(!browserInstalled)('the map and embed frames in a browser', () =
       expect(await frames(embed.site)).toBe(0);
       expect(await embed.site.getByText(/Loads from cal\.com on your published site/).count()).toBe(1);
       expect(embed.hosts).toEqual([]);
+      // Printed from the editor, the label is the content's only name, so it stays.
+      await embed.page.emulateMedia({ media: 'print' });
+      const label = (await embed.site.locator('.so-embed__label').boundingBox())!;
+      expect(Math.abs((await embed.site.locator('.so-embed__frame').boundingBox())!.height - label.height)).toBeLessThan(2);
+      expect(await embed.site.locator('.so-embed__note').isVisible()).toBe(false);
     } finally {
       await embed.page.close();
     }

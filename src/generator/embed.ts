@@ -301,6 +301,46 @@ export function embedFrameSvelte(instrument = false): string {
 		cursor: default;
 	}`
   }
+	/* Printed, a frame with nothing loaded in it (the button nobody pressed, or the name shown before the page runs) is
+	   only as tall as the content's name, whatever shape the placement gives it, and the link prints where it leads.
+	   Content that loaded keeps its frame. */
+	@media print {
+		.so-embed__frame:has(> .so-embed__show) {
+			aspect-ratio: auto !important;
+			height: auto !important;
+			min-height: 0;
+			border: 0;
+			background: none;
+		}
+		.so-embed__frame > .so-embed__show {
+			position: static;
+			height: auto;
+			overflow: visible;
+			align-items: flex-start;
+			padding: 0;
+			text-align: start;
+		}
+		${instrument ? '' : `.so-embed__icon,
+		.so-embed__label,
+		`}.so-embed__note {
+			display: none;
+		}
+		.so-embed__open {
+			display: block;
+			min-height: 0;
+		}
+		.so-embed__open::after {
+			content: attr(href);
+			display: block;
+			width: fit-content;
+			/* Typed from paper, so exactly as written and on as many lines as it takes, whatever the text around it does. */
+			text-transform: none;
+			white-space: normal;
+			overflow-wrap: anywhere;
+			direction: ltr;
+			unicode-bidi: isolate;
+		}
+	}
 </style>
 `;
 }

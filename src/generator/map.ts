@@ -303,6 +303,44 @@ export function mapFrameSvelte(instrument = false): string {
 	}`
       : ''
   }
+	/* Printed, a button nobody pressed has nothing to do: only the place's name is left of it, as tall as its words,
+	   over the address. The directions link prints where it leads. A map the visitor showed keeps its frame. */
+	@media print {
+		.so-map__frame:has(> .so-map__show) {
+			min-height: 0;
+			border: 0;
+			background: none;
+		}
+		.so-map__frame:has(> .so-map__show)::before {
+			content: none;
+		}
+		.so-map__frame > .so-map__show {
+			align-items: flex-start;
+			padding: 0;
+			text-align: start;
+		}
+		.so-map__icon,
+		.so-map__label,
+		.so-map__note {
+			display: none;
+		}
+		.so-map__directions {
+			display: block;
+			min-height: 0;
+		}
+		.so-map__directions::after {
+			content: attr(href);
+			display: block;
+			width: fit-content;
+			font-weight: 400;
+			/* Typed from paper, so exactly as written and on as many lines as it takes, whatever the text around it does. */
+			text-transform: none;
+			white-space: normal;
+			overflow-wrap: anywhere;
+			direction: ltr;
+			unicode-bidi: isolate;
+		}
+	}
 </style>
 `;
 }
