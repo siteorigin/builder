@@ -12,6 +12,7 @@ import sharp from 'sharp';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { VariantRequest } from '../../src/main/project/media-client';
 import type { ComponentDefinition, ElementNode, InstanceNode, ProjectState } from '@shared/types';
+import { SCHEMA_VERSION } from '@shared/types';
 import type { ComponentPackage } from '@shared/component-package';
 
 /** The media worker, run in this process by the code the real worker runs. */
@@ -38,7 +39,6 @@ const { validateState } = await import('@engine/validate');
 const { generateProject, effectiveTokens, defFile } = await import('@generator/index');
 const { resolvedCss } = await import('@shared/color-scheme');
 const { decodeComponentPackage } = await import('@shared/component-package');
-const { LATEST_SCHEMA_VERSION } = await import('@shared/migrations');
 const { importAsset, stopMediaWorker } = await import('../../src/main/project/assets');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage } = await import('../../src/main/project/component-package');
@@ -203,7 +203,7 @@ function landedInner(s: Session, defId: string): string {
 /** A package with one code component and the given source, as a hand-written file would be. */
 function codePackage(source: string, extra: Partial<ComponentPackage> = {}): string {
   const def = {
-    schemaVersion: 1,
+    schemaVersion: SCHEMA_VERSION,
     id: 'code.card-abcde',
     componentId: 'project.card',
     contractVersion: 1,
@@ -822,7 +822,7 @@ describe('component packages: export and import (#371)', () => {
       ['a reserved key', JSON.stringify(good).replace('"title":', '"__proto__":'), /reserved name "__proto__"/],
       ['no component it is for', JSON.stringify({ ...good, rootId: 'code.other-zzzzz' }), /component it is for is missing/],
       ['a definition twice', JSON.stringify({ ...good, definitions: [good.definitions[0], good.definitions[0]] }), /lists the component "code.card-abcde" twice/],
-      ['a newer document', JSON.stringify({ ...good, definitions: [{ ...good.definitions[0], schemaVersion: 999 }] }), /newer version of SiteOrigin Builder/],
+      ['a newer document', JSON.stringify({ ...good, definitions: [{ ...good.definitions[0], schemaVersion: 999 }] }), /its component “Card” is in format 999, from a newer version of SiteOrigin Builder\. This version reads only format 19/],
       ['a damaged image', JSON.stringify({ ...good, images: [{ id: 'a_x', name: 'X', mime: 'image/png', hash: 'f'.repeat(64), data: '%%%' }] }), /damaged/]
     ];
     for (const [what, text, message] of cases) await expect(readComponentPackage(writePackage(text)), what).rejects.toThrow(message);
@@ -1245,15 +1245,16 @@ describe('component packages: export and import (#371)', () => {
     for (const error of [undefined, {}, { code: 'SAVE_FAILED' }, { code: 'CONFLICT' }, { code: 'UPDATE_HELD' }]) expect(importRefusedUnsaved(error), JSON.stringify(error)).toBe(false);
   });
 
-  it('migrates an older package with the rest of the project’s migrations (engine)', async () => {
-    // A package saved in the first format: the pipeline stamps and upgrades it like any old document.
-    const text = codePackage(`<h3>Hi</h3>\n`);
-    const pkg = await readComponentPackage(writePackage(text));
-    expect(pkg.definitions[0].schemaVersion).toBe(LATEST_SCHEMA_VERSION);
-    const state: ProjectState = createStarterState('blank', 'Engine', false);
-    const prepared = { id: 'imp_abcdefgh', pkg, images: {} };
-    const r = applyOperations(state, [{ type: 'component.import', importId: 'imp_abcdefgh' }], { componentImport: prepared });
-    expect(r.state.components[r.results[0].definitionId as string]).toMatchObject({ name: 'Card', kind: 'code', owner: 'project' });
+  it('refuses a package made at another document format, naming both, and never upgrades it', async () => {
+    const good = JSON.parse(codePackage(`<h3>Hi</h3>\n`));
+    for (const found of [1, SCHEMA_VERSION - 1, SCHEMA_VERSION + 1]) {
+      // A shape the current format does not take either: the refusal still names the format.
+      const text = JSON.stringify({ ...good, definitions: [{ ...good.definitions[0], schemaVersion: found, parts: 'old' }] });
+      await expect(readComponentPackage(writePackage(text)), String(found)).rejects.toThrow(new RegExp(`is in format ${found}, .*reads only format ${SCHEMA_VERSION}`));
+    }
+    // A dependency of another format refuses the whole package.
+    const second = { ...good.definitions[0], id: 'code.other-zzzzz', name: 'Other', schemaVersion: SCHEMA_VERSION - 1 };
+    await expect(readComponentPackage(writePackage(JSON.stringify({ ...good, definitions: [good.definitions[0], second] })))).rejects.toThrow(/its component “Other” is in format 18/);
   });
 });
 

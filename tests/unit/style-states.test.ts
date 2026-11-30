@@ -11,7 +11,6 @@ import { validateOperation } from '@shared/ops';
 import type { ComponentDefinition, ElementNode, ElementRef, InstanceNode, LinkNode, ListItem, ProjectState, ResponsiveStyles } from '@shared/types';
 import { parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { MEDIA_QUERIES, STATE_STYLE_PROPS, flattenStates } from '@shared/styles';
-import { MIGRATIONS, migrateProject } from '@shared/migrations';
 import { createStarterState } from '@catalogue/starters';
 import { FOUNDATION_AUTHOR, projectDesign } from './fixtures/packs';
 import { P, item, prop } from '@catalogue/dsl';
@@ -540,22 +539,5 @@ describe('copying and detaching', () => {
     ]);
     rejects(() => applyOperations(s, [{ type: 'component.detachInstance', owner: owner(s), nodeId: g.id } as EditOperation]), /hover, selected, focus or pressed styles/);
     expect(cardGrid(s).id).toBe(g.id);
-  });
-});
-
-describe('the document format', () => {
-  it('marks state rules with a version-only step, so an older editor opens such a project read-only', () => {
-    // The step upgrades format 9 to 10; the entry address step after it (10 to 11) only changes the version too, and so
-    // do the collection layout step (11 to 12) for a project without collections and the entry article step (12 to 13).
-    const from = MIGRATIONS.findIndex((m) => m.id === 'style-states') + 1;
-    expect(from).toBe(9);
-    const s = styledBox();
-    const docs = (p: ProjectState) => [p.manifest, p.site, p.tokens, p.assets, p.themeLock, ...Object.values(p.pages), ...Object.values(p.components)];
-    for (const d of docs(s)) d.schemaVersion = from;
-    const before = structuredClone(s);
-    const out = migrateProject(s)!;
-    expect(out.applied).toEqual(['style-states', 'entry-addresses', 'collection-templates', 'entry-articles', 'repeat-filters', 'style-strength', 'color-schemes', 'managed-overlays', 'project-brief', 'divider-shapes']);
-    const unversioned = (p: ProjectState) => JSON.parse(JSON.stringify({ ...p, themeLock: undefined }, (k, v) => (k === 'schemaVersion' ? undefined : v)));
-    expect(unversioned(out.state)).toEqual(unversioned(before));
   });
 });

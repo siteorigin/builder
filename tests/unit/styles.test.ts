@@ -3,7 +3,6 @@ import { SCHEMA_VERSION, type InstanceNode, type LinkNode, type ProjectState, ty
 import { validateOperation, type EditOperation } from '@shared/ops';
 import { tokenUsageCounts } from '@engine/tokens';
 import { validateState } from '@engine/validate';
-import { MIGRATIONS } from '@shared/migrations';
 import { COLUMN_START_DECL, STYLE_PROPS, STYLE_PROP_MAP, gridTemplateShares, isStateStyleProp, pairSidesOverridden, parseCustomCss, parseRowSize, styleFallbackCss, styleSetFor, styleToCss, validateStyleValue, wideOnlyStyle } from '@shared/styles';
 import { createStarterState } from '@catalogue/starters';
 import { getTheme } from '@catalogue/index';
@@ -1040,18 +1039,6 @@ describe('see-through site colors (#353)', () => {
 });
 
 describe('the document format for see-through colors and backdrop blur (#353)', () => {
-  it('marks them with a version-only step, so an older editor opens such a project read-only', () => {
-    const step = MIGRATIONS.find((m) => m.id === 'style-strength')!;
-    expect(step).toBeDefined();
-    expect(MIGRATIONS.indexOf(step) + 2).toBe(15);
-    expect(MIGRATIONS.indexOf(step)).toBe(MIGRATIONS.findIndex((m) => m.id === 'repeat-filters') + 1);
-    expect(SCHEMA_VERSION).toBe(MIGRATIONS.length + 1);
-    const s = fresh();
-    const out = structuredClone(s);
-    step.migrate(out as never, () => true);
-    expect(out).toEqual(s);
-  });
-
   it('reports a strength or a blur the stylesheet would write nothing for, by the node and property', () => {
     const s = fresh();
     const hero = instanceOf(s, 'hero.split');

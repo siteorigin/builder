@@ -23,7 +23,6 @@ import { getTheme } from '@catalogue/index';
 import { P, eq, ne, prop, uiState, type ComponentSpec } from '@catalogue/dsl';
 import { FOUNDATION_AUTHOR, foundationDesign } from './fixtures/packs';
 import { MODEL_BINDING, OPERATION_SCHEMAS, validateOperation } from '@shared/ops';
-import { MIGRATIONS, migrateProject } from '@shared/migrations';
 import { SCHEMA_VERSION } from '@shared/types';
 import { OP_REACH } from '@agent/scope';
 import { toolDefinitions } from '@agent/tools';
@@ -1496,39 +1495,10 @@ describe('copies and conversions', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Format and the assistant
+// The assistant
 // ---------------------------------------------------------------------------
 
-describe('the document format and the assistant', () => {
-  it('marks the format with a version-only step, so an older editor opens a project with state read-only', () => {
-    // The step upgrades format 8 to 9; the style state (9 to 10) and entry address (10 to 11) steps after it only
-    // change the version too, as the collection layout step (11 to 12) does for a project without collections, and so
-    // do the entry article (12 to 13), repeat filter (13 to 14), style strength (14 to 15), color scheme (15 to 16), managed overlay (16 to 17), project brief (17 to 18) and divider shape (18 to 19) steps.
-    const from = MIGRATIONS.findIndex((m) => m.id === 'ui-state') + 1;
-    expect(from).toBe(8);
-    expect(MIGRATIONS.slice(from).map((m) => m.id)).toEqual(['style-states', 'entry-addresses', 'collection-templates', 'entry-articles', 'repeat-filters', 'style-strength', 'color-schemes', 'managed-overlays', 'project-brief', 'divider-shapes']);
-    expect(SCHEMA_VERSION).toBe(MIGRATIONS.length + 1);
-    const s = fresh();
-    const { def } = billingDef(s);
-    place(s, def);
-    const docs = (p: ProjectState) => [p.manifest, p.site, p.tokens, p.assets, p.themeLock, ...Object.values(p.pages), ...Object.values(p.components)];
-    for (const d of docs(s)) d.schemaVersion = from;
-    // The step itself changes nothing in the documents.
-    const stepped = structuredClone(s);
-    MIGRATIONS[from - 1].migrate(stepped, () => true);
-    expect(stepped).toEqual(s);
-    const before = structuredClone(s);
-    const out = migrateProject(s)!.state;
-    // Every document is as it was apart from its version, and the theme lock it keeps truthful.
-    const unversioned = (p: ProjectState) => JSON.parse(JSON.stringify({ ...p, themeLock: undefined }, (k, v) => (k === 'schemaVersion' ? undefined : v)));
-    expect(unversioned(out)).toEqual(unversioned(before));
-    expect(docs(out).every((d) => d.schemaVersion === SCHEMA_VERSION)).toBe(true);
-    // Nothing else changes: state stays as written, and no component gains a state it did not have.
-    expect(out.components[def.id].state).toEqual(def.state);
-    expect(Object.values(out.components).filter((d) => 'state' in d).map((d) => d.id)).toEqual([def.id]);
-    expect(errors(out)).toEqual([]);
-  });
-
+describe('state and the assistant', () => {
   it('classifies the state operations and offers them to a run that may change a design, now that generated buttons work', () => {
     const types = ['component.setState', 'component.removeState', 'node.setStateAction'] as const;
     for (const t of types) expect(Object.hasOwn(OPERATION_SCHEMAS, t)).toBe(true);
