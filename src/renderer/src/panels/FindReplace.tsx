@@ -75,7 +75,8 @@ export function openContentMatch(field: ContentField, text?: PostTextAt): Promis
   const openContent = (frame: number) => (frame === 1 || frame === 12) && openSection(section);
   const { reveal, focus, table } = target;
   // A copy editor's Inspector has no table editor: the table's element is selected, and that is all.
-  if (table && !copyGrant(s.snapshot)) {
+  if (table && copyGrant(s.snapshot)) return;
+  if (table) {
     // A cell's value in the grid opens its row with the cell's field focused; a column's name is in the Columns list.
     const at = () => {
       const editor = panel()?.querySelector(`[data-table="${CSS.escape(table.prop)}"]`);

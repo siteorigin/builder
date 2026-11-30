@@ -114,6 +114,22 @@ describe('a copy editor’s Find and replace (#2189)', () => {
     expect(guestBatchProblem(s, defaultPlan(s, ms, 'Birch'), 'copy-editor', grant)).toBeNull();
   });
 
+  it('lets a copy editor remove a whole paragraph of rich text that keeps others', () => {
+    let { s, owner, grant } = setup();
+    const r = applyOperations(s, [{ type: 'node.insert', owner, parentId: null, primitive: 'richtext' }]);
+    const rich = r.results[0].nodeId as string;
+    s = applyOperations(r.state, [{ type: 'node.setContent', owner, nodeId: rich, field: 'text', value: 'Quill\n\nHours vary.' }]).state;
+    const ms = guestMatches(s, findContent(s, 'Quill'), 'copy-editor', grant);
+    expect(ms.filter((m) => !m.blocked)).toHaveLength(1);
+    const plan = defaultPlan(s, ms, '');
+    expect(guestBatchProblem(s, plan, 'copy-editor', grant)).toBeNull();
+    const after = applyOperations(s, plan.operations).state;
+    expect(copyEditorBatchProblem(s, after, plan.operations)).toBeNull();
+    // Emptied whole, it would be the host's to refuse.
+    const whole = applyOperations(s, [{ type: 'node.setContent', owner, nodeId: rich, field: 'text', value: 'Quill' }]).state;
+    expect(guestBatchProblem(whole, defaultPlan(whole, guestMatches(whole, findContent(whole, 'Quill'), 'copy-editor', grant), ''), 'copy-editor', grant)).toBe(COPY_CLEARS);
+  });
+
   it('keeps which matches are its own while editing is paused', () => {
     const { s, grant } = setup();
     const found = findContent(s, 'Acme');
