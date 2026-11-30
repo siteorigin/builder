@@ -261,6 +261,60 @@ describe('reading a folder of Markdown posts', () => {
     expect(readFrontmatter('No settings').body).toBe('No settings');
   });
 
+  it('reads lists written over several lines, with trailing commas and comments (#2181)', () => {
+    const toml = readFrontmatter('+++\ntags = [ # the topics\n  "hugo",\n  # another\n  "a ] # b", # said\n  \'c\',\n]\ncategories = [\n"News"]\ndraft = true\n+++\nB');
+    expect(toml).toEqual({ data: { tags: ['hugo', 'a ] # b', 'c'], categories: ['News'], draft: true }, problems: [], unreadable: [], body: 'B' });
+    const yaml = readFrontmatter('---\ntags: [\n  hugo,  # said\n  # another\n  "static, sites",\n  C#,\n  it\'s,\n]\nkeywords: [a,\n  b]\ndraft: true\n---\nB');
+    expect(yaml).toEqual({ data: { tags: ['hugo', 'static, sites', 'C#', "it's"], keywords: ['a', 'b'], draft: true }, problems: [], unreadable: [], body: 'B' });
+  });
+
+  it('reads TOML text written over several lines (#2181)', () => {
+    const fm = readFrontmatter('+++\nsummary = """\nA "quoted"\\tword, \\\n    run on.\n[not a table]\ndraft = false\n""" # said\nnote = \'\'\'\nC:\\new\n# kept\n\'\'\'\none = """in "quotes\\""""\ndraft = true\n+++\nB');
+    expect(fm).toEqual({ data: { summary: 'A "quoted"\tword, run on.\n[not a table]\ndraft = false\n', note: 'C:\\new\n# kept\n', one: 'in "quotes"', draft: true }, problems: [], unreadable: [], body: 'B' });
+  });
+
+  it('never takes a draft setting from inside, or loses one after, a value that is never closed (#2181)', () => {
+    // A setting where an item should be, or the end of the settings: neither list is closed, whatever follows.
+    for (const text of ['+++\ntags = [\n"a",\ndraft = false\n]\n+++\n', '+++\ntags = [[\ndraft = false\n]]\n+++\n', '+++\ntags = [\n"a",\n+++\n', '---\ntags: [a,\ndraft: false,\n---\n', '---\ntags: [a,\nother: value\n]\n---\n', '+++\ntags = {\ndraft = false\n]\n+++\n']) {
+      const fm = readFrontmatter(text);
+      expect([fm.data, fm.unreadable], text).toEqual([{}, ['tags', 'draft', 'published']]);
+    }
+    const words = readFrontmatter('+++\nsummary = """\ndraft = false\n+++\n');
+    expect(words.data.draft).toBeUndefined();
+    expect(words.unreadable).toEqual(expect.arrayContaining(['summary', 'draft']));
+  });
+
+  it('consumes a value over several lines that it does not keep (#2181)', () => {
+    const dotted = readFrontmatter('+++\nparams.example = """\n[example]\ndraft = false\n"""\ndraft = true\n+++\n');
+    expect([dotted.data, dotted.unreadable]).toEqual([{ draft: true }, ['params']]);
+    const nested = readFrontmatter('+++\nmatrix = [\n  [1, 2],\n  ["]"],\n]\ndraft = true\n+++\n');
+    expect([nested.data, nested.unreadable]).toEqual([{ draft: true }, ['matrix']]);
+    const twice = readFrontmatter('+++\ntitle = "a"\ntitle = """\ndraft = false\n"""\n+++\n');
+    expect([twice.data, twice.problems]).toEqual([{ title: 'a' }, ['line 3: title is given twice']]);
+    expect(readFrontmatter('+++\nfour = """"a""""\nfive = \'\'\'b\'\'\'\'\'\n+++\n').data).toEqual({ four: '"a"', five: "b''" });
+  });
+
+  it('keeps the draft setting around quotes, tags and tables inside a value (#2181)', () => {
+    for (const value of ['[\n  """\ndraft = false\n[example]\n""",\n]', '[\n  { label = "]" },\n  [1, 2],\n]', '{ lines = [\n  [1, 2],\n] }', '{ example = """\n[hidden]\n""" }', '{\n  a = 1,\n}']) {
+      expect(readFrontmatter(`+++\nmeta = ${value}\ndraft = true\n+++\n`).data, value).toEqual({ draft: true });
+    }
+    expect(readFrontmatter('+++\nmeta = { outer."{key" = "text" }\ndraft = true\nother."}key" = 1\n+++\n').data).toEqual({ draft: true });
+    expect(readFrontmatter('+++\nsummary = """a\u2028b\n[example]\n"""\ndraft = true\n+++\n').data.draft).toBe(true);
+    expect(readFrontmatter('+++\ndraft = {}\n+++\n').unreadable).toEqual(['draft']);
+    for (const name of ['1', '""', '"a\\"b"']) expect(readFrontmatter(`+++\n${name} = """\n[example]\n"""\ndraft = true\n+++\n`).data, name).toEqual({ draft: true });
+    expect(readFrontmatter('+++\nsummary = """before \\""" after"""\ntags = [\n  "a",# ] said\n  "b",\n]# closing\n+++\n').data).toEqual({ summary: 'before """ after', tags: ['a', 'b'] });
+    expect(readFrontmatter('---\ntags: ["a\\" ]", \'it\'\'s ] # fine\', !!str "c [ d"]\ndraft: true\ntail: g]\n---\n').data).toMatchObject({ tags: ['a" ]', "it's ] # fine", 'c [ d'], draft: true });
+    // An anchored item is not read, and its quoted bracket still is not the list's.
+    expect(readFrontmatter('---\ntags: [&e "f ["]\ndraft: true\ntail: g]\n---\n').data).toEqual({ draft: true, tail: 'g]' });
+    const odd = readFrontmatter('+++\npublished = """2025-04-12""" junk\n+++\n');
+    expect([odd.data, odd.unreadable]).toEqual([{}, ['published']]);
+  });
+
+  it('reads a YAML list opening on the line after its name (#2181)', () => {
+    const fm = readFrontmatter('---\ntags:\n  # said\n\n  [\n    hugo,\n    "static-sites",\n  ]\n  # labels\ndraft: true\n---\n');
+    expect(fm).toEqual({ data: { tags: ['hugo', 'static-sites'], draft: true }, problems: [], unreadable: [], body: '' });
+  });
+
   it('reads the Markdown posts use', () => {
     expect(markdownToHtml('Para *em* and __strong__ and snake_case_name.\n\n- a\n  - nested\n- b\n\n```\n<b>code</b>\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |')).toBe(
       '<p>Para <em>em</em> and <strong>strong</strong> and snake_case_name.</p>\n<ul><li>a\n<ul><li>nested</li></ul></li><li>b</li></ul>\n<pre>&lt;b&gt;code&lt;/b&gt;</pre>\n<table><thead><tr><th>A</th><th>B</th></tr></thead><tbody><tr><td>1</td><td>2</td></tr></tbody></table>'
@@ -1899,6 +1953,19 @@ describe('second review: drafts, sizes and links read as written', () => {
       ['Quoted', true],
       ['Text', true]
     ]);
+  });
+
+  it('keeps the tags and summary written over several lines, and a draft after them a draft (#2181)', async () => {
+    const source = await readMarkdownFolder(
+      mdFolder({
+        'hugo.md': '+++\ntitle = "Hugo"\ndate = 2025-04-12\nsummary = """\nA multi-line summary written in standard TOML.\n"""\ntags = [\n  "hugo",\n  "static-sites",\n]\n+++\nText',
+        'kept.md': '+++\ntitle = "Kept"\ndate = 2025-04-11\nparams.example = """\n[example]\ndraft = false\n"""\ndraft = true\n+++\nText'
+      }),
+      {}
+    );
+    const [hugo, kept] = [...source.posts].sort((a, b) => a.title.localeCompare(b.title));
+    expect(hugo).toMatchObject({ title: 'Hugo', draft: false, excerpt: 'A multi-line summary written in standard TOML.', tags: [{ label: 'hugo' }, { label: 'static-sites' }], notes: [] });
+    expect([kept.title, kept.draft]).toEqual(['Kept', true]);
   });
 
   it('reads many settings it passes over in one pass', () => {

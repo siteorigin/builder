@@ -5,7 +5,8 @@
  *
  * Only the common subset is read: headings, paragraphs, quotes, lists (task lists among them), code, tables, links,
  * pictures, bold, italic and strikethrough,
- * and in frontmatter plain values, quoted text, true/false, dates and lists of words. Anything else in frontmatter
+ * and in frontmatter plain values, quoted text, true/false, dates and lists of words (a list in brackets, and TOML's
+ * text in triple quotes, over as many lines as they take). Anything else in frontmatter
  * (nested settings, anchors) is passed over; a value the import needs that it cannot read is reported.
  */
 import { decodeEntities } from './html';
@@ -27,7 +28,9 @@ export interface Frontmatter {
 // ---------------------------------------------------------------------------
 
 function unquoteDouble(s: string): string {
-  return s.replace(/\\(u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)/g, (_m, e: string) => {
+  return s.replace(/\\([ \t]*\n[ \t\n]*|u[0-9a-fA-F]{4}|x[0-9a-fA-F]{2}|.)/g, (_m, e: string) => {
+    // A backslash ending a line (TOML) joins it to the next words.
+    if (e.includes('\n')) return '';
     if (e[0] === 'u' || (e[0] === 'x' && e.length > 1)) return String.fromCharCode(parseInt(e.slice(1), 16));
     return ({ n: '\n', t: '\t', r: '', '0': '', '"': '"', '\\': '\\', '/': '/' } as Record<string, string>)[e] ?? e;
   });
@@ -60,9 +63,106 @@ function scalar(raw: string): string | boolean | null {
   return plain;
 }
 
-/** A list written on one line: `[a, "b c", 'd']`. */
+/** A setting's name the import keeps. */
+const TOML_NAME = /^(?:[A-Za-z_][\w-]*|"[^"]+"|'[^']+')$/;
+/** A TOML line giving a value: its name, as TOML allows one (dotted, a number, empty quotes), and what follows the `=`. */
+const TOML_SETTING = /^((?:[\w-]+|"(?:[^"\\]|\\.)*"|'[^']*')(?:\s*\.\s*(?:[\w-]+|"(?:[^"\\]|\\.)*"|'[^']*'))*)\s*=\s*(.*)$/s;
+/** A YAML line at the settings' own margin that gives a setting. */
+const YAML_SETTING = /^[A-Za-z_][\w-]*\s*:(\s|$)/;
+
+/** The line a value running over several lines ends on, and what it holds: null when that could not be read. */
+type Span = { value: string | null; end: number };
+
+/**
+ * A value in brackets, `start` opening it on line `at`: put on one line, its comments gone. Brackets and `#` inside
+ * quotes are words. Null when it is never closed, a setting met where an item should be among those cases: a later
+ * bracket can't be trusted to be its own.
+ */
+function bracketed(lines: string[], at: number, start: string, toml: boolean): Span | null {
+  const parts: string[] = [];
+  // The brackets still open, innermost last.
+  const open: string[] = [];
+  let quote = '';
+  // The last mark that was not space: a quote opens text only where an item can begin.
+  let last = '';
+  for (let k = at; k < lines.length; k++) {
+    const s = (k === at ? start : lines[k]).trim();
+    // A TOML inline table holds settings of its own; a list never does.
+    if (k > at && !quote && (toml ? open.at(-1) === '[' && TOML_SETTING.test(s) : YAML_SETTING.test(lines[k]))) return null;
+    let j = 0;
+    for (; j < s.length; j++) {
+      const c = s[j];
+      if (quote) {
+        if (c === '\\' && quote[0] === '"') j++;
+        else if (!toml && quote === "'" && s.startsWith("''", j)) j++;
+        else if (s.startsWith(quote, j)) {
+          j += quote.length - 1;
+          quote = '';
+          last = c;
+        }
+        continue;
+      }
+      if (c === '#' && (toml || !j || /\s/.test(s[j - 1]))) break;
+      if (/\s/.test(c)) continue;
+      // A YAML tag or anchor comes before an item, which a quote may still open.
+      if (!toml && (c === '!' || c === '&') && '[{,:'.includes(last)) {
+        while (j + 1 < s.length && !/[\s,[\]{}]/.test(s[j + 1])) j++;
+        continue;
+      }
+      // TOML has no plain words, so any quote of its opens text, a quoted name after a dot among them.
+      if ((c === '"' || c === "'") && (toml || '[{,:'.includes(last))) {
+        quote = toml && s.startsWith(c.repeat(3), j) ? c.repeat(3) : c;
+        j += quote.length - 1;
+        continue;
+      }
+      if (c === '[' || c === '{') open.push(c);
+      else if (c === ']' || c === '}') {
+        // A bracket closing the other kind: where the value ends can't be told.
+        if (open.pop() !== (c === ']' ? '[' : '{')) return null;
+        if (!open.length) {
+          const rest = s.slice(j + 1).trim();
+          parts.push(s.slice(0, j + 1), rest.startsWith('#') ? '' : rest);
+          return { value: parts.filter(Boolean).join(' '), end: k };
+        }
+      }
+      last = c;
+    }
+    parts.push(s.slice(0, j).trim());
+    // In TOML only text in triple quotes goes on past its line.
+    if (toml && quote.length === 1) quote = '';
+  }
+  return null;
+}
+
+/**
+ * TOML text in triple quotes, `start` (opening with them) being what follows its setting on line `at`. A line break
+ * right after the opening is not part of it, and up to two quotes before the closing three are. Null when never closed.
+ */
+function tripleQuoted(lines: string[], at: number, start: string): Span | null {
+  const mark = start.slice(0, 3);
+  const parts: string[] = [];
+  for (let k = at; k < lines.length; k++) {
+    const s = k === at ? start.slice(3) : lines[k];
+    for (let j = 0; j < s.length; j++) {
+      if (s[j] === '\\' && mark === '"""') j++;
+      else if (s.startsWith(mark, j)) {
+        let n = 3;
+        while (n < 5 && s[j + n] === mark[0]) n++;
+        parts.push(s.slice(0, j + n - 3));
+        const rest = s.slice(j + n).trim();
+        if (rest && !rest.startsWith('#')) return { value: null, end: k };
+        const text = parts.join('\n').replace(/^\n/, '');
+        return { value: mark === '"""' ? unquoteDouble(text) : text, end: k };
+      }
+    }
+    parts.push(s);
+  }
+  return null;
+}
+
+/** A list in brackets, on one line: `[a, "b c", 'd']`. A list or table inside it is not read. */
 function flowList(raw: string): string[] | null {
-  const v = raw.trim().replace(/\s+#[^\]]*$/, '');
+  const v = raw.trim();
   if (!v.startsWith('[') || !v.endsWith(']')) return null;
   const inner = v.slice(1, -1).trim();
   if (!inner) return [];
@@ -70,7 +170,7 @@ function flowList(raw: string): string[] | null {
   const re = /\s*("(?:[^"\\]|\\.)*"|'(?:[^']|'')*'|[^,]*)\s*(,|$)/gy;
   let m: RegExpExecArray | null;
   while (re.lastIndex < inner.length && (m = re.exec(inner))) {
-    const item = scalar(m[1]);
+    const item = m[1].startsWith('[') ? null : scalar(m[1]);
     if (item === null || typeof item === 'boolean') return null;
     if (item) out.push(item);
     if (!m[2]) break;
@@ -85,6 +185,15 @@ const keyName = (k: string) => (k.startsWith('"') ? unquoteDouble(k.slice(1, -1)
 
 /** The setting a line that could not be read seems to name: never taken from it, and never guessed either. */
 const namedIn = (line: string) => /^\s*(?:-\s+)?["']?([A-Za-z_][\w-]*)/.exec(line)?.[1]?.toLowerCase();
+
+/**
+ * A value opened and never closed: where the settings after it start can't be told, a draft setting among them
+ * included, so none of them is read.
+ */
+function neverClosed(key: string, kind: 'list' | 'value', at: number, problems: string[], unreadable: Set<string>): void {
+  problems.push(`line ${at}: ${key} holds a ${kind} that could not be read`);
+  for (const k of [key, 'draft', 'published']) unreadable.add(k);
+}
 
 function readYaml(raw: string[], first: number): Read {
   const data: Record<string, FrontValue> = {};
@@ -104,16 +213,35 @@ function readYaml(raw: string[], first: number): Read {
       continue;
     }
     const key = keyName(m[1]);
+    const at = first + i;
+    const raw = m[2] ?? '';
+    // A list in brackets is read to where it closes, so none of its lines is taken for a setting. It may open on the
+    // line after its name, as formatters wrap a long one.
+    let from = i;
+    if (!raw.trim()) {
+      let next = i + 1;
+      while (next < lines.length && (!lines[next].trim() || /^\s*#/.test(lines[next]))) next++;
+      if (/^\s+\[/.test(lines[next] ?? '')) from = next;
+    }
+    const opening = (from === i ? raw : lines[from]).trim();
+    let list: Span | null = null;
+    if (opening.startsWith('[')) {
+      list = bracketed(lines, from, opening, false);
+      if (!list) {
+        neverClosed(key, 'list', at, problems, unreadable);
+        break;
+      }
+      i = list.end;
+    }
     if (Object.hasOwn(data, key) || unreadable.has(key)) {
-      problems.push(`line ${first + i}: ${key} is given twice`);
+      problems.push(`line ${at}: ${key} is given twice`);
       unreadable.add(key);
       continue;
     }
-    const raw = m[2] ?? '';
     // An indented block after an empty value: a list of items, a block of text, or nested settings (not read).
     const block: string[] = [];
     // Only an empty value or a block marker (| or >) has lines of its own after it; any other line is read for itself.
-    if (!raw.trim() || /^[|>][+-]?$/.test(raw.trim())) while (i + 1 < lines.length && (/^\s/.test(lines[i + 1]) || !lines[i + 1].trim() || /^- /.test(lines[i + 1]))) block.push(lines[++i]);
+    if (!list && (!raw.trim() || /^[|>][+-]?$/.test(raw.trim()))) while (i + 1 < lines.length && (/^\s/.test(lines[i + 1]) || !lines[i + 1].trim() || /^- /.test(lines[i + 1]))) block.push(lines[++i]);
     while (block.length && !block[block.length - 1].trim()) block.pop();
     if (!raw.trim() && block.length) {
       if (block.every((l) => !l.trim() || /^\s*- /.test(l) || /^\s*-$/.test(l))) {
@@ -130,10 +258,10 @@ function readYaml(raw: string[], first: number): Read {
       data[key] = raw.trim()[0] === '>' ? text.join(' ').trim() : text.join('\n').trim();
       continue;
     }
-    const list = raw.trim().startsWith('[') ? flowList(raw) : undefined;
-    if (list !== undefined) {
-      if (list) data[key] = list;
-      else (problems.push(`line ${first + i}: ${key} holds a list that could not be read`), unreadable.add(key));
+    if (list) {
+      const items = flowList(list.value ?? '');
+      if (items) data[key] = items;
+      else (problems.push(`line ${at}: ${key} holds a list that could not be read`), unreadable.add(key));
       continue;
     }
     const v = scalar(raw);
@@ -152,29 +280,43 @@ function readToml(lines: string[], first: number): Read {
     if (!line || line.startsWith('#')) continue;
     // A table: everything after it belongs to it, not to the post's own settings.
     if (line.startsWith('[')) break;
-    const m = /^([A-Za-z_][\w-]*|"[^"]+"|'[^']+')\s*=\s*(.*)$/.exec(line);
-    if (!m) {
-      problems.push(`line ${first + i}: “${line.slice(0, 40)}” is not a setting`);
+    const at = first + i;
+    const m = TOML_SETTING.exec(lines[i].trimStart());
+    const name = m && TOML_NAME.test(m[1]) ? keyName(m[1]) : null;
+    const raw = m?.[2] ?? '';
+    // A value over several lines is read to where it closes (a dotted name's too, though it is not kept), so none of
+    // its lines is taken for a setting or a table.
+    // An inline table is read to its end the same way, and not kept.
+    const kind = raw.startsWith('[') ? 'list' : /^(\{|"""|''')/.test(raw) ? 'value' : null;
+    let span: Span | null = null;
+    if (kind) {
+      span = kind === 'list' || raw.startsWith('{') ? bracketed(lines, i, raw, true) : tripleQuoted(lines, i, raw);
+      if (!span) {
+        neverClosed(name ?? namedIn(line) ?? 'a setting', kind, at, problems, unreadable);
+        break;
+      }
+      i = span.end;
+    }
+    if (name === null) {
+      problems.push(`line ${at}: “${line.slice(0, 40)}” is not a setting`);
       const k = namedIn(line);
       if (k) unreadable.add(k);
       continue;
     }
-    const key = keyName(m[1]);
-    if (Object.hasOwn(data, key) || unreadable.has(key)) {
-      problems.push(`line ${first + i}: ${key} is given twice`);
-      unreadable.add(key);
+    if (Object.hasOwn(data, name) || unreadable.has(name)) {
+      problems.push(`line ${at}: ${name} is given twice`);
+      unreadable.add(name);
       continue;
     }
-    const raw = m[2];
-    if (raw.trim().startsWith('[')) {
-      const list = flowList(raw);
-      if (list) data[key] = list;
-      else (problems.push(`line ${first + i}: ${key} holds a list that could not be read`), unreadable.add(key));
+    if (span) {
+      const value = kind === 'list' ? flowList(span.value ?? '') : raw.startsWith('{') ? null : span.value;
+      if (value !== null) data[name] = value;
+      else (problems.push(`line ${at}: ${name} holds a ${kind} that could not be read`), unreadable.add(name));
       continue;
     }
     const v = /^(true|false)\b/.test(raw.trim()) ? raw.trim().startsWith('true') : scalar(raw);
-    if (v === null) (problems.push(`line ${first + i}: ${key} holds a value that could not be read`), unreadable.add(key));
-    else data[key] = v;
+    if (v === null) (problems.push(`line ${at}: ${name} holds a value that could not be read`), unreadable.add(name));
+    else data[name] = v;
   }
   return { data, problems, unreadable: [...unreadable] };
 }
