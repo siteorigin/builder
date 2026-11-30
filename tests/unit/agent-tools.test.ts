@@ -1063,11 +1063,13 @@ describe('update_site_brand', () => {
   describe('the font library’s families (#2284)', () => {
     const NOTICE = 'Copyright The Authors\n\nSIL Open Font License, Version 1.1';
     /** The main process's import, as a run reaches it: each family's file lands as one of the run's own changes. */
-    const fontLibrary = (session: ProjectSession, added: string[]) => ({
+    const fontLibrary = (session: ProjectSession, added: string[], kept: Record<string, string> = {}) => ({
       fontLibrary: () => ({
         add: async (runId: string, id: string) => {
           added.push(id);
           const f = FONT_LIBRARY.find((x) => x.id === id)!;
+          // Files the project already has under a name of the author's own: the importer adds nothing and answers with it.
+          if (kept[id]) return { ok: true, family: kept[id], stack: projectFontStack(session.state, kept[id]), ops: [] };
           const asset = { id: `font_${id.replace(/-/g, '_')}`, name: f.name, file: `static/assets/${id}-latin-1a2b3c4d.woff2`, mime: 'font/woff2', bytes: 1000, hash: `hash-${id}`, kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family: f.name, weight: '400', style: 'normal' as const, category: f.category }, fontSource: { package: f.package, license: 'OFL-1.1', notice: NOTICE } };
           const op: EditOperation = { type: 'asset.add', asset };
           const r = await session.apply({ operations: [op] }, { label: `Add ${f.name}`, source: 'ai', runId, history: false, fontLibrary: true });
@@ -1076,7 +1078,7 @@ describe('update_site_brand', () => {
       })
     });
     const holder: { session?: ProjectSession } = {};
-    const withLibrary = (added: string[]) => ({ fontLibrary: () => fontLibrary(holder.session!, added).fontLibrary() });
+    const withLibrary = (added: string[], kept: Record<string, string> = {}) => ({ fontLibrary: () => fontLibrary(holder.session!, added, kept).fontLibrary() });
 
     it('offers the shipped families as brand fonts, adds the ones chosen, and sets the fonts to them, undone in one step', async () => {
       const added: string[] = [];
@@ -1114,8 +1116,29 @@ describe('update_site_brand', () => {
       const { session, adapter, run } = await setup([() => [call('b1', 'update_site_brand', { headingFont: 'Outfit' })], () => finish()]);
       await run('Outfit headings');
       const r = lastResult(adapter.requests[1]);
-      expect(r.error.details.fields).toEqual([{ field: 'headingFont', message: expect.stringMatching(/Outfit is in the font library but not in this project yet, and this request cannot add fonts/) }]);
+      expect(r.error.details.fields).toEqual([{ field: 'headingFont', message: 'Outfit is in the font library but not in this project yet, and this request cannot add fonts. Choose an installed font, or ask the user to add Outfit from the font picker in Site styles.' }]);
       expect(session.state.tokens.overrides).toEqual({});
+    });
+
+    it('sets a font to the name the project already gives the family’s files, and says only what it added', async () => {
+      const added: string[] = [];
+      const face = { id: 'house', name: 'House Serif', file: 'static/assets/house-1a2b3c4d.woff2', mime: 'font/woff2', bytes: 1000, hash: 'hash-house', kind: 'font' as const, createdAt: '2026-01-01T00:00:00.000Z', font: { family: 'House Serif', weight: '400', style: 'normal' as const, category: 'serif' as const } };
+      const { session, adapter, run } = await setup([() => [call('b1', 'update_site_brand', { headingFont: 'EB Garamond', bodyFont: 'Manrope' })], () => finish()], {}, 'business', (s) => void (s.assets.assets.house = face), withLibrary(added, { 'eb-garamond': 'House Serif' }));
+      holder.session = session;
+      await run('EB Garamond headings, Manrope body');
+      expect(added).toEqual(['eb-garamond', 'manrope']);
+      expect(session.state.tokens.overrides['font.display']).toBe("'House Serif', Georgia, 'Times New Roman', serif");
+      expect(lastResult(adapter.requests[1])).toMatchObject({ ok: true, fontsAdded: ['Manrope'] });
+    });
+
+    it('adds nothing for a batch sent on an old revision', async () => {
+      const added: string[] = [];
+      const { session, adapter, run } = await setup([() => [call('a1', 'apply_operations', { expectedRevision: session.revision - 1, operations: [{ type: 'token.set', tokenId: 'font.body', value: "'Outfit', sans-serif" }] })], () => finish()], {}, 'business', undefined, withLibrary(added));
+      holder.session = session;
+      await run('Outfit body text');
+      expect(lastResult(adapter.requests[1]).error).toMatchObject({ code: 'STALE_REVISION' });
+      expect(added).toEqual([]);
+      expect(Object.values(session.state.assets.assets).some((a) => a.kind === 'font')).toBe(false);
     });
 
     it('adds the shipped families a font style’s stack names, fallbacks too, before the batch applies on the revision it was sent on', async () => {

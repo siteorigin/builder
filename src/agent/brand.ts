@@ -65,11 +65,11 @@ export type BrandArgs = z.infer<typeof BRAND_ARGS>;
  * general tool set stays inside the room its window keeps for reads.
  */
 export const BRAND_DESCRIPTION =
-  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, and the type scale (the size of every heading and text style at once), and the site\'s public address, language and link preview image. Send only what changes. Fonts must be installed; an error lists the choices.';
+  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, and the type scale (the size of every heading and text style at once), and the site\'s public address, language and link preview image. Send only what changes. Fonts are the installed ones or the font library\'s, which choosing adds; an error lists the choices.';
 
 /** A focused run's description, with the site settings its tool also sets (#1950). */
 export const BRAND_FOCUSED_DESCRIPTION =
-  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, and the type scale (the size of every heading and text style at once), the site\'s public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu\'s order and the not-found page\'s wording. Send only what changes. Fonts must be installed; an error lists the choices.';
+  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, and the type scale (the size of every heading and text style at once), the site\'s public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu\'s order and the not-found page\'s wording. Send only what changes. Fonts are the installed ones or the font library\'s, which choosing adds; an error lists the choices.';
 
 export const BRAND_BRIEF = 'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), installed fonts, the type scale (every heading and text size at once), the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors), favicon, header menu order and not-found page wording. Send only what changes.';
 
@@ -185,8 +185,9 @@ const cannotAdd = (f: LibraryFamily) => `${f.name} is in the font library but no
 /**
  * Add the font library's families an edit batch's font choices name (#2284) before the batch is applied, as runs of
  * the run's own: a site style's font stack (token.set, token.create), or a text style's family, naming one the site
- * can't draw yet. Answers with the revision the batch now applies on (`expectedRevision` moved past the families'
- * own change, when it was current), or the refusal to send back, with nothing of the batch applied.
+ * can't draw yet. A batch on a stale revision, or reaching past what the run may change, adds nothing. Answers with the
+ * revision the batch now applies on (past the families' own change), or the refusal to send back, with nothing of the
+ * batch applied.
  */
 export async function addLibraryFontsFor(ops: EditOperation[], expectedRevision: number, host: ToolHost): Promise<{ ok: true; revision: number; ops: EditOperation[]; families: string[] } | { ok: false; outcome: ToolOutcome }> {
   const state = host.state();
@@ -201,17 +202,25 @@ export async function addLibraryFontsFor(ops: EditOperation[], expectedRevision:
   if (!wanted.length) return { ok: true, revision: expectedRevision, ops: [], families: [] };
   const refuse = (outcome: ToolOutcome) => ({ ok: false as const, outcome });
   if (!host.addLibraryFont) return refuse(toolError('SCOPE_MISMATCH', `${wanted.map(cannotAdd).join(' ')} Nothing in this batch was applied.`, { recoverable: true, revision: host.revision() }));
-  const current = expectedRevision === host.revision();
+  // A batch that would be refused for its revision or its reach adds nothing first: the fonts land only for an edit
+  // that can follow them.
+  if (expectedRevision !== host.revision())
+    return refuse(toolError('STALE_REVISION', `Expected revision ${expectedRevision} but the project is at ${host.revision()}. Nothing in this batch was applied: read the latest state and try again.`, { revision: host.revision() }));
+  const reach = host.outsideReach?.(ops);
+  if (reach) return refuse(toolError('SCOPE_MISMATCH', reach, { revision: host.revision() }));
   const added: EditOperation[] = [];
+  // The families whose files this batch brought, by the name the project gives them.
+  const landed: string[] = [];
   for (const f of wanted) {
     const r = await host.addLibraryFont(f.id);
     if (!r.ok) return refuse({ ok: false, content: { revision: r.revision, error: { ...r.error, message: `${f.name} could not be added from the font library, so nothing in this batch was applied: ${r.error.message}` } } });
     added.push(...r.ops);
+    if (r.ops.length) landed.push(r.family);
     // Its files matched a family the project already has under a name of the author's own: the batch names that one.
     if (fontKey(r.family) !== fontKey(f.name))
       return refuse(toolError('INVALID_ARGUMENT', `${f.name} is in this project as "${r.family}", the name the author gave its files. Nothing in this batch was applied: send it again naming "${r.family}" (font stack ${r.stack}).`, { recoverable: true, revision: host.revision() }));
   }
-  return { ok: true, revision: current ? host.revision() : expectedRevision, ops: added, families: wanted.map((f) => f.name) };
+  return { ok: true, revision: host.revision(), ops: added, families: [...new Set(landed)] };
 }
 
 /** The font stack for a name, by the same rules as a font token, or an error naming the choices. */
@@ -543,6 +552,7 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
   // tokens name them: by the name and stack the project gives each, which may be the author's for matching files.
   const added: EditOperation[] = [];
   const stacks = new Map<string, string>();
+  const landed: string[] = [];
   for (const { at, family } of fromLibrary) {
     let stack = stacks.get(family.id);
     if (stack === undefined) {
@@ -552,12 +562,13 @@ export async function runBrand(args: BrandArgs, host: ToolHost, callId: string):
         return { ok: false, content: { revision: r.revision, error: { ...r.error, message: `${family.name} could not be added from the font library, so nothing else in this call was applied: ${r.error.message}${before}` } } };
       }
       added.push(...r.ops);
+      if (r.ops.length) landed.push(r.family);
       stacks.set(family.id, (stack = r.stack));
     }
     const op = ops[at] as Extract<EditOperation, { type: 'token.set' }>;
     ops[at] = { ...op, value: stack };
   }
   const res = await host.apply(ops, host.revision(), 'Update site brand', callId);
-  if (!res.ok) return applyFailure(res, added.length ? `The fonts added from the font library (${[...new Set(fromLibrary.map((f) => f.family.name))].join(', ')}) stay in the project.` : undefined);
-  return { ok: true, mutated: true, ops: [...added, ...ops], results: [...added.map(() => ({})), ...(res.results ?? [])], content: { ok: true, revision: res.revision, changed: ops.length, ...(added.length ? { fontsAdded: [...new Set(fromLibrary.map((f) => f.family.name))] } : {}), ...(warnings.length ? { warnings } : {}) } };
+  if (!res.ok) return applyFailure(res, landed.length ? `The fonts added from the font library (${landed.join(', ')}) stay in the project.` : undefined);
+  return { ok: true, mutated: true, ops: [...added, ...ops], results: [...added.map(() => ({})), ...(res.results ?? [])], content: { ok: true, revision: res.revision, changed: ops.length, ...(landed.length ? { fontsAdded: landed } : {}), ...(warnings.length ? { warnings } : {}) } };
 }
