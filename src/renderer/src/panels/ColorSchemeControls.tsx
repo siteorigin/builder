@@ -92,7 +92,8 @@ export function ColorSchemeControls({
         next === 'single'
           ? 'The site has one palette again. Its dark colors are kept for when you turn them back on.'
           : first
-            ? 'Dark colors made from your light colors. Choose Dark colors to see and change them.'
+            ? // The rows may show them at once (the canvas previewing dark already), so it says only what was made.
+              'Dark colors made from your light colors.'
             : mode === 'single'
               ? 'Dark colors are back on.'
               : next === 'toggle'
