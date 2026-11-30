@@ -524,7 +524,9 @@ const ANY_LINK = (): LinkValue => ({ type: 'url', target: '' });
  */
 export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edit: TextEdit; droppedLinks: number } | null {
   const { text, plainAs } = at;
-  if (!pasted.length) return null;
+  const words = (bl: RichBlock) => mapRuns(bl, (r) => r.map((sp) => ({ ...sp, text: sp.text.replace(SENTINELS, '') })));
+  const own = cleanBlocks(pasted.map(words));
+  if (!own.length) return null;
   const resolve = (to: string, n: boolean, r: LinkRel[]) => linkFromTarget(to, pages, n, r);
   const ls = lines(text, plainAs);
   const first = lineAt(ls, Math.min(at.start, at.end));
@@ -533,10 +535,20 @@ export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edi
   const touched = [first, last, ...listAround(ls, first), ...listAround(ls, last)];
   const base = Math.min(...touched.map((l) => l.from));
   const region = text.slice(base, Math.max(...touched.map((l) => l.to)));
-  if (/[\uE000\uE001]/.test(region) || region.split('\n').some((line) => linkTokens(line, ANY_LINK).length !== linkTokens(line, resolve).length)) return null;
+  // Each line as the parser reads it, a line that goes on after a break included, with its breaks as written or read.
+  const logical = lines(region, plainAs).flatMap((l) => [l.text, l.text.replace(/\\\n/g, '\n')]);
+  if (/[\uE000\uE001]/.test(region) || logical.some((line) => linkTokens(line, ANY_LINK).length !== linkTokens(line, resolve).length)) return null;
   const start = Math.min(at.start, at.end) - base;
   const end = Math.max(at.start, at.end) - base;
-  const read = (t: string) => parseRichText(t, { markdown: true, link: resolve, plainAs });
+  const read = (t: string) => mergeLists(parseRichText(t, { markdown: true, link: resolve, plainAs }));
+  const withoutMark = (blocks: RichText) => mergeLists(cleanBlocks(blocks.map((bl) => mapRuns(bl, (r) => r.map((sp) => ({ ...sp, text: sp.text.replace(PASTE_AT, '') }))))));
+  // A selection that starts or ends inside a link (other than among its words) would take part of it: the browser's.
+  for (const l of lines(region, plainAs))
+    for (const t of linkTokens(l.text, resolve)) {
+      const [a, b] = [l.from + t.start, l.from + t.end];
+      const inLabel = start >= l.from + t.labelStart && end <= l.from + t.labelEnd;
+      if (start < b && end > a && !inLabel && !(start <= a && end >= b)) return null;
+    }
   const marked = read(region.slice(0, start) + PASTE_AT + region.slice(end));
   // Among words: once in the text of a run.
   if (JSON.stringify(marked).split(PASTE_AT).length !== 2) return null;
@@ -546,17 +558,24 @@ export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edi
   const runs = spanRuns(block);
   const ri = runs.findIndex((run) => run.some((sp) => sp.text.includes(PASTE_AT)));
   const run = runs[ri];
-  // And, unless it fills an empty line or item, the text reads as it would with the selection simply deleted.
-  const emptyLine = start === end && !text.slice(first.from + first.marker.length, first.to).trim();
-  const unmarked = cleanBlocks(marked.map((bl) => mapRuns(bl, (r) => r.map((sp) => ({ ...sp, text: sp.text.replace(PASTE_AT, '') })))));
-  if (!emptyLine && !sameRichText(unmarked, read(region.slice(0, start) + region.slice(end)))) return null;
+  // And, unless it fills an empty line or item, the text reads as it did with the mark at either end of the selection
+  // (so neither end is in a marker), and as it would with the selection simply deleted.
+  const caretAt = Math.min(at.start, at.end);
+  const emptyLine = start === end && caretAt >= first.from + first.marker.length && !text.slice(first.from + first.marker.length, first.to).trim();
+  const original = read(region);
+  // At a line's start or end nothing is cut; within a line, the mark must read as words where it is.
+  const edges = lines(region, plainAs).flatMap((l) => [l.from, l.to]);
+  const holds = (x: number) => edges.includes(x) || sameRichText(withoutMark(read(region.slice(0, x) + PASTE_AT + region.slice(x))), original);
+  if (!emptyLine && (!holds(start) || !holds(end) || !sameRichText(withoutMark(marked), read(region.slice(0, start) + region.slice(end))))) return null;
+  // Nor in a marker, nor just before the marker of a line whose words would then join the line the selection starts in.
+  const inMarker = (l: Line, x: number) => x > l.from && x < l.from + l.marker.length;
+  const caretEnd = Math.max(at.start, at.end);
+  if (inMarker(first, caretAt) || inMarker(last, caretEnd) || (last !== first && last.marker && caretEnd === last.from && text.slice(caretEnd + last.marker.length, last.to).trim())) return null;
   const si = run.findIndex((sp) => sp.text.includes(PASTE_AT));
   const into = run[si];
   const cut = into.text.indexOf(PASTE_AT);
   const left = [...run.slice(0, si), { ...into, text: into.text.slice(0, cut) }];
   const right = [{ ...into, text: into.text.slice(cut + 1) }, ...run.slice(si + 1)];
-  const words = (bl: RichBlock) => mapRuns(bl, (r) => r.map((sp) => ({ ...sp, text: sp.text.replace(SENTINELS, '') })));
-  const own = pasted.map(words);
   /** The block with its run `ri` (a list's item, or a text block's words) replaced by `next`, null for none left. */
   const withRun = (next: RichSpan[], keep: 'before' | 'after' | 'all'): RichBlock | null => {
     if (isListBlock(block)) {
@@ -575,7 +594,7 @@ export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edi
       if (into.strong) out.strong = true;
       if (into.em) out.em = true;
       if (into.link) {
-        if (sp.link && JSON.stringify(sp.link) !== JSON.stringify(into.link)) droppedLinks++;
+        if (sp.link && linkToTarget(sp.link, pages) !== linkToTarget(into.link, pages)) droppedLinks++;
         out.link = into.link;
       }
       return out;
@@ -605,7 +624,10 @@ export function pasteEdit(at: TextAt, pasted: RichText, pages: RichPages): { edi
   while (head < before.length && before[head] === next[head]) head++;
   let foot = 0;
   while (foot < after.length && foot < next.length && after[after.length - 1 - foot] === next[next.length - 1 - foot]) foot++;
-  const caret = Math.min(next.length, Math.max(head, next.length - foot));
+  // What lies between is the pasted words with an escape the mark kept off their line's start, or an escape that
+  // belongs to the words after the caret: the caret goes before that one.
+  const gap = next.slice(head, next.length - foot);
+  const caret = Math.min(next.length, /^\\+$/.test(gap) ? head : Math.max(head, next.length - foot));
   // One edit of the part that changed.
   let from = 0;
   while (from < caret && from < region.length && region[from] === next[from]) from++;

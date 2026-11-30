@@ -371,7 +371,20 @@ describe('Inspector paste of formatted text (#2158)', () => {
     expect(out.text).toBe('[Spring notes](entry:en_spring)\n\n* one\n\nRead *more* today');
   });
 
+  it('leaves the paste to the browser where a selection across lines would take part of a block or a link after it', () => {
+    expect(pasteEdit(at('[Spring\\\nnotes](entry:en_spring) and tail|'), [p({ text: 'X', strong: true })], pages)).toBeNull();
+    expect(pasteEdit(at('Intro «replace\n»### Keep me'), [{ type: 'h3', spans: [{ text: 'New' }] }], pages)).toBeNull();
+    expect(pasteEdit(at('Intro «replace\n[»Keep me](/about/)'), [{ type: 'h3', spans: [{ text: 'New' }] }], pages)).toBeNull();
+    expect(pasteEdit(at('1|. '), [p({ text: 'X', strong: true })], pages)).toBeNull();
+    expect(pasteEdit(at('A|'), [{ type: 'h3', spans: [{ text: '\uE001' }] }], pages)).toBeNull();
+  });
+
+  it('replaces a whole list item with a pasted list of its kind, as one list', () => {
+    expect(pasteAt('1. A\n«2. B»\n3. C', [{ type: 'ol', items: [[{ text: 'X' }]] }]).blocks).toEqual([{ type: 'ol', items: [[{ text: 'A' }], [{ text: 'X' }], [{ text: 'C' }]] }]);
+  });
+
   it('puts the caret after what was pasted where it joins the marks or link beside it', () => {
+    expect(pasteAt('|. Plan', [p({ text: '1' })]).caret).toBe('1‸\\. Plan');
     expect(pasteAt('|**Right**', [p({ text: 'X', strong: true })]).caret).toBe('**X‸Right**');
     expect(pasteAt('Left **b|**', [p({ text: 'X', strong: true })]).caret).toBe('Left **bX‸**');
     expect(pasteAt('|[Right](/about/)', [p({ text: 'X', link: about })]).caret).toBe('[X‸Right](/about/)');
