@@ -312,8 +312,21 @@ function cleanIso(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
     } catch {
       return;
     }
-    for (const b of kids) if (b.type === 'uuid' || b.type === 'udta' || b.type === 'meta') free(b);
+    for (const b of kids) {
+      if (b.type === 'uuid' || b.type === 'udta' || b.type === 'meta') free(b);
+      // QuickTime sound keeps its decoder settings in a 'wave' box, which may hold a vendor's box too.
+      else if (b.type === 'wave') for (const w of isoBoxes(buf, b.body, b.end, { tail: true })) if (w.type === 'uuid' || w.type === 'udta' || w.type === 'meta') free(w);
+    }
   };
+  // Whether a track holds metadata that places items in the media data, which removing the track would leave behind.
+  const holdsItems = (trak: Box): boolean =>
+    isoBoxes(buf, trak.body, trak.end).some((c) => {
+      const metas = c.type === 'meta' ? [c] : c.type === 'udta' ? isoBoxes(buf, c.body, c.end, { tail: true }).filter((u) => u.type === 'meta') : [];
+      return metas.some((m) => {
+        const skip = m.body + 8 <= m.end && buf.toString('latin1', m.body + 4, m.body + 8) === 'hdlr' ? 0 : 4;
+        return isoBoxes(buf, m.body + skip, m.end, { tail: true }).some((k) => ITEM_BOXES.has(k.type));
+      });
+    });
   for (const c of isoBoxes(buf, moov.body, moov.end)) {
     if (MOOV_KEEP.has(c.type)) continue;
     // A compressed movie holds its tracks inside: freeing it would leave nothing to play.
@@ -338,7 +351,7 @@ function cleanIso(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
       // A removed track's samples in a fragmented file are found in its fragments, which are not followed here.
       if (fragmented) return null;
       // Its samples must lie in media data, never in a header.
-      if (t.samples.some(([s, e]) => !mdats.some((m) => s >= m.body && e <= m.end))) return null;
+      if (t.samples.some(([s, e]) => !mdats.some((m) => s >= m.body && e <= m.end)) || holdsItems(t.trak)) return null;
       if (LOCATED_TRACKS.has(t.handler)) found.location = true;
       free(t.trak);
       for (const [s, e] of t.samples) zero(s, e);
@@ -548,16 +561,20 @@ function cleanMp3(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
   const head = mp3Frame(buf, first);
   if (!head || first + head.length > buf.length || buf.subarray(start, first).some((b) => b !== 0)) return null;
   // An APE tag at the end (before any ID3v1 tag), found by its footer: passed over whole, like a tag between frames.
-  const v1At = buf.length - 128 >= first && buf.toString('latin1', buf.length - 128, buf.length - 125) === 'TAG' ? buf.length - 128 : buf.length;
+  // Zero padding after it is passed over to find it: each end the padding allows is tried, the file's own first.
   let apeAt = -1;
   let apeEnd = -1;
-  if (v1At - 32 >= first && buf.toString('latin1', v1At - 32, v1At - 24) === 'APETAGEX') {
-    const size = buf.readUInt32LE(v1At - 20);
-    const total = size + (buf.readUInt32LE(v1At - 12) & 0x80000000 ? 32 : 0);
-    if (size >= 32 && v1At - total >= first) {
-      apeAt = v1At - total;
-      apeEnd = v1At;
+  for (let end = buf.length; apeAt < 0 && end > first && buf.length - end < 4096; end--) {
+    const v1At = end - 128 >= first && buf.toString('latin1', end - 128, end - 125) === 'TAG' ? end - 128 : end;
+    if (v1At - 32 >= first && buf.toString('latin1', v1At - 32, v1At - 24) === 'APETAGEX') {
+      const size = buf.readUInt32LE(v1At - 20);
+      const total = size + (buf.readUInt32LE(v1At - 12) & 0x80000000 ? 32 : 0);
+      if (size >= 32 && v1At - total >= first) {
+        apeAt = v1At - total;
+        apeEnd = v1At;
+      }
     }
+    if (buf[end - 1] !== 0) break;
   }
   // Where a tag starts, so a frame just before it counts as followed by something a player reads.
   const tagAt = (at: number) => at === buf.length || at === apeAt || (at + 128 === buf.length && buf.toString('latin1', at, at + 3) === 'TAG') || midTag(buf, at, buf.length) > 0;
@@ -603,6 +620,8 @@ function cleanMp3(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
     from = i = next;
   }
   if (from < buf.length) audio.push(buf.subarray(from));
+  // An APE tag the walk took for frames is not audio: refused rather than published.
+  if (audio.some((a) => a.includes('APETAGEX'))) return null;
   // Passed-over bytes that outweigh the frames are not a recording this reads, whatever its first frame said.
   if (dropped > (buf.length - start) / 2) return null;
   return { ...found, data: Buffer.concat([...front, ...audio, ...(v1 ? [v1] : [])]) };
@@ -919,19 +938,22 @@ function cleanWav(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
   const kept: Buffer[] = [];
   let fmt = false;
   let data = false;
-  for (let at = 12; at < buf.length; ) {
-    if (at + 8 > buf.length) {
-      if (buf.subarray(at).every((b) => b === 0)) break;
+  // The file as its header measures it; bytes after that are no part of it. A recording still being written says no
+  // size (0, or the largest there is), and then its sound runs to the file's end.
+  const riff = buf.readUInt32LE(4);
+  const streaming = riff === 0 || riff === 0xffffffff || 8 + riff > buf.length;
+  const end = streaming ? buf.length : 8 + riff;
+  for (let at = 12; at < end; ) {
+    if (at + 8 > end) {
+      if (buf.subarray(at, end).every((b) => b === 0)) break;
       return null;
     }
     const id = buf.toString('latin1', at, at + 4);
     let size = buf.readUInt32LE(at + 4);
-    const left = buf.length - at - 8;
-    // A recording still being written runs to the file's end: a size of 0 with no chunk after it.
-    const chunkAfter = left >= 8 && /^[\x20-\x7e]{4}$/.test(buf.toString('latin1', at + 8, at + 12)) && buf.readUInt32LE(at + 12) <= left - 8;
-    // One of the largest size there is cannot say where its sound ends and any chunk after it begins.
-    if (id === 'data' && size === 0xffffffff) return null;
-    if (id === 'data' && size === 0 && !chunkAfter) size = left;
+    const left = end - at - 8;
+    // A measured file whose sound says no size cannot say where its sound ends and the next chunk begins.
+    if (id === 'data' && size === 0xffffffff && !streaming) return null;
+    if (id === 'data' && (size === 0xffffffff || (size === 0 && streaming))) size = left;
     if (size > left) return null;
     const chunk = buf.subarray(at + 8, at + 8 + size);
     const next = at + 8 + size + (size & 1);
@@ -968,7 +990,7 @@ function cleanWav(buf: Buffer): Omit<CleanedMedia, 'changed'> | null {
         found.device ||= r.device;
       }
     }
-    at = Math.min(next, buf.length);
+    at = Math.min(next, end);
   }
   if (!fmt || !data) return null;
   const body = Buffer.concat([Buffer.from('WAVE', 'latin1'), ...kept]);

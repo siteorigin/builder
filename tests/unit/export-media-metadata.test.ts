@@ -72,6 +72,12 @@ describe('website videos and recordings', () => {
     expect(readFileSync(join(dir, 'static/song.mp3')).toString('latin1')).not.toContain('Pixel 9');
     expect(gunzipSync(readFileSync(join(dir, 'static/tour.mp4.gz'))).equals(readFileSync(join(dir, 'static/tour.mp4')))).toBe(true);
     expect(readFileSync(join(dir, 'static/portrait.mp4')).equals(geotaggedJpeg())).toBe(true);
+    // A precompressed copy holding the original beside a file already clean is made again from the clean file.
+    const clean = cleanMedia(phoneClip().file)!.data;
+    put(dir, 'static/clean.mp4', clean);
+    put(dir, 'static/clean.mp4.gz', gzipSync(phoneClip().file));
+    await cleanWebsiteMedia(dir, state);
+    expect(gunzipSync(readFileSync(join(dir, 'static/clean.mp4.gz'))).equals(clean)).toBe(true);
   });
 
   it('names every video or recording it could not clean, and the export stops on photos first', async () => {
@@ -92,7 +98,8 @@ describe('website videos and recordings', () => {
     const dir = temp();
     put(dir, '_app/immutable/assets/pkg.abc123.mp4', phoneClip().file);
     put(dir, 'downloads/memo', phoneClip({ audio: true }).file);
-    const page = `<audio src="data:audio/mp4;base64,${phoneClip({ audio: true }).file.toString('base64')}"></audio>`;
+    // A line break after the comma, which a browser ignores, does not hide the recording.
+    const page = `<audio src="data:audio/mp4;base64,\n${phoneClip({ audio: true }).file.toString('base64')}"></audio>`;
     put(dir, 'index.html', page);
     put(dir, 'broken.webm', 'not a video');
     const unrewritten: string[] = [];

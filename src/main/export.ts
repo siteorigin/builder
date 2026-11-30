@@ -18,7 +18,7 @@ import { getTheme, installedThemeRequirement, listThemes } from '@catalogue/inde
 import { definitionsRenderedBy, formNameClashMessage, runtimeFontDiagnostics, validateState, pixelLimitMessage } from '@engine/validate';
 import { overPixelLimit } from '@shared/picture-formats';
 import { assetUsages } from '@engine/apply';
-import { brotliCompressSync, gzipSync } from 'node:zlib';
+import { brotliCompressSync, brotliDecompressSync, gunzipSync, gzipSync } from 'node:zlib';
 import { displayName, pageShell, shellFor, templateTrees } from '@engine/tree';
 import { describeDraftLink, draftTarget, emptySections, netlifyFormClashes, publicationIds, publicationPlan, shownArchiveLayouts, unlinkedButtons, unlinkedMenuLinks, blankPages } from '@generator/checks';
 import { archivePages } from '@shared/archives';
@@ -1144,10 +1144,24 @@ export async function cleanWebsiteMedia(project: string, state: ProjectState): P
     }
     if (r.location) located.add(name);
     // A new file renamed into place, with any precompressed copy beside it: a hard link back into the project is
-    // replaced, never written through.
-    if (r.changed) await rewriteBuilt(path, r.data);
+    // replaced, never written through. A precompressed copy that holds anything else is made again too.
+    if (r.changed || (await staleCompressed(path, r.data))) await rewriteBuilt(path, r.data);
   }
   return { located: [...located].sort(), failed: [...failed].sort() };
+}
+
+/** Whether a precompressed copy beside `path` (.br or .gz) holds anything other than `bytes`. */
+async function staleCompressed(path: string, bytes: Buffer): Promise<boolean> {
+  for (const [ext, unzip] of [['.br', brotliDecompressSync], ['.gz', gunzipSync]] as const) {
+    const zipped = await readExportFile(path + ext).catch(() => null);
+    if (!zipped) continue;
+    try {
+      if (!unzip(zipped).equals(bytes)) return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
 }
 
 /** Built files that can carry an image inline, as a data: URL. */
@@ -1156,10 +1170,10 @@ const INLINE_HOST = /\.(html?|css|[cm]?js|json|svg|xml|webmanifest)$/i;
  * A raster data: URL, with its colon and slash also accepted as HTML character references. It ends at the first
  * character a URL cannot hold, so base64 broken over lines reads as a damaged image and stops the export.
  */
-const INLINE_IMAGE = /data(?::|&#0*58;|&#x0*3a;|&colon;)image(?:\/|&#0*47;|&#x0*2f;|&sol;)(jpeg|jpg|png|webp|gif|avif|heic|heif|tiff?)([^,"'()\s]*),([A-Za-z0-9+/=%._~!$&*:;@-]+)/gi;
+const INLINE_IMAGE = /data(?::|&#0*58;|&#x0*3a;|&colon;)image(?:\/|&#0*47;|&#x0*2f;|&sol;)(jpeg|jpg|png|webp|gif|avif|heic|heif|tiff?)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)/gi;
 
 /** A video or recording data: URL of a kind cleanMedia reads, matched as INLINE_IMAGE is. */
-const INLINE_MEDIA = /data(?::|&#0*58;|&#x0*3a;|&colon;)(video|audio)(?:\/|&#0*47;|&#x0*2f;|&sol;)(mp4|x-m4v|m4a|x-m4a|quicktime|webm|mpeg|mp3|ogg|opus|wav|wave|x-wav|vnd\.wave)([^,"'()\s]*),([A-Za-z0-9+/=%._~!$&*:;@-]+)/gi;
+const INLINE_MEDIA = /data(?::|&#0*58;|&#x0*3a;|&colon;)(video|audio)(?:\/|&#0*47;|&#x0*2f;|&sol;)(mp4|x-m4v|m4a|x-m4a|quicktime|webm|mpeg|mp3|ogg|opus|wav|wave|x-wav|vnd\.wave)([^,"'()\s]*),[\t\n\r ]*([A-Za-z0-9+/=%._~!$&*:;@-]+)/gi;
 
 /** Rewrite a built file, and any precompressed copy beside it, so no copy keeps the old bytes. */
 async function rewriteBuilt(path: string, bytes: Buffer) {

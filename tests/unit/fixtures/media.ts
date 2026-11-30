@@ -49,10 +49,10 @@ function stbl(entry: Buffer, sizes: number[], offsets: number[], extra: Buffer[]
     ...extra
   );
 }
-function trak(handler: string, name: string, entry: Buffer, sizes: number[], offsets: number[], opts: { url?: string; udta?: Buffer; stbl?: Buffer[] } = {}) {
+function trak(handler: string, name: string, entry: Buffer, sizes: number[], offsets: number[], opts: { url?: string; udta?: Buffer; stbl?: Buffer[]; extra?: Buffer[] } = {}) {
   const dref = full('dref', u32(1), opts.url ? box('url ', Buffer.from([0, 0, 0, 1]), opts.url, '\0') : full('url ', ''));
   const head = handler === 'vide' ? full('vmhd', Buffer.alloc(8)) : handler === 'soun' ? full('smhd', Buffer.alloc(4)) : full('nmhd');
-  return box('trak', full('tkhd', Buffer.alloc(80)), box('mdia', full('mdhd', Buffer.alloc(20)), hdlr(handler, name), box('minf', head, box('dinf', dref), stbl(entry, sizes, offsets, opts.stbl))), ...(opts.udta ? [opts.udta] : []));
+  return box('trak', full('tkhd', Buffer.alloc(80)), box('mdia', full('mdhd', Buffer.alloc(20)), hdlr(handler, name), box('minf', head, box('dinf', dref), stbl(entry, sizes, offsets, opts.stbl))), ...(opts.udta ? [opts.udta] : []), ...(opts.extra ?? []));
 }
 
 export const VIDEO_SAMPLES = [Buffer.from('VIDEO-FRAME-ONE-'), Buffer.from('VIDEO-FRAME-TWO--')];
@@ -75,7 +75,7 @@ export interface IsoOptions {
   /** Add a movie fragment after the media data. */
   fragment?: boolean;
   /** Boxes added to the video track's sample table and sample entry, the movie, the fragment, or the file's end. */
-  extra?: { stbl?: Buffer[]; entry?: Buffer[]; moov?: Buffer[]; moof?: Buffer[]; top?: Buffer[] };
+  extra?: { stbl?: Buffer[]; entry?: Buffer[]; sound?: Buffer[]; telemetry?: Buffer[]; moov?: Buffer[]; moof?: Buffer[]; top?: Buffer[] };
 }
 
 /**
@@ -114,8 +114,8 @@ export function phoneClip(opts: IsoOptions = {}): { file: Buffer; samples: Array
     const mdta = box('meta', hdlr('mdta', ''), full('keys', u32(2), box('mdta', 'com.apple.quicktime.location.ISO6709'), box('mdta', 'com.apple.quicktime.model')), box('ilst', box(u32(1).toString('latin1'), item('data', '+51.5074-000.1278+010.000/')), box(u32(2).toString('latin1'), item('data', 'iPhone 15 Pro'))));
     const tracks = [
       ...(opts.audio ? [] : [trak('vide', 'Core Media Video', avc1('alice@studio-mac', opts.extra?.entry), VIDEO_SAMPLES.map((s) => s.length), v, { url: 'file:///Users/alice/Clinic/rec.mp4', udta: box('udta', box('\xa9xyz', u32(0), GPS)), stbl: opts.extra?.stbl })]),
-      trak('soun', 'Core Media Audio', box('mp4a', Buffer.alloc(28)), SOUND_SAMPLES.map((s) => s.length), a),
-      ...(opts.telemetry ? [trak('meta', 'GoPro MET', box('gpmd', Buffer.alloc(8)), [GPS_SAMPLE.length], t)] : [])
+      trak('soun', 'Core Media Audio', box('mp4a', Buffer.alloc(28), ...(opts.extra?.sound ?? [])), SOUND_SAMPLES.map((s) => s.length), a),
+      ...(opts.telemetry ? [trak('meta', 'GoPro MET', box('gpmd', Buffer.alloc(8)), [GPS_SAMPLE.length], t, { extra: opts.extra?.telemetry })] : [])
     ];
     return box('moov', full('mvhd', Buffer.alloc(96)), ...tracks, udta, mdta, box('uuid', Buffer.alloc(16, 7), 'VENDOR SERIAL SN-99887'), ...(opts.fragment ? [box('mvex', full('trex', Buffer.alloc(20)))] : []), ...(opts.extra?.moov ?? []));
   };

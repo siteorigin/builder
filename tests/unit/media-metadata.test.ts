@@ -246,6 +246,15 @@ describe('structures the cleaner refuses or follows further (#2197 review)', () 
     expect(cleanMedia(phoneClip({ extra: { moov: [full('meta', full('hdlr', Buffer.alloc(4), 'pict', Buffer.alloc(13)), full('iloc', Buffer.alloc(4)))] } }).file)).toBeNull();
     expect(cleanMedia(phoneClip({ extra: { moov: [box('udta', full('meta', full('hdlr', Buffer.alloc(4), 'pict', Buffer.alloc(13)), full('iloc', Buffer.alloc(4))))] } }).file)).toBeNull();
     expect(cleanMedia(phoneClip({ extra: { moov: [box('cmov', box('dcom', 'zlib'))] } }).file)).toBeNull();
+    // Nor may a removed track carry such metadata away and leave its items behind.
+    const items = box('udta', full('meta', full('hdlr', Buffer.alloc(4), 'pict', Buffer.alloc(13)), full('iloc', Buffer.alloc(4))));
+    expect(cleanMedia(phoneClip({ telemetry: true, extra: { telemetry: [items] } }).file)).toBeNull();
+  });
+
+  it('removes a vendor box from a QuickTime sound entry’s decoder settings', () => {
+    const r = clean(phoneClip({ extra: { sound: [box('wave', box('frma', 'mp4a'), box('uuid', Buffer.alloc(16, 5), 'WAVE-SECRET'))] } }).file);
+    expectGone(r.data, ['WAVE-SECRET']);
+    expect(text(r.data)).toContain('frma');
   });
 
   it('refuses a nested box that claims to run to the end, and leaves an XMP box’s credits in place', () => {
@@ -279,6 +288,13 @@ describe('structures the cleaner refuses or follows further (#2197 review)', () 
     const frames = [mpegFrame(0x11), mpegFrame(0x22), mpegFrame(0x33)];
     const r = clean(Buffer.concat([...frames, items, footer]));
     expect(r.data.equals(Buffer.concat(frames))).toBe(true);
+    // An APE tag holding bytes that look like frames, with padding after its footer, still goes whole.
+    const hidden = Buffer.concat([Buffer.from([0, 0, 0, 0, 0, 0, 0, 0]), Buffer.from('Cover\0', 'latin1'), mpegFrame(0x44), Buffer.from(`GPS ${GPS}`), mpegFrame(0x55), mpegFrame(0x66)]);
+    const hiddenFooter = Buffer.from(footer);
+    hiddenFooter.writeUInt32LE(hidden.length + 32, 12);
+    const padded = clean(Buffer.concat([...frames, hidden, hiddenFooter, Buffer.alloc(4)]));
+    expectGone(padded.data, [GPS, 'APETAGEX']);
+    expect(padded.data.subarray(0, 3 * frames[0].length).equals(Buffer.concat(frames))).toBe(true);
     const gap = clean(Buffer.concat([frames[0], frames[1], Buffer.from([0]), frames[2], id3v1('Home', 'Jane Doe', '')]));
     expect(gap.data.includes(frames[2])).toBe(true);
     expect(gap.data.length).toBe(3 * frames[0].length + 128);
@@ -314,9 +330,18 @@ describe('structures the cleaner refuses or follows further (#2197 review)', () 
     const ixml = Buffer.from(`<BWFXML><LOCATION>${GPS}</LOCATION></BWFXML>`);
     const body = Buffer.concat([Buffer.from('WAVEfmt ', 'latin1'), le(16), Buffer.from([1, 0, 1, 0]), le(8000), le(8000), Buffer.from([1, 0, 8, 0]), Buffer.from('data', 'latin1'), le(0), Buffer.from('iXML', 'latin1'), le(ixml.length), ixml]);
     expect(cleanMedia(Buffer.concat([Buffer.from('RIFF', 'latin1'), le(body.length), body]))).toBeNull();
-    // Nor after one whose size says only "to the end".
+    // Nor after one whose size says only "to the end", in a file that measures itself.
     const open = Buffer.from(body);
     open.writeUInt32LE(0xffffffff, open.indexOf('data') + 4);
     expect(cleanMedia(Buffer.concat([Buffer.from('RIFF', 'latin1'), le(body.length), open]))).toBeNull();
+    // Nor after the end the file's header measures.
+    const short = Buffer.concat([Buffer.from('WAVEfmt ', 'latin1'), le(16), Buffer.from([1, 0, 1, 0]), le(8000), le(8000), Buffer.from([1, 0, 8, 0]), Buffer.from('data', 'latin1'), le(0)]);
+    expect(cleanMedia(Buffer.concat([Buffer.from('RIFF', 'latin1'), le(short.length), short, Buffer.alloc(8), Buffer.from('iXML', 'latin1'), le(ixml.length), ixml]))).toBeNull();
+    // A recording still being written, measured nowhere, plays to its end.
+    const sound = Buffer.alloc(800, 0x2a);
+    const streaming = Buffer.concat([Buffer.from('RIFF', 'latin1'), le(0xffffffff), short.subarray(0, short.length - 4), le(0xffffffff), sound]);
+    const r = clean(streaming);
+    expect(r.data.includes(sound)).toBe(true);
+    expect(audioInfo(r.data, 'wav')).toEqual(audioInfo(streaming, 'wav'));
   });
 });
