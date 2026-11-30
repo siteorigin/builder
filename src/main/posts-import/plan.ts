@@ -1771,14 +1771,15 @@ function pageIntro(state: ProjectState, title: string): { intro?: Record<string,
   const def = catalogueComponent(state.site.themeId, PAGE_INTRO_SECTION);
   const props = def ? (state.components[def.id] ?? def).properties : undefined;
   if (props?.heading?.type !== 'string') return {};
-  return { intro: { heading: title, ...Object.fromEntries(['eyebrow', 'lead'].filter((k) => Object.hasOwn(props, k) && props[k].type === 'string').map((k) => [k, ''])) } };
+  return { intro: { heading: title, ...Object.fromEntries(['eyebrow', 'lead'].filter((k) => Object.hasOwn(props, k) && props[k].type === 'string' && !props[k].required).map((k) => [k, ''])) } };
 }
 
 /**
  * The planned pages (`planned[i]` made from `source[i]`) in the order their new ones are made, which is the order the
  * Pages list shows them (#2155): each directly before the pages inside it, and pages beside one another by WordPress's
  * `menu_order`, then as the export lists them. A new page inside one already here (`here`, by its parent's key) goes at
- * the end of that page's section (`after`); the pages already here keep the places the author gave them.
+ * the end of that page's section (`after`) when its address is inside it; the pages already here keep the places the
+ * author gave them.
  */
 function inMenuOrder(state: ProjectState, source: SourcePage[], planned: PlannedPage[], here: (key: string) => string | undefined): PlannedPage[] {
   const fresh = new Map(source.flatMap((p, i) => (planned[i].existing || planned[i].intoHome ? [] : [[p.key, { p, page: planned[i] }] as const])));
@@ -1796,8 +1797,6 @@ function inMenuOrder(state: ProjectState, source: SourcePage[], planned: Planned
   const list = [...state.site.pageOrder];
   const routes = new Map(planned.map((p) => [p.pageId, p.route]));
   const routeOf = (id: string) => state.pages[id]?.route ?? routes.get(id)!;
-  // The last page put under each parent already here: the next goes after it, whatever address either was given.
-  const ends = new Map<string, string>();
   const out: PlannedPage[] = [];
   const done = new Set<string>();
   const walk = (top: (typeof byOrder)[number]) => {
@@ -1807,14 +1806,15 @@ function inMenuOrder(state: ProjectState, source: SourcePage[], planned: Planned
     if (under && list.includes(under) && routeOf(under) !== '/') {
       let at = list.indexOf(under);
       while (at + 1 < list.length && routeOf(list[at + 1]).startsWith(routeOf(under))) at++;
-      after = list[Math.max(at, list.indexOf(ends.get(under) ?? under))];
+      after = list[at];
     }
     const stack = [top];
     while (stack.length) {
       const x = stack.pop()!;
       if (done.has(x.p.key)) continue;
       done.add(x.p.key);
-      if (after) {
+      // The Pages list nests by address: one whose address isn't inside that section would split it, so it goes last.
+      if (after && x.page.route.startsWith(routeOf(under!))) {
         x.page.after = after;
         list.splice(list.indexOf(after) + 1, 0, x.page.pageId);
         after = x.page.pageId;
@@ -1822,7 +1822,6 @@ function inMenuOrder(state: ProjectState, source: SourcePage[], planned: Planned
       out.push(x.page);
       for (const child of [...(children.get(x.p.key) ?? [])].reverse()) stack.push(child);
     }
-    if (under && after) ends.set(under, after);
   };
   for (const x of roots) walk(x);
   // Pages an export puts inside one another, with none at the top.

@@ -2725,9 +2725,9 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     // Neither parent is in the later export, and the deeper page comes first by menu order.
     const later = wxr([ordered(32, 'Boilers', 'boilers', 31, 1, under('services/heating/boilers')), ordered(33, 'Taps', 'taps', 30, 2, under('services/taps'))]);
     expect(titles(commit(after, await read(later, after)).after)).toEqual(['Home', 'Services', 'Heating', 'Boilers', 'Taps', 'Contact']);
-    // Addresses that don't nest keep their order too.
+    // Addresses that don't nest would split the section, so those go last, in their order.
     const flat = wxr([ordered(36, 'Sinks', 'sinks', 30, 2), ordered(35, 'Showers', 'showers', 30, 1)]);
-    expect(titles(commit(after, await read(flat, after)).after)).toEqual(['Home', 'Services', 'Heating', 'Showers', 'Sinks', 'Contact']);
+    expect(titles(commit(after, await read(flat, after)).after)).toEqual(['Home', 'Services', 'Heating', 'Contact', 'Showers', 'Sinks']);
   });
 
   const front = (body = '<p>Welcome to the plumbers.</p>', extra: Record<string, string> = {}) =>
@@ -2789,6 +2789,15 @@ describe('importing a WordPress export’s pages (#1847)', () => {
 
     const held = applyOperations(blank, [{ type: 'node.insert', newNodeId: 'n_wptext1', owner: { kind: 'page', id: home }, componentId: 'content.text', props: {} }]).state;
     expect(planPostImport(held, await read(wxr([front()]), held), '2026-11-24', { frontPage: 'home' }).frontPage).toBeUndefined();
+  });
+
+  it('gives Home’s introduction no empty value for a field its design requires (#2155)', async () => {
+    const s = createStarterState('blank', 'Plumbing', false);
+    const withIntro = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'intro.page', props: {}, newNodeId: 'n_intro' }, { type: 'node.remove', owner: { kind: 'page', id: s.site.homePageId }, nodeId: 'n_intro' }]).state;
+    Object.values(withIntro.components).find((c) => c.componentId === 'intro.page')!.properties.eyebrow.required = true;
+    const plan = planPostImport(withIntro, await read(wxr([front()]), withIntro), '2026-11-24', { frontPage: 'home' });
+    expect(plan.pages[0].intoHome!.intro).toEqual({ heading: 'Welcome', lead: '' });
+    expect(sectionsOf(applyOperations(withIntro, planOperations(plan, new Map())).state, '/')[0]).toEqual(['intro.page', 'Welcome', null]);
   });
 
   it('keeps a front page that is a draft off Home, as a page of its own (#2155)', async () => {
