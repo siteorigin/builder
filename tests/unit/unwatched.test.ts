@@ -8,7 +8,7 @@ import { unwatched } from '../../src/runtime/policy';
 describe('what the preview server does not watch', () => {
   it('leaves the editor’s data, the build output, node_modules and the build configuration alone, and watches the source', () => {
     const ignored = unwatched('/work/site', 'linux');
-    for (const p of ['/work/site/.siteorigin', '/work/site/.siteorigin/cache/dev/isolated/.draft-x/a.js', '/work/site/siteorigin/site.json', '/work/site/build/index.html', '/work/site/node_modules/vite/package.json', '/work/site/.svelte-kit/output/x.js', '/work/site/vite.config.js', '/work/site/svelte.config.js', '/work/site/package.json', '/work/site/package-lock.json'])
+    for (const p of ['/work/site/.siteorigin', '/work/site/.siteorigin/cache/dev/isolated/.draft-x/a.js', '/work/site/siteorigin/site.json', '/work/site/build/index.html', '/work/site/node_modules/vite/package.json', '/work/site/.svelte-kit/output/x.js', '/work/site/.svelte-kit/cloudflare/worker/index.js', '/work/site/.vercel/output/config.json', '/work/site/.netlify/v1/config.json', '/work/site/.wrangler/deploy/config.json', '/work/site/vite.config.js', '/work/site/svelte.config.js', '/work/site/package.json', '/work/site/package-lock.json'])
       expect(ignored(p), p).toBe(true);
     for (const p of ['/work/site', '/work/site/src/lib/siteorigin/generated/Hero.svelte', '/work/site/src/routes/+page.svelte', '/work/site/static/llms.txt', '/work/site/.svelte-kit/generated/x.js', '/work/site/siteorigin-notes.txt', '/work/site/src/package.json', '/work/sitemap/.siteorigin/x'])
       expect(ignored(p), p).toBe(false);

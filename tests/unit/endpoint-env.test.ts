@@ -162,7 +162,8 @@ describe('the project’s environment', () => {
     const dir = temp();
     const config = await resolveConfig({ configFile: false, root: dir, logLevel: 'silent', server: { fs: previewFsPolicy(dir) } }, 'serve');
     const deny = (config as unknown as { fsDenyGlob: (p: string) => boolean }).fsDenyGlob;
-    for (const f of ['.env', '.env.development.local', '.env.a1b2c3.tmp', '.svelte-kit/generated/dev/env/config.js', '.svelte-kit/generated/dev/env/private/server.js', 'kit-cache/generated/dev/env/config.js', '.svelte-kit/generated/build/env/config.js'])
+    // Nor a server's build for a host (#2523), whose server code has the values built in.
+    for (const f of ['.env', '.env.development.local', '.env.a1b2c3.tmp', '.svelte-kit/generated/dev/env/config.js', '.svelte-kit/generated/dev/env/private/server.js', 'kit-cache/generated/dev/env/config.js', '.svelte-kit/generated/build/env/config.js', '.vercel/output/functions/x.func/index.js', '.netlify/v1/server/index.js', '.wrangler/deploy/config.json'])
       expect(deny(`${dir}/${f}`), f).toBe(true);
     for (const f of ['.svelte-kit/generated/dev/env/public/client.js', 'src/env.js', 'src/env-names.json', 'src/routes/api/search/+server.ts']) expect(deny(`${dir}/${f}`), f).toBe(false);
   });

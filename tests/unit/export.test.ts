@@ -979,6 +979,17 @@ describe('source export helpers', () => {
     expect(readFileSync(join(dest, '.siteorigin/preview-copy.json'), 'utf8')).toBe('{}');
   });
 
+  it('leaves a server’s builds for a host out of the source, as it does the Node.js server’s (#2523)', async () => {
+    const src = temp();
+    // Each can hold the server code, with the values of the variables its endpoints read built in.
+    for (const f of ['build/index.js', '.vercel/output/functions/api.func/index.js', '.netlify/v1/functions/sveltekit-render.mjs', '.svelte-kit/cloudflare/worker/index.js', '.wrangler/deploy/config.json']) write(src, f, 'SENTINEL_2523');
+    write(src, 'src/routes/+page.svelte', 'page');
+    const dest = join(temp(), 'out');
+    await copyProjectSource(src, dest);
+    for (const f of ['build', '.vercel', '.netlify', '.svelte-kit', '.wrangler']) expect(existsSync(join(dest, f)), f).toBe(false);
+    expect(readFileSync(join(dest, 'src/routes/+page.svelte'), 'utf8')).toBe('page');
+  });
+
   it('leaves Wrangler’s local secrets and state out of the source, folder and ZIP alike, and keeps the function and its settings (#1126)', async () => {
     const src = temp();
     for (const f of ['functions/api/hello.ts', 'wrangler.toml', 'wrangler.jsonc', 'worker/wrangler.json', 'worker/src/index.ts']) write(src, f, f);
