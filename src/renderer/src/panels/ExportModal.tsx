@@ -609,7 +609,7 @@ function useStaticExportEndpoints(opening: string | undefined, node: boolean): s
     const ask = () =>
       void Promise.resolve()
         .then(() => api.project.staticExportEndpoints(opening))
-        .then((r) => live && r.ok && setRoutes({ opening, routes: r.routes }))
+        .then((r) => void (live && r?.ok === true && Array.isArray(r.routes) && setRoutes({ opening, routes: r.routes.filter((x): x is string => typeof x === 'string') })))
         .catch(() => undefined);
     ask();
     window.addEventListener('focus', ask);
