@@ -58,10 +58,10 @@ function moved(theme: string): ProjectState {
   return s;
 }
 
-async function entryPage(s: ProjectState, prefix: string): Promise<string> {
+async function entryPage(s: ProjectState, prefix: string, slug = 'glazing-evenings'): Promise<string> {
   const files = generateProject(publishedState(s));
-  const route = 'src/routes/blog/glazing-evenings/+page.svelte';
-  if (!files.has(route)) throw new Error('Expected the middle post’s page');
+  const route = `src/routes/blog/${slug}/+page.svelte`;
+  if (!files.has(route)) throw new Error(`Expected the page of ${slug}`);
   const { css, ssr } = scopedStyles(files, files, await serverHtml(files, prefix, route));
   const styles = [...['tokens', 'theme', 'components', 'site'].map((f) => files.get(`${STYLES_DIR}/${f}.css`) ?? ''), css].join('\n');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>${styles}</style></head><body><div id="app">${ssr}</div></body></html>`;
@@ -128,6 +128,20 @@ describe.runIf(CAN_PRINT)('printing an entry’s previous and next links in chro
       expect(await shown(page)).toEqual({ prev: false, next: false, nav: true });
       expect(await own()).toEqual({ note: true, card: false });
       expect(await page.evaluate(`document.body.innerText`)).toContain(BODY);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  it('prints the card on the oldest post, where no next post makes it a link', async () => {
+    const page = await open(await entryPage(moved('foundation'), 'entry-nav-print-last-', 'winter-workshop'));
+    try {
+      const card = () =>
+        page.evaluate<boolean>(`[...document.querySelectorAll('p')].some((p) => p.textContent.trim() === ${JSON.stringify(CARD)} && p.checkVisibility({ visibilityProperty: true }) && p.getBoundingClientRect().height > 0)`);
+      expect(await page.evaluate(`[...document.querySelectorAll('a')].some((a) => a.textContent.includes(${JSON.stringify(CARD)}))`)).toBe(false);
+      expect(await card()).toBe(true);
+      await page.emulateMedia({ media: 'print' });
+      expect(await card()).toBe(true);
     } finally {
       await page.close();
     }
