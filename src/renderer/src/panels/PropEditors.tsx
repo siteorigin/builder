@@ -2148,7 +2148,7 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
       // A text with a limit of its own (a photo's caption) counts against it, and keeps text over it to shorten.
       // In the content's language, but running the way its own text starts: a text property may be copy (a heading in
       // Arabic) or an address, a key or a field's name, which stay left to right.
-      return <DraftInput {...wired} multiline={schema.multiline} rows={2} value={String(value ?? '')} onCommit={onChange} onLive={onLive} ariaLabel={name} placeholder={placeholder} prose="auto" {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true } : {})} />;
+      return <DraftInput {...wired} autosave multiline={schema.multiline} rows={2} value={String(value ?? '')} onCommit={onChange} onLive={onLive} ariaLabel={name} placeholder={placeholder} prose="auto" {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true } : {})} />;
     case 'richtext':
       return (
         <RichTextField

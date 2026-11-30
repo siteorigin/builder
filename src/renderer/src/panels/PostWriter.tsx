@@ -14,7 +14,7 @@ import { normalizeRichText } from '@engine/values';
 import { EngineError } from '@engine/tree';
 import { assetLabels, sortAssets } from '@shared/asset-order';
 import { api, applyOps, applyWith, commitIfUnchanged, commitOps, confirmDialog, getState, markDraft, projectHistory, setState, toast, useStore, type CheckedOutcome, type PendingEdit, type PostRef } from '../store';
-import { ChoiceField, DraftInput, Field, Modal, Section, Spinner, SwitchRow } from '../components/ui';
+import { AutosaveFields, ChoiceField, DraftInput, Field, Modal, Section, Spinner, SwitchRow } from '../components/ui';
 import { RevisionDateField } from '../components/SeoFields';
 import { LinkRelControls } from '../components/LinkRelControls';
 import { seoSummary } from '../lib/sharing';
@@ -360,6 +360,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   const [fieldHeld, setFieldHeld] = useState(false);
   /** Whether a field of the post (not the text) holds typing it has not committed yet: it commits as it loses focus. */
   const [fieldEditing, setFieldEditing] = useState(false);
+  /** The post's fields save what is typed as the author pauses, as its text does (#2223): one saved with the caret
+   *  still in it has nothing left to commit, so the bar says Saved. */
+  const autosaveFields = useMemo(() => ({ saved: () => setFieldEditing(false) }), []);
   /** The formatting button that takes Tab into the toolbar: one stop, the arrow keys move between them (roving). */
   const [toolAt, setToolAt] = useState('p');
   const draftKey = `post-text:${post.entryId}`;
@@ -1179,12 +1182,12 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
       {/* data-entry-field: where Go to form lands, for a layout's form that reads this field (see open-destination). */}
       <div data-entry-field="author" style={{ display: 'contents' }}>
         <Field label="Author">
-          <DraftInput value={entry.author ?? ''} limit={MAX_AUTHOR} placeholder="Who wrote it" onCommit={(v) => (v.trim() !== (entry.author ?? '') ? update({ author: v.trim() || null }, `Change ${nounLower} author`) : undefined)} />
+          <DraftInput autosave value={entry.author ?? ''} limit={MAX_AUTHOR} placeholder="Who wrote it" onCommit={(v) => (v.trim() !== (entry.author ?? '') ? update({ author: v.trim() || null }, `Change ${nounLower} author`) : undefined)} />
         </Field>
       </div>
       <div data-entry-field="excerpt" className="post-field-wide">
         <Field label="Excerpt" hint={`A sentence or two for lists of ${pluralLower} and for search engines.`}>
-          <DraftInput multiline rows={3} value={entry.excerpt ?? ''} limit={MAX_EXCERPT} onCommit={(v) => (v.trim() !== (entry.excerpt ?? '') ? update({ excerpt: v.trim() || null }, `Change ${nounLower} excerpt`) : undefined)} />
+          <DraftInput autosave multiline rows={3} value={entry.excerpt ?? ''} limit={MAX_EXCERPT} onCommit={(v) => (v.trim() !== (entry.excerpt ?? '') ? update({ excerpt: v.trim() || null }, `Change ${nounLower} excerpt`) : undefined)} />
         </Field>
       </div>
       {/* The image editor's picker: a thumbnail of the one chosen, the library to browse, import or drop, and Remove. */}
@@ -1390,6 +1393,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           onDropCapture={readOnly ? (e) => (e.preventDefault(), e.stopPropagation()) : undefined}
           onDragOverCapture={readOnly ? (e) => e.stopPropagation() : undefined}
         >
+          <AutosaveFields value={autosaveFields}>
           {/* A synced entry is read here and changed in its source, and a deleted one has nothing to save its fields to:
               every field is off. The sections still open, so what they hold can be read. */}
           <fieldset className="post-fieldset" disabled={readOnly || gone}>
@@ -1399,7 +1403,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             </p>
           )}
           {/* A title is one line that wraps: all of it stays readable, and Enter saves it instead of adding a line. */}
-          <DraftInput wrap className="input post-title-input" ariaLabel={`${noun} title`} value={entry.title} limit={MAX_POST_TITLE} placeholder={structured ? 'Name or title' : 'Title'} onCommit={(v) => (v.trim() ? (v.trim() !== entry.title ? update({ title: v.trim() }, `Rename ${nounLower}`) : undefined) : refuse())} />
+          <DraftInput wrap autosave={(v) => !!v.trim()} className="input post-title-input" ariaLabel={`${noun} title`} value={entry.title} limit={MAX_POST_TITLE} placeholder={structured ? 'Name or title' : 'Title'} onCommit={(v) => (v.trim() ? (v.trim() !== entry.title ? update({ title: v.trim() }, `Rename ${nounLower}`) : undefined) : refuse())} />
           {structured ? (
             <div className="post-record">
               {values}
@@ -1521,6 +1525,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
           </>
           )}
           </fieldset>
+          </AutosaveFields>
         </article>
       </div>
       {reviewing && problem?.kind === 'changed' && (

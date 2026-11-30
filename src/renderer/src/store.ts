@@ -1340,6 +1340,11 @@ interface DraftOptions {
   /** Hears that the project refused the edit once it was sent (it turned read-only when its folder moved, say): the field
    *  it was typed in can keep the text instead of putting the saved value back. */
   refused?: () => void;
+  /** Joins the edit to the field's last one in History (see applyOps' `coalesceKey`): a field that saves as the author
+   *  pauses makes one undo step of what was typed in one go. */
+  coalesce?: string;
+  /** Hears the revision the edit made once it is written (see DraftField's idle save). */
+  saved?: (revision: number) => void;
 }
 
 /** The typed edit being committed (see commitDraft). */
@@ -1445,7 +1450,8 @@ export async function commitOps(operations: EditOperation[], label: string, coal
   const s = getState();
   // A rename being committed goes with its typed edit, so whichever way that edit is held (now, when main answers
   // that the AI has just started, or because the title changed elsewhere) it carries the rename's offer.
-  const typed = draft ? { base: draft.base ?? s.snapshot, text: draft.text, seq: ++commitSeq, check: !!draft.check, shown: draft.shown, review: !!draft.review, rename: renaming, control: draft.control, refused: draft.refused } : null;
+  const typed = draft ? { base: draft.base ?? s.snapshot, text: draft.text, seq: ++commitSeq, check: !!draft.check, shown: draft.shown, review: !!draft.review, rename: renaming, control: draft.control, refused: draft.refused, saved: draft.saved } : null;
+  coalesceKey ??= draft?.coalesce;
   if (typed) newestCommit.set(fieldOf(typed.base?.workspaceKey, operations), typed.seq);
   if (s.snapshot?.aiBusy) {
     landed({ ok: false, message: refuseWhileAiBusy(typed, operations, label) });
@@ -1511,6 +1517,7 @@ export async function commitOps(operations: EditOperation[], label: string, coal
       return null;
     }
     landed({ ok: true });
+    typed?.saved?.(r.revision);
     return { ...r, workspaceKey };
   } catch (e) {
     // Main did not answer with the save's fate: what was typed is kept all the same, in case it never landed.
