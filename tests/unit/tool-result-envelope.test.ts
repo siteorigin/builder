@@ -346,6 +346,8 @@ function siteRenamed(session: ProjectSession) {
 
 /** Endpoint tools change project files, never a document: the revision stays as it was. */
 const FILE_WRITES = new Set<ToolName>(['create_endpoint', 'update_endpoint', 'declare_endpoint_variables']);
+/** Changes to the pinned notes (#2270): kept with the run's step once it is, so they move no revision and say what they staged. */
+const STAGED_WRITES = new Set<ToolName>(['pin_note', 'resolve_notes']);
 
 /** A measured case, as the component preview reports one with nothing wrong. */
 const measured = (step: ComponentPreviewStep): ComponentPreviewResult => ({ state: 'ready', width: step.width, definitionId: 'x', bounds: null, text: '', report: { viewportWidth: step.width, issues: [], runtimeErrors: [], checks: { contrast: { checked: 3, failed: 0, unverified: 0 } }, gaps: [] } } as ComponentPreviewResult);
@@ -542,10 +544,11 @@ describe('one result envelope for every tool (#744)', () => {
     // A change lands and reports the revision it made; a read, check or question changes nothing and reports the one
     // it read, with what it found beside it.
     const writes = MUTATING_TOOLS.has(name as never);
-    expect(!!ok.mutated, `${name} changes the project`).toBe(writes);
-    expect(session.revision).toBe(writes && !FILE_WRITES.has(name) ? before + 1 : before);
+    const staged = STAGED_WRITES.has(name);
+    expect(!!ok.mutated, `${name} changes the project`).toBe(writes && !staged);
+    expect(session.revision).toBe(writes && !FILE_WRITES.has(name) && !staged ? before + 1 : before);
     expect(ok.content.revision).toBe(session.revision);
-    if (!writes) expect(Object.keys(ok.content).length, `${name} says what it found`).toBeGreaterThan(2);
+    if (!writes || staged) expect(Object.keys(ok.content).length, `${name} says what it found`).toBeGreaterThan(2);
     const at = session.revision;
     const bad = await executeTool(name, JSON.stringify(c.fail(session.state, session.revision, ids)), host, 'call_bad');
     expect(bad.ok).toBe(false);
@@ -593,9 +596,9 @@ describe('one result envelope for every tool (#744)', () => {
     const okBody = JSON.parse(ok.content);
     expectEnvelope(okBody, true, `${name} ok`);
     // A change's receipt may be its revision alone; a read, check or question says what it found.
-    if (!MUTATING_TOOLS.has(name as never)) expect(Object.keys(okBody).length, `${name} says what it found`).toBeGreaterThan(2);
-    else if (FILE_WRITES.has(name)) expect(okBody.revision, `${name} leaves the revision as it was`).toBe(session.revision);
-    else expect(okBody.revision, `${name} reports the revision it made`).toBeGreaterThan(0);
+    if (!MUTATING_TOOLS.has(name as never) || STAGED_WRITES.has(name)) expect(Object.keys(okBody).length, `${name} says what it found`).toBeGreaterThan(2);
+    if (FILE_WRITES.has(name) || STAGED_WRITES.has(name)) expect(okBody.revision, `${name} leaves the revision as it was`).toBe(session.revision);
+    else if (MUTATING_TOOLS.has(name as never)) expect(okBody.revision, `${name} reports the revision it made`).toBeGreaterThan(0);
     expect(ok.isError).toBeFalsy();
     const badBody = JSON.parse(bad.content);
     expectEnvelope(badBody, false, `${name} fail`);

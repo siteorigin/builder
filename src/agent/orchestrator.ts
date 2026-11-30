@@ -30,7 +30,7 @@ import type { AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ContextOv
 import { describeOps, InspectionLog, pagesTouched, type Viewport } from './report';
 import { narrowedInspection } from './layout-targets';
 import { BRIEF_RUN_LABEL, briefOnly, briefWriteIntent, readsBriefNotes, updateBriefTool, withoutBriefAsks } from './brief-tools';
-import { NoteStage, noteChangeLabels, noteGuidance, notesAsked, notesNamed, noteToolHost, stillApplying } from './note-tools';
+import { NoteStage, noteChangeLabels, noteGuidance, noteOutside, notesAsked, notesNamed, noteToolHost, stillApplying } from './note-tools';
 import type { BriefWriteGrant } from '@shared/brief';
 import type { TaskWriteGrant } from '@shared/tasks';
 import { activityLabel } from './activity-label';
@@ -907,6 +907,14 @@ function entryGuidance(run: RunTools): string {
       : '; writing one needs the user\'s approval via request_clarification with widenScope'
   }. A feed of posts on a page ("Latest news") is a section the page tool places, such as blog.grid with collection, category and count: it fills itself, so give it no items.${collections}`;
 }
+
+/**
+ * Changes that never touch the site itself: the brief, the to-do list and the pinned notes (#2270). They are skipped
+ * like any change when the author edited meanwhile, but one refused never leaves the site partly changed. A note change
+ * refused (outside the request's scope, say) never ends the run or holds back a task ticked off after it either.
+ */
+const NOTE_WRITES = new Set<string>(['pin_note', 'resolve_notes']);
+const OFF_SITE_WRITES = new Set<string>(['update_project_brief', 'update_project_tasks', ...NOTE_WRITES]);
 
 /** Whether a call can change the project: a mutating tool's, except update_project_brief only reading the notes (#1981). */
 function mutatingCall(call: { name: string; arguments: string }): boolean {
@@ -2855,10 +2863,10 @@ export class Orchestrator {
     // A change that worked landed, this time or the first time it was sent: a cut report of it never asks for it again.
     const resultItem = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => {
       // (#1984) Every change to the site the model sends ends here, refused before it ran or not; only one that lands clears it.
-      if (MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief' && call.name !== 'update_project_tasks') editRefused = outcome.ok ? editRefused && !outcome.mutated : true;
+      if (MUTATING_TOOLS.has(call.name as never) && !OFF_SITE_WRITES.has(call.name)) editRefused = outcome.ok ? editRefused && !outcome.mutated : true;
       // A change after the History step (#2012): one refused and never made leaves the request partly done. A second
       // step, refused, is not one of them.
-      if (stepped && MUTATING_TOOLS.has(call.name as never) && call.name !== 'update_project_brief' && call.name !== 'update_project_tasks' && call.name !== 'step_history') followUpRefused = outcome.ok ? followUpRefused && !outcome.mutated : true;
+      if (stepped && MUTATING_TOOLS.has(call.name as never) && !OFF_SITE_WRITES.has(call.name) && call.name !== 'step_history') followUpRefused = outcome.ok ? followUpRefused && !outcome.mutated : true;
       return resultItemOf(call, outcome);
     };
     const resultItemOf = (call: ToolCall, outcome: ResultOutcome): CanonicalItem => ({ kind: 'tool_result', callId: call.id, name: call.name, content: serializeResult(outcome.content, call.name, outcome.ok && mutatingCall(call)), isError: !outcome.ok });
@@ -3102,6 +3110,9 @@ export class Orchestrator {
               pin: notesWanted.pin && !ask,
               resolve: notesWanted.resolve && !ask,
               only: notesNamed(userMsg.text),
+              // Only notes inside what the request may change (#2270), as the run's scope stands when each is changed: a
+              // widened one reaches them all.
+              outside: (note) => noteOutside(session.state, authority, note, { pageId: userMsg.context?.pageId, selection: userMsg.context?.selection ?? null }),
               // A request that stepped History (#1405) changes no notes: the step is the author's own, never this turn's,
               // and what it changes after it (#2012) is only the site. Nor does one that restored a saved version (#1947),
               // which let go of the project: the restore was its one change.
@@ -3659,7 +3670,7 @@ export class Orchestrator {
         let system = systemPrompt(readState(), current, constrainedJson, briefShown, mentioned);
         const caps = ad.adapter.capabilities();
         // Parts of attached files are kept until everything else that can go has gone (see below).
-        const fit = (evictAttached = false) => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never), argumentsOf: decodedArguments, revision: readRevision(), evictAttached });
+        const fit = (evictAttached = false) => applyContextBudget(items, { system, tools, capabilities: caps, isMutation: (n) => MUTATING_TOOLS.has(n as never) && !NOTE_WRITES.has(n), argumentsOf: decodedArguments, revision: readRevision(), evictAttached });
         let budget = fit();
         // Too long before the first call: slot details go first, wherever they are, as a read shows them again.
         if (budget.overflow && turns === 1 && caps.contextWindowKnown) {
@@ -4175,7 +4186,7 @@ export class Orchestrator {
             );
             learnResult(call, skipped);
             items.push(resultItem(call, skipped));
-            changeRefused = true;
+            if (!NOTE_WRITES.has(call.name)) changeRefused = true;
             // A page it would have made is still owed, whichever tool was to make it.
             for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, planned) : []) rememberPage(wanted, { ...p, reason: 'skipped' });
             continue;
@@ -4199,7 +4210,7 @@ export class Orchestrator {
             );
             learnResult(call, skipped);
             items.push(resultItem(call, skipped));
-            changeRefused = true;
+            if (!NOTE_WRITES.has(call.name)) changeRefused = true;
             // Which pages it would create is read from the project the step left, as its retry will be.
             for (const p of call.name === 'apply_operations' ? pageCreatesIn(args) : call.name === 'upsert_page_with_sections' ? upsertCreatesIn(args, readState()) : []) rememberPage(wanted, { ...p, reason: 'skipped' });
             continue;
@@ -4258,7 +4269,7 @@ export class Orchestrator {
           // Kept before a repeated failure can end the run with this result never sent. A call Stop cut short is not,
           // unless its change landed first: the outcome says whether it was rolled back.
           if (!signal.aborted || outcome.mutated) learnResult(call, outcome);
-          if (!outcome.ok && mutatingCall(call)) changeRefused = true;
+          if (!outcome.ok && mutatingCall(call) && !NOTE_WRITES.has(call.name)) changeRefused = true;
           // Record a landed edit before honouring Stop, so the stopped result reports the rollback truthfully.
           if (outcome.ok && outcome.mutated) {
             // Whatever comes later in this turn was planned against the revision this just moved.
@@ -4304,8 +4315,9 @@ export class Orchestrator {
             // not running) costs a step but never throws away the work.
             // A tool this step did not offer never ran, so it says nothing about the change itself.
             // A second History step, refused, is no failure of the change: it never ends the run and its work. After a
-            // restore every change is refused for good (#1947): that is no failure of the change itself.
-            const counts = mutating && offered && !restored && !(stepped && call.name === 'step_history');
+            // restore every change is refused for good (#1947): that is no failure of the change itself. Nor is a note
+            // change refused (#2270), which never changes the site.
+            const counts = mutating && offered && !restored && !(stepped && call.name === 'step_history') && !NOTE_WRITES.has(call.name);
             // A rejected batch is all or nothing: the pages it would have created are still owed.
             if (mutating && offered && call.name === 'apply_operations') for (const p of pageCreatesIn(args)) rememberPage(wanted, { ...p, reason: 'rejected' });
             const n = counts ? (failures.get(key) ?? 0) + 1 : 0;

@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AiEvent, ChatContext } from '@shared/api';
 import type { EditOperation } from '@shared/ops';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
+import type { LiveNote } from '@shared/live/notes';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -29,6 +30,7 @@ const { readFields } = await import('../../src/renderer/src/lib/held');
 const { upsertCreatesIn } = await import('@agent/completeness');
 const { PreviewCheck } = await import('@agent/preview-check');
 const { applyOperations } = await import('@engine/apply');
+const { makeNote, notePlace, NotesStore } = await import('../../src/main/project/notes');
 
 type Turn = (req: CanonicalModelRequest) => ModelEvent[] | Promise<ModelEvent[]>;
 /** Replays scripted turns, keeping each request. */
@@ -83,7 +85,7 @@ const urlEdit: EditOperation[] = [{ type: 'site.update', baseUrl: URL }];
 const seen = (state: Parameters<typeof readFields>[0], ops: EditOperation[]) => readFields(state, ops)!.map((r) => (r.found ? r.value : undefined));
 
 /** A project open in a controller, with the assistant wired to it as the app wires it (src/main/index.ts). */
-async function setup(turns: Turn[]) {
+async function setup(turns: Turn[], notes?: (s: InstanceType<typeof ProjectSession>) => LiveNote[]) {
   const dir = join(temp('project'), 'site');
   await (await ProjectSession.create(dir, createStarterState('business', 'Persist', false))).close();
   const session = await ProjectSession.open(dir, 'this-window');
@@ -94,13 +96,27 @@ async function setup(turns: Turn[]) {
   await c.startingVersion;
   const adapter = new FakeAdapter(turns);
   const events: AiEvent[] = [];
+  // Pinned notes (#2000), kept as the main process keeps them, when the test gives some.
+  const store = notes ? new NotesStore(session.local('notes.json'), async (fn) => (await fn(), true)) : null;
+  for (const n of notes?.(session).reverse() ?? []) expect((await store!.add(n)).ok).toBe(true);
   const orch = new Orchestrator({
     session: () => session,
     adapter: async () => ({ adapter, model: 'fake', provider: 'openai' }),
     emit: (e) => events.push(e),
     compileAll: async () => [],
     inspectLayout: async () => ({ issues: [] }),
-    onBusyChange: () => undefined
+    onBusyChange: () => undefined,
+    ...(store
+      ? {
+          notes: {
+            list: async () => [...(await store.list())],
+            make: (draft: { pageId: string; target: LiveNote['target']; text: string }) => {
+              const place = notePlace(session.state, draft);
+              return typeof place === 'string' ? place : makeNote(draft, place, { name: 'AI', role: 'host' });
+            }
+          }
+        }
+      : {})
   });
   c.aiBusy = () => orch.editing;
   c.aiRunId = () => (orch.editing ? orch.runId : null);
@@ -265,6 +281,44 @@ describe('Save now while the AI waits for an answer (#1281)', () => {
     expect(fresh).toMatchObject({ ok: true });
     expect(env.session.state.site.baseUrl).toBe(URL);
     expect(env.session.state.site.description).toBe('Written after reading');
+  });
+
+  it('skips a note change the model queued after the question, as it skips any other change (#2270)', async () => {
+    let skipped: Array<Record<string, unknown> | undefined> = [];
+    let fresh: Record<string, unknown> | undefined;
+    const env: Awaited<ReturnType<typeof setup>> = await setup(
+      [
+        () =>
+          calls(
+            ['q1', 'request_clarification', { question: 'Which tone?', choices: ['Warm', 'Brisk'] }],
+            ['r1', 'resolve_notes', { ids: ['n-tone0001'] }],
+            ['p1', 'pin_note', { page: '/', text: 'Check the tone with the client' }]
+          ),
+        (req) => {
+          skipped = [resultOf(req, 'r1'), resultOf(req, 'p1')];
+          return calls(['r2', 'resolve_notes', { ids: ['n-tone0001'] }]);
+        },
+        (req) => {
+          fresh = resultOf(req, 'r2');
+          return finish('Done.');
+        }
+      ],
+      (s) => [{ id: 'n-tone0001', text: 'Warmer tone', authorName: 'Ann', authorRole: 'viewer', createdAt: 1, pageId: s.state.site.homePageId, target: null, resolved: false }]
+    );
+    const typed = seen(env.session.state, urlEdit);
+    const runId = await env.send('Set the address, resolve the pinned notes and pin a note to check the tone');
+    const q = await env.asked();
+    expect((await env.c.saveWhileAsking({ operations: urlEdit }, { runId, base: typed, label: 'Update site settings' })).ok).toBe(true);
+    expect(env.orch.answer(runId, q.id!, 'Warm')).toBe(true);
+    const result = await env.ended();
+    expect(skipped).toMatchObject([
+      { ok: false, error: { code: 'STALE_REVISION' } },
+      { ok: false, error: { code: 'STALE_REVISION' } }
+    ]);
+    expect(fresh).toMatchObject({ ok: true, resolved: ['n-tone0001'] });
+    // Only the resolution sent again is kept with the run; the skipped pin never is.
+    expect(result?.changes?.map((c) => c.label)).toEqual(expect.arrayContaining(['Resolved a pinned note']));
+    expect(result?.changes?.map((c) => c.label)).not.toContain('Pinned a note');
   });
 
   it('stays off a live-session guest’s request, whose model the host’s saves would reach', async () => {
