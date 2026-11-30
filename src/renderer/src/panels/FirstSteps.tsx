@@ -4,7 +4,7 @@ import { Check, ChevronDown, ChevronRight } from 'lucide-react';
 import { FIRST_STEPS, firstStepsDone, headingTarget, type FirstStepId, type FirstStepsRecord } from '@shared/first-steps';
 import { getState, saveLocal, setState, toast, useStore } from '../store';
 import { openSection } from '../components/ui';
-import { openSiteStyles, selectPage, setMode } from '../lib/actions';
+import { leaveStudio, openSiteStyles, selectPage, setMode } from '../lib/actions';
 import { openEditorDestination } from '../lib/open-destination';
 import { keepingPages } from '../lib/small-window-pages';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
@@ -66,7 +66,11 @@ function go(id: FirstStepId) {
     backToEdit();
     return void window.dispatchEvent(new Event('builder-add-page'));
   }
-  if (id === 'preview') return setMode('preview');
+  // The step is seeing the site: a component previewed on its own in Component Studio is not it.
+  if (id === 'preview') {
+    leaveStudio();
+    return setMode('preview');
+  }
   setState({ modal: { kind: 'export' } });
 }
 
@@ -83,7 +87,7 @@ export function useFirstStepsTracking() {
         const r = s.firstSteps;
         // Recorded while hidden too, since Show Get started can bring the list back.
         if (!r) return;
-        if (!r.previewed && s.mode === 'preview' && s.runtime?.state === 'ready' && s.frameReady && !canvasCovered(activeWorkspace(s))) update({ previewed: true });
+        if (!r.previewed && s.mode === 'preview' && !s.definitionMode?.studio && s.runtime?.state === 'ready' && s.frameReady && !canvasCovered(activeWorkspace(s))) update({ previewed: true });
         if (!r.exported && s.snapshot?.recentExports.some((e) => e.kind === 'site')) update({ exported: true });
       }),
     []

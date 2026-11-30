@@ -1526,16 +1526,32 @@ export async function postPreviewHandoff(subject: Extract<SeoSubject, { kind: 'e
 }
 
 /**
+ * Close Component Studio, on the page it was entered from: what is asked for next is of the website, not the component.
+ * The frame still shows the component, so it is not ready until the page is back (a Preview asked for with this has
+ * not shown the site yet).
+ */
+export function leaveStudio() {
+  const dm = getState().definitionMode;
+  if (dm?.studio) setState({ definitionMode: null, pageId: dm.returnPageId, selection: null, previewReturn: null, frameReady: false });
+}
+
+/** Done in Component Studio, from Edit or its Preview: the studio closes, and the page it returns to is edited. */
+export function leaveStudioToEdit() {
+  setMode('edit');
+  leaveStudio();
+}
+
+/**
  * The one way to switch Edit and Preview, so every entry point leaves the same selection and inspector state. Preview
  * selects nothing; back in Edit, what was selected is selected again when the visitor stayed where they were (the
  * page and the place on it the author left; Canvas lets it go when the visitor moves on). It is not scrolled to: the
  * visitor may have scrolled the page, and the page stays as they left it.
  */
 export function setMode(mode: 'edit' | 'preview') {
-  // Previewing is a visitor's view of the site: Component Studio, which shows a component on its own, ends first, on
-  // the page it was entered from.
-  const dm = getState().definitionMode;
-  if (mode === 'preview' && dm?.studio) setState({ definitionMode: null, pageId: dm.returnPageId, selection: null });
+  // In Component Studio, Preview tries the component on its own (#2206). With the Posts workspace or the SEO view in
+  // front, it is not what the canvas shows, so the studio ends first.
+  const { leftTab } = getState();
+  if (mode === 'preview' && (leftTab === 'posts' || leftTab === 'seo')) leaveStudio();
   const s = getState();
   const editing = s.definitionMode?.definitionId ?? null;
   if (mode === 'preview') {

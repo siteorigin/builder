@@ -119,7 +119,7 @@ import { assetUrl, createComponentTarget, definitionView, isCodePart, ownerLabel
 import { enclosingGroup, partInInteractionGroup, withoutGroupStates } from '@shared/interaction-groups';
 import { canDuplicate } from '../lib/duplicate-component';
 import { carriesAcross, exportComponentFile, saveToLibrary } from '../lib/saved-components';
-import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, followChange, groupCount, liveGroup, openPost, openSiteStyles, planFor, planLayers, selectPage, setMode, structuralTarget, ungroupLayers, wrapLayers } from '../lib/actions';
+import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, followChange, groupCount, leaveStudioToEdit, liveGroup, openPost, openSiteStyles, planFor, planLayers, selectPage, setMode, structuralTarget, ungroupLayers, wrapLayers } from '../lib/actions';
 import { wrapItems } from './WrapItems';
 import { isLanguageCode, languageKey, linkClash, linkedGroup, lookAlikePages, pageLanguage, siteLanguage, translationPeers } from '@shared/languages';
 import { languageCodeFor } from './site-details';
@@ -522,7 +522,8 @@ function selectAndFocus(ref: ElementRef) {
 const doneEditing = () => {
   const dm = useStore.getState().definitionMode;
   if (!dm) return;
-  setState({ definitionMode: null, pageId: dm.returnPageId, selection: null });
+  if (dm.studio) leaveStudioToEdit();
+  else setState({ definitionMode: null, pageId: dm.returnPageId, selection: null });
   focusName();
 };
 
@@ -2664,6 +2665,8 @@ const DoneButton = () => (
 /** Component editing with nothing selected: what is being edited, where it is used, and how to start. */
 function DefinitionOverview({ state, def, nested }: { state: ProjectState; def: ComponentDefinition; nested?: boolean }) {
   const studio = useStore((s) => !!s.definitionMode?.studio);
+  // Previewing, a click in the studio's preview uses the component rather than choosing a part of it.
+  const trying = useStore((s) => !!s.definitionMode?.studio && s.mode === 'preview');
   return (
     <>
       <Header title={def.name} kind="Component design" tone="definition" icon={<Component />} actions={<DoneButton />}>
@@ -2675,7 +2678,8 @@ function DefinitionOverview({ state, def, nested }: { state: ProjectState; def: 
           <p>{def.name} is a code component: its layout and styles are in its code. Choose a variant and sample content above to see how it looks.</p>
         ) : (
           <p>
-            {nested ? `That belongs to a component inside ${def.name}, so it can’t be changed here. ` : ''}Click a part of {def.name} {studio ? 'in the preview' : 'on the page'}, or choose one:
+            {nested ? `That belongs to a component inside ${def.name}, so it can’t be changed here. ` : ''}
+            {trying ? `Previewing: clicks use ${def.name} as a visitor would. Choose a part to change it:` : `Click a part of ${def.name} ${studio ? 'in the preview' : 'on the page'}, or choose one:`}
           </p>
         )}
         <div className="insp-part-list" role="group" aria-label={`Parts of ${def.name}`}>

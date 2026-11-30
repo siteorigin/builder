@@ -128,9 +128,9 @@ export function applyPreviewControl(req: Omit<PreviewControlRequest, 'requestId'
       changed.push('scheme');
     }
   }
-  // Component Studio's bar: checked whole before anything changes, since Preview ends the studio and shows the page.
+  // Component Studio's bar: checked whole before anything changes.
   if (req.studio !== undefined) {
-    const r = workspace !== null ? { reason: seo ? 'The SEO view covers the canvas. Close the SEO view (Esc) to change Component Studio\'s preview.' : 'The Posts workspace is in front of the canvas, so Component Studio\'s preview cannot change now.' } : req.mode === 'preview' ? { reason: 'Component Studio shows in Edit: Preview ends it and shows the page, so its sample content, variants and UI states are seen in Edit.' } : studioPatch(s, req.studio);
+    const r = workspace !== null ? { reason: seo ? 'The SEO view covers the canvas. Close the SEO view (Esc) to change Component Studio\'s preview.' : 'The Posts workspace is in front of the canvas, so Component Studio\'s preview cannot change now.' } : studioPatch(s, req.studio);
     if ('reason' in r) refused.push({ setting: 'studio', reason: r.reason });
     else {
       const before = JSON.stringify(studioNow(getState()));

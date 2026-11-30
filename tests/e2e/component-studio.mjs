@@ -144,8 +144,60 @@ await win.keyboard.press(`${MOD}+Shift+z`);
 await eventually(async () => assert.match(await headingStyles(), /"textAlign":"center"/, 'Redo brings it back'), 15000);
 await eventually(async () => assert.equal(await alignOf(), 'center', 'and the preview follows'), 30000);
 
-step('Done editing goes back to the page');
+step('Preview tries the component on its own, and Edit comes back to it (#2206)');
+const mode = (name) => win.locator('.toolbar').getByRole('radio', { name, exact: true });
+const pill = win.getByRole('group', { name: 'Preview', exact: true });
+const shownAs = (as) => frame.locator(`html[data-so-bridge="${as}"]`).waitFor({ state: 'attached', timeout: 30000 });
+const shownRoot = () => inStudio(`[data-so-node="${root}"]`).first();
+const designed = await snapshot();
+await mode('Preview').click();
+await shownAs('preview');
+await pill.waitFor();
+assert.match(await pill.innerText(), new RegExp(def.name), 'the bar names the component');
+assert.equal(await pill.locator('.pill-step, .pill-address').count(), 0, 'with no address or steps of a site');
+assert.equal(await band.filter({ hasText: `${def.name} in Component Studio` }).count(), 1, 'the studio stays open');
+assert.match(await framePath(), /^\/__siteorigin\/component\//, 'the component is what is previewed');
+await win.screenshot({ path: join(SHOTS, 'component-studio-preview.png') });
+// The preview bar works while previewing: another sample is a new preview, previewed too.
+await sample.selectOption('long');
+await eventually(async () => assert.match(await frame.locator('body').innerText(), /longer sample line/, 'long copy shows'), 30000);
+await shownAs('preview');
+// A link of the component's goes nowhere from here, and says where visitors would go.
+await frame.locator('body').evaluate((body) => {
+  const a = body.ownerDocument.createElement('a');
+  a.href = '/about/';
+  a.id = 'e2e-away';
+  a.textContent = 'About us';
+  body.prepend(a);
+});
+await clickInFrame(frame.locator('#e2e-away'));
+await win.getByText('Visitors go to /about/ from this link', { exact: false }).first().waitFor();
+await shownRoot().waitFor();
+// Code that opens another address anyway has the component loaded again.
+await frame.locator('body').evaluate((body) => body.ownerDocument.defaultView.location.assign('/'));
+await shownRoot().waitFor({ timeout: 60000 });
+await eventually(async () => assert.equal(await frame.locator('#e2e-away').count(), 0, 'a fresh preview'), 30000);
+await shownAs('preview');
+// Escape is the visitor's here: the studio stays.
+await win.locator('.canvas').focus();
+await win.keyboard.press('Escape');
+assert.equal(await band.count(), 1, 'Escape leaves the studio open');
+await frame.locator('body').evaluate((body) => body.setAttribute('data-e2e-tried', ''));
+await mode('Edit').click();
+await shownAs('edit');
+await shownRoot().waitFor();
+await eventually(async () => assert.equal(await frame.locator('body[data-e2e-tried]').count(), 0, 'what was tried is gone'), 30000);
+assert.equal(await sample.inputValue(), 'long', 'the sample stays as chosen');
+await eventually(async () => assert.equal(await selectedHeading.count(), 1, 'and the part selected before is selected again'));
+await eventually(async () => assert.ok((await win.locator('.ov-selected').count()) >= 1, 'outlined in the preview'), 15000);
+assert.equal((await snapshot()).revision, designed.revision, 'previewing saves nothing');
+await sample.selectOption('defaults');
+
+step('Done editing, from Preview too, goes back to the page');
+await mode('Preview').click();
+await shownAs('preview');
 await win.locator('.mode-band-done').click();
+await eventually(async () => assert.equal(await mode('Edit').getAttribute('aria-checked'), 'true', 'editing again'));
 await band.waitFor({ state: 'detached' });
 await eventually(async () => assert.equal(await framePath(), '/', 'the canvas shows the home page again'), 30000);
 await frame.locator('html[data-so-editing]').waitFor({ state: 'attached', timeout: 30000 });

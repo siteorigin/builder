@@ -254,3 +254,72 @@ describe('the bridge in an isolated component preview', () => {
     ]);
   }, 30000);
 });
+
+describe('Preview in Component Studio (#2206)', () => {
+  const BODY = `<main id="main">
+    <a id="away" href="/about/">About</a>
+    <a id="jump" href="#more">More</a>
+    <a id="own" href="/pictures/one.jpg">Opened by the component</a>
+    <form id="search" action="/search/"><button id="go">Search</button></form>
+    <dialog id="box" open><form method="dialog"><button id="close">Close</button></form></dialog>
+    <button id="tab" aria-pressed="false">Tab</button>
+    <script>
+      own.addEventListener('click', (e) => { e.preventDefault(); document.body.dataset.lightbox = 'open'; });
+      tab.addEventListener('click', () => tab.setAttribute('aria-pressed', 'true'));
+    </script>
+  </main>`;
+
+  it.skipIf(!browserInstalled)('uses the component as a visitor would, and opens no other address from it', async () => {
+    const browser = await chromium.launch({ headless: true, executablePath: chromium.executablePath() });
+    try {
+      const page = await browser.newPage();
+      const origin = 'http://preview.test';
+      const path = '/__siteorigin/component/abcdefabcdefabcdef/';
+      const elsewhere: string[] = [];
+      await page.route(`${origin}/**`, (route) => {
+        const at = new URL(route.request().url()).pathname;
+        if (at === '/bridge.js') return route.fulfill({ contentType: 'text/javascript', body: bridge });
+        if (at === path)
+          return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body>${BODY}<script>window.__siteoriginPreview = { key: 'abcdefabcdefabcdef', mounted: true };</script><script type="module" src="/bridge.js"></script></body></html>` });
+        if (at !== '/' && at !== '/favicon.ico') elsewhere.push(at);
+        return route.fulfill({ contentType: 'text/html', body: '<!doctype html><title>host</title>' });
+      });
+      await page.goto(`${origin}/`);
+      await page.evaluate(`new Promise((done) => {
+        window.said = [];
+        const frame = document.createElement('iframe');
+        frame.name = 'so-test';
+        Object.assign(frame.style, { width: '600px', height: '600px' });
+        window.addEventListener('message', (e) => {
+          window.said.push(e.data);
+          if (e.data?.type !== 'ready') return;
+          frame.contentWindow.postMessage({ protocolVersion: 1, sessionId: 'so-test', type: 'mode', payload: { mode: 'preview' } }, '*');
+          done();
+        });
+        frame.src = ${JSON.stringify(path)};
+        document.body.appendChild(frame);
+      })`);
+      const frame = page.frameLocator('iframe');
+      await frame.locator('html[data-so-bridge="preview"]').waitFor();
+      const left = () => page.evaluate<string[]>(`window.said.filter((m) => m?.type === 'componentLeave').map((m) => m.payload.to ?? '(form)')`);
+
+      await frame.locator('#tab').click();
+      expect(await frame.locator('#tab').getAttribute('aria-pressed')).toBe('true');
+      await frame.locator('#own').click();
+      expect(await frame.locator('body').getAttribute('data-lightbox')).toBe('open');
+      await frame.locator('#close').click();
+      expect(await frame.locator('#box').getAttribute('open')).toBeNull();
+      await frame.locator('#jump').click();
+      expect(await left()).toEqual([]);
+
+      await frame.locator('#away').click();
+      await frame.locator('#go').click();
+      await expect.poll(left).toEqual(['/about/', '(form)']);
+      // Still the same document, as the visitor left it.
+      expect(await frame.locator('#tab').getAttribute('aria-pressed')).toBe('true');
+      expect(elsewhere).toEqual([]);
+    } finally {
+      await browser.close();
+    }
+  }, 20000);
+});

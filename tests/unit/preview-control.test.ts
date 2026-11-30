@@ -172,7 +172,7 @@ describe("Component Studio's preview bar (#1980)", () => {
     expect(def.id).toBeTruthy();
   });
 
-  it("refuses with no studio open, another component's studio, or Preview, and still changes the rest", () => {
+  it("refuses with no studio open or another component's studio, and sets the bar in Preview too", () => {
     open(true);
     expect(applyPreviewControl({ viewport: 'phone', studio: { sample: 'long' } })).toMatchObject({ changed: ['viewport'], refused: [{ setting: 'studio', reason: expect.stringMatching(/not open/) }] });
     const def = studio();
@@ -182,10 +182,10 @@ describe("Component Studio's preview bar (#1980)", () => {
     expect(applyPreviewControl({ studio: { sample: 'long' } })).toMatchObject({ changed: [], refused: [{ setting: 'studio', reason: expect.stringMatching(/SEO view/) }] });
     store.setState({ leftTab: 'pages' });
     expect(view().sample).toBe('defaults');
-    // Preview ends the studio: the sample is never reported as shown on a studio that has gone.
+    // Preview keeps the studio (#2206): its bar changes with it, and the component is what is previewed.
     const r = applyPreviewControl({ mode: 'preview', studio: { definitionId: def.id, sample: 'long' } });
-    expect(r).toMatchObject({ changed: ['mode'], refused: [{ setting: 'studio' }] });
-    expect(r).not.toHaveProperty('now.studio');
+    expect(r).toMatchObject({ changed: ['studio', 'mode'], refused: [], now: { mode: 'preview', studio: { component: 'Split hero', content: 'long' } } });
+    expect(applyPreviewControl({ studio: { sample: 'empty' } })).toMatchObject({ changed: ['studio'], refused: [], now: { mode: 'preview', studio: { content: 'empty' } } });
   });
 
   it('offers the samples the bar offers: one that differs from the starting content, or the one it shows', () => {
