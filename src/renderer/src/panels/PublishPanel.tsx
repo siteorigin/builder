@@ -12,6 +12,7 @@ import { Segmented } from '../components/ui';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
 import { BuildDetails } from './BuildDetails';
+import { VercelHost } from './VercelHost';
 
 /** What a host's own controls are given: its connection, the project's target when it is at this host, and the ways to change them. */
 export interface HostPanelProps {
@@ -24,13 +25,15 @@ export interface HostPanelProps {
   refresh(): void;
   /** Choose the site the project publishes to (null: none), for the project the dialog was opened on. */
   setTarget(target: HostingTarget | null): Promise<HostingBindingResult>;
+  /** Hold Publish back while the connection or the target is being changed, until the returned release is called. */
+  hold(): () => void;
 }
 
 /**
  * Each host's own controls, by host: connecting it, and choosing its account and site (#2499, #2500, #2501). A host with
  * none here yet is listed with its connection, and a site already chosen for it still publishes.
  */
-export const HOST_PANELS: Partial<Record<HostingProviderId, ComponentType<HostPanelProps>>> = {};
+export const HOST_PANELS: Partial<Record<HostingProviderId, ComponentType<HostPanelProps>>> = { vercel: VercelHost };
 
 let runs = 0;
 /** A new publish's ID: its stages are said with it, and it is called off by it. */
@@ -95,6 +98,9 @@ export interface HostingState {
   cancel(): void;
   refresh(): void;
   setTarget(target: HostingTarget | null): Promise<HostingBindingResult>;
+  /** A host's controls are changing the connection or the target: nothing is published meanwhile. */
+  held: boolean;
+  hold(): () => void;
 }
 
 /**
@@ -113,6 +119,18 @@ export function useHostingPublish(opening: string | undefined): HostingState {
   const [finalizing, setFinalizing] = useState(false);
   const [outcome, setOutcome] = useState<(PublishOutcome & { report: string }) | null>(null);
   const job = useRef<PublishJob | null>(null);
+  const holds = useRef(0);
+  const [held, setHeld] = useState(false);
+  const hold = useCallback(() => {
+    holds.current++;
+    setHeld(true);
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      if (--holds.current === 0) setHeld(false);
+    };
+  }, []);
   // Each read's number: an answer to one asked before a later read, a target chosen since, or another project, is dropped.
   const reads = useRef(0);
   const live = useRef(opening);
@@ -186,6 +204,8 @@ export function useHostingPublish(opening: string | undefined): HostingState {
     const r = await api.project.hostingSetBinding(target);
     if (r.ok && live.current === at) {
       setBinding(r.binding);
+      // What the last publish came to was said of the target as it was.
+      setOutcome(null);
       // Read again, in place of any read still on its way, which would bring the target as it was.
       refresh();
     }
@@ -198,7 +218,7 @@ export function useHostingPublish(opening: string | undefined): HostingState {
   const publish = useCallback(
     async ({ published, ready }: { published: () => string[] | undefined; ready: () => Promise<boolean> }) => {
       const at = live.current;
-      if (job.current || !at || !binding || !publishable) return;
+      if (job.current || holds.current || !at || !binding || !publishable) return;
       const label = HOSTING_PROVIDER_LABELS[binding.provider];
       const j: PublishJob = { id: newPublishId(), bindingId: binding.id, siteName: binding.siteName, asked: false, stopAsked: false, finalizing: false };
       job.current = j;
@@ -286,7 +306,7 @@ export function useHostingPublish(opening: string | undefined): HostingState {
       .catch(again);
   }, []);
 
-  return { connections, binding, publishable, problem, busy, host, progress, stopping, finalizing, outcome, publish, cancel, refresh, setTarget };
+  return { connections, binding, publishable, problem, busy, host, progress, stopping, finalizing, outcome, publish, cancel, refresh, setTarget, held, hold };
 }
 
 /** When a publish went live, for a line: "today at 10:42", or "on 14 Sept 2026 at 10:42". */
@@ -417,7 +437,7 @@ export function PublishPanel({ hosting, node, unavailable, describedBy, locked, 
               </strong>
               <span id={`${targetId}-state`}>{!bound?.available ? `Publishing to ${label} isn’t available in this version.` : !bound.connected ? `Connect ${label} below to publish to this site.` : !takesStatic ? 'This site was chosen for a full site with server code. Choose a site for the static website to publish it from here.' : binding.receipt ? `Last published ${publishedOn(binding.receipt.publishedAt)}, revision ${binding.receipt.revision}.` : 'Not published from this project yet.'}</span>
             </span>
-            <button ref={publishRef} type="button" className="btn btn-primary publish-go" aria-disabled={locked || unavailable || !hosting.publishable || undefined} aria-describedby={[`${targetId}-state`, ...describedBy].join(' ')} onClick={onPublish}>
+            <button ref={publishRef} type="button" className="btn btn-primary publish-go" aria-disabled={locked || unavailable || hosting.held || !hosting.publishable || undefined} aria-describedby={[`${targetId}-state`, ...describedBy].join(' ')} onClick={onPublish}>
               {hosting.busy ? 'Publishing…' : 'Publish'}
             </button>
           </div>
@@ -434,7 +454,13 @@ export function PublishPanel({ hosting, node, unavailable, describedBy, locked, 
         </div>
         <div className="publish-host" data-testid="publish-host" data-host={shown}>
           {Panel && shownConnection ? (
-            <Panel connection={shownConnection} binding={binding?.provider === shown ? binding : null} disabled={locked} refresh={hosting.refresh} setTarget={hosting.setTarget} />
+            <Panel connection={shownConnection} binding={binding?.provider === shown ? binding : null} disabled={locked} refresh={hosting.refresh} setTarget={hosting.setTarget}
+              // The host being worked on stays the one shown, whichever else is connected once it changes.
+              hold={() => {
+                setChosen(shown);
+                return hosting.hold();
+              }}
+            />
           ) : (
             <p className="publish-host-status">
               <strong>{HOSTING_PROVIDER_LABELS[shown]}</strong> <span>{!connections ? 'Checking the connection…' : shownConnection?.connected ? 'Connected.' : 'Not connected.'}</span> <span className="faint">Connecting {HOSTING_PROVIDER_LABELS[shown]} and choosing its site from here isn’t available in this version yet.</span>
