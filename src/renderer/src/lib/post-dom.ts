@@ -1282,7 +1282,8 @@ function livePending(root: HTMLElement): PendingCode | null {
   const p = pendingCode;
   if (!p || p.root !== root) return null;
   const sel = root.ownerDocument.getSelection();
-  if (sel?.rangeCount && sel.isCollapsed && sel.anchorNode === p.node && sel.anchorOffset === p.offset && root.contains(p.node) && (!p.code || root.contains(p.code))) return p;
+  // A block of code holds its text as written: code started before it became one is forgotten.
+  if (sel?.rangeCount && sel.isCollapsed && sel.anchorNode === p.node && sel.anchorOffset === p.offset && root.contains(p.node) && (!p.code || root.contains(p.code)) && !caretPre(root)) return p;
   pendingCode = null;
   return null;
 }

@@ -436,7 +436,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     const onBeforeInput = (e: InputEvent) => {
       // Words typed where code was just started or left go into it or after it, typed as ever (one undo step with the
       // typing after them).
-      const typing = draft.isComposing ? null : codeTyping(el, e);
+      const typing = draft.isComposing || !el.isContentEditable ? null : codeTyping(el, e);
       if (typing) {
         e.preventDefault();
         typing();

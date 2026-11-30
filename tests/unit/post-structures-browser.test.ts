@@ -269,6 +269,13 @@ describe.skipIf(!browserInstalled)('code, tables, rules and lists inside lists i
     expect(await run('codeAtCaret(document.getElementById("body"))')).toBe(true);
     await page.keyboard.type('xy');
     expect(await read()).toEqual([p('Intro'), { type: 'h2', spans: [{ text: 'xy', code: true }] }]);
+    // A block of code takes its text as typed: code started before it became one is forgotten.
+    await writer({ html: '<p>x=1</p>' });
+    await page.evaluate(`getSelection().collapse(document.querySelector('#body p').firstChild, 1)`);
+    expect(await run('toggleCode(document.getElementById("body"))')).toBe(true);
+    expect(await run('setBlock(document.getElementById("body"), "pre")')).toBe(true);
+    await page.keyboard.type(' ');
+    expect(await html()).toBe('<pre>x =1</pre>');
     await writer({ html: '<p><br></p>' });
     await page.keyboard.type('``` c++');
     await page.keyboard.press('Enter');
