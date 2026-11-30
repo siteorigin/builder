@@ -2849,7 +2849,9 @@ export const INTERACTIONS: Interaction[] = [
     scenario: 'Editor landmarks · none',
     proof: [
       { test: 'tests/unit/pane-cycle-browser.test.ts', kind: 'unit' },
-      { test: 'tests/unit/keyboard-shortcuts-reference.test.ts', kind: 'unit' }
+      { test: 'tests/unit/keyboard-shortcuts-reference.test.ts', kind: 'unit' },
+      { test: 'tests/unit/settings-shortcut-reference-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/command-menu-search-browser.test.ts', kind: 'unit' }
     ],
     gaps: [{ missing: 'No e2e script presses F6 or Cmd/Ctrl+/ in the built app', owner: 'settings' }]
   },
