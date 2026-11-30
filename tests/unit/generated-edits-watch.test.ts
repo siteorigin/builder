@@ -11,7 +11,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const env = vi.hoisted(() => ({ userData: '' }));
-type FakeWatch = { tell: (event: string, file: string | null) => void; watch: import('node:events').EventEmitter };
+type FakeWatch = { tell: (event: string, file: string | null) => void; watch: import('node:events').EventEmitter & { close(): void } };
 const watches = vi.hoisted(() => new Map<string, FakeWatch>());
 vi.mock('../../src/main/folder-watch', async () => {
   const { EventEmitter } = await import('node:events');
