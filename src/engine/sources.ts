@@ -77,6 +77,9 @@ export function sourceDiagnostics(state: ProjectState): Diagnostic[] {
     const unknown = target ? Object.keys(s.mapping?.values ?? {}).find((f) => !Object.hasOwn(target.settings.fields ?? {}, f)) : undefined;
     if (unknown !== undefined)
       out.push({ severity: 'warning', code: 'SOURCE_MAPPING', message: `The source “${s.name}” reads a field the ${target!.settings.name} collection does not have (${unknown.slice(0, 60)}). Its syncs fail until the field is added or the mapping no longer names it.`, owner, site: `mapping:${unknown}` });
+    const lost = target ? Object.keys(s.mapping?.terms ?? {}).find((t) => !Object.hasOwn(target.settings.taxonomies ?? {}, t)) : undefined;
+    if (lost !== undefined)
+      out.push({ severity: 'warning', code: 'SOURCE_MAPPING', message: `The source “${s.name}” reads a grouping the ${target!.settings.name} collection does not have (${lost.slice(0, 60)}). Its syncs fail until the grouping is added or the mapping no longer names it.`, owner, site: `mapping-terms:${lost}` });
     if (!target) out.push({ severity: 'error', code: 'SOURCE_TARGET_MISSING', message: `The source “${s.name}” syncs into a collection that no longer exists.`, owner, site: `target:${s.collectionId}` });
     else if (claimed.has(s.collectionId))
       out.push({ severity: 'error', code: 'SOURCE_TARGET_SHARED', message: `“${s.name}” and “${claimed.get(s.collectionId)!.name}” both sync into the ${target.settings.name} collection.`, owner, site: `shared:${s.collectionId}:${claimed.get(s.collectionId)!.id}` });

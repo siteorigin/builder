@@ -250,7 +250,9 @@ const HELPERS = String.raw`(function (bridge) {
     fromText: text,
     fromHtml: (html) => ask('html', html ?? ''),
     fromMarkdown: (md) => ask('markdown', md ?? ''),
-    fromContentful: (doc) => ask('contentful', $stringify(doc ?? null))
+    fromContentful: (doc) => ask('contentful', $stringify(doc ?? null)),
+    fromPortableText: (blocks) => ask('portabletext', $stringify(blocks ?? null)),
+    fromStrapiBlocks: (blocks) => ask('strapi-blocks', $stringify(blocks ?? null))
   });
   const fetchJson = (url, init) =>
     new $Promise((resolve, reject) => {
@@ -314,7 +316,8 @@ const HELPERS = String.raw`(function (bridge) {
 
 /** What the worker answers for a converter's helpers: text in, and a JSON `{ value }` or `{ error }` out, never a throw. */
 export interface ConverterHost {
-  richText(kind: 'html' | 'markdown' | 'contentful', text: string): unknown;
+  /** Formatted text in, an entry's text out: `contentful`, `portabletext` and `strapi-blocks` arrive as JSON. */
+  richText(kind: 'html' | 'markdown' | 'contentful' | 'portabletext' | 'strapi-blocks', text: string): unknown;
   /** fetchAll's requests: the source's own server only. */
   fetchJson?(url: string, init: { method?: unknown; headers?: unknown; query?: unknown; body?: unknown }): Promise<unknown>;
 }
@@ -402,7 +405,7 @@ export async function runConverter(code: string, host: ConverterHost, items: () 
       return undefined;
     }
     if (kind === 'html' || kind === 'markdown') return answer(() => host.richText(kind, arg));
-    if (kind === 'contentful') return answer(() => host.richText('contentful', arg));
+    if (kind === 'contentful' || kind === 'portabletext' || kind === 'strapi-blocks') return answer(() => host.richText(kind, arg));
     return JSON.stringify({ error: 'there is no such helper' });
   };
   const opts = { filename: 'converter.mjs', timeout, displayErrors: false };

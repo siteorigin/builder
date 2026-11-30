@@ -16,8 +16,11 @@ export interface PairRow {
   value: string;
 }
 
-/** Where a detail of an entry is read from, as the dialog lists them: entry details, then the collection's own fields. */
-export const MAPPED_DETAILS: ReadonlyArray<{ key: Exclude<keyof SourceMapping, 'values' | 'bodyFormat'>; label: string }> = [
+/**
+ * Where a detail of an entry is read from, as the dialog lists them: entry details, then its search settings (`seo`),
+ * then the collection's own fields and groupings.
+ */
+export const MAPPED_DETAILS: ReadonlyArray<{ key: Exclude<keyof SourceMapping, 'values' | 'terms' | 'bodyFormat'>; label: string; seo?: true }> = [
   { key: 'externalId', label: 'ID' },
   { key: 'title', label: 'Title' },
   { key: 'slug', label: 'Address (slug)' },
@@ -28,8 +31,18 @@ export const MAPPED_DETAILS: ReadonlyArray<{ key: Exclude<keyof SourceMapping, '
   { key: 'excerpt', label: 'Excerpt' },
   { key: 'featuredImageUrl', label: 'Featured image address' },
   { key: 'featuredImageAlt', label: 'Featured image description' },
-  { key: 'body', label: 'Text' }
+  { key: 'body', label: 'Text' },
+  { key: 'seoTitle', label: 'Search title', seo: true },
+  { key: 'description', label: 'Search description', seo: true },
+  { key: 'canonical', label: 'Canonical address', seo: true },
+  { key: 'noindex', label: 'Hidden from search engines', seo: true }
 ];
+
+/** The kinds of custom field a sync never fills in, and why, as the dialog says it beside their boxes. */
+export const UNSYNCED_FIELDS: Readonly<Record<string, string>> = {
+  reference: 'A sync doesn’t fill in links to other entries.',
+  gallery: 'A sync doesn’t bring a gallery’s photos in.'
+};
 
 /** Everything the Connect dialog edits, as text the author types. */
 export interface SourceForm {
@@ -62,7 +75,7 @@ export interface SourceForm {
   /** The secret a CMS's own token is, by name. */
   token: string;
   shape: 'mapping' | 'converter';
-  /** Paths by detail, and by `values.<field>` for a custom field. */
+  /** Paths by detail, by `values.<field>` for a custom field, and by `terms.<grouping>` for a grouping. */
   mapping: Record<string, string>;
   bodyFormat: '' | NonNullable<SourceMapping['bodyFormat']>;
   converter: string;
@@ -72,7 +85,8 @@ export interface SourceForm {
 /** A converter to start from: each record's details read from where the source keeps them. */
 export const CONVERTER_TEMPLATE = `// convert gets every record the source sent, and gives back one entry for each.
 // helpers: get(value, "a.b[0]"), image(url, { alt }), date(value), and
-// richText.fromText / fromHtml / fromMarkdown / fromContentful.
+// richText.fromText / fromHtml / fromMarkdown / fromContentful / fromPortableText /
+// fromStrapiBlocks.
 export function convert(items, helpers) {
   return items.map((item) => ({
     // The key that names each record for good: its ID, uuid or slug, whatever the source calls it.
@@ -97,7 +111,7 @@ export function sourceForm(state: ProjectState, collection: CollectionDoc, sourc
   const p = c.pagination;
   const mapping: Record<string, string> = {};
   for (const [k, v] of Object.entries(source?.mapping ?? {})) {
-    if (k === 'values') for (const [f, path] of Object.entries(v as Record<string, string>)) mapping[`values.${f}`] = path;
+    if (k === 'values' || k === 'terms') for (const [f, path] of Object.entries(v as Record<string, string>)) mapping[`${k}.${f}`] = path;
     else if (k !== 'bodyFormat' && typeof v === 'string') mapping[k] = v;
   }
   return {
@@ -224,12 +238,15 @@ export function sourceDraft(f: SourceForm, collectionId: string): SourceSettings
   if (f.shape === 'converter') return { ...draft, converter: f.converter };
   const mapping: Record<string, unknown> = {};
   const values: Record<string, string> = {};
+  const terms: Record<string, string> = {};
   for (const [k, v] of Object.entries(f.mapping)) {
     if (!v.trim()) continue;
     if (k.startsWith('values.')) values[k.slice(7)] = v.trim();
+    else if (k.startsWith('terms.')) terms[k.slice(6)] = v.trim();
     else mapping[k] = v.trim();
   }
   if (Object.keys(values).length) mapping.values = values;
+  if (Object.keys(terms).length) mapping.terms = terms;
   if (f.bodyFormat) mapping.bodyFormat = f.bodyFormat;
   return Object.keys(mapping).length ? { ...draft, mapping } : draft;
 }

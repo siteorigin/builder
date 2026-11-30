@@ -347,6 +347,25 @@ const contentful: SourceAdapter = {
 
 const sanityBase = (config: SourceConfig, env: AdapterEnv, signed: boolean) => env.endpoints?.sanity ?? `https://${config.projectId}.${signed ? 'api' : 'apicdn'}.sanity.io`;
 
+/** A Sanity image asset's ID (`image-<id>-<width>x<height>-<ext>`): where the file is on Sanity's CDN follows from it. */
+const SANITY_IMAGE = /^image-([A-Za-z0-9]+)-(\d+x\d+)-([a-z0-9]+)$/;
+
+/**
+ * A Sanity document with each picture its query named only by its asset's ID (`asset: { _ref }`, as a picture field
+ * and Portable Text hold one unless the query asks for `asset->`) given its address on Sanity's CDN as `asset.url`,
+ * as `asset->url` would: a featured image or a picture in the text is then read like any other.
+ */
+export function sanityImageUrls(v: unknown, config: SourceConfig, depth = 0): unknown {
+  if (depth > 32 || !v || typeof v !== 'object') return v;
+  if (Array.isArray(v)) return v.map((x) => sanityImageUrls(x, config, depth + 1));
+  // Own keys whatever they are named: a "__proto__" in the reply stays one of the document's details.
+  const out: Record<string, unknown> = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, sanityImageUrls(x, config, depth + 1)]));
+  const asset = out.asset as { _ref?: unknown; url?: unknown } | undefined;
+  const m = asset && typeof asset === 'object' && !Array.isArray(asset) && asset.url === undefined && typeof asset._ref === 'string' ? SANITY_IMAGE.exec(asset._ref) : null;
+  if (m) out.asset = { ...asset, url: `https://cdn.sanity.io/images/${encodeURIComponent(config.projectId ?? '')}/${encodeURIComponent(config.dataset ?? '')}/${m[1]}-${m[2]}.${m[3]}` };
+  return out;
+}
+
 const sanity: SourceAdapter = {
   origin: (config, env) => originOf(sanityBase(config, env, !!config.credentials?.token)),
   headers: (config, secrets) => bearer(slotSecret(config, 'token', secrets)),
@@ -357,7 +376,7 @@ const sanity: SourceAdapter = {
     const r = await transport.json(u.href, { headers: bearer(token) });
     const out: unknown[] = [];
     // A draft (or a release's version) of a document is never one the site shows, whatever the token may read.
-    gather(out, listAt(r.body, 'result', 'result (the query must give a list)').filter((x) => !/^(drafts|versions)\./.test(String(readPath(x, '_id') ?? ''))));
+    gather(out, listAt(r.body, 'result', 'result (the query must give a list)').filter((x) => !/^(drafts|versions)\./.test(String(readPath(x, '_id') ?? ''))).map((x) => sanityImageUrls(x, config)));
     return out;
   }
 };
@@ -382,7 +401,10 @@ export function flattenStrapi(v: unknown, origin: string, depth = 0): unknown {
     return flattenStrapi({ ...rest, ...(attributes as Record<string, unknown>) }, origin, depth + 1);
   }
   const out: Record<string, unknown> = {};
-  for (const [k, x] of Object.entries(o)) out[k] = k === 'url' && typeof x === 'string' && x.startsWith('/') && !x.startsWith('//') ? `${origin}${x}` : flattenStrapi(x, origin, depth + 1);
+  // A link in Blocks text (a `link` node holding its words) goes where it goes on the site, never to the CMS's own
+  // server: only a file's address is made whole. A relative one has no page here to be read from, so it keeps its words.
+  const file = !(o.type === 'link' && Array.isArray(o.children));
+  for (const [k, x] of Object.entries(o)) out[k] = file && k === 'url' && typeof x === 'string' && x.startsWith('/') && !x.startsWith('//') ? `${origin}${x}` : flattenStrapi(x, origin, depth + 1);
   return out;
 }
 
@@ -453,6 +475,10 @@ export function wordpressView(p: unknown): Record<string, unknown> {
     ...(media && typeof readPath(media, 'source_url') === 'string' ? { featuredImage: { url: readPath(media, 'source_url'), alt: readPath(media, 'alt_text') ?? '' } } : {}),
     categories: named('category'),
     tags: named('post_tag'),
+    // Every grouping's terms by name, by its taxonomy (a custom one's too), and what an SEO plugin tells search
+    // engines (Yoast's title, description, canonical and robots), for a mapping to read.
+    terms: Object.fromEntries([...new Set(terms.map((t) => readPath(t, 'taxonomy')).filter((t): t is string => typeof t === 'string'))].map((t) => [t, named(t)])),
+    ...(o.yoast_head_json && typeof o.yoast_head_json === 'object' ? { yoast: o.yoast_head_json } : {}),
     ...(o.acf && typeof o.acf === 'object' ? { acf: o.acf } : {}),
     ...(o.meta && typeof o.meta === 'object' ? { meta: o.meta } : {})
   };

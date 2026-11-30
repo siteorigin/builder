@@ -4,7 +4,7 @@
  * which a sync brings into the library; anything an entry's text cannot hold is left out (tables become lines). A link
  * whose address cannot be kept keeps its words, and is counted so the author is told (LinkRead).
  */
-import type { LinkValue, RichBlock, RichSpan, RichText } from '@shared/types';
+import type { LinkValue, RichBlock, RichListBlock, RichSpan, RichText } from '@shared/types';
 import { cleanBlocks, cleanSpans, isTelephone } from '@shared/richtext';
 import { emptyReport, htmlToRichText } from '../posts-import/html';
 import { markdownToHtml } from '@shared/markdown-html';
@@ -199,4 +199,171 @@ export function htmlRichText(html: unknown, read: LinkRead = { dropped: 0 }): Ri
 export function markdownRichText(md: unknown, read: LinkRead = { dropped: 0 }): RichText {
   if (typeof md !== 'string' || !md.trim()) return [];
   return htmlRichText(markdownToHtml(md), read);
+}
+
+/** A picture's web address in a block, as a link to the file: `//host/x` read as https. */
+const pictureAddress = (v: unknown): string | undefined => {
+  if (typeof v !== 'string') return undefined;
+  const t = v.trim().replace(/^\/\//, 'https://');
+  return /^https?:\/\//i.test(t) && t.length <= 4096 ? t : undefined;
+};
+
+type PtNode = { _type?: unknown; _key?: unknown; style?: unknown; listItem?: unknown; level?: unknown; children?: unknown; markDefs?: unknown; text?: unknown; marks?: unknown };
+
+/** Whether a Portable Text block is one an entry's text reads: words, a block of code, or a picture with its asset. */
+const ptRead = (b: unknown): boolean => {
+  const o = b as { _type?: unknown; asset?: unknown };
+  return o._type === 'block' || o._type === 'code' || (o._type === 'image' && !!o.asset && typeof o.asset === 'object');
+};
+
+/**
+ * Whether a value is Sanity's Portable Text: a list of blocks, each with a `_type`, at least one of them a kind an
+ * entry's text reads (any of them, when `given`: the source says it is, so blocks of its own kinds alone are one).
+ */
+export const isPortableText = (v: unknown, given = false): boolean =>
+  Array.isArray(v) && v.length > 0 && v.every((b) => !!b && typeof b === 'object' && !Array.isArray(b) && typeof (b as PtNode)._type === 'string') && (given || v.some(ptRead));
+
+/** Whether a value is Strapi 5's Blocks: a list of nodes, each with a `type`, every one a kind Blocks has. */
+export const isStrapiBlocks = (v: unknown): boolean =>
+  Array.isArray(v) && v.length > 0 && v.every((b) => !!b && typeof b === 'object' && STRAPI_BLOCKS.has(String((b as { type?: unknown }).type)) && Array.isArray((b as { children?: unknown }).children));
+
+/** Whether a Portable Text annotation goes somewhere: a web link, or a link to another document (`internalLink`, a reference). */
+const isPtLink = (def: { _type?: unknown; href?: unknown; reference?: unknown }): boolean => def._type === 'link' || def.href !== undefined || def.reference !== undefined || /link/i.test(String(def._type));
+
+const PT_HEADINGS: Record<string, 'h2' | 'h3' | 'h4'> = { h1: 'h2', h2: 'h2', h3: 'h3', h4: 'h4', h5: 'h4', h6: 'h4' };
+
+/**
+ * Sanity's Portable Text as an entry's text: its blocks of words with their bold, italic, code and web links (a link to
+ * another document of the dataset keeps its words), its lists by their level, and its pictures where the query gave
+ * their address (`asset->url`, or `asset.url`); a picture named only by its asset's ID cannot be fetched and is left
+ * out, as is any block of the author's own kind. A code block (Sanity's code input) keeps its code.
+ */
+export function portableText(value: unknown, read: LinkRead = { dropped: 0 }): RichText {
+  if (!Array.isArray(value)) return [];
+  const blocks: RichBlock[] = [];
+  for (const b of value as PtNode[]) {
+    if (!b || typeof b !== 'object') continue;
+    if (b._type === 'block') {
+      const defs = new Map<string, { _type?: unknown; href?: unknown; reference?: unknown }>();
+      for (const d of Array.isArray(b.markDefs) ? (b.markDefs as Array<{ _key?: unknown; _type?: unknown; href?: unknown; reference?: unknown }>) : []) if (d && typeof d._key === 'string') defs.set(d._key, d);
+      // A link that cannot be kept is counted once, however many runs of text it marks one after another; an
+      // annotation that is no link (a highlight, a comment) is no link to count.
+      const spans: RichSpan[] = [];
+      let dropping = new Set<string>();
+      for (const c of Array.isArray(b.children) ? (b.children as PtNode[]) : []) {
+        if (!c || typeof c !== 'object' || typeof c.text !== 'string' || !c.text) continue;
+        const marks = Array.isArray(c.marks) ? c.marks.filter((m): m is string => typeof m === 'string') : [];
+        let link: LinkValue | undefined;
+        const dropped = new Set<string>();
+        for (const m of marks) {
+          const def = defs.get(m);
+          if (!def || !isPtLink(def)) continue;
+          const own = def._type === 'link' ? externalLink(def.href, false, read.base) : null;
+          if (own) link = own;
+          else {
+            dropped.add(m);
+            if (!dropping.has(m)) read.dropped++;
+          }
+        }
+        dropping = dropped;
+        spans.push({ text: c.text, ...(marks.includes('strong') ? { strong: true } : {}), ...(marks.includes('em') ? { em: true } : {}), ...(marks.includes('code') ? { code: true } : {}), ...(link ? { link } : {}) });
+      }
+      const clean = cleanSpans(spans);
+      if (b.listItem !== undefined) {
+        const level = Math.max(1, Math.floor(Number(b.level) || 1));
+        blocks.push({ type: b.listItem === 'number' ? 'ol' : 'ul', items: [clean], ...(level > 1 ? { depth: level - 1 } : {}) });
+        continue;
+      }
+      const style = typeof b.style === 'string' ? b.style : 'normal';
+      blocks.push({ type: Object.hasOwn(PT_HEADINGS, style) ? PT_HEADINGS[style] : style === 'blockquote' ? 'blockquote' : 'p', spans: clean });
+    } else if (b._type === 'image') {
+      const img = b as { asset?: { url?: unknown }; alt?: unknown; caption?: unknown };
+      const url = pictureAddress(img.asset?.url);
+      if (url) blocks.push({ type: 'image', assetId: `${TEXT_IMAGE}${url}`, alt: typeof img.alt === 'string' ? img.alt : '', ...(typeof img.caption === 'string' && img.caption.trim() ? { caption: img.caption } : {}) });
+    } else if (b._type === 'code') {
+      const code = b as { code?: unknown; language?: unknown };
+      if (typeof code.code === 'string' && code.code) blocks.push({ type: 'pre', spans: [{ text: code.code }], ...(typeof code.language === 'string' ? { lang: code.language } : {}) });
+    }
+  }
+  return cleanBlocks(mergeListItems(blocks));
+}
+
+/** Neighbouring list blocks of the same kind and depth as one list: Portable Text gives each item a block of its own. */
+function mergeListItems(blocks: RichBlock[]): RichBlock[] {
+  const out: RichBlock[] = [];
+  for (const b of blocks) {
+    const last = out[out.length - 1];
+    if (last && (b.type === 'ul' || b.type === 'ol') && last.type === b.type && (last as RichListBlock).depth === (b as RichListBlock).depth) (last as RichListBlock).items.push(...(b as RichListBlock).items);
+    else out.push(b.type === 'ul' || b.type === 'ol' ? { ...b, items: [...(b as RichListBlock).items] } : b);
+  }
+  return out;
+}
+
+type StrapiNode = { type?: unknown; children?: unknown; text?: unknown; bold?: unknown; italic?: unknown; code?: unknown; url?: unknown; level?: unknown; format?: unknown; language?: unknown; image?: unknown };
+
+const STRAPI_BLOCKS = new Set(['paragraph', 'heading', 'list', 'quote', 'code', 'image']);
+
+/** The runs of text inside a Strapi Blocks node, bold, italic, code and web links kept. */
+function strapiSpans(node: StrapiNode, read: LinkRead, depth = 0, link?: LinkValue): RichSpan[] {
+  if (!node || typeof node !== 'object' || depth > MAX_DEPTH) return [];
+  if (node.type === 'text') {
+    if (typeof node.text !== 'string' || !node.text) return [];
+    return [{ text: node.text, ...(node.bold === true ? { strong: true } : {}), ...(node.italic === true ? { em: true } : {}), ...(node.code === true ? { code: true } : {}), ...(link ? { link } : {}) }];
+  }
+  let here = link;
+  if (node.type === 'link') {
+    const own = externalLink(node.url, false, read.base);
+    if (own) here = own;
+    else read.dropped++;
+  }
+  return (Array.isArray(node.children) ? (node.children as StrapiNode[]) : []).flatMap((k) => strapiSpans(k, read, depth + 1, here));
+}
+
+/** The plain words inside a Strapi Blocks node, for a block of code. */
+const strapiText = (node: StrapiNode, depth = 0): string =>
+  !node || typeof node !== 'object' || depth > MAX_DEPTH ? '' : node.type === 'text' ? (typeof node.text === 'string' ? node.text : '') : (Array.isArray(node.children) ? (node.children as StrapiNode[]) : []).map((k) => strapiText(k, depth + 1)).join('');
+
+/** A Strapi list as list blocks: its items, and each list inside it a block one level deeper after the item it follows. */
+function strapiList(list: StrapiNode, depth: number, read: LinkRead, out: RichBlock[]) {
+  const type = list.format === 'ordered' ? 'ol' : 'ul';
+  let items: RichSpan[][] = [];
+  const flush = () => {
+    if (items.length) out.push({ type, items, ...(depth ? { depth } : {}) });
+    items = [];
+  };
+  for (const k of Array.isArray(list.children) ? (list.children as StrapiNode[]) : []) {
+    if (!k || typeof k !== 'object') continue;
+    if (k.type === 'list') {
+      flush();
+      if (depth < MAX_DEPTH) strapiList(k, depth + 1, read, out);
+    } else items.push(cleanSpans(strapiSpans(k, read, depth + 1)));
+  }
+  flush();
+}
+
+/**
+ * Strapi 5's Blocks (its rich text field's JSON) as an entry's text: paragraphs, headings, quotes, lists with the lists
+ * inside them, blocks of code, web links, and pictures at their address.
+ */
+export function strapiBlocks(value: unknown, read: LinkRead = { dropped: 0 }): RichText {
+  if (!Array.isArray(value)) return [];
+  const blocks: RichBlock[] = [];
+  for (const n of value as StrapiNode[]) {
+    if (!n || typeof n !== 'object') continue;
+    if (n.type === 'paragraph') blocks.push({ type: 'p', spans: cleanSpans(strapiSpans(n, read)) });
+    else if (n.type === 'heading') {
+      const level = Math.floor(Number(n.level) || 2);
+      blocks.push({ type: level <= 2 ? 'h2' : level === 3 ? 'h3' : 'h4', spans: cleanSpans(strapiSpans(n, read)) });
+    } else if (n.type === 'quote') blocks.push({ type: 'blockquote', spans: cleanSpans(strapiSpans(n, read)) });
+    else if (n.type === 'list') strapiList(n, 0, read, blocks);
+    else if (n.type === 'code') {
+      const text = strapiText(n);
+      if (text) blocks.push({ type: 'pre', spans: [{ text }], ...(typeof n.language === 'string' ? { lang: n.language } : {}) });
+    } else if (n.type === 'image') {
+      const img = n.image as { url?: unknown; alternativeText?: unknown; caption?: unknown } | undefined;
+      const url = pictureAddress(img?.url);
+      if (url) blocks.push({ type: 'image', assetId: `${TEXT_IMAGE}${url}`, alt: typeof img?.alternativeText === 'string' ? img.alternativeText : '', ...(typeof img?.caption === 'string' && img.caption.trim() ? { caption: img.caption } : {}) });
+    }
+  }
+  return cleanBlocks(blocks);
 }

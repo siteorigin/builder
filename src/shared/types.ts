@@ -1763,10 +1763,20 @@ export interface SourceMapping {
   featuredImageUrl?: string;
   featuredImageAlt?: string;
   body?: string;
-  /** What the text at `body` is written in. Absent: plain text. */
-  bodyFormat?: 'text' | 'html' | 'markdown' | 'contentful';
+  /**
+   * What the text at `body` is written in: Sanity's Portable Text and Strapi 5's Blocks as the JSON their APIs send.
+   * Absent: plain text, or Contentful's, Sanity's or Strapi's own JSON when that is what it plainly is.
+   */
+  bodyFormat?: 'text' | 'html' | 'markdown' | 'contentful' | 'portabletext' | 'strapi-blocks';
+  /** The entry's search title, its description, the address search engines are told is its own, and whether they may list it. */
+  seoTitle?: string;
+  description?: string;
+  canonical?: string;
+  noindex?: string;
   /** Custom fields, by field name. */
   values?: Record<string, string>;
+  /** The terms an entry is filed under, by grouping ID: the terms' IDs or names, as a list or one alone. */
+  terms?: Record<string, string>;
 }
 
 /**

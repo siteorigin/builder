@@ -8,10 +8,14 @@ import type { LinkValue, RichText, SourceMapping } from '@shared/types';
 import { readPath } from '@shared/source-paths';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { isArticleDate } from '@shared/articles';
-import { contentfulRichText, htmlRichText, markdownRichText, plainRichText, type LinkRead } from './richtext';
+import { contentfulRichText, htmlRichText, isPortableText, isStrapiBlocks, markdownRichText, plainRichText, portableText, strapiBlocks, type LinkRead } from './richtext';
 import { withoutArticleForms } from '@shared/richtext';
 import { decodeEntities } from '@shared/html-entities';
-import type { FieldKinds, NormalizedRecord, SourceImageRef } from './protocol';
+import { checkCanonicalUrl } from '@shared/seo';
+import type { FieldKinds, NormalizedRecord, RecordSeo, SourceImageRef, TermNames } from './protocol';
+
+/** The most terms of one grouping an entry is filed under. */
+const MAX_ENTRY_TERMS = 50;
 
 /** A mapping problem, by the record's place in the list and the detail. */
 export class MappingError extends Error {}
@@ -92,16 +96,73 @@ export function imageRef(v: unknown, alt?: string): SourceImageRef | undefined {
   return { $image: { url, ...(given ? { alt: given } : {}) } };
 }
 
-/** Formatted text as an entry's text, in the format given or the one it is plainly in, its links read as `read` says. */
+/**
+ * Formatted text as an entry's text, in the format given or the one it is plainly in, its links read as `read` says:
+ * Contentful's document, and Sanity's and Strapi's lists of blocks, are read as what they are whatever the format says.
+ * Undefined when it is no text at all. An empty list is text with nothing in it.
+ */
 export function richTextOf(v: unknown, format: SourceMapping['bodyFormat'], read: LinkRead = { dropped: 0 }): RichText | undefined {
   if (v === undefined || v === null) return undefined;
   if (v && typeof v === 'object' && (v as { nodeType?: unknown }).nodeType === 'document') return contentfulRichText(v, read);
+  if (Array.isArray(v)) {
+    if (!v.length) return [];
+    // Said to be Portable Text, a list with no words in it (only pictures) is one too.
+    if (isPortableText(v, format === 'portabletext')) return portableText(v, read);
+    if (isStrapiBlocks(v)) return strapiBlocks(v, read);
+    return undefined;
+  }
   const t = text(v);
   if (t === undefined) return undefined;
   if (format === 'html') return htmlRichText(t, read);
   if (format === 'markdown') return markdownRichText(t, read);
   if (format === 'contentful') return contentfulRichText(t, read);
   return plainRichText(t);
+}
+
+/** What an entry's text can be written in, as a source sends it. */
+const TEXT_WORDS = 'text, HTML, Markdown, Contentful Rich Text, Portable Text or Strapi Blocks';
+
+/** Words a source says yes or no with, for whether search engines may list a page. */
+const NOINDEX_YES = /^(true|1|yes|noindex)$/i;
+const NOINDEX_NO = /^(false|0|no|index)?$/i;
+
+/**
+ * The terms a value names among a grouping's `terms` (names by ID), each once in the order given, or why it cannot be
+ * read. A term is named by its ID, or by its name in any case; a source's own term (an object) by its `slug` as an ID,
+ * or its `name`, `title` or `label` as a name, never by its `id`, which is the source's own number for it. A value that
+ * names two different terms (one by ID, another by name) is `ambiguous`. Strapi 4's `{ data: [...] }` is what it holds.
+ */
+function termIds(v: unknown, terms: Record<string, string>): string[] | 'unknown' | 'ambiguous' | 'unread' {
+  const byName = new Map<string, string>();
+  for (const [id, label] of Object.entries(terms)) if (!byName.has(label.trim().toLowerCase())) byName.set(label.trim().toLowerCase(), id);
+  const asId = (x: unknown) => {
+    const t = typeof x === 'number' && Number.isFinite(x) ? String(x) : typeof x === 'string' ? x.trim() : undefined;
+    return t && Object.hasOwn(terms, t) ? t : undefined;
+  };
+  const asName = (x: unknown) => (typeof x === 'string' && x.trim() ? byName.get(x.trim().toLowerCase()) : undefined);
+  const named = (o: object) => ['slug', 'name', 'title', 'label'].some((k) => Object.hasOwn(o, k));
+  // A relation's wrapper, not a term that happens to have a `data` detail.
+  const list = v && typeof v === 'object' && !Array.isArray(v) && Object.hasOwn(v, 'data') && !named(v) ? (v as { data?: unknown }).data : v;
+  const out: string[] = [];
+  for (const x of Array.isArray(list) ? list : [list]) {
+    if (x === undefined || x === null || (typeof x === 'string' && !x.trim())) continue;
+    let found: Array<string | undefined>;
+    if (typeof x === 'string' || typeof x === 'number') found = [asId(x), asName(x)];
+    else if (typeof x === 'object' && !Array.isArray(x)) {
+      // Strapi 4 keeps a related record's details in its `attributes`.
+      const a = (x as { attributes?: unknown }).attributes;
+      const o = (a && typeof a === 'object' && !Array.isArray(a) ? { ...x, ...a } : x) as Record<string, unknown>;
+      const slug = o.slug && typeof o.slug === 'object' ? (o.slug as { current?: unknown }).current : o.slug;
+      if (![slug, o.name, o.title, o.label].some((t) => typeof t === 'string' || typeof t === 'number')) return 'unread';
+      found = [asId(slug), asName(o.name), asName(o.title), asName(o.label)];
+    } else return 'unread';
+    const ids = new Set(found.filter((t): t is string => !!t));
+    if (ids.size > 1) return 'ambiguous';
+    if (!ids.size) return 'unknown';
+    const [id] = ids;
+    if (!out.includes(id)) out.push(id);
+  }
+  return out;
 }
 
 const KIND_WORDS: Record<string, string> = { number: 'a number', boolean: 'true or false', date: DATE_WORDS, image: 'a picture’s web address', link: 'a web, email or phone address', richtext: 'text' };
@@ -139,8 +200,12 @@ export function fieldValue(v: unknown, kind: string | undefined, read: LinkRead 
   }
 }
 
-/** Why a mapping cannot be read into the collection's fields, or null: one it lacks, or one that names other entries. */
-export function mappingFieldsProblem(mapping: SourceMapping, fields: FieldKinds): string | null {
+/**
+ * Why a mapping cannot be read into the collection's fields and groupings, or null: a field or grouping it lacks, or a
+ * field that names other entries.
+ */
+export function mappingFieldsProblem(mapping: SourceMapping, fields: FieldKinds, taxonomies: TermNames = {}): string | null {
+  for (const tax of Object.keys(mapping.terms ?? {})) if (!Object.hasOwn(taxonomies, tax)) return `the collection has no grouping “${tax.slice(0, 60)}”, which its mapping reads`;
   for (const field of Object.keys(mapping.values ?? {})) {
     if (!Object.hasOwn(fields, field)) return `the collection has no field “${field.slice(0, 60)}”, which its mapping reads`;
     // Which entries a record names is not synced (records are matched to entries by their own IDs).
@@ -157,9 +222,9 @@ export function mappingFieldsProblem(mapping: SourceMapping, fields: FieldKinds)
  * said instead of dropped. `read` is where the record's formatted text was shown, for its relative links, and counts
  * the links in it whose address cannot be kept.
  */
-export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKinds, index: number, read: LinkRead = { dropped: 0 }): NormalizedRecord {
+export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKinds, index: number, read: LinkRead = { dropped: 0 }, taxonomies: TermNames = {}): NormalizedRecord {
   const where = `record ${index + 1}`;
-  const at = (k: keyof Omit<SourceMapping, 'values' | 'bodyFormat'>) => (mapping[k] !== undefined ? readPath(item, mapping[k]!) : undefined);
+  const at = (k: keyof Omit<SourceMapping, 'values' | 'terms' | 'bodyFormat'>) => (mapping[k] !== undefined ? readPath(item, mapping[k]!) : undefined);
   const id = text(at('externalId'));
   if (!id?.trim()) throw new MappingError(`${where} has no ID at ${mapping.externalId ?? 'the path its ID is read from'}`);
   const title = text(at('title'));
@@ -191,8 +256,40 @@ export function mapRecord(item: unknown, mapping: SourceMapping, fields: FieldKi
     if (!ref) throw new MappingError(`${where}’s featured image at ${mapping.featuredImageUrl!.slice(0, 60)} is not a picture’s web address`);
     r.featuredImage = ref;
   }
-  const body = richTextOf(at('body'), mapping.bodyFormat, read);
+  const rawBody = at('body');
+  const body = richTextOf(rawBody, mapping.bodyFormat, read);
+  // Text there that cannot be read is said, never synced as an entry with none.
+  if (body === undefined && !absent(rawBody)) throw new MappingError(`${where}’s text at ${mapping.body!.slice(0, 60)} is not ${TEXT_WORDS}`);
   if (body?.length) r.body = body;
+  const seo: RecordSeo = {};
+  const seoTitle = text(at('seoTitle'));
+  if (seoTitle?.trim()) seo.title = oneLine(plainText(seoTitle), TEXT_LIMITS.seoTitle);
+  const description = text(at('description'));
+  if (description?.trim()) seo.description = oneLine(plainText(description), TEXT_LIMITS.pageDescription);
+  const canonical = at('canonical');
+  if (!absent(canonical)) {
+    const checked = checkCanonicalUrl(text(canonical) ?? '');
+    if (!checked.ok || !checked.url) throw new MappingError(`${where}’s canonical address at ${mapping.canonical!.slice(0, 60)} is not a whole web address, such as https://example.com/article/`);
+    seo.canonical = checked.url;
+  }
+  const noindex = at('noindex');
+  if (noindex !== undefined && noindex !== null) {
+    const t = text(noindex)?.trim();
+    if (t !== undefined && NOINDEX_YES.test(t)) seo.noindex = true;
+    else if (t === undefined || !NOINDEX_NO.test(t)) throw new MappingError(`${where}’s noindex at ${mapping.noindex!.slice(0, 60)} is not true or false`);
+  }
+  if (Object.keys(seo).length) r.seo = seo;
+  const terms: Record<string, string[]> = {};
+  for (const [tax, path] of Object.entries(mapping.terms ?? {})) {
+    if (!Object.hasOwn(taxonomies, tax)) throw new MappingError(`the collection has no grouping “${tax.slice(0, 60)}” for ${where}’s ${path.slice(0, 60)}`);
+    const ids = termIds(readPath(item, path), taxonomies[tax]);
+    if (ids === 'unread') throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} are not terms named by their IDs or names`);
+    if (ids === 'unknown') throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names a term the grouping does not have: add it in Content, then sync again`);
+    if (ids === 'ambiguous') throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names a term that is one term’s ID and another’s name: map its terms by one of them`);
+    if (ids.length > MAX_ENTRY_TERMS) throw new MappingError(`${where}’s ${tax.slice(0, 60)} at ${path.slice(0, 60)} names more than ${MAX_ENTRY_TERMS} terms`);
+    if (ids.length) terms[tax] = ids;
+  }
+  if (Object.keys(terms).length) r.terms = terms;
   const values: Record<string, unknown> = {};
   for (const [field, path] of Object.entries(mapping.values ?? {})) {
     if (!Object.hasOwn(fields, field)) throw new MappingError(`the collection has no field “${field.slice(0, 60)}” for ${where}’s ${path.slice(0, 60)}`);
@@ -223,6 +320,19 @@ export function shapeConverted(r: unknown, fields: FieldKinds): unknown {
     const values = { ...(o.values as Record<string, unknown>) };
     for (const [k, v] of Object.entries(values)) if (Object.hasOwn(fields, k) && fields[k] === 'image' && typeof v === 'string') values[k] = imageRef(v);
     o.values = values;
+  }
+  // Search settings as a mapping gives them: what says nothing (blank, or noindex false) is left out, as the entry's
+  // page then says, so a record hashes the same whichever way its converter says it.
+  if (o.seo && typeof o.seo === 'object' && !Array.isArray(o.seo)) {
+    const seo = { ...(o.seo as Record<string, unknown>) };
+    for (const k of ['title', 'description', 'canonical'] as const) if (typeof seo[k] === 'string') seo[k] = (seo[k] as string).trim() || undefined;
+    if (typeof seo.canonical === 'string') {
+      const checked = checkCanonicalUrl(seo.canonical);
+      if (checked.ok) seo.canonical = checked.url;
+    }
+    if (seo.noindex === false) seo.noindex = undefined;
+    for (const k of Object.keys(seo)) if (seo[k] === undefined) delete seo[k];
+    o.seo = Object.keys(seo).length ? seo : undefined;
   }
   for (const k of Object.keys(o)) if (o[k] === undefined) delete o[k];
   return o;

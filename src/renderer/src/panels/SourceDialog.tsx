@@ -24,7 +24,7 @@ import type { SourceDoc } from '@shared/types';
 import { CONVERTER_FILE, SOURCE_ADAPTERS, SOURCE_REMOVALS, droppedLinksText, effectiveMapping, isBuiltInAdapter, isSecretName, sourceFingerprint } from '@shared/sources';
 import { api, toast, useStore } from '../store';
 import { ChoiceField, Disclosure, Field, Modal } from '../components/ui';
-import { ADAPTER_IDS, MAPPED_DETAILS, SOURCE_KIND_LOCKED_HINT, draftSecretNames, sourceDraft, sourceForm, sourceOfCollection, type PairRow, type SourceForm } from '../lib/sources';
+import { ADAPTER_IDS, MAPPED_DETAILS, SOURCE_KIND_LOCKED_HINT, UNSYNCED_FIELDS, draftSecretNames, sourceDraft, sourceForm, sourceOfCollection, type PairRow, type SourceForm } from '../lib/sources';
 // The app's code frame and syntax colours, as the Svelte editor draws them.
 import './SourceModal.css';
 import './SourceDialog.css';
@@ -323,8 +323,22 @@ const ENTRY_DETAILS: ReadonlyArray<{ key: string; label: string; from: string; g
   ...(['externalId', 'title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt'] as const).map((k) => ({ key: k, label: MAPPED_DETAILS.find((d) => d.key === k)!.label, from: k, get: (e: Record<string, unknown>) => e[k] })),
   { key: 'featuredImage', label: 'Featured image', from: 'featuredImageUrl', get: (e) => imageOf(e.featuredImage).url },
   { key: 'featuredImageAlt', label: 'Featured image description', from: 'featuredImageAlt', get: (e) => imageOf(e.featuredImage).alt },
-  { key: 'body', label: 'Text', from: 'body', get: (e) => e.body }
+  { key: 'body', label: 'Text', from: 'body', get: (e) => e.body },
+  ...([['seoTitle', 'title'], ['description', 'description'], ['canonical', 'canonical'], ['noindex', 'noindex']] as const).map(([k, own]) => ({
+    key: k,
+    label: MAPPED_DETAILS.find((d) => d.key === k)!.label,
+    from: k,
+    // Hidden from search engines only when it says so: a shown row says "No" otherwise (see EntryTable).
+    get: (e: Record<string, unknown>) => {
+      const v = e.seo && typeof e.seo === 'object' ? (e.seo as Record<string, unknown>)[own] : undefined;
+      return own === 'noindex' ? (v === true ? true : undefined) : v;
+    }
+  }))
 ];
+/** Whether a custom field is one a sync never fills (a reference, a gallery): shown as such, never counted as empty. */
+const unsynced = (f: unknown) => Object.hasOwn(UNSYNCED_FIELDS, String((f as { type?: unknown } | null)?.type));
+/** A collection's groupings, by ID, as the sample names an entry's terms. */
+type Groupings = [string, { label: string; terms: Record<string, { label: string }> }][];
 const entryTitle = (e: unknown) => {
   const v = e && typeof e === 'object' ? (e as { title?: unknown }).title : undefined;
   return typeof v === 'string' && v.trim() ? v.trim() : undefined;
@@ -334,13 +348,21 @@ const entryTitle = (e: unknown) => {
 function emptiesIn(entry: unknown, paths: Record<string, string> | undefined, fields: [string, unknown][], named: ReadonlySet<string>, given: ReadonlySet<string>): number {
   const e = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
   const values = (e.values && typeof e.values === 'object' ? e.values : {}) as Record<string, unknown>;
-  const details = ENTRY_DETAILS.filter((d) => (paths?.[d.from] || given.has(d.key)) && isEmpty(d.get(e))).length;
-  return details + fields.filter(([name]) => !named.has(name) && isEmpty(values[name])).length;
+  // Not being hidden from search engines is an answer, never an empty detail.
+  const details = ENTRY_DETAILS.filter((d) => d.key !== 'noindex' && (paths?.[d.from] || given.has(d.key)) && isEmpty(d.get(e))).length;
+  return details + fields.filter(([name, f]) => !named.has(name) && !unsynced(f) && isEmpty(values[name])).length;
 }
 
 /** The details any of these entries has: each is then a row of every entry's table, empty where that one lacks it. */
-const givenDetails = (entries: unknown[]): ReadonlySet<string> =>
-  new Set(ENTRY_DETAILS.filter((d) => entries.some((e) => e && typeof e === 'object' && !isEmpty(d.get(e as Record<string, unknown>)))).map((d) => d.key));
+const givenDetails = (entries: unknown[]): ReadonlySet<string> => {
+  const own = (e: unknown) => (e && typeof e === 'object' ? (e as Record<string, unknown>) : {});
+  const terms = (e: unknown) => (own(e).terms && typeof own(e).terms === 'object' ? (own(e).terms as Record<string, unknown>) : {});
+  return new Set([
+    ...ENTRY_DETAILS.filter((d) => entries.some((e) => e && typeof e === 'object' && !isEmpty(d.get(own(e))))).map((d) => d.key),
+    // Each grouping any of them is filed under, as `terms.<grouping>`.
+    ...entries.flatMap((e) => Object.entries(terms(e)).flatMap(([tax, ids]) => (Array.isArray(ids) && ids.length ? [`terms.${tax}`] : [])))
+  ]);
+};
 
 /** A fold's summary: what it holds, then how many of its details are empty, said with a glyph and words. */
 const FoldHead = ({ title, name, empty, more }: { title: string; name?: string; empty: number; more?: boolean }) => (
@@ -360,12 +382,18 @@ const FoldHead = ({ title, name, empty, more }: { title: string; name?: string; 
  * One entry as a table of its details, in the form's order and words: what each holds, and (for details read by
  * path) the key in the record it came from. Every field of the collection is listed, so an empty one is seen.
  */
-function EntryTable({ entry, paths, given, named, fields, caption }: { entry: unknown; paths?: Record<string, string>; given: ReadonlySet<string>; named: ReadonlySet<string>; fields: [string, { label: string }][]; caption: string }) {
+function EntryTable({ entry, paths, given, named, fields, groupings, caption }: { entry: unknown; paths?: Record<string, string>; given: ReadonlySet<string>; named: ReadonlySet<string>; fields: [string, { label: string; type?: string }][]; groupings: Groupings; caption: string }) {
   const e = (entry && typeof entry === 'object' ? entry : {}) as Record<string, unknown>;
   const values = (e.values && typeof e.values === 'object' ? e.values : {}) as Record<string, unknown>;
+  const terms = (e.terms && typeof e.terms === 'object' ? e.terms : {}) as Record<string, unknown>;
   const rows = [
-    ...ENTRY_DETAILS.filter((d) => given.has(d.key) || paths?.[d.from]).map((d) => ({ key: d.key, label: d.label, from: paths?.[d.from], value: d.get(e) })),
-    ...fields.map(([name, f]) => ({ key: `values.${name}`, label: f.label, from: paths?.[`values.${name}`], value: values[name], shared: named.has(name) }))
+    // Whether search engines may list it is said either way once it is read: not hidden is an answer too.
+    ...ENTRY_DETAILS.filter((d) => given.has(d.key) || paths?.[d.from]).map((d) => ({ key: d.key, label: d.label, from: paths?.[d.from], value: d.key === 'noindex' ? (d.get(e) ?? false) : d.get(e) })),
+    ...fields.map(([name, f]) => ({ key: `values.${name}`, label: f.label, from: paths?.[`values.${name}`], value: values[name], shared: named.has(name), never: unsynced(f) })),
+    // A grouping's terms by their names, for each grouping read or given: an entry filed under none is not missing one.
+    ...groupings
+      .filter(([tax]) => paths?.[`terms.${tax}`] || given.has(`terms.${tax}`))
+      .map(([tax, g]) => ({ key: `terms.${tax}`, label: g.label, from: paths?.[`terms.${tax}`], value: Array.isArray(terms[tax]) ? (terms[tax] as unknown[]).map((id) => (typeof id === 'string' && Object.hasOwn(g.terms, id) ? g.terms[id].label : String(id))) : undefined, shared: true }))
   ];
   return (
     <table className="sd-entry">
@@ -387,6 +415,8 @@ function EntryTable({ entry, paths, given, named, fields, caption }: { entry: un
               <td className="sd-entry-value">
                 {text ? (
                   text
+                ) : 'never' in r && r.never ? (
+                  <span className="sd-entry-none">Not synced</span>
                 ) : 'shared' in r && r.shared ? (
                   <span className="sd-entry-none">Empty</span>
                 ) : (
@@ -495,8 +525,9 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   const spec = SOURCE_ADAPTERS[form.adapter];
   // A kind this version cannot read is never shown as another, nor saved as one.
   const unknownKind = !!existing && !isBuiltInAdapter(existing.adapter);
-  // What a Test read also depends on: the secrets' values (each save of one counts) and the collection's fields.
-  const key = typeof draft === 'string' || !draft || unknownKind ? null : JSON.stringify([draft, secretsRead, collection.settings.fields]);
+  // What a Test read also depends on: the secrets' values (each save of one counts), and the collection's fields and
+  // groupings (a record's terms are matched to its terms).
+  const key = typeof draft === 'string' || !draft || unknownKind ? null : JSON.stringify([draft, secretsRead, collection.settings.fields, collection.settings.taxonomies]);
   const tested = sample && sample.key === key && sample.result.ok;
   /** The last Test was of the settings as they are now. */
   const current = !!sample && sample.key === key;
@@ -540,6 +571,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   ) : null;
   const defaults = effectiveMapping(form.adapter, undefined);
   const fields = Object.entries(collection.settings.fields ?? {});
+  const groupings: Groupings = Object.entries(collection.settings.taxonomies ?? {});
   const text = (k: keyof SourceForm, label: string, placeholder?: string, hint?: ReactNode) => (
     <Field label={label} controlId={`${uid}-${k}`} hint={hint}>
       <input id={`${uid}-${k}`} className="input" placeholder={placeholder} value={form[k] as string} onChange={(e) => set({ [k]: e.target.value } as Partial<SourceForm>)} />
@@ -560,6 +592,10 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
     for (const [name] of fields) {
       const p = (form.mapping[`values.${name}`] ?? '').trim() || defaults.values?.[name];
       if (p) out[`values.${name}`] = p;
+    }
+    for (const [tax] of groupings) {
+      const p = (form.mapping[`terms.${tax}`] ?? '').trim();
+      if (p) out[`terms.${tax}`] = p;
     }
     return out;
   };
@@ -608,7 +644,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
   const gaps =
     sample?.result.ok && sample.result.records.length
       ? fields
-          .filter(([name]) => sample.result.ok && sample.result.records.every((r) => isEmpty((r as { values?: Record<string, unknown> })?.values?.[name])))
+          .filter(([name, f]) => !Object.hasOwn(UNSYNCED_FIELDS, f.type) && sample.result.ok && sample.result.records.every((r) => isEmpty((r as { values?: Record<string, unknown> })?.values?.[name])))
           .map(([name, f]) => {
             const path = sample.paths?.[`values.${name}`] ?? '';
             const raw = sample.result.ok ? sample.result.raw : [];
@@ -881,7 +917,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                 For each detail, the name it has in a record, such as <code>name</code> or <code>author.name</code>. Leave a box empty to use the default shown in it.
               </p>
               <div className="sd-map" role="group" aria-label="Where each detail is read from">
-                {MAPPED_DETAILS.filter((d) => d.key !== 'body' || collection.settings.hasBody !== false).map((d) => (
+                {MAPPED_DETAILS.filter((d) => !d.seo && (d.key !== 'body' || collection.settings.hasBody !== false)).map((d) => (
                   <Field key={d.key} label={d.label} controlId={`${uid}-map-${d.key}`}>
                     <input id={`${uid}-map-${d.key}`} className="input" placeholder={defaults[d.key] ?? 'Not read'} value={form.mapping[d.key] ?? ''} onChange={(e) => set({ mapping: { ...form.mapping, [d.key]: e.target.value } })} />
                   </Field>
@@ -894,19 +930,64 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                       <option value="html">HTML</option>
                       <option value="markdown">Markdown</option>
                       <option value="contentful">Contentful Rich Text</option>
+                      <option value="portabletext">Sanity Portable Text</option>
+                      <option value="strapi-blocks">Strapi Blocks</option>
                     </select>
                   </Field>
                 )}
               </div>
+              <h4 className="sd-subhead">Search settings</h4>
+              <div className="sd-map" role="group" aria-label="Where each search setting is read from">
+                {MAPPED_DETAILS.filter((d) => d.seo).map((d) => (
+                  <Field key={d.key} label={d.label} controlId={`${uid}-map-${d.key}`}>
+                    <input id={`${uid}-map-${d.key}`} className="input" placeholder="Not read" value={form.mapping[d.key] ?? ''} onChange={(e) => set({ mapping: { ...form.mapping, [d.key]: e.target.value } })} />
+                  </Field>
+                ))}
+              </div>
+              {(groupings.length > 0 || Object.keys(form.mapping).some((k) => k.startsWith('terms.'))) && (
+                <>
+                  <h4 className="sd-subhead">{collection.settings.name}’s groupings</h4>
+                  <p className="sd-part-hint">Each record’s terms, by their names or IDs. A term the grouping doesn’t have yet stops the sync until it is added in Content.</p>
+                  <div className="sd-map" role="group" aria-label={`Where each of ${collection.settings.name}’s groupings is read from`}>
+                    {groupings.map(([tax, g]) => (
+                      <Field key={tax} label={g.label} controlId={`${uid}-map-terms-${tax}`}>
+                        <input id={`${uid}-map-terms-${tax}`} className="input" placeholder="Not read" value={form.mapping[`terms.${tax}`] ?? ''} onChange={(e) => set({ mapping: { ...form.mapping, [`terms.${tax}`]: e.target.value } })} />
+                      </Field>
+                    ))}
+                    {/* A grouping the collection no longer has, which its sync would refuse: shown so it can be cleared. */}
+                    {Object.keys(form.mapping)
+                      .filter((k) => k.startsWith('terms.') && form.mapping[k].trim() && !Object.hasOwn(collection.settings.taxonomies ?? {}, k.slice(6)))
+                      .map((k) => (
+                        <Field key={k} label={`${k.slice(6)} (a grouping the collection no longer has)`} controlId={`${uid}-map-${k}`} error="Clear it, or add the grouping again.">
+                          <input id={`${uid}-map-${k}`} className="input" value={form.mapping[k]} onChange={(e) => set({ mapping: { ...form.mapping, [k]: e.target.value } })} />
+                        </Field>
+                      ))}
+                  </div>
+                </>
+              )}
               {(fields.length > 0 || Object.keys(form.mapping).some((k) => k.startsWith('values.'))) && (
                 <>
                   <h4 className="sd-subhead">{collection.settings.name}’s fields</h4>
                   <div className="sd-map" role="group" aria-label={`Where each of ${collection.settings.name}’s fields is read from`}>
-                    {fields.map(([name, f]) => (
-                      <Field key={name} label={f.label} controlId={`${uid}-map-values-${name}`}>
-                        <input id={`${uid}-map-values-${name}`} className="input" placeholder="Not read" value={form.mapping[`values.${name}`] ?? ''} onChange={(e) => set({ mapping: { ...form.mapping, [`values.${name}`]: e.target.value } })} />
-                      </Field>
-                    ))}
+                    {fields.map(([name, f]) => {
+                      const path = form.mapping[`values.${name}`] ?? '';
+                      const why = Object.hasOwn(UNSYNCED_FIELDS, f.type) ? UNSYNCED_FIELDS[f.type] : undefined;
+                      // A kind a sync never fills is said before anything is typed; a path saved for it (the field's kind
+                      // changed since) stays editable, so it can be cleared.
+                      return (
+                        <Field key={name} label={f.label} controlId={`${uid}-map-values-${name}`} {...(why ? (path.trim() ? { error: `${why} Clear it.` } : { hint: why }) : {})}>
+                          <input
+                            id={`${uid}-map-values-${name}`}
+                            className="input"
+                            placeholder={why ? 'Not synced' : 'Not read'}
+                            // Read-only rather than disabled: still reached by Tab, so what it says beside it is heard.
+                            readOnly={!!why && !path.trim()}
+                            value={path}
+                            onChange={(e) => set({ mapping: { ...form.mapping, [`values.${name}`]: e.target.value } })}
+                          />
+                        </Field>
+                      );
+                    })}
                     {/* A field the collection no longer has, which its sync would refuse: shown so it can be cleared. */}
                     {Object.keys(form.mapping)
                       .filter((k) => k.startsWith('values.') && form.mapping[k].trim() && !Object.hasOwn(collection.settings.fields ?? {}, k.slice(7)))
@@ -1140,7 +1221,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                         </div>
                         <div className="sd-record-side">
                           <p className="sd-record-head">As an entry</p>
-                          <EntryTable entry={entry} paths={sample.paths ?? {}} given={given} named={named} fields={fields} caption={`Record ${i + 1} as an entry`} />
+                          <EntryTable entry={entry} paths={sample.paths ?? {}} given={given} named={named} fields={fields} groupings={groupings} caption={`Record ${i + 1} as an entry`} />
                         </div>
                       </div>
                     </Fold>
@@ -1170,7 +1251,7 @@ export function SourceDialog({ collectionId, onClose, opening: openedFor, draft:
                       open={i === 0}
                       summary={<FoldHead title={`Entry ${i + 1}`} name={entryTitle(entry)} empty={emptiesIn(entry, undefined, fields, named, given)} more={named.size > 0} />}
                     >
-                      <EntryTable entry={entry} given={given} named={named} fields={fields} caption={`Entry ${i + 1}`} />
+                      <EntryTable entry={entry} given={given} named={named} fields={fields} groupings={groupings} caption={`Entry ${i + 1}`} />
                     </Fold>
                   ))}
                 </div>
