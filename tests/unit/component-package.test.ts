@@ -770,8 +770,9 @@ describe('component packages: export and import (#371)', () => {
     const stored = Object.values(dest.state.assets.assets).find((a) => a.mime === 'image/svg+xml')!;
     expect(stored.id).not.toBe(markId);
     const landed = Object.values(dest.state.components).find((d) => d.name === 'Mark band')!;
-    const icons = Object.values(landed.tree!.nodes).filter((n) => n.kind === 'icon');
-    expect(icons.map((n) => (n as { icon: unknown }).icon)).toEqual([`asset:${stored.id}`]);
+    // Made from a page, the design's icon is a property, and the mark is what it starts with.
+    expect(Object.values(landed.properties).filter((p) => p.type === 'icon').map((p) => p.default)).toEqual([`asset:${stored.id}`]);
+    expect(JSON.stringify(landed)).not.toContain(`asset:${markId}`);
     expect(validateState(dest.state).filter((d) => d.severity === 'error')).toEqual([]);
     await src.close();
     await dest.close();

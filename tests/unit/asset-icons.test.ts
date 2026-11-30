@@ -4,7 +4,8 @@
  * be removed, relinked to a picture that is no SVG, or replaced by one where it is an icon; a paste and a package carry
  * it; and the generated site draws it as a mask in the current colour from its address in the site.
  */
-import { describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it } from 'vitest';
+import { removeRendered, serverHtml } from './generated-site';
 import { compile } from 'svelte/compiler';
 import type { AssetRecord, IconNode, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
@@ -17,6 +18,8 @@ import { assetIconProblem, isSvgIconAsset, parseAssetIcon, resolveAssetIcon } fr
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { searchSvgIcons, svgIconOptions } from '../../src/renderer/src/lib/icon-search';
 import { assetSummary } from '@agent/tools';
+
+afterAll(() => removeRendered());
 
 const at = '2026-01-01T00:00:00.000Z';
 const svg = (id: string, name: string, file = `${name.toLowerCase().replace(/[^a-z0-9]+/g, '-')}-1a2b3c4d`): AssetRecord => ({ id, name, file: `static/assets/${file}.svg`, mime: 'image/svg+xml', bytes: 10, hash: `hash-${id}`, kind: 'image', createdAt: at });
@@ -214,6 +217,21 @@ describe('the generated site', () => {
     expect(svelte).toContain("class={['so-icon', 'so-icon--mask', className]}");
     expect(svelte).toMatch(/background-color: currentColor;[\s\S]*mask-size: contain;/);
     expect(() => compile(svelte, { generate: 'server' })).not.toThrow();
+  });
+
+  it('renders the page with the SVG as a mask from its address, and a bundled icon as ever', async () => {
+    const { s } = marked();
+    const html = (await serverHtml(generateProject(s, { instrument: false }), 'asset-icons-', 'src/routes/+page.svelte', true)).replace(/<!--[\s\S]*?-->/g, '');
+    const masks = [...html.matchAll(/<span[^>]*class="[^"]*so-icon--mask[^"]*"[^>]*><\/span>/g)].map((m) => m[0]);
+    // The icon and the feature grid's first item: both the mark, at its address under the site's base.
+    expect(masks).toHaveLength(2);
+    for (const m of masks) {
+      expect(m).toContain('mask-image: url(&quot;/assets/client-mark-1a2b3c4d.svg&quot;)');
+      expect(m).toContain('aria-hidden="true"');
+    }
+    // The second item's bundled star is still drawn inline.
+    expect(html).toMatch(/<svg[^>]*class="[^"]*so-icon/);
+    expect(html).toMatch(/\.so-icon--mask[^{]*\{[^}]*background-color:\s*currentColor;[^}]*mask-size:\s*contain/);
   });
 
   it('lists none for a value that is no SVG, and still exports ASSET_ICONS', () => {
