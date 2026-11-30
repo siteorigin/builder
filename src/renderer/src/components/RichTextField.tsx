@@ -498,7 +498,8 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
       if (t.startsWith('/')) return setLinkDraft({ ...link, notice: undefined, error: `No page has the address ${quoted(t)}.${listed ? ' Choose one from the list.' : ''}` });
       return setLinkDraft({ ...link, notice: undefined, error: 'Try /about/, a web address, an email address or a phone number.' });
     }
-    const edit = setLink(link.at, pages, to, link.rel, tabbed(to) && link.newTab);
+    // A link that can't open a new tab (an email or phone link) has none; a section on the page keeps what it had.
+    const edit = setLink(link.at, pages, to, link.rel, tabbed(to) ? link.newTab : to.type === 'anchor' ? undefined : false);
     // Refused for the words, not the destination (it cuts through formatting): the address stays as typed, unmarked.
     // Refused for the words chosen (a recovery from the start: Cancel, choose again, Link), or for the link itself (as said).
     if (typeof edit === 'string') return setLinkDraft({ ...link, error: undefined, notice: edit.startsWith('Select') ? 'Cancel, select words on one line that don’t cut through bold or italic, then press Link.' : edit });
@@ -611,8 +612,8 @@ export function RichTextField({ value, onCommit, pages, plainAs, id, describedBy
           aria-label={link.existing ? 'Edit link' : 'Add link'}
           onKeyDown={(e) => {
             if (isImeComposing(e)) return;
-            // Enter applies from a tick as it does from the destination; Space still ticks.
-            if (e.key === 'Enter' && e.target instanceof HTMLInputElement && e.target.type === 'checkbox') {
+            // Enter applies from a tick or the new tab switch as it does from the destination; Space still ticks.
+            if (e.key === 'Enter' && e.target instanceof HTMLElement && ((e.target instanceof HTMLInputElement && e.target.type === 'checkbox') || e.target.getAttribute('role') === 'switch')) {
               e.preventDefault();
               applyLink();
               return;

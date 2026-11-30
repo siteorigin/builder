@@ -21,7 +21,7 @@ import {
   expect,
   it,
 } from "vitest";
-import type { ProjectState } from "@shared/types";
+import type { CollectionFieldValue, ProjectState } from "@shared/types";
 import type { EditOperation } from "@shared/ops";
 import { createStarterState } from "@catalogue/starters";
 import { run } from "./fixtures/seo-site";
@@ -210,7 +210,7 @@ describe.skipIf(!browserInstalled)(
       /** The site with a Read more link on the trial, saved as `value`. */
       const linked = (value: unknown) => {
         const s = site(8, true);
-        s.collections.trials.entries.en_trial.values = { ...s.collections.trials.entries.en_trial.values, more: value };
+        s.collections.trials.entries.en_trial.values = { ...s.collections.trials.entries.en_trial.values, more: value as CollectionFieldValue };
         return s;
       };
       const field = () => page.locator('[data-entry-value="more"]');
@@ -249,6 +249,24 @@ describe.skipIf(!browserInstalled)(
         expect(await kind().inputValue()).toBe("entry");
         expect(await entry().locator("option:checked").textContent()).toBe("Missing entry");
         await field().getByText("This entry is no longer in the project").waitFor();
+        // Marked as the saved link's problem, never text the post writer could not save.
+        expect(await entry().getAttribute("data-link-gone")).toBe("true");
+      });
+
+      it("says when the entry it goes to has no page of its own", async () => {
+        const s = linked({ type: "entry", target: "en_trial" });
+        s.collections.trials.settings.pages = { detail: false, archive: false };
+        await mount(s);
+        expect(await entry().locator("option:checked").textContent()).toBe("Trial one (no page of its own)");
+        await field().getByText("Field Trials entries have no pages of their own").waitFor();
+      });
+
+      it("lets go of an entry still to be chosen with Escape, keeping the saved link", async () => {
+        await mount(linked({ type: "none", target: "" }));
+        await kind().selectOption("entry");
+        await entry().press("Escape");
+        expect(await kind().inputValue()).toBe("none");
+        expect(await sets()).toEqual([]);
       });
     });
   },

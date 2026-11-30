@@ -703,6 +703,7 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
                   aria-label={named('Collection')}
                   aria-invalid={destMissing || undefined}
                   aria-describedby={destMissing ? missingId : undefined}
+                  data-link-gone={destMissing || undefined}
                   onChange={(e) => e.target.value && onChange({ type: 'collection', target: e.target.value, ...(v.newTab ? { newTab: true } : {}) })}
                 >
                   {!indexes.some((x) => x.id === v.target) && (
@@ -724,7 +725,15 @@ export function LinkEditor({ value, onChange, state, label, everywhere, invalid,
                   aria-label={named('Entry')}
                   aria-invalid={entryMissing || undefined}
                   aria-describedby={entryMissing ? missingId : still ? pendingId : undefined}
+                  data-link-gone={entryMissing || undefined}
                   autoFocus={!!pending}
+                  // Escape lets go of a kind of link still waiting for its entry: the saved link stays as it was.
+                  onKeyDown={(e) => {
+                    if (!pending || e.key !== 'Escape') return;
+                    e.preventDefault();
+                    e.stopPropagation();
+                    setPending(null);
+                  }}
                   // Another entry is another address: what followed the old one's "?" goes with it. The same entry keeps it.
                   onChange={(e) => e.target.value && e.target.value !== (pending ? '' : v.target) && onChange({ type: 'entry', target: e.target.value, ...(v.newTab ? { newTab: true } : {}) })}
                 >

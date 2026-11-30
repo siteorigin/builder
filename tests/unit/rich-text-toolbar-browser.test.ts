@@ -230,7 +230,9 @@ describe.skipIf(!browserInstalled)('a rich text toolbar button pressed right aft
     const edit = page.getByRole('group', { name: 'Edit link' }).getByRole('switch', { name: 'Open in a new tab' });
     expect(await edit.getAttribute('aria-checked')).toBe('true');
     await edit.click();
-    await page.getByRole('button', { name: 'Apply' }).click();
+    expect(await edit.getAttribute('aria-checked')).toBe('false');
+    // Enter applies from the switch, as it does from the destination, rather than turning it back on.
+    await edit.press('Enter');
     await expect.poll(() => field().inputValue()).toBe(`${TEXT}\n[Book now](https://example.com)`);
   });
 });

@@ -569,11 +569,11 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
   /** Code within a line, started or left at the caret too: the button says so before anything is typed, the caret unmoved. */
   const codeCommand = () => command(() => (toggleCode(root.current!), showPressedRef.current()));
   // A field holding text it could not save (too long, an address another page has) marks itself invalid beside it:
-  // the bar says so too, wherever the author has scrolled. A link's section picker marking a section gone is not counted.
+  // the bar says so too, wherever the author has scrolled. A link marking its saved destination gone is not counted.
   useEffect(() => {
     const page = pageRef.current;
     if (!page) return;
-    const check = () => setFieldHeld([...page.querySelectorAll('[aria-invalid="true"]')].some((el) => !el.closest('.insp-link-row')));
+    const check = () => setFieldHeld([...page.querySelectorAll('[aria-invalid="true"]')].some((el) => !el.closest(SAVED_DESTINATION)));
     check();
     const watch = new MutationObserver(check);
     watch.observe(page, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-invalid'] });
@@ -1066,7 +1066,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * Whether a field of the post marks text it holds and could not save. A link's section picker marks the saved
    * destination instead (a section gone), which nothing typed here would change, so it is not counted.
    */
-  const unsavedMark = () => [...document.querySelectorAll('.post-page [aria-invalid="true"]')].some((el) => !el.closest('.insp-link-row'));
+  const unsavedMark = () => [...document.querySelectorAll('.post-page [aria-invalid="true"]')].some((el) => !el.closest(SAVED_DESTINATION));
   const heldInView = () => !!document.querySelector(`${inView} [aria-invalid="true"]`);
   /** Say that part of the post is not saved, and where to see why: beside it here, or in the SEO view. */
   const notSaved = (what: string) => {
@@ -1172,7 +1172,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     );
   /** The field holding text it could not save, in view and focused, its section opened first. */
   const showHeld = () => {
-    const el = [...(pageRef.current?.querySelectorAll<HTMLElement>('[aria-invalid="true"]') ?? [])].find((x) => !x.closest('.insp-link-row'));
+    const el = [...(pageRef.current?.querySelectorAll<HTMLElement>('[aria-invalid="true"]') ?? [])].find((x) => !x.closest(SAVED_DESTINATION));
     if (!el) return;
     const body = el.closest<HTMLElement>('.section-body[hidden]');
     if (body?.id) document.querySelector<HTMLButtonElement>(`.section-head[aria-controls="${CSS.escape(body.id)}"]`)?.click();
@@ -1953,6 +1953,12 @@ function PicturePicker({ state, devUrl, missing, value, altError, tried, importi
     </div>
   );
 }
+
+/**
+ * A link control marking its saved destination gone (a section, an entry, a collection's index): nothing typed in the
+ * post would change it, so it never counts as text the post could not save.
+ */
+const SAVED_DESTINATION = '.insp-link-row, [data-link-gone]';
 
 /** The part of a text node's words a range covers: a range that only reaches an element's edge covers none of it. */
 function coveredText(range: Range, t: Node): string {

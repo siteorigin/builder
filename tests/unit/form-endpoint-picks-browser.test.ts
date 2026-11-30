@@ -236,7 +236,7 @@ describe.skipIf(!browserInstalled)('picking one of the site’s endpoints for a 
 
   it('says nothing to search engines about a web address a form goes to after sending, which no link leads to (#2326)', async () => {
     const { s, node } = project();
-    (s.pages[s.site.homePageId].nodes[node.id] as InstanceNode).props.redirect = { type: 'url', target: 'https://example.com/thanks' };
+    (s.pages[s.site.homePageId].nodes[node.id] as InstanceNode).props.redirect = { type: 'url', target: 'https://example.com/thanks', rel: ['nofollow'] };
     await show(s, node.id);
     const redirect = page.getByRole('group', { name: 'After sending, go to' });
     await redirect.getByRole('textbox', { name: /web address/i }).waitFor();
