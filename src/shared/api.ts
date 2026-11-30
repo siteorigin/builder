@@ -1477,13 +1477,15 @@ export interface PostImportPreviewPost {
   date: string;
   /** The source gave no date: `date` is the day it was reviewed. */
   dateAssigned?: boolean;
+  /** For one already here: as updating leaves it (#2276), `draftHere` as it is now, which skipping leaves it. */
   draft: boolean;
+  draftHere?: boolean;
   /** Why a post published at the source arrives as a draft. */
   draftReason?: string;
   route: string;
   /** The slug it had, when it takes a numbered one because its address is taken. */
   wantedSlug?: string;
-  /** The old address kept working for it. */
+  /** The old address kept working for it: for one already here, only when it is updated (#2276). */
   redirectFrom?: string;
   /** It was imported before (#1519): skipped, or updated in place. `unread`: its text could not be read, so it is only ever skipped. */
   existing?: boolean;
@@ -1501,7 +1503,9 @@ export interface PostImportPreviewPage {
   /** Its title in the export. */
   from: string;
   route: string;
+  /** For one already here: as updating leaves it (#2276), `draftHere` as it is now, which skipping leaves it. */
   draft: boolean;
+  draftHere?: boolean;
   /** Why a page published at the source arrives as a draft. */
   draftReason?: string;
   /** The address it had on the old site. */
@@ -1510,8 +1514,9 @@ export interface PostImportPreviewPage {
   redirectFrom?: string;
   /** That old address can't keep working (a note says why). */
   lostAddress?: string;
-  /** It was imported before and is still in the project: left as it is. */
+  /** It was imported before and is still in the project: skipped, or updated in place (#2276). `unread`: its text could not be read, so it is only ever skipped. */
   existing?: boolean;
+  unread?: boolean;
   /** What reading it left out or changed, in plain words. */
   notes: string[];
 }
@@ -1541,7 +1546,7 @@ export interface PostImportPreview {
   /** The collection the posts go into: made by the import when `create`. */
   collection: { id: string; name: string; route: string; create: boolean };
   posts: PostImportPreviewPost[];
-  /** A WordPress export's ordinary pages (#1847), each becoming a page of the site; those imported before are left as they are. */
+  /** A WordPress export's ordinary pages (#1847), each becoming a page of the site; those imported before are skipped or updated with the posts. */
   pages: PostImportPreviewPage[];
   /**
    * The new pages' old addresses: how many keep working (at the page itself, or sending visitors to it), of those how
@@ -1579,8 +1584,8 @@ export interface PostImportPreview {
   oldSiteLinks: PostImportOldSiteLink[];
   /** What stops the import: nothing can be imported while there is one. */
   problems: string[];
-  /** With posts already in the project: what updating them as well brings (`posts` of them), and what stops that. */
-  update?: { posts: number; pictures: number; missing: Array<{ post: string; ref: string; problem: string }>; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; problems: string[] };
+  /** With posts or pages already in the project: what updating them as well brings (`posts` and `pages` of them), and what stops that. */
+  update?: { posts: number; pages: number; pictures: number; missing: Array<{ post: string; ref: string; problem: string }>; newTerms: { categories: string[]; tags: string[] }; oldSiteLinks: PostImportPreview['oldSiteLinks']; archiveRedirects: PostImportArchiveRedirects; problems: string[] };
 }
 
 /** The old site's category and tag archive addresses an import keeps working (see PostImportPreview.archiveRedirects). */
@@ -1614,6 +1619,8 @@ export interface PostImportResult {
   imported?: number;
   /** Posts already in the project updated from the source. */
   updated?: number;
+  /** Pages already in the project updated from the export (#2276). */
+  updatedPages?: number;
   /** New pages made from the export's pages (#1847). */
   importedPages?: number;
   /** The history entry that undoes the import. */
