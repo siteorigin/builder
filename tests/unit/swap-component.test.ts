@@ -64,6 +64,17 @@ function anchorlessCode(s: ProjectState): { state: ProjectState; definitionId: s
 }
 
 /** Errors the project has after the change that it did not have before. */
+/**
+ * The plan for showing a placement of the theme's `componentId` holding `props` as `target` (a theme component, or a
+ * definition), read without placing it.
+ */
+function planFrom(s: ProjectState, componentId: string, props: Record<string, unknown>, target: string | ComponentDefinition) {
+  const def = catalogueComponent(s.site.themeId, componentId)!;
+  const state: ProjectState = { ...s, components: { ...s.components, [def.id]: s.components[def.id] ?? def } };
+  const node: InstanceNode = { id: 'n_plan', kind: 'instance', definitionId: def.id, props };
+  return planSwap(state, owner(s), home(s), node, typeof target === 'string' ? swapTarget(state, { componentId: target })! : target);
+}
+
 function newErrors(before: ProjectState, after: ProjectState) {
   const was = new Set(validateState(before).filter((d) => d.severity === 'error').map((d) => `${d.code}:${d.message}`));
   return validateState(after).filter((d) => d.severity === 'error' && !was.has(`${d.code}:${d.message}`));
@@ -210,6 +221,127 @@ describe('instance.swapComponent', () => {
     const field = catalogueComponent(s.site.themeId, 'pricing.plans')!.properties.plans;
     expect(plans[0].price).toEqual(field.type === 'list' ? field.fields.price.default : undefined);
     expect(newErrors(s, r.state)).toEqual([]);
+  });
+
+  it('carries cards and steps into tabs and back, with their words and actions (#2202)', () => {
+    const { s } = project();
+    const placed = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId: 'features.grid' }]);
+    const id = placed.results[0].nodeId as string;
+    const cards = Array.from({ length: 4 }, (_, i) => ({ id: `i_card${i}`, icon: '', title: `Card ${i}`, description: `About ${i}`, linkLabel: `More ${i}`, link: { type: 'url', target: `https://example.com/${i}` } }));
+    inst(placed.state, id).props.items = cards;
+    const r = swap(placed.state, id, { componentId: 'tabs.showcase' });
+    const tabs = inst(r.state, id).props.tabs as ListItem[];
+    expect(tabs.map((t) => t.id)).toEqual(cards.map((c) => c.id));
+    for (const [i, t] of tabs.entries())
+      expect(t).toMatchObject({ heading: `Card ${i}`, copy: [{ type: 'p', spans: [{ text: `About ${i}` }] }], actionLabel: `More ${i}`, actionLink: { type: 'url', target: `https://example.com/${i}` } });
+    expect(r.results[0]).toMatchObject({ dropped: [] });
+    expect(r.results[0].kept).toEqual(expect.arrayContaining(['Tabs']));
+    expect(newErrors(placed.state, r.state)).toEqual([]);
+    // And back: the cards again, only the tabs' own labels left behind.
+    const returned = swap(r.state, id, { componentId: 'features.grid' }, true);
+    expect(returned.results[0].dropped).toEqual(['Tabs → Tab label']);
+    const back = inst(returned.state, id).props.items as ListItem[];
+    expect(back.map((c) => c.id)).toEqual(cards.map((c) => c.id));
+    for (const [i, c] of back.entries()) expect(c).toMatchObject({ title: `Card ${i}`, description: `About ${i}`, linkLabel: `More ${i}`, link: { type: 'url', target: `https://example.com/${i}` } });
+
+    // Process steps become tabs the same way, and a card's description becomes a checklist point.
+    const steps = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId: 'content.steps' }]);
+    const sid = steps.results[0].nodeId as string;
+    const was = inst(steps.state, sid).props.steps as ListItem[];
+    const asTabs = inst(swap(steps.state, sid, { componentId: 'tabs.showcase' }, true).state, sid).props.tabs as ListItem[];
+    expect(was.length).toBeGreaterThan(1);
+    expect(asTabs.map((t) => [t.id, t.heading, t.copy])).toEqual(was.map((st) => [st.id, st.title, [{ type: 'p', spans: [{ text: st.description }] }]]));
+    const asPoints = inst(swap(placed.state, id, { componentId: 'content.media' }, true).state, id).props.points as ListItem[];
+    expect(asPoints.map((p) => p.text)).toEqual(cards.map((c) => c.description));
+
+    // A label or a caption alone doesn't make lists of different names the same thing: a tab is not a statistic.
+    expect(planFrom(r.state, 'tabs.showcase', { tabs: tabs }, 'stats.row').dropped).toContainEqual({ label: 'Tabs' });
+    const pics = [{ id: 'i_p', image: { assetId: 'a1', alt: 'Room' }, caption: 'Hall' }];
+    expect(planFrom(s, 'media.gallery', { images: pics }, 'content.media').dropped).toContainEqual({ label: 'Images' });
+  });
+
+  it('carries a hero’s second action to the secondary link of content with an image, and back (#2202)', () => {
+    const { s, find } = project();
+    const id = find('hero.split');
+    Object.assign(inst(s, id).props, { primaryLabel: 'Book', primaryLink: { type: 'url', target: 'https://example.com/book' }, secondaryLabel: 'See work', secondaryLink: { type: 'url', target: 'https://example.com/work' } });
+    const r = swap(s, id, { componentId: 'content.media' });
+    expect(inst(r.state, id).props).toMatchObject({ actionLabel: 'Book', actionLink: { type: 'url', target: 'https://example.com/book' }, linkLabel: 'See work', link: { type: 'url', target: 'https://example.com/work' } });
+    expect(r.results[0].dropped).toEqual([]);
+    const back = swap(r.state, id, { componentId: 'cta.banner' }, true);
+    expect(inst(back.state, id).props).toMatchObject({ primaryLabel: 'Book', primaryLink: { type: 'url', target: 'https://example.com/book' }, secondaryLabel: 'See work', secondaryLink: { type: 'url', target: 'https://example.com/work' } });
+    // A design with one action takes the primary one, never the second.
+    const one = swap(s, id, { componentId: 'content.steps' }, true);
+    expect(inst(one.state, id).props).toMatchObject({ actionLabel: 'Book', actionLink: { type: 'url', target: 'https://example.com/book' } });
+    // A card's only link is its main action, never the second one of a design with both, whatever it is called.
+    const card = planFrom(s, 'block.feature', { linkLabel: 'Read more', link: { type: 'url', target: 'https://example.com/more' } }, 'content.media');
+    expect(card.props).toMatchObject({ actionLabel: 'Read more', actionLink: { type: 'url', target: 'https://example.com/more' } });
+    expect(card.props.linkLabel).not.toBe('Read more');
+    const media = planFrom(s, 'content.media', { actionLabel: 'Book', actionLink: { type: 'url', target: 'https://example.com/book' }, linkLabel: 'See work', link: { type: 'url', target: 'https://example.com/work' } }, 'block.feature');
+    expect(media.props).toMatchObject({ linkLabel: 'Book', link: { type: 'url', target: 'https://example.com/book' } });
+    // A link is a second action only beside another link: a plain-text property that shares an action's name doesn't make it one.
+    const tagged = structuredClone(catalogueComponent(s.site.themeId, 'block.feature')!);
+    tagged.properties.actionLink = { type: 'string', label: 'Analytics name', default: '' };
+    const plain = { ...tagged, id: 'foundation.block.feature-tagged' } as ComponentDefinition;
+    expect(planFrom(s, 'block.feature', { link: { type: 'url', target: 'https://example.com/more' } }, plain).props.link).toEqual({ type: 'url', target: 'https://example.com/more' });
+  });
+
+  it('carries gallery and carousel captions into the descriptions of steps with pictures (#2202)', () => {
+    const { s } = project();
+    for (const [componentId, list] of [
+      ['media.gallery', 'images'],
+      ['media.carousel', 'slides']
+    ] as const) {
+      const placed = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId }]);
+      const id = placed.results[0].nodeId as string;
+      const items = Array.from({ length: 3 }, (_, i) => ({ id: `i_pic${i}`, image: { assetId: 'a1', alt: `Room ${i}` }, caption: `Caption ${i}` }));
+      inst(placed.state, id).props[list] = items;
+      const r = swap(placed.state, id, { componentId: 'content.steps-media' });
+      expect(r.results[0].dropped).toEqual([]);
+      const steps = inst(r.state, id).props.steps as ListItem[];
+      expect(steps.map((st) => st.id)).toEqual(items.map((it) => it.id));
+      expect(steps.map((st) => st.description)).toEqual(items.map((it) => it.caption));
+      expect(steps.map((st) => st.image)).toEqual(items.map((it) => it.image));
+      // And back: each step's description is its picture's caption again.
+      const back = inst(swap(r.state, id, { componentId }, true).state, id).props[list] as ListItem[];
+      expect(back.map((it) => [it.id, it.caption])).toEqual(items.map((it) => [it.id, it.caption]));
+    }
+    // A section's caption (under a video) is not an item's: it never becomes another design's lead.
+    const video = planFrom(s, 'block.video', { caption: 'Filmed at the studio' }, 'content.steps');
+    expect(video.props.lead).not.toBe('Filmed at the studio');
+    expect(video.dropped).toContainEqual({ label: catalogueComponent(s.site.themeId, 'block.video')!.properties.caption.label });
+  });
+
+  it('says when a setting changed from its default has no place in the new design (#2202)', () => {
+    const { s } = project();
+    const placed = applyOperations(s, [{ type: 'node.insert', owner: owner(s), componentId: 'faq.list' }]);
+    const id = placed.results[0].nodeId as string;
+    expect(swap(placed.state, id, { componentId: 'content.steps' }, true).results[0].restyled).not.toEqual(expect.arrayContaining([expect.stringMatching(/structured data/)]));
+    inst(placed.state, id).props.structuredData = false;
+    const r = swap(placed.state, id, { componentId: 'content.steps' });
+    expect(r.results[0]).toMatchObject({ dropped: [] });
+    expect(r.results[0].restyled).toEqual(['Include in FAQ structured data: off']);
+    // A setting the new design has by name and takes as it is carries, and is not said to go.
+    const twin = applyOperations(placed.state, [{ type: 'component.duplicate', definitionId: 'foundation.faq.list', name: 'Syllabus' }]);
+    const copy = Object.values(twin.state.components).find((c) => c.name === 'Syllabus')!;
+    const kept = swap(twin.state, id, { definitionId: copy.id });
+    expect(inst(kept.state, id).props.structuredData).toBe(false);
+    expect(kept.results[0].restyled).toEqual([]);
+    // A setting matched by name that the new design refuses goes to its default, said.
+    const faq = twin.state.components[inst(placed.state, id).definitionId];
+    const narrow = structuredClone(faq);
+    const level = narrow.properties.headingLevel;
+    if (level.type === 'enum') level.options = level.options.filter((o) => o.value !== 'h3');
+    const refused = planFrom(placed.state, 'faq.list', { headingLevel: 'h3' }, narrow);
+    expect(refused.props.headingLevel).toBe(level.default);
+    expect(refused.dropped).toEqual([]);
+    expect(refused.restyled).toContain('Heading level: Heading 3');
+  });
+
+  it('counts a recording as content, never a setting left behind (#2202)', () => {
+    const { s } = project();
+    const plan = planFrom(s, 'block.audio', { audio: { url: 'https://example.com/talk.mp3' } }, 'content.steps');
+    expect(plan.dropped).toContainEqual({ label: catalogueComponent(s.site.themeId, 'block.audio')!.properties.audio.label });
+    expect(plan.restyled).toEqual([]);
   });
 
   it('moves a list’s collection connection to the list its items go to, and names the connection it drops (#2199)', () => {
