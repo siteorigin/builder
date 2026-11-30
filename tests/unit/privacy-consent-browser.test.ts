@@ -176,6 +176,13 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     expect(await tab.getByRole('button', { name: 'Reject', pressed: true }).isVisible()).toBe(true);
     expect(await tab.getByRole('button', { name: 'Accept', pressed: false }).isVisible()).toBe(true);
+    // Seen as well as announced.
+    const underline = (name: string) => tab.getByRole('button', { name }).evaluate((b) => getComputedStyle(b).textDecorationLine);
+    expect([await underline('Reject'), await underline('Accept')]).toEqual(['underline', 'none']);
+    // Escape from elsewhere on the page belongs to whatever has focus there.
+    await tab.locator('main h1').evaluate((h) => (h.setAttribute('tabindex', '-1'), (h as HTMLElement).focus()));
+    await tab.keyboard.press('Escape');
+    expect(await ui()).toBe('choose');
     // Close puts the button back, with the choice as it was.
     await tab.getByRole('button', { name: 'Close' }).click();
     expect(await ui()).toBe('saved');
@@ -211,12 +218,14 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
       { name: '_ga', value: 'GA1.1.1', domain: '.consent.test', path: '/' },
       { name: '_ga_ABC123', value: 'GS1.1', domain: '.consent.test', path: '/' },
       { name: '_gid', value: 'GA1.1.2', domain: 'consent.test', path: '/' },
+      { name: '_gat', value: '1', domain: 'consent.test', path: '/blog/post' },
       { name: '_gat_gtag_UA_1', value: '1', domain: 'consent.test', path: '/blog' },
+      { name: '_gat_checkout', value: 'cart42', domain: 'consent.test', path: '/' },
       { name: 'session', value: 'keep', domain: 'consent.test', path: '/' }
     ]);
     await tab.getByRole('button', { name: 'Privacy settings' }).click();
     await Promise.all([tab.waitForEvent('load'), tab.getByRole('button', { name: 'Reject' }).click()]);
-    expect((await context.cookies()).map((c) => c.name)).toEqual(['session']);
+    expect((await context.cookies()).map((c) => c.name).sort()).toEqual(['_gat_checkout', 'session']);
   });
 
   it('expires them too in another tab that a withdrawal reloads, on its own path', async () => {
@@ -301,9 +310,12 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     await other.getByRole('button', { name: 'Accept' }).click();
     await expect.poll(ui).toBe('saved');
     await expect.poll(order).toContain('inline after slow');
+    await context.addCookies([{ name: '_ga', value: 'GA1.1.1', domain: '.consent.test', path: '/' }]);
     await Promise.all([tab.waitForEvent('load'), other.evaluate('localStorage.clear()')]);
     await settle();
     expect([await ui(), await order()]).toEqual(['choose', []]);
+    // Asked again is not a no: nothing was taken back.
+    expect((await context.cookies()).map((c) => c.name)).toEqual(['_ga']);
   });
 
   it('stops trackers in every tab when consent is withdrawn in one', async () => {

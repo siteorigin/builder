@@ -117,7 +117,7 @@ export function consentScript(key: string, policy: string): string {
 	};
 	// Google Analytics' cookies: a withdrawal expires those this page can see wherever they may have been set, on the
 	// host or a domain above it, at the root or along the page's path, so none is sent once the page reloads.
-	const TRACKED = /^(?:_ga(?:_.+)?|_gid|_gat(?:_.+)?)$/;
+	const TRACKED = /^(?:_ga(?:_.+)?|_gid|_gat(?:_(?:gtag_)?(?:UA|G)[-_].+)?)$/;
 	const forget = () => {
 		const names = new Set(cookie().split('; ').map((c) => c.split('=')[0]).filter((n) => TRACKED.test(n)));
 		if (!names.size) return;
@@ -163,7 +163,10 @@ export function consentScript(key: string, policy: string): string {
 	const start = async () => {
 		if (storable && !memory) {
 			const now = read();
-			if (now !== choice) show((choice = now) ? 'saved' : 'choose');
+			if (now !== choice) {
+				reopened = false;
+				show((choice = now) ? 'saved' : 'choose');
+			}
 		}
 		if (started || choice !== 'accept') return;
 		started = true;
@@ -288,8 +291,9 @@ export function consentScript(key: string, policy: string): string {
 		if (!storable) return;
 		const now = read();
 		if (memory && now !== 'reject') return;
-		// Held back at once: nothing still queued is added while the page reloads.
-		if (started && now !== 'accept') return (choice = now), forget(), location.reload();
+		// Held back at once: nothing still queued is added while the page reloads. A no from another tab takes the yes back
+		// here too; a choice cleared or run out only asks again.
+		if (started && now !== 'accept') return (choice = now), now === 'reject' && forget(), location.reload();
 		if (now === choice) return;
 		choice = now;
 		memory = false;
