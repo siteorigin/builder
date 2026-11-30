@@ -129,11 +129,12 @@ export async function serverArtifact(build: StagedServerBuild, opts: { within: s
   for (const p of parts)
     for (const f of p.files) {
       const rel = [p.dir, f].filter(Boolean).join('/');
-      // Compared as a disk that ignores case, or the form of an accented letter, would find the file: folded up and down,
-      // so letters with two lower-case forms (σ and ς) meet too.
-      const key = rel.normalize('NFC').toUpperCase().toLowerCase();
-      if (listed.has(key)) throw new DeployListError(`The website’s server build lists ${rel} twice, so it was not published.`);
-      listed.add(key);
+      // Compared as a disk that ignores case, or the form of an accented letter, would find the file: lower-cased, and
+      // folded up and down too, so letters with two lower-case forms (σ and ς) meet, and ß still meets ẞ.
+      const n = rel.normalize('NFC');
+      const keys = [n.toLowerCase(), n.toUpperCase().toLowerCase()];
+      if (keys.some((k) => listed.has(k))) throw new DeployListError(`The website’s server build lists ${rel} twice, so it was not published.`);
+      for (const k of keys) listed.add(k);
       if ([atRoot, rel].filter(Boolean).join('/').split('/')[0].normalize('NFC').toUpperCase().toLowerCase() === 'node_modules') throw unreadable();
     }
   const stopped = () => {

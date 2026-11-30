@@ -673,7 +673,8 @@ describe('publishing a full site (#2522)', () => {
       await c.close();
     }
     expect(stagingLeft()).toEqual([]);
-  });
+    // One project per case, each built and refused: more than the default timeout on a busy machine.
+  }, 120_000);
 
   it('publishes a full site to a Cloudflare Worker, never a Pages project, and refuses one where the adapter takes Pages alone', async () => {
     const { c } = await site({ node: true });

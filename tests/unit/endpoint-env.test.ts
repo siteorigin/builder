@@ -76,6 +76,14 @@ describe('a variable’s name and value', () => {
     expect(await readLocalEnvValue(temp(), 'V0')).toBeNull();
   });
 
+  it('sends a hand-written `$` Vite keeps as it is, and never a value Vite makes from another variable', async () => {
+    const dir = temp();
+    writeFileSync(join(dir, '.env'), 'BASE=https://example.com\nPRICE=cost$10\nTRAIL=word$\nREF=${BASE}/api\nBARE=$BASE\n');
+    const read = loadEnv('development', dir, '');
+    for (const name of ['PRICE', 'TRAIL']) expect(await readLocalEnvValue(dir, name), name).toBe(read[name]);
+    for (const name of ['REF', 'BARE']) await expect(readLocalEnvValue(dir, name), name).rejects.toThrow(/made from another variable/);
+  });
+
   it('never reads a value through a link, or from a .env too large to read', async () => {
     const dir = temp();
     const outside = temp();

@@ -87,9 +87,10 @@ export async function readLocalEnvValue(dir: string, name: string): Promise<stri
   const parsed = parseEnv(text) as Record<string, string | undefined>;
   const value = Object.prototype.hasOwnProperty.call(parsed, name) ? parsed[name] : undefined;
   if (typeof value !== 'string') return null;
-  // A `$` the panel did not escape is dotenv-expand's reference to another variable, which Vite fills in from .env and
-  // the app's own environment: what the site reads here is not this text, and the host would read it as it is.
-  if (/(^|[^\\])\$/.test(value)) throw new LocalEnvReferenceError();
+  // `$NAME` or `${…}` the panel did not escape is dotenv-expand's reference to another variable, which Vite fills in
+  // from .env and the app's own environment: what the site reads here is not this text, and the host would read it as
+  // it is. A `$` before anything else (`cost$10`) is kept as it is by both.
+  if (/(^|[^\\])\$(\{|[A-Za-z_])/.test(value)) throw new LocalEnvReferenceError();
   return value.replace(/\\\$/g, '$');
 }
 
