@@ -127,9 +127,22 @@ export function secretInFile(path: string, bytes: Buffer, values: readonly strin
     return text !== null && (holdsSecretValue(text, values) || (text.includes('&') && holdsSecretValue(decodeEntities(text), values)));
   };
   if (holds(bytes)) return held;
+  // One too large to unpack here, or not compressed after all, is searched as its raw bytes alone (above).
   const inner = unpacked(path, bytes);
-  if (inner === null && /\.(gz|br)$/i.test(path)) return `${path} could not be unpacked to be searched for your secrets. Remove it, then publish again.`;
   return inner && holds(inner) ? held : null;
+}
+
+/** `v` as a public HTTPS address without its query or fragment, or null when it is none. */
+function siteAddress(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  try {
+    const u = new URL(v);
+    u.search = '';
+    u.hash = '';
+    return publicHttpsUrl(u.href) ? u.href : null;
+  } catch {
+    return null;
+  }
 }
 
 export interface DeployBuiltOptions {
@@ -191,7 +204,9 @@ export async function deployBuilt(opts: DeployBuiltOptions): Promise<{ ok: true;
     return { ok: false, code: 'outcome-unknown', message: HOSTING_OUTCOME_UNKNOWN };
   }
   // What is kept and shown of the deployment is a public address and the provider's name for it, and never a secret.
-  if (!outcome || !publicHttpsUrl(outcome.url) || !opaqueOk(outcome.deployId) || holdsSecretValue(`${outcome.url}\n${outcome.deployId}`, values))
+  // A query or fragment (a signed preview address's) is no part of where the site is served.
+  const url = siteAddress(outcome?.url);
+  if (!outcome || !url || !opaqueOk(outcome.deployId) || holdsSecretValue(`${url}\n${outcome.deployId}`, values))
     return { ok: false, code: 'failed', message: 'The host confirmed the deployment, but its reply could not be read. Check the site at the host.' };
-  return { ok: true, outcome: { url: outcome.url, deployId: outcome.deployId }, files: files.length };
+  return { ok: true, outcome: { url, deployId: outcome.deployId }, files: files.length };
 }

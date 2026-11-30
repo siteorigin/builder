@@ -7641,7 +7641,7 @@ export class Controller {
     try {
       const binding = await readDeployBinding(s.dir, this.deployOwner(s));
       // The file can be edited by hand: a target naming a token is never sent to the editor.
-      if (binding && holdsSecretValue(`${binding.accountId}\n${binding.siteId}\n${binding.siteName}`, await this.hostingCredentials.values()))
+      if (binding && holdsSecretValue([binding.accountId, binding.siteId, binding.siteName, binding.receipt?.url ?? '', binding.receipt?.deployId ?? ''].join('\n'), await this.hostingCredentials.values()))
         return { ok: false, code: 'failed', message: 'Where this project publishes to holds an API token, so it was not used. Choose its site again.' };
       return { ok: true, binding };
     } catch (e) {
@@ -7796,7 +7796,8 @@ export class Controller {
         // The addresses visitors now reach are the project's published ones, as a website export records them.
         await this.notePublished(s, live, warn);
         const shown = clean(notes);
-        outcome.result = { ok: true, receipt, receiptSaved, warnings: shown.map((n) => n.message), notes: shown, ...(browserCheck ? { browserCheck } : {}), ...this.laterEdits(s, state) };
+        const checked = browserCheck && { ...browserCheck, unchecked: browserCheck.unchecked.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })), failed: browserCheck.failed.map((p) => ({ ...p, title: redact(p.title), detail: redact(p.detail) })) };
+        outcome.result = { ok: true, receipt, receiptSaved, warnings: shown.map((n) => n.message), notes: shown, ...(checked ? { browserCheck: checked } : {}), ...this.laterEdits(s, state) };
         return { ok: true, message: '', warnings: [] };
       };
       say('prepare');

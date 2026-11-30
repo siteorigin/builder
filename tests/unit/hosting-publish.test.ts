@@ -8,7 +8,7 @@
  */
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync, gzipSync } from 'node:zlib';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -453,7 +453,8 @@ describe('publishing straight to a host', () => {
     for (const [name, bytes] of [
       ['static/logo.bin', Buffer.concat([Buffer.from([0, 1, 2, 0]), Buffer.from(TOKEN), Buffer.from([0, 0])])],
       ['static/notes-utf16.txt', Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(`token ${TOKEN}`, 'utf16le')])],
-      ['static/app.js.gz', gzipSync(Buffer.from(`const t = "${TOKEN}";`))]
+      ['static/app.js.gz', gzipSync(Buffer.from(`const t = "${TOKEN}";`))],
+      ['static/app.js.br', brotliCompressSync(Buffer.from(`const t = "${TOKEN}";`))]
     ] as const) {
       const { c, dir, host } = await bound();
       mkdirSync(dirname(join(dir, name)), { recursive: true });
@@ -463,6 +464,13 @@ describe('publishing straight to a host', () => {
       expect(host.deploys).toEqual([]);
       await c.close();
     }
+  });
+
+  it('keeps where a confirmed deployment is served without the query or fragment its address came with', async () => {
+    const { c, host } = await bound();
+    const adapter = host.adapter;
+    c.hostingProviders = { netlify: { ...adapter, deployFiles: async (token, request) => ({ ...(await adapter.deployFiles(token, request)), url: 'https://bookshop.netlify.app/?sig=preview-7a1#top' }) } };
+    expect(await publish(c, 'p')).toMatchObject({ ok: true, receipt: { url: 'https://bookshop.netlify.app/' } });
   });
 
   it('says which pages the browser check could not open before the website went live', async () => {
@@ -478,7 +486,9 @@ describe('searching a file of the website for secrets', () => {
     const secret = 'pa&ss<word>1234';
     expect(secretInFile('index.html', Buffer.from('<p>pa&amp;ss&lt;word&gt;1234</p>'), [secret])).toBe('index.html holds one of your secrets. Take it out, then publish again.');
     expect(secretInFile('index.html', Buffer.from('<p>nothing here</p>'), [secret])).toBeNull();
-    expect(secretInFile('broken.js.gz', Buffer.from('not gzip'), [secret])).toMatch(/could not be unpacked/);
+    // A file that only looks compressed is searched as it is.
+    expect(secretInFile('broken.js.gz', Buffer.from(`not gzip ${secret}`), [secret])).toMatch(/holds one of your secrets/);
+    expect(secretInFile('broken.js.gz', Buffer.from('not gzip'), [secret])).toBeNull();
     expect(secretInFile(`files/${secret}.txt`, Buffer.from('x'), [secret])).toMatch(/named with one of your secrets/);
   });
 });
