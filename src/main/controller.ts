@@ -149,7 +149,7 @@ import { guestEditProblem } from '@engine/guest-edits';
 import { copyEditableProps, copyEditorBatchProblem } from '@engine/copy-editor';
 import { shippedHashes } from '@engine/shipped-copy';
 import { formDestinationProblems } from '@engine/collection-sources';
-import { displayName } from '@engine/tree';
+import { displayName, instancesOf } from '@engine/tree';
 import { LiveHostManager, type LiveGuestEdit, type LiveNotesAnswer } from './live/host';
 import { makeNote, NoteMoves, notePlace, NotesStore, type NotesChange } from './project/notes';
 import { NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type LiveNote, type LiveNoteResult, type LiveNotes, type NoteAuthorRole, type NoteDraft } from '@shared/live/notes';
@@ -164,7 +164,7 @@ import { defaultAssetName } from '@shared/asset-name';
 import { newId } from '@shared/ids';
 import { MAX_PACKAGE_BYTES, packageFileName, type ComponentPackage } from '@shared/component-package';
 import { readRegularFile } from './packs/files';
-import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDefinitions, planComponentPackage, type ImportPlacement } from '@engine/component-package';
+import { codeBrought, importedCode, migratePackage, missingFontNote, packagedDefinitions, planComponentPackage, updatableComponent, type ImportPlacement } from '@engine/component-package';
 import { definitionRole } from '@engine/insert-role';
 import { findSaved, hasSavedThumb, keepSavedThumb, listSaved, readSavedThumb, removeSaved, renameSaved, SaveCanceled, SaveStale, saveToLibrary, savedPackagePath } from './saved-components';
 import { buildComponentPackage, importRefusedUnsaved, preparePackageImport, readComponentPackage, type PreparedImport } from './project/component-package';
@@ -4906,9 +4906,10 @@ export class Controller {
   /**
    * Import a component package (#371): the chooser offers one unless `path` is given. Its images are stored and its
    * components, site styles and image records land together as one change, or nothing lands. Returns the imported
-   * component and the history entry to undo it with.
+   * component and the history entry to undo it with. A test's own `path` asks nothing: `update` says whether a component
+   * of the project's that it matches is updated in place (#2204) rather than joined by a copy.
    */
-  async importComponent(path?: string): Promise<ComponentImportResult> {
+  async importComponent(path?: string, update = false): Promise<ComponentImportResult> {
     const s = this.session;
     if (!s) return { ok: false };
     if (s.readOnly) return { ok: false, message: s.readOnly.reason };
@@ -4928,7 +4929,7 @@ export class Controller {
       return { ok: false, message: (e as Error).message };
     }
     // A path given directly is a test's, which has no one to ask about code (see landPackage).
-    return this.landPackage(s, pkg, { ask: !path, closed });
+    return this.landPackage(s, pkg, { ask: !path, closed, update: path ? update : undefined });
   }
 
   /**
@@ -4940,7 +4941,7 @@ export class Controller {
   private async landPackage(
     s: ProjectSession,
     pkg: ComponentPackage,
-    opts: { ask: boolean; closed: ComponentImportResult; opening?: string; place?: Omit<ImportPlacement, 'nodeId'>; revision?: number; label?: string; run?: LandingRun }
+    opts: { ask: boolean; closed: ComponentImportResult; opening?: string; place?: Omit<ImportPlacement, 'nodeId'>; revision?: number; label?: string; run?: LandingRun; update?: boolean }
   ): Promise<ComponentImportResult & LandingFailure & { nodeId?: string; ops?: EditOperation[]; results?: unknown[] }> {
     const { closed, run } = opts;
     const current = () => this.session === s && !this.closing && (opts.opening === undefined || this.workspaceKey === opts.opening);
@@ -4952,6 +4953,28 @@ export class Controller {
     // The code it brings, worked out for the project as the place to put it was: the revision named must be this one.
     if (opts.revision !== undefined && s.revision !== opts.revision) return stale;
     const code = importedCode(s.state, { id: '', pkg, images: {} });
+    // A component of the project's own it matches (#2204) may be updated in place, keeping its placements, rather than
+    // joined by a copy of the same name: only the editor's own import of a file asks, before anything is written.
+    let replace: { id: string; name: string; revision: number } | undefined;
+    const match = opts.place || run ? undefined : updatableComponent(s.state, pkg);
+    if (match) {
+      let update = opts.update === true;
+      if (opts.ask) {
+        const uses = instancesOf(s.state, match.id).length;
+        const r = await dialog.showMessageBox(this.getWindow()!, {
+          type: 'question',
+          buttons: ['Cancel', 'Import as a separate copy', 'Update existing component'],
+          defaultId: 2,
+          cancelId: 0,
+          message: `Update “${match.name}”?`,
+          detail: `This project already has “${match.name}”${uses ? `, used ${uses === 1 ? 'once' : `${uses} times`}` : ''}. Updating it brings in the new version everywhere it is used, keeping the content its placements hold wherever the new version still takes it. A separate copy leaves it as it is.`
+        });
+        if (r.response === 0) return { ok: false };
+        if (!current()) return closed;
+        update = r.response === 2;
+      }
+      if (update) replace = { id: match.id, name: match.name, revision: s.revision };
+    }
     // Helper files of a developer's own (#2233) are brought in only by the editor, as a developer's code is checked.
     if (run && pkg.files?.length) return { ok: false, message: `“${name}” brings code files of the project’s own, which only the author can bring in. Ask them to insert it from Insert, where their saved components are listed.` };
     if ((code.length || pkg.files?.length) && opts.ask) {
@@ -4999,6 +5022,11 @@ export class Controller {
           if (busyNow) return busyNow;
           const nodeId = opts.place ? newId('n') : undefined;
           if (opts.place) prepared.input.place = { ...opts.place, nodeId: nodeId! };
+          // What the author chose to update must be what is updated: a change to the project since asks them again.
+          if (replace) {
+            if (s.revision !== replace.revision) return stale;
+            prepared.input.replace = replace.id;
+          }
           const codeAllowed = (await loadSettings()).settings.developerMode;
           // The code asked about is the code that lands: the project may have changed (another theme, say) while this
           // waited, so code the author wasn't asked about stops it, and the change lands on the project as checked here.
@@ -5013,7 +5041,7 @@ export class Controller {
             r = await s.apply(
               // A placement lands only on the revision its place was worked out on; a file, on the project as just checked.
               { operations, expectedRevision: opts.revision ?? s.revision },
-              { label: opts.label ?? `Import ${name}`, ...asRun, codeAllowed, componentImport: prepared.input }
+              { label: opts.label ?? (replace ? `Update ${replace.name}` : `Import ${name}`), ...asRun, codeAllowed, componentImport: prepared.input }
             );
           } catch (e) {
             landed = true;
@@ -5027,7 +5055,7 @@ export class Controller {
             if (run && formRoutingReview(r.error)) return { ok: false, message: `“${name}” would change where a contact form sends its messages, which only the author decides. Ask them to insert it from Insert, where their saved components are listed.` };
             // Refused for what it is or where it goes; a conflict with the files on disk is no fault of the place.
             const rejected = r.error?.code === 'VALIDATION_FAILED' || r.error?.code === 'INVALID_ARGUMENT';
-            return { ok: false, ...(rejected ? { rejected: true } : {}), message: `“${name}” was not ${verb}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
+            return { ok: false, ...(rejected ? { rejected: true } : {}), message: `${replace ? `“${replace.name}” was not updated` : `“${name}” was not ${verb}`}: ${(r.error?.message ?? 'it could not be added.').replace(/^Operation \d+ \([\w.]+\): /, '')}` };
           }
           const last = r.results?.at(-1);
           const definitionId = last?.definitionId;
@@ -5035,12 +5063,13 @@ export class Controller {
           // The package's own fonts stay with the project it came from: one this project lacks is named (#1418).
           const fontAssets = Object.fromEntries(Object.entries(s.state.assets.assets).filter(([, a]) => a?.kind === 'font'));
           const gone = new Set((await findMissingAssetFiles(s.dir, fontAssets).catch(() => [])).map((m) => m.assetId));
-          const fonts = missingFontNote(s.state, pkg, name, gone);
+          const fonts = missingFontNote(s.state, pkg, replace?.name ?? name, gone);
           if (fonts) notes.push(fonts);
           return {
             ok: true,
             definitionId: typeof definitionId === 'string' ? definitionId : undefined,
-            name,
+            name: replace?.name ?? name,
+            ...(replace ? { updated: true } : {}),
             entryId: r.entryId,
             revision: r.revision,
             ...(notes.length ? { notes } : {}),

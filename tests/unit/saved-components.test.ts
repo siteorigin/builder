@@ -28,7 +28,7 @@ class FakeWorker extends EventEmitter {
   }
 }
 
-const env = vi.hoisted(() => ({ userData: '', answers: [] as number[], asked: [] as string[], onAsk: null as null | (() => void) }));
+const env = vi.hoisted(() => ({ userData: '', answers: [] as number[], asked: [] as string[], onAsk: null as null | (() => void), open: '' }));
 vi.mock('electron', () => ({
   app: { isPackaged: false, getPath: () => env.userData, getVersion: () => '0.0.0', getAppPath: () => process.cwd() },
   BrowserWindow: class {},
@@ -36,7 +36,8 @@ vi.mock('electron', () => ({
   nativeImage: { createFromPath: () => ({ isEmpty: () => true }) },
   dialog: {
     showSaveDialog: async () => ({ canceled: true }),
-    showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+    // The file the chooser picks, when a test names one.
+    showOpenDialog: async () => (env.open ? { canceled: false, filePaths: [env.open] } : { canceled: true, filePaths: [] }),
     showMessageBox: async (_w: unknown, o: { message: string }) => {
       env.asked.push(o.message);
       env.onAsk?.();
@@ -468,6 +469,65 @@ describe('the library through the app (#372)', () => {
     ok(await a.importComponent(handMade(`<script>\n  import { tide } from '#lib/tide';\n</script>\n\n<h3>{tide}</h3>\n`)));
     expect(readFileSync(tide, 'utf8')).toBe("export const tide = 'High';\n");
     await a.close();
+  });
+
+  it('asks whether a package updates the component it matches, and does as the author chooses (#2204)', async () => {
+    env.userData = tmp('so-lib-userdata-');
+    const card = (title: string) =>
+      ({ type: 'component.upsert', name: 'Suite card', insertAs: 'element', properties: { title: { type: 'string', label: 'Title', default: title } }, nodes: [{ kind: 'element', id: 'root', children: ['t'] }, { kind: 'text', id: 't', tag: 'h3', text: { $prop: 'title' } }] }) as never;
+    const made = applyOperations(blank('Studio'), [card('Suite')]);
+    const sourceId = made.results[0].definitionId as string;
+    const a = await opened(await projectFolder(made.state));
+    const file = join(tmp('so-lib-export-'), 'suite.socomponent.json');
+    ok(await a.exportComponent(sourceId, file));
+    await a.close();
+
+    const b = await opened(await projectFolder(blank('Client')));
+    env.open = file;
+    try {
+      // Nothing to update yet: nothing is asked.
+      env.asked = [];
+      const first = await b.importComponent();
+      expect(first).toMatchObject({ ok: true, name: 'Suite card' });
+      expect(env.asked).toEqual([]);
+      const id = first.definitionId!;
+      const s = b.session!;
+      const section = ok(await s.apply({ operations: [{ type: 'node.insert', owner: home(s), parentId: null, componentId: 'layout.section' }] }, { label: 'Insert' })).results![0].nodeId as string;
+      const placed = ok(await s.apply({ operations: [{ type: 'node.insert', owner: home(s), parentId: section, slot: 'content', definitionId: id }] }, { label: 'Place' })).results![0].nodeId as string;
+      const count = () => Object.keys(b.session!.state.components).length;
+      const n = count();
+      const revision = s.revision;
+
+      // Canceled: nothing changes.
+      env.answers = [0];
+      expect(await b.importComponent()).toEqual({ ok: false });
+      expect(env.asked).toEqual(['Update “Suite card”?']);
+      expect(s.revision).toBe(revision);
+
+      // Updated: the same component, with the placement it had, and the toast says so.
+      env.answers = [2];
+      const updated = await b.importComponent();
+      expect(updated).toMatchObject({ ok: true, updated: true, definitionId: id, name: 'Suite card' });
+      expect(count()).toBe(n);
+      expect((s.state.pages[home(s).id].nodes[placed] as { definitionId: string }).definitionId).toBe(id);
+
+      // A separate copy: a new component beside it.
+      env.answers = [1];
+      const copy = await b.importComponent();
+      expect(copy.ok).toBe(true);
+      expect(copy.updated).toBeUndefined();
+      expect(copy.definitionId).not.toBe(id);
+      expect(count()).toBe(n + 1);
+
+      // A test's own path asks nothing, and updates only when told to.
+      env.asked = [];
+      expect(await b.importComponent(file, true)).toMatchObject({ ok: true, updated: true });
+      expect(env.asked).toEqual([]);
+    } finally {
+      env.open = '';
+      env.answers = [];
+    }
+    await b.close();
   });
 
   it('names a project font the component uses at export, and again on import where the project lacks it (#1418)', async () => {

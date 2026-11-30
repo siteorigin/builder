@@ -4504,7 +4504,7 @@ export class ProjectSession extends EventEmitter {
       }
       // A package's designs are generated here for the first time: each must compile, for the server and the browser.
       if (brought && built) {
-        const problem = await compileDesigns(brought.filter((d) => d.kind === 'managed' && d.owner === 'project' && !Object.hasOwn(this.state.components, d.id)), built);
+        const problem = await compileDesigns(brought.filter((d) => d.kind === 'managed' && d.owner === 'project' && (!Object.hasOwn(this.state.components, d.id) || d.id === opts.componentImport?.replace)), built);
         if (problem) return { ok: false, revision: this.revision, error: { code: 'VALIDATION_FAILED', message: problem, recoverable: true } };
       }
       // A design built whole is generated here before it is saved: it must compile, for the server and the browser.

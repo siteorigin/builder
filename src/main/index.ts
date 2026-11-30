@@ -1202,7 +1202,7 @@ function registerIpc() {
     handle('test:previewComponent', (steps: unknown) => previewComponents(Array.isArray(steps) ? (steps as ComponentPreviewStep[]) : []));
     handle('test:thumbCaptures', () => controller.thumbs.captures);
     handle('test:exportComponent', (id: unknown, dest: unknown) => controller.exportComponent(String(id), String(dest)));
-    handle('test:importComponent', (path: unknown) => controller.importComponent(String(path)));
+    handle('test:importComponent', (path: unknown, update: unknown) => controller.importComponent(String(path), update === true));
     handle('test:inspectLayout', (pageId: unknown, width: unknown) => inspectLayout(String(pageId), Number.isFinite(width) ? Math.min(4000, Math.max(200, Math.round(width as number))) : 390));
   }
   handle('ai:providers', () => providerStatuses());

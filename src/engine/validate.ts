@@ -38,7 +38,8 @@ import { declaredTokens, findTokenCycle, forEachTokenPropRef } from './tokens';
 import { darkValue } from '@shared/color-scheme';
 import { blankPages, describeDraftLink, emptySectionMessage, emptySections, missingSectionLinks, netlifyFormClashes, layoutOutline, pageHeadings, publicationPlan, shownArchiveLayouts, unfilledImages, unlinkedButtons, unlinkedMenuLinks, type CheckParts, type HeadingReview, type OutlineHeading, type DraftLink, type FormNameClash } from '@generator/checks';
 import { archivePages } from '@shared/archives';
-import { choosesFontAtRunTime, declaresFonts, installedFonts, usedPackFonts } from '@catalogue/fonts';
+import { choosesFontAtRunTime, declaresFonts, fontFamilies, installedFonts, siteHasFamily, usedPackFonts } from '@catalogue/fonts';
+import { fontStacksIn, projectFontFamilies } from '@shared/fonts';
 import { codeNeeds } from './definitions';
 import { contentFieldHolding, type ContentField } from './content-field';
 import { collectionSourceProblems, loopMembers } from './collection-sources';
@@ -808,7 +809,7 @@ export function adviceValidation(state: ProjectState, cache?: ValidationCache): 
     links.push({ severity: 'error', code: 'LINK_SECTION_MISSING', message, owner: i.owner, nodeId: i.nodeId || undefined, site: JSON.stringify([i.nodeId ?? null, ...which, i.pageId ?? null, i.fragment]) });
   }
   append(links, draftLinkDiagnostics(state, keep));
-  const rest: Diagnostic[] = [...blankPageDiagnostics(state), ...translationReviewDiagnostics(state), ...headingDiagnostics(state, keep), ...unfilledImageDiagnostics(state, keep), ...formNameDiagnostics(state, keep), ...runtimeFontDiagnostics(state)];
+  const rest: Diagnostic[] = [...blankPageDiagnostics(state), ...translationReviewDiagnostics(state), ...headingDiagnostics(state, keep), ...unfilledImageDiagnostics(state, keep), ...formNameDiagnostics(state, keep), ...runtimeFontDiagnostics(state), ...missingFontDiagnostics(state)];
   append(rest, keep.shared('paletteContrast', () => paletteContrastDiagnostics(state)));
   append(rest, pageAccessibilityDiagnostics(state, keep));
   for (const d of layoutGuardrailDiagnostics(state, undefined, keep)) rest.push(d);
@@ -964,6 +965,48 @@ export function runtimeFontDiagnostics(state: ProjectState): Diagnostic[] {
       message: `${def.name} sets a font in its code, where the export cannot tell which family it is, so a theme font it shows (${listed(left.map((f) => f.name))}) may be left out of the site. Name the theme fonts it uses in a comment in its source, such as <!-- Fonts: ${left[0].family} -->, so the export includes them, or use a font site style.`,
       owner: { kind: 'component', id: def.id }
     }));
+}
+
+/**
+ * Fonts the site names that it has no font for (#2204): the first family of a site style's font, or of the font an
+ * element, override or variant sets on a page, in the shared header or footer, in a collection's layout or in a design
+ * of the project's own one of those places, that is neither one of the project's fonts, nor the theme's, nor a system
+ * font. Visitors see a fallback font instead, as with a component imported from a project whose own font stayed there.
+ * Each is reported once for what names it, until the font is added in Assets → Fonts or the font is changed. A code
+ * component's source is left out: what it names is its own CSS.
+ */
+export function missingFontDiagnostics(state: ProjectState): Diagnostic[] {
+  const key = (family: string) => family.trim().replace(/\s+/g, ' ').toLowerCase();
+  const own = new Set(projectFontFamilies(state).map((f) => key(f.family)));
+  /** The family a stack shows that the site has no font for, if it has none. */
+  const lacking = (stack: string): string | undefined => {
+    const first = fontFamilies(stack)[0];
+    // A variable or other function is the site style's or the browser's to resolve, not a family.
+    if (!first || first.includes('(') || own.has(key(first)) || siteHasFamily(state, first)) return undefined;
+    return first;
+  };
+  const out: Diagnostic[] = [];
+  const message = (who: string, family: string) => `${who} uses the font “${family}”, which this project doesn’t have, so visitors see a fallback font instead. Add the font file in Assets → Fonts, or choose another font.`;
+  for (const t of effectiveTokens(state)) {
+    const stack = t.group === 'font' ? t.value : t.group === 'text' && t.value && typeof t.value === 'object' ? (t.value as { family?: unknown }).family : undefined;
+    const family = typeof stack === 'string' ? lacking(stack) : undefined;
+    if (family) out.push({ severity: 'warning', code: 'FONT_FAMILY_MISSING', message: message(`The site style “${t.label}”`, family), site: `token:${t.id}:${key(family)}` });
+  }
+  const report = (owner: OwnerRef, label: string, stacks: readonly string[]) => {
+    const seen = new Set<string>();
+    for (const stack of stacks) {
+      const family = lacking(stack);
+      if (!family || seen.has(key(family))) continue;
+      seen.add(key(family));
+      out.push({ severity: 'warning', code: 'FONT_FAMILY_MISSING', message: message(label, family), owner, site: key(family) });
+    }
+  };
+  const roots = allTrees(state).filter((t) => t.owner.kind !== 'component');
+  for (const t of roots) report(t.owner, t.label, fontStacksIn([t.tree]));
+  const placed = definitionsRenderedBy(state, roots.map((t) => t.tree));
+  for (const def of Object.values(state.components))
+    if (def.owner === 'project' && def.kind === 'managed' && placed.has(def.id)) report({ kind: 'component', id: def.id }, def.name, fontStacksIn([def.tree, def.variantAxes, def.parts]));
+  return out;
 }
 
 /** A collection's layout as Project health names it (templateTrees): "Posts layout", "Posts archive layout". */

@@ -23,9 +23,10 @@ import { CUSTOM_DIR, defFile, defKey, effectiveTokens } from '@generator/index';
 import { getTheme } from '@catalogue/index';
 import { directDependencies } from './definitions';
 import { codeImports } from './code-imports';
-import { childLists, fail } from './tree';
+import { childLists, fail, instancesOf } from './tree';
 import { FORM_DESTINATIONS, sendsFormMessages } from '@shared/form-contract';
 import { clone, installComponent } from './install';
+import { replaceDefinition } from './upsert';
 import { definitionRequiredProblems } from './required';
 import { FONT_FAMILY_RE, familiesUsedBy, fontStacksIn, projectFontFamilies } from '@shared/fonts';
 import { fontFamilies, installedFontFamilies, siteHasFamily } from '@catalogue/fonts';
@@ -452,6 +453,11 @@ export interface ComponentImport {
    * library, #372): the place Insert worked out, the role it goes in as, and the ID its placement gets.
    */
   place?: ImportPlacement;
+  /**
+   * The project component the package's component updates in place (#2204), keeping its ID and placements, instead of
+   * landing as a new one: a managed design of the project's own, as `updatableComponent` finds it. Never with `place`.
+   */
+  replace?: string;
 }
 
 /** Where an import places its component (see ComponentImport.place). */
@@ -680,14 +686,35 @@ function tokenShapeOk(t: PackageToken): boolean {
   return t.id.startsWith(`${t.group}.`) && (literal(t.value) || link(t.value)) && literal(t.resolved) && dark;
 }
 
+/** A packaged definition's name as two names are told apart: case and spacing aside. */
+const nameKey = (name: string) => name.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * The project component an import of `pkg` could update in place rather than land beside (#2204): a managed design of
+ * the project's own, for a package whose component is one too. One the package was exported from, or that an earlier
+ * import of the same component landed as (`provenance.importedFrom`), comes first, whatever either is called now;
+ * otherwise one with the same name. Among several, the one placed most often.
+ */
+export function updatableComponent(state: ProjectState, pkg: Pick<ComponentPackage, 'rootId' | 'definitions'>): ComponentDefinition | undefined {
+  const root = pkg.definitions.find((d) => d.id === pkg.rootId);
+  if (!root || root.kind !== 'managed' || root.owner !== 'project') return undefined;
+  const candidates = Object.values(state.components).filter((d) => d.owner === 'project' && d.kind === 'managed' && !!d.tree && d.category !== 'shell');
+  const same = candidates.filter((d) => d.id === pkg.rootId || d.provenance?.importedFrom === pkg.rootId);
+  const named = same.length ? same : candidates.filter((d) => nameKey(d.name) === nameKey(root.name));
+  if (!named.length) return undefined;
+  const uses = (d: ComponentDefinition) => instancesOf(state, d.id).length;
+  return [...named].sort((a, b) => uses(b) - uses(a) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))[0];
+}
+
 /**
  * Land a package's components in the project: each gets an identity of its own here (importing a package twice makes
  * two independent copies), except a theme component the project's theme has exactly as packaged, which is installed
  * from the theme. Styles the theme here also has are used as they are here; the site's own styles are reused when this
  * project has the same one, and made otherwise (under a new name when the name is taken by a different style); a theme
  * style this project's theme lacks becomes a style of the site's own with the value it had. Every image points at the
- * library record the main process stored its bytes as, which must still be in the library. Returns the imported
- * component's new ID and every packaged definition's ID here.
+ * library record the main process stored its bytes as, which must still be in the library. With `replace`, the
+ * package's component updates that project component instead (see replaceDefinition), keeping its name, and the
+ * components it places land as above. Returns the imported component's ID here and every packaged definition's.
  */
 export function importComponentPackage(state: ProjectState, input: ComponentImport, helpers: ImportHelpers): OpResult {
   const { pkg } = input;
@@ -696,6 +723,13 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
   for (const def of defs) checkShape(def, inPackage);
   // Identities: a theme component the theme here has unchanged is the theme's; every other one is a new component.
   const reused = reusedFromTheme(state, packagedDefinitions(defs));
+  const target = input.replace === undefined ? undefined : own(state.components, input.replace);
+  if (input.replace !== undefined) {
+    if (input.place) fail('A component package placed as it is imported always lands as a new component.');
+    const root = defs.find((d) => d.id === pkg.rootId);
+    if (!target || target.owner !== 'project' || target.kind !== 'managed' || !target.tree || target.category === 'shell') fail('The component to update is no longer in this project. Import the package again.');
+    if (!root || root.kind !== 'managed' || reused.has(root.id)) fail(`${quoted(root?.name ?? 'The component')} isn’t a design of a project’s own, so it can’t update ${quoted(target!.name)}. Import it as a separate copy.`);
+  }
   const ids = new Map<string, string>();
   const keys = new Map<string, string>();
   const moved = new Map<string, string>();
@@ -713,6 +747,14 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
       ids.set(def.id, def.id);
       // Kept where it is, but an importer that moves imports it from its own new place.
       moved.set(was, was);
+      continue;
+    }
+    if (target && def.id === pkg.rootId) {
+      // The component it updates keeps its ID, and so its file.
+      ids.set(def.id, target.id);
+      keys.set(defKey(def.id), defKey(target.id));
+      moved.set(was, defFile(target));
+      imported.push(def);
       continue;
     }
     let id: string;
@@ -935,9 +977,13 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
       ...(prov.pack ? { pack: prov.pack } : {}),
       ...(prov.packVersion ? { packVersion: prov.packVersion } : {}),
       ...(prov.componentId ? { componentId: prov.componentId } : {}),
-      createdBy: prov.createdBy === 'ai' ? 'ai' : 'user'
+      createdBy: prov.createdBy === 'ai' ? 'ai' : 'user',
+      // Which component of the project it came from it is, so importing a newer version can update it (#2204).
+      importedFrom: def.id
     };
     def.id = id;
+    // An update keeps the name the component has here, which may be one its author chose.
+    if (target && id === target.id) def.name = target.name;
     def.owner = 'project';
     def.schemaVersion = SCHEMA_VERSION;
     if (!(COMPONENT_CATEGORIES as readonly string[]).includes(def.category)) def.category = 'custom';
@@ -983,12 +1029,15 @@ export function importComponentPackage(state: ProjectState, input: ComponentImpo
     const installed = installComponent(state, def.componentId);
     if (installed !== def.id) fail(`${quoted(def.name)} could not be installed from the theme.`);
   }
-  for (const def of landed) state.components[def.id] = def;
+  // The components it places land first: the one it updates is moved to its new version with them in the project.
+  for (const def of landed) if (def.id !== target?.id) state.components[def.id] = def;
+  const updated = target ? landed.find((d) => d.id === target.id) : undefined;
+  if (updated) replaceDefinition(state, updated);
   const kept = [...keptDark].map(quoted);
   const notes = kept.length
     ? [
         `This site’s own ${kept.length === 1 ? kept[0] : `${kept.slice(0, -1).join(', ')} and ${kept.at(-1)}`} ${kept.length === 1 ? 'is' : 'are'} used as ${kept.length === 1 ? 'it is' : 'they are'}, so the dark ${kept.length === 1 ? 'color' : 'colors'} from the project the component came from ${kept.length === 1 ? 'was' : 'were'} left out.`
       ]
     : [];
-  return { definitionId: ids.get(pkg.rootId), definitionIds: pkg.definitions.map((d) => ids.get(d.id)), tokenIds: created, guarded: [...destinations.keys()], ...(notes.length ? { notes } : {}) };
+  return { definitionId: ids.get(pkg.rootId), definitionIds: pkg.definitions.map((d) => ids.get(d.id)), tokenIds: created, guarded: [...destinations.keys()], ...(updated ? { updated: true } : {}), ...(notes.length ? { notes } : {}) };
 }
