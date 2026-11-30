@@ -20,8 +20,6 @@ export interface TemplateRead {
   figureLinks: number;
   /** Pictures of figures inside a list, a quote, a table or a paragraph, left out as their words alone. */
   figuresLeftOut: string[];
-  /** The addresses refs became: a post's file, found by its name alone when its path is not the folder's. */
-  refs: Set<string>;
 }
 
 const MAX_NAMED = 20;
@@ -30,27 +28,30 @@ const MAX_TAG = 4000;
 
 /** What a line of code starts with, after any quote and list markers around it. */
 const FENCE = /^((?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*)[ \t]*(`{3,}|~{3,})(.*)$/;
-/** The quote markers a line starts with. */
-const QUOTES = /^(?:[ \t]*>)*/;
 /** How many quotes a line's markers put it in: a fence closes only in the quote it opened in. */
 const quoteDepth = (markers: string) => (markers.match(/>/g) ?? []).length;
 const LIST_ITEM = /^[ \t]{0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
 /** A highlight pair's opening at a line's start, Hugo's or Liquid's, and each one's own closing. */
-const HUGO_HIGHLIGHT = /^([ \t]*)\{\{([<%])-?\s*highlight\b([^\n]*?)([>%])\}\}/;
+const HUGO_HIGHLIGHT = /^([ \t]*)\{\{([<%])-?\s*highlight\b((?:"[^"\n]*"|`[^`\n]*`|[^"`\n>%])*)([>%])\}\}/;
 const LIQUID_HIGHLIGHT = /^([ \t]*)\{%-?\s*highlight\b([^%\n]*?)-?%\}/;
-const HUGO_HIGHLIGHT_CLOSE = /\{\{([<%])-?\s*\/\s*highlight\s*-?([>%])\}\}/;
+const HUGO_HIGHLIGHT_CLOSE = { '<': /\{\{<-?\s*\/\s*highlight\s*-?>\}\}/, '%': /\{\{%-?\s*\/\s*highlight\s*-?%\}\}/ };
 const LIQUID_HIGHLIGHT_CLOSE = /\{%-?\s*endhighlight\s*-?%\}/;
 
-/** Read the template tags of a Markdown post's body. */
-export function readTemplates(md: string): TemplateRead {
-  const read: TemplateRead = { text: '', removed: [], embedLinks: 0, figureLinks: 0, figuresLeftOut: [], refs: new Set() };
-  // A post that uses Liquid's tags is read by Liquid, so its `{{ name }}` is a value the site filled in too.
-  const liquid = /\{%-?\s*[a-z]/.test(md);
+/** A Liquid tag, never Hugo's `{{%`. */
+const LIQUID_TAG = /(?:^|[^{])\{%-?\s*[a-z]/;
+
+/**
+ * Read the template tags of a Markdown post's body. `ref` finds the post a ref names: the address of its file from
+ * the post's own folder, or null when no post has it.
+ */
+export function readTemplates(md: string, ref: (path: string) => string | null = () => null): TemplateRead {
+  const read: TemplateRead = { text: '', removed: [], embedLinks: 0, figureLinks: 0, figuresLeftOut: [] };
   const lines = md.split('\n');
-  const out: string[] = [];
+  // Code as written, and runs of prose lines, read once all are found.
+  const out: Array<string | { prose: string }> = [];
   let prose: string[] = [];
   const flush = () => {
-    if (prose.length) out.push(inlineTags(prose.join('\n'), read, liquid));
+    if (prose.length) out.push({ prose: prose.join('\n') });
     prose = [];
   };
   let fence: { run: string; depth: number } | null = null;
@@ -64,15 +65,15 @@ export function readTemplates(md: string): TemplateRead {
     const line = lines[i];
     const f = FENCE.exec(line);
     if (fence) {
-      // A fence in a quote ends with the quote: at a blank line, or a line outside it.
-      if (fence.depth && quoteDepth(QUOTES.exec(line)![0]) < fence.depth) fence = null;
+      // A fence in a quote ends with the quote, at a blank line.
+      if (fence.depth && !/\S/.test(line)) fence = null;
       else {
         out.push(line);
         if (f && f[2][0] === fence.run[0] && f[2].length >= fence.run.length && !f[3].trim() && quoteDepth(f[1]) === fence.depth) fence = null;
         continue;
       }
     }
-    if (!line.trim()) {
+    if (!/\S/.test(line)) {
       blank = true;
       (indented ? out : prose).push(line);
       continue;
@@ -86,7 +87,9 @@ export function readTemplates(md: string): TemplateRead {
     }
     indented = false;
     blank = false;
-    if (!/^[ \t]/.test(line)) inList = LIST_ITEM.test(line);
+    // A list goes on through its items' indented lines; a line at the margin that is no item ends it.
+    if (LIST_ITEM.test(line)) inList = true;
+    else if (!/^[ \t]/.test(line)) inList = false;
     // A backtick fence's info never holds a backtick.
     if (f && !(f[2][0] === '`' && f[3].includes('`'))) {
       flush();
@@ -98,12 +101,12 @@ export function readTemplates(md: string): TemplateRead {
     const liq = hugo || unclosed.liquid ? null : LIQUID_HIGHLIGHT.exec(line);
     const open = hugo ?? liq;
     if (open && (!hugo || (hugo[2] === '<') === (hugo[4] === '>'))) {
-      const block = highlightBlock(lines, i, open, hugo ? HUGO_HIGHLIGHT_CLOSE : LIQUID_HIGHLIGHT_CLOSE, hugo ? hugo[3] : open[2]);
+      const block = highlightBlock(lines, i, open, hugo ? HUGO_HIGHLIGHT_CLOSE[hugo[2] as '<' | '%'] : LIQUID_HIGHLIGHT_CLOSE, hugo ? hugo[3] : open[2]);
       if (block) {
         flush();
         out.push(block.text);
         i = block.end;
-        if (block.rest.trim()) lines[i--] = block.rest;
+        if (/\S/.test(block.rest)) lines[i--] = block.rest;
         continue;
       }
       unclosed[hugo ? 'hugo' : 'liquid'] = true;
@@ -111,7 +114,9 @@ export function readTemplates(md: string): TemplateRead {
     prose.push(line);
   }
   flush();
-  read.text = out.join('\n');
+  // A post that uses Liquid's tags outside its code is read by Liquid, so its `{{ name }}` is a value the site filled in.
+  const liquid = out.some((o) => typeof o !== 'string' && LIQUID_TAG.test(o.prose));
+  read.text = out.map((o) => (typeof o === 'string' ? o : inlineTags(o.prose, read, liquid, ref))).join('\n');
   return read;
 }
 
@@ -130,7 +135,8 @@ function highlightBlock(lines: string[], at: number, open: RegExpExecArray, clos
     const words = close ? line.slice(0, close.index) : line;
     // The line break after the opening tag, and the one before the closing tag, are no part of the code.
     // The code's own `&` stays one: the HTML it becomes reads a character reference in code as the character.
-    if (k > at ? !close || words.trim() : words.trim()) {
+    const some = /\S/.test(words);
+    if (k > at ? !close || some : some) {
       code.push(words.replace(/&/g, '&amp;'));
       for (const run of words.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
     }
@@ -201,7 +207,7 @@ function keepCode(t: string, keep: (s: string) => string): string {
 }
 
 /** The tags of a run of prose lines. */
-function inlineTags(text: string, read: TemplateRead, liquid: boolean): string {
+function inlineTags(text: string, read: TemplateRead, liquid: boolean, ref: (path: string) => string | null): string {
   if (!/\{[{%]/.test(text)) return text;
   const kept: string[] = [];
   const keep = (s: string) => `\u0004${kept.push(s) - 1}\u0004`;
@@ -229,7 +235,7 @@ function inlineTags(text: string, read: TemplateRead, liquid: boolean): string {
       continue;
     }
     tag.args = restore(tag.args);
-    out += replaceTag(tag, t, at, read, liquid);
+    out += replaceTag(tag, t, at, read, liquid, ref);
     i = tag.end;
   }
   out += t.slice(i);
@@ -244,6 +250,7 @@ interface Tag {
   end: number;
 }
 
+const BLANK = /\n[ \t]*\n/y;
 /** Where a tag's opening is: a tag never holds another. */
 const OPENING = /^\{\{[<%]|^\{%/;
 
@@ -252,7 +259,7 @@ const OPENING = /^\{\{[<%]|^\{%/;
  * holds another's opening or a blank line, so one left open is given up on there and the text after it is read.
  */
 function readTag(t: string, at: number): Tag | null {
-  const head = /^\{\{([<%])-?\s*|^\{%-?\s*|^\{\{-?\s*/.exec(t.slice(at, at + 8));
+  const head = /^\{\{([<%])-?[ \t]*|^\{%-?[ \t]*|^\{\{-?[ \t]*/.exec(t.slice(at, at + 8));
   if (!head) return null;
   const kind = head[1] ? 'hugo' : head[0].startsWith('{%') ? 'liquid' : 'output';
   const close = kind === 'hugo' ? `${head[1] === '<' ? '>' : '%'}}}` : kind === 'liquid' ? '%}' : '}}';
@@ -261,7 +268,10 @@ function readTag(t: string, at: number): Tag | null {
   const limit = Math.min(t.length, at + MAX_TAG);
   for (let j = at + head[0].length; j < limit; j++) {
     const c = t[j];
-    if (c === '\n' && /^\n[ \t]*\n/.test(t.slice(j, j + 40))) return null;
+    if (c === '\n') {
+      BLANK.lastIndex = j;
+      if (BLANK.test(t)) return null;
+    }
     if (quote) {
       if (c === '\\' && quote === '"') j++;
       else if (c === quote) quote = '';
@@ -335,12 +345,15 @@ function embedUrl(tag: Tag): string | null {
   return null;
 }
 
-/** Where a ref names a post: its file, as the folder's links to posts are read. */
-function refTarget(tag: Tag): string | null {
+/**
+ * Where a ref names a post: its file, as the folder's links to posts are read. A generator finds a post a ref names
+ * from wherever its files are kept, so `ref` says where that is from this post.
+ */
+function refTarget(tag: Tag, ref: (path: string) => string | null): string | null {
   const { plain, named } = tagArgs(tag.args);
   let path = (named.get('path') ?? plain[0] ?? '').trim();
   if (!path || /\s|[<>()]/.test(path)) return null;
-  if (tag.name === 'post_url') return /^[\w./-]+$/.test(path) ? `${path.split('/').pop()}.md` : null;
+  if (tag.name === 'post_url') return /^[\w./-]+$/.test(path) ? (ref(`${path.split('/').pop()}.md`) ?? `${path.split('/').pop()}.md`) : null;
   const hash = path.indexOf('#');
   const section = hash < 0 ? '' : path.slice(hash);
   path = hash < 0 ? path : path.slice(0, hash);
@@ -348,11 +361,11 @@ function refTarget(tag: Tag): string | null {
   if (!path) return section || null;
   path = path.replace(/\/+$/, '');
   if (!/\.[A-Za-z0-9]{1,10}$/.test(path)) path = `${path}.md`;
-  return `${path}${section}`;
+  return `${ref(path) ?? path}${section}`;
 }
 
 /** What tag `tag`, at `at` in `t`, becomes. */
-function replaceTag(tag: Tag, t: string, at: number, read: TemplateRead, liquid: boolean): string {
+function replaceTag(tag: Tag, t: string, at: number, read: TemplateRead, liquid: boolean, ref: (path: string) => string | null): string {
   if (tag.kind === 'output') {
     const v = tag.args;
     // The site's own address before a path is the site's root: the path alone says where it goes.
@@ -375,11 +388,8 @@ function replaceTag(tag: Tag, t: string, at: number, read: TemplateRead, liquid:
       if (fig !== null) return fig;
     }
     if ((tag.kind === 'hugo' && (tag.name === 'ref' || tag.name === 'relref')) || (tag.kind === 'liquid' && (tag.name === 'link' || tag.name === 'post_url'))) {
-      const target = refTarget(tag);
-      if (target) {
-        read.refs.add(target);
-        return target;
-      }
+      const target = refTarget(tag, ref);
+      if (target) return target;
     }
     const url = embedUrl(tag);
     if (url) {
@@ -403,10 +413,8 @@ function figure(tag: Tag, t: string, at: number, read: TemplateRead): string | n
   const alt = named.get('alt') ?? '';
   const caption = [named.get('title'), named.get('caption')].map((s) => s?.trim()).filter(Boolean).join(' — ');
   if (named.get('link')) read.figureLinks++;
-  // On a line of its own: up to three spaces before it, as a paragraph may start, and nothing after it.
-  let start = at;
-  while (start > 0 && at - start < 3 && t[start - 1] === ' ') start--;
-  const alone = (start === 0 || t[start - 1] === '\n') && /^[ \t]*(?:\n|$)/.test(t.slice(tag.end, tag.end + 200));
+  // On a line of its own, at the margin: an indented one may be a list item's.
+  const alone = (at === 0 || t[at - 1] === '\n') && /^[ \t]*(?:\n|$)/.test(t.slice(tag.end, tag.end + 200));
   if (alone) return `\n<figure><img src="${escapeAttr(src)}" alt="${escapeAttr(alt)}">${caption ? `<figcaption>${escapeText(caption)}</figcaption>` : ''}</figure>\n`;
   if (read.figuresLeftOut.length < MAX_NAMED) read.figuresLeftOut.push(src);
   return escapeText([alt.trim(), caption].filter(Boolean).join(' — '));

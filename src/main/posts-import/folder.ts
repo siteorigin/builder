@@ -7,7 +7,7 @@
  * set to be published, after today arrives as a draft, as the generators leave such a post out of the site.
  */
 import { promises as fs } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, join, posix } from 'node:path';
 import type { LinkValue, RichText } from '@shared/types';
 import { isArticleDate, todayArticleDate } from '@shared/articles';
 import { linkFromTarget, type RichPages } from '@shared/richtext';
@@ -187,7 +187,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
   const byStem = new Map<string, string | null>();
   for (const r of read) {
     const s = r.f.stem.toLowerCase();
-    byStem.set(s, byStem.has(s) ? null : r.key);
+    byStem.set(s, byStem.has(s) ? null : r.f.rel);
   }
   const slugs = new Map<string, string | null>();
   const fronts = read.map((r) => {
@@ -213,7 +213,18 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     const report = emptyReport();
     const notes: string[] = notUtf8 ? ['It is not saved as UTF-8 text, so some of its letters may have come out wrong. Check its text, or save the file as UTF-8 and import it again.'] : [];
     if (fm.problems.length) notes.push(`Some of its settings could not be read (${fm.problems.slice(0, 3).join('; ')}).`);
-    const templates = readTemplates(fm.body);
+    // A ref's post, by its path from the post, or else by its name alone (a section's `_index.md` is no post). Only
+    // the address a ref becomes is read this way: a link written as an address is read by its path alone.
+    const ref = (path: string): string | null => {
+      const segs = segmentsWithin(f.dir, path);
+      if (segs && byFile.has(segs.join('/').toLowerCase())) return path;
+      const names = path.split('/').filter(Boolean);
+      if (/^index\.(md|markdown)$/i.test(names.at(-1) ?? '')) names.pop();
+      const stem = names.at(-1)?.replace(MARKDOWN, '').toLowerCase();
+      const rel = stem && stem !== '_index' ? byStem.get(stem) : null;
+      return rel ? posix.relative(f.dir.join('/'), rel) : null;
+    };
+    const templates = readTemplates(fm.body, ref);
     report.embedLinks += templates.embedLinks;
     notes.push(...templateNotes(templates));
     const links = linkNotes();
@@ -238,11 +249,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       // Another post of the folder, by its file.
       if (MARKDOWN.test(path)) {
         const segs = segmentsWithin(f.dir, path);
-        // A ref is found by its post's name too; any other link by its path alone. A section's `_index.md` is no post.
-        const names = path.split('/').filter(Boolean);
-        if (/^index\.(md|markdown)$/i.test(names.at(-1) ?? '')) names.pop();
-        const stem = templates.refs.has(t) ? names.at(-1)?.replace(MARKDOWN, '').toLowerCase() : undefined;
-        const post = (segs && byFile.get(segs.join('/').toLowerCase())) || (stem && !stem.startsWith('_index') && byStem.get(stem));
+        const post = segs && byFile.get(segs.join('/').toLowerCase());
         return post ? toPost(post) : gone();
       }
       const page = path.startsWith('/') ? pageLink(path, t, query, section, pages, newTab, links) : null;
@@ -256,7 +263,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     let title = text(fm.data.title);
     if (!title) {
       // A file without a title in its settings is titled by its first heading, which then leaves the text.
-      const h1 = /^\s*#\s+(.+?)\s*#*\s*$/m.exec(body);
+      const h1 = /^\s*#[ \t]+(.+?)[ \t]*#*[ \t]*$/m.exec(body);
       if (h1 && !body.slice(0, h1.index).trim()) {
         try {
           title = htmlToPlain(markdownToHtml(h1[1])).slice(0, FIELD_CHARS);
