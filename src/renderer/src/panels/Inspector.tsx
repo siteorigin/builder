@@ -57,7 +57,7 @@ import { validateRoute } from '@shared/routes';
 import { planPageAddress } from '@shared/page-address';
 import { wasPublishedFor } from '@shared/published';
 import { checkVideoValue, isVideoContract, videoFieldNotes } from '@shared/video';
-import { isMapContract, mapFieldNotes } from '@shared/map';
+import { MAP_PLACE_PROPS, isMapContract, mapFieldNotes, pastedMapProps, type MapPlaceProp } from '@shared/map';
 import { embedFieldNotes, isEmbedContract } from '@shared/embed';
 import { pageArticle } from '@shared/articles';
 import { collectionHasBody, collectionKind, findEntry, hasDetailPages } from '@shared/collections';
@@ -1492,6 +1492,21 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const fieldNote = (key: string) => (mediaNotes && Object.hasOwn(mediaNotes, key) ? mediaNotes[key] : undefined);
   const videoEmpty = !!video && checkVideoValue(node.props.url, state.assets.assets).status === 'empty';
   const mapEmpty = !!map && !['address', 'latitude', 'longitude'].some((k) => String(node.props[k] ?? '').trim());
+  // A place pasted or typed into a map's place field (a map link, an embed snippet, “latitude, longitude”) sets the
+  // fields it gives together, as one edit (#2124). A pasted link that says no place says why; null leaves the text to
+  // the field.
+  const mapPlace = (key: string, text: unknown, edit: PendingEdit | undefined, pasted: boolean) => {
+    if (!map || !(MAP_PLACE_PROPS as readonly string[]).includes(key)) return null;
+    const props = pastedMapProps(text, node.props, key as MapPlaceProp);
+    if (!props) return null;
+    if ('problem' in props) {
+      if (!pasted) return null;
+      toast(props.problem, 'error');
+      return Promise.resolve();
+    }
+    const ops = Object.entries(props).map(([prop, value]) => ({ type: 'instance.setProp' as const, owner, nodeId: node.id, prop, value }));
+    return applyWith(edit, ops, `Set the place of ${subjectWords(state, here)}`, `${node.id}:place`);
+  };
   const mapError = map && Object.entries(map).find(([, n]) => n?.error)?.[0];
   const embedEmpty = !!embed && !String(node.props.url ?? '').trim();
   // A renamed section still says what it is: the name is the author's, the kind line the component's.
@@ -1594,7 +1609,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   label={label}
                   hint={service && key === service.prop ? formServiceHint(service, node.props[key] ?? schema.default, readOnly ? undefined : (route) => void claim(key, {}, () => set(key, route))) : (fieldHint(fieldNote(key)) ?? siteNameHint(state, node, key, () => void applyOps([{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, value: state.site.name }], `Use the site name in ${subjectWords(state, here)}`)) ?? detailHint(key))}
                   value={node.props[key] ?? schema.default}
-                  onChange={(v, edit) => claim(key, {}, () => set(key, v, edit))}
+                  onChange={(v, edit) => claim(key, {}, () => mapPlace(key, v, edit, false) ?? set(key, v, edit))}
                   onField={(field, v, edit) => claim(key, { field }, () => applyWith(edit, [{ type: 'instance.setProp', owner, nodeId: node.id, prop: key, field, value: v }], fieldLabel(state, schema.label, here), `${node.id}:${key}:${field}`))}
                   onList={(op) => claim(key, op.kind === 'field' ? { itemId: op.itemId, field: op.field } : {}, () => applyListOp(owner, node.id, key, op, fieldLabel(state, schema.label, here), op.kind === 'field' ? `${node.id}:${key}:${op.itemId}:${op.field}` : undefined))}
                   read={() => readProp(owner, node.id, key)}
@@ -1621,6 +1636,21 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
               // A list of its own items can show a collection's entries instead (see CollectionListControls); one that
               // fills itself (a post feed, a news list) has no items of its own to switch from.
               if (schema.type === 'list' && !schema.feed && !isBinding(node.props[key])) return <ListSourceSwitch key={key} state={state} owner={owner} node={node} prop={key} schema={schema} manual={field} />;
+              // A map link or embed snippet is longer than a coordinate field holds: it is read as it is pasted.
+              if (map && (MAP_PLACE_PROPS as readonly string[]).includes(key))
+                return (
+                  <div
+                    key={key}
+                    style={{ display: 'contents' }}
+                    onPasteCapture={(e) => {
+                      if (readOnly || (e.target as HTMLInputElement).readOnly || !claim(key, {}, () => mapPlace(key, e.clipboardData.getData('text'), undefined, true))) return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                    }}
+                  >
+                    {field}
+                  </div>
+                );
               return field;
             }}
           />

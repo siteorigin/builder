@@ -314,3 +314,30 @@ export function readPastedPlace(raw: unknown): PastedPlaceRead {
   else return frame ? { status: 'refused', message: 'This embed snippet is not a Google Maps or OpenStreetMap map.' } : { status: 'none' };
   return place ? { status: 'place', place } : { status: 'refused', message: 'This map link does not say where the place is. Copy the link while the map shows the place, or paste its latitude and longitude.' };
 }
+
+/** A coordinate as a map's settings store it (`51.4545`), from a number. */
+export const coordinateText = (n: number): string => fixed(n);
+
+/** The map settings that place a map. */
+export const MAP_PLACE_PROPS = ['address', 'latitude', 'longitude'] as const;
+export type MapPlaceProp = (typeof MAP_PLACE_PROPS)[number];
+
+/**
+ * The map settings a place pasted or typed into one of a map's place fields (`into`) gives it: its latitude and
+ * longitude together, and its address when the link names one and the paste went into the address or the map has
+ * none yet. Null when the text is no place (an address typed as it is); a problem when it is a link that says no place.
+ */
+export function pastedMapProps(text: unknown, props: Record<string, unknown>, into: MapPlaceProp): Partial<Record<MapPlaceProp, string>> | { problem: string } | null {
+  const read = readPastedPlace(text);
+  if (read.status === 'none') return null;
+  if (read.status === 'refused') return { problem: read.message };
+  const { latitude, longitude, address } = read.place;
+  const out: Partial<Record<MapPlaceProp, string>> = {};
+  const coords = latitude !== undefined && longitude !== undefined;
+  if (coords) {
+    out.latitude = coordinateText(latitude);
+    out.longitude = coordinateText(longitude);
+  }
+  if (address && (!coords || into === 'address' || blank(props.address))) out.address = address;
+  return out;
+}

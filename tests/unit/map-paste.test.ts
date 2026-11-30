@@ -4,7 +4,7 @@
  * to a Map section's fields.
  */
 import { describe, expect, it } from 'vitest';
-import { readPastedPlace } from '@shared/map';
+import { checkMap, pastedMapProps, readPastedPlace } from '@shared/map';
 import { checkCoordinates } from '@shared/site-identity';
 
 const place = (text: string) => {
@@ -60,5 +60,22 @@ describe('Site details’ Map position', () => {
     const named = checkCoordinates('https://www.google.com/maps/search/?api=1&query=Bristol');
     expect(named.ok === false && named.message).toMatch(/not its position/);
     expect(checkCoordinates('https://www.google.com/maps/@95.1,18.4,17z').ok).toBe(false);
+  });
+});
+
+describe('a Map section’s place fields', () => {
+  it('sets the position from a pair or link pasted into either coordinate, and the address only where it has none', () => {
+    expect(pastedMapProps('-33.9285, 18.4112', {}, 'latitude')).toEqual({ latitude: '-33.9285', longitude: '18.4112' });
+    expect(pastedMapProps('https://www.google.com/maps/place/Table+Mountain/@-33.9285,18.4112,17z', {}, 'longitude')).toEqual({ latitude: '-33.9285', longitude: '18.4112', address: 'Table Mountain' });
+    expect(pastedMapProps('https://www.google.com/maps/place/Table+Mountain/@-33.9285,18.4112,17z', { address: 'Tafelberg Road' }, 'latitude')).toEqual({ latitude: '-33.9285', longitude: '18.4112' });
+    expect(pastedMapProps('https://www.google.com/maps/place/Table+Mountain/@-33.9285,18.4112,17z', { address: 'Tafelberg Road' }, 'address')).toEqual({ latitude: '-33.9285', longitude: '18.4112', address: 'Table Mountain' });
+    const props = { provider: 'openstreetmap', ...(pastedMapProps('<iframe src="https://www.openstreetmap.org/export/embed.html?bbox=1,2,3,4&amp;marker=51.4545%2C-2.5879"></iframe>', {}, 'latitude') as object) };
+    expect(checkMap(props)).toEqual({ status: 'ok', place: { provider: 'openstreetmap', address: '', lat: '51.4545', lon: '-2.5879' } });
+  });
+
+  it('leaves an address typed as it is to the field, and says why a short link gives nothing', () => {
+    expect(pastedMapProps('12 Harbour Street, Bristol', {}, 'address')).toBeNull();
+    expect(pastedMapProps('51.4545', {}, 'latitude')).toBeNull();
+    expect(pastedMapProps('https://maps.app.goo.gl/AbCdEf123', {}, 'latitude')).toMatchObject({ problem: expect.stringMatching(/short map link/) });
   });
 });
