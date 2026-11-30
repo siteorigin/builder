@@ -36,6 +36,11 @@ function update(patch: Partial<FirstStepsRecord>) {
   saveLocal({ firstSteps: next });
 }
 
+/** Edit again, for a step taken in Preview: what Edit selects again leaves the list showing. */
+function backToEdit() {
+  if (getState().mode !== 'edit') keepingPages(() => setMode('edit'));
+}
+
 function go(id: FirstStepId) {
   const s = getState();
   const snap = s.snapshot;
@@ -45,7 +50,7 @@ function go(id: FirstStepId) {
     // The list is in the Pages view, which stays while the field opens in the Inspector.
     if (h) return keepingPages(() => openEditorDestination({ kind: 'prop', owner: { kind: 'page', id: h.pageId }, nodeId: h.nodeId, prop: h.prop }, 'pages'));
     // No section on the home page has a heading now: the page opens, to add one.
-    if (s.mode !== 'edit') setMode('edit');
+    backToEdit();
     return selectPage(snap.state.site.homePageId, null);
   }
   if (id === 'style') {
@@ -58,7 +63,7 @@ function go(id: FirstStepId) {
     return;
   }
   if (id === 'page') {
-    if (s.mode !== 'edit') setMode('edit');
+    backToEdit();
     return void window.dispatchEvent(new Event('builder-add-page'));
   }
   if (id === 'preview') return setMode('preview');

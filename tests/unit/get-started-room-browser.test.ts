@@ -210,13 +210,14 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
       const page = await open(business, 280, 820, false, wide);
       try {
         await page.evaluate(
-          `window.sidebars = []; window.store.subscribe((s, prev) => { if (s.leftTab !== prev.leftTab) window.sidebars.push(s.leftTab); }); window.showInspector();`
+          `window.store.setState({ rightTab: 'chat' }); window.sidebars = []; window.store.subscribe((s, prev) => { if (s.leftTab !== prev.leftTab) window.sidebars.push(s.leftTab); }); window.showInspector();`
         );
         await page.getByRole('button', { name: 'Rewrite the main heading' }).click();
         const heading = firstStepsStart(business, colorIds(business)).heading!;
         // The Inspector takes the request and puts the caret in the heading's own text.
         await expect.poll(() => page.evaluate(`!!document.activeElement?.closest('#dock-panel-inspect') && document.activeElement.value`)).toBe(heading.value);
         expect(await page.evaluate(`window.store.getState().selection?.nodeId`)).toBe(heading.nodeId);
+        expect(await page.evaluate(`window.store.getState().rightTab`)).toBe('inspect');
         // Never closed or turned, even for a moment.
         expect(await page.evaluate(`window.sidebars`)).toEqual([]);
         expect(await page.locator('.get-started').isVisible()).toBe(true);
@@ -224,13 +225,28 @@ describe.skipIf(!browserInstalled)('Get started beside the Pages list (#1316)', 
         await page.evaluate(`(() => { const ref = window.store.getState().selection; window.store.setState({ selection: null }); window.store.setState({ selection: ref }); })()`);
         expect(await page.evaluate(`window.store.getState().leftTab`)).toBe(wide < 1360 ? null : 'pages');
         // Any other way to the same field still shows its row in Layers.
-        await page.evaluate(`window.openDestination({ kind: 'element', owner: { kind: 'page', id: ${json(business.site.homePageId)} }, nodeId: ${json(heading.nodeId)} })`);
+        await page.evaluate(`window.openDestination({ kind: 'prop', owner: { kind: 'page', id: ${json(business.site.homePageId)} }, nodeId: ${json(heading.nodeId)}, prop: ${json(heading.prop)} })`);
         expect(await page.evaluate(`window.store.getState().leftTab`)).toBe('layers');
       } finally {
         await page.context().close();
       }
     });
   }
+
+  // A step taken from Preview goes back to Edit, which selects again what was selected before.
+  it('keeps the Pages view when a step leaves Preview in a small window', async () => {
+    const page = await open(business, 280, 820);
+    try {
+      const home = business.site.homePageId;
+      const nodeId = firstStepsStart(business, colorIds(business)).heading!.nodeId;
+      const ref = { owner: { kind: 'page', id: home }, instancePath: [], nodeId };
+      await page.evaluate(`window.store.setState({ mode: 'preview', previewReturn: { pageId: ${json(home)}, ref: ${json(ref)}, revision: 1, definitionId: null } })`);
+      await page.getByRole('button', { name: 'Add a page' }).click();
+      expect(await page.evaluate(`(() => { const s = window.store.getState(); return [s.mode, s.selection?.nodeId, s.leftTab]; })()`)).toEqual(['edit', nodeId, 'pages']);
+    } finally {
+      await page.context().close();
+    }
+  });
 
   // The narrowest sidebar in the smallest window (1100x700), at 150%: 387px under the editor's chrome.
   it('shows all three pages whole at 150%, the card giving way to them', async () => {
