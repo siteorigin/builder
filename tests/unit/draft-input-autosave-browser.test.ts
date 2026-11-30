@@ -369,7 +369,8 @@ describe.skipIf(!browserInstalled)('a post field saves as the author pauses', { 
     await typeInto('excerpt', 'Winter');
     await page.clock.runFor(700);
     await page.keyboard.press('Tab');
-    expect((await sent()).map((s) => s.value)).toEqual(['Winter', 'Winter']);
+    // The leave's own save waits its turn behind the one on its way (typed saves go one at a time).
+    expect((await sent()).map((s) => s.value)).toEqual(['Winter']);
     await page.evaluate('window.refuse()');
     await page.clock.runFor(100);
     expect((await sent()).map((s) => s.value)).toEqual(['Winter']);
@@ -398,7 +399,11 @@ describe.skipIf(!browserInstalled)('a post field saves as the author pauses', { 
     await typeInto('excerpt', 'Winter');
     await page.clock.runFor(700);
     await page.keyboard.press('Tab');
-    expect((await sent()).map((s) => s.value)).toEqual(['Winter', 'Winter']);
+    // The leave's own save waits its turn behind the one on its way, and is sent once that one lands.
+    expect((await sent()).map((s) => s.value)).toEqual(['Winter']);
+    await land();
+    await page.clock.runFor(50);
+    expect((await sent()).map((s) => s.value)).toEqual(['Winter']);
     await landAll();
     expect(await saved('excerpt')).toBe('Winter');
     expect(await page.evaluate<number>('window.heldCount()')).toBe(0);
