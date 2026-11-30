@@ -9,7 +9,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AiEvent, ChatContext } from '@shared/api';
-import type { AssetRecord, InstanceNode, ProjectState } from '@shared/types';
+import { SCHEMA_VERSION, type AssetRecord, type InstanceNode, type ProjectState } from '@shared/types';
 import { applyOperations } from '@engine/apply';
 import { createStarterState } from '@catalogue/starters';
 import { Orchestrator } from '@agent/orchestrator';
@@ -62,7 +62,7 @@ async function setup(turns: Turn[], opts: { full?: boolean; capabilities?: Parti
   const initial = applyOperations(starter, [{ type: 'collection.create', collectionId: 'posts' }]).state;
   if (!opts.full) initial.manifest = { ...initial.manifest, editingMode: 'content' };
   // The owner's brief asks for nothing, but a client's request asks for a redesign: Content mode outranks both.
-  initial.brief = { ...initial.brief, notes: 'Client: Ana. Keep the tone warm.' };
+  initial.brief = { schemaVersion: SCHEMA_VERSION, ...initial.brief, notes: 'Client: Ana. Keep the tone warm.' };
   const session = await ProjectSession.create(dir, initial);
   sessions.push(session);
   const adapter = new FakeAdapter(turns, opts.capabilities);
