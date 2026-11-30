@@ -427,6 +427,7 @@ describe('adding a family from the font library to a project', () => {
     const licenses = generateProject(s.state).get(FONT_LICENSES_FILE)!;
     expect(licenses).toMatch(/^Fonts this site serves that come with the Foundation theme[^]*Inter \(OFL-1\.1\)/);
     expect(licenses.endsWith(notice)).toBe(true);
+    expect(licenses.split(notice)).toHaveLength(2);
     // Added again, it is the same family, with nothing new to undo.
     const again = await c.addLibraryFont({ source: 'bundled', id: 'jetbrains-mono' }, key);
     expect(again).toMatchObject({ ok: true, family: 'JetBrains Mono' });
@@ -586,7 +587,10 @@ describe('a library font in the project record', () => {
     expect(notice.match(/^Other Serif: @fontsource-variable\/other@2\.0\.0 \(OFL-1\.1\)$/gm)).toHaveLength(1);
     expect(notice).not.toContain('Own Sans');
     expect(fontLicenseNotice(withFonts(face('a_own', 'Own Sans', 'own-sans-12345678.woff2', undefined)))).toBeNull();
-    expect(generateProject(withFonts(face('a_own', 'Own Sans', 'own-sans-12345678.woff2', undefined))).get(FONT_LICENSES_FILE) ?? '').not.toContain('Own Sans');
+    // The site still serves the theme's fonts, whose licences the file lists, but nothing for an upload with none.
+    const ownOnly = generateProject(withFonts(face('a_own', 'Own Sans', 'own-sans-12345678.woff2', undefined))).get(FONT_LICENSES_FILE)!;
+    expect(ownOnly).toMatch(/^Fonts this site serves that come with the Foundation theme/);
+    expect(ownOnly).not.toContain('Own Sans');
   });
 
   it('refuses a range that is not one in an operation', () => {

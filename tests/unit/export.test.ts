@@ -1070,6 +1070,10 @@ describe('source export helpers', () => {
     const library = await readmeWith(['static/font-licenses.txt']);
     expect(library).not.toContain('src/lib/siteorigin/fonts/');
     expect(library).toContain('`static/font-licenses.txt` gives the license of every font the website serves');
+    // Theme fonts whose folder is there without the website's file (an owner removed it): only the folder.
+    const theme = await readmeWith(['src/lib/siteorigin/fonts/NOTICE.txt']);
+    expect(theme).toContain('whose NOTICE.txt gives their licenses.');
+    expect(theme).not.toContain('font-licenses.txt');
     // Theme fonts: both.
     const both = await readmeWith(['src/lib/siteorigin/fonts/NOTICE.txt', 'static/font-licenses.txt']);
     expect(both).toContain('in `src/lib/siteorigin/fonts/`, whose NOTICE.txt gives their licenses.');

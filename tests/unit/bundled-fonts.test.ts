@@ -195,6 +195,7 @@ describe('bundled fonts', () => {
     const after = setFont(fresh(), font('Lora').stack, 'font.display');
     expect(served(after)).toEqual(['Inter Variable', 'Lora Variable']);
     expect(generateProject(after).get(FONT_LICENSES_FILE)).toMatch(/Lora \(OFL-1\.1\)/);
+    expect(generateProject(after).get(FONT_LICENSES_FILE)).toContain(getTheme('foundation').fonts.find((f) => f.name === 'Lora')!.notice.trim());
     expect(generateProject(after).get(FONT_LICENSES_FILE)).not.toMatch(/Fraunces/);
     expect(packFileCopies(after).some((c) => c.path.includes('fraunces'))).toBe(false);
   });
