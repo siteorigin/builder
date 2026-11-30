@@ -34,10 +34,17 @@ type Obj = { [key: string]: Value };
 /**
  * A value PHP's `serialize()` wrote, as WordPress keeps an array in a post's meta: arrays become objects (or lists, when
  * their keys run 0, 1, 2...), and objects their properties. A string's length is in bytes; an export whose line breaks
- * lost their `\r` (or an editor saved without them) is still read, by the nearest end of the string before it. Null for
- * anything else, or anything damaged.
+ * lost their `\r` (or an editor saved without them) is still read. Undefined for anything else, or anything damaged.
  */
 export function phpUnserialize(text: string): Value | undefined {
+  // With each line break's lost `\r` put back first: the lengths of text that lost them can still land on a `";` in a
+  // later value, while text that never had them can't be read with them. Then as written; then, line endings mixed, by
+  // the nearest end that fits.
+  const bare = /(^|[^\r])\n/.test(text);
+  return (bare ? unserialize(text.replace(/\r?\n/g, '\r\n'), false) : undefined) ?? unserialize(text, false) ?? unserialize(text, true);
+}
+
+function unserialize(text: string, lenient: boolean): Value | undefined {
   const bytes = Buffer.from(text, 'utf8');
   let at = 0;
   let count = 0;
@@ -66,6 +73,7 @@ export function phpUnserialize(text: string): Value | undefined {
     // real end (the next value's) may hold a `";` too; then the latest that fits.
     let end = start + len;
     const closes = (e: number) => bytes[e] === 0x22 && bytes[e + 1] === 0x3b;
+    if (!closes(end) && !lenient) fail();
     if (!closes(end)) {
       const last = Math.min(end, bytes.length);
       // breaksBefore[i]: the line breaks in the string's first i bytes.
@@ -332,7 +340,7 @@ export function readWidget(name: string, w: Obj): SoWidget | null {
     case 'SiteOrigin_Widget_Video_Widget': {
       const v = obj(w.video);
       // Its own file: the first of its sources, as the widget now keeps them, or the one it kept before.
-      const source = obj(list(v.self_sources)[0]);
+      const source = obj(list(v.self_sources).find((x) => attachment(obj(x).self_video) || plain(obj(x).self_video_fallback)));
       const external = plain(w.external_video ?? v.external_video ?? w.video_external);
       const file = attachment(source.self_video ?? w.self_video ?? v.self_video ?? w.video_self_hosted);
       const fallback = plain(source.self_video_fallback ?? w.self_video_fallback ?? v.self_video_fallback);
@@ -389,7 +397,7 @@ const isLayout = (data: unknown): data is Obj => isObj(data) && (Array.isArray(d
 function layoutData(v: unknown): unknown {
   if (typeof v !== 'string') return v;
   try {
-    return JSON.parse(v.slice(0, RICH_CHARS)) as unknown;
+    return JSON.parse(v) as unknown;
   } catch {
     return null;
   }
@@ -407,7 +415,7 @@ export function panelsMetaLayout(serialized: string): SoWidget[] | 'damaged' | n
   if (isLayout(data)) return layoutWidgets(data);
   // An empty one, or one with no widgets at all (Page Builder turned off again), is no layout; one that can't be read,
   // or whose widgets are something else, is a damaged one.
-  if ((Array.isArray(data) && !data.length) || (isObj(data) && !('widgets' in data))) return null;
+  if (data === null || (Array.isArray(data) && !data.length) || (isObj(data) && !('widgets' in data))) return null;
   return 'damaged';
 }
 
@@ -476,9 +484,10 @@ export function shortcodeParts(content: string): SoPart[] | null {
   if (!/\[siteorigin_widget\b/i.test(content)) return null;
   // Only as far as the last closing tag: an opening one after it is closed nowhere, and reading on from each would read
   // the rest of the text again and again.
-  const closed = content.toLowerCase().lastIndexOf('[/siteorigin_widget]');
+  let closed = -1;
+  for (const m of content.matchAll(/\[\/siteorigin_widget\]/gi)) closed = m.index + m[0].length;
   if (closed < 0) return null;
-  const head = content.slice(0, closed + '[/siteorigin_widget]'.length);
+  const head = content.slice(0, closed);
   const parts: SoPart[] = [];
   let i = 0;
   for (const m of head.matchAll(SHORTCODE)) {
@@ -486,7 +495,8 @@ export function shortcodeParts(content: string): SoPart[] | null {
     i = m.index + m[0].length;
     const cls = /\bclass\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(m[1]);
     const name = decodeEntities(cls?.[1] ?? cls?.[2] ?? '', true);
-    const input = /<input\b[^>]*\bvalue\s*=\s*(?:"([^"]*)"|'([^']*)')/i.exec(m[2]);
+    // Its settings' attribute never holds a `<`, so each tag is read no further than the next one.
+    const input = /<input\b[^<>]*?\bvalue\s*=\s*(?:"([^"<]*)"|'([^'<]*)')/i.exec(m[2]);
     let settings: Obj | null = null;
     try {
       const data = input ? (JSON.parse(decodeEntities(input[1] ?? input[2] ?? '', true)) as unknown) : null;

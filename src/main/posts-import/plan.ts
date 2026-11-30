@@ -1751,17 +1751,6 @@ interface WidgetPlacer {
 
 function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, SourceMedia>, missing: PostImportPlan['missing'], here?: PageDoc): WidgetPlacer {
   let left = 0;
-  let made = 0;
-  const keep = (w: SourceWidget) => {
-    const id = importedWidgetNodeId(made);
-    const n = here && here.rootIds.includes(id) && Object.hasOwn(here.nodes, id) ? here.nodes[id] : undefined;
-    const has = n?.kind === 'instance' && Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId].componentId : undefined;
-    const want = w.sections[0]?.componentId;
-    // A hero may have been made beside its picture or without it.
-    const kept = !!has && !!want && (has === want || (has.startsWith('hero.') && want.startsWith('hero.')));
-    if (kept) made += w.sections.length;
-    return kept;
-  };
   const definition = (componentId: string) => {
     const def = catalogueComponent(state.site.themeId, componentId);
     return def ? (state.components[def.id] ?? def) : undefined;
@@ -1807,6 +1796,17 @@ function widgetPlacer(state: ProjectState, p: SourcePage, media: Map<string, Sou
   };
   const noted = (notes: string[]) => {
     if (left) notes.push(`${left === 1 ? 'A picture of its Page Builder sections was' : `${left} pictures of its Page Builder sections were`} left out: ${left === 1 ? 'it was' : 'they were'} not found in the chosen folder.`);
+  };
+  // The widgets the import made sections of are those it would now, the design as it is: their sections were named in
+  // turn, so each widget's are found by their names. One whose sections the page no longer has at all came as text, or
+  // its sections were removed: its words come as text.
+  let made = 0;
+  const keep = (w: SourceWidget) => {
+    const would = place(w, false);
+    if (!would) return false;
+    const ids = would.map((_, i) => importedWidgetNodeId(made + i));
+    made += would.length;
+    return !!here && ids.some((id) => here.rootIds.includes(id) && Object.hasOwn(here.nodes, id));
   };
   return { place, keep, noted };
 }

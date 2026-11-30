@@ -89,12 +89,18 @@ describe('reading Page Builder’s serialized layouts', () => {
 
   it('reads a string whose line breaks lost their carriage returns, as an export can', () => {
     const written = 'a:1:{s:4:"text";s:8:"one\r\ntwo";}'.replace(/\r\n/g, '\n');
-    expect(phpUnserialize(written)).toEqual({ text: 'one\ntwo' });
+    expect(phpUnserialize(written)).toEqual({ text: 'one\r\ntwo' });
+    // Line endings mixed: one lost its `\r`, one never had it.
+    expect(phpUnserialize('a:1:{s:4:"text";s:6:"a\r\nb\nc";}'.replace('\r\n', '\n'))).toEqual({ text: 'a\nb\nc' });
   });
 
   it('takes the end of a string whose line breaks all lost their carriage returns before a `";` in the value after it', () => {
     const written = ser(['\r\n'.repeat(13), '";i:1;s:1:"x']).replace(/\r\n/g, '\n');
-    expect(phpUnserialize(written)).toEqual(['\n'.repeat(13), '";i:1;s:1:"x']);
+    expect(phpUnserialize(written)).toEqual(['\r\n'.repeat(13), '";i:1;s:1:"x']);
+    // However many: twelve land the declared length on that `";` exactly.
+    expect(phpUnserialize(ser(['\r\n'.repeat(12), '";i:1;s:1:"x']).replace(/\r\n/g, '\n'))).toEqual(['\r\n'.repeat(12), '";i:1;s:1:"x']);
+    // Text that never had them is read as written.
+    expect(phpUnserialize(ser(['one\ntwo', 'x']))).toEqual(['one\ntwo', 'x']);
   });
 
   it('refuses scalars and objects written other than PHP writes them', () => {
@@ -139,21 +145,28 @@ describe('reading Page Builder’s serialized layouts', () => {
     // Page Builder turned on and off again leaves an empty layout: no layout at all.
     expect(pageBuilderParts('<p>Plain</p>', 'a:0:{}')).toBeNull();
     expect(pageBuilderParts('<p>Plain</p>', ser({ grids: [] }))).toBeNull();
+    expect(pageBuilderParts('<p>Plain</p>', 'N;')).toBeNull();
+    // A layout kept as JSON is read whole, however much else it keeps.
+    expect(pageBuilderParts('', JSON.stringify({ ...layout(['SiteOrigin_Widget_Editor_Widget', { text: 'Big' }]), notes: 'x'.repeat(2_100_000) }))).toEqual([{ widgets: [{ kind: 'text', title: '', html: 'Big', autop: true }] }]);
     expect(layoutBlockParts('<!-- wp:siteorigin-panels/layout-block {"panelsData":{"widgets":7}} /-->')).toEqual([{ widgets: [], damaged: true }]);
     const meta = ser(layout(['SiteOrigin_Widget_Editor_Widget', { text: 'From meta' }]));
     expect(pageBuilderParts('<!-- wp:siteorigin-panels/layout-block-other /-->', meta)).toEqual([{ widgets: [{ kind: 'text', title: '', html: 'From meta', autop: true }] }]);
     // A layout inside another kept as JSON, and its grid given as something other than a number.
-    const nested = { widgets: [{ panels_data: JSON.stringify(layout(['SiteOrigin_Widget_Editor_Widget', { text: 'inner' }])), panels_info: { class: 'SiteOrigin_Panels_Widgets_Layout', grid: { toString: 1 }, cell: 0 } }] };
+    const nested = { widgets: [{ panels_data: JSON.stringify(layout(['SiteOrigin_Widget_Editor_Widget', { text: 'inner' }])), panels_info: { class: 'SiteOrigin_Panels_Widgets_Layout', grid: { toString: 1 }, cell: { toString: 1 } } }] };
     expect(layoutWidgets(nested)).toEqual([{ kind: 'text', title: '', html: 'inner', autop: true }]);
   });
 
   it('reads no further than the last closing shortcode, however many open ones follow it', () => {
     expect(shortcodeParts('[siteorigin_widget class="X"]'.repeat(5000))).toBeNull();
+    // Nor an unfinished tag further than the next.
+    const started = Date.now();
+    expect(shortcodeParts(`[siteorigin_widget class="X"]${'<input '.repeat(20000)}[/siteorigin_widget]`)).toEqual([{ widgets: [], damaged: true }]);
+    expect(Date.now() - started).toBeLessThan(1000);
   });
 
   it('reads a [siteorigin_widget] shortcode from the settings it holds, the text around it as it is', () => {
     const settings = JSON.stringify({ instance: { title: 'Ready?', sub_title: 'Ovens open at six', button: { text: 'Order "bread"', url: 'post: 12' } }, args: { before_widget: '<div>' } });
-    const content = `<p>Hello</p>[siteorigin_widget class="SiteOrigin_Widget_Cta_Widget"]<input type="hidden" value="${settings.replace(/&/g, '&amp;').replace(/"/g, '&quot;')}" />[/siteorigin_widget]<p>Bye</p>`;
+    const content = `<p>Hello</p>[siteorigin_widget class="SiteOrigin_Widget_Cta_Widget"]<input type="hidden" value="${settings.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;')}" />[/siteorigin_widget]<p>Bye</p>`;
     expect(shortcodeParts(content)).toEqual([{ html: '<p>Hello</p>' }, { widgets: [{ kind: 'cta', title: 'Ready?', sub: 'Ovens open at six', button: { label: 'Order "bread"', href: '/?p=12', newTab: false } }] }, { html: '<p>Bye</p>' }]);
   });
 });
@@ -297,6 +310,21 @@ describe('importing Page Builder layouts from a WordPress export (#2154)', () =>
     expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'content.text']);
     const story = Object.values(after.collections.posts.entries).find((e) => e.title === 'Story')!;
     expect(JSON.stringify(shown[1].props.body)).toContain(`{"type":"entry","target":"${story.id}"`);
+  });
+
+  it('updating a page finds each widget’s sections by the widgets made into sections before it, not by their kind', async () => {
+    const s = site();
+    const data = layout(['SiteOrigin_Widget_Cta_Widget', { title: 'Our story', button: { text: 'Read', url: 'post: 1' } }], ['SiteOrigin_Widget_Cta_Widget', { title: 'Shop', button: { text: 'Buy', url: 'https://shop.example/' } }]);
+    const items = () => wxr([entry('post', 1, 'Story', 'story', '<p>Once.</p>'), entry('page', 20, 'Two', 'two', '', meta('panels_data', ser(data)))]);
+    const { after: first } = commit(s, await read(items(), s));
+    const before = sections(first, '/two/');
+    expect(before.map((x) => [x.id, x.componentId])).toEqual([['n_wpintro', 'intro.page'], ['n_wptext1', 'content.text'], ['n_wpso1', 'cta.banner']].map(([id, c]) => [expect.any(String), c]));
+    const { after } = commit(first, await read(items(), first), 'update');
+    expect(sections(after, '/two/').map((x) => [x.componentId, x.componentId === 'content.text' ? text(x.props.body as RichText) : x.props.heading])).toEqual([
+      ['intro.page', 'Two'],
+      ['content.text', ['h3:Our story', 'p:Read']],
+      ['cta.banner', 'Shop']
+    ]);
   });
 
   it('updating a page whose author removed a Page Builder section brings its words back as text, and keeps galleries either side of one apart', async () => {
