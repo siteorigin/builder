@@ -29,6 +29,7 @@ import { listPageClicks, pageClicks } from '../lib/page-clicks';
 import { ListPeek, Marked, Runs, fold, found, shortDate } from '../components/ListText';
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { saveOpenPost } from '../lib/post-draft';
+import { isRemoteShell } from '../lib/remote-session';
 
 /** Addresses are at most four levels deep, so a page four levels down cannot have pages inside it. */
 const MAX_DEPTH = 4;
@@ -1244,6 +1245,25 @@ function saveIndexOpen(dir: string, collectionId: string, open: boolean) {
   }
 }
 
+/** Show a collection's index in the preview, as visitors get it. */
+function viewIndex(route: string, name: string) {
+  // The index is a page of the website: a layout being edited closes first, as opening a page closes it.
+  if (getState().templateMode) setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });
+  setMode('preview');
+  // Once the canvas shows the preview; one still starting opens the index once it is ready.
+  requestAnimationFrame(() => void (async () => {
+    // Edit chosen meanwhile shows the page being edited, not the index.
+    if (getState().mode !== 'preview') return;
+    const ready = await api.project.previewRouteReady(route, getState().snapshot?.revision ?? 0);
+    if (getState().mode !== 'preview') return;
+    if (ready === false) {
+      toast(`The ${name} index is still getting ready. Try View index again.`, 'info');
+      return;
+    }
+    if (!visitAddress(route, true)) toast(`The preview is starting: the ${name} index opens in it once it is ready.`, 'info');
+  })());
+}
+
 /**
  * How a collection's index and category archives list its published entries: whether the index shows the ready-made
  * cards or a design of its own (with a way to see it in the preview, as visitors get it, and to design it), how many
@@ -1257,23 +1277,6 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
   const [shown, setShown] = useState(description);
   useEffect(() => setShown(description), [description]);
   const update = (patch: { pageSize?: number; termArchives?: boolean; archiveTemplate?: null; description?: string }, label: string) => commitOps([{ type: 'collection.update', collectionId, ...patch }], label);
-  const viewIndex = () => {
-    // The index is a page of the website: a layout being edited closes first, as opening a page closes it.
-    if (getState().templateMode) setState({ templateMode: null, ...(getState().selection?.owner.kind === 'template' ? { selection: null } : {}) });
-    setMode('preview');
-    // Once the canvas shows the preview; one still starting opens the index once it is ready.
-    requestAnimationFrame(() => void (async () => {
-      // Edit chosen meanwhile shows the page being edited, not the index.
-      if (getState().mode !== 'preview') return;
-      const ready = await api.project.previewRouteReady(route, getState().snapshot?.revision ?? 0);
-      if (getState().mode !== 'preview') return;
-      if (ready === false) {
-        toast(`The ${name} index is still getting ready. Try View index again.`, 'info');
-        return;
-      }
-      if (!visitAddress(route, true)) toast(`The preview is starting: the ${name} index opens in it once it is ready.`, 'info');
-    })());
-  };
   const backToReadyMade = async () => {
     const ok = await confirmDialog({
       title: 'Use the ready-made cards?',
@@ -1306,7 +1309,7 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
         )}
       </p>
       <div className="pages-collection-actions">
-        <button className="btn btn-sm" onClick={viewIndex} aria-label={`View index of ${name}`} data-testid={`view-index-${collectionId}`}>
+        <button className="btn btn-sm" onClick={() => viewIndex(route, name)} aria-label={`View index of ${name}`} data-testid={`view-index-${collectionId}`}>
           View index
         </button>
         {/* The index's own layout, designed on the canvas, in place of the ready-made cards. */}
@@ -1374,7 +1377,7 @@ function CollectionArchive(props: { id: string; collectionId: string; name: stri
 }
 
 /** One collection: what it is and where it lives, its layout, and (behind a disclosure) the settings of its index. */
-function CollectionRow({ state, id, open }: { state: ProjectState; id: string; open: 'entry' | 'index' | null }) {
+function CollectionRow({ state, id, open, guest }: { state: ProjectState; id: string; open: 'entry' | 'index' | null; guest: boolean }) {
   const c = state.collections[id];
   const name = c.settings.name;
   const dir = useStore((s) => s.snapshot?.dir ?? '');
@@ -1392,6 +1395,7 @@ function CollectionRow({ state, id, open }: { state: ProjectState; id: string; o
       Collection settings…
     </button>
   );
+  const dataNote = <p className="pages-collection-note">Its entries show in lists on other pages, with no pages of their own.</p>;
   const toggle = () => {
     setExpanded(!expanded);
     saveIndexOpen(dir, id, !expanded);
@@ -1418,7 +1422,19 @@ function CollectionRow({ state, id, open }: { state: ProjectState; id: string; o
           ) : null}
         </span>
         {open && <span className="pages-collection-open">{open === 'index' ? 'Index design open on the canvas' : 'Layout open on the canvas'}</span>}
-        {paged ? (
+        {guest ? (
+          // The layout and settings are the host's: a guest only looks at the index.
+          <>
+            {!paged && dataNote}
+            {indexed && (
+              <div className="pages-collection-buttons">
+                <button className="btn btn-sm" aria-label={`View index of ${name}`} onClick={() => viewIndex(c.settings.route ?? '', name)}>
+                  View index
+                </button>
+              </div>
+            )}
+          </>
+        ) : paged ? (
           <div className="pages-collection-buttons">
             <button className="btn btn-sm" aria-label={`Edit layout of ${name}`} data-testid={`edit-layout-${id}`} onClick={() => openLayout(id)}>
               Edit layout
@@ -1434,12 +1450,12 @@ function CollectionRow({ state, id, open }: { state: ProjectState; id: string; o
           </div>
         ) : (
           <>
-            <p className="pages-collection-note">Its entries show in lists on other pages, with no pages of their own.</p>
+            {dataNote}
             <div className="pages-collection-buttons flush">{settingsButton}</div>
           </>
         )}
-        {indexed && !expanded && <div id={regionId} hidden />}
-        {indexed && expanded && (
+        {!guest && indexed && !expanded && <div id={regionId} hidden />}
+        {!guest && indexed && expanded && (
           <CollectionArchive
             id={regionId}
             collectionId={id}
@@ -1466,14 +1482,16 @@ function CollectionRow({ state, id, open }: { state: ProjectState; id: string; o
  */
 function CollectionLayouts({ state }: { state: ProjectState }) {
   const template = useStore((s) => s.templateMode);
+  const guest = useStore(isRemoteShell);
   const ids = Object.keys(state.collections ?? {}).sort((a, b) => state.collections[a].settings.name.localeCompare(state.collections[b].settings.name) || a.localeCompare(b));
   if (!ids.length) return null;
   return (
     <section className="pages-collections" aria-labelledby="pages-collections-head">
       <h4 id="pages-collections-head">Collections</h4>
+      {guest && <p className="pages-collections-note">Only the host can change collection layouts and settings.</p>}
       <ul>
         {ids.map((id) => (
-          <CollectionRow key={id} state={state} id={id} open={template?.collectionId === id ? (template.archive ? 'index' : 'entry') : null} />
+          <CollectionRow key={id} state={state} id={id} open={template?.collectionId === id ? (template.archive ? 'index' : 'entry') : null} guest={guest} />
         ))}
       </ul>
     </section>
