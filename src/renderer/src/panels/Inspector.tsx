@@ -1643,9 +1643,20 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                     key={key}
                     style={{ display: 'contents' }}
                     onPasteCapture={(e) => {
-                      if (readOnly || (e.target as HTMLInputElement).readOnly || !claim(key, {}, () => mapPlace(key, e.clipboardData.getData('text'), undefined, true))) return;
+                      const input = e.target as HTMLInputElement;
+                      if (readOnly || input.readOnly) return;
+                      const text = e.clipboardData.getData('text');
+                      const props = pastedMapProps(text, node.props, key as MapPlaceProp);
+                      if (!props || !claim(key, {}, () => mapPlace(key, text, undefined, true))) return;
                       e.preventDefault();
                       e.stopPropagation();
+                      // Text typed here and not saved yet gives way to what the paste saved, so leaving the field
+                      // never saves it over the pasted place.
+                      const saved = 'problem' in props ? null : (props[key as MapPlaceProp] ?? String(node.props[key] ?? ''));
+                      if (saved !== null && input.value !== String(node.props[key] ?? '') && typeof input.select === 'function') {
+                        input.select();
+                        document.execCommand('insertText', false, saved);
+                      }
                     }}
                   >
                     {field}

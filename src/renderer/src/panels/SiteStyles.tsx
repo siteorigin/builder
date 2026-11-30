@@ -795,7 +795,7 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
             key={key('geo')}
             id="site-identity-geo"
             label="Map position"
-            hint="Latitude, longitude"
+            hint="Latitude, longitude, or a map link"
             placeholder="-33.92, 18.42"
             value={coordinatesText(identity.geo as SiteIdentity['geo'])}
             check={(v) => refusalOf(checkCoordinates(v))}

@@ -322,6 +322,12 @@ function mapFollows(shown: Record<MapPlaceProp, unknown>, site: Texts): boolean 
   });
 }
 
+/** The keys under which a map keeps a place of its own that is the site's too for now: one per place field. */
+const MAP_KEEPS = MAP_PLACE_PROPS.map((k) => `${KEEP}address:${k}`);
+/** Whether a map keeps its place through changes of the site's (see `keepsText`): an edit of any place field ends it. */
+const keepsPlace = (kept: Set<string>) => MAP_KEEPS.every((k) => kept.has(k));
+const hasPlace = (t: Texts) => !!(t.address || t.latitude);
+
 /** Whether the site's place differs between `a` and `b`: its address or its map position. */
 const placeChanged = (a: Texts, b: Texts) => (a.address ?? '') !== (b.address ?? '') || (a.latitude ?? '') !== (b.latitude ?? '') || (a.longitude ?? '') !== (b.longitude ?? '');
 
@@ -441,7 +447,20 @@ function planSwaps(state: ProjectState, swaps: readonly DetailSwap[], only?: { o
     const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
     if (moved && def && isMap(def)) {
       const shown = mapShown(def, node);
-      if (mapFollows(shown, place!.before)) plan.writes.push(...mapWrites(owner, node, shown, place!.after));
+      const kept = keptOf(node);
+      const blank = MAP_PLACE_PROPS.every((k) => blankText(shown[k]));
+      if (keepsPlace(kept)) {
+        // Its own place, the site's until now: kept, and the site's again only while they still match.
+        if (!mapFollows(shown, place!.after)) {
+          for (const k of MAP_KEEPS) kept.delete(k);
+          plan.keeps.push({ node, keys: kept });
+        }
+      } else if (mapFollows(shown, place!.before)) plan.writes.push(...mapWrites(owner, node, shown, place!.after));
+      else if (!blank && hasPlace(place!.before) && mapFollows(shown, place!.after)) {
+        // A place of the author's own that the site's new one happens to match stays the author's.
+        for (const k of MAP_KEEPS) kept.add(k);
+        plan.keeps.push({ node, keys: kept });
+      }
     }
     if (!swaps.length) continue;
     const kept = keptOf(node);
@@ -599,7 +618,7 @@ export function detailPlaces(state: ProjectState, only?: { owner: OwnerRef; node
     const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
     if (def && isMap(def) && site.address) {
       const shown = mapShown(def, node);
-      if (mapFollows(shown, site) && typeof shown.address === 'string' && says('address', shown.address, site.address)) out.push({ owner, where, node, prop: 'address', detail: 'address', kind: 'text', shows: 'site' });
+      if (mapFollows(shown, site) && typeof shown.address === 'string' && says('address', shown.address, site.address)) out.push({ owner, where, node, prop: 'address', detail: 'address', kind: 'text', shows: 'site', ...(keepsPlace(kept) ? { kept: true } : {}) });
     }
     visitNode(state, owner, node, (spot) => {
       for (const detail of BUSINESS_DETAILS) {

@@ -498,6 +498,24 @@ describe('maps that show the site’s place (#2124)', () => {
     expect(place(map(s))).toEqual(['4 Bree Street, Cape Town', '-33.95', '18.4185']);
   });
 
+  it('keeps a map’s own place that the site’s comes to match, until the author edits it', () => {
+    const { s: shop, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
+    const page = contactPage(shop).id;
+    const warehouse = { address: '1 Dock Road, Cape Town', geo: { latitude: -33.9, longitude: 18.43 } };
+    const set = (prop: string, value: string) => ({ type: 'instance.setProp', owner: { kind: 'page', id: page }, nodeId: map(shop).id, prop, value }) as EditOperation;
+    let s = apply(shop, set('address', warehouse.address), set('latitude', '-33.9'), set('longitude', '18.43'));
+    // The site moves to the warehouse the map already shows, then on to an office: the map stays at the warehouse.
+    s = apply(s, identity(warehouse));
+    expect(detailPlaces(s, { owner: { kind: 'page', id: page }, node: map(s) })[0]?.kept).toBe(true);
+    s = apply(s, identity({ address: '9 Long Street, Cape Town', geo: { latitude: -33.92, longitude: 18.42 } }));
+    expect(place(map(s))).toEqual(['1 Dock Road, Cape Town', '-33.9', '18.43']);
+    // Kept only while it matches: back at the warehouse and edited, it is the author's choice again, and follows.
+    s = apply(s, identity(warehouse));
+    s = apply(s, { type: 'instance.setProp', owner: { kind: 'page', id: page }, nodeId: map(s).id, prop: 'latitude', value: '-33.90' } as EditOperation);
+    s = apply(s, identity({ address: '9 Long Street, Cape Town', geo: { latitude: -33.92, longitude: 18.42 } }));
+    expect(place(map(s))).toEqual(['9 Long Street, Cape Town', '-33.92', '18.42']);
+  });
+
   it('names the map with the address’s places, and counts a position change in what a preview reaches', () => {
     const { s, map } = insertMap(apply(business(), identity(PLACE)), 'media.map');
     expect(detailPlaces(s, { owner: { kind: 'page', id: contactPage(s).id }, node: map(s) }).map((p) => [p.prop, p.detail, p.shows])).toEqual([['address', 'address', 'site']]);
