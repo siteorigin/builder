@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { chromium, type Browser } from 'playwright';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { AssetRecord, ProjectState } from '@shared/types';
 
 const env = vi.hoisted(() => ({ userData: '' }));
 vi.mock('electron', () => ({
@@ -61,8 +62,8 @@ const { createStarterState } = await import('@catalogue/starters');
 const { applyOperations } = await import('@engine/apply');
 const { checkBuiltPage } = await import('../../src/main/page-check');
 const { reviewPages } = await import('@shared/review-edition');
-const { publishedState } = await import('@generator/index');
-const { brokenPagesStop, checkedPage, errorPageDetail, routeCodeComponents } = await import('../../src/main/export');
+const { defFile, generateProject, publishedState } = await import('@generator/index');
+const { brokenPagesStop, checkedPage, errorPageDetail, routeCodeComponents, sizesWriters } = await import('../../src/main/export');
 type PageCheck = import('../../src/main/page-check').PageCheck;
 
 const LOOP_SOURCE = `<script>\n\tlet { class: className = '' } = $props();\n\tlet count = $state(0);\n\t$effect(() => { count = count + 1; });\n</script>\n\n<section class={className}><p>Loop count {count}</p></section>\n`;
@@ -406,6 +407,19 @@ describe('what a website export measures of its pages (#1488)', () => {
     expect(c.snapshot()!.performance).toMatchObject({ stale: true, report: { revision: built } });
   });
 
+  // Issue #2341: a picture's sizes is said to be the author's only when a code component of theirs on the page writes it.
+  it('names the project’s code component that writes a picture’s sizes, and says nothing of the sizes a theme’s section writes', async () => {
+    const source = `<script>\n\timport SoImage from '../runtime/Image.svelte';\n\tlet { class: className = '' } = $props();\n</script>\n\n<section class={className}><SoImage image={null} sizes="300px" /></section>\n`;
+    const picture = (url: string, sizes: string, slotWidth: number) => ({ url, renderedWidth: 900, renderedHeight: 600, neededWidth: 900, fileWidth: 320, slotWidth, sizes, copyWidths: [320, 960, 1440], inView: false });
+    const pictured = { ...sample, resources: sample.resources.slice(0, 1), images: [picture('/assets/own-320.jpg', '300px', 300), picture('/assets/hero-320.jpg', '(min-width: 1024px) 59vw, 100vw', 300)] };
+    const { c } = await siteWithLoop(async (url) => (new URL(url).pathname === '/' ? { status: 'working', sample: pictured } : { status: 'working' }), { source });
+    expect((await c.buildStaticTo(join(temp('out'), 'site'))).ok).toBe(true);
+    const home = c.snapshot()!.performance!.report.pages[0];
+    expect(home.findings.filter((f) => f.code === 'PERF_SIZES_MISMATCH').map((f) => f.message)).toEqual([expect.stringContaining('the code component “Visit counter” writes for it (300px)')]);
+    // The theme section’s picture is judged by the copy a fitting sizes would choose (960px), which is near enough.
+    expect(home.findings.filter((f) => f.url === '/assets/hero-320.jpg')).toEqual([]);
+  });
+
   it('is out of date at once when the project changed while the website was being built', async () => {
     let c!: InstanceType<typeof Controller>;
     let edited = false;
@@ -501,5 +515,123 @@ describe('what the export says of a page that fails in a browser', () => {
   it('names an error page found later by the first line of what the browser said, never its whole stack', () => {
     expect(errorPageDetail({ status: 'error-page', heading: 'Error 500', cause: '\nError: broken\n    at a (app.js:1:1)\n    at b (app.js:2:2)', logged: [] })).toBe('it shows “Error 500” in place of its content. The browser reported: Error: broken');
     expect(errorPageDetail({ status: 'error-page', heading: 'Error 500', cause: null, logged: [] })).toBe('it shows “Error 500” in place of its content');
+  });
+});
+
+// Issue #2341: a picture whose sizes the website's own markup writes is not the author's to change, so only the project's
+// own code components on its page are named for one, and only for a value their code alone writes.
+describe('who wrote a picture’s sizes, as the export’s performance report says it', () => {
+  const helper = (name: string, body: string, props = 'image') => `<script>\n\timport ${name} from '../runtime/Image.svelte';\n\tlet { ${props} } = $props();\n</script>\n\n${body}\n`;
+  const PROMO = helper('SoImage', `<SoImage {image} sizes="(min-width: 1024px) 50vw, 100vw" />\n<img src="/a.jpg" srcset="/a-480.jpg 480w, /a.jpg 960w" alt="" />`);
+  const BADGE = helper('Picture', `<Picture {image} class="badge" />`);
+  const STRIP = helper('SoImage', `<SoImage {image} sizes={hint} />\n<p>{caption}</p>`, 'image, hint, caption');
+  const imageProp = { image: { type: 'image', label: 'Image' } };
+  const placed = (extra: Array<{ name: string; source: string; route: string }> = []) => {
+    let s = createStarterState('business', 'Harbour Lane', false);
+    const all = [{ name: 'Promo card', source: PROMO, route: '/' }, { name: 'Badge', source: BADGE, route: '/' }, { name: 'Photo strip', source: STRIP, route: '/about/' }, ...extra];
+    s = applyOperations(s, all.map((c) => ({ type: 'component.createCode' as const, name: c.name, source: c.source, properties: c.name === 'Photo strip' ? { ...imageProp, hint: { type: 'string', label: 'Sizes', default: '' }, caption: { type: 'string', label: 'Caption', default: '' } } : imageProp }))).state;
+    const id = (name: string) => Object.values(s.components).find((d) => d.name === name)!.id;
+    const page = (route: string) => ({ kind: 'page' as const, id: s.site.pageOrder.find((p) => s.pages[p].route === route)! });
+    let r = applyOperations(s, all.map((c) => ({ type: 'node.insert' as const, owner: page(c.route), definitionId: id(c.name) })));
+    r = applyOperations(r.state, [
+      { type: 'instance.setProp', owner: page('/about/'), nodeId: r.results[2].nodeId as string, prop: 'hint', value: '(min-width: 768px) 33vw, 100vw' },
+      { type: 'instance.setProp', owner: page('/about/'), nodeId: r.results[2].nodeId as string, prop: 'caption', value: '(min-width: 600px) 20vw, 100vw' }
+    ]);
+    return r.state;
+  };
+  const writersAt = (s: ProjectState, route: string) => (sizes: string | null, assetId?: string, external?: boolean) => sizesWriters(publishedState(s))(route)(sizes, assetId, external);
+
+  it('names the project’s code components on the page whose code writes the sizes a picture carries', () => {
+    const s = placed();
+    const home = writersAt(s, '/');
+    // A value its source writes whole.
+    expect(home('(min-width: 1024px) 50vw, 100vw')).toEqual(['Promo card']);
+    // No sizes at all, from the one that writes a srcset without one.
+    expect(home(null)).toEqual(['Promo card']);
+    // The picture helper’s 100vw, from the one that shows a picture through it without a sizes, whatever it calls it.
+    expect(home('100vw')).toEqual(['Badge']);
+    // A value a placement of its own is given, on the page that places it.
+    expect(writersAt(s, '/about/')('(min-width: 768px) 33vw, 100vw')).toEqual(['Photo strip']);
+    expect(home('(min-width: 768px) 33vw, 100vw')).toEqual([]);
+    // Not what it gives a property its sizes does not read.
+    expect(writersAt(s, '/about/')('(min-width: 600px) 20vw, 100vw')).toEqual([]);
+  });
+
+  it('names nobody for the sizes the website’s own markup writes, or on a page with no code of the project’s', () => {
+    const s = placed();
+    const home = writersAt(s, '/');
+    // The Business starter’s split hero and gallery, Foundation’s sections, on the same page as the project’s code.
+    expect(home('(min-width: 1024px) 59vw, 100vw')).toEqual([]);
+    expect(home('(min-width: 1024px) 400px, (min-width: 768px) 50vw, 100vw')).toEqual([]);
+    // Only a whole value is the component’s, not one its own sizes contains.
+    expect(home('50vw')).toEqual([]);
+    expect(writersAt(s, '/contact/')('100vw')).toEqual([]);
+    expect(writersAt(s, '/contact/')(null)).toEqual([]);
+    // A component on another page writes nothing here.
+    expect(writersAt(s, '/about/')('100vw')).toEqual([]);
+  });
+
+  it('names nobody for a value the website’s own markup could have written too', () => {
+    // A copy of a theme section’s code that keeps its sizes: the picture may be the theme section’s.
+    const copy = placed([{ name: 'Hero copy', source: helper('SoImage', '<SoImage {image} sizes="(min-width: 1024px) 59vw, 100vw" />'), route: '/' }]);
+    expect(writersAt(copy, '/')('(min-width: 1024px) 59vw, 100vw')).toEqual([]);
+    // A library picture straight on a page, whose sizes the helper writes as 100vw: the Badge’s may be that picture’s.
+    let s = placed();
+    const owner = { kind: 'page' as const, id: s.site.pageOrder.find((p) => s.pages[p].route === '/about/')! };
+    const photo: AssetRecord = { id: 'a_photo', name: 'Photo', file: 'static/assets/photo-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, width: 2400, height: 1600, hash: 'h', kind: 'image', createdAt: 'now', variants: [480, 960].map((w) => ({ width: w, file: `static/assets/photo-1a2b3c4d-${w}w.jpg` })) };
+    let r = applyOperations(s, [{ type: 'asset.add', asset: photo }, { type: 'node.insert', owner, primitive: 'image' }]);
+    // Its alternative text, inside the generated markup’s braces, neither ends its tag nor gives it a sizes.
+    r = applyOperations(r.state, [{ type: 'node.setContent', owner, nodeId: r.results[1].nodeId as string, field: 'image', value: { assetId: 'a_photo', alt: 'Before > after, sizes="10px"' } }]);
+    s = r.state;
+    expect(generateProject(publishedState(s)).get('src/routes/about/+page.svelte')).toMatch(/<SoImage image=\{[^\n]*photo-1a2b3c4d(?![^\n]*sizes=)/);
+    expect(writersAt(s, '/')('100vw')).toEqual([]);
+    expect(writersAt(s, '/')('(min-width: 1024px) 50vw, 100vw')).toEqual(['Promo card']);
+    expect(writersAt(s, '/')('10px')).toEqual([]);
+    // An article’s pictures, which the website’s own rich text writes.
+    const article = placed([{ name: 'Article card', source: helper('SoImage', '<SoImage {image} sizes="(min-width: 48rem) 42rem, 100vw" />'), route: '/' }]);
+    expect(writersAt(article, '/')('(min-width: 48rem) 42rem, 100vw')).toEqual([]);
+    // And when the website’s markup can’t be read, nothing is said to be the author’s.
+    expect(sizesWriters(publishedState(s), () => { throw new Error('no'); })('/')('(min-width: 1024px) 50vw, 100vw')).toEqual([]);
+  });
+
+  it('names nobody for a single width a theme’s section works out as it runs, for a picture it is given', () => {
+    const s = placed([{ name: 'Wide card', source: helper('SoImage', '<SoImage {image} sizes="160px" />\n<!-- <img src="/x.jpg" srcset="/x-480.jpg 480w" sizes="333px"> -->'), route: '/' }]);
+    expect(writersAt(s, '/')('160px', 'a_logo')).toEqual(['Wide card']);
+    // The header works its logo’s sizes out from the picture’s shape: given that picture, the 160px may be its.
+    const header = Object.values(s.site.shell.header.nodes).find((n) => n.kind === 'instance')!;
+    (header as { props: Record<string, unknown> }).props.logo = { assetId: 'a_logo', alt: 'Harbour Lane' };
+    expect(writersAt(s, '/')('160px', 'a_logo')).toEqual([]);
+    expect(writersAt(s, '/')('160px', 'a_photo')).toEqual(['Wide card']);
+    // A file of the website's own the library does not know can't be a library logo; one another host serves can.
+    expect(writersAt(s, '/')('160px')).toEqual(['Wide card']);
+    expect(writersAt(s, '/')('160px', undefined, true)).toEqual([]);
+    (header as { props: Record<string, unknown> }).props.logo = { src: 'https://cdn.example/logo.png', alt: 'Harbour Lane' };
+    expect(writersAt(s, '/')('160px')).toEqual([]);
+    expect(writersAt(s, '/')('160px', 'a_photo')).toEqual(['Wide card']);
+    // A sizes it works out with more than one width is still the author’s.
+    expect(writersAt(s, '/')('(min-width: 1024px) 50vw, 100vw', 'a_logo')).toEqual(['Promo card']);
+    // What a comment holds shows nothing, even beside a sizes worked out from a variable.
+    expect(writersAt(s, '/')('333px', 'a_photo')).toEqual([]);
+    const commented = placed([{ name: 'Hinted card', source: helper('SoImage', '<SoImage {image} sizes={hint} />\n<!-- <img src="/x.jpg" srcset="/x-480.jpg 480w" sizes="333px"> -->', 'image, hint'), route: '/' }]);
+    expect(writersAt(commented, '/')('333px', 'a_photo')).toEqual([]);
+    // Code that shows the header itself passes it whatever it likes: any single width on its page may be the header’s.
+    const headerDef = Object.values(s.components).find((d) => d.componentId === 'shell.header')!;
+    const brand = helper('SoImage', `<SoImage {image} sizes="160px" />`).replace("\timport SoImage", `\timport Header from '../generated/${defFile(headerDef).split('/').pop()}';\n\timport SoImage`);
+    const coded = placed([{ name: 'Brand bar', source: brand, route: '/contact/' }]);
+    expect(writersAt(coded, '/contact/')('160px', 'a_photo')).toEqual([]);
+    expect(writersAt(coded, '/')('160px', 'a_photo')).toEqual([]);
+    expect(writersAt(coded, '/contact/')('(min-width: 1024px) 50vw, 100vw')).toEqual([]);
+  });
+
+  it('names only a component whose own <img> leaves its sizes out for a picture with none', () => {
+    const sized = helper('SoImage', '<img src="/b.jpg" srcset="/b-480.jpg 480w, /b.jpg 960w" sizes="100vw" alt="" />');
+    const s = placed([{ name: 'Sized strip', source: sized, route: '/' }]);
+    expect(writersAt(s, '/')(null)).toEqual(['Promo card']);
+    expect(writersAt(s, '/')('100vw')).toEqual(['Badge', 'Sized strip']);
+    // A <source> of its own <picture> without one, a > in an expression on the way, and a sizes written with HTML’s escapes.
+    const picture = helper('SoImage', '<picture><source type="image/webp" srcset="/c-480.webp 480w, /c.webp 960w" /><img alt={wide > 2 ? \'Wide\' : \'Tall\'} src="/c.jpg" sizes="(width &gt; 768px) 90vw, 50vw" srcset="/c-480.jpg 480w, /c.jpg 960w" /></picture>');
+    const t = placed([{ name: 'Picture card', source: picture, route: '/contact/' }]);
+    expect(writersAt(t, '/contact/')(null)).toEqual(['Picture card']);
+    expect(writersAt(t, '/contact/')('(width > 768px) 90vw, 50vw')).toEqual(['Picture card']);
   });
 });

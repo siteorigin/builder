@@ -42,7 +42,7 @@ import { reviewSheet, writeReviewSheet } from './review-sheet';
 import type { ReviewShot } from './review-shot';
 import type { PageCheck } from './page-check';
 import { pickReviewPages, reviewDraftsAsked, reviewPages, reviewRoutes, reviewState, reviewWidths, type ReviewCaptureStep, type ReviewEditionManifest, type ReviewEditionResult, type ReviewPage, type ReviewSheetResult } from '@shared/review-edition';
-import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
+import { answeredAddressFile, assetSizeWarnings, sizesWriters, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
 import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, type DamagedFile } from './project/documents';
@@ -8215,7 +8215,8 @@ export class Controller {
   /**
    * The performance report of the website built in `out` from `live` (revision `revision`), from what each page's
    * check measured (`checks`): every page of the site, those not measured saying why, and how its host caches its
-   * hashed files. Files are matched to the library pictures they are, or are copies of, by their addresses.
+   * hashed files. Files are matched to the library pictures they are, or are copies of, by their addresses, and a
+   * picture's `sizes` to the project's own code components on its page that write it (#2341).
    */
   private async measuredPerformance(out: string, live: ProjectState, revision: number, checks: Array<{ page: ReviewPage; check: PageCheck }>): Promise<PerformanceReport> {
     const base = basePath(live);
@@ -8231,11 +8232,14 @@ export class Controller {
     }
     const assetFor = (url: string) => pictures.get(url.split('?')[0]);
     const byRoute = new Map(checks.map((c) => [c.page.route, c.check] as const));
+    const writers = sizesWriters(live);
+    // The website's own files are read from its root; another host's by their whole address.
+    const bySizes = (by: (sizes: string | null, assetId?: string, external?: boolean) => string[]) => (sizes: string | null, url: string) => by(sizes, assetFor(url), !url.startsWith('/'));
     // A page of the site's own is also known by its ID, which a later move of the page leaves as it is.
     const ids = new Map(live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => [live.pages[id].route, id] as const));
     const pages = reviewPages(live).map((page) => {
       const check = byRoute.get(page.route);
-      const measured = check?.status === 'working' && check.sample ? pagePerformance(page.route, page.title, check.sample, assetFor) : unmeasuredPage(page.route, page.title, check?.status === 'unchecked' ? check.detail : 'the export did not measure it (it ran out of time, or the page could not be set up to be measured)');
+      const measured = check?.status === 'working' && check.sample ? pagePerformance(page.route, page.title, check.sample, assetFor, bySizes(writers(page.route))) : unmeasuredPage(page.route, page.title, check?.status === 'unchecked' ? check.detail : 'the export did not measure it (it ran out of time, or the page could not be set up to be measured)');
       const pageId = ids.get(page.route);
       return pageId ? { ...measured, pageId } : measured;
     });

@@ -55,6 +55,8 @@ export interface SampledImage {
   slotWidth: number | null;
   /** The `sizes` the browser chose by, as the page wrote it. */
   sizes: string | null;
+  /** The widths of every copy the browser could choose from, narrowest first; absent for an image without widths to choose from. */
+  copyWidths?: number[];
   /** Some of it is on the first screen. */
   inView: boolean;
 }
@@ -219,11 +221,27 @@ function tally(resources: readonly SampledResource[]) {
   return { totals, counts };
 }
 
+/** Names as a message lists them: “A”, “A” or “B”, “A”, “B” or “C”. */
+const quotedNames = (names: readonly string[]) => {
+  const q = names.map((n) => `“${n}”`);
+  return q.length > 1 ? `${q.slice(0, -1).join(', ')} or ${q[q.length - 1]}` : (q[0] ?? '');
+};
+
 /**
  * A page's part of the report from what its visit downloaded and showed. `assetFor` names the library picture a file
- * of the website's is (or is a copy of), so a finding can say which picture to change.
+ * of the website's is (or is a copy of), so a finding can say which picture to change. `sizesBy` names the project's
+ * own code components that write a picture's `sizes` (null: none written) for the file `url`, for the author to change (#2341). Every other
+ * picture's sizes is written by SiteOrigin Builder (a theme's section, an element, an archive, an article), which
+ * neither the author nor the assistant can change, so a mismatch there is not reported, and its file, chosen by that
+ * sizes, is not blamed either.
  */
-export function pagePerformance(route: string, title: string, sample: PageSample, assetFor: (url: string) => string | undefined = () => undefined): PagePerformance {
+export function pagePerformance(
+  route: string,
+  title: string,
+  sample: PageSample,
+  assetFor: (url: string) => string | undefined = () => undefined,
+  sizesBy: (sizes: string | null, url: string) => readonly string[] = () => []
+): PagePerformance {
   const { totals, counts } = tally(sample.resources);
   const findings: PerformanceFinding[] = [];
   const at = (url: string) => {
@@ -282,44 +300,70 @@ export function pagePerformance(route: string, title: string, sample: PageSample
   }
 
   const bytesOf = new Map(sample.resources.map((r) => [r.url, r.bytes] as const));
-  const seen = new Set<string>();
+  // The same picture repeated in a list is said once: its file once for each space it shows in, and its sizes once for
+  // each sizes and width that gives it there (so one the website writes never hides one the author does).
+  const seenFiles = new Set<string>();
+  const seenSizes = new Set<string>();
   for (const img of sample.images) {
-    // One finding for each file and space: the same picture repeated in a list is said once.
-    const key = `${img.url} ${Math.round(img.neededWidth)}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
+    const space = `${img.url} ${Math.round(img.neededWidth)}`;
     const size = bytesOf.has(img.url) ? ` (${bytesText(bytesOf.get(img.url)!)})` : '';
     const name = fileName(img.url);
+    const needed = img.neededWidth * PERFORMANCE_VIEWPORT.deviceScaleFactor;
+    let fileWidth = img.fileWidth;
+    // Judged by the copy a sizes that fitted would choose, not the one the browser chose (see below).
+    let fitted: 'narrowest' | 'closest' | 'widest' | null = null;
     let sizesTooWide = false;
     if (img.slotWidth !== null && Math.abs(img.slotWidth - img.neededWidth) >= SIZES_PX) {
       const ratio = img.slotWidth / img.neededWidth;
       if (ratio > SIZES_OVER || ratio < SIZES_UNDER) {
         sizesTooWide = ratio > SIZES_OVER;
-        findings.push({
-          code: 'PERF_SIZES_MISMATCH',
-          severity: 'warning',
-          route,
-          message: `${name} shows ${px(img.neededWidth)} wide, but its sizes${img.sizes ? ` (${img.sizes.slice(0, 120)})` : ''} says ${px(img.slotWidth)} at a ${PERFORMANCE_VIEWPORT.width}px window, so browsers choose a ${sizesTooWide ? 'larger copy than it needs' : 'copy too small for it'}.`,
-          ...at(img.url)
-        });
+        const writers = sizesBy(img.sizes, img.url);
+        const key = `${space} ${img.sizes} ${Math.round(img.slotWidth)}`;
+        if (writers.length && !seenSizes.has(key)) {
+          seenSizes.add(key);
+          const chose = `so browsers choose a ${sizesTooWide ? 'larger copy than it needs' : 'copy too small for it'}`;
+          const window = `${px(img.slotWidth)} at a ${PERFORMANCE_VIEWPORT.width}px window`;
+          findings.push({
+            code: 'PERF_SIZES_MISMATCH',
+            severity: 'warning',
+            route,
+            message: img.sizes
+              ? `${name} shows ${px(img.neededWidth)} wide, but the sizes the code component ${quotedNames(writers)} writes for it (${img.sizes.slice(0, 120)}) says ${window}, ${chose}.`
+              : `${name} shows ${px(img.neededWidth)} wide, but the code component ${quotedNames(writers)} writes no sizes for it, which browsers take as ${window}, ${chose}.`,
+            ...at(img.url)
+          });
+        } else if (!writers.length) {
+          // A sizes the website writes is neither the author's to change nor the picture's fault: its file is judged by
+          // the copy a sizes that fitted would choose (the narrowest wide enough, or else the widest), so only a picture
+          // with no copy near its space is said to be too large or too small.
+          const widths = img.copyWidths ?? [];
+          const wide = widths.find((w) => w >= needed);
+          fileWidth = wide ?? widths[widths.length - 1] ?? null;
+          fitted = wide === undefined ? 'widest' : wide === widths[0] ? 'narrowest' : 'closest';
+          sizesTooWide = false;
+        }
       }
     }
-    if (img.fileWidth === null) continue;
-    const needed = img.neededWidth * PERFORMANCE_VIEWPORT.deviceScaleFactor;
-    if (!sizesTooWide && img.fileWidth > needed * OVERSIZED && img.fileWidth - needed >= OVERSIZED_PX)
+    // Claimed only by a finding: a copy of the file that fits its space says nothing of another that does not.
+    if (fileWidth === null || seenFiles.has(space)) continue;
+    const copy = fitted ? `The ${fitted} copy of ${name}` : null;
+    const oversized = !sizesTooWide && fileWidth > needed * OVERSIZED && fileWidth - needed >= OVERSIZED_PX;
+    const undersized = !oversized && fileWidth < needed * UNDERSIZED && needed - fileWidth >= UNDERSIZED_PX;
+    if (oversized || undersized) seenFiles.add(space);
+    if (oversized)
       findings.push({
         code: 'PERF_IMAGE_OVERSIZED',
         severity: 'warning',
         route,
-        message: `${name}${size} is ${px(img.fileWidth)} wide for a space ${px(needed)} wide: a copy near that width would download far less.`,
+        message: `${copy ?? `${name}${size}`} is ${px(fileWidth)} wide for a space ${px(needed)} wide: a copy near that width would download far less.`,
         ...at(img.url)
       });
-    else if (img.fileWidth < needed * UNDERSIZED && needed - img.fileWidth >= UNDERSIZED_PX)
+    else if (undersized)
       findings.push({
         code: 'PERF_IMAGE_UNDERSIZED',
         severity: 'info',
         route,
-        message: `${name} is ${px(img.fileWidth)} wide for a space ${px(needed)} wide, so it may look soft. A larger picture would fill it sharply.`,
+        message: `${copy ?? name} is ${px(fileWidth)} wide for a space ${px(needed)} wide, so it may look soft. A larger picture would fill it sharply.`,
         ...at(img.url)
       });
   }
