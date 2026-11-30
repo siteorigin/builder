@@ -16,7 +16,7 @@ import { themeUpdates } from '@engine/theme-updates';
 import { definitionHash } from '@shared/migrations';
 import { headingOutline, pageHeadings } from '@generator/checks';
 import { generateProject } from '@generator/index';
-import { headingLevelOps, headingTarget, pageOutline } from '../../src/renderer/src/lib/outline';
+import { headingLevelOps, headingTarget, levelField, pageOutline } from '../../src/renderer/src/lib/outline';
 import { removeRendered, serverHtml } from './generated-site';
 
 const { managed } = FOUNDATION_AUTHOR;
@@ -132,7 +132,8 @@ describe('heading outline', () => {
     // The hero's level is its placement's choice, changed from the outline on the placement itself.
     const hero = own(s, pageId)[1];
     expect(hero).toMatchObject({ level: 1, nodeId: heroId, levelSource: { kind: 'prop', prop: 'headingLevel' } });
-    expect(headingTarget(s, hero)).toEqual({ owner: { kind: 'page', id: pageId }, instancePath: [], nodeId: heroId });
+    // Selecting it selects the hero's heading part, as a click on the canvas does (#2304).
+    expect(headingTarget(s, hero)).toEqual({ owner: { kind: 'page', id: pageId }, instancePath: [heroId], nodeId: 'heading', partId: 'heading' });
     expect(headingLevelOps(hero, 2)).toEqual([{ type: 'instance.setProp', owner: { kind: 'page', id: pageId }, nodeId: heroId, prop: 'headingLevel', value: 'h2' }]);
     expect(headingWarnings(s)).toEqual([expect.objectContaining({ code: 'HEADING_MULTIPLE_H1', owner: { kind: 'page', id: pageId }, nodeId: heroId })]);
     // The outline's row offers the fix in one step.
@@ -213,6 +214,33 @@ describe('heading outline', () => {
       [1, 'About'],
       [3, 'First tab']
     ]);
+  });
+
+  it('selects a shipped section’s heading part, and a card’s heading for that card alone (#2304)', () => {
+    const s = fresh();
+    const home = s.site.homePageId;
+    const owner = { kind: 'page' as const, id: home };
+    const r = applyOperations(s, [
+      { type: 'node.insert', owner, componentId: 'features.grid', props: { heading: 'Services', items: [{ id: 'a', title: 'Design', description: 'Pages.' }, { id: 'b', title: 'Build', description: 'Sites.' }] } },
+      { type: 'node.insert', owner, componentId: 'team.grid', props: { heading: 'Team', people: [{ id: 'm', name: 'Ada', role: 'Lead' }] } }
+    ]).state;
+    const [grid, team] = r.pages[home].rootIds.slice(-2);
+    const at = (text: string) => headingTarget(r, own(r, home).find((h) => h.text === text)!);
+    expect(at('Services')).toEqual({ owner, instancePath: [grid], nodeId: 'heading', partId: 'heading' });
+    expect(at('Design')).toEqual({ owner, instancePath: [grid], nodeId: 'cardTitle', partId: 'cardTitle', itemPath: ['a'] });
+    expect(at('Build')).toEqual({ owner, instancePath: [grid], nodeId: 'cardTitle', partId: 'cardTitle', itemPath: ['b'] });
+    // A member's name heading sits inside the part that names them, picked for that member as the canvas picks it.
+    expect(at('Ada')).toEqual({ owner, instancePath: [team], nodeId: 'name', partId: 'name', itemPath: ['m'] });
+    // The section's level is still opened in the Inspector on its placement, now that its heading selects the part.
+    expect(levelField(r, own(r, home).find((h) => h.text === 'Services')!)).toEqual({ owner, nodeId: grid, prop: 'headingLevel', label: 'Heading level' });
+    // The plan comparison's heading, read from its code rather than a design, is its declared heading part too.
+    const compared = applyOperations(r, [{ type: 'node.insert', owner, componentId: 'pricing.compare', props: { heading: 'Compare plans', headingLevel: 'h2' } }]).state;
+    const compare = compared.pages[home].rootIds.at(-1)!;
+    expect(headingTarget(compared, own(compared, home).find((h) => h.text === 'Compare plans')!)).toEqual({ owner, instancePath: [compare], nodeId: compared.components[(compared.pages[home].nodes[compare] as InstanceNode).definitionId].parts.heading.nodeId, partId: 'heading' });
+    // Cards a collection fills are its entries, which the canvas cannot pick one by one: the section is selected.
+    const design = own(r, home).find((h) => h.text === 'Design')!;
+    (r.pages[home].nodes[grid] as InstanceNode).listSources = { items: {} } as unknown as InstanceNode['listSources'];
+    expect(headingTarget(r, design)).toEqual({ owner, instancePath: [], nodeId: grid });
   });
 
   it('selects a shipped section placed inside a design through that design’s placement', () => {

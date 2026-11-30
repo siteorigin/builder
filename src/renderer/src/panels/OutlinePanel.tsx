@@ -2,9 +2,9 @@ import { useId, useMemo, useRef, useState } from 'react';
 import { CircleCheck, FileText, Info, PanelBottom, PanelTop, Plus, TriangleAlert } from 'lucide-react';
 import { sameRef, type ElementRef, type ProjectState } from '@shared/types';
 import type { OutlineHeading } from '@generator/checks';
-import { applyOps, getState, setState, useStore, type InspectorFocus } from '../store';
+import { applyOps, getState, setState, useStore } from '../store';
 import { openInsertSearch } from '../lib/insert-focus';
-import { headingLevelOps, headingTarget, headingWords, pageOutline, type OutlineRow } from '../lib/outline';
+import { headingLevelOps, headingTarget, headingWords, levelField, pageOutline, type OutlineRow } from '../lib/outline';
 import { BlockedNote, BlockedStatus, useProjectBlock } from '../components/BlockedNote';
 
 const WHERE: Record<string, string> = { header: 'Shared header', footer: 'Shared footer' };
@@ -46,14 +46,6 @@ function flagHint(r: OutlineRow): string | null {
   return r.sharedLevel
     ? `One setting chooses the level of several headings here, so changing it to Heading ${n} in the Inspector changes them together.`
     : `Change it to Heading ${n} in the Inspector.`;
-}
-
-/** The placement field that sets a heading's level, for the Inspector to open with focus on it, when it can. */
-function levelField(state: ProjectState, h: OutlineHeading): Omit<InspectorFocus, 'seq' | 'at' | 'opening'> | null {
-  const src = h.levelSource;
-  const target = headingTarget(state, h);
-  if (src?.kind !== 'prop' || target.nodeId !== h.nodeId || target.instancePath.length !== 0) return null;
-  return { owner: h.owner, nodeId: h.nodeId, prop: src.prop, ...(src.itemId !== undefined ? { itemId: src.itemId, field: src.field } : {}), label: 'Heading level' };
 }
 
 /** Whether a flagged heading's level is changed in a field the Inspector can open with focus on it, so the row leads there. */
@@ -104,7 +96,8 @@ export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headi
   const select = (r: OutlineRow) => {
     const target = headingTarget(state, r.heading);
     setPicked({ key: r.key, selection: target });
-    setState({ mode: 'edit', selection: target, rightTab: 'inspect', dockOpen: true });
+    // Scrolled to on the page as Layers shows a layer, also when it is selected already and has scrolled away.
+    setState({ mode: 'edit', selection: target, rightTab: 'inspect', dockOpen: true, showSelection: getState().showSelection + 1 });
   };
   /**
    * Edit a flagged heading's level where it is set: select it, and open the placement's field that sets it in the
@@ -113,9 +106,10 @@ export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headi
   const editLevel = (r: OutlineRow) => {
     const field = levelField(state, r.heading);
     if (!field) return;
-    const target = headingTarget(state, r.heading);
+    // The placement whose field it is: the Inspector opens a field only on the placement selected.
+    const target: ElementRef = { owner: field.owner, instancePath: [], nodeId: field.nodeId };
     setPicked({ key: r.key, selection: target });
-    setState({ mode: 'edit', selection: target, rightTab: 'inspect', dockOpen: true, inspectorFocus: { seq: Date.now(), at: Date.now(), opening: snap.workspaceKey, ...field } });
+    setState({ mode: 'edit', selection: target, rightTab: 'inspect', dockOpen: true, showSelection: getState().showSelection + 1, inspectorFocus: { seq: Date.now(), at: Date.now(), opening: snap.workspaceKey, ...field } });
   };
   /**
    * Give a heading another level. Focus stays in the outline, on the same heading's row once it has its new level,
@@ -149,7 +143,11 @@ export function OutlinePanel({ pageId, id }: { pageId: string; /** For the Headi
 
   // The selected heading's row: the one picked here when it is among those that select it, else the first of them.
   const matching = rows.filter((r) => sameRef(selection, headingTarget(state, r.heading)));
-  const current = (picked?.selection === selection ? matching.find((r) => r.key === picked.key) : undefined) ?? matching[0];
+  // The row picked here stays marked while the selection it made stands, also when that is its placement (editLevel).
+  const pickedRow = picked?.selection === selection ? rows.find((r) => r.key === picked.key) : undefined;
+  // Only while that row still selects it, or its level field's placement (editLevel): an edit can move the row's heading.
+  const stillPicked = pickedRow && (sameRef(selection, headingTarget(state, pickedRow.heading)) || (selection?.instancePath.length === 0 && levelField(state, pickedRow.heading)?.nodeId === selection.nodeId));
+  const current = (stillPicked ? pickedRow : undefined) ?? matching[0];
   // The one row that takes Tab: the one focus is on, else the selected heading's, else the first.
   const stop = (focused && rows.some((r) => r.key === focused) ? focused : null) ?? current?.key ?? rows[0]?.key;
 
