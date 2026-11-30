@@ -2842,6 +2842,10 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(selectPlan(plan, 'skip').oldSiteLinks).toEqual([]);
     expect(selectPlan(plan, 'update').oldSiteLinks).toEqual([]);
     expect(plan.pages[0].notes).toEqual(['It links to “News”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.']);
+    // A page already here, updated, is told so too.
+    const both = commit(first, await read(wxr([post('publish'), page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>Hello.</p>')]), first)).after;
+    const again = planPostImport(both, await read(wxr([post('private'), page(20, live('Visit', 'visit', 'https://old.example/visit/'), '<p>See <a href="/blog/news/">the news</a>.</p>')]), both), '2026-11-24');
+    expect(selectPlan(again, 'update').pages[0]).toMatchObject({ existing: expect.anything(), notes: expect.arrayContaining(['It links to “News”, which updating the posts already here makes a draft: publish that post, or change the link, before the website is exported.']) });
   });
 
   it('knows the pages of an export imported before, wherever they are now, and skipping them leaves them as they are', async () => {

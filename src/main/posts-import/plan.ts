@@ -994,7 +994,8 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const pages: PlannedPage[] = sourcePages.map((p, i) => {
     const pageId = pageIds.get(p.key)!;
     const pr = pageRoute.get(p.key)!;
-    if (pagesHere.has(p.key)) return plannedPageHere(state, p, pageId, pageTexts[i], draftPageNotes);
+    // Its links to posts are told of as a new page's are (#2278).
+    if (pagesHere.has(p.key)) return plannedPageHere(state, p, pageId, pageTexts[i], (linked) => [...draftPageNotes(linked), ...draftPostNotes(pageTexts[i].linkedPosts, pageTexts[i].linkedEntries)]);
     const notes = [...p.notes];
     const title = clip(p.title || 'Untitled page', PAGE_TITLE_MAX);
     if (title.cut) notes.push(`Its title was shortened to ${PAGE_TITLE_MAX} characters.`);
