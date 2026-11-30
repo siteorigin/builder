@@ -40,6 +40,8 @@ import { IMMUTABLE_CACHE_CONTROL, redirectHost, VERCEL_CONFIG_FILE, yieldsToOwnF
 import { atomicWrite, readIfExists, removeEmptyDirs, safeJoin, safeJoinLooking, sha, toJson } from './project/fsutil';
 import { isPrivateFileName } from './project/private-files';
 import { converterDocPath, sourceDocPath, storedSourceDoc } from './project/documents';
+import { BRIEF_FILE } from '@shared/brief';
+import { TASKS_FILE } from '@shared/tasks';
 import { CONVERTER_FILE, holdsSecretValue, isSourceId } from '@shared/sources';
 import { countMediaRead, perf } from './perf';
 import { handleStamp, hashFileAt, lookAt, stampOf, statTrusted } from './project/stable-read';
@@ -107,7 +109,7 @@ import { DRAFT_ASSETS_DIR } from './project/draft-assets';
 import { ownServerHook } from './project/server-hook';
 import { isPageModule, ownRouteFiles } from './project/page-module';
 import { STATIC_PAGE_JS } from '@generator/static-pages';
-import { BUILD_FAILED_UNPLACED, type EditorDestination, type ExportCheckedPage, type ExportLayoutTarget, type ExportNote, type MissingAssetFiles } from '@shared/api';
+import { BUILD_FAILED_UNPLACED, type EditorDestination, type ExportCheckedPage, type ExportLayoutTarget, type ExportNote, type ExportNotesChoice, type MissingAssetFiles } from '@shared/api';
 import { headCodeWithoutComments, siteHeadCode } from '@shared/site-code';
 import { decodeEntities } from '@shared/html-entities';
 import { siteMount } from '@shared/crawler-policy';
@@ -122,8 +124,8 @@ const EXCLUDE_TOP = new Set(['node_modules', '.siteorigin', '.svelte-kit', 'buil
 
 /**
  * Copy the project's source from `src` to `dest`. The project brief (#518) and to-do list (#1927) are private to the
- * project and are left out unless `keepPrivate` says the copy is the project itself (Duplicate project), so no export
- * ever carries them. External
+ * project and are left out unless `keepPrivate` says the copy is the project itself (Duplicate project): an editable
+ * export carries them only as writeExportedNotes writes them, when its author asked (#2194). External
  * sources' settings (#676) are never copied: a copy that keeps them writes the project's own (writeExportedSources).
  */
 export async function copyProjectSource(src: string, dest: string, opts: { keepPrivate?: boolean } = {}) {
@@ -203,11 +205,13 @@ export async function copyFresh(from: string, to: string) {
 }
 
 /**
- * A file in `siteorigin/` named after the brief: the brief itself, or a copy an editor left beside it (`brief.json~`,
- * `.brief.json.swp`, `#brief.json#`, `brief.json.bak`), which can hold notes the author has since taken out.
- * Without case: on a case-insensitive disk, another spelling is the same file.
+ * A file in `siteorigin/` named after the brief: the brief itself, or a copy an editor or a file manager left beside it
+ * (`brief.json~`, `.brief.json.swp`, `.#brief.json`, `#brief.json#`, `brief.json.bak`, `brief (1).json`,
+ * `Copy of brief.json`, `brief (conflicted copy).json`), which can hold notes the author has since taken out. A file
+ * of the project's own (`client-brief.json`, `brief-data.json`) is not one. Without case: on a case-insensitive disk, another spelling
+ * is the same file.
  */
-const BRIEF_COPY_RE = /^siteorigin\/(?:[.#]?brief\.json(?:[~#]|\.[^/]+)?)$/i;
+const BRIEF_COPY_RE = /^siteorigin\/(?:[.#~$_]|copy (?:\(\d+\) )?of )*brief(?=[. (#~_\d]|-(?:\d|copy|backup|old))[^/]*\.json(?![a-z])[^/]*$/i;
 
 /** Is `p` the project brief of the project in `root`, or a copy of it an editor left beside it? */
 export function isProjectBrief(root: string, p: string): boolean {
@@ -228,9 +232,26 @@ export function isProjectTasks(root: string, p: string): boolean {
   return TASKS_COPY_RE.test(relative(root, p).split(sep).join('/'));
 }
 
-/** Is `p` one of the files private to the project in `root`, which no export carries: its brief or to-do list, or a copy of either? */
+/** Is `p` one of the files private to the project in `root`, which no export copies: its brief or to-do list, or a copy of either? */
 export function isPrivateProjectFile(root: string, p: string): boolean {
   return isProjectBrief(root, p) || isProjectTasks(root, p);
+}
+
+/**
+ * The brief and to-do list an editable export carries when its author asked for them (#2194), to hand the project on or
+ * to back it up: only those asked for, exactly as the project holds them, written into a copy that left both out (copyProjectSource), so no
+ * copy an editor left beside them ever goes out. Says what it wrote, for the export to say; null when the project holds
+ * neither.
+ */
+export async function writeExportedNotes(dest: string, state: ProjectState, asked: ExportNotesChoice): Promise<string | null> {
+  const notes = [
+    { doc: asked.brief ? state.brief : undefined, file: BRIEF_FILE, name: 'project brief' },
+    { doc: asked.tasks ? state.tasks : undefined, file: TASKS_FILE, name: 'to-do list' }
+  ].filter((n) => !!n.doc);
+  // Never through anything the copy already holds at that name.
+  for (const n of notes) await fs.writeFile(join(dest, n.file), toJson(n.doc), { flag: 'wx' });
+  if (!notes.length) return null;
+  return `The ${notes.map((n) => n.name).join(' and ')} ${notes.length === 1 ? 'is' : 'are'} included: anyone with this copy can read ${notes.length === 1 ? 'it' : 'them'}.`;
 }
 
 /** Is `p` the external sources' folder of the project in `root`, or inside it? Without case, as the disk may be. */

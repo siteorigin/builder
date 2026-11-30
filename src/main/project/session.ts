@@ -6412,6 +6412,23 @@ export class ProjectSession extends EventEmitter {
     });
   }
 
+  /**
+   * The first of `paths` (the brief, the to-do list) whose file differs on disk from the loaded project (changed, added or removed outside the
+   * app, or no longer readable), or null.
+   */
+  async unloadedNotes(paths: readonly string[]): Promise<string | null> {
+    for (const path of paths) {
+      const held = this.docs.get(path);
+      try {
+        const disk = await this.diskContent(path);
+        if (held === undefined ? disk !== null : !sameContent(path, disk, held)) return path;
+      } catch {
+        return path;
+      }
+    }
+    return null;
+  }
+
   /** A canonical document, other than `skip`, that differs on disk from the loaded project, or a page file it lacks. */
   private async unloadedEdit(skip: Set<string>): Promise<string | null> {
     for (const [path, cur] of this.docs) if (!skip.has(path) && !sameContent(path, await this.diskContent(path), cur)) return path;
