@@ -307,7 +307,7 @@ describe('host redirect rules', () => {
     // The caching rule of _headers comes with them, under the same sub-path.
     expect(config.headers).toEqual([
       { source: '/studio.v2/_app/immutable/(.*)', headers: [{ key: 'Cache-Control', value: IMMUTABLE_CACHE_CONTROL }] },
-      { source: '/studio.v2/(.*)', headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
+      { source: '/studio.v2(/.*)?', headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
     ]);
     // _redirects is still written, as Cloudflare Pages reads it, with no character escaped twice.
     expect(generateHostRedirects(s)).toContain('/studio.v2/team/ /studio.v2/about/ 301\n');

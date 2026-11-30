@@ -137,7 +137,8 @@ export function generateVercelConfig(state: ProjectState): string | null {
   const pairs = redirectPairs(state);
   const mount = siteMount(state.site);
   const headers = [{ source: `${mount}${IMMUTABLE_DIR}(.*)`, headers: [{ key: 'Cache-Control', value: IMMUTABLE_CACHE_CONTROL }] },
-    { source: `${mount}/(.*)`, headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
+    // Under a sub-path the mount's own address, served without a trailing slash, takes the headers too.
+    { source: mount ? `${mount}(/.*)?` : '/(.*)', headers: BASELINE_SECURITY_HEADERS.map(([key, value]) => ({ key, value })) }
   ];
   if (!pairs.length) return JSON.stringify({ headers }, null, '\t') + '\n';
   // Vercel matches the address as given, so each old address has a rule with its trailing slash and one without.
