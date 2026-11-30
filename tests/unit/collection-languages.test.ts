@@ -4,7 +4,7 @@
  * <html lang> and dir, the header and footer that language shows, the brand's Home, dates and the site's own words.
  * Collections, and entries, link to their versions in other languages as pages do.
  */
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import type { ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -20,7 +20,6 @@ import { buildSearchIndex } from '@generator/search';
 import { checkAuthority } from '@agent/scope';
 import { collectionGrantRefusal } from '@shared/collection-grant';
 import { shellVersions } from '@engine/tree';
-import { siteLanguages } from '../../src/renderer/src/panels/VisitorText';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const LAYOUT = 'src/routes/+layout.svelte';
@@ -318,6 +317,13 @@ describe('an AI run', () => {
 });
 
 describe('the editor', () => {
+  /** Renderer code, outside the Node type-check project: loaded by path at run time. */
+  const VISITOR_PATH = '../../src/renderer/src/panels/VisitorText';
+  let siteLanguages: (state: Pick<ProjectState, 'site' | 'pages' | 'collections'>) => string[];
+  beforeAll(async () => {
+    ({ siteLanguages } = (await import(/* @vite-ignore */ VISITOR_PATH)) as { siteLanguages: typeof siteLanguages });
+  });
+
   it('offers wording for a language only a collection is in, and its header and footer to check', () => {
     const { s } = bilingual();
     const pl = run(s, { type: 'collection.update', collectionId: 'posts', language: 'pl' });
