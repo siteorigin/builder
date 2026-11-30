@@ -21,7 +21,7 @@ import { GenerationCache } from '@generator/cache';
 import { NOT_FOUND_JS } from '@generator/runtime-files';
 import { NOT_FOUND_DEFAULTS, NOT_FOUND_ROUTE, notFoundCopy, notFoundPath } from '@shared/not-found';
 import { clipText } from '@shared/visitor-text';
-import { editedGeneratedFile, projectReadme, settleServerHook, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, ownNotFoundFileStop, pageRelativeAddresses, readNotFoundPage, srcsetUrls } from '../../src/main/export';
+import { editedGeneratedFile, projectReadme, settleServerHook, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, ownNotFoundFileStop, pageRelativeAddresses, readNotFoundPage, rootOnlyFiles, srcsetUrls } from '../../src/main/export';
 import { StaticPreviews } from '../../src/main/static-preview';
 import { docChanges } from '../../src/main/project/turn-review';
 import { ProjectSession } from '../../src/main/project/session';
@@ -823,6 +823,41 @@ describe('exporting the not-found page', () => {
     expect(notFoundHostNote('', 'cloudflare')).not.toMatch(/GitHub/);
     // Under a sub-path no host finds the page on its own: the note never says one does.
     for (const host of ['cloudflare', 'netlify', 'vercel'] as const) expect(notFoundHostNote('/studio', host)).not.toMatch(/automatically/);
+  });
+
+  it('#2291: under a sub-path, says the host rules and robots.txt work only at a root', () => {
+    const all = ['_headers', '_redirects', 'vercel.json', 'robots.txt'];
+    const robots = 'Crawlers read robots.txt only at the root of the domain (/robots.txt): put it there, or merge its lines into the domain’s own robots.txt and give each crawler group the domain’s own rules for that crawler too.';
+    expect(notFoundHostNote('/handbook', 'cloudflare', [], ['_headers', 'robots.txt'])).toBe(
+      `${notFoundHostNote('/handbook', 'cloudflare')} Cloudflare Pages reads _headers only at the root of what it publishes: when the website goes into /handbook/ there, move it up to that root, or add its lines to the file already there, ahead of any catch-all rule (the rules SiteOrigin Builder writes there already name /handbook/). ${robots}`
+    );
+    // _redirects is named only when the site keeps old addresses, so only when the build has it.
+    const netlify = notFoundHostNote('/docs/handbook', 'netlify', [], ['_headers', '_redirects']);
+    expect(netlify).toContain('Netlify reads _headers and _redirects only at the root of what it publishes: when the website goes into /docs/handbook/ there, move them up to that root, or add their lines to the files already there, ahead of any catch-all rule (the rules SiteOrigin Builder writes there already name /docs/handbook/).');
+    expect(netlify).not.toContain('robots.txt');
+    // Vercel reads vercel.json, never _headers or _redirects, and its JSON is added to, never merged line by line.
+    const vercel = notFoundHostNote('/handbook', 'vercel', [], all);
+    expect(vercel).toContain('Vercel reads vercel.json only at the root of what you deploy: when the website goes into /handbook/ there, put the file at that root, or add its headers and redirects to the vercel.json already there');
+    expect(vercel.endsWith(robots)).toBe(true);
+    expect(vercel).not.toMatch(/_headers|_redirects|Netlify|Cloudflare/);
+    expect(notFoundHostNote('/handbook', 'vercel', [], ['_headers', '_redirects', 'robots.txt'])).toBe(`${notFoundHostNote('/handbook', 'vercel')} ${robots}`);
+    // After the language note, which still says the page changes language.
+    expect(notFoundHostNote('/handbook', 'netlify', ['/ar/'], all).endsWith(`never redirect to it. ${notFoundHostNote('/handbook', 'netlify', [], all).slice(notFoundHostNote('/handbook', 'netlify').length + 1)}`)).toBe(true);
+    // At the root of the domain every file is already where it is read.
+    expect(notFoundHostNote('', 'cloudflare', [], all)).toBe(notFoundHostNote('', 'cloudflare'));
+    expect(notFoundHostNote('/handbook', 'cloudflare', [], [])).toBe(notFoundHostNote('/handbook', 'cloudflare'));
+  });
+
+  it('#2291: lists the files a built website has that are read only at a root', () => {
+    const out = scratch('root-only-out');
+    expect(rootOnlyFiles(out)).toEqual([]);
+    for (const name of ['_headers', 'vercel.json', 'robots.txt', 'index.html']) writeFileSync(join(out, name), 'x');
+    mkdirSync(join(out, '_redirects'));
+    expect(rootOnlyFiles(out)).toEqual(['_headers', 'vercel.json', 'robots.txt']);
+    writeFileSync(join(out, '.nojekyll'), '');
+    rmSync(join(out, '_redirects'), { recursive: true });
+    writeFileSync(join(out, '_redirects'), 'x');
+    expect(rootOnlyFiles(out)).toEqual(['_headers', '_redirects', 'vercel.json', 'robots.txt']);
   });
 
   it('reads 404.html only as a plain file, and stops a build that has a 404.html of its own', async () => {

@@ -2787,12 +2787,41 @@ export function notFoundAddressWarning(html: string): string | null {
  * host its redirect rules are written for. Information, not a warning: nothing in the project needs fixing. The hosts
  * named are the ones the Redirects setting offers; the default is Cloudflare Pages or another host.
  */
-export function notFoundHostNote(base: string, host: RedirectHost, sections: string[] = []): string {
+export function notFoundHostNote(base: string, host: RedirectHost, sections: string[] = [], rootFiles: string[] = []): string {
   const note = notFoundPlacementNote(base, host);
-  if (!sections.length) return note;
   // The page finds the language section from the address it is shown at, in the visitor's browser (#1910).
   const under = sections.map((route) => `${base}${route.replace(/\/$/, '')}/…`).join(', ');
-  return `${note} At a missing address under a translated Home (${under}), the page changes to that Home’s language once it has started in the browser, so the host must show it at the missing address itself, never redirect to it.`;
+  const language = sections.length ? ` At a missing address under a translated Home (${under}), the page changes to that Home’s language once it has started in the browser, so the host must show it at the missing address itself, never redirect to it.` : '';
+  const root = base ? rootPlacementNote(base, host, rootFiles) : '';
+  return `${note}${language}${root ? ` ${root}` : ''}`;
+}
+
+/** The files at the top of a built website that are read only at the root of what the host publishes, or of the domain (#2291). */
+const ROOT_ONLY_FILES = ['_headers', '_redirects', VERCEL_CONFIG_FILE, 'robots.txt'];
+
+/** Which of the files read only at a root (ROOT_ONLY_FILES) the website built in `out` has, for notFoundHostNote. */
+export function rootOnlyFiles(out: string): string[] {
+  return ROOT_ONLY_FILES.filter((name) => isPlainFile(join(out, name)));
+}
+
+/**
+ * Where the files read only at a root go when the website is served under `base` (#2291): the host reads its rules
+ * only at the root of what it publishes, and crawlers read robots.txt only at the root of the domain. Their lines
+ * already name the sub-path, so they work once moved or merged there.
+ */
+function rootPlacementNote(base: string, host: RedirectHost, files: string[]): string {
+  const rules = files.filter((name) => (host === 'vercel' ? name === VERCEL_CONFIG_FILE : name === '_headers' || name === '_redirects'));
+  const parts: string[] = [];
+  const named = `the rules SiteOrigin Builder writes there already name ${base}/`;
+  if (host === 'vercel' && rules.length)
+    parts.push(`Vercel reads vercel.json only at the root of what you deploy: when the website goes into ${base}/ there, put the file at that root, or add its headers and redirects to the vercel.json already there (${named}).`);
+  else if (rules.length) {
+    const one = rules.length === 1;
+    parts.push(`${host === 'netlify' ? 'Netlify' : 'Cloudflare Pages'} reads ${rules.join(' and ')} only at the root of what it publishes: when the website goes into ${base}/ there, move ${one ? 'it' : 'them'} up to that root, or add ${one ? 'its' : 'their'} lines to the ${one ? 'file' : 'files'} already there, ahead of any catch-all rule (${named}).`);
+  }
+  if (files.includes('robots.txt'))
+    parts.push(`Crawlers read robots.txt only at the root of the domain (/robots.txt): put it there, or merge its lines into the domain’s own robots.txt and give each crawler group the domain’s own rules for that crawler too.`);
+  return parts.join(' ');
 }
 
 /** Where a host must be pointed to show the not-found page (notFoundHostNote). */

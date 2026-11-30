@@ -83,7 +83,7 @@ describe('robots.txt for each preset', () => {
   it('stays the robots.txt every website had without a policy, and once the policy is put back', () => {
     const state = rootSite();
     expect(robots(state)).toBe('User-agent: *\nAllow: /\n');
-    expect(robots(seoSite().state)).toBe('User-agent: *\nAllow: /\n\nSitemap: https://example.com/studio/sitemap.xml\n');
+    expect(robots(seoSite().state)).toBe('User-agent: *\nAllow: /studio$\nAllow: /studio/\nAllow: /studio?\n\nSitemap: https://example.com/studio/sitemap.xml\n');
     expect(layout(state)).not.toContain('noai');
     for (const back of [policy(policy(state, { preset: 'block-ai-training' }), { preset: 'allow-all' }), policy(policy(state, { preset: 'custom', disallowPaths: ['/a/'] }), null)]) {
       expect(Object.hasOwn(back.site, 'crawlerPolicy')).toBe(false);
@@ -230,6 +230,28 @@ describe('Custom', () => {
     expect(mayFetch(home, 'Googlebot', '/about/')).toBe(true);
   });
 
+  it('#2291: lets crawlers into the sub-path site alone under the default policy, never the whole domain', () => {
+    const file = robots(seoSite().state)!;
+    expect(file).not.toMatch(/^Allow: \/$/m);
+    expect(file).toContain('User-agent: *\nAllow: /studio$\nAllow: /studio/\nAllow: /studio?\n');
+    for (const p of ['/studio', '/studio/', '/studio/about/', '/studio?q=pots']) expect(mayFetch(file, 'Googlebot', p), p).toBe(true);
+    // Merged into the domain's own robots.txt, the lines reopen none of its other addresses.
+    const merged = `User-agent: *\nDisallow: /\n${file.split('\n').slice(1).join('\n')}`;
+    for (const p of ['/', '/studio-next/', '/admin/']) expect(mayFetch(merged, 'Googlebot', p), p).toBe(false);
+    expect(mayFetch(merged, 'Googlebot', '/studio/about/')).toBe(true);
+    // Nothing else is opened: the default group holds only the site's own addresses.
+    expect(file.split('\n\n')[0]).toBe('User-agent: *\nAllow: /studio$\nAllow: /studio/\nAllow: /studio?');
+    // A preset that keeps some crawlers out still lets the others into the site alone.
+    const training = robots(policy(seoSite().state, { preset: 'block-ai-training' }))!;
+    expect(training.startsWith('User-agent: *\nAllow: /studio$\nAllow: /studio/\nAllow: /studio?\n\n')).toBe(true);
+    // Under a deeper sub-path, the whole of it.
+    const deep = seoSite().state;
+    deep.site.baseUrl = 'https://example.com/docs/handbook';
+    expect(robots(deep)).toBe('User-agent: *\nAllow: /docs/handbook$\nAllow: /docs/handbook/\nAllow: /docs/handbook?\n\nSitemap: https://example.com/docs/handbook/sitemap.xml\n');
+    // At the root of its domain it is the robots.txt it always was.
+    expect(robots(rootSite())).toBe('User-agent: *\nAllow: /\n');
+  });
+
   it('starts every pattern with the sub-path the site is published under, and never reaches its domain’s other sites', () => {
     const s = policy(seoSite().state, { preset: 'custom', base: 'block-ai-training', overrides: { GPTBot: 'allow' }, disallowPaths: ['/private/'] });
     const file = robots(s)!;
@@ -274,7 +296,7 @@ describe('Custom', () => {
     // Escaped characters stay escapes, never wildcards, ends or new lines.
     expect(robots(policy(s, { disallowPaths: ['/a%2A', '/b%24', '/c%0A'] }))).toContain('Disallow: /studio/a%2A\nDisallow: /studio/b%24\nDisallow: /studio/c%0A\n');
     // Reset, the sub-path site has the robots.txt it always had.
-    expect(robots(policy(s, null))).toBe('User-agent: *\nAllow: /\n\nSitemap: https://example.com/studio/sitemap.xml\n');
+    expect(robots(policy(s, null))).toBe('User-agent: *\nAllow: /studio$\nAllow: /studio/\nAllow: /studio?\n\nSitemap: https://example.com/studio/sitemap.xml\n');
   });
 });
 
