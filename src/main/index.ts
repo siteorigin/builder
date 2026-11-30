@@ -1584,6 +1584,8 @@ async function createWindow() {
   // What the window and the frames in it do, for the trace (trace.ts): the editor's and the preview's console output,
   // every page and frame load, and a page that stops answering.
   traceWindow(self);
+  // Back in front after another program: a generated file edited there is named in Project health now (#2237).
+  self.on('focus', () => controller.windowFocused());
   self.webContents.on('render-process-gone', (_e, details) => {
     if (details.reason !== 'clean-exit') console.error(`The editor stopped working (${details.reason}, exit code ${details.exitCode}).`);
     recordingShortcut = false;
