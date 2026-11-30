@@ -81,12 +81,24 @@ describe('the sync worker client', () => {
       for (let i = 0; i < depth; i++) at = (at.a = {}) as Record<string, unknown>;
       return top;
     };
+    /** How deep `v` nests, and what it holds at the bottom. */
+    const bottom = (v: unknown): [number, unknown] => {
+      let depth = 0;
+      while (v && typeof v === 'object') [v, depth] = [(v as { a?: unknown }).a, depth + 1];
+      return [depth, v];
+    };
     for (const depth of [101, 1100, 4000]) {
-      const nested = await sample(async () => [nest(depth)]);
-      expect(nested).toMatchObject({ ok: false, code: 'invalid', detail: expect.stringMatching(/no ID/), raw: ['(This record is nested too deeply to show here.)'] });
+      const nested = await sample(async () => [{ vendor_uuid: 'v-1', deep: nest(depth) }]);
+      expect(nested).toMatchObject({ ok: false, code: 'invalid', detail: expect.stringMatching(/no ID/), raw: [{ vendor_uuid: 'v-1' }] });
+      // Only the branch too deep is said in its place: the record's own keys stay as they were.
+      const raw = (nested as { raw: Array<{ deep: unknown }> }).raw;
+      expect(bottom(raw[0].deep)).toEqual([99, '(Nested too deeply to show here.)']);
       expect(() => structuredClone(nested)).not.toThrow();
     }
-    expect(await sample(async () => [nest(99)])).toMatchObject({ raw: [nest(99)] });
+    expect(await sample(async () => [{ deep: nest(98) }])).toMatchObject({ raw: [{ deep: nest(98) }] });
+    // A record too large to show is said by its size, never walked.
+    const wide = await sample(async () => [{ vendor_uuid: 'v-1', list: Array.from({ length: 300_000 }, () => 0) }]);
+    expect(wide).toMatchObject({ ok: false, raw: [expect.stringMatching(/^\(This record is \d+ KB, too large to show here\.\)$/)] });
   });
 
   it('passes on the links whose words alone were kept, and refuses a report of them that is not one (#1426)', async () => {

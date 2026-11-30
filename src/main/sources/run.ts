@@ -132,28 +132,25 @@ const MAX_SAMPLE_BYTES = 200_000;
 
 /** The deepest a record shown as the source sent it may be nested: the app's own bridge refuses far less than JSON does. */
 const MAX_SAMPLE_DEPTH = 100;
+const TOO_DEEP = '(Nested too deeply to show here.)';
 
-/** Whether `item` nests objects or lists deeper than `max`, looked through without the stack. */
-function nestedPast(item: unknown, max: number): boolean {
-  const todo: Array<[unknown, number]> = [[item, 0]];
-  while (todo.length) {
-    const [v, depth] = todo.pop()!;
-    if (!v || typeof v !== 'object') continue;
-    if (depth >= max) return true;
-    for (const x of Array.isArray(v) ? v : Object.values(v)) todo.push([x, depth + 1]);
-  }
-  return false;
+/** `v` with every branch nested past MAX_SAMPLE_DEPTH said rather than kept: what is near the top stays as it was. */
+function clipDepth(v: unknown, depth = 0): unknown {
+  if (!v || typeof v !== 'object') return v;
+  if (depth >= MAX_SAMPLE_DEPTH) return TOO_DEEP;
+  if (Array.isArray(v)) return v.map((x) => clipDepth(x, depth + 1));
+  return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, clipDepth(x, depth + 1)]));
 }
 
 /**
- * A record as a sample shows it: as the source sent it, or a note of its size when it is too large to show, or of its
- * depth when it is nested too deeply to reach the editor.
+ * A record as a sample shows it: as the source sent it, or a note of its size when it is too large to show, with any
+ * branch nested too deeply to reach the editor said in its place. Its size is checked first, so a wide record is never
+ * walked.
  */
 function sampleView(item: unknown): unknown {
-  if (nestedPast(item, MAX_SAMPLE_DEPTH)) return '(This record is nested too deeply to show here.)';
   const text = JSON.stringify(item ?? null);
   const bytes = Buffer.byteLength(text);
-  return bytes <= MAX_SAMPLE_BYTES ? (JSON.parse(text) as unknown) : `(This record is ${Math.round(bytes / 1000)} KB, too large to show here.)`;
+  return bytes <= MAX_SAMPLE_BYTES ? clipDepth(JSON.parse(text) as unknown) : `(This record is ${Math.round(bytes / 1000)} KB, too large to show here.)`;
 }
 
 /** Every text in `records`, each as an address read from it would be (helpers.image): trimmed, and "//" given https:. */
