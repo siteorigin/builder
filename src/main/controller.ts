@@ -8260,11 +8260,7 @@ export class Controller {
     if (!p) return;
     const root = this.damagedReveals.get(p);
     if (root !== undefined) {
-      // Checked as it is now: a link put there since must not lead out of the project that was reported.
-      void fs.realpath(p).then((real) => {
-        const r = relative(root, real);
-        if (r !== '' && !r.startsWith('..') && !isAbsolute(r)) shell.showItemInFolder(real);
-      }, () => undefined);
+      void revealDamaged(p, root);
       return;
     }
     const inside = (root: string) => {
@@ -8277,6 +8273,20 @@ export class Controller {
       if (this.exportPaths.has(p) || (dir && inside(dir) && (() => { const r = relative(dir, real); return r === '' || (!r.startsWith('..') && !isAbsolute(r)); })())) shell.showItemInFolder(real);
     }, () => undefined);
   }
+}
+
+/**
+ * Show a damaged project's file (#2151), checked as it is now: a file that has gone, or a link that leads out of the
+ * project, shows the manifest in its place, and the project's folder itself when that will not do either.
+ */
+async function revealDamaged(file: string, root: string) {
+  for (const path of [file, join(root, MANIFEST_FILE)]) {
+    const real = await fs.realpath(path).catch(() => null);
+    if (real === null) continue;
+    const r = relative(root, real);
+    if (r !== '' && !r.startsWith('..') && !isAbsolute(r)) return shell.showItemInFolder(real);
+  }
+  if (existsSync(root)) shell.showItemInFolder(root);
 }
 
 /**

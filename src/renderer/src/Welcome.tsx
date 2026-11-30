@@ -3,7 +3,7 @@ import { ArrowRight, CircleAlert, Folder, FolderOpen, Moon, Pin, Plus, Search, S
 import type { RecentProject, TrustRequest } from '@shared/api';
 import { api, errorText, getState, memoryRelease, restoreLayout, setState, toast, useStore, whenThemesReady } from './store';
 import { nearbyOffer } from './lib/nearby-project';
-import { showDamagedProject } from './lib/damaged-project';
+import { damagedReply } from './lib/damaged-project';
 import { Disclosure, openDialogs, Spinner } from './components/ui';
 import { NewProjectModal, TrustProjectModal } from './components/ProjectDialogs';
 import { recentGroups, whereLabels } from './lib/recent-places';
@@ -231,12 +231,14 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
     return () => window.removeEventListener('builder-command', onCmd);
   }, []);
 
+  // Why a damaged project was not opened is said in a dialog: focus goes back once that has gone too.
+  const damagedShown = useStore((s) => !!s.damagedProject);
   useEffect(() => {
-    if (opening || trust || covered) return;
+    if (opening || trust || covered || damagedShown) return;
     const back = returnFocus.current;
     returnFocus.current = null;
     if (back?.isConnected && (!document.activeElement || document.activeElement === document.body)) back.focus();
-  }, [opening, trust, covered]);
+  }, [opening, trust, covered, damagedShown]);
   useEffect(() => {
     const next = focusAfterRemove.current;
     if (next === null || recents === null || shownRead.current < focusRead.current) return;
@@ -285,10 +287,11 @@ export function Welcome({ covered = false }: { covered?: boolean }) {
       // after the trust prompt when there is one, so a cancel or another project keeps it.
       // Nothing is opened before the themes are in, or at all when there are none (the page then says so).
       await whenThemesReady();
+      const sayDamaged = damagedReply(undefined);
       const r = await api.projects.open(dir, opts);
       opened = r.ok && !r.needsTrust;
       if (r.needsTrust) setTrust({ ...r.needsTrust, replaces: opts?.replaces });
-      else if (!r.ok && r.damaged) showDamagedProject(r.damaged, undefined);
+      else if (!r.ok && r.damaged) sayDamaged(r.damaged);
       // A folder beside a project offers that project (#1433), still for the missing entry it was chosen for, if any.
       else if (!r.ok && r.message) toast(r.message, 'error', nearbyOffer(r.nearby, (d) => void open(d, opts?.replaces === undefined ? undefined : { replaces: opts.replaces })));
     } catch (e) {

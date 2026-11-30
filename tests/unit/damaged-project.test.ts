@@ -2,7 +2,7 @@
  * A project with a damaged canonical document is not opened, and says which file and why in plain, punctuated words,
  * with what the author can do about it: show the file in its folder, or take the project off Recent projects (#2151).
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -20,10 +20,11 @@ vi.stubGlobal('window', { builder: { platform: 'test' } });
 const { Controller } = await import('../../src/main/controller');
 const { addRecent, loadSettings, removeRecent } = await import('../../src/main/settings');
 const { ProjectSession } = await import('../../src/main/project/session');
+const { readProject } = await import('../../src/main/project/documents');
 const { createStarterState } = await import('@catalogue/starters');
 const load = (path: string) => import(/* @vite-ignore */ path);
-const { showDamagedProject } = (await load('../../src/renderer/src/lib/damaged-project')) as {
-  showDamagedProject: (damaged: object, askedIn: string | undefined) => void;
+const { damagedReply } = (await load('../../src/renderer/src/lib/damaged-project')) as {
+  damagedReply: (askedIn: string | undefined) => (damaged: object) => void;
 };
 const store = (await load('../../src/renderer/src/store')) as {
   getState: () => { damagedProject: object | null };
@@ -74,10 +75,13 @@ describe('a damaged project document', () => {
     });
   });
 
-  it('names a damaged page, one that has lost its content included', async () => {
+  it.each([
+    ['its elements', { nodes: undefined }],
+    ['the order of its elements', { rootIds: {} }]
+  ])('names a damaged page that has lost %s', async (_n, damage) => {
     const { dir, state } = await project();
     const rel = `siteorigin/pages/${state.site.homePageId}.json`;
-    writeFileSync(join(dir, rel), JSON.stringify({ ...state.pages[state.site.homePageId], nodes: undefined }));
+    writeFileSync(join(dir, rel), JSON.stringify({ ...state.pages[state.site.homePageId], ...damage }));
     const r = await new Controller(() => null).trustAndOpen(dir);
     expect(r.damaged?.reason).toBe(reasonFor(rel, 'its page content is missing or damaged'));
     expect(r.damaged?.reveal).toBe(join(dir, rel));
@@ -114,7 +118,8 @@ describe('a damaged project document', () => {
     const again = await c.open(dir);
     expect(again.damaged?.recent).toBe(link);
     await removeRecent(again.damaged!.recent!);
-    expect((await loadSettings()).recents).toEqual([]);
+    // Taken off the saved list, not only the one in memory.
+    expect(JSON.parse(readFileSync(join(env.userData, 'settings.json'), 'utf8')).recents).toEqual([]);
     expect((await c.open(dir)).damaged).not.toHaveProperty('recent');
   });
 
@@ -145,7 +150,27 @@ describe('a damaged project document', () => {
     symlinkSync(outside, file);
     c.revealInFinder(r.damaged!.reveal);
     await settle();
-    expect(env.revealed).toEqual([file]);
+    // The link is not followed out: the project's manifest is shown in its place, so the button still does something.
+    expect(env.revealed).toEqual([file, join(dir, 'siteorigin.project.json')]);
+    rmSync(join(dir, 'siteorigin.project.json'));
+    c.revealInFinder(r.damaged!.reveal);
+    await settle();
+    expect(env.revealed.at(-1)).toBe(dir);
+  });
+
+  it('says a file a saved version lacks is missing, whatever the folder holds', async () => {
+    const { dir } = await project();
+    await expect(readProject(dir, { overlay: new Map([['siteorigin/site.json', null]]) })).rejects.toThrow(reasonFor('siteorigin/site.json', 'the file is missing'));
+  });
+
+  it('carries the file for a stored check of its own, a source whose settings cannot be used included', async () => {
+    const { dir } = await project();
+    mkdirSync(join(dir, 'siteorigin', 'sources', 'people'), { recursive: true });
+    const file = join(dir, 'siteorigin', 'sources', 'people', 'source.json');
+    writeFileSync(file, '{}');
+    const r = await new Controller(() => null).trustAndOpen(dir);
+    expect(r.damaged?.reason).toContain('siteorigin/sources/people/source.json cannot be used');
+    expect(r.damaged?.reveal).toBe(file);
   });
 });
 
@@ -153,7 +178,8 @@ describe('saying so in the window', () => {
   const damaged = { dir: '/sites/cafe', reason: 'Could not read siteorigin/site.json: the file is missing.', reveal: '/sites/cafe' };
   const shown = (now: string | undefined, askedIn: string | undefined) => {
     store.setState({ damagedProject: null, snapshot: now === undefined ? null : { workspaceKey: now } });
-    showDamagedProject(damaged, askedIn);
+    const reply = damagedReply(askedIn);
+    reply(damaged);
     return store.getState().damagedProject;
   };
 
@@ -161,6 +187,16 @@ describe('saying so in the window', () => {
     expect(shown(undefined, undefined)).toEqual(damaged);
     expect(shown('a', 'a')).toEqual(damaged);
     expect(shown(undefined, 'a')).toEqual(damaged);
+  });
+
+  it('is dropped once a newer request has overtaken it, though nothing has opened yet', () => {
+    store.setState({ damagedProject: null, snapshot: null });
+    const first = damagedReply('a');
+    const second = damagedReply(undefined);
+    first(damaged);
+    expect(store.getState().damagedProject).toBeNull();
+    second(damaged);
+    expect(store.getState().damagedProject).toEqual(damaged);
   });
 
   it('is dropped once another project has opened', () => {

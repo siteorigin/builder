@@ -406,24 +406,22 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
   if (manifest.schemaVersion > SCHEMA_VERSION && !opts.allowNewer)
     throw new ProjectFormatError(`This project was created by a newer version of SiteOrigin Builder (format ${manifest.schemaVersion}). Update the app to edit it.`, true);
   if (!isSafeId(manifest.projectId)) throw damagedFile(MANIFEST_FILE, 'siteorigin.project.json has an invalid project ID.');
-  /** A document's JSON, whatever it holds: for one whose own check says what is wrong with it. */
-  const parse = async (rel: string): Promise<unknown> => {
+  // `unchecked`: whatever the file holds, for a document whose own check says what is wrong with it.
+  const load = async <T>(rel: string, unchecked = false): Promise<T> => {
     let t: string | null;
     try {
       t = await text(rel);
     } catch (e) {
       throw unreadable(rel, (e as Error).message);
     }
-    if (t === null) throw unreadable(rel, existsSync(join(dir, rel)) ? 'the file could not be opened' : 'the file is missing');
+    if (t === null) throw unreadable(rel, exists(rel) ? 'the file could not be opened' : 'the file is missing');
+    let doc: unknown;
     try {
-      return JSON.parse(t);
+      doc = JSON.parse(t);
     } catch {
       throw unreadable(rel, NOT_JSON);
     }
-  };
-  const load = async <T>(rel: string): Promise<T> => {
-    const doc = await parse(rel);
-    if (!isDocument(doc)) throw unreadable(rel, NOT_A_DOCUMENT);
+    if (!unchecked && !isDocument(doc)) throw unreadable(rel, NOT_A_DOCUMENT);
     return doc as T;
   };
   const site = await load<SiteDoc>(`${DOC_DIR}/site.json`);
@@ -483,7 +481,7 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
       if (f.startsWith('.') || !f.endsWith('.json')) continue;
       const eid = f.slice(0, -5);
       const path = `${dir}/entries/${f}`;
-      if (!isEntryId(eid)) throw new ProjectFormatError(`${path} is not named like an entry (en_ followed by letters and numbers).`);
+      if (!isEntryId(eid)) throw damagedFile(path, `${path} is not named like an entry (en_ followed by letters and numbers).`);
       if (!exists(path)) continue;
       const entry = await load<EntryDoc>(path);
       if (entry.id !== eid) throw damagedFile(path, `${path} has a mismatched id "${entry.id}".`);
@@ -491,12 +489,12 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     }
   }
   const { collections, orphans, duplicates } = collectionsFromDocs(collectionDocs);
-  if (orphans.length) throw new ProjectFormatError(`${orphans[0]} belongs to a collection that has no collection.json. Restore that file, or move the entry out of the project.`);
-  if (duplicates.length) throw new ProjectFormatError(`${duplicates[0]} has the same entry ID as an entry of another collection. Entry IDs must be unique across the project.`);
+  if (orphans.length) throw damagedFile(orphans[0], `${orphans[0]} belongs to a collection that has no collection.json. Restore that file, or move the entry out of the project.`);
+  if (duplicates.length) throw damagedFile(duplicates[0], `${duplicates[0]} has the same entry ID as an entry of another collection. Entry IDs must be unique across the project.`);
   const state: ProjectState = { manifest, site, tokens, assets, themeLock, pages, components, collections };
-  if (exists(BRIEF_FILE)) state.brief = briefDoc(await parse(BRIEF_FILE));
-  if (exists(TASKS_FILE)) state.tasks = tasksDoc(await parse(TASKS_FILE));
-  if (exists(PUBLISHED_FILE)) state.published = publishedDoc(await parse(PUBLISHED_FILE));
+  if (exists(BRIEF_FILE)) state.brief = briefDoc(await load<unknown>(BRIEF_FILE, true));
+  if (exists(TASKS_FILE)) state.tasks = tasksDoc(await load<unknown>(TASKS_FILE, true));
+  if (exists(PUBLISHED_FILE)) state.published = publishedDoc(await load<unknown>(PUBLISHED_FILE, true));
   // External sources: each folder's settings, checked to hold no credential before anything else reads them.
   const sources: Record<string, SourceDoc> = {};
   for (const d of await list(`${DOC_DIR}/sources`, (p) => sourcePathOf(p))) {
@@ -506,12 +504,12 @@ async function readStoredState(dir: string, opts: ReadOptions, raw: Map<string, 
     if (!exists(path)) continue;
     if (!isSourceId(d)) throw new ProjectFormatError(`${DOC_DIR}/sources/${d} is not a valid source folder name (use lowercase letters, numbers and single hyphens).`);
     const doc = sourceDoc(await loadQuiet(text, path), path, d);
-    if (doc.converter?.code !== undefined) throw new ProjectFormatError(`${path} cannot be used: its converter's code is kept in ${converterDocPath(d)}, not in its settings.`);
+    if (doc.converter?.code !== undefined) throw damagedFile(path, `${path} cannot be used: its converter's code is kept in ${converterDocPath(d)}, not in its settings.`);
     if (doc.converter) {
       const code = await text(converterDocPath(d)).catch(() => {
-        throw new ProjectFormatError(`Could not read ${converterDocPath(d)}.`);
+        throw damagedFile(converterDocPath(d), `Could not read ${converterDocPath(d)}.`);
       });
-      if (code !== null && code.length > MAX_CONVERTER) throw new ProjectFormatError(`${converterDocPath(d)} is longer than ${MAX_CONVERTER} characters.`);
+      if (code !== null && code.length > MAX_CONVERTER) throw damagedFile(converterDocPath(d), `${converterDocPath(d)} is longer than ${MAX_CONVERTER} characters.`);
       // One that is missing is said by the source's diagnostics, and its syncs fail until it is back.
       sources[d] = code !== null ? { ...doc, converter: { file: doc.converter.file, code } } : doc;
     } else sources[d] = doc;
@@ -559,7 +557,7 @@ function publishedDoc(doc: unknown): PublishedDoc {
 /** A stored source's settings, checked: a credential written into them, or anything else they cannot hold, stops the read. */
 function sourceDoc(doc: unknown, path: string, folder: string): SourceDoc {
   const problem = sourceDocProblem(doc, folder);
-  if (problem) throw new ProjectFormatError(`${path} cannot be used: ${problem}`);
+  if (problem) throw damagedFile(path, `${path} cannot be used: ${problem}`);
   return doc as SourceDoc;
 }
 

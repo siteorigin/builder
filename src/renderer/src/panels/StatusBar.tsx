@@ -13,7 +13,7 @@ import type { GuestRole } from '@shared/live/limits';
 import { breadcrumb, inDefinition, type Crumb } from '../lib/model';
 import { focusInspector } from '../lib/inspector-focus';
 import { saveFailureNotice } from '../lib/savestate';
-import { showDamagedProject } from '../lib/damaged-project';
+import { damagedReply } from '../lib/damaged-project';
 import { isRemoteOpening } from '../lib/remote-snapshot';
 import { aiHandoffOffered, guestReaches, guestReachesOwner, shellRole } from '../lib/remote-session';
 import { activeWorkspace, canvasCovered } from '../lib/workspace';
@@ -1345,11 +1345,11 @@ export function HealthModal() {
     });
     if (ok !== true) return;
     // Unlocking reopens the project, which closes it first: what stops that is said once this dialog is gone.
-    const askedIn = getState().snapshot?.workspaceKey;
+    const sayDamaged = damagedReply(getState().snapshot?.workspaceKey);
     const r: Awaited<ReturnType<typeof api.project.unlock>> = await api.project.unlock().catch((e: Error) => ({ ok: false, message: e.message }));
     if (r.damaged) {
-      close();
-      showDamagedProject(r.damaged, askedIn);
+      if (getState().modal?.kind === 'health') close();
+      sayDamaged(r.damaged);
     } else if (!r.ok && r.message) toast(r.message, 'error');
     else close();
   };

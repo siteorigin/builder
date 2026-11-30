@@ -8,8 +8,8 @@ import { showcaseHome, showcasePages } from '@catalogue/showcase';
 import { isImeComposing } from '../lib/ime';
 import { endEditingHold, settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
-import { api, errorText, memoryRelease, setState, toast, useStore } from '../store';
-import { showDamagedProject } from '../lib/damaged-project';
+import { api, errorText, getState, memoryRelease, setState, toast, useStore } from '../store';
+import { damagedReply } from '../lib/damaged-project';
 import { loadEditor } from '../lib/editor-module';
 import { usePackPreview, usePreviewExtent } from './PackPreview';
 import { Field, Modal, Spinner, SwitchRow } from './ui';
@@ -284,12 +284,13 @@ export function TrustProjectModal({ project, onClose }: { project: TrustRequest 
               keepFocusInDialog(e.currentTarget);
               setSince(Date.now());
               memoryRelease.forgone();
+              const sayDamaged = damagedReply(askedIn);
               try {
                 const r = await api.projects.trustAndOpen(project.dir, project.replaces ? { replaces: project.replaces } : undefined);
                 if (!r.ok) {
                   // The project behind the dialog, if any, is still open and takes input again.
                   endEditingHold();
-                  if (r.damaged) showDamagedProject(r.damaged, askedIn);
+                  if (r.damaged) sayDamaged(r.damaged);
                   else if (r.message) toast(r.message, 'error');
                 }
               } catch (e) {
@@ -349,7 +350,8 @@ export function DamagedProjectModal() {
       toast(`Could not remove the project from Recent projects: ${errorText(e)}`, 'error');
       return;
     }
-    onClose();
+    // Only this dialog: another project's may have taken its place while the list was saved.
+    if (getState().damagedProject === project) onClose();
     setState({ removedRecent: { dir } });
     toast('The project was removed from Recent projects. Its folder is untouched.');
   };

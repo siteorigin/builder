@@ -244,12 +244,22 @@ await damaged.waitFor();
 await damaged.getByRole('button', { name: 'Remove from Recent projects' }).waitFor();
 const before = await desktopCursor(app);
 await damaged.getByRole('button', { name: 'Show in folder' }).click();
-await eventually(async () => assert.match(JSON.stringify(await desktopIntents(app, before)), /reveal.*siteorigin\.project\.json|siteorigin\.project\.json.*reveal/, 'the damaged file is revealed'));
-await saidDamaged(dirA);
+await eventually(async () =>
+  assert.deepEqual(
+    (await desktopIntents(app, before)).map((i) => [i.kind, i.target]),
+    [['reveal', join(realpathSync(dirA), 'siteorigin.project.json')]],
+    'the damaged file is revealed'
+  )
+);
+const cardA = win.locator(`.recent-card[title$="\n${realpathSync(dirA)}"]`);
+assert.equal(await cardA.count(), 1, 'the damaged project is listed');
+await damaged.getByRole('button', { name: 'Remove from Recent projects' }).click();
+await damaged.waitFor({ state: 'detached' });
+await cardA.waitFor({ state: 'detached' });
 assert.equal(await win.locator('.welcome').count(), 1, 'Welcome is still shown');
+await eventually(async () => assert.equal(await win.evaluate(() => document.activeElement !== document.body), true, 'focus moves on from the removed card'));
 writeFileSync(manifestA, goodA);
-await openRecent(dirA);
-await win.waitForSelector('.editor');
+await openProject(dirA);
 assert.equal(await openDir(), realpathSync(dirA), 'the repaired project opens from Welcome');
 
 step('the toolbar mark, pressed from the keyboard or clicked, saves the focused field and lands on Welcome (#517)');
