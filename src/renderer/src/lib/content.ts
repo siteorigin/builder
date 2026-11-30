@@ -4,7 +4,7 @@
  * edits, turned into the operations the engine takes. Plain functions over the project, tested without a renderer.
  */
 import type { Collection, CollectionFieldSchema, CollectionKind, CollectionStructuredData, CollectionTaxonomy, EntryStructuredFact, EntryStructuredType, ProjectState } from '@shared/types';
-import { ENTRY_TYPE_FACTS, MAPPED_TYPES, PRICED_TYPES, defaultEntryType, fieldStatesFact, isEntryStructuredType, type MappedType } from '@shared/entry-structured-data';
+import { ENTRY_TYPE_FACTS, MAPPED_TYPES, PRICED_TYPES, PUBLISHER_ROLES, defaultEntryType, fieldStatesFact, isEntryStructuredType, type MappedType } from '@shared/entry-structured-data';
 import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { redirectRecords } from '@shared/redirects';
 import type { EditOperation } from '@shared/ops';
@@ -382,6 +382,8 @@ export interface SchemaDraft {
   entryType: EntryStructuredType | '';
   /** The currency its prices are in, as typed. */
   currency: string;
+  /** Whether the entries are the publisher's own (CollectionStructuredData.byPublisher). */
+  byPublisher: boolean;
   /** For each type, the field row (its key while it is new, else its name) each fact is read from. */
   factFields: Partial<Record<MappedType, Partial<Record<EntryStructuredFact, string>>>>;
 }
@@ -436,6 +438,7 @@ export function schemaDraftOf(collection: Collection): SchemaDraft {
     })),
     entryType: isEntryStructuredType(s.structuredData?.type) ? s.structuredData.type : '',
     currency: typeof s.structuredData?.currency === 'string' ? s.structuredData.currency : '',
+    byPublisher: s.structuredData?.byPublisher === true,
     factFields: structuredClone(s.structuredData?.fields && typeof s.structuredData.fields === 'object' ? s.structuredData.fields : {})
   };
 }
@@ -452,6 +455,8 @@ function draftStructuredData(collection: Collection, draft: SchemaDraft): Collec
   const typed = draft.currency.trim();
   const currency = /^[a-z]{3}$/i.test(typed) ? typed.toUpperCase() : typed;
   if (currency && draftMappedTypes(collection, draft).some((t) => PRICED_TYPES.has(t))) out.currency = currency;
+  // Kept while a type the dialog shows has the publisher in a role, as only then does it show the choice.
+  if (draft.byPublisher && draftMappedTypes(collection, draft).some((t) => PUBLISHER_ROLES[t])) out.byPublisher = true;
   const fields: NonNullable<CollectionStructuredData['fields']> = {};
   for (const type of MAPPED_TYPES) {
     const facts: Partial<Record<EntryStructuredFact, string>> = {};

@@ -21,7 +21,7 @@ import { partsShown, showsPart, type ShellPart } from '@shared/page-shell';
 import { isHomeVersion, pageLanguage } from '@shared/languages';
 import { pageShell } from '@engine/tree';
 import { seoText } from '@shared/seo';
-import { inspectEntryStructuredData } from '@shared/entry-structured-data';
+import { inspectEntryStructuredData, PUBLISHER_ROLES } from '@shared/entry-structured-data';
 import { buildArchiveGraph, buildSeoGraph, graphScriptText, trail, type GraphContext, type GraphContribution, type GraphContributor, type JsonValue, type SeoGraph, type TrailStep } from './seo-graph';
 import { derived } from './cache';
 import { archiveMetadata, createSeoResolver, type SeoResolver } from './seo-metadata';
@@ -54,9 +54,12 @@ const revised: GraphContributor = ({ state, meta, ids }) => {
  * property is left out when the entry has nothing to say for it.
  *
  * A record is what its collection (or the entry itself) says it is, named by its title, with the facts its fields
- * state: a Product with its offer, a Service, an Event with its place, a Person with their role, a Course, a
- * LocalBusiness with its address. Nothing says the site's publisher sells, provides, organizes or employs it: a
- * collection may list other people's events or a dealer's shops. Its image is the entry's own (its sharing image or
+ * state: a Product with its offer, a Service, an Event with its place, a Person with their role, a Course with its
+ * offer (its price, or only where to enrol when it states none), a LocalBusiness with its address. Who sells, provides
+ * or organizes it is said only when its collection says the entries are the publisher's own (`byPublisher`): then the
+ * publisher is a product offer's seller, a service's or a course's provider and an event's organizer, as on a page
+ * about one of its own (typedPage). Otherwise nothing says so: a collection may list other people's events or a
+ * dealer's shops. Its image is the entry's own (its sharing image or
  * featured image) and its description its own (its search description or excerpt), never the site's. It is written only once the facts it needs are there; a web page is about
  * nothing more than itself.
  */
@@ -65,7 +68,7 @@ const entryEntity: GraphContributor = ({ state, meta, ids }) => {
   const collection = state.collections[meta.subject.collectionId];
   const entry = collection?.entries[meta.subject.entryId];
   if (!entry) return null;
-  const { type, facts, ready } = inspectEntryStructuredData(collection.settings, entry);
+  const { type, facts, ready } = inspectEntryStructuredData(state, collection.settings, entry);
   if (type === 'WebPage' || !ready) return null;
   if (type === 'Article' || type === 'BlogPosting') {
     const modified = meta.modified ?? meta.published;
@@ -88,15 +91,19 @@ const entryEntity: GraphContributor = ({ state, meta, ids }) => {
   }
   const name = seoText(entry.title);
   if (!name) return null;
+  const sd = collection.settings.structuredData;
+  const role = sd && typeof sd === 'object' && sd.byPublisher === true ? PUBLISHER_ROLES[type] : undefined;
+  const publisher = (as: typeof role) => (role === as ? { [as!]: { '@id': ids.publisher } } : {});
   const offer = (): Record<string, JsonValue> =>
     facts.price && facts.currency
-      ? { offers: { '@type': 'Offer', price: facts.price, priceCurrency: facts.currency, ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined), ...opt('url', facts.offerUrl) } }
+      ? { offers: { '@type': 'Offer', price: facts.price, priceCurrency: facts.currency, ...opt('availability', facts.availability ? `https://schema.org/${facts.availability}` : undefined), ...opt('url', facts.offerUrl), ...publisher('seller') } }
       : {};
   const own: Record<Exclude<typeof type, 'WebPage' | 'Article' | 'BlogPosting'>, () => Record<string, JsonValue>> = {
     Product: offer,
-    Course: () => ({ ...opt('courseCode', facts.courseCode), ...offer() }),
-    Service: () => ({ serviceType: facts.serviceType!, ...opt('areaServed', facts.areaServed) }),
-    Event: () => ({ startDate: facts.startDate!, ...opt('endDate', facts.endDate), location: { '@type': 'Place', ...opt('name', facts.venue), ...opt('address', facts.address) } }),
+    // A course with no price stated is still offered where it is enrolled in.
+    Course: () => ({ ...opt('courseCode', facts.courseCode), ...(facts.price && facts.currency ? offer() : facts.offerUrl ? { offers: { '@type': 'Offer', url: facts.offerUrl } } : {}), ...publisher('provider') }),
+    Service: () => ({ serviceType: facts.serviceType!, ...opt('areaServed', facts.areaServed), ...publisher('provider') }),
+    Event: () => ({ startDate: facts.startDate!, ...opt('endDate', facts.endDate), location: { '@type': 'Place', ...opt('name', facts.venue), ...opt('address', facts.address) }, ...publisher('organizer') }),
     Person: () => ({ ...opt('jobTitle', facts.jobTitle) }),
     LocalBusiness: () => ({ address: facts.address!, ...opt('telephone', facts.telephone) })
   };

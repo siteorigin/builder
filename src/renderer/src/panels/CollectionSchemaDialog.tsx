@@ -10,7 +10,7 @@
 import { useId, useRef, useState } from 'react';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import type { Collection, CollectionFieldSchema, CollectionKind, EntryStructuredType } from '@shared/types';
-import { ENTRY_FACT_LABELS, ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, ENTRY_TYPE_FACTS, PRICED_TYPES, defaultEntryType, typePhrase } from '@shared/entry-structured-data';
+import { ENTRY_FACT_LABELS, ENTRY_STRUCTURED_TYPES, ENTRY_STRUCTURED_TYPE_LABELS, ENTRY_TYPE_FACTS, PRICED_TYPES, PUBLISHER_ROLES, defaultEntryType, typePhrase } from '@shared/entry-structured-data';
 import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
 import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
@@ -339,6 +339,7 @@ function SearchEngineSettings({ collection, draft, set }: { collection: Collecti
   const type = draftEntryType(collection, draft);
   const mapped = draftMappedTypes(collection, draft);
   const priced = mapped.some((t) => PRICED_TYPES.has(t));
+  const offered = mapped.some((t) => PUBLISHER_ROLES[t]);
   const pick = (t: (typeof mapped)[number], fact: string, key: string) => set({ factFields: { ...draft.factFields, [t]: { ...draft.factFields[t], [fact]: key || undefined } } });
   return (
     <section className="cs-part" aria-labelledby={`${uid}-seo`}>
@@ -380,6 +381,14 @@ function SearchEngineSettings({ collection, draft, set }: { collection: Collecti
         <Field label="Prices are in" controlId={`${uid}-currency`} hint="A three-letter currency code, such as USD, EUR or ZAR.">
           <input id={`${uid}-currency`} className="input cs-currency" maxLength={3} spellCheck={false} autoCapitalize="characters" value={draft.currency} onChange={(e) => set({ currency: e.target.value })} />
         </Field>
+      )}
+      {offered && (
+        <SwitchRow
+          checked={draft.byPublisher}
+          onChange={(byPublisher) => set({ byPublisher })}
+          label="The site’s publisher offers them"
+          hint="Search engines are told the publisher sells the products, provides the services and courses, and organizes the events. Leave it off when they are other people’s."
+        />
       )}
     </section>
   );

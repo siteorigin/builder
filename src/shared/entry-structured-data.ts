@@ -13,8 +13,11 @@
  * page's are (shared/page-structured-data.ts). The entity is written only once the facts it needs are there; the SEO
  * audit and the editor say which are missing.
  */
-import type { CollectionDoc, CollectionFieldSchema, CollectionStructuredData, EntryDoc, EntryStructuredFact, EntryStructuredType } from './types';
-import { POSTS_COLLECTION_ID, collectionKind } from './collections';
+import type { CollectionDoc, CollectionFieldSchema, CollectionStructuredData, EntryDoc, EntryStructuredFact, EntryStructuredType, ProjectState } from './types';
+import { POSTS_COLLECTION_ID, collectionKind, entryRoute, findEntry, isDraftEntry, isEntryPath } from './collections';
+import { publicUrl } from './public-url';
+import { routeUrl } from './routes';
+import { linkQuery } from './richtext';
 import { checkAvailability, checkCurrency, checkEventDate, checkPrice, endsBeforeStart, PRODUCT_AVAILABILITY, STRUCTURED_LIMITS } from './page-structured-data';
 import { checkProfileUrl, checkTelephone, type Checked } from './site-identity';
 
@@ -46,6 +49,18 @@ export const ENTRY_TYPE_FACTS: Record<EntryStructuredType, readonly EntryStructu
   Person: ['jobTitle'],
   Course: ['courseCode', 'price', 'availability', 'offerUrl'],
   LocalBusiness: ['address', 'telephone']
+};
+
+/**
+ * What the site's publisher is to an entry of each type, once its collection says the entries are the publisher's own
+ * (`CollectionStructuredData.byPublisher`): the seller of a product's offer, the provider of a service or a course, the
+ * organizer of an event.
+ */
+export const PUBLISHER_ROLES: Partial<Record<EntryStructuredType, 'seller' | 'provider' | 'organizer'>> = {
+  Product: 'seller',
+  Service: 'provider',
+  Course: 'provider',
+  Event: 'organizer'
 };
 
 /** The types whose facts include an offer's price, which is in the collection's one currency. */
@@ -124,9 +139,9 @@ export function entryType(settings: Pick<CollectionDoc, 'id' | 'kind' | 'structu
  */
 export function checkCollectionStructuredData(input: unknown, fields: Record<string, CollectionFieldSchema>): Checked<CollectionStructuredData | undefined> {
   if (input === undefined || input === null) return ok(undefined);
-  if (!isRecord(input)) return no('The structured data setting is an object: { type?, currency?, fields? }.');
-  const unknownKey = Object.keys(input).find((k) => k !== 'type' && k !== 'currency' && k !== 'fields');
-  if (unknownKey) return no(`“${unknownKey.slice(0, 40)}” is not part of the structured data setting: give type, currency or fields.`);
+  if (!isRecord(input)) return no('The structured data setting is an object: { type?, currency?, byPublisher?, fields? }.');
+  const unknownKey = Object.keys(input).find((k) => k !== 'type' && k !== 'currency' && k !== 'byPublisher' && k !== 'fields');
+  if (unknownKey) return no(`“${unknownKey.slice(0, 40)}” is not part of the structured data setting: give type, currency, byPublisher or fields.`);
   const out: CollectionStructuredData = {};
   if (input.type !== undefined) {
     if (!isEntryStructuredType(input.type)) return no(`“${String(input.type).slice(0, 40)}” is not an entry type: choose one of ${ENTRY_STRUCTURED_TYPES.join(', ')}.`);
@@ -137,6 +152,10 @@ export function checkCollectionStructuredData(input: unknown, fields: Record<str
     const c = checkCurrency(input.currency);
     if (!c.ok) return c;
     if (c.value) out.currency = c.value;
+  }
+  if (input.byPublisher !== undefined) {
+    if (typeof input.byPublisher !== 'boolean') return no('byPublisher is true when the entries are the publisher’s own, or false.');
+    if (input.byPublisher) out.byPublisher = true;
   }
   if (input.fields !== undefined) {
     if (!isRecord(input.fields)) return no('The fields are an object of types, each naming the custom field each of its facts is read from: { "Product": { "price": "retailPrice" } }.');
@@ -219,8 +238,29 @@ function checkLine(value: string, limit: number, what: string): Checked<string> 
   return [...text].length > limit ? no(`${what} can be at most ${limit} characters.`) : ok(text);
 }
 
+/** What an entry's facts are read against: the site's public URL and what it publishes, for an offer address that links to one of its pages. */
+export type EntrySite = Pick<ProjectState, 'site' | 'pages' | 'collections'>;
+
+/**
+ * Where a link to a page or entry of the site goes, as a full web address: undefined while the site has no public
+ * URL (its pages state no structured data then), null when it goes to nothing the site publishes.
+ */
+function siteLinkUrl(site: EntrySite, link: Record<string, unknown>): string | null | undefined {
+  const base = publicUrl(site.site);
+  if (!base) return undefined;
+  const target = link.target as string;
+  if (link.type === 'page') {
+    const page = Object.hasOwn(site.pages, target) ? site.pages[target] : undefined;
+    if (!page || typeof page.route !== 'string' || (page.draft === true && page.id !== site.site.homePageId)) return null;
+    return base + routeUrl(page.route) + (typeof link.anchor === 'string' && link.anchor ? `#${encodeURIComponent(link.anchor)}` : '');
+  }
+  const found = findEntry(site as ProjectState, target);
+  if (!found || !found.entry || typeof found.entry !== 'object' || isDraftEntry(found.entry) || !isEntryPath(found.collection, found.entry)) return null;
+  return base + routeUrl(entryRoute(found.collection, found.entry)!) + (typeof link.query === 'string' && link.query.startsWith('?') ? linkQuery(link.query) : '');
+}
+
 /** A fact as an entry's field holds it, checked: "" when it holds nothing. */
-function checkEntryFact(fact: EntryStructuredFact, value: unknown): Checked<string> {
+function checkEntryFact(fact: EntryStructuredFact, value: unknown, site: EntrySite): Checked<string> {
   if (value === undefined || value === null || value === '') return ok('');
   // A number as it is written, checked as a typed price is: one too small or too large to write without an exponent
   // (1e-7) is refused rather than rounded, and -0 is 0.
@@ -228,7 +268,14 @@ function checkEntryFact(fact: EntryStructuredFact, value: unknown): Checked<stri
   if (fact === 'offerUrl' && isRecord(value)) {
     // A link field: only an address on the web is an offer's address. One that goes nowhere says nothing.
     if (typeof value.target !== 'string' || !value.target.trim()) return ok('');
-    if (value.type !== 'url') return no('The offer address is a link to a page of this site: link to its full web address (https://…) instead.');
+    if (value.type === 'page' || value.type === 'entry') {
+      // A page or entry of the site, at its address on the web.
+      const url = siteLinkUrl(site, value);
+      if (url === undefined) return ok('');
+      if (url === null) return no('The offer address links to a page the site doesn’t publish: link to a published page or entry instead.');
+      return checkProfileUrl(url, 'The offer address');
+    }
+    if (value.type !== 'url') return no('The offer address is a web page: link to a page or entry of this site, or to a full web address (https://…).');
     return checkProfileUrl(value.target, 'The offer address');
   }
   if (typeof value !== 'string') return no(`${ENTRY_FACT_LABELS[fact]} is text.`);
@@ -258,7 +305,7 @@ function checkEntryFact(fact: EntryStructuredFact, value: unknown): Checked<stri
  * fields state that pass their checks, and what keeps its entity from being written (a fact read from no field, a
  * needed value left empty, an end before the start, a title left blank).
  */
-export function inspectEntryStructuredData(settings: CollectionDoc, entry: EntryDoc): EntryStructuredInspection {
+export function inspectEntryStructuredData(site: EntrySite, settings: CollectionDoc, entry: EntryDoc): EntryStructuredInspection {
   const type = entryType(settings, entry);
   const facts: EntryStructuredInspection['facts'] = {};
   const issues: EntryStructuredIssue[] = [];
@@ -277,7 +324,7 @@ export function inspectEntryStructuredData(settings: CollectionDoc, entry: Entry
     // A number field is never empty, so a default of 0 says nothing of an entry that gives no number: a product without
     // its price is not free. A default the author chose is what such an entry shows, and states.
     const value = stored !== undefined ? stored : field.type === 'number' && field.default === 0 ? undefined : field.default;
-    const c = checkEntryFact(fact, value);
+    const c = checkEntryFact(fact, value, site);
     if (!c.ok) issues.push({ fact, message: `${field.label || name}: ${c.message}`, blocking: false, collection: false });
     else if (c.value) facts[fact] = c.value;
   }
