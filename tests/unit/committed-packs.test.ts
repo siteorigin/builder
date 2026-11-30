@@ -16,6 +16,7 @@ import { pageHeadings, renderedContent } from '@generator/checks';
 import { loadPackDir } from '../../src/main/packs/loader';
 import { loadBundledPacks, loadInstalledPacks, packPreview, packRoots } from '../../src/main/packs/installed';
 import { sha } from '../../src/main/project/fsutil';
+import { ProjectSession, ThemeUnavailableError } from '../../src/main/project/session';
 import { packFileInfo } from '../../src/main/packs/files';
 import { restorePacks } from './fixtures/packs';
 import { CHECKOUT_ENV, LOCKED_RELEASES, LOCK_FILE, committedReleaseProblems, findCheckout, lockJson, missingPreviews, readLock } from '../../scripts/packs/locked-releases';
@@ -94,6 +95,26 @@ describe('the committed theme releases', () => {
     const [componentId, previews] = Object.entries(foundation.previews ?? {})[0];
     expect(componentId).toBeTruthy();
     expect(await packPreview('foundation', previews.default)).toMatch(/^data:image\/webp;base64,./);
+  });
+
+  it('start a packaged app, which has no development fixtures, and hold a project that uses one read-only as a theme not installed (#2336)', async () => {
+    const project = tmp();
+    const state = applyOperations(createStarterState('business', 'Fixture', false), [{ type: 'theme.apply', themeId: 'foundation-alt' }]).state;
+    await (await ProjectSession.create(project, state)).close();
+    // A packaged app's resources: the shipped releases only.
+    const resources = committedCopy();
+    rmSync(join(resources, 'resources', 'packs-dev'), { recursive: true });
+    try {
+      const catalogue = await loadInstalledPacks(packRoots(resources, tmp()));
+      expect(catalogue.refused).toEqual([]);
+      expect(catalogue.packs.map((p) => p.id)).toEqual(['foundation']);
+      const err = await ProjectSession.open(project, 'test').catch((e) => e);
+      expect(err).toBeInstanceOf(ThemeUnavailableError);
+      expect((err as ThemeUnavailableError).readOnly).toBe(true);
+      expect((err as Error).message).toMatch(/uses the theme "foundation-alt" 0\.1\.0, which is not installed/);
+    } finally {
+      await restorePacks();
+    }
   });
 
   it('are the themes tests and scripts load, which refuse a release that does not load rather than go without it', async () => {
