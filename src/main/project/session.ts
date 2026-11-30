@@ -6960,7 +6960,7 @@ export class ProjectSession extends EventEmitter {
       if (page !== next.pages[id]) next.pages = { ...next.pages, [id]: page };
     }
     // Nothing of it left to take back (a turn that only flagged a page since marked up to date): no step is made.
-    if (Object.keys(entry.docs).every((p) => (p.match(PAGE_DOC) ? sameValue(next.pages[p.match(PAGE_DOC)![1]], this.state.pages[p.match(PAGE_DOC)![1]]) : docs.get(p) === this.docs.get(p))))
+    if (flagged.length && flagged.length === Object.keys(entry.docs).length && flagged.every((p) => sameValue(next.pages[p.match(PAGE_DOC)![1]], this.state.pages[p.match(PAGE_DOC)![1]])))
       return refuse('Nothing it changed is still there to take back. Undo it in History to go back to before it.');
     const pin = themePinProblem(next);
     if (pin) return refuse(pin);
