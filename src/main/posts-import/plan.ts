@@ -5,7 +5,7 @@
  * before anything changes, and turns into one batch of operations: one change in the project's history, undone in one
  * step.
  */
-import type { AssetRecord, CollectionTaxonomy, EntryDoc, LinkValue, ProjectState, RichBlock, RichSpan, RichText } from '@shared/types';
+import type { AssetRecord, CollectionTaxonomy, EntryDoc, EntryImport, LinkValue, ProjectState, RichBlock, RichSpan, RichText } from '@shared/types';
 import { validateOperation, type EditOperation } from '@shared/ops';
 export { postImportTargetProblem } from '@shared/collections';
 import { POSTS_COLLECTION_ID, archiveFolders, archiveRouteOwner, postImportTargetProblem, collectionHasBody, collectionKind, findEntry, hasArchivePages, hasTermArchives, hasDetailPages, isDeviceName, isSyncedCollection, isTermId, routeOwners, underArchiveFolder, type RouteOwner } from '@shared/collections';
@@ -21,7 +21,7 @@ import { MAX_CAPTION, MAX_ENTRY_BLOCKS, MAX_ENTRY_CHARS, MAX_RICH_BLOCKS, MAX_RI
 import { catalogueComponent } from '@catalogue/index';
 import { pageIds } from '@generator/checks';
 import { linkNotes, type LinkNotes } from './notes';
-import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm } from './source';
+import { PAGE_LINK_PREFIX, POST_LINK_PREFIX, importedFolderId, importedPageId, type KnownPosts, type ParsedSource, type SourceMedia, type SourcePage, type SourcePost, type SourceSeo, type SourceTerm } from './source';
 import { redirectRecords, redirectSourceProblem } from '@shared/redirects';
 import { siteMount } from '@shared/crawler-policy';
 import { isDroppedAddress } from '@shared/published';
@@ -67,8 +67,8 @@ export interface PlannedPost {
   /** The old address it had, when that one can't keep working (its note says why). */
   lostAddress?: string;
   oldPath?: string;
-  /** Its ID on the WordPress site, which its new entry keeps. */
-  postId?: string;
+  /** The WordPress post or Markdown file it came from, which its new entry keeps. */
+  imported?: EntryImport;
   /**
    * The entry it was imported as before (#1519), which `entryId`, `slug` and `route` are: skipped, or updated in place
    * (see selectPlan). `draft` is the entry's own, or the source's when that one arrives as a draft. `unread`: its text
@@ -246,23 +246,36 @@ function heldBy(o: RouteOwner): string {
 /**
  * The entries of collection `collectionId` that `source`'s posts were imported as before (#1519), by post key: one keeping
  * the WordPress post's ID on the same site, else one at the post's old address (its own, or one kept for it) that came
- * from no other site and no other post of it. Each entry is one post's at most. A Markdown folder names no site, so its
- * posts are always new.
+ * from no other site and no other post of it. Each entry is one post's at most. A Markdown folder's posts are known by
+ * their files (#2241): an entry imported from the same file of the same folder, never one only at the same address.
  */
 function alreadyImported(state: ProjectState, source: ParsedSource, route: string, collectionId: string): Map<string, EntryDoc> {
   const out = new Map<string, EntryDoc>();
   const c = Object.hasOwn(state.collections, collectionId) ? state.collections[collectionId] : undefined;
-  if (!c || source.kind !== 'wordpress') return out;
+  if (!c) return out;
+  if (source.kind === 'markdown') {
+    const folder = importedFolderId(source.realRoot);
+    const byFile = new Map<string, EntryDoc>();
+    for (const e of Object.values(c.entries)) if (e.imported?.kind === 'markdown' && e.imported.folder === folder && !byFile.has(e.imported.file)) byFile.set(e.imported.file, e);
+    for (const p of source.posts) {
+      const e = byFile.get(p.from);
+      if (e) {
+        out.set(p.key, e);
+        byFile.delete(p.from);
+      }
+    }
+    return out;
+  }
   const site = source.siteKey;
   const byPost = new Map<string, EntryDoc>();
   const byAddress = new Map<string, EntryDoc>();
   // Only an entry imported from the same site is known again, by its post's ID, else by its address or an old address
   // kept for it: a post written in the project, or an old address an author pointed at one, says nothing of where it
   // came from.
-  const same = (e: EntryDoc | undefined): e is EntryDoc => !!site && e?.imported?.site === site;
+  const same = (e: EntryDoc | undefined): e is EntryDoc & { imported: { kind: 'wordpress' } } => !!site && e?.imported?.kind === 'wordpress' && e.imported.site === site;
   for (const e of Object.values(c.entries)) {
     if (!same(e)) continue;
-    byPost.set(e.imported!.postId, e);
+    byPost.set(e.imported.postId, e);
     if (hasDetailPages(c.settings)) byAddress.set(lower(`${route}${e.slug}/`), e);
   }
   for (const r of redirectRecords(state)) {
@@ -287,6 +300,12 @@ function alreadyImported(state: ProjectState, source: ParsedSource, route: strin
   return out;
 }
 
+/** Where a new entry made from post `p` of `source` says it came from, so a later import of the source knows it. */
+function importedFrom(source: ParsedSource, p: SourcePost): { imported?: EntryImport } {
+  if (source.kind === 'markdown') return { imported: { kind: 'markdown', folder: importedFolderId(source.realRoot), file: p.from } };
+  return p.postId && source.siteKey ? { imported: { kind: 'wordpress', site: source.siteKey, postId: p.postId } } : {};
+}
+
 /**
  * The posts of `state` imported before, for the reader to link to (see KnownPosts): in every collection whose entries
  * have pages to link to, those of `collectionId` (the one imported into; null: Posts) first, so a post imported into
@@ -294,7 +313,7 @@ function alreadyImported(state: ProjectState, source: ParsedSource, route: strin
  */
 export function knownPosts(state: ProjectState, collectionId: string | null = null): KnownPosts {
   const out: KnownPosts = { ids: {}, paths: {}, mount: siteMount(state.site) };
-  const origin = (e: EntryDoc | undefined) => (e?.imported && typeof e.imported.site === 'string' && typeof e.imported.postId === 'string' ? e.imported : undefined);
+  const origin = (e: EntryDoc | undefined) => (e?.imported?.kind === 'wordpress' && typeof e.imported.site === 'string' && typeof e.imported.postId === 'string' ? e.imported : undefined);
   const into = collectionId ?? POSTS_COLLECTION_ID;
   const collections = Object.values(state.collections)
     .filter((c) => hasDetailPages(c.settings))
@@ -785,7 +804,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       ...(redirectFrom ? { redirectFrom } : {}),
       ...(lostAddress ? { lostAddress } : {}),
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
-      ...(!was && p.postId && source.kind === 'wordpress' && source.siteKey ? { postId: p.postId } : {}),
+      ...(was ? {} : importedFrom(source, p)),
       ...(was ? { existing: { draft: was.draft, ...(p.unread ? { unread: true as const } : {}) } } : {}),
       ...(keepFeatured ? { keepFeatured: true as const } : {}),
       ...(seo && Object.keys(seo).length ? { seo } : {}),
@@ -1420,7 +1439,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       ...(p.seo?.canonical ? { canonical: p.seo.canonical } : {}),
       ...(p.seo?.noindex ? { noindex: true } : {}),
       ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),
-      ...(p.postId && plan.source.siteKey ? { imported: { site: plan.source.siteKey, postId: p.postId } } : {})
+      ...(p.imported ? { imported: p.imported } : {})
     } as EditOperation);
   }
   for (const p of plan.posts) {

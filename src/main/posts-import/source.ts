@@ -27,6 +27,14 @@ export function importedPageId(siteKey: string, postId: string): string {
   return `pg_wp${createHash('sha256').update(`${siteKey}\n${postId}`).digest('hex').slice(0, 24)}`;
 }
 
+/**
+ * The folder a Markdown import read, as an entry remembers it (EntryImport): a digest of its real path, so importing the
+ * same folder again knows its posts by their files, and no entry keeps where on the author's computer it was.
+ */
+export function importedFolderId(realRoot: string): string {
+  return createHash('sha256').update(realRoot).digest('hex').slice(0, 24);
+}
+
 /** A post's search settings as the source gave them (#1514): each one left out falls back as an entry's does. */
 export interface SourceSeo {
   title?: string;

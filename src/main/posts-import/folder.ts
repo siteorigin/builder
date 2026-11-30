@@ -274,6 +274,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     add({
       key,
       from: f.rel,
+      ...(unread ? { unread: true } : {}),
       title: title.slice(0, 400),
       slug,
       date,

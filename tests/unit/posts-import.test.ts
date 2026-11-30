@@ -396,9 +396,9 @@ describe('planning an import', () => {
     const entries = Object.values(first.collections.posts.entries);
     // Each entry remembers the WordPress post it came from, so a draft with no old address is known again too.
     expect(entries.map((e) => e.imported)).toEqual([
-      { site: 'https://riverside.example', postId: '12' },
-      { site: 'https://riverside.example', postId: '13' },
-      { site: 'https://riverside.example', postId: '14' }
+      { kind: 'wordpress', site: 'https://riverside.example', postId: '12' },
+      { kind: 'wordpress', site: 'https://riverside.example', postId: '13' },
+      { kind: 'wordpress', site: 'https://riverside.example', postId: '14' }
     ]);
     const plan = planPostImport(first, await readWordPress(join(dir, 'export.xml'), {}), '2026-11-24');
     expect(plan.problems).toEqual([]);
@@ -420,6 +420,61 @@ describe('planning an import', () => {
     expect(preview).toMatchObject({ existing: 3, pictures: 0, missing: [], newTerms: { categories: [], tags: [] }, redirects: 0, redirectsLost: 0, problems: [] });
     expect(preview.posts.map((p) => p.existing)).toEqual([true, true, true]);
     expect(preview.update).toMatchObject({ pictures: 3, problems: [] });
+  });
+
+  it('recognises the posts of a Markdown folder imported before by their files, and skips or updates them (#2241)', async () => {
+    const dir = markdownFolder();
+    const { after: first } = commit(site(), await readMarkdownFolder(dir, pages(site())));
+    const entries = Object.values(first.collections.posts.entries);
+    expect(entries.length).toBeGreaterThan(0);
+    const plan = planPostImport(first, await readMarkdownFolder(dir, pages(first)), '2026-11-24');
+    expect(plan.problems).toEqual([]);
+    // Every post is the entry it was imported as before, at its own address: none comes in again with a numbered slug.
+    expect(plan.posts.map((p) => [p.title, !!p.existing, p.entryId, p.route])).toEqual(entries.map((e) => [e.title, true, e.id, `/blog/${e.slug}/`]));
+    expect(plan.posts.map((p) => p.wantedSlug)).toEqual(entries.map(() => undefined));
+    expect(postImportPreview('r2', plan)).toMatchObject({ existing: entries.length });
+    expect(selectPlan(plan, 'skip').posts).toEqual([]);
+    // Updating puts each file over its own entry, and adds none.
+    const { after } = commit(structuredClone(first), await readMarkdownFolder(dir, pages(first)), 'update');
+    expect(Object.keys(after.collections.posts.entries).sort()).toEqual(entries.map((e) => e.id).sort());
+    // No problem the first import didn't have (its link to a draft is the folder's own).
+    const errors = (s: ProjectState) => validateState(s).filter((d) => d.severity === 'error');
+    expect(errors(after)).toEqual(errors(first));
+  });
+
+  it('knows a Markdown post by its file in that folder only, and puts a corrected file over its entry (#2241)', async () => {
+    const latin = Buffer.concat([Buffer.from('---\ntitle: Latin notes\ndate: 2024-01-01\n---\nCaf'), Buffer.from([0xe9]), Buffer.from('.')]);
+    const files = { 'content/posts/latin-notes.md': '', 'content/posts/zero-copy-io.md': '---\ntitle: Zero-copy IO\ndate: 2024-01-02\n---\nFast.' };
+    const dir = mdFolder(files);
+    writeFileSync(join(dir, 'content/posts/latin-notes.md'), latin);
+    const { after: first } = commit(site(), await readMarkdownFolder(dir, {}));
+    const entries = Object.values(first.collections.posts.entries);
+    expect(entries.map((e) => [e.slug, e.imported?.kind, e.imported?.kind === 'markdown' && e.imported.file])).toEqual([
+      ['latin-notes', 'markdown', 'content/posts/latin-notes.md'],
+      ['zero-copy-io', 'markdown', 'content/posts/zero-copy-io.md']
+    ]);
+    // Another folder with the same files is another source: its posts are new, beside the first folder's.
+    const other = mdFolder(files);
+    writeFileSync(join(other, 'content/posts/latin-notes.md'), latin);
+    const elsewhere = planPostImport(first, await readMarkdownFolder(other, {}), '2026-11-24');
+    expect(elsewhere.posts.map((p) => [!!p.existing, p.slug])).toEqual([
+      [false, 'latin-notes-2'],
+      [false, 'zero-copy-io-2']
+    ]);
+    // The file saved as UTF-8, as its note asks, and imported again: it is put over its own entry, at its own address.
+    writeFileSync(join(dir, 'content/posts/latin-notes.md'), '---\ntitle: Latin notes\ndate: 2024-01-01\n---\nCafé.');
+    const { after } = commit(structuredClone(first), await readMarkdownFolder(dir, {}), 'update');
+    expect(Object.keys(after.collections.posts.entries)).toEqual(entries.map((e) => e.id));
+    const fixed = after.collections.posts.entries[entries[0].id];
+    expect([fixed.slug, text(fixed.body)]).toEqual(['latin-notes', ['Café.']]);
+    // A file whose text can't be read this time never empties its entry.
+    writeFileSync(join(dir, 'content/posts/zero-copy-io.md'), `---\ntitle: Zero-copy IO\ndate: 2024-01-02\n---\n${'[x][r] '.repeat(60_000)}\n\n[r]: https://example.org/${'a'.repeat(2000)}`);
+    const plan = planPostImport(after, await readMarkdownFolder(dir, {}), '2026-11-24');
+    expect(plan.posts.map((p) => [p.title, p.existing])).toEqual([
+      ['Latin notes', { draft: false }],
+      ['Zero-copy IO', { draft: false, unread: true }]
+    ]);
+    expect(selectPlan(plan, 'update').posts.map((p) => p.title)).toEqual(['Latin notes']);
   });
 
   it('never puts a post whose text could not be read over the one already here', async () => {
@@ -584,7 +639,7 @@ describe('planning an import', () => {
     expect(Object.keys(posts.entries)).toHaveLength(4);
     expect(posts.entries[winter.id]).toEqual(winter);
     const autumn = Object.values(posts.entries).find((e) => e.title === 'Autumn')!;
-    expect(autumn.imported).toEqual({ site: 'https://riverside.example', postId: '20' });
+    expect(autumn.imported).toEqual({ kind: 'wordpress', site: 'https://riverside.example', postId: '20' });
     expect(JSON.stringify(autumn.body)).toContain(`{"type":"entry","target":"${winter.id}"}`);
     expect(skipped.plan.newTerms).toEqual({ categories: ['Harvest'], tags: [] });
     // The new post's old address alone: the old archive addresses kept the first time are kept once.

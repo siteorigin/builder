@@ -433,9 +433,12 @@ const ENTRY_FIELDS = {
 
 /** Where a posts import made an entry from (see EntryImport). */
 const ENTRY_IMPORTED = z
-  .object({ site: z.string().min(1).max(400), postId: z.string().regex(/^\d{1,20}$/) })
+  .discriminatedUnion('kind', [
+    z.object({ kind: z.literal('wordpress'), site: z.string().min(1).max(400), postId: z.string().regex(/^\d{1,20}$/) }),
+    z.object({ kind: z.literal('markdown'), folder: z.string().regex(/^[0-9a-f]{24}$/), file: z.string().min(1).max(1000) })
+  ])
   .optional()
-  .describe('Internal: the WordPress post a posts import made it from.');
+  .describe('Internal: the WordPress post or Markdown file a posts import made it from.');
 
 /** The longest address a redirect takes: a route four levels deep, every byte of it percent-encoded as a browser copies it. */
 const REDIRECT_PATH_MAX = 2000;

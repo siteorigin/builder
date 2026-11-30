@@ -417,13 +417,14 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
   const skippedLong = preview.skipped.join(' ').length > 240;
   const missingLabel = `${plural(missing.length, 'picture', 'pictures')} ${blocked ? 'would be' : 'will be'} left out`;
   const unread = already.filter((p) => p.unread).length;
+  const fromSource = preview.kind === 'markdown' ? 'the folder' : 'the export';
   const here = `${plural(already.length, 'post is', 'posts are')} already in the project`;
   const leftAs = (k: number) => `left as ${k === 1 ? 'it is' : 'they are'}`;
   const alreadyLabel = !updating
     ? `${here}, so ${already.length === 1 ? 'it' : 'they'} will be ${leftAs(already.length)}`
     : !unread
-      ? `${here}, so ${already.length === 1 ? 'it' : 'they'} will be updated from the export`
-      : `${here}: ${updates.toLocaleString()} will be updated from the export, and ${unread.toLocaleString()} whose text could not be read will be ${leftAs(unread)}`;
+      ? `${here}, so ${already.length === 1 ? 'it' : 'they'} will be updated from ${fromSource}`
+      : `${here}: ${updates.toLocaleString()} will be updated from ${fromSource}, and ${unread.toLocaleString()} whose text could not be read will be ${leftAs(unread)}`;
   // A page kept as a draft, its old address lost, or changed on the way is shown in full; the rest one line each.
   const pagesToCheck = newPages.filter(pageNeedsCheck);
   const routinePages = newPages.filter((p) => !pagesToCheck.includes(p));
@@ -568,7 +569,7 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
                   <input type="radio" name={`post-import-existing-${preview.id}`} checked={existing === 'skip'} disabled={busy} onChange={() => setExisting('skip')} /> Skip them
                 </label>
                 <label>
-                  <input type="radio" name={`post-import-existing-${preview.id}`} checked={existing === 'update'} disabled={busy} onChange={() => setExisting('update')} data-testid="post-import-update" /> Update them from the export
+                  <input type="radio" name={`post-import-existing-${preview.id}`} checked={existing === 'update'} disabled={busy} onChange={() => setExisting('update')} data-testid="post-import-update" /> Update them from {fromSource}
                 </label>
               </span>
             </>

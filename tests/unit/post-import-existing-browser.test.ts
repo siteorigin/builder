@@ -166,6 +166,17 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     expect(await page.getByTestId('post-import-confirm').textContent()).toBe('Import 1 post and update 1');
   });
 
+  it('issue 2241: offers to update the posts of a Markdown folder imported before from the folder', async () => {
+    await open(preview([post('Zero-copy IO', { existing: true }), post('Latin notes', { existing: true })], { kind: 'markdown', source: 'posts' }));
+    expect(await page.getByLabel('Skip them').isChecked()).toBe(true);
+    expect(await page.getByLabel('Update them from the folder').count()).toBe(1);
+    await page.getByTestId('post-import-update').check();
+    expect(await page.getByTestId('post-import-existing-count').textContent()).toBe('2 posts are already in the project, so they will be updated from the folder.');
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([['commit', 'r1', 'w1', false, 'update']]);
+  });
+
   it('issue 1512: counts the old category and tag addresses of the posts it imports, skipping or updating', async () => {
     const p = preview([post('Autumn'), post('Winter', { existing: true })], { redirects: 1 });
     p.archiveRedirects = { kept: 1, pending: 0, lost: [] };
