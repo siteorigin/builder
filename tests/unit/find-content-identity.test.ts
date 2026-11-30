@@ -49,6 +49,18 @@ describe('Find and replace in Published by (#2172)', () => {
     expect(found('17:00\nSa')).toEqual([]);
   });
 
+  it('finds and replaces the hours note, and the sections showing the hours follow it (#2123)', () => {
+    const s = applyOperations(business(), [{ type: 'site.update', identity: { hoursNote: 'Closed public holidays' } }]).state;
+    expect(publishedBy(findContent(s, 'public holidays')).map((m) => [m.field.label, m.match])).toEqual([['Hours note', 'public holidays']]);
+    const { plan, after } = replaced(s, publishedBy(findContent(s, 'public holidays')), 'Easter and Christmas');
+    expect(plan.operations[0]).toMatchObject({ type: 'site.update', identity: { hoursNote: 'Closed Easter and Christmas' } });
+    expect(after.site.identity?.hoursNote).toBe('Closed Easter and Christmas');
+    expect(JSON.stringify(after.pages)).toContain('Saturday, 10am – 2pm; Closed Easter and Christmas');
+    // Another kind of publisher does not publish it, so Find does not read it.
+    const org = { ...s, site: { ...s.site, identity: { ...s.site.identity!, kind: 'Organization' as const } } };
+    expect(publishedBy(findContent(org, 'public holidays'))).toEqual([]);
+  });
+
   it('replaces the telephone with everything else that shows it, so the structured data publishes the new number', () => {
     const s = business();
     const { plan, after } = replaced(s, findContent(s, PHONE), '+47 21 00 00 00');

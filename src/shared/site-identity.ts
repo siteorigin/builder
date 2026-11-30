@@ -12,10 +12,10 @@ export const ENTITY_KIND_LABELS: Record<EntityKind, string> = { Organization: 'O
 export const isEntityKind = (v: unknown): v is EntityKind => typeof v === 'string' && (ENTITY_KINDS as readonly string[]).includes(v);
 
 /** The most each identity field holds. */
-export const IDENTITY_LIMITS = { name: 120, url: 300, profiles: 20, twitterSite: 16, address: 300, telephone: 40, email: 254, hours: 14, hoursLine: 60, areas: 20, areaLine: 100, priceRange: 40 } as const;
+export const IDENTITY_LIMITS = { name: 120, url: 300, profiles: 20, twitterSite: 16, address: 300, telephone: 40, email: 254, hours: 14, hoursLine: 60, hoursTyped: 160, hoursNote: 120, areas: 20, areaLine: 100, priceRange: 40 } as const;
 
 /** The identity fields, in the order Site details shows them. */
-export const IDENTITY_FIELDS = ['kind', 'name', 'url', 'logo', 'sameAs', 'twitterSite', 'address', 'telephone', 'email', 'areaServed', 'openingHours', 'priceRange', 'geo'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
+export const IDENTITY_FIELDS = ['kind', 'name', 'url', 'logo', 'sameAs', 'twitterSite', 'address', 'telephone', 'email', 'areaServed', 'openingHours', 'hoursNote', 'priceRange', 'geo'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
 
 /** A change to the identity: a field given a value takes it; one given null, "" or an empty list is cleared. */
 export type IdentityPatch = { [K in keyof SiteIdentity]?: SiteIdentity[K] | null };
@@ -82,33 +82,151 @@ export function checkTelephone(input: string): Checked<string> {
   return ok(text);
 }
 
-const DAY = '(?:mo|tu|we|th|fr|sa|su)';
-const DAYS = `${DAY}(?:-${DAY})?(?:,${DAY}(?:-${DAY})?)*`;
-const HOURS = new RegExp(`^(${DAYS})(?: (\\d{1,2}):([0-5]\\d)-(\\d{1,2}):([0-5]\\d))?$`, 'i');
-
-/**
- * One period a business is open, as Schema.org writes it: two-letter days, ranges and lists of them, then the hours
- * on a 24-hour clock ("Mo-Fr 09:00-17:00", "Sa 10:00-14:00"). Days alone mean open all day. Written as Schema.org
- * writes it, whatever case the days were typed in and however the hours were padded ("mo-fr 9:00-17:00").
- */
-export function checkOpeningHours(input: string): Checked<string> {
-  const text = oneLine(input).replace(/\s*([-,])\s*/g, '$1');
-  if (!text) return ok('');
-  const m = HOURS.exec(text);
-  const refused = no<string>(`“${oneLine(input)}” is not a period such as Mo-Fr 09:00-17:00: two-letter days, then the hours on a 24-hour clock.`);
-  if (!m) return refused;
-  const days = m[1].toLowerCase().replace(/\b([a-z])/g, (c) => c.toUpperCase());
-  if (m[2] === undefined) return days.length <= IDENTITY_LIMITS.hoursLine ? ok(days) : refused;
-  const time = (h: string, min: string) => (Number(h) > 24 || (Number(h) === 24 && min !== '00') ? null : `${h.padStart(2, '0')}:${min}`);
-  const from = time(m[2], m[3]);
-  const to = time(m[4], m[5]);
-  // The limit is on the period as it is kept (hours padded), so one saved is never dropped when the website reads it.
-  const period = from && to ? `${days} ${from}-${to}` : '';
-  return period && period.length <= IDENTITY_LIMITS.hoursLine ? ok(period) : refused;
-}
-
 const DAY_CODES = ['mo', 'tu', 'we', 'th', 'fr', 'sa', 'su'] as const;
 const ENGLISH_DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+
+/** Each way a day is written ("mo", "mon", "monday", "tues", "thurs"), to its Schema.org code. */
+const DAY_WORDS = new Map<string, string>(
+  ENGLISH_DAYS.flatMap((name, i) => {
+    const code = DAY_CODES[i];
+    const forms = [code, name.slice(0, 3).toLowerCase(), name.toLowerCase(), ...(code === 'tu' ? ['tues'] : code === 'th' ? ['thu', 'thur', 'thurs'] : [])];
+    return forms.map((f) => [f, `${code[0].toUpperCase()}${code[1]}`] as [string, string]);
+  })
+);
+const DAY_RANGE = new Set(['-', 'to', 'through', 'thru']);
+const DAY_LIST = new Set([',', '&', 'and']);
+const EVERY_DAY = /^(?:daily|all week)$/;
+const ALL_DAY = /^(?:open )?(?:all day|24 ?(?:hours|hrs|h)|24\/7)$/;
+const TIME = String.raw`(?:(\d{1,2})(?:[:.](\d{2}))? ?([ap]m)?|(noon|midnight))`;
+const TIMES = new RegExp(`^${TIME} ?(?:-|to|until|till) ?${TIME}$`);
+
+/** The days of a period as Schema.org writes them ("Mo-Fr,Sa"), from days as people write them, or null. */
+function periodDays(text: string): string | null {
+  if (EVERY_DAY.test(text)) return 'Mo-Su';
+  const tokens = text.match(/[a-z]+|[-,&]|\S/g) ?? [];
+  const groups: string[] = [];
+  let i = 0;
+  const day = () => DAY_WORDS.get(tokens[i++] ?? '');
+  while (i < tokens.length) {
+    if (groups.length) {
+      if (!DAY_LIST.has(tokens[i++])) return null;
+      // "Mo, Tu and We": a comma before "and" is the same list.
+      if (tokens[i - 1] === ',' && tokens[i] === 'and') i++;
+    }
+    const from = day();
+    if (!from) return null;
+    if (DAY_RANGE.has(tokens[i])) {
+      i++;
+      const to = day();
+      if (!to) return null;
+      groups.push(`${from}-${to}`);
+    } else groups.push(from);
+  }
+  return groups.length ? groups.join(',') : null;
+}
+
+interface ClockTime {
+  h: number;
+  min: number;
+  /** am or pm, when written. */
+  half?: 'am' | 'pm';
+  word?: 'noon' | 'midnight';
+  /** Whether minutes were written ("5:30"). */
+  minutes: boolean;
+  /** Whether the hour was written with a leading zero ("09"), which only a 24-hour clock does. */
+  padded: boolean;
+}
+
+/** Minutes into the day, `half` given or not: 12am is the day's start, and an end at midnight is its end (24:00). */
+function minutesOf(t: ClockTime, half: 'am' | 'pm' | undefined, end: boolean): number | null {
+  if (t.word) return t.word === 'noon' ? 720 : end ? 1440 : 0;
+  if (t.min > 59) return null;
+  if (!half) return t.h > 24 || (t.h === 24 && t.min) ? null : t.h * 60 + t.min;
+  if (t.h < 1 || t.h > 12) return null;
+  return ((t.h % 12) + (half === 'pm' ? 12 : 0)) * 60 + t.min;
+}
+
+/**
+ * The hours of a period on a 24-hour clock ("09:00-17:00"), from hours as people write them: "9am-5pm",
+ * "9:30am to 5:30pm", "10-2pm", "9am-5", "09:00-17:00", "noon to 6pm". An hour written alone, with no minutes and no
+ * am or pm ("9-5"), takes its half of the day from the other end; with neither end saying one, it is no answer.
+ */
+function periodHours(text: string): string | null {
+  const m = TIMES.exec(text);
+  if (!m) return null;
+  const read = (h?: string, min?: string, half?: string, word?: string): ClockTime =>
+    word ? { h: 0, min: 0, word: word as ClockTime['word'], minutes: false, padded: false } : { h: Number(h), min: Number(min ?? 0), half: half as ClockTime['half'], minutes: min !== undefined, padded: h!.length > 1 && h![0] === '0' };
+  const from = read(m[1], m[2], m[3], m[4]);
+  const to = read(m[5], m[6], m[7], m[8]);
+  // The half of the day an end says: its am or pm, or noon's afternoon. Midnight says none: "10:00-midnight" is a
+  // 24-hour clock's.
+  const said = (t: ClockTime): ClockTime['half'] => t.half ?? (t.word === 'noon' ? 'pm' : undefined);
+  // An hour from 1 to 12 with no am or pm and no leading zero ("5", "5:30") can be read on either clock.
+  const either = (t: ClockTime) => !t.half && !t.word && !t.padded && t.h >= 1 && t.h <= 12;
+  const fromHalf = said(from);
+  const toHalf = said(to);
+  const flip = (half: 'am' | 'pm') => (half === 'am' ? 'pm' : 'am');
+  let a: number | null;
+  let b: number | null;
+  if (either(from) && toHalf) {
+    // "10-2pm" opens at 10am, "1-5pm" at 1pm, "8-2am" at 8pm: the half that opens before it closes, or the evening
+    // before a close after midnight.
+    b = minutesOf(to, to.half, true);
+    a = minutesOf(from, toHalf, false);
+    if (a !== null && b !== null && a >= b) a = minutesOf(from, flip(toHalf), false);
+  } else if (either(to) && fromHalf) {
+    // "9am-5" and "9am-5:30" close in the afternoon, "noon-5" at 5pm: the half that closes after it opens.
+    a = minutesOf(from, from.half, false);
+    b = minutesOf(to, fromHalf, true);
+    if (a !== null && b !== null && b <= a) b = minutesOf(to, flip(fromHalf), true);
+  } else {
+    // Neither end says a half: a 24-hour clock, unless both are bare hours ("9-5"), which could be either.
+    if (either(from) && either(to) && !from.minutes && !to.minutes) return null;
+    a = minutesOf(from, from.half, false);
+    b = minutesOf(to, to.half, true);
+  }
+  if (a === null || b === null) return null;
+  const hhmm = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  return `${hhmm(a)}-${hhmm(b)}`;
+}
+
+/**
+ * One period a business is open, written as Schema.org writes it ("Mo-Fr 09:00-17:00", "Sa 10:00-14:00") from the
+ * way people write it: two- and three-letter days and whole day names, ranges with "-" or "to" and lists with ","
+ * or "and" ("Mon-Fri", "Tuesday to Saturday", "Mon, Wed and Fri", "daily"), then the hours on a 24-hour clock or
+ * with am and pm ("9am-5pm", "9:30am - 5:30pm", "noon to 6pm"). Days alone ("Sa", "Saturday, all day") mean open all
+ * day. Every period openingHoursText writes in English is taken back as the period it came from.
+ */
+export function checkOpeningHours(input: string): Checked<string> {
+  const shown = oneLine(input);
+  if (!shown) return ok('');
+  if (shown.length > IDENTITY_LIMITS.hoursTyped) return no(`An opening period can be at most ${IDENTITY_LIMITS.hoursTyped} characters, such as Mon-Fri 9am-5pm.`);
+  const refused = no<string>(`“${shown}” is not a period such as Mon-Fri 9am-5pm or Mo-Fr 09:00-17:00: the days, then the hours.`);
+  const text = shown
+    .toLowerCase()
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/(\d) ?([ap])\.? ?m\b\.?/g, '$1$2m')
+    .replace(/\b(mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)\./g, '$1')
+    .replace(/ ?- ?/g, '-')
+    .replace(/ ?, ?/g, ', ')
+    .replace(/\b(?:7 days(?: a week)?|every ?day)\b/g, 'daily');
+  // The days end where the hours begin: the first figure, or a word that says when.
+  const at = text.search(/\d|\b(?:noon|midnight|all day|open)\b/);
+  // A separator before the hours is no part of the days; one with no hours after it ("Mon,", "Monday-") leaves them
+  // unfinished.
+  const days = periodDays(at < 0 ? text : text.slice(0, at).replace(/[\s,:]+$/, ''));
+  if (!days) return refused;
+  const timePart = at < 0 ? '' : text.slice(at).trim();
+  let period: string;
+  if (!timePart || ALL_DAY.test(timePart)) period = days;
+  else {
+    const hours = periodHours(timePart);
+    if (!hours) return refused;
+    period = `${days} ${hours}`;
+  }
+  // The limit is on the period as it is kept (hours padded), so one saved is never dropped when the website reads it.
+  return period.length <= IDENTITY_LIMITS.hoursLine ? ok(period) : refused;
+}
 
 /** "9am", "9:30am", "12pm" at noon, "12am" at its start and "midnight" at its end, as English writes opening hours. */
 function englishTime(h: number, min: number): string {
@@ -239,7 +357,14 @@ export function checkProfiles(input: string | readonly unknown[]): Checked<strin
 /** Opening hours, one period per line or a list, each checked and kept once, in order. */
 export function checkHoursList(input: string | readonly unknown[]): Checked<string[]> {
   if (typeof input !== 'string' && input.some((v) => typeof v !== 'string')) return no('Each opening period is text, such as Mo-Fr 09:00-17:00.');
-  const lines = typeof input === 'string' ? input.split(/\r?\n/) : (input as string[]);
+  // Periods written on one line are parted by semicolons, as the website writes them out; one left out between them
+  // ("Mon-Fri;") is refused rather than read as the line without it.
+  const lines: string[] = [];
+  for (const line of typeof input === 'string' ? input.split(/\r?\n/) : (input as string[])) {
+    const parts = typeof input === 'string' ? line.split(';') : [line];
+    if (parts.length > 1 && parts.some((p) => !p.trim())) return no(`“${oneLine(line)}” has a semicolon with no period after it, such as Mon-Fri 9am-5pm; Sat 10am-2pm.`);
+    lines.push(...parts);
+  }
   const out: string[] = [];
   for (const line of lines) {
     const c = checkOpeningHours(line);
@@ -302,6 +427,8 @@ function checkField(key: keyof SiteIdentity, value: unknown, isImage: (id: strin
       return Array.isArray(value) ? checkAreaList(value) : no('Service areas are a list.');
     case 'openingHours':
       return Array.isArray(value) ? checkHoursList(value) : no('Opening hours are a list.');
+    case 'hoursNote':
+      return checkLine(text, IDENTITY_LIMITS.hoursNote, 'The hours note');
     case 'priceRange':
       return checkLine(text, IDENTITY_LIMITS.priceRange, 'The price range');
     case 'geo':
@@ -312,7 +439,7 @@ function checkField(key: keyof SiteIdentity, value: unknown, isImage: (id: strin
 const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 
 /** What only a local business has: kept only while the identity is one, so nothing hidden comes back with a later switch. */
-export const BUSINESS_FIELDS = ['areaServed', 'openingHours', 'priceRange', 'geo'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
+export const BUSINESS_FIELDS = ['areaServed', 'openingHours', 'hoursNote', 'priceRange', 'geo'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
 
 /**
  * The identity once `patch` is applied to `current` (whatever was stored, even something edited into another shape
@@ -338,7 +465,7 @@ export function patchIdentity(current: unknown, patch: IdentityPatch | null, isI
   }
   if (next.kind !== 'LocalBusiness') {
     const given = BUSINESS_FIELDS.filter((key) => Object.hasOwn(patch, key) && patch[key] !== undefined && !isEmpty(next[key]));
-    if (given.length) return no('Service areas, opening hours, a price range and a map position are said of a local business: choose Local business as who publishes the site first.');
+    if (given.length) return no('Service areas, opening hours and their note, a price range and a map position are said of a local business: choose Local business as who publishes the site first.');
     // Choosing another kind clears them; an edit of another field, or the same kind again, leaves whatever is stored alone.
     if (next.kind !== was) for (const key of BUSINESS_FIELDS) delete next[key];
   }
@@ -371,6 +498,8 @@ export interface Publisher {
   /** Said of a local business only. */
   areaServed: string[];
   openingHours: string[];
+  /** How the opening hours are said beyond the periods ("By appointment only"): shown with them, never in structured data. */
+  hoursNote?: string;
   priceRange?: string;
   geo?: { latitude: number; longitude: number };
 }
@@ -420,6 +549,7 @@ export function sitePublisher(site: SiteDoc, isImage: (id: string) => boolean): 
     ...opt('email', usable<string>('email', stored, isImage)),
     areaServed: local ? usableList(stored.areaServed, (v) => checkArea(v)).slice(0, IDENTITY_LIMITS.areas) : [],
     openingHours: local ? usableList(stored.openingHours, checkOpeningHours).slice(0, IDENTITY_LIMITS.hours) : [],
+    ...opt('hoursNote', local ? usable<string>('hoursNote', stored, isImage) : undefined),
     ...opt('priceRange', local ? usable<string>('priceRange', stored, isImage) : undefined),
     ...opt('geo', local ? usable<{ latitude: number; longitude: number }>('geo', stored, isImage) : undefined)
   };

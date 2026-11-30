@@ -107,6 +107,38 @@ describe('the site’s business details on its pages', () => {
     expect(contactSection(s).props.actionLink).toEqual({ type: 'email', target: 'Orders@FernField.co.za?subject=Flowers', newTab: true });
   });
 
+  it('shows natural hours as Site details keeps them, and an hours note with the periods or on its own (#2123)', () => {
+    let s = apply(business(), identity({ kind: 'LocalBusiness', openingHours: ['Mon-Fri 9am-5pm', 'Saturday 10-2pm'] }));
+    expect(s.site.identity?.openingHours).toEqual(['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00']);
+    expect(details(s)[3][0]).toBe('Monday to Friday, 9am – 5pm; Saturday, 10am – 2pm');
+    // A note follows the periods wherever they show, and the hours there follow it.
+    s = apply(s, identity({ hoursNote: 'Closed public holidays' }));
+    expect(details(s)[3][0]).toBe('Monday to Friday, 9am – 5pm; Saturday, 10am – 2pm; Closed public holidays');
+    // A business with no fixed hours says the note alone.
+    s = apply(s, identity({ openingHours: [], hoursNote: 'By appointment only' }));
+    expect(s.site.identity).toMatchObject({ hoursNote: 'By appointment only' });
+    expect(s.site.identity?.openingHours).toBeUndefined();
+    expect(details(s)[3][0]).toBe('By appointment only');
+    // A note-only schedule follows a new note.
+    s = apply(s, identity({ hoursNote: 'Call to book a visit' }));
+    expect(details(s)[3][0]).toBe('Call to book a visit');
+    s = apply(s, identity({ hoursNote: 'By appointment only' }));
+    // Periods again: the note stays with them, and clearing it leaves the periods.
+    s = apply(s, identity({ openingHours: ['Tue-Sat 10am-4pm'] }));
+    expect(details(s)[3][0]).toBe('Tuesday to Saturday, 10am – 4pm; By appointment only');
+    s = apply(s, identity({ hoursNote: null }));
+    expect(details(s)[3][0]).toBe('Tuesday to Saturday, 10am – 4pm');
+  });
+
+  it('replaces the sample hours with a note given alone, and counts the change in what a preview reaches (#2123)', () => {
+    const s0 = business();
+    const op = identity({ kind: 'LocalBusiness', hoursNote: 'By appointment only' });
+    const s = apply(s0, op);
+    expect(details(s)[3][0]).toBe('By appointment only');
+    expect(JSON.stringify(s.pages)).not.toContain(SAMPLE_CONTACT.hours);
+    expect(visibleReach([op], s0).pages.has(contactPage(s0).id)).toBe(true);
+  });
+
   it('leaves the places as they are when a detail is cleared', () => {
     const s0 = apply(business(), identity(FLORIST));
     let s = apply(s0, identity({ email: null, telephone: null, address: null }));

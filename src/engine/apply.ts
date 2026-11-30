@@ -99,7 +99,7 @@ import { definitionRole } from './insert-role';
 import { itemStyleRecords, liveItemStyles, placementItems, repeatedPartList } from '@shared/item-styles';
 import { followText, joinedLines } from '@shared/contact-links';
 import { TAGLINE_PROP, carrySiteDescription, carrySiteName, releaseKept, siteNameText } from '@shared/site-name';
-import { BUSINESS_DETAILS, carryBusinessDetails, detailTexts, fillBusinessDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
+import { carryBusinessDetails, detailTexts, fillBusinessDetails, namedDetails, remapDetailKeeps, watchDetailKeeps } from './business-details';
 import { briefFilled, briefText } from '@shared/brief';
 import { MAX_TASKS, projectTasks } from '@shared/tasks';
 import { clone, definitionHash, freshListIds, installComponent, makeInstance, placedItemId, placedItemIndex } from './install';
@@ -4197,7 +4197,7 @@ function siteUpdate(state: ProjectState, op: Op<'site.update'>): OpResult {
   }
   // The sections, links and footer that showed a detail (or its sample) show its new value (#1368); their own stay.
   // An edit of a detail also replaces a sample still shown of it when it leaves its value as it was (a section pasted in).
-  const named = op.identity ? BUSINESS_DETAILS.filter((d) => Object.hasOwn(op.identity!, d) && op.identity![d] !== undefined) : [];
+  const named = namedDetails(op.identity);
   const problem = carryBusinessDetails(state, details, named);
   if (problem) fail(problem);
   return {};

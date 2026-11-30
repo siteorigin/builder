@@ -19,7 +19,7 @@ import { buildSeoGraph, type GraphContributor, type GraphNode, type SeoGraph } f
 import { documentGraph, searchPageUrl } from '@generator/structured-data';
 import { validateOperation } from '@shared/ops';
 import { SITE_SEO_ARGS } from '../../src/agent/seo-tools';
-import { checkAreaList, checkCoordinates, checkEmail, checkOpeningHours, checkProfileUrl, checkTwitterHandle, coordinatesText, sitePublisher } from '@shared/site-identity';
+import { checkAreaList, checkCoordinates, checkEmail, checkHoursList, checkOpeningHours, checkProfileUrl, checkTwitterHandle, coordinatesText, openingHoursText, sitePublisher } from '@shared/site-identity';
 import { checkHeld, fieldKey, readField, readFields, shownField, typedText } from '../../src/renderer/src/lib/held';
 import { imageUseRows } from '../../src/renderer/src/lib/asset-uses';
 import { ProjectSession } from '../../src/main/project/session';
@@ -171,7 +171,7 @@ describe('the site identity site.update saves', () => {
       [{ openingHours: [42] }, /Each opening period is text/],
       [{ email: 'hello at riverside' }, /not an email address/],
       [{ telephone: 'call us' }, /not a telephone number/],
-      [{ openingHours: ['Monday to Friday, 9 to 5'] }, /not a period such as Mo-Fr 09:00-17:00/],
+      [{ openingHours: ['Monday to Friday, 9 to 5'] }, /not a period such as Mon-Fri 9am-5pm or Mo-Fr 09:00-17:00/],
       [{ openingHours: ['Mo 25:00-26:00'] }, /not a period/],
       [{ geo: { latitude: 91, longitude: 0 } }, /latitude 91 is not on the map/],
       [{ geo: { latitude: 0, longitude: -180.5 } }, /longitude -180.5 is not on the map/],
@@ -530,6 +530,94 @@ describe('structured data in the exported website', () => {
   });
 });
 
+describe('opening hours as people write them (#2123)', () => {
+  it('keeps days and hours written with names, ranges and am or pm as Schema.org periods', () => {
+    const cases: Array<[string, string]> = [
+      ['Mon-Fri 9am-5pm', 'Mo-Fr 09:00-17:00'],
+      ['Sat 10am-2pm', 'Sa 10:00-14:00'],
+      ['Tuesday to Saturday 10:00 - 18:00', 'Tu-Sa 10:00-18:00'],
+      ['Monday to Friday, 9am to 5pm', 'Mo-Fr 09:00-17:00'],
+      ['Mon 9:30am - 5:30pm', 'Mo 09:30-17:30'],
+      ['Thu 12pm-6pm', 'Th 12:00-18:00'],
+      ['Mo-Fr 09:00-17:00', 'Mo-Fr 09:00-17:00'],
+      ['mo,we-fr', 'Mo,We-Fr'],
+      ['Mon, Wed and Fri 9:30am-12pm', 'Mo,We,Fr 09:30-12:00'],
+      ['Tues & Thurs 1pm–6pm', 'Tu,Th 13:00-18:00'],
+      ['Thu. 9 a.m. - 5 p.m.', 'Th 09:00-17:00'],
+      ['Monday through Wednesday noon to 6pm', 'Mo-We 12:00-18:00'],
+      ['Daily 8am-8pm', 'Mo-Su 08:00-20:00'],
+      ['Every day: 7am to 3pm', 'Mo-Su 07:00-15:00'],
+      ['7 days a week, open 24 hours', 'Mo-Su'],
+      ['Sunday, all day', 'Su'],
+      ['Mon-Fri 9-17', 'Mo-Fr 09:00-17:00'],
+      // One end without am or pm takes the other's: the half that opens before it closes, or a close after midnight.
+      ['Mon-Fri 9-5pm', 'Mo-Fr 09:00-17:00'],
+      ['Sat 10-2pm', 'Sa 10:00-14:00'],
+      ['Sat 1-5pm', 'Sa 13:00-17:00'],
+      ['Fri 8-2am', 'Fr 20:00-02:00'],
+      ['Mon 9am-5', 'Mo 09:00-17:00'],
+      ['Mon 1pm-5', 'Mo 13:00-17:00'],
+      ['Mon 9am-5:30', 'Mo 09:00-17:30'],
+      ['Mon noon-5', 'Mo 12:00-17:00'],
+      ['Fri 9pm-2', 'Fr 21:00-02:00'],
+      // A leading zero is a 24-hour clock's.
+      ['Mon 09-11pm', 'Mo 09:00-23:00'],
+      ['Sun 9am-5pm', 'Su 09:00-17:00'],
+      // 12am starts the day and midnight ends it.
+      ['Sat 12am-6am', 'Sa 00:00-06:00'],
+      ['Sat 6pm-midnight', 'Sa 18:00-24:00'],
+      // Midnight says no half for the other end.
+      ['Mon 10:00-midnight', 'Mo 10:00-24:00'],
+      ['Mon midnight-12:30', 'Mo 00:00-12:30']
+    ];
+    for (const [typed, kept] of cases) expect(checkOpeningHours(typed), typed).toEqual({ ok: true, value: kept });
+  });
+
+  it('takes back every period the website writes out in English', () => {
+    for (const period of ['Mo-Fr 09:00-17:00', 'Mo,We,Fr 09:30-12:00', 'Sa', 'Su 00:00-24:00', 'Fr 22:00-00:00', 'Mo-We,Fr 13:15-18:45', 'Mo-Su 12:00-24:00']) {
+      const shown = openingHoursText([period]);
+      expect(checkOpeningHours(shown), shown).toEqual({ ok: true, value: period });
+    }
+    // Several periods written out together are taken back as the list.
+    expect(checkHoursList(openingHoursText(['Mo-Fr 09:00-17:00', 'Sa']))).toEqual({ ok: true, value: ['Mo-Fr 09:00-17:00', 'Sa'] });
+    expect(checkHoursList('Mon-Fri 9am-5pm\nSat 10am-2pm; Sun noon-4pm')).toEqual({ ok: true, value: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00', 'Su 12:00-16:00'] });
+    // A semicolon with nothing after it is an unfinished list, never all day or nothing.
+    for (const typed of ['Mon-Fri;', ';', 'Mon-Fri 9am-5pm;;Sat']) expect(checkHoursList(typed).ok, typed).toBe(false);
+  });
+
+  it('refuses what is not a period, naming the line, rather than guessing', () => {
+    for (const typed of ['Mo-Fr 9-5', 'By appointment only', '9am-5pm', 'Monday-', 'Monday- 9am-5pm', 'Mon,', 'Mon-Fri:', 'Mon 9:99am-5pm', 'Mon to', 'Mon 13pm-5pm', 'Mon-Fir 9am-5pm', 'Mon 9am-5pm, 6pm-9pm', 'Mon-Fri 0900-1700']) {
+      expect(checkOpeningHours(typed), typed).toEqual({ ok: false, message: expect.stringContaining(`“${typed}” is not a period such as Mon-Fri 9am-5pm`) });
+    }
+    expect(checkOpeningHours(`Monday ${'and Tuesday '.repeat(20)}9am-5pm`)).toEqual({ ok: false, message: expect.stringMatching(/at most 160 characters/) });
+  });
+
+  it('saves a line longer than the period it keeps through site.update and the assistant’s update_site_seo', () => {
+    const typed = 'Monday, Tuesday, Wednesday, Thursday and Friday, 9:30am to 5:30pm';
+    expect(typed.length).toBeGreaterThan(60);
+    const op = { type: 'site.update', identity: { kind: 'LocalBusiness', openingHours: [typed], hoursNote: 'Closed public holidays' } } as EditOperation;
+    expect(validateOperation(op)).toMatchObject({ ok: true, op: { identity: { openingHours: [typed], hoursNote: 'Closed public holidays' } } });
+    expect(SITE_SEO_ARGS.safeParse({ identity: { openingHours: [typed], hoursNote: 'Closed public holidays' } })).toMatchObject({ success: true, data: { identity: { openingHours: [typed], hoursNote: 'Closed public holidays' } } });
+    const s = run(site().state, op);
+    expect(s.site.identity).toMatchObject({ openingHours: ['Mo,Tu,We,Th,Fr 09:30-17:30'], hoursNote: 'Closed public holidays' });
+  });
+
+  it('keeps an hours note only for a local business, and never says it in structured data', () => {
+    const { state } = site();
+    expect(refusal(state, { type: 'site.update', identity: { kind: 'Organization', hoursNote: 'By appointment only' } })).toMatch(/opening hours and their note/);
+    const s = run(state, { type: 'site.update', identity: { kind: 'LocalBusiness', name: 'Riverside Studio', hoursNote: '  By  appointment only ' } });
+    expect(s.site.identity?.hoursNote).toBe('By appointment only');
+    expect(sitePublisher(s.site, () => true)).toMatchObject({ openingHours: [], hoursNote: 'By appointment only' });
+    expect(JSON.stringify(buildSeoGraph(s, createSeoResolver(s), { kind: 'page', pageId: s.site.homePageId }))).not.toMatch(/appointment|openingHours/);
+    const hours = run(s, { type: 'site.update', identity: { openingHours: ['Mon-Fri 9am-5pm'] } });
+    const graph = JSON.stringify(buildSeoGraph(hours, createSeoResolver(hours), { kind: 'page', pageId: hours.site.homePageId }));
+    expect(graph).toContain('"openingHours":"Mo-Fr 09:00-17:00"');
+    expect(graph).not.toContain('appointment');
+    // Choosing another kind clears it with the hours.
+    expect(run(hours, { type: 'site.update', identity: { kind: 'Organization' } }).site.identity).not.toHaveProperty('hoursNote');
+  });
+});
+
 describe('the areas a local business serves (#2161)', () => {
   const homeGraph = (s: ProjectState) => documentGraph(s, { kind: 'page', pageId: s.site.homePageId })!;
 
@@ -543,7 +631,7 @@ describe('the areas a local business serves (#2161)', () => {
     expect(refusal(s, { type: 'site.update', identity: { areaServed: [42] } } as never)).toMatch(/Each service area is text/);
     // Another kind clears them, and refuses them in the same patch.
     expect(run(s, { type: 'site.update', identity: { kind: 'Person' } }).site.identity).toEqual({ kind: 'Person', telephone: '+27 21 555 0134' });
-    expect(refusal(state, { type: 'site.update', identity: { kind: 'Organization', areaServed: ['Cape Town'] } })).toMatch(/Service areas, opening hours, a price range and a map position are said of a local business/);
+    expect(refusal(state, { type: 'site.update', identity: { kind: 'Organization', areaServed: ['Cape Town'] } })).toMatch(/Service areas, opening hours and their note, a price range and a map position are said of a local business/);
     // An empty list clears them.
     s = run(s, { type: 'site.update', identity: { areaServed: [] } });
     expect(s.site.identity).toEqual({ kind: 'LocalBusiness', telephone: '+27 21 555 0134' });

@@ -41,14 +41,27 @@ const SAMPLES: Record<BusinessDetail, string> = { email: SAMPLE_CONTACT.email, t
 
 type Texts = Partial<Record<BusinessDetail, string>>;
 
-/** Each detail the site has, as its sections show it: the hours written out in the site's language. */
+/**
+ * The details an identity patch names: a field given a value, or cleared. The hours note is said as part of the
+ * opening hours, so naming it names them.
+ */
+export function namedDetails(identity: Record<string, unknown> | null | undefined): BusinessDetail[] {
+  if (!identity) return [];
+  const given = (k: string) => Object.hasOwn(identity, k) && identity[k] !== undefined;
+  return BUSINESS_DETAILS.filter((d) => given(d) || (d === 'openingHours' && given('hoursNote')));
+}
+
+/**
+ * Each detail the site has, as its sections show it: the hours written out in the site's language, followed by the
+ * hours note (“Monday to Friday, 9am – 5pm; Closed public holidays”), or the note alone (“By appointment only”).
+ */
 export function detailTexts(site: SiteDoc): Texts {
   const p = sitePublisher(site, () => true);
   const out: Texts = {};
   if (p.email) out.email = p.email;
   if (p.telephone) out.telephone = p.telephone;
   if (p.address) out.address = p.address;
-  const hours = p.openingHours.length ? openingHoursText(p.openingHours, siteLanguage(site)) : '';
+  const hours = [p.openingHours.length ? openingHoursText(p.openingHours, siteLanguage(site)) : '', p.hoursNote ?? ''].filter(Boolean).join('; ');
   if (hours) out.openingHours = hours;
   return out;
 }

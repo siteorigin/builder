@@ -59,7 +59,8 @@ const IDENTITY_ARG = z
     telephone: text(IDENTITY_LIMITS.telephone),
     email: text(IDENTITY_LIMITS.email),
     areaServed: list(IDENTITY_LIMITS.areaLine, IDENTITY_LIMITS.areas).describe(`${LOCAL} Service areas, "Cape Town Southern Suburbs"`),
-    openingHours: list(IDENTITY_LIMITS.hoursLine, IDENTITY_LIMITS.hours).describe(`${LOCAL} "Mo-Fr 09:00-17:00"`),
+    openingHours: list(IDENTITY_LIMITS.hoursTyped, IDENTITY_LIMITS.hours).describe(`${LOCAL} "Mo-Fr 09:00-17:00" or "Mon-Fri 9am-5pm"`),
+    hoursNote: text(IDENTITY_LIMITS.hoursNote).describe(`${LOCAL} Shown with the hours, never in structured data: "By appointment only"`),
     priceRange: text(IDENTITY_LIMITS.priceRange).describe(LOCAL),
     geo: z
       .object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) })

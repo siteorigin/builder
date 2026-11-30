@@ -1400,6 +1400,11 @@ export interface SiteIdentity {
   areaServed?: string[];
   /** When a local business is open, one Schema.org period per line ("Mo-Fr 09:00-17:00"). */
   openingHours?: string[];
+  /**
+   * How a local business's hours are said beyond its periods, on one line ("By appointment only", "Closed public
+   * holidays"): shown with the periods wherever the site shows its hours, and never in its structured data.
+   */
+  hoursNote?: string;
   /** A local business's price range ("$$", "R100–R400"). */
   priceRange?: string;
   /** Where a local business is on a map. */
