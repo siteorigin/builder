@@ -65,13 +65,25 @@ export function stripThinking(text: string): string {
 }
 
 /**
+ * Where the JSON answer in a reply begins, or -1 while it is still reasoning. A reply that opens with an object or a
+ * code fence is the answer itself, so a `</think>` inside its strings stays put. Anything else is reasoning up to
+ * the first `</think>`, with or without its opening tag: Qwen3 and DeepSeek-R1 templates put `<think>` in the prompt.
+ */
+export function answerStart(text: string): number {
+  if (/^\s*(?:\{|```)/.test(text)) return 0;
+  const end = text.indexOf('</think>');
+  return end < 0 ? -1 : end + '</think>'.length;
+}
+
+/**
  * Read a model reply. A server that ignores the grammar may add a closed reasoning block or a code fence
  * around the whole object. Nothing is searched for inside other text: a draft in unfinished reasoning must
  * never run as an action.
  */
 export function parseEnvelope(raw: string): ParsedEnvelope {
-  // Only a closed block at the very start is reasoning; the tag may also appear inside the object's strings.
-  const body = raw.replace(/^\s*<think>[\s\S]*?<\/think>/, '').trim();
+  // Only closed reasoning before the object is skipped; the tag may also appear inside the object's strings.
+  const start = answerStart(raw);
+  const body = start < 0 ? raw.trim() : raw.slice(start).trim();
   const text = /^```(?:json)?\s*\n?([\s\S]*?)\n?```$/.exec(body)?.[1] ?? body;
   let value: unknown;
   try {
@@ -102,7 +114,9 @@ export function parseEnvelope(raw: string): ParsedEnvelope {
 
 /** The status text of a reply still being generated, so the chat can show it before the action is complete. */
 export function partialStatus(buffer: string): { text: string; complete: boolean } | null {
-  const m = /^\s*\{\s*"brief_status"\s*:\s*"((?:[^"\\]|\\[\s\S])*)("?)/.exec(buffer);
+  const start = answerStart(buffer);
+  if (start < 0) return null;
+  const m = /^\s*(?:```(?:json)?\s*)?\{\s*"brief_status"\s*:\s*"((?:[^"\\]|\\[\s\S])*)("?)/.exec(buffer.slice(start));
   if (!m) return null;
   const safe = m[1].replace(/\\(?:u[0-9a-fA-F]{0,3})?$/, '');
   try {

@@ -5,8 +5,8 @@ import { checkLocalBaseURL, localContextWindow, localKeyProblem, type LocalToolM
 import type { AdapterNote, AgentModelAdapter, CanonicalItem, CanonicalModelRequest, ContextOverflow, ModelCapabilities, ModelErrorCode, ModelEvent, StopReason, ToolCall, ToolDefinition } from './types';
 import type { JsonSchema } from './strict-schema';
 import { redact } from './types';
-import { envelopeInstructions, envelopeSchema, FINISH_ACTION, parseEnvelope, partialStatus, stripThinking } from './constrained';
-import { localModelProfile, localWindow, type LocalModelProfile } from '@shared/local-models';
+import { answerStart, envelopeInstructions, envelopeSchema, FINISH_ACTION, parseEnvelope, partialStatus, stripThinking } from './constrained';
+import { localModelProfile, localWindow, thinksInPrompt, type LocalModelProfile } from '@shared/local-models';
 import { MIN_OUTPUT_TOKENS, WORKING_WINDOW_TOKENS } from './budget';
 
 /** A loaded model can take minutes to read a long prompt before its first token. */
@@ -365,10 +365,16 @@ class ToolCallAssembler {
   }
 }
 
-/** Keeps a leading `<think>` block out of the live chat text. */
+/**
+ * Keeps a leading `<think>` block out of the live chat text. A model whose chat template opens the block in the prompt
+ * (`implicit`) starts its reply inside it, so its text is held until `</think>`; a reply that never closes one comes
+ * whole with the done event instead.
+ */
 class ThinkFilter {
   private mode: 'start' | 'inside' | 'after' | 'text' = 'start';
   private held = '';
+
+  constructor(private implicit = false) {}
 
   push(delta: string): string {
     if (this.mode === 'text') return delta;
@@ -382,14 +388,14 @@ class ThinkFilter {
     if (this.mode === 'start') {
       const t = this.held.trimStart();
       if ('<think>'.startsWith(t)) return '';
-      if (!t.startsWith('<think>')) {
+      if (!t.startsWith('<think>') && !this.implicit) {
         this.mode = 'text';
         const out = this.held;
         this.held = '';
         return out;
       }
       this.mode = 'inside';
-      this.held = t.slice('<think>'.length);
+      this.held = t.startsWith('<think>') ? t.slice('<think>'.length) : t;
     }
     const end = this.held.indexOf('</think>');
     if (end < 0) {
@@ -780,7 +786,9 @@ export class LocalAdapter implements AgentModelAdapter {
     let shown = '';
     let statusOpen = constrained && showStatus;
     let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-    const think = new ThinkFilter();
+    const think = new ThinkFilter(thinksInPrompt(model));
+    // Where the JSON answer begins in `raw`, once reasoning before it has closed: the status shows only from there.
+    let answerAt = -1;
     const calls = new ToolCallAssembler();
 
     arm(firstMs, 'first');
@@ -837,13 +845,16 @@ export class LocalAdapter implements AgentModelAdapter {
             if (!constrained) {
               const visible = think.push(content);
               if (visible) yield { type: 'text', delta: visible };
-            } else if (statusOpen && raw.length < 2000) {
-              const status = partialStatus(raw);
-              if (status && status.text.length > shown.length) {
-                yield { type: 'text', delta: status.text.slice(shown.length) };
-                shown = status.text;
+            } else if (statusOpen) {
+              if (answerAt < 0) answerAt = answerStart(raw);
+              if (answerAt >= 0 && raw.length - answerAt < 2000) {
+                const status = partialStatus(raw.slice(answerAt));
+                if (status && status.text.length > shown.length) {
+                  yield { type: 'text', delta: status.text.slice(shown.length) };
+                  shown = status.text;
+                }
+                if (status?.complete) statusOpen = false;
               }
-              if (status?.complete) statusOpen = false;
             }
           }
           calls.push(fragments);
