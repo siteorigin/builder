@@ -31,6 +31,7 @@ import { AssetOrderControls, shortName, useAssetSeries } from '../components/Ass
 import { assetLabels, inSeries, sortAssets } from '@shared/asset-order';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../components/RichTextField';
+import { useProse } from '../lib/content-language';
 import { LINK_REL_LABELS, LinkRelControls } from '../components/LinkRelControls';
 import { canonicalRels, withRels } from '@shared/link-rel';
 import { pageIds, planSectionPick, sharedPageIds } from '@generator/checks';
@@ -1363,7 +1364,7 @@ export function ImageEditor({ value, onChange, state, title, plain, picture, mar
             )
           }
         >
-          <DraftInput
+          <DraftInput prose
             id={altId}
             multiline
             rows={2}
@@ -2145,7 +2146,9 @@ export function ScalarEditor({ schema, value, onChange, state, label, id, descri
   switch (schema.type) {
     case 'string':
       // A text with a limit of its own (a photo's caption) counts against it, and keeps text over it to shorten.
-      return <DraftInput {...wired} multiline={schema.multiline} rows={2} value={String(value ?? '')} onCommit={onChange} onLive={onLive} ariaLabel={name} placeholder={placeholder} {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true } : {})} />;
+      // In the content's language, but running the way its own text starts: a text property may be copy (a heading in
+      // Arabic) or an address, a key or a field's name, which stay left to right.
+      return <DraftInput {...wired} multiline={schema.multiline} rows={2} value={String(value ?? '')} onCommit={onChange} onLive={onLive} ariaLabel={name} placeholder={placeholder} prose="auto" {...(schema.maxLength !== undefined ? { limit: schema.maxLength, quietCount: true } : {})} />;
     case 'richtext':
       return (
         <RichTextField
@@ -2223,6 +2226,7 @@ function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash }: {
   const [draft, setDraft] = useState(choice.label);
   const saved = useRef(choice.label);
   saved.current = choice.label;
+  const prose = useProse();
   // The label most recently committed here, until the project has it: typing again starts from it.
   const sent = useRef<string | null>(null);
   // From the first keystroke until the commit: the label shown when the author started typing over it, and every label
@@ -2311,6 +2315,8 @@ function ChoiceLabel({ choice, index, describedBy, onRename, clash, onClash }: {
     <textarea
       className="input sm choices-label"
       rows={1}
+      lang={prose.lang}
+      dir={prose.dir}
       value={draft}
       aria-label={`Choice ${index + 1}`}
       aria-describedby={describedBy}
@@ -2353,6 +2359,7 @@ function ChoicesEditor({ schema, value, onChange, read, label, error }: { schema
   const choices = choiceRows(value);
   const labelId = useId();
   const hintId = useId();
+  const prose = useProse();
   const addId = useId();
   const [draft, setDraft] = useState('');
   const [problem, setProblem] = useState('');
@@ -2531,6 +2538,8 @@ function ChoicesEditor({ schema, value, onChange, read, label, error }: { schema
           className="input sm"
           id={addId}
           data-choice-focus="add"
+          lang={prose.lang}
+          dir={prose.dir}
           value={draft}
           placeholder="Add a choice"
           aria-label="New choice"

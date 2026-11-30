@@ -35,7 +35,7 @@ import { usePreviewStack } from '../lib/editor-fonts';
 import { BrandContrast, ContrastDetail, ContrastFlags, buildContrastModel, useContrastStatus } from './ContrastNotes';
 import type { ContrastPair, ForegroundSuggestion } from '@shared/contrast';
 import { NOT_FOUND_ENGLISH, NOT_FOUND_PIECES, notFoundCopy, notFoundEnglish } from '@shared/not-found';
-import { NOT_FOUND_LIMITS, clipText, ownVisitorTextFor, visitorTextFor, visitorTextLanguage, type NotFoundTextKey } from '@shared/visitor-text';
+import { NOT_FOUND_LIMITS, clipText, ownVisitorTextFor, resolveVisitorText, visitorTextFor, visitorTextLanguage, type NotFoundTextKey } from '@shared/visitor-text';
 import { VisitorTextFields, WordingField, languageName, visitorTextScope, type Wording } from './VisitorText';
 import { directionHint, languageCodeFor, namedLanguage, notFoundScope, siteDetailsScope } from './site-details';
 import { AgentDiscoveryFields, agentsScope } from './AgentDiscovery';
@@ -613,7 +613,9 @@ function NotFoundFields({ state, onCommit }: { state: ProjectState; onCommit: (l
   // without the author's own for it (their wording for its primary language, or the built-in wording).
   const own = ownVisitorTextFor(site, code);
   const all = site.visitorText && typeof site.visitorText === 'object' && !Array.isArray(site.visitorText) ? site.visitorText : {};
-  const fallback = visitorTextFor({ visitorText: Object.fromEntries(Object.entries(all).filter(([k]) => visitorTextLanguage(k) !== code)) }, language);
+  const others = { visitorText: Object.fromEntries(Object.entries(all).filter(([k]) => visitorTextLanguage(k) !== code)) };
+  const fallback = visitorTextFor(others, language);
+  const fallbackEnglish: readonly string[] = code.split('-')[0] === 'en' ? NOT_FOUND_FIELDS.map((f) => f.key) : resolveVisitorText(others, language).english;
   const shown = notFoundCopy(site, language);
   // Marked as the website marks it: built-in English reads as English, left to right.
   const english = isSite ? notFoundEnglish(site) : notFoundEnglish(site, language, choice.dir);
@@ -643,6 +645,9 @@ function NotFoundFields({ state, onCommit }: { state: ProjectState; onCommit: (l
           limit={NOT_FOUND_LIMITS[f.key]}
           own={own[f.key] ?? ''}
           fallback={fallback[f.key]}
+          fallbackEnglish={fallbackEnglish.includes(f.key)}
+          lang={language}
+          dir={choice.dir}
           onCommit={(v) => {
             const text = clipText(v.trim(), NOT_FOUND_LIMITS[f.key]);
             const saved = onCommit(language, f.key, text);

@@ -2,6 +2,7 @@ import { isImeComposing } from '../lib/ime';
 import { oneLine } from '../lib/one-line';
 import { shortcutLabel } from '../lib/shortcut-keys';
 import { Children, cloneElement, createContext, isValidElement, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactElement, type ReactNode, type RefObject } from 'react';
+import { ContentLanguageContext } from '../lib/content-language';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { createPortal, flushSync } from 'react-dom';
 import { Check, ChevronDown, ChevronUp, CircleAlert, CircleCheck, Info, Pencil, X } from 'lucide-react';
@@ -1246,6 +1247,17 @@ interface DraftInputProps {
   readOnly?: boolean;
   /** false for text the spelling checker should leave alone, such as code. */
   spellCheck?: boolean;
+  /** The language of prose the field holds (a page's, or a wording's), so the spelling checker and screen readers read it as that. */
+  lang?: string;
+  /** The way the field's text runs: a right-to-left language's prose keeps its clause order as it is typed. */
+  dir?: 'ltr' | 'rtl' | 'auto';
+  /**
+   * Prose (a text's words, a label, a title): typed in the content's language and running its way
+   * (ContentLanguageContext), unless `lang` and `dir` say otherwise. 'auto' for text that may be prose or not (a text
+   * property, a table cell): the content's language, running the way its own text starts, so an address, a number or
+   * a reference stays left to right.
+   */
+  prose?: boolean | 'auto';
 }
 
 /** Text input that commits on blur/Enter and keeps a local draft while focused. `onCommit` returns false when
@@ -1305,8 +1317,14 @@ function DraftField({
   handle,
   inputRef,
   readOnly: ownReadOnly,
-  spellCheck
+  spellCheck,
+  lang: ownLang,
+  dir: ownDir,
+  prose
 }: DraftInputProps) {
+  const content = useContext(ContentLanguageContext);
+  const lang = ownLang ?? (prose ? content?.lang : undefined);
+  const dir = ownDir ?? (prose && content ? (prose === 'auto' ? 'auto' : content.dir) : undefined);
   const readOnly = useContext(LockedFieldsContext) || !!ownReadOnly;
   // Text this field refused, kept while it was off screen (another page was open, or the same page's settings showed in
   // another place): too long to save, or refused by `check`.
@@ -1655,6 +1673,8 @@ function DraftField({
     readOnly: readOnly || undefined,
     'aria-readonly': readOnly || undefined,
     spellCheck,
+    lang,
+    dir,
     placeholder,
     'aria-label': ariaLabel,
     'aria-describedby': [describedBy, note ? noteId : null].filter(Boolean).join(' ') || undefined,

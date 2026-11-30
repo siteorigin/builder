@@ -69,6 +69,7 @@ import { seoDocument } from '../lib/seo-view';
 import { STATE_WORDS, STYLE_BINDING_KINDS, cascadeStyles, columnLayoutPart, partStyleControls, placementStyleControls, styleSetFor } from '@shared/styles';
 import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../components/RichTextField';
+import { ContentLanguageContext, contentLanguageOf } from '../lib/content-language';
 import type { EditOperation } from '@shared/ops';
 import { effectiveTokens, isDraftPage } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
@@ -537,9 +538,27 @@ export function Inspector() {
   return (
     <>
       <p id="insp-announce" className="sr-only" role="status" aria-live="polite" />
-      <InspectorBody />
+      <ContentLanguageScope>
+        <InspectorBody />
+      </ContentLanguageScope>
     </>
   );
+}
+
+/**
+ * The language of what the Inspector shows (the selection's page or header version, or the page shown), so its prose
+ * fields are typed in it: Arabic copy runs right to left beside the right-to-left canvas (#2215).
+ */
+function ContentLanguageScope({ children }: { children: ReactNode }) {
+  const state = useStore((s) => s.snapshot?.state);
+  const selection = useStore((s) => s.selection);
+  const pageId = useStore((s) => s.pageId);
+  const everywhere = useStore((s) => !!s.definitionMode);
+  const content = state ? contentLanguageOf(state, selection, pageId, everywhere) : null;
+  const lang = content?.lang;
+  const dir = content?.dir;
+  const value = useMemo(() => (lang && dir ? { lang, dir } : null), [lang, dir]);
+  return <ContentLanguageContext.Provider value={value}>{children}</ContentLanguageContext.Provider>;
 }
 
 /** Focus taken out of the Inspector with its control goes to the selection's name (lib/inspector-focus). */
@@ -696,7 +715,7 @@ function CopyTextField({ state, owner, node }: { state: ProjectState; owner: Own
           </Field>
         ) : (
           <Field label="Text" hint="Or double-click the text on the page to edit it there.">
-            <DraftInput multiline rows={2} value={String(node.text)} onCommit={(v) => content(v)} />
+            <DraftInput prose multiline rows={2} value={String(node.text)} onCommit={(v) => content(v)} />
           </Field>
         )}
       </FieldHome>
@@ -2376,7 +2395,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
                 </Field>
               ) : (
                 <Field label="Text" hint="Or double-click the text on the page to edit it there.">
-                  <DraftInput multiline rows={2} value={Array.isArray(node.text) ? richTextToMarkdown(toRichText(node.text), state.pages) : isBinding(node.text) ? '' : String(node.text)} onCommit={(v) => content('text', v)} />
+                  <DraftInput prose multiline rows={2} value={Array.isArray(node.text) ? richTextToMarkdown(toRichText(node.text), state.pages) : isBinding(node.text) ? '' : String(node.text)} onCommit={(v) => content('text', v)} />
                 </Field>
               )}
             </div>
@@ -2396,7 +2415,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
             ) : (
               <div data-field="label">
                 <Field label="Label">
-                  <DraftInput value={String(node.label)} onCommit={(v) => content('label', v)} />
+                  <DraftInput prose value={String(node.label)} onCommit={(v) => content('label', v)} />
                 </Field>
               </div>
             )}
@@ -2714,7 +2733,7 @@ function DesignContentSection({ state, def, node }: { state: ProjectState; def: 
               </Field>
             ) : (
               <Field label="Text" hint={hint}>
-                <DraftInput multiline rows={2} value={Array.isArray(f.value) ? richTextToMarkdown(toRichText(f.value), state.pages) : String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'text', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:text`)} />
+                <DraftInput prose multiline rows={2} value={Array.isArray(f.value) ? richTextToMarkdown(toRichText(f.value), state.pages) : String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'text', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:text`)} />
               </Field>
             )}
           </div>
@@ -2723,7 +2742,7 @@ function DesignContentSection({ state, def, node }: { state: ProjectState; def: 
         return (
           <div key={f.field} data-field="label">
             <Field label={`${kind} text`} hint={hint}>
-              <DraftInput value={String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'label', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:label`)} />
+              <DraftInput prose value={String(f.value ?? '')} onCommit={(v) => void applyOps([designContentOp(def, node.id, 'label', v)], editLabel(state, 'Edit', here), `${def.id}:${node.id}:label`)} />
             </Field>
           </div>
         );
@@ -3444,10 +3463,10 @@ function ArticleSettings({ page, draft, upd }: { page: PageDoc; draft: boolean; 
         <>
           <ArticleDateField date={article.date} upd={upd} />
           <Field label="Byline">
-            <DraftInput limit={TEXT_LIMITS.byline} keep={`page:${page.id}:byline`} keepWhile={articleAlive(page.id)} placeholder="By Ana Ruiz" value={typeof article.byline === 'string' ? article.byline : ''} onCommit={(v) => upd({ byline: v }, 'Change byline')} />
+            <DraftInput prose limit={TEXT_LIMITS.byline} keep={`page:${page.id}:byline`} keepWhile={articleAlive(page.id)} placeholder="By Ana Ruiz" value={typeof article.byline === 'string' ? article.byline : ''} onCommit={(v) => upd({ byline: v }, 'Change byline')} />
           </Field>
           <Field label="Excerpt">
-            <DraftInput multiline placeholder="For News lists and the article header" limit={TEXT_LIMITS.excerpt} keep={`page:${page.id}:excerpt`} keepWhile={articleAlive(page.id)} value={typeof article.excerpt === 'string' ? article.excerpt : ''} onCommit={(v) => upd({ excerpt: v }, 'Change excerpt')} />
+            <DraftInput prose multiline placeholder="For News lists and the article header" limit={TEXT_LIMITS.excerpt} keep={`page:${page.id}:excerpt`} keepWhile={articleAlive(page.id)} value={typeof article.excerpt === 'string' ? article.excerpt : ''} onCommit={(v) => upd({ excerpt: v }, 'Change excerpt')} />
           </Field>
           <SwitchRow
             checked={article.hidden !== true}
@@ -3683,7 +3702,7 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
           <Field label="Title" error={titleError}>
             {/* An empty title is refused as Address refuses an address: the field stays empty with the reason beside
                 it until a title is typed (or Escape brings the saved one back). */}
-            <DraftInput
+            <DraftInput prose
               value={page.title}
               limit={TEXT_LIMITS.pageTitle}
               keep={`page:${page.id}:title`}

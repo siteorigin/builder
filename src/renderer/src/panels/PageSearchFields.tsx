@@ -33,10 +33,10 @@ export function PageSearchFields({ page, state, draft, upd, on, doc, ids = 'page
   return (
     <>
       <Field label="Search title" hint={<LengthMeter kind="title" doc={doc} />} info={page.seo.title ? `The title search results and the browser tab show. ${locked ? 'With none of its own it uses' : 'Leave empty to use'} “${defaultTitle}”.` : 'The title search results and the browser tab show.'}>
-        <DraftInput id={`${ids}-title`} limit={TEXT_LIMITS.seoTitle} keep={`page:${page.id}:seoTitle`} keepWhile={pageAlive(page.id)} value={page.seo.title ?? ''} placeholder={defaultTitle} quietCount onDirty={on.title} onCommit={(v) => upd({ seoTitle: v }, 'Change browser title')} />
+        <DraftInput prose id={`${ids}-title`} limit={TEXT_LIMITS.seoTitle} keep={`page:${page.id}:seoTitle`} keepWhile={pageAlive(page.id)} value={page.seo.title ?? ''} placeholder={defaultTitle} quietCount onDirty={on.title} onCommit={(v) => upd({ seoTitle: v }, 'Change browser title')} />
       </Field>
       <Field label="Description" hint={<LengthMeter kind="description" doc={doc} />}>
-        <DraftInput id={`${ids}-description`} multiline quietCount limit={TEXT_LIMITS.pageDescription} keep={`page:${page.id}:description`} keepWhile={pageAlive(page.id)} value={page.seo.description ?? ''} placeholder={state.site.description || 'Describe this page'} onDirty={on.description} onCommit={(v) => upd({ description: v }, 'Change page description')} />
+        <DraftInput prose id={`${ids}-description`} multiline quietCount limit={TEXT_LIMITS.pageDescription} keep={`page:${page.id}:description`} keepWhile={pageAlive(page.id)} value={page.seo.description ?? ''} placeholder={state.site.description || 'Describe this page'} onDirty={on.description} onCommit={(v) => upd({ description: v }, 'Change page description')} />
       </Field>
       {/* The page's own choice, or the site's while it has none: the picker shows both, and Use the site’s image returns to it. */}
       <div className="col seo-field-group" style={{ gap: 4 }} data-seo-field="socialImage">
