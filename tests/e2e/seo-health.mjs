@@ -276,7 +276,8 @@ await openRail('Layers');
 await eventually(async () => assert.equal(await win.locator(`[role="treeitem"][data-owner="shell:header"][data-node="${header}"]`).getAttribute('aria-selected'), 'true', 'the header’s menu is selected'));
 
 step('the export dialog counts what to fix before the website goes out, without stopping it, and leads to Project health (#1288)');
-await win.getByRole('button', { name: 'Export', exact: true }).click();
+await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
+await win.getByRole('tab', { name: 'Export files' }).click();
 const preflight = modal.getByTestId('export-health-summary');
 await eventually(async () => assert.match(await preflight.innerText(), /^6 search and sharing suggestions( and \d+ more notes?)?\./));
 assert.doesNotMatch(await modal.innerText(), /won’t stop the export/);
@@ -295,7 +296,8 @@ await closeDialog();
 step('a real website export runs with every warning still there, the missing public URL among them');
 const exportsDir = join(WORK, 'exports');
 mkdirSync(exportsDir, { recursive: true });
-await win.getByRole('button', { name: 'Export', exact: true }).click();
+await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
+await win.getByRole('tab', { name: 'Export files' }).click();
 await preflight.filter({ hasText: /^6 search and sharing suggestions/ }).waitFor();
 await answerChoosers(app, [{ dialog: 'open', selection: 'folder', paths: [exportsDir] }]);
 await siteCard.click();
@@ -306,7 +308,8 @@ assert.ok(existsSync(join(exportsDir, 'riverside-studio-site', 'kiln-hire', 'ind
 await closeDialog();
 
 step('the count leads to the public URL through Project health; once it is saved, the export counts one fewer');
-await win.getByRole('button', { name: 'Export', exact: true }).click();
+await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
+await win.getByRole('tab', { name: 'Export files' }).click();
 await preflight.getByRole('button', { name: 'Review in Project health' }).click();
 await row('No public site URL is set.').getByRole('button', { name: 'Go to Public URL' }).click();
 await modal.waitFor({ state: 'detached' });
@@ -315,7 +318,8 @@ await eventually(async () => assert.equal(await isFocused(urlField), true, 'the 
 await urlField.fill('https://riverside-pottery.co.za');
 await urlField.press('Tab');
 await eventually(async () => assert.equal((await snapshot()).state.site.baseUrl, 'https://riverside-pottery.co.za'));
-await win.getByRole('button', { name: 'Export', exact: true }).click();
+await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
+await win.getByRole('tab', { name: 'Export files' }).click();
 await eventually(async () => assert.match(await preflight.innerText(), /^5 search and sharing suggestions( and \d+ more notes?)?\./));
 await closeDialog();
 

@@ -83,11 +83,12 @@ try {
   let menu = (await ok('menu.list')).items;
   const file = (label) => findMenuNode(menu, ['File', label]);
   assert.deepEqual(
-    ['New Project…', 'Open Project…', 'Export…', 'Close Project'].map((l) => [l, file(l)?.enabled, file(l)?.invokable, file(l)?.accelerator]),
+    ['New Project…', 'Open Project…', 'Publish…', 'Export…', 'Close Project'].map((l) => [l, file(l)?.enabled, file(l)?.invokable, file(l)?.accelerator]),
     [
       ['New Project…', true, true, 'CmdOrCtrl+Shift+N'],
       ['Open Project…', true, true, 'CmdOrCtrl+O'],
-      ['Export…', false, true, 'CmdOrCtrl+E'],
+      ['Publish…', false, true, 'CmdOrCtrl+E'],
+      ['Export…', false, true, null],
       ['Close Project', false, true, 'CmdOrCtrl+Shift+W']
     ]
   );
@@ -169,7 +170,7 @@ try {
   assert.equal(sha(join(bakery, asset.file)), staged.sha256, 'it is the file chosen, byte for byte');
 
   step('File > Export… exports the editable project as a ZIP file to the session’s exports folder');
-  const modal = page().getByRole('dialog', { name: 'Export your website' });
+  const modal = page().getByRole('dialog', { name: 'Publish your website' });
   const closeExport = async () => {
     await modal.getByRole('button', { name: 'Close', exact: true }).last().click();
     await modal.waitFor({ state: 'detached' });
@@ -177,6 +178,8 @@ try {
   const exportSourceZip = async () => {
     await ok('menu.invoke', { path: ['File', 'Export…'] });
     await modal.waitFor();
+    // File > Export… opens the Publish dialog on Export files (#2497).
+    assert.equal(await modal.getByRole('tab', { name: 'Export files' }).getAttribute('aria-selected'), 'true', 'Export… opens on Export files');
     await modal.getByRole('radio', { name: 'ZIP file', exact: true }).click();
     await modal.getByRole('button', { name: /^Editable project/ }).click();
   };

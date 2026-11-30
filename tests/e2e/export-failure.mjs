@@ -42,8 +42,9 @@ try {
 
   step('the export fails, and says why');
   await win.locator('.export-btn').click();
-  const dialog = win.getByRole('dialog', { name: 'Export your website' });
+  const dialog = win.getByRole('dialog', { name: 'Publish your website' });
   await dialog.waitFor();
+  await dialog.getByRole('tab', { name: 'Export files' }).click();
   // The headless window is not focused, so the page's clipboard would refuse; record what the dialog copies instead.
   await win.evaluate(() => {
     window.__copied = [];

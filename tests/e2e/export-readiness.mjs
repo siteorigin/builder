@@ -75,7 +75,8 @@ await expectAtForm('from Project health');
 
 step('the export dialog names the form before the export, without stopping it');
 await openPage(homeTitle, '/');
-await win.getByRole('button', { name: 'Export', exact: true }).click();
+await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
+await win.getByRole('tab', { name: 'Export files' }).click();
 // One line in the dialog's "Visitors can’t reach you yet" box (#1288), with its one action.
 const box = modal.getByTestId('export-visitor-review');
 const review = box.getByTestId('export-form-note').filter({ hasText: 'Lookbook: the contact form is not connected' });
@@ -96,7 +97,8 @@ const exportsDir = join(WORK, 'exports');
 mkdirSync(exportsDir, { recursive: true });
 // From another page, so the result's own Go to form has somewhere to go.
 await openPage(homeTitle, '/');
-await win.getByRole('button', { name: 'Export', exact: true }).click();
+await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
+await win.getByRole('tab', { name: 'Export files' }).click();
 await answerChoosers(app, [{ dialog: 'open', selection: 'folder', paths: [exportsDir] }]);
 await modal.getByRole('button', { name: /Website files, ready to upload/ }).click();
 const result = modal.locator('.export-result');
@@ -122,7 +124,8 @@ await formNote.getByRole('button', { name: 'Go to form' }).click();
 await expectAtForm('from the export result');
 
 step('reopened, the export keeps the notes that lead somewhere; Go to Public URL opens Site details on the field, focused');
-await win.getByRole('button', { name: 'Export', exact: true }).click();
+await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
+await win.getByRole('tab', { name: 'Export files' }).click();
 const kept = modal.getByRole('region', { name: 'Recent exports' }).getByRole('listitem').first();
 await kept.locator('.export-note-line', { hasText: 'No public site URL is set' }).waitFor();
 assert.equal(await kept.locator('.export-note-line').count(), 2, 'the form and the public URL, and not the notes with nothing to fix');
@@ -143,7 +146,8 @@ await eventually(async () => assert.equal(await urlHint.innerText(), 'Export aga
 await win.locator('#dock-panel-styles .field').filter({ has: win.locator('label', { hasText: 'Public URL' }) }).getByRole('button', { name: 'About Public URL' }).click();
 assert.match(await win.getByRole('tooltip').innerText(), /The website you last exported was built without it\./);
 await win.getByRole('button', { name: 'About Public URL' }).click();
-await win.getByRole('button', { name: 'Export', exact: true }).click();
+await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
+await win.getByRole('tab', { name: 'Export files' }).click();
 const reopened = modal.getByRole('region', { name: 'Recent exports' }).getByRole('listitem').first();
 await eventually(async () => assert.match(await reopened.innerText(), /Public URL set since this export\. Export again to publish with the new address\./));
 // The form still cannot send: its note still leads to it.

@@ -1,0 +1,439 @@
+/**
+ * The Publish dialog's Publish to web tab (#2497): the hosts a static website goes to straight from the editor, the
+ * site the project publishes to, and the one publish path every host's own controls (#2499, #2500, #2501) share: the
+ * run and its stages, calling it off, and the receipt of what went live. A host's controls connect it and choose the
+ * site; the shell publishes to whatever site is chosen, the same way for every host.
+ */
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentType, type Ref } from 'react';
+import { CircleAlert, CircleCheck, Copy, ExternalLink, Info, Server, TriangleAlert } from 'lucide-react';
+import { HOSTING_CANCELLED, HOSTING_PROVIDERS, HOSTING_PROVIDER_LABELS, hostingCan, type HostingBinding, type HostingBindingResult, type HostingConnection, type HostingProgress, type HostingProviderId, type HostingPublishResult, type HostingReceipt, type HostingTarget } from '@shared/hosting';
+import { api, getState } from '../store';
+import { Segmented } from '../components/ui';
+import { settleEdits } from '../lib/leave';
+import { afterEditsSettle } from '../lib/pending';
+import { BuildDetails } from './BuildDetails';
+
+/** What a host's own controls are given: its connection, the project's target when it is at this host, and the ways to change them. */
+export interface HostPanelProps {
+  connection: HostingConnection;
+  /** The project's target, when it is a site at this host. */
+  binding: HostingBinding | null;
+  /** Nothing may change while a publish or an export runs. */
+  disabled: boolean;
+  /** Read the connections and the target again, after connecting or disconnecting. */
+  refresh(): void;
+  /** Choose the site the project publishes to (null: none), for the project the dialog was opened on. */
+  setTarget(target: HostingTarget | null): Promise<HostingBindingResult>;
+}
+
+/**
+ * Each host's own controls, by host: connecting it, and choosing its account and site (#2499, #2500, #2501). A host with
+ * none here yet is listed with its connection, and a site already chosen for it still publishes.
+ */
+export const HOST_PANELS: Partial<Record<HostingProviderId, ComponentType<HostPanelProps>>> = {};
+
+let runs = 0;
+/** A new publish's ID: its stages are said with it, and it is called off by it. */
+const newPublishId = () => `pub-${Date.now().toString(36)}-${++runs}`;
+let reports = 0;
+
+const UNEXPECTED = 'The website could not be published.';
+
+/** What the banner says a publish is doing: the stage the main process last said, or that it is being called off. */
+export function hostingStageText(progress: Pick<HostingProgress, 'stage' | 'done' | 'total'> | null, host: string, stopping: boolean): { title: string; hint: string; count?: string } {
+  if (progress?.stage === 'finalize') return { title: 'Recording the new version…', hint: `${host} has it. It can no longer be canceled.` };
+  if (stopping) return { title: 'Canceling the publish…', hint: 'The site at the host stays as it is, unless the upload has already finished.' };
+  switch (progress?.stage) {
+    case 'build':
+      return { title: 'Building your website…', hint: 'Every page is made from the project. This can take a few minutes for a large site.' };
+    case 'verify':
+      if (progress.total === undefined) return { title: 'Checking the built files…', hint: 'Every page must be there, with nothing of the editor left in.' };
+      return { title: 'Checking each page in a browser…', hint: 'Each page is opened as a visitor’s browser opens it.', count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'page' : 'pages'} done` };
+    case 'upload':
+      return { title: `Uploading to ${host}…`, hint: 'The new version goes live once the host has every file.', ...(progress.total !== undefined ? { count: `${progress.done ?? 0} of ${progress.total} ${progress.total === 1 ? 'file' : 'files'} sent` } : {}) };
+    default:
+      return { title: 'Preparing your website…', hint: 'Copying the project and its images to build from. This can take a few minutes for a large site.' };
+  }
+}
+
+/** What the last publish from this dialog came to. */
+export type PublishOutcome = { kind: 'live'; receipt: HostingReceipt; host: string; siteName: string; warnings: string[]; laterEdits: boolean } | { kind: 'failed'; code: string; message: string; warnings: string[]; details?: string } | { kind: 'cancelled'; message: string };
+
+interface PublishJob {
+  id: string;
+  bindingId: string;
+  siteName: string;
+  /** The main process has been asked for it (its edits are saved first). */
+  asked: boolean;
+  stopAsked: boolean;
+  /** The host confirmed it: it is being recorded, and can no longer be called off. */
+  finalizing: boolean;
+}
+
+export interface HostingState {
+  /** Each host's connection, once read: null until then, or when it could not be read. */
+  connections: HostingConnection[] | null;
+  binding: HostingBinding | null;
+  /**
+   * Whether the target can be published to from here: its host available and connected, and the target one for a static
+   * site that the host takes one in. A target chosen for a full site is never published to the static way.
+   */
+  publishable: boolean;
+  /** Why the connections or the target could not be read. */
+  problem: string;
+  /** A publish is under way, from saving its edits to its result. */
+  busy: boolean;
+  /** The host of the publish under way, as the banner names it. */
+  host: string;
+  progress: HostingProgress | null;
+  stopping: boolean;
+  /** The host confirmed it: Cancel publish can no longer stop it. */
+  finalizing: boolean;
+  outcome: (PublishOutcome & { report: string }) | null;
+  /** `ready` is asked once the edits are saved, just before the main process is; false stops it there. */
+  publish(opts: { published: () => string[] | undefined; ready: () => Promise<boolean> }): Promise<void>;
+  cancel(): void;
+  refresh(): void;
+  setTarget(target: HostingTarget | null): Promise<HostingBindingResult>;
+}
+
+/**
+ * The open project's hosts and target, and its publish run, for the dialog opened on `opening`. Everything that comes
+ * back is checked against the project and the run it was asked for: an answer for a project closed meanwhile, or for an
+ * earlier run, changes nothing here.
+ */
+export function useHostingPublish(opening: string | undefined): HostingState {
+  const [connections, setConnections] = useState<HostingConnection[] | null>(null);
+  const [binding, setBinding] = useState<HostingBinding | null>(null);
+  const [problem, setProblem] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [host, setHost] = useState('');
+  const [progress, setProgress] = useState<HostingProgress | null>(null);
+  const [stopping, setStopping] = useState(false);
+  const [finalizing, setFinalizing] = useState(false);
+  const [outcome, setOutcome] = useState<(PublishOutcome & { report: string }) | null>(null);
+  const job = useRef<PublishJob | null>(null);
+  // Each read's number: an answer to one asked before a later read, a target chosen since, or another project, is dropped.
+  const reads = useRef(0);
+  const live = useRef(opening);
+  live.current = opening;
+  // False from the moment the dialog goes, in the same commit: a publish whose edits or checks finish after that, but
+  // before the cleanup below calls it off, is never asked for.
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => void (mounted.current = false);
+  }, []);
+
+  const refresh = useCallback(() => {
+    const at = live.current;
+    if (!at) return;
+    const n = ++reads.current;
+    void Promise.all([api.project.hostingStatus().catch(() => null), api.project.hostingBinding().catch(() => null)]).then(([status, bound]) => {
+      if (n !== reads.current || live.current !== at) return;
+      const listed = status?.ok === true && Array.isArray(status.connections);
+      const read = bound?.ok === true && (bound.binding === null || typeof bound.binding?.id === 'string');
+      const said = (r: unknown) => (r && typeof (r as { message?: unknown }).message === 'string' ? (r as { message: string }).message : '');
+      setConnections(listed ? status.connections : null);
+      setBinding(read ? bound.binding : null);
+      setProblem(!listed ? said(status) || 'The hosts could not be read.' : !read ? said(bound) || 'Where this project publishes to could not be read.' : '');
+    });
+  }, []);
+
+  useEffect(() => {
+    setConnections(null);
+    setBinding(null);
+    setProblem('');
+    refresh();
+    return () => void reads.current++;
+  }, [opening, refresh]);
+
+  // The dialog gone (its error screen, say) or another project opened while a publish runs: one handed to the main
+  // process is called off, one still saving its edits is never asked for, and nothing it says lands here any more.
+  useEffect(
+    () => () => {
+      const j = job.current;
+      if (!j) return;
+      job.current = null;
+      j.stopAsked = true;
+      if (j.asked && !j.finalizing) void api.project.hostingCancel(j.id).catch(() => undefined);
+      setBusy(false);
+      setProgress(null);
+      setStopping(false);
+      setFinalizing(false);
+    },
+    [opening]
+  );
+
+  // Only the publish under way's stages: one that has ended, or another editor's, says nothing here.
+  useEffect(
+    () =>
+      api.on('hosting:progress', (p: HostingProgress) => {
+        const j = job.current;
+        if (!j || !p || p.id !== j.id) return;
+        if (p.stage === 'finalize') {
+          j.finalizing = true;
+          setFinalizing(true);
+          setStopping(false);
+        }
+        setProgress(p);
+      }),
+    []
+  );
+
+  const setTarget = useCallback(async (target: HostingTarget | null): Promise<HostingBindingResult> => {
+    const at = live.current;
+    const r = await api.project.hostingSetBinding(target);
+    if (r.ok && live.current === at) {
+      setBinding(r.binding);
+      // Read again, in place of any read still on its way, which would bring the target as it was.
+      refresh();
+    }
+    return r;
+  }, []);
+
+  const bound = binding ? connections?.find((c) => c.provider === binding.provider) : undefined;
+  const publishable = !!binding && !!bound?.available && bound.connected && binding.mode === 'static' && hostingCan(bound.capabilities, binding.kind, 'static');
+
+  const publish = useCallback(
+    async ({ published, ready }: { published: () => string[] | undefined; ready: () => Promise<boolean> }) => {
+      const at = live.current;
+      if (job.current || !at || !binding || !publishable) return;
+      const label = HOSTING_PROVIDER_LABELS[binding.provider];
+      const j: PublishJob = { id: newPublishId(), bindingId: binding.id, siteName: binding.siteName, asked: false, stopAsked: false, finalizing: false };
+      job.current = j;
+      setBusy(true);
+      setHost(label);
+      setProgress(null);
+      setStopping(false);
+      setFinalizing(false);
+      setOutcome(null);
+      const cancelled = (): HostingPublishResult => ({ ok: false, code: 'cancelled', message: HOSTING_CANCELLED, warnings: [] });
+      // Said only while this is still the dialog's publish: one called off by the dialog going says nothing.
+      const say = (o: PublishOutcome) => {
+        if (live.current === at && job.current === j) setOutcome({ ...o, report: `publish-${++reports}` });
+      };
+      try {
+        // What is still being typed is saved first, so what goes live is what is on screen. Called off meanwhile, the
+        // main process is never asked for it.
+        const started = await afterEditsSettle(
+          () => settleEdits(),
+          async (): Promise<HostingPublishResult | null> => {
+            if (!mounted.current || getState().snapshot?.workspaceKey !== at || job.current !== j) return null;
+            if (j.stopAsked) return cancelled();
+            const go = await ready();
+            if (j.stopAsked) return cancelled();
+            if (!go || !mounted.current || getState().snapshot?.workspaceKey !== at || job.current !== j) return null;
+            j.asked = true;
+            // Only a static site is published from here: a full site's choice of mode comes with its own dialog (#2521).
+            return await api.project.hostingPublish({ bindingId: j.bindingId, mode: 'static', id: j.id, published: published() });
+          }
+        );
+        if (!started.ok) {
+          if (j.stopAsked) say({ kind: 'cancelled', message: `${HOSTING_CANCELLED} A change isn’t saved yet. ${started.problems.join(' ')}`.trim() });
+          else say({ kind: 'failed', code: 'not-started', message: 'Publishing didn’t start, because a change isn’t saved yet. Save or discard it, then publish again.', warnings: started.problems });
+          return;
+        }
+        const r = started.value;
+        if (!r) return;
+        if (r.ok) say({ kind: 'live', receipt: r.receipt, host: label, siteName: j.siteName, warnings: r.warnings, laterEdits: !!r.laterEdits });
+        else if (r.code === 'cancelled') say({ kind: 'cancelled', message: r.message || HOSTING_CANCELLED });
+        else say({ kind: 'failed', code: r.code, message: r.message, warnings: r.warnings, ...(r.details ? { details: r.details } : {}) });
+        // The receipt kept with the target, or a target that changed meanwhile, read again: what the next publish goes to.
+        if (live.current === at && job.current === j && (r.ok || r.code === 'not-bound')) refresh();
+      } catch (e) {
+        say({ kind: 'failed', code: 'failed', message: UNEXPECTED, warnings: [], details: (e as Error).message });
+      } finally {
+        // One the dialog called off as it went has nothing left here to put back.
+        if (job.current === j) {
+          job.current = null;
+          setBusy(false);
+          setProgress(null);
+          setStopping(false);
+          setFinalizing(false);
+        }
+      }
+    },
+    [binding, publishable, refresh]
+  );
+
+  // Cancel publish, or Escape: asked of the main process once, by its ID, until the host has confirmed it. One whose
+  // edits are still being saved has not been asked for yet, and never will be.
+  const cancel = useCallback(() => {
+    const j = job.current;
+    if (!j || j.stopAsked || j.finalizing) return;
+    j.stopAsked = true;
+    setStopping(true);
+    if (!j.asked) return;
+    // Not heard: Cancel publish can be used again, while this is still the publish under way.
+    const again = () => {
+      if (job.current !== j || j.finalizing) return;
+      j.stopAsked = false;
+      setStopping(false);
+    };
+    void api.project
+      .hostingCancel(j.id)
+      .then((r) => {
+        if (job.current !== j) return;
+        if (r === 'too-late') {
+          j.finalizing = true;
+          setFinalizing(true);
+          setStopping(false);
+        } else if (r === 'not-found') again();
+      })
+      .catch(again);
+  }, []);
+
+  return { connections, binding, publishable, problem, busy, host, progress, stopping, finalizing, outcome, publish, cancel, refresh, setTarget };
+}
+
+/** When a publish went live, for a line: "today at 10:42", or "on 14 Sept 2026 at 10:42". */
+function publishedOn(iso: string): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? `today at ${time}` : `on ${d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })} at ${time}`;
+}
+
+/** The address a publish went live at, with the two things to do with it: open it, and copy it. */
+export function LiveReceipt({ receipt, title, line }: { receipt: HostingReceipt; title: string; line: string }) {
+  const urlId = useId();
+  const [copied, setCopied] = useState<'copied' | 'failed' | null>(null);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(receipt.url);
+      setCopied('copied');
+    } catch {
+      setCopied('failed');
+    }
+  };
+  return (
+    <div className="publish-receipt" data-testid="publish-receipt">
+      <strong className="publish-receipt-title">{title}</strong>
+      <span className="publish-receipt-url" id={urlId} data-testid="publish-receipt-url">
+        <bdi dir="ltr">{receipt.url}</bdi>
+      </span>
+      <span className="publish-receipt-line">{line}</span>
+      <span className="publish-receipt-actions">
+        <button type="button" className="btn btn-sm btn-primary" aria-describedby={urlId} onClick={() => void api.app.openExternal(receipt.url)}>
+          <ExternalLink size={13} aria-hidden /> Open live site
+        </button>
+        <button type="button" className="btn btn-sm" aria-describedby={urlId} onClick={() => void copy()}>
+          <Copy size={13} aria-hidden /> Copy URL
+        </button>
+        <span className="faint publish-receipt-copied" role="status">
+          {copied === 'copied' ? 'Copied to the clipboard.' : copied === 'failed' ? 'Could not copy. Select the address and copy it.' : ''}
+        </span>
+      </span>
+    </div>
+  );
+}
+
+/**
+ * The Publish to web tab. `unavailable` while a shared readiness note stops the website being built, `describedBy`
+ * naming those notes for the Publish button; `locked` while any job runs.
+ */
+export function PublishPanel({ hosting, node, unavailable, describedBy, locked, onPublish, onShowFiles, publishRef, outcomeRef }: { hosting: HostingState; node: boolean; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: () => void; onShowFiles: () => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement> }) {
+  const { connections, binding, problem, outcome } = hosting;
+  const [chosen, setChosen] = useState<HostingProviderId | null>(null);
+  const targetId = useId();
+  if (node)
+    return (
+      <div className="publish-panel">
+        <div className="scope-note info export-blocker publish-node" data-testid="publish-node">
+          <Server aria-hidden />
+          <div className="export-note-body">
+            <span className="export-blocker-text" id={`${targetId}-node`}>
+              <strong>This website runs as a Node.js server.</strong>
+              <span>The hosts here take static websites from the editor. Export it as a Node.js server under Export files and deploy it to a host that runs Node.js, or make it a static website under Deployment to publish it to a host. It can still go to a Git repository below.</span>
+            </span>
+            <span className="export-blocker-actions">
+              <button type="button" className="btn btn-sm btn-primary" aria-describedby={`${targetId}-node`} disabled={locked} onClick={onShowFiles}>
+                Go to Export files
+              </button>
+            </span>
+          </div>
+        </div>
+      </div>
+    );
+  const connection = (p: HostingProviderId) => connections?.find((c) => c.provider === p) ?? null;
+  const shown: HostingProviderId = chosen ?? binding?.provider ?? connections?.find((c) => c.connected)?.provider ?? HOSTING_PROVIDERS[0];
+  const bound = binding ? connection(binding.provider) : null;
+  const label = binding ? HOSTING_PROVIDER_LABELS[binding.provider] : '';
+  const takesStatic = !!binding && binding.mode === 'static' && hostingCan(bound?.capabilities, binding.kind, 'static');
+  const live = outcome?.kind === 'live' ? outcome : null;
+  const Panel = HOST_PANELS[shown];
+  const shownConnection = connection(shown);
+  return (
+    <div className="publish-panel">
+      <p className="export-intro">Put your website online at a host, straight from SiteOrigin Builder. It runs there without SiteOrigin Builder.</p>
+      {outcome && (
+        <div ref={outcomeRef} tabIndex={-1} className={`scope-note publish-outcome ${outcome.kind === 'live' ? 'shared' : outcome.kind === 'cancelled' ? 'info' : 'danger'}`} role={outcome.kind === 'failed' ? 'alert' : 'status'} data-report={outcome.report} data-testid="publish-outcome" data-outcome={outcome.kind === 'failed' ? outcome.code : outcome.kind}>
+          {outcome.kind === 'live' ? <CircleCheck /> : outcome.kind === 'cancelled' ? <Info /> : outcome.code === 'outcome-unknown' ? <TriangleAlert /> : <CircleAlert />}
+          <div className="export-note-body">
+            {outcome.kind === 'live' ? (
+              <>
+                <LiveReceipt receipt={outcome.receipt} title={`Your website is live on ${outcome.host}.`} line={`${outcome.siteName} · published ${publishedOn(outcome.receipt.publishedAt)} · revision ${outcome.receipt.revision}`} />
+                {outcome.laterEdits && (
+                  <span className="export-note-line warn" data-testid="publish-later-edits">
+                    <TriangleAlert aria-hidden />
+                    <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t live yet. Publish again to put them online.
+                  </span>
+                )}
+              </>
+            ) : outcome.kind === 'cancelled' ? (
+              <span>{outcome.message}</span>
+            ) : (
+              <strong>{outcome.message}</strong>
+            )}
+            {outcome.kind !== 'cancelled' &&
+              outcome.warnings.map((w, i) => (
+                <span className="export-note-line" key={i}>
+                  {w}
+                </span>
+              ))}
+          </div>
+        </div>
+      )}
+      {outcome?.kind === 'failed' && outcome.details && <BuildDetails text={outcome.details} />}
+      {problem && (
+        <p className="scope-note danger publish-problem" role="alert">
+          <CircleAlert aria-hidden /> <span>{problem}</span>
+        </p>
+      )}
+      {binding && (
+        <section className="publish-target" aria-labelledby={`${targetId}-title`} data-testid="publish-target">
+          <div className="publish-target-head">
+            <span className="publish-target-text">
+              <strong id={`${targetId}-title`}>
+                Publishes to {binding.siteName} on {label}
+              </strong>
+              <span id={`${targetId}-state`}>{!bound?.available ? `Publishing to ${label} isn’t available in this version.` : !bound.connected ? `Connect ${label} below to publish to this site.` : !takesStatic ? 'This site was chosen for a full site with server code. Choose a site for the static website to publish it from here.' : binding.receipt ? `Last published ${publishedOn(binding.receipt.publishedAt)}, revision ${binding.receipt.revision}.` : 'Not published from this project yet.'}</span>
+            </span>
+            <button ref={publishRef} type="button" className="btn btn-primary publish-go" aria-disabled={locked || unavailable || !hosting.publishable || undefined} aria-describedby={[`${targetId}-state`, ...describedBy].join(' ')} onClick={onPublish}>
+              {hosting.busy ? 'Publishing…' : 'Publish'}
+            </button>
+          </div>
+          {/* The last publish the project recorded, unless this dialog's own result is already showing it. */}
+          {binding.receipt && live?.receipt.deployId !== binding.receipt.deployId && <LiveReceipt receipt={binding.receipt} title="Live site" line={`Published ${publishedOn(binding.receipt.publishedAt)}`} />}
+        </section>
+      )}
+      <section className="publish-hosts" aria-labelledby={`${targetId}-hosts`} data-testid="publish-hosts">
+        <div className="publish-hosts-head">
+          <h3 id={`${targetId}-hosts`}>{binding ? 'Hosts' : 'Choose a host'}</h3>
+          <fieldset className="publish-host-control" role="presentation" disabled={locked}>
+            <Segmented radio label="Host" value={shown} onChange={(v) => !locked && setChosen(v)} options={HOSTING_PROVIDERS.map((p) => ({ value: p, label: HOSTING_PROVIDER_LABELS[p] }))} />
+          </fieldset>
+        </div>
+        <div className="publish-host" data-testid="publish-host" data-host={shown}>
+          {Panel && shownConnection ? (
+            <Panel connection={shownConnection} binding={binding?.provider === shown ? binding : null} disabled={locked} refresh={hosting.refresh} setTarget={hosting.setTarget} />
+          ) : (
+            <p className="publish-host-status">
+              <strong>{HOSTING_PROVIDER_LABELS[shown]}</strong> <span>{!connections ? 'Checking the connection…' : shownConnection?.connected ? 'Connected.' : 'Not connected.'}</span> <span className="faint">Connecting {HOSTING_PROVIDER_LABELS[shown]} and choosing its site from here isn’t available in this version yet.</span>
+            </p>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}

@@ -279,21 +279,23 @@ await win.locator('.post-details:not(.post-seo, .post-translations) .section-hea
 const date = win.getByLabel('Publication date');
 
 step('a future-dated post asks before it is published (#1115)');
+// The post's own Publish, in its bar: the toolbar's Publish opens the Publish dialog (#2497).
+const postPublish = win.locator('.post-bar-actions').getByRole('button', { name: 'Publish', exact: true });
 // Typed and not yet committed: Publish saves it first, and asks about the date as saved.
 await date.fill('2099-01-01');
 const futureAsk = win.getByRole('dialog', { name: /^Publish this post dated .*1.*2099\?$/ });
-await win.getByRole('button', { name: 'Publish' }).click();
+await postPublish.click();
 await eventually(async () => assert.equal(await futureAsk.isVisible(), true, 'Publish asks, naming the date'), 20000);
 assert.equal(entryFile(entryId).publishedAt, '2099-01-01', 'the date was saved before the question');
 await futureAsk.getByRole('button', { name: 'Keep as draft' }).click();
 await eventually(async () => assert.equal(await futureAsk.count(), 0));
 assert.equal(entryFile(entryId).draft, true, 'Keep as draft leaves it a draft');
-await win.getByRole('button', { name: 'Publish' }).click();
+await postPublish.click();
 await eventually(async () => assert.equal(await futureAsk.isVisible(), true));
 await win.keyboard.press('Escape');
 await eventually(async () => assert.equal(await futureAsk.count(), 0));
 assert.equal(entryFile(entryId).draft, true, 'dismissing the question leaves it a draft');
-await win.getByRole('button', { name: 'Publish' }).click();
+await postPublish.click();
 await futureAsk.getByRole('button', { name: 'Publish now' }).click();
 await eventually(() => assert.equal(entryFile(entryId).draft, false, 'Publish now publishes it'), 20000);
 await win.getByRole('button', { name: 'Move to drafts' }).click();
@@ -358,7 +360,7 @@ await win.locator('.insp-image-pop').getByRole('button', { name: 'Import…' }).
 await eventually(async () => assert.equal(await win.locator('.insp-image-pop').count(), 0, 'the picker closed after importing the same photo'), 20000);
 assert.equal(featuredNow(), glazeId, 'the same photo stays the featured image');
 assert.equal((await snapshot()).history.entries.filter((e) => e.applied).length, stepsBefore, 'and no undo step is added');
-await win.getByRole('button', { name: 'Publish' }).click();
+await postPublish.click();
 await eventually(() => assert.equal(entryFile(entryId).draft, false, 'the post is published'), 20000);
 // Published is the unmarked state: the row's Draft badge goes.
 await eventually(async () => assert.equal(await win.locator('.post-row .post-status').count(), 0, 'a published post carries no status badge'));

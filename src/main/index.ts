@@ -65,6 +65,7 @@ import { readChosenTextFiles, TEXT_FILE_FILTERS } from './chat-text-files';
 import { saveGeneratedFile } from './chat-downloads';
 import { atomicWrite } from './project/fsutil';
 import { installSourceTestHosts } from './sources/test-hosts';
+import { installHostingTestHook } from './hosting/test-hook';
 import { sweepSpools } from './sources/spool';
 import { installAiJournal } from './ai-journal';
 import { aboutIcon, windowIcon } from './window-icon';
@@ -184,6 +185,8 @@ if (desktop) setEditorHandOff(desktop.codeEditor);
 const aiJournal = automated ? installAiJournal(globalThis) : null;
 // And may serve a source's pictures on this computer, which a sync never fetches from otherwise (sources/test-hosts.ts).
 if (automated) installSourceTestHosts(globalThis);
+// And may stand a test's own adapter in for a hosting provider, which a publish otherwise calls (hosting/test-hook.ts).
+if (automated) installHostingTestHook(globalThis, controller.hostingProviders);
 const AI_TURNS_SPENT = 'This test session allows no more AI requests (its limit or its time is used up), so nothing was sent.';
 /** In a test with a deadline, a provider call that would start after it is refused, wherever in a request it comes. */
 const deadlineFetch: typeof fetch | undefined = aiJournal ? (input, init) => (aiJournal.turns().spent ? Promise.reject(new Error(AI_TURNS_SPENT)) : fetch(input, init)) : undefined;
@@ -1787,13 +1790,13 @@ function chooseCommand(cmd: MenuCommand) {
 }
 
 /**
- * Export, Duplicate Project and Close Project act on the open project, so the menu offers them only while one is open
+ * Publish, Export, Duplicate Project and Close Project act on the open project, so the menu offers them only while one is open
  * (Duplicate Project not in another computer's live session); Join Live Session
  * only while this app is not already in one.
  */
 function updateProjectMenu() {
   const open = controller.openingKey !== null;
-  for (const id of ['export', 'close-project']) {
+  for (const id of ['publish', 'export', 'close-project']) {
     const item = Menu.getApplicationMenu()?.getMenuItemById(id);
     if (item) item.enabled = open;
   }

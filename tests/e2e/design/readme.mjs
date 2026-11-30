@@ -362,7 +362,7 @@ await rightPanel(true);
 
 // ---- 8. Export ----
 await win.locator('.export-btn').click();
-await win.getByRole('dialog', { name: 'Export your website' }).waitFor();
+await win.getByRole('dialog', { name: 'Publish your website' }).waitFor();
 await pause(900);
 await shot('export', '.modal', { crop: '.modal', pad: 16 });
 await escape();

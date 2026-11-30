@@ -206,12 +206,10 @@
   .export-path-dir { display: inline-block; vertical-align: top; max-width: max(0px, calc(100% - var(--name, 0ch))); overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; }
   .export-path-dir bdi { unicode-bidi: isolate; }
   .export-path.is-compact strong { vertical-align: top; white-space: normal; overflow-wrap: anywhere; }
-  .export-hosting { display: inline-flex; align-items: center; gap: 6px; min-width: 0; font-size: 12px; color: var(--text-3); }
-  .export-hosting svg { flex: none; }
 
   /* What this opening of the project exported, newest first; the newest is raised after a success. */
   .export-history { display: flex; flex-direction: column; gap: 8px; }
-  :is(.export-visitors, .export-health, .export-pages) ~ .export-history { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--border); }
+  :is(.export-intro, .export-unexported, .export-outcome) ~ .export-history { margin-top: 4px; padding-top: 14px; border-top: 1px solid var(--border); }
   .export-history-title { display: flex; flex-direction: column; gap: 1px; }
   .export-history-title h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
   .export-history-title span { font-size: 12px; color: var(--text-2); }
@@ -304,4 +302,38 @@
   .git-publish-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; }
   .git-publish-problem { display: flex; align-items: flex-start; gap: 6px; margin: 0; color: var(--red); overflow-wrap: anywhere; }
   .git-publish-problem > svg { flex: none; margin-top: 2px; }
+
+  /* The Publish dialog's tabs (#2497): what stops the website or should be seen to first, shared by both, above them;
+     each tab's own content below. The tab bar runs the dialog's full width, as Settings' does. */
+  .publish-readiness { display: flex; flex-direction: column; gap: 12px; }
+  .export-dialog > .tabs { margin: 0 -18px; flex: none; }
+  .export-dialog > .tabs .tab[aria-disabled='true'] { color: var(--text-3); cursor: default; }
+  .publish-tab-panel[hidden] { display: none; }
+  .export-files-panel, .publish-panel { display: flex; flex-direction: column; gap: 12px; }
+
+  /* Publish to web: the site the project publishes to and its Publish button, then the hosts. */
+  .publish-target { display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: var(--r-sm); background: var(--raised); box-shadow: inset 0 0 0 1px var(--border); }
+  .publish-target-head { display: flex; align-items: flex-start; gap: 12px; }
+  .publish-target-text { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; overflow-wrap: anywhere; text-wrap: pretty; }
+  .publish-target-text > span { font-size: 12.5px; color: var(--text-2); }
+  .publish-target-head > .publish-go { flex: none; }
+  .publish-hosts { display: flex; flex-direction: column; gap: 8px; }
+  .publish-hosts-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  .publish-hosts-head h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
+  .publish-host-control { margin: 0; padding: 0; border: 0; min-width: 0; }
+  .publish-host-status { margin: 0; font-size: 12.5px; color: var(--text-2); text-wrap: pretty; }
+  .publish-host-status strong { color: var(--text); }
+  .publish-node { align-items: flex-start; }
+  .publish-outcome { padding: 10px 12px; }
+  .publish-outcome > svg { margin-top: 2px; }
+  .scope-note.shared.publish-outcome { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 22%, transparent); }
+  .scope-note.danger.publish-outcome { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red) 22%, transparent); }
+  .publish-problem { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 10px 12px; }
+  /* The live address, whole and selectable, and the two things to do with it. */
+  .publish-receipt { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .publish-receipt-title { color: var(--text); }
+  .publish-receipt-url { user-select: text; overflow-wrap: anywhere; font-family: var(--mono); font-size: 12px; color: var(--text); }
+  .publish-receipt-line { font-size: 12px; color: var(--text-2); }
+  .publish-receipt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; }
+  .publish-receipt-copied { font-size: 12px; }
 }

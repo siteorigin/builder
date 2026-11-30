@@ -1,5 +1,5 @@
 /**
- * One Enter on a command menu result runs that result and nothing else (#1371). Picking "Export or publish your
+ * One Enter on a command menu result runs that result and nothing else (#1371). Picking "Publish or export your
  * website…" closes the menu and opens Export, which puts focus on its first control: with a project Project health has
  * notes on, that is the "Review in Project health" link. The same Enter must not go on to activate it.
  */
@@ -89,8 +89,8 @@ describe.skipIf(!browserInstalled)('Command menu Enter (#1371)', { timeout: 60_0
   }, 60_000);
 
   it('opens Export and stays there when Enter picks its result', async () => {
-    await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('export or publish');
-    await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Export or publish your website');
+    await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('publish or export');
+    await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Publish or export your website');
     await page.keyboard.press('Enter');
     // Anything the same Enter went on to do has happened by the next frames.
     await page.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(r, 50))))');

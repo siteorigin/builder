@@ -3,7 +3,7 @@
  * acts on a command only once it has loaded and shows the right screen, so a command chosen while there is no
  * window (macOS keeps the app running after the last one closes), or while the window's editor is still
  * starting or reloading, waits: a window is brought up and the command is sent when its editor says it is
- * ready. Only the latest command waits; choosing another replaces it. Export, Duplicate Project and Close Project act
+ * ready. Only the latest command waits; choosing another replaces it. Publish, Export, Duplicate Project and Close Project act
  * on the project that was open when they were chosen, and are dropped if it closes or another opens first.
  *
  * The editor confirms each command as it receives it. Until then the command is offered again whenever the editor
@@ -16,7 +16,7 @@
 /** `open-project-folder` is Windows and Linux only, whose pickers take files or folders but not both. `join-live` asks
  *  for an invite link to join another computer's live session as a remote shell (#766). `settings` opens the Settings
  *  dialog over Welcome or the editor. */
-export type MenuCommand = 'new-project' | 'open-project' | 'open-project-folder' | 'join-live' | 'export' | 'duplicate-project' | 'close-project' | 'settings';
+export type MenuCommand = 'new-project' | 'open-project' | 'open-project-folder' | 'join-live' | 'publish' | 'export' | 'duplicate-project' | 'close-project' | 'settings';
 
 export interface MenuCommandOptions<W> {
   /** The editor window, or null when there is none. */
@@ -30,7 +30,7 @@ export interface MenuCommandOptions<W> {
 }
 
 /** The commands that act on the open project rather than start or choose one. */
-const PROJECT_COMMANDS: ReadonlySet<MenuCommand> = new Set(['export', 'duplicate-project', 'close-project']);
+const PROJECT_COMMANDS: ReadonlySet<MenuCommand> = new Set(['publish', 'export', 'duplicate-project', 'close-project']);
 
 export function createMenuCommands<W>(opts: MenuCommandOptions<W>) {
   let pending: { cmd: MenuCommand; opening: string | null; id: number } | null = null;

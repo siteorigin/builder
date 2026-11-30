@@ -200,8 +200,9 @@ await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });
 
 await win.locator('.export-btn').click();
-await win.getByRole('dialog', { name: 'Export your website' }).waitFor();
-await shot('export', '.modal .segmented');
+await win.getByRole('dialog', { name: 'Publish your website' }).waitFor();
+await win.getByRole('tab', { name: 'Export files' }).click();
+await shot('export', '.modal-foot .segmented');
 await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });
 
@@ -236,7 +237,7 @@ await win.evaluate(() => {
 await removeFixture();
 await shot('toast-undo', '.toast .btn', { clip: '.toasts', pad: 48 });
 await win.locator('.export-btn').click();
-await win.getByRole('dialog', { name: 'Export your website' }).waitFor();
+await win.getByRole('dialog', { name: 'Publish your website' }).waitFor();
 await shot('toast-over-dialog', '.toast', { clip: null });
 await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });
@@ -246,7 +247,7 @@ await win.evaluate(() => void (window.setTimeout = window.__realSetTimeout));
 // What happens to an Undo whose notification runs out while a dialog is open.
 await removeFixture();
 await win.locator('.export-btn').click();
-await win.getByRole('dialog', { name: 'Export your website' }).waitFor();
+await win.getByRole('dialog', { name: 'Publish your website' }).waitFor();
 await pause(5200);
 await win.keyboard.press('Escape');
 await win.locator('.modal').waitFor({ state: 'detached' });

@@ -144,9 +144,10 @@ await win.setViewportSize({ width: W, height: H });
 await pause(500);
 
 // ---- The Export dialog, at rest and after a real website export ----
-const exportModal = win.getByRole('dialog', { name: 'Export your website' });
+const exportModal = win.getByRole('dialog', { name: 'Publish your website' });
 await win.locator('.export-btn').click();
 await exportModal.waitFor();
+await exportModal.getByRole('tab', { name: 'Export files' }).click();
 await pause(400);
 await shot('export-rest', '.modal [data-testid="export-health-summary"]', { area: 'modal', themes: LIGHT });
 const exportsDir = join(WORK, 'exports');

@@ -134,7 +134,7 @@ try {
 
   step('the website exported to a folder holds the edit');
   await menu('File', 'Export…');
-  await until('ui.context', { dialog: 'Export your website' });
+  await until('ui.context', { dialog: 'Publish your website' });
   await click((await find({ role: 'radio', name: 'Folder', scope: 'editor' })).ref);
   ok(await call('desktop.setAnswers', { answers: [{ dialog: 'open', selection: 'folder', paths: ['exports'] }] }), 'the folder chooser’s answer');
   await click((await find({ role: 'button', name: 'Website files, ready to upload', exact: false, scope: 'editor' })).ref);
@@ -155,7 +155,7 @@ try {
   await act('ui.press', { key: 'Escape' });
   await until('ui.context', { dialog: null });
   await menu('File', 'Export…');
-  await until('ui.context', { dialog: 'Export your website' });
+  await until('ui.context', { dialog: 'Publish your website' });
   ok(await call('desktop.setAnswers', { answers: [{ dialog: 'open', selection: 'folder', paths: [before.project.path] }] }), 'answering with the project’s own folder');
   await click((await find({ role: 'button', name: 'Website files, ready to upload', exact: false, scope: 'editor' })).ref);
   const refusedExport = await until('export.finished', {}, 60000);
@@ -178,7 +178,7 @@ try {
   assert.match(missing.message, /ui\.present did not hold/);
   assert.match(missing.details.pending, /no button "Publish to the Moon" is there/);
   assert.equal(missing.details.last.search.code, 'TARGET_NOT_FOUND');
-  assert.equal(missing.details.observation.context.dialog?.name, 'Export your website', 'the observation shows what was on screen');
+  assert.equal(missing.details.observation.context.dialog?.name, 'Publish your website', 'the observation shows what was on screen');
   failed(await call('ui.locate', { role: 'button', name: 'Publish to the Moon' }), 'TARGET_NOT_FOUND', 'looking it up');
   await until('ui.absent', { role: 'button', name: 'Publish to the Moon' });
   await act('ui.press', { key: 'Escape' });

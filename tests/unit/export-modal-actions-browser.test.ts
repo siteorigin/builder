@@ -35,7 +35,8 @@ const ENTRY = [
   `import { useStore } from ${renderer('store')};`,
   // The project, made here with the theme packs loaded (tests/unit/setup.ts), as a snapshot brings it.
   'const state = window.__project;',
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, unexported: window.__unexported, diagnostics: [] } }));",
+  // Opened on Export files unless a test asks for the dialog another way (#2497).
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: window.__ask ?? { kind: 'export', tab: 'files' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, unexported: window.__unexported, diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h(ExportModal), h(ConfirmHost))));",
   // What the dialog hands over to, for a test to read: the dialog itself stays drawn.
   'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__rightTab = s.rightTab), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView })));',
@@ -265,6 +266,41 @@ const GIT_BRIDGE = `
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
 
+/**
+ * The bridge for Publish to web (#2497): Netlify connected, the project publishing to its site test-studio, and each
+ * publish held until the test settles it (window.__settlePublish). Every publish asked for, every Cancel publish, and
+ * every address opened are kept on window.__publishes and window.__calls; what is copied, on window.__copied. What the
+ * main process sends (a publish's stages) is sent by the test with window.__emit.
+ */
+const HOSTING_BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__binding = { id: 'hb_0123456789abcdef01234567', provider: 'netlify', accountId: 'acc-1', kind: 'site', siteId: 'site-1', siteName: 'test-studio', mode: 'static', receipt: null };
+  window.__connected = ['netlify'];
+  window.__publishes = [];
+  window.__calls = [];
+  window.__cancelAnswer = 'requested';
+  Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (text) => void (window.__copied = text) } });
+  const listeners = new Map();
+  const on = (channel, cb) => {
+    listeners.set(channel, [...(listeners.get(channel) ?? []), cb]);
+    return () => listeners.set(channel, (listeners.get(channel) ?? []).filter((f) => f !== cb));
+  };
+  window.__emit = (channel, payload) => (listeners.get(channel) ?? []).forEach((cb) => cb(payload));
+  const project = new Proxy({}, { get: (_, key) =>
+    key === 'hostingStatus' ? async () => ({ ok: true, connections: ['vercel', 'netlify', 'cloudflare'].map((provider) => ({ provider, available: true, connected: window.__connected.includes(provider), capabilities: { targets: provider === 'cloudflare' ? { pages: { modes: ['static'], env: false } } : { site: { modes: ['static', 'full'], env: true } } } })) })
+    : key === 'hostingBinding' ? async () => ({ ok: true, binding: window.__binding })
+    : key === 'hostingPublish' ? (request) => new Promise((resolve) => { window.__publishes.push(request); window.__settlePublish = resolve; })
+    : key === 'hostingCancel' ? async (id) => (window.__calls.push(['cancel', id]), window.__cancelAnswer)
+    : key === 'staticExportEndpoints' ? async () => ({ ok: true, routes: [] })
+    : key === 'reviewEditions' ? async () => []
+    : any('project.' + String(key)) });
+  const app = new Proxy({}, { get: (_, key) => (key === 'openExternal' ? async (url) => void window.__calls.push(['open', url]) : any('app.' + String(key))) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'app' ? app : key === 'on' ? on : key === 'then' ? undefined : any(String(key))) });
+`;
+
 /** The search audit with nothing to say, for the dialog alone. */
 const QUIET_SEO = 'export const auditForHealth = () => ({ ok: true, findings: [] });';
 
@@ -333,7 +369,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     return state;
   })();
 
-  const open = async (width: number, height: number, { quiet = false, bridge = BRIDGE, state, recent, unexported }: { quiet?: boolean; bridge?: string; state?: ProjectState; recent?: object[]; unexported?: object | null } = {}) => {
+  const open = async (width: number, height: number, { quiet = false, bridge = BRIDGE, state, recent, unexported, ask }: { quiet?: boolean; bridge?: string; state?: ProjectState; recent?: object[]; unexported?: object | null; ask?: object } = {}) => {
     page = await (await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -342,10 +378,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: (quiet ? quietBuilt : built).script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: (quiet ? quietBuilt : built).styles });
       if (path === '/ui-font.woff2') return route.fulfill({ contentType: 'font/woff2', body: UI_FONT });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css">${UI_FONT_CSS}<body><div id="root"></div><script>${bridge}window.__project = ${state ? JSON.stringify(state).replace(/</g, '\\u003c') : quiet ? quietProject : project}; window.__recent = ${recent ? JSON.stringify(recent).replace(/</g, '\\u003c') : quiet ? history : '[]'}; window.__unexported = ${unexported !== undefined ? JSON.stringify(unexported).replace(/</g, '\\u003c') : 'undefined'};</script><script src="/app.js"></script>` });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css">${UI_FONT_CSS}<body><div id="root"></div><script>${bridge}window.__project = ${state ? JSON.stringify(state).replace(/</g, '\\u003c') : quiet ? quietProject : project}; window.__recent = ${recent ? JSON.stringify(recent).replace(/</g, '\\u003c') : quiet ? history : '[]'}; window.__unexported = ${unexported !== undefined ? JSON.stringify(unexported).replace(/</g, '\\u003c') : 'undefined'}; window.__ask = ${ask ? JSON.stringify(ask) : 'undefined'};</script><script src="/app.js"></script>` });
     });
     await page.goto(`${SITE}/`);
-    await page.locator('.export-card').first().waitFor();
+    await page.locator(ask ? '[role="tablist"]' : '.export-card').first().waitFor();
     await page.evaluate(`document.fonts.load("16px 'Test UI'").then(() => document.fonts.ready).then(() => true)`);
     // The dialog pops in: measured once it is where it stays.
     await page.waitForFunction('document.getAnimations().every((a) => a.playState !== "running")');
@@ -1370,7 +1406,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
   });
 
   it('connects a Git repository to a chosen branch, says what the branch holds, and publishes after the edits land (#2289)', async () => {
-    await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE });
+    // Publishing to a Git repository sits on Publish to web, with the hosts (#2497).
+    await open(1100, 900, { quiet: true, bridge: GIT_BRIDGE, ask: { kind: 'export' } });
     await page.getByRole('button', { name: 'Publish to a Git repository' }).click();
     const section = page.getByTestId('git-publish');
     await expect.poll(() => page.evaluate('window.__calls')).toEqual([['status']]);
@@ -1408,7 +1445,8 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await page.keyboard.press('Escape');
     // Free again at once, though the edits are still being saved.
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Publishing was stopped, so nothing was sent.');
-    expect(await page.locator('.export-card').first().getAttribute('aria-disabled')).not.toBe('true');
+    // The other tab, and the exports on it, can be chosen again (#2497).
+    expect(await page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-disabled')).toBeNull();
     // Published again before those edits land: only this publish is asked for, never the one stopped.
     await section.getByRole('button', { name: 'Publish', exact: true }).click();
     await held.evaluate((f: () => void) => f());
@@ -1422,7 +1460,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     await expect.poll(() => section.locator('.git-publish-hint').innerText()).toContain('Preparing the publication');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([]);
     // Everything else in the dialog waits for it.
-    expect(await page.locator('.export-card').first().getAttribute('aria-disabled')).toBe('true');
+    expect(await page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-disabled')).toBe('true');
     await release.evaluate((f: () => void) => f());
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Published to “main” (c0ffee1).');
     expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish')).toEqual([['publish', { bindingId: 'rb_0123456789abcdef01234567', opening: 'w1' }]]);
@@ -1450,5 +1488,247 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await page.getByRole('button', { name: 'Client review pages' }).getAttribute('aria-expanded')).toBe('true');
     await page.evaluate(`window.__settle({ ok: false, message: 'The website no longer has a page at /about/ to capture.' })`);
     await expect.poll(() => page.locator('.client-review-outcome[role="alert"]').innerText()).toContain('no longer has a page at /about/');
+  });
+});
+
+describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#2497)', { timeout: 60_000 }, () => {
+  let browser: Browser;
+  let built: { script: string; styles: string };
+  let page: Page;
+  let errors: string[];
+  const RECEIPT = { url: 'https://test-studio.netlify.app', revision: 7, publishedAt: '2026-11-30T09:00:00.000Z', deployId: 'dep-2', kind: 'site', mode: 'static' };
+
+  beforeAll(async () => {
+    [built, browser] = await Promise.all([bundle(true), chromium.launch({ headless: true })]);
+  }, 180_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+  afterEach(async () => {
+    await page.context().close();
+    expect(errors).toEqual([]);
+  });
+
+  const blank = () => createStarterState('blank', 'Test Studio', false);
+  const open = async ({ state = blank(), ask = { kind: 'export' }, bridge = HOSTING_BRIDGE, setup = '' }: { state?: ProjectState; ask?: object; bridge?: string; setup?: string } = {}) => {
+    page = await (await browser.newContext({ viewport: { width: 1100, height: 900 }, reducedMotion: 'reduce' })).newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: built.script });
+      if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: built.styles });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css"><body><div id="root"></div><script>${bridge}${setup}window.__project = ${JSON.stringify(state).replace(/</g, '\\u003c')}; window.__recent = []; window.__ask = ${JSON.stringify(ask)};</script><script src="/app.js"></script>` });
+    });
+    await page.goto(`${SITE}/`);
+    await page.getByRole('tablist', { name: 'Publish your website' }).waitFor();
+  };
+  const tab = (name: string) => page.getByRole('tab', { name });
+  const banner = () => page.locator('.export-progress').innerText();
+  const publishButton = () => page.getByTestId('publish-target').getByRole('button', { name: 'Publish' });
+  /** The publish asked for last: its ID is what its stages and Cancel publish carry. */
+  const lastPublish = () => page.evaluate<{ bindingId: string; mode: string; id: string; published?: string[] }>('window.__publishes.at(-1)');
+
+  it('opens a static website on Publish to web, with the readiness checks shared by both tabs and no hosting notice', async () => {
+    await open({ state: createStarterState('business', 'Test Studio', false) });
+    expect(await page.getByRole('dialog', { name: 'Publish your website' }).count()).toBe(1);
+    expect(await tab('Publish to web').getAttribute('aria-selected')).toBe('true');
+    expect(await tab('Export files').getAttribute('aria-selected')).toBe('false');
+    expect(await page.locator('body').innerText()).not.toContain('SiteOrigin Hosting');
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('Publishes to test-studio on Netlify');
+    // The starter's sample contact details are a readiness check: shown above the tabs, whichever is open.
+    const contacts = page.getByTestId('publish-readiness').getByTestId('export-sample-contacts');
+    expect(await contacts.isVisible()).toBe(true);
+    // Neither export card is offered on Publish to web; both are on Export files, unchanged.
+    expect(await page.locator('.export-card').count()).toBe(0);
+    await tab('Export files').click();
+    expect(await tab('Export files').getAttribute('aria-selected')).toBe('true');
+    expect(await page.locator('.export-card').count()).toBe(2);
+    expect(await contacts.isVisible()).toBe(true);
+    expect(await page.getByTestId('publish-target').isVisible()).toBe(false);
+    // The arrow keys move between the tabs, as a tab list's do.
+    await tab('Export files').focus();
+    await page.keyboard.press('ArrowLeft');
+    await expect.poll(() => tab('Publish to web').getAttribute('aria-selected')).toBe('true');
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Publish to web');
+  });
+
+  it('says how a publish goes, locks the tabs while it runs, and calls it off with Escape', async () => {
+    await open();
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    const asked = await lastPublish();
+    expect(asked.bindingId).toBe('hb_0123456789abcdef01234567');
+    // A static site, the only way the shell publishes (#2521 brings the full site's choice).
+    expect(asked.mode).toBe('static');
+    expect(asked.published).toEqual(expect.arrayContaining([expect.any(String)]));
+    expect(await banner()).toContain('Preparing your website…');
+    await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(asked.id)}, stage: 'upload', done: 2, total: 5 })`);
+    await expect.poll(banner).toContain('Uploading to Netlify…');
+    expect(await banner()).toContain('2 of 5 files sent');
+    // Only this publish's stages: another one's says nothing here.
+    await page.evaluate(`window.__emit('hosting:progress', { id: 'someone-else', stage: 'build' })`);
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))');
+    expect(await banner()).toContain('Uploading to Netlify…');
+    expect(await page.locator('.export-progress').getAttribute('data-publish-stage')).toBe('upload');
+    // Neither a click nor a key changes the tab while it runs.
+    await tab('Export files').click({ force: true });
+    expect(await tab('Publish to web').getAttribute('aria-selected')).toBe('true');
+    expect(await tab('Export files').getAttribute('aria-disabled')).toBe('true');
+    await tab('Publish to web').focus();
+    await page.keyboard.press('ArrowRight');
+    expect(await tab('Publish to web').getAttribute('aria-selected')).toBe('true');
+    expect(await page.locator('.modal-foot').getByRole('button', { name: 'Close' }).count()).toBe(0);
+    // Escape calls it off, by its ID, and the dialog stays.
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.evaluate('window.__calls')).toEqual([['cancel', asked.id]]);
+    await expect.poll(banner).toContain('Canceling the publish…');
+    expect(await page.locator('.modal-foot').getByRole('button', { name: 'Cancel publish' }).getAttribute('aria-disabled')).toBe('true');
+    expect(await page.getByRole('dialog', { name: 'Publish your website' }).isVisible()).toBe(true);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'cancelled', message: 'Publishing was canceled before the new version went live. The site at the host is unchanged.', warnings: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('cancelled');
+    expect(await outcome.innerText()).toContain('The site at the host is unchanged.');
+    await expect.poll(() => page.evaluate(`document.activeElement?.dataset.testid`)).toBe('publish-outcome');
+    expect(await banner()).toBe('');
+    // Both tabs can be chosen again.
+    expect(await tab('Export files').getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('shows the live address when it went live, to open or copy', async () => {
+    await open();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__binding = { ...window.__binding, receipt: ${JSON.stringify(RECEIPT)} }`);
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('live');
+    expect(await outcome.innerText()).toContain('Your website is live on Netlify.');
+    expect(await outcome.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
+    // The result is the receipt shown: the target's own copy of it is not drawn twice.
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('revision 7');
+    expect(await page.getByTestId('publish-receipt').count()).toBe(1);
+    await outcome.getByRole('button', { name: 'Open live site' }).click();
+    await expect.poll(() => page.evaluate('window.__calls')).toEqual([['open', RECEIPT.url]]);
+    await outcome.getByRole('button', { name: 'Copy URL' }).click();
+    await expect.poll(() => page.evaluate('window.__copied')).toBe(RECEIPT.url);
+    expect(await outcome.innerText()).toContain('Copied to the clipboard.');
+  });
+
+  it('shows the last receipt kept with the target when the dialog opens', async () => {
+    await open({ setup: `window.__binding = { ...window.__binding, receipt: ${JSON.stringify(RECEIPT)} };` });
+    const receipt = page.getByTestId('publish-target').getByTestId('publish-receipt');
+    await expect.poll(() => receipt.count()).toBe(1);
+    expect(await receipt.getByTestId('publish-receipt-url').innerText()).toBe(RECEIPT.url);
+    await receipt.getByRole('button', { name: 'Open live site' }).click();
+    await expect.poll(() => page.evaluate('window.__calls')).toEqual([['open', RECEIPT.url]]);
+  });
+
+  it('keeps Cancel publish unavailable once the host has the new version, and ends as the publish does', async () => {
+    await open({ setup: "window.__cancelAnswer = 'too-late';" });
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    const asked = await lastPublish();
+    const stop = page.locator('.modal-foot').getByRole('button', { name: 'Cancel publish' });
+    await stop.click();
+    await expect.poll(() => page.evaluate('window.__calls')).toEqual([['cancel', asked.id]]);
+    // Too late to call it off: the button stays unavailable, and Escape asks nothing more.
+    await expect.poll(() => stop.getAttribute('aria-disabled')).toBe('true');
+    await page.keyboard.press('Escape');
+    expect(await page.evaluate('window.__calls.length')).toBe(1);
+    // The reply alone says it is being recorded, before its stage arrives.
+    await expect.poll(banner).toContain('Recording the new version…');
+    await page.evaluate(`window.__emit('hosting:progress', { id: ${JSON.stringify(asked.id)}, stage: 'finalize' })`);
+    await expect.poll(banner).toContain('Recording the new version…');
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [] })`);
+    await expect.poll(() => page.getByTestId('publish-outcome').getAttribute('data-outcome')).toBe('live');
+  });
+
+  it('calls off a publish when another project opens, and says nothing of it after', async () => {
+    await open();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    const asked = await lastPublish();
+    await page.evaluate(`window.__setOpening('w2')`);
+    await expect.poll(() => page.evaluate('window.__calls')).toEqual([['cancel', asked.id]]);
+    await expect.poll(banner).toBe('');
+    // Its answer, when it comes, is for a project no longer open here.
+    await page.evaluate(`window.__settlePublish({ ok: true, receipt: ${JSON.stringify(RECEIPT)}, receiptSaved: true, warnings: [], notes: [] })`);
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50)))');
+    expect(await page.getByTestId('publish-outcome').count()).toBe(0);
+  });
+
+  it('says a publish failed, with what the host said', async () => {
+    await open();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate(`window.__settlePublish({ ok: false, code: 'outcome-unknown', message: 'Publishing stopped during the upload, so the host may or may not have the new version.', warnings: [] })`);
+    const outcome = page.getByTestId('publish-outcome');
+    await expect.poll(() => outcome.getAttribute('data-outcome')).toBe('outcome-unknown');
+    expect(await outcome.getAttribute('role')).toBe('alert');
+    expect(await outcome.innerText()).toContain('may or may not have the new version');
+  });
+
+  it('holds Publish back while a link to a draft stops the website, saying why', async () => {
+    const start = blank();
+    const home = { kind: 'page' as const, id: start.site.homePageId };
+    const { state } = applyOperations(start, [
+      { type: 'page.create', pageId: 'pg_plan', title: 'Internal bridge plan', route: '/bridge-plan/' },
+      { type: 'page.update', pageId: 'pg_plan', draft: true },
+      { type: 'node.insert', newNodeId: 'n_plan', owner: home, parentId: null, componentId: 'cta.banner' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLabel', value: 'Bridge plan' },
+      { type: 'instance.setProp', owner: home, nodeId: 'n_plan', prop: 'primaryLink', value: { type: 'page', target: 'pg_plan' } }
+    ] as EditOperation[]);
+    await open({ state });
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+    expect((await publishButton().getAttribute('aria-describedby'))?.split(' ')).toContain('export-draft-links-summary');
+    expect(await page.locator('#export-draft-links-summary').count()).toBe(1);
+    await publishButton().click({ force: true });
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+  });
+
+  it('opens a Node.js server on Export files, and Publish to web says to export it', async () => {
+    const start = blank();
+    await open({ state: { ...start, site: { ...start.site, deployTarget: 'node' } } });
+    expect(await tab('Export files').getAttribute('aria-selected')).toBe('true');
+    expect(await page.locator('.export-card:not(.secondary)').innerText()).toContain('Node.js server, ready to run');
+    await tab('Publish to web').click();
+    const note = page.getByTestId('publish-node');
+    expect(await note.innerText()).toContain('This website runs as a Node.js server.');
+    expect(await page.getByTestId('publish-target').count()).toBe(0);
+    await note.getByRole('button', { name: 'Go to Export files' }).click();
+    await expect.poll(() => tab('Export files').getAttribute('aria-selected')).toBe('true');
+    await expect.poll(() => page.evaluate('document.activeElement?.textContent')).toBe('Export files');
+  });
+
+  it('opens on Export files when asked for Client review pages, or for the files', async () => {
+    await open({ ask: { kind: 'export', section: 'review' } });
+    expect(await tab('Export files').getAttribute('aria-selected')).toBe('true');
+    expect(await page.getByRole('button', { name: 'Client review pages' }).getAttribute('aria-expanded')).toBe('true');
+    await page.context().close();
+    await open({ ask: { kind: 'export', tab: 'files' } });
+    expect(await tab('Export files').getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('never publishes to a target chosen for a full site, and says why', async () => {
+    await open({ setup: "window.__binding = { ...window.__binding, mode: 'full' };" });
+    await expect.poll(() => page.getByTestId('publish-target').innerText()).toContain('chosen for a full site');
+    expect(await publishButton().getAttribute('aria-disabled')).toBe('true');
+    await publishButton().click({ force: true });
+    expect(await page.evaluate('window.__publishes.length')).toBe(0);
+  });
+
+  it('lists every host with its connection, and a host not set up yet says so', async () => {
+    await open({ setup: 'window.__binding = null;' });
+    const hosts = page.getByTestId('publish-hosts');
+    await expect.poll(() => hosts.innerText()).toContain('Choose a host');
+    expect(await hosts.getByRole('radio').allInnerTexts()).toEqual(['Vercel', 'Netlify', 'Cloudflare Pages']);
+    // The connected host is shown first.
+    await expect.poll(() => page.getByTestId('publish-host').getAttribute('data-host')).toBe('netlify');
+    expect(await page.getByTestId('publish-host').innerText()).toContain('Connected.');
+    await hosts.getByRole('radio', { name: 'Vercel' }).click();
+    expect(await page.getByTestId('publish-host').innerText()).toContain('Not connected.');
+    expect(await page.getByTestId('publish-target').count()).toBe(0);
   });
 });

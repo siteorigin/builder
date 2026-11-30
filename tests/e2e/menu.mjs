@@ -87,7 +87,7 @@ const expectProjectItems = async (enabled, where) => {
   });
 };
 const newProjectDialog = () => win.getByRole('dialog', { name: 'New project' });
-const exportDialog = () => win.getByRole('dialog', { name: 'Export your website' });
+const exportDialog = () => win.getByRole('dialog', { name: 'Publish your website' });
 async function dismiss(dialog) {
   await win.keyboard.press('Escape');
   await dialog.waitFor({ state: 'detached' });
@@ -97,7 +97,9 @@ step('the File menu keeps its shortcuts');
 const items = await fileMenu();
 assert.equal(items['New Project…'].accelerator, 'CmdOrCtrl+Shift+N');
 assert.equal(items['Open Project…'].accelerator, 'CmdOrCtrl+O');
-assert.equal(items['Export…'].accelerator, 'CmdOrCtrl+E');
+// The toolbar's Publish and File > Publish… share the shortcut; File > Export… opens the dialog on Export files (#2497).
+assert.equal(items['Publish…'].accelerator, 'CmdOrCtrl+E');
+assert.equal(items['Export…'].accelerator ?? null, null);
 assert.equal(items['Close Project'].accelerator, 'CmdOrCtrl+Shift+W');
 
 /** Settings… is in the app menu on macOS and in the File menu elsewhere. */
@@ -196,6 +198,12 @@ await win.evaluate(() => window.builder.app.setSettings({ developerMode: false }
 await eventually(async () => assert.deepEqual(await developerItems(), [], 'turning Developer mode off takes them away again'));
 await choose('Export…');
 await exportDialog().waitFor();
+assert.equal(await exportDialog().getByRole('tab', { name: 'Export files' }).getAttribute('aria-selected'), 'true', 'Export… opens on Export files');
+await dismiss(exportDialog());
+// Publish… is the toolbar's Publish: a static site's dialog opens on Publish to web (#2497).
+await choose('Publish…');
+await exportDialog().waitFor();
+assert.equal(await exportDialog().getByRole('tab', { name: 'Publish to web' }).getAttribute('aria-selected'), 'true', 'Publish… opens on Publish to web');
 await dismiss(exportDialog());
 await choose('Close Project');
 await win.waitForSelector('.welcome');

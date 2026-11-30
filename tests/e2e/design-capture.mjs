@@ -296,7 +296,7 @@ await shot('settings-ai', '.modal');
 }
 if (await win.locator('.modal').count()) await closeModal();
 
-await win.getByRole('button', { name: 'Export', exact: true }).click();
+await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await pause(300);
 await shot('export', '.modal');
 await closeModal();

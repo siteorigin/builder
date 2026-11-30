@@ -609,7 +609,8 @@ export function Tabs<T extends string>({
   keepMounted = false,
   panelClassName,
   panelStyle,
-  panelsStyle
+  panelsStyle,
+  disabled = false
 }: {
   value: T;
   options: Array<{ value: T; label: ReactNode; icon?: ReactNode; extra?: ReactNode; panel: () => ReactNode }>;
@@ -622,9 +623,12 @@ export function Tabs<T extends string>({
   panelStyle?: React.CSSProperties;
   /** When set, the panels are wrapped in one element with this style. */
   panelsStyle?: React.CSSProperties;
+  /** No other tab can be chosen, by pointer or key, while the shown one is busy: its tab keeps its place in the tab order. */
+  disabled?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const move = (e: React.KeyboardEvent) => {
+    if (disabled) return;
     const i = options.findIndex((o) => o.value === value);
     const n = e.key === 'ArrowRight' ? i + 1 : e.key === 'ArrowLeft' ? i - 1 : e.key === 'Home' ? 0 : e.key === 'End' ? options.length - 1 : null;
     if (n === null) return;
@@ -642,7 +646,7 @@ export function Tabs<T extends string>({
     <>
       <div ref={ref} className={className} role="tablist" aria-label={label} onKeyDown={move}>
         {options.map((o) => (
-          <button key={o.value} id={`${idBase}-tab-${o.value}`} role="tab" className={className === 'tabs' ? 'tab' : 'dock-tab'} aria-selected={value === o.value} aria-controls={`${idBase}-panel-${o.value}`} tabIndex={value === o.value ? 0 : -1} onClick={() => onChange(o.value)}>
+          <button key={o.value} id={`${idBase}-tab-${o.value}`} role="tab" className={className === 'tabs' ? 'tab' : 'dock-tab'} aria-selected={value === o.value} aria-controls={`${idBase}-panel-${o.value}`} aria-disabled={(disabled && value !== o.value) || undefined} tabIndex={value === o.value ? 0 : -1} onClick={() => !disabled && onChange(o.value)}>
             {o.icon}
             {o.label}
             {o.extra}

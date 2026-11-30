@@ -47,7 +47,7 @@ export function shortcutReference(platform: string, askAi: string): ShortcutGrou
         row('Undo', ['⌘Z']),
         // As the Edit menu names it on each platform.
         row('Redo', [platform === 'win32' ? '⌘Y' : '⇧⌘Z']),
-        row('Export', ['⌘E']),
+        row('Publish', ['⌘E']),
         row('New project', ['⇧⌘N']),
         row('Open project', ['⌘O']),
         row('Close project', ['⇧⌘W'])

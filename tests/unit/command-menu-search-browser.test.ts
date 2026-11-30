@@ -183,8 +183,16 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
     expect((await pick('Broken links')).modal).toEqual({ kind: 'health' });
   });
 
-  it('"Client review" opens Export with Client review pages unfolded and focused', async () => {
+  // The primary action reads Publish (#2497): either word finds it, as does the shortcut's old name.
+  it.each(['Publish', 'Export', 'Deploy'])('"%s" opens the Publish dialog', async (query) => {
+    expect((await pick(query)).modal).toEqual({ kind: 'export' });
+    await expect.poll(() => page.getByRole('dialog', { name: 'Publish your website' }).count()).toBe(1);
+    expect(errors).toEqual([]);
+  });
+
+  it('"Client review" opens Publish on Export files, with Client review pages unfolded and focused', async () => {
     expect((await pick('Client review')).modal).toEqual({ kind: 'export', section: 'review' });
+    await expect.poll(() => page.getByRole('tab', { name: 'Export files' }).getAttribute('aria-selected')).toBe('true');
     const toggle = page.locator('.client-review-toggle');
     await expect.poll(() => toggle.getAttribute('aria-expanded')).toBe('true');
     await expect.poll(() => page.evaluate('document.activeElement?.classList.contains("client-review-toggle")')).toBe(true);
@@ -199,8 +207,8 @@ describe.skipIf(!browserInstalled)('Command menu search (#1809)', { timeout: 60_
 
   it('Export opened as usual keeps Client review pages folded', async () => {
     await page.evaluate('window.__reopen()');
-    await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('export or publish');
-    await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Export or publish your website');
+    await page.getByRole('combobox', { name: 'Search pages, sections, content and commands' }).fill('publish or export');
+    await expect.poll(() => page.locator('[role="option"][aria-selected="true"]').textContent()).toContain('Publish or export your website');
     await page.keyboard.press('Enter');
     await expect.poll(() => page.locator('.client-review-toggle').getAttribute('aria-expanded')).toBe('false');
     expect(errors).toEqual([]);

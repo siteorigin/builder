@@ -71,7 +71,7 @@ function go(id: FirstStepId) {
     leaveStudio();
     return setMode('preview');
   }
-  setState({ modal: { kind: 'export' } });
+  setState({ modal: { kind: 'export', tab: 'files' } });
 }
 
 /**

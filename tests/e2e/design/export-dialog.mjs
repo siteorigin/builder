@@ -29,7 +29,7 @@ const { app, win, errors } = await launch(WORK);
 await win.evaluate(() => window.builder.app.setSettings({ appearance: 'system', developerMode: true }));
 const pause = (ms) => win.waitForTimeout(ms);
 const written = [];
-const modal = win.getByRole('dialog', { name: 'Export your website' });
+const modal = win.getByRole('dialog', { name: 'Publish your website' });
 const websiteButton = modal.getByRole('button', { name: /Website files, ready to upload/ });
 
 /** The dialog with a margin of the window around it, so its edge and shadow read. */
@@ -62,6 +62,7 @@ async function shot(state, check, themes = BOTH, { full = false, keepPointer = f
 async function openDialog() {
   await win.locator('.export-btn').click();
   await modal.waitFor();
+  await modal.getByRole('tab', { name: 'Export files' }).click();
   await pause(260);
 }
 async function closeDialog() {
