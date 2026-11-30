@@ -101,7 +101,7 @@ function iconFed(state: ProjectState, def: ComponentDefinition | undefined): Ico
 
 /** The fields of a list or object property that are icons, of their own type or as its design shows them. */
 const iconFieldNames = (schema: PropSchema | undefined, fed?: ReadonlySet<string>): string[] =>
-  schema && (schema.type === 'list' || schema.type === 'object') ? Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => (fs?.type === 'icon' || fed?.has(f) ? [f] : [])) : [];
+  schema && (schema.type === 'list' || schema.type === 'object') ? Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => (record(fs) && (fs.type === 'icon' || fed?.has(f)) ? [f] : [])) : [];
 
 /** Whether a property is an icon, of its own type or as its design shows it. */
 const isIconProp = (schema: PropSchema | undefined, prop: string, fed: IconFed) => !!schema && (schema.type === 'icon' || ((schema.type === 'string' || schema.type === 'enum') && fed.props.has(prop)));

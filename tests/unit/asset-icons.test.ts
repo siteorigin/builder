@@ -171,6 +171,11 @@ describe('the uses of an SVG shown as an icon', () => {
     expect(assetUsages(bound).a_other ?? 0).toBe(0);
     expect(imageUseRows(bound, 'a_mark').map((r) => r.prop)).toEqual(['label']);
     expect(() => apply(bound, [{ type: 'asset.remove', assetId: 'a_mark' }])).toThrow(/used 1 time/);
+    // A field schema a hand edit left empty is no icon, and counting never trips on it.
+    const damaged = structuredClone(bound);
+    damaged.components[defId].properties.items = { type: 'list', label: 'Items', itemLabel: 'Item', fields: { icon: null }, default: [{ id: 'i1', icon: MARK }] } as never;
+    Object.assign(damaged.components[defId].tree!.nodes, { n_rep: { id: 'n_rep', kind: 'repeat', list: 'items', children: ['n_ic2'] }, n_ic2: { id: 'n_ic2', kind: 'icon', icon: { $item: 'icon' } } });
+    expect(() => assetUsages(damaged)).not.toThrow();
   });
 
   it('is not removed, nor relinked to a picture that is no SVG, while it is an icon', () => {
@@ -311,6 +316,8 @@ describe('publishing an SVG icon', () => {
       const kept = Object.keys((await libraryAsShipped(dir, coded)).assets.assets);
       expect(kept).toContain('a_other');
       expect(kept).not.toContain('a_mark');
+      // Code inside a document's JSON, its quotes escaped, names one too.
+      expect(Object.keys((await libraryAsShipped(dir, { ...site().s, site: { ...site().s.site, name: '<SoIcon name="asset:a_other" />' } })).assets.assets)).toContain('a_other');
       // Words that mention one name nothing.
       const { s: start, home } = site();
       const prose = insert(start, home, { primitive: 'heading', text: 'Our mark is asset:a_mark here' }).s;

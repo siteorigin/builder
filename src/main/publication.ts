@@ -65,8 +65,11 @@ import {
   withheldStaticFiles
 } from './export';
 
-/** Whether a text names library asset `id` as an icon (#2112): `asset:<id>` as a whole string, in any quotes (code writes it in any). */
-const namesSvgIcon = (text: string, id: string) => ['"', "'", '`'].some((q) => text.includes(`${q}${assetIconValue(id)}${q}`));
+/**
+ * Whether a text names library asset `id` as an icon (#2112): `asset:<id>` as a whole string, in any quotes (code writes
+ * it in any), its closing quote escaped too where code sits inside a document's JSON.
+ */
+const namesSvgIcon = (text: string, id: string) => ['"', "'", '`'].some((q) => text.includes(`${q}${assetIconValue(id)}${q}`) || text.includes(`${q}${assetIconValue(id)}\\${q}`));
 
 /** The publication's history in the versions repository: a branch of its own, never one with a saved version in it. */
 export { PUBLISH_BRANCH };
