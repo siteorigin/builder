@@ -8940,3 +8940,15 @@ describe('a code component open in Component Studio, edited from Chat (#1410)', 
     expect(await removing.send('Change it', { pageId: home.id, pageTitle: 'Home', selection: null, selectionLabel: null, component: { id: note, name: 'Note' }, viewport: 1280 })).toMatchObject({ ok: false, message: expect.stringMatching(/Note is no longer in the site/) });
   });
 });
+
+describe('blocks in the page tool (#2033)', () => {
+  it('types blocks in slots, and says so, only for a request that calls for them', async () => {
+    for (const [ask, typed] of [['Add a callout to the about page', true], ['Add a pricing section to the about page', false]] as const) {
+      const { run, adapter } = await setup([() => finish('Done.')]);
+      await run(ask);
+      const upsert = adapter.requests[0].tools.find((t) => t.name === 'upsert_page_with_sections')!;
+      expect(JSON.stringify(upsert.parameters).includes('"slots"'), ask).toBe(typed);
+      expect(adapter.requests[0].system.includes('upsert_page_with_sections places it in a section\'s slots'), ask).toBe(typed);
+    }
+  });
+});

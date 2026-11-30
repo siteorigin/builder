@@ -559,6 +559,7 @@ describe('the loaded context window', () => {
     server.script(textReply('Hello.'));
     await run('Hi');
     expect(chatPosts()[0].body.max_tokens).toBeLessThan(DEFAULT_LOCAL_PROFILE.maxOutput);
+    expect(estimateOf(chatPosts()[0].body) + chatPosts()[0].body.max_tokens).toBeLessThanOrEqual(17_408);
   });
 
   it('summarises the earlier messages, rather than refusing, when they are what no longer fit', async () => {

@@ -6,8 +6,8 @@
 import { axesOf, findVariant, variantOptions } from '@shared/variants';
 import { propBindingValue } from '@shared/bindings';
 import { z } from 'zod';
-import type { ComponentDefinition, Condition, ImageValue, InstanceNode, ListItem, LinkValue, PageDoc, ProjectState, PropSchema, ScalarPropSchema, VariantAxis } from '@shared/types';
-import { conditionHolds, conditionRef, stateInitial } from '@shared/types';
+import type { ComponentDefinition, Condition, GraphNode, ImageValue, InstanceNode, ListItem, LinkValue, PageDoc, ProjectState, PropSchema, ScalarPropSchema, SlotDef, VariantAxis } from '@shared/types';
+import { conditionHolds, conditionRef, slotChildren, stateInitial } from '@shared/types';
 import { effectiveItem, followsPage, teaserFields } from '@shared/page-teasers';
 import { STRUCTURED_DATA_PATCH_BRIEF, type EditOperation } from '@shared/ops';
 import { normalizeRoute, validateRoute } from '@shared/routes';
@@ -21,6 +21,8 @@ import { hasCollections, listsEntries } from '@shared/entry-feed';
 import { FORM_SERVICES, readsFormServices } from '@shared/form-contract';
 import { applyOperation } from '@engine/apply';
 import { headerMenuSlot, itemLinkPairs, menuRoom, shellMenu } from '@engine/tree';
+import { definitionRole } from '@engine/insert-role';
+import { slotAccepts, slotDeclProblem, takesComponent } from '@engine/slots';
 import { followText, joinedLines } from '@shared/contact-links';
 import { normalizeProp, normalizeScalar } from '@engine/values';
 import { compactPropsSchema, IMAGE_SCHEMA, REQUIRED_IMAGE_SCHEMA, type JsonSchema } from './propschema';
@@ -30,12 +32,34 @@ import { PLACEMENT_ARGS, PLACEMENT_LIST, PLACEMENT_LIST_SCHEMA, placementFields,
 
 const MAX_SECTIONS = 16;
 
+const MAX_BLOCKS = 12;
+
+const VARIANTS_ARG = z.record(z.string(), z.string()).optional().describe('Options by axis, such as { "tone": "muted", "layout": "two-columns" }. Axes left out keep their choice.');
+
+/**
+ * A block (a feature card, a callout, a signup form) placed in one of a section's slots. Other keys are kept for the
+ * page check to refuse with their path, so the call's draft is kept for a repair like any other problem in it.
+ */
+export const BLOCK_ARGS = z
+  .object({
+    componentId: z.string().min(1),
+    variant: z.string().optional(),
+    variants: VARIANTS_ARG,
+    props: z.record(z.string(), z.unknown()).optional()
+  })
+  .loose();
+export type BlockInput = z.infer<typeof BLOCK_ARGS>;
+const BLOCK_KEYS = new Set(['componentId', 'variant', 'variants', 'props']);
+
+const SLOTS_DESCRIPTION = 'For a section with slots, such as layout.section ("content") or layout.split ("primary", "secondary"): the blocks in each slot, in order. A slot sent sets its blocks: one of the same componentId is updated in place, others are added, and blocks left out go. Slots left out keep what they hold.';
+
 export const SECTION_ARGS = z.object({
   componentId: z.string().min(1),
   index: z.number().int().min(0).optional().describe('With repair: the section index the error named.'),
   variant: z.string().optional(),
-  variants: z.record(z.string(), z.string()).optional().describe('Options by axis, such as { "tone": "muted", "layout": "two-columns" }. Axes left out keep their choice.'),
+  variants: VARIANTS_ARG,
   props: z.record(z.string(), z.unknown()).optional(),
+  slots: z.record(z.string(), z.array(BLOCK_ARGS).max(MAX_BLOCKS)).optional().describe(SLOTS_DESCRIPTION),
   /** Its anchor, entrance and form tool, from the call's placements: kept with the section, so a draft holds them for a repair. */
   placement: z.object(PLACEMENT_ARGS).optional()
 });
@@ -121,11 +145,23 @@ export const UPSERT_ARGS = z.object({
 });
 export type UpsertArgs = z.infer<typeof UPSERT_ARGS>;
 
-export const UPSERT_DESCRIPTION =
-  'Create or update a whole page in one call, top to bottom; addToHeaderNav / addToFooterNav ask for its menu links. No page IDs or revisions needed. From copy or notes the user supplies, put every block of it, in reading order, in the section that fits it, keeping its wording, figures, lists, quotes and links, add nothing the copy does not call for, and set or clear each sample text the section shows so only the supplied copy remains. On an existing page, a section with the same componentId is updated in place (props you omit keep their value; a list you send sets its items and their order, and an item keeps the fields you omit when it has its id from read_page, or no id and the same name or title as exactly one existing item); other existing sections stay unless removeOtherSections is true. Pass it when a draft of the whole page replaces a title-only introduction or starter sample sections, or when the user asks to replace the page; never to add to a page, and keep sections the author wrote otherwise. Internal links may use the route of a page you have not built yet; they connect when that page is created. placements sets sections\' anchors (#id), entrances and forms\' WebMCP tools by index; "" clears. If a section is invalid, nothing is applied and the error names the section and field: call again with repair: true and only that section, with its index.';
+const UPSERT_HEAD =
+  'Create or update a whole page in one call, top to bottom; addToHeaderNav / addToFooterNav ask for its menu links. No page IDs or revisions needed. From copy or notes the user supplies, put every block of it, in reading order, in the section that fits it, keeping its wording, figures, lists, quotes and links, add nothing the copy does not call for, and set or clear each sample text the section shows so only the supplied copy remains. On an existing page, a section with the same componentId is updated in place (props you omit keep their value; a list you send sets its items and their order, and an item keeps the fields you omit when it has its id from read_page, or no id and the same name or title as exactly one existing item); other existing sections stay unless removeOtherSections is true. Pass it when a draft of the whole page replaces a title-only introduction or starter sample sections, or when the user asks to replace the page; never to add to a page, and keep sections the author wrote otherwise.';
+const UPSERT_TAIL =
+  'Internal links may use the route of a page you have not built yet; they connect when that page is created. placements sets sections\' anchors (#id), entrances and forms\' WebMCP tools by index; "" clears. If a section is invalid, nothing is applied and the error names the section and field: call again with repair: true and only that section, with its index.';
+/** How a call places blocks in a section's slots: told only to a run whose tool offers them (see upsertToolSchema). */
+const UPSERT_BLOCKS =
+  'A block (a feature card, a callout, key facts, a signup form) is never one of the sections: it goes in the slots of a section that has them, such as { "componentId": "layout.section", "slots": { "content": [{ "componentId": "block.facts", "props": { ... } }] } }; a slot sent sets its blocks, and slots left out keep theirs.';
 
-export const UPSERT_BRIEF =
-  'Create or update a whole page with all its sections; no page IDs or revisions. Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author\'s own unless asked. Links may use routes of pages not built yet. A contact form reads formName only when provider is "netlify": leave it out otherwise. placements: a section\'s anchor, appear, webmcp fields by index. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave; steps replaces the whole list.';
+export const UPSERT_DESCRIPTION = `${UPSERT_HEAD} ${UPSERT_TAIL}`;
+export const UPSERT_BLOCKS_DESCRIPTION = `${UPSERT_HEAD} ${UPSERT_BLOCKS} ${UPSERT_TAIL}`;
+
+const UPSERT_BRIEF_HEAD =
+  'Create or update a whole page with all its sections; no page IDs or revisions. Supplied copy: each block in order in a fitting section, kept word for word unless asked to edit, nothing added, sample text cleared. On an existing page a section with the same componentId is updated in place: omitted props keep their value, a list you send sets its items and their order, and an item keeps omitted fields when it has its id from read_page, or no id and the same name or title as exactly one existing item. Other sections stay unless removeOtherSections is true: for a whole-page draft over a title-only introduction or starter samples, never to add to a page or over the author\'s own unless asked.';
+const UPSERT_BRIEF_TAIL =
+  'Links may use routes of pages not built yet. A contact form reads formName only when provider is "netlify": leave it out otherwise. placements: a section\'s anchor, appear, webmcp fields by index. If a section is invalid nothing is applied: call again with repair: true and only that section, with its index. structuredData only from facts the author gave; steps replaces the whole list.';
+export const UPSERT_BRIEF = `${UPSERT_BRIEF_HEAD} ${UPSERT_BRIEF_TAIL}`;
+export const UPSERT_BLOCKS_BRIEF = `${UPSERT_BRIEF_HEAD} Blocks (callout, key facts, signup) go in a section's slots, such as layout.section "content"; a slot sent sets them. ${UPSERT_BRIEF_TAIL}`;
 
 /** A link whose page does not exist yet. It connects as soon as a page takes that route. */
 export interface PendingLink {
@@ -156,6 +192,12 @@ export interface MacroMemory {
    * not built until the page is sent whole again.
    */
   outdated?: Set<string>;
+  /**
+   * Routes whose rejected draft a later call for the page replaced before it could be read (its arguments did not
+   * parse): it is never repaired, which would apply what that later call meant to change, but still counts as a page
+   * not built until the page is sent whole again.
+   */
+  replaced?: Set<string>;
 }
 
 export const newMacroMemory = (): MacroMemory => ({ drafts: new Map(), pendingLinks: [], replay: new Map() });
@@ -238,6 +280,55 @@ function sectionDefinition(state: ProjectState, id: string): { def: ComponentDef
   const own = Object.hasOwn(state.components, id) ? state.components[id] : undefined;
   if (own && own.owner === 'project' && own.category !== 'shell') return { def: own, ref: { definitionId: id } };
   return null;
+}
+
+/** The definition a slotted block's componentId names: a theme block, or a project component that inserts as an element. */
+function blockDefinition(state: ProjectState, id: string): { def: ComponentDefinition; ref: { componentId: string } | { definitionId: string } } | null {
+  const themed = themeDesign(state, id);
+  if (themed && themed.category !== 'shell' && isThemeBlock(themed)) return { def: themed, ref: { componentId: id } };
+  const own = Object.hasOwn(state.components, id) ? state.components[id] : undefined;
+  if (own && own.owner === 'project' && own.category !== 'shell' && definitionRole(state, own.id) === 'element') return { def: own, ref: { definitionId: id } };
+  return null;
+}
+
+/** The blocks the page tool may place in slots: the theme's blocks it offers, and the project's element components. */
+function slotBlocks(state: ProjectState, offered: (d: ComponentDefinition) => boolean = () => true): ComponentDefinition[] {
+  return [
+    ...catalogueEntries(state.site.themeId).flatMap((e) => {
+      const d = themeDesign(state, e.componentId);
+      return d && d.category !== 'shell' && isThemeBlock(d) && offered(d) ? [d] : [];
+    }),
+    ...Object.values(state.components).filter((d) => d.owner === 'project' && d.category !== 'shell' && definitionRole(state, d.id) === 'element' && offered(d))
+  ];
+}
+
+/** What a request may call the blocks the page tool places: each one's name and componentId (see asksForBlocks). */
+export const slotBlockNames = (state: ProjectState): string[] => slotBlocks(state).flatMap((d) => [d.name, d.owner === 'project' ? d.id : (d.componentId ?? d.id)]);
+
+/** A slot's declaration as it can be enforced: one damaged by hand decides nothing, as the engine reads it. */
+const usableSlot = (def: ComponentDefinition, name: string): SlotDef | undefined => {
+  const decl = def.slots && Object.hasOwn(def.slots, name) ? def.slots[name] : undefined;
+  return decl && !slotDeclProblem(decl) ? decl : undefined;
+};
+
+/** Where a block goes instead of the page's sections: the first theme section with a slot that takes it, as `componentId` and slot. */
+function slotHome(state: ProjectState, block: ComponentDefinition): { componentId: string; slot: string } | null {
+  for (const e of catalogueEntries(state.site.themeId)) {
+    const d = sectionDefinition(state, e.componentId)?.def;
+    const slot = d && Object.keys(d.slots ?? {}).find((name) => {
+      const decl = usableSlot(d, name);
+      return !decl || (decl.max !== 0 && takesComponent(decl, block));
+    });
+    if (slot) return { componentId: e.componentId, slot };
+  }
+  return null;
+}
+
+/** Why a block cannot be one of the page's sections, and the section slot that takes it instead. */
+function blockAsSection(state: ProjectState, block: ComponentDefinition, componentId: string): string {
+  const home = slotHome(state, block);
+  if (!home) return `"${componentId}" is a block, not a section: it goes inside a section's slot or a column, and no section of this theme has a slot that takes it.`;
+  return `"${componentId}" is a block, not a section: it goes in a section's slots. Send it as { "componentId": "${home.componentId}", "slots": { "${home.slot}": [{ "componentId": "${componentId}", "props": { ... } }] } } in its place, or in a slot of another section that has them.`;
 }
 
 /** A lowercase address, in any script ("/about/", "/お問い合わせ/"); a capitalised word is a label, not an address. */
@@ -599,6 +690,23 @@ function expressible(state: ProjectState, page: PageDoc, id: string): boolean {
 }
 
 /**
+ * Whether a slot's child is a block the macro could place there, so a slot sent without it removes it: a theme block or
+ * a project element component. Anything else (text, an image, a container built by hand), and a block holding content
+ * of its own in its slots, stays.
+ */
+function expressibleBlock(state: ProjectState, nodes: Record<string, GraphNode>, id: string): boolean {
+  const n = Object.hasOwn(nodes, id) ? nodes[id] : undefined;
+  if (n?.kind !== 'instance' || Object.values(n.slots ?? {}).some((ids) => ids.length)) return false;
+  return isBlock(state, n.definitionId);
+}
+
+/** Whether a definition is one the macro places in slots: a theme block, or a project component that inserts as an element. */
+function isBlock(state: ProjectState, definitionId: string): boolean {
+  const def = Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
+  return !!def && def.category !== 'shell' && (isThemeBlock(def) || (def.owner === 'project' && definitionRole(state, def.id) === 'element'));
+}
+
+/**
  * A list sent for an existing section sets which items there are and their order, but an item keeps the stored
  * fields it leaves out. It is the stored item with its id or, when it has no id, the one item with the same
  * title (the list's titleField). Never by position: a reordered or replaced list must not move a portrait or
@@ -714,16 +822,25 @@ export function withStoredFields(schema: Extract<PropSchema, { type: 'list' }>, 
 type Slot = { kind: 'keep'; id: string; section?: number } | { kind: 'new'; section: number };
 
 /**
- * Decide the page's new section order: requested sections, with anything not requested left where it was.
- * A section is matched to an existing instance of its exact definition first; only a catalogue request (with a
- * publicId) then falls back to any instance of that component, such as a fork made by Edit everywhere.
+ * Decide a list's new order: the requested placements, with anything not requested left where it was. Used for a
+ * page's sections and for the blocks in one slot of a section. A placement is matched to an existing instance of its
+ * exact definition first; only a catalogue request (with a publicId) then falls back to any instance of that
+ * component, such as a fork made by Edit everywhere. `removable` says which unrequested ones `removeOthers` takes.
  */
-function planSections(state: ProjectState, page: PageDoc | undefined, sections: Array<{ defId: string; publicId?: string }>, removeOthers: boolean): { slots: Slot[]; removed: string[]; kept: string[] } {
-  const roots = page?.rootIds ?? [];
+function planSections(
+  state: ProjectState,
+  nodes: Record<string, GraphNode>,
+  roots: readonly string[],
+  sections: Array<{ defId: string; publicId?: string }>,
+  removeOthers: boolean,
+  removable: (id: string) => boolean,
+  /** Whether a placement of another definition of the component may stand for a catalogue request. */
+  standsIn: (n: InstanceNode) => boolean = () => true
+): { slots: Slot[]; removed: string[]; kept: string[] } {
   const used = new Set<string>();
   const claim = (test: (n: InstanceNode) => boolean) => {
     const id = roots.find((r) => {
-      const n = page!.nodes[r];
+      const n = Object.hasOwn(nodes, r) ? nodes[r] : undefined;
       return !used.has(r) && n?.kind === 'instance' && test(n);
     });
     if (id) used.add(id);
@@ -731,15 +848,28 @@ function planSections(state: ProjectState, page: PageDoc | undefined, sections: 
   };
   const matches = sections.map((s) => claim((n) => n.definitionId === s.defId));
   sections.forEach((s, i) => {
-    if (!matches[i] && s.publicId) matches[i] = claim((n) => state.components[n.definitionId]?.componentId === s.publicId);
+    if (!matches[i] && s.publicId) matches[i] = claim((n) => state.components[n.definitionId]?.componentId === s.publicId && standsIn(n));
   });
   const wanted: Slot[] = matches.map((id, i) => (id ? { kind: 'keep', id, section: i } : { kind: 'new', section: i }));
   const others = roots.filter((id) => !used.has(id));
-  const removed = removeOthers ? others.filter((id) => expressible(state, page!, id)) : [];
+  const removed = removeOthers ? others.filter(removable) : [];
   const kept = others.filter((id) => !removed.includes(id));
   const slots = [...wanted];
   for (const id of kept) slots.splice(Math.min(roots.indexOf(id), slots.length), 0, { kind: 'keep', id });
   return { slots, removed, kept };
+}
+
+/**
+ * A page call whose arguments did not parse still replaces the draft its page holds: a repair must not build on the
+ * draft before it, which would apply what this call meant to change.
+ */
+export function supersedeDraft(state: ProjectState, memory: MacroMemory, args: unknown) {
+  const { slug, repair, sections } = (args && typeof args === 'object' ? args : {}) as { slug?: unknown; repair?: unknown; sections?: unknown };
+  // Only a call that sends the page's sections replaces their draft. A repair that did not parse changed nothing the
+  // draft holds: the draft is still the page as last sent.
+  if (typeof slug !== 'string' || sections === undefined || repair === true) return;
+  const { route, error } = findPage(state, slug);
+  if (!error && memory.drafts.has(route)) (memory.replaced ??= new Set()).add(route);
 }
 
 export async function runUpsert(rawArgs: UpsertArgs, host: ToolHost, callId: string, memory: MacroMemory): Promise<ToolOutcome | ResultOutcome> {
@@ -799,6 +929,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     const draft = memory.drafts.get(route);
     if (!draft) return fieldError([{ field: 'repair', message: `there is no rejected draft of ${route}` }], 'Send the whole page in sections, without repair.');
     if (memory.outdated?.has(route)) return fieldError([{ field: 'repair', message: `the author saved edits of their own since that draft of ${route} was rejected` }], 'Read the page again, then send it whole in sections, without repair.');
+    if (memory.replaced?.has(route)) return fieldError([{ field: 'repair', message: `a later call for ${route} replaced that draft, and it could not be read` }], 'Send the whole page in sections, without repair.');
     if (draft.pageId !== (page?.id ?? null)) {
       memory.drafts.delete(route);
       return fieldError([{ field: 'repair', message: `${route} changed since that draft was rejected` }], 'Send the whole page in sections, without repair.');
@@ -834,6 +965,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     if (!sections.length) return;
     memory.drafts.set(route, { ...meta, pageId: page?.id ?? null, sections: sections.map(({ index: _i, ...section }) => section) });
     memory.outdated?.delete(route);
+    memory.replaced?.delete(route);
   };
 
   // Check against the project as it will be once the page exists, so a page can link to itself.
@@ -854,31 +986,36 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const issues: FieldIssue[] = [];
   const owner = { kind: 'page' as const, id: pageId };
   const resolved = sections.map((s) => sectionDefinition(scratch, s.componentId));
+  type Resolved = NonNullable<(typeof resolved)[number]>;
   // Only a catalogue request may match another definition of the same component; a project one names its own.
-  const publicIdOf = (r: NonNullable<(typeof resolved)[number]>) => ('componentId' in r.ref ? r.def.componentId : undefined);
+  const publicIdOf = (r: Resolved) => ('componentId' in r.ref ? r.def.componentId : undefined);
+  const wantOf = (r: Resolved | null) => (r ? { defId: r.def.id, publicId: publicIdOf(r) } : { defId: '' });
+  const nodes = page?.nodes ?? {};
   // Where each section lands decides what its values are checked against: a placement it updates is checked
   // against its own stored values, as the engine checks them, so a value sent back unchanged is never refused.
   // A section that names no component matches nothing.
-  const plan = planSections(scratch, page, resolved.map((r) => (r ? { defId: r.def.id, publicId: publicIdOf(r) } : { defId: '' })), !!args.removeOtherSections && !!args.sections);
+  const plan = planSections(scratch, nodes, page?.rootIds ?? [], resolved.map(wantOf), !!args.removeOtherSections && !!args.sections, (id) => expressible(scratch, page!, id));
   const updates = new Map<number, InstanceNode>();
   for (const slot of plan.slots) if (slot.kind === 'keep' && slot.section !== undefined) updates.set(slot.section, page!.nodes[slot.id] as InstanceNode);
-  const compiled = sections.map((s, i) => {
-    const at = `sections[${i}]`;
-    const r = resolved[i];
-    if (!r) {
-      if (isThemeBlock(themeDesign(scratch, s.componentId))) {
-        issues.push({ field: `${at}.componentId`, message: `"${s.componentId}" is a block, not a section: it goes inside a section, a column or a component's slot. Send the page's sections again without it (not as a repair), then place it with apply_operations node.insert (into a Section's "content" slot, or a column).` });
-        return null;
-      }
-      const names = catalogueEntries(state.site.themeId).filter((e) => !e.block).map((e) => e.componentId).join(', ');
-      issues.push({ field: `${at}.componentId`, message: `unknown component "${s.componentId}". Components: ${names}` });
-      return null;
-    }
-    const { def, ref } = r;
-    const node = updates.get(i);
-    // The options of the definition the section writes to: an existing fork of a catalogue component may differ.
-    const placed = node && Object.hasOwn(scratch.components, node.definitionId) ? scratch.components[node.definitionId] : def;
-    const variants = chooseVariants(placed, s.variant, s.variants, `${at}.`, issues);
+
+  /** One section or slotted block as it will be written: to the node it updates, or to a new node with this ID. */
+  type Placement = {
+    def: ComponentDefinition;
+    ref: Resolved['ref'];
+    props: Record<string, unknown>;
+    deferred: DeferredLink[];
+    variants?: Record<string, string>;
+    /** The field path its problems are reported under, such as "sections[1].slots.primary[0]". */
+    path: string;
+    nodeId: string;
+    node?: InstanceNode;
+    /** The componentId it was sent with. */
+    sent: string;
+  };
+  const place = (s: SectionInput | BlockInput, r: Resolved, path: string, node: InstanceNode | undefined): Placement => {
+    // The options of the definition the placement writes to: an existing fork of a catalogue component may differ.
+    const placed = node && Object.hasOwn(scratch.components, node.definitionId) ? scratch.components[node.definitionId] : r.def;
+    const variants = chooseVariants(placed, s.variant, s.variants, `${path}.`, issues);
     const nodeProps = node ? (scratch.components[node.definitionId]?.properties ?? {}) : {};
     // A list's items stand for the stored items they are merged with below, by id or else by title.
     const itemIds = (prop: string, sent: unknown[]) => {
@@ -886,16 +1023,82 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       const list = node?.props[prop];
       return schema?.type === 'list' && Array.isArray(list) ? withStoredFields(schema, sent, list, (item) => effectiveItem(scratch, schema, item)).ids : [];
     };
-    const { props, deferred } = checkProps(def, s.props ?? {}, scratch, `${at}.props`, issues, node?.props, itemIds);
-    // Its anchor, entrance and form tool, set on the placement it updates or on the one it places, by an ID chosen here.
-    const nodeId = node?.id ?? newId('n');
-    const content = placementOps(owner, nodeId, s.placement ?? {}, placementFields(scratch, placed, node), placementAt(i), issues);
-    return { def, ref, props, deferred, variants, defId: def.id, publicId: publicIdOf(r), nodeId, content };
+    const { props, deferred } = checkProps(placed, s.props ?? {}, scratch, `${path}.props`, issues, node?.props, itemIds);
+    // A new placement's node ID is chosen here, so the blocks of a new section can go into it in the same batch.
+    return { def: r.def, ref: r.ref, props, deferred, variants, path, nodeId: node?.id ?? newId('n'), node, sent: s.componentId };
+  };
+
+  /** The blocks a section's call sends for one of its slots, and where each lands among what the slot holds. */
+  type SlotPlan = { name: string; plan: ReturnType<typeof planSections>; blocks: Placement[] };
+  const placeSlots = (s: SectionInput, section: Placement, at: string): SlotPlan[] => {
+    if (s.slots === undefined) return [];
+    const holder = section.node && Object.hasOwn(scratch.components, section.node.definitionId) ? scratch.components[section.node.definitionId] : section.def;
+    const names = Object.keys(holder.slots ?? {});
+    if (!names.length) {
+      issues.push({ field: `${at}.slots`, message: `"${holder.name}" has no slots. Leave slots out, or use a section that has them, such as layout.section` });
+      return [];
+    }
+    const out: SlotPlan[] = [];
+    for (const [name, list] of Object.entries(s.slots)) {
+      if (!names.includes(name)) {
+        issues.push({ field: `${at}.slots.${name}`, message: `"${holder.name}" has no slot "${name}". Slots: ${names.join(', ')}` });
+        continue;
+      }
+      const decl = usableSlot(holder, name);
+      const blocks = list.map((b, j) => {
+        const path = `${at}.slots.${name}[${j}]`;
+        const extra = Object.keys(b).filter((k) => !BLOCK_KEYS.has(k));
+        for (const k of extra) issues.push({ field: `${path}.${k}`, message: 'a block takes only componentId, variant, variants and props' });
+        if (extra.length) return null;
+        const r = blockDefinition(scratch, b.componentId);
+        if (!r) {
+          const section = sectionDefinition(scratch, b.componentId);
+          const fits = slotBlocks(scratch).filter((d) => !decl || takesComponent(decl, d)).map((d) => (d.owner === 'project' ? d.id : d.componentId)).join(', ') || 'none';
+          issues.push({
+            field: `${path}.componentId`,
+            message: section
+              ? `"${b.componentId}" is a section, not a block: it goes among the page's sections. Blocks for a slot: ${fits}`
+              : `unknown block "${b.componentId}". Blocks for a slot: ${fits}`
+          });
+          return null;
+        }
+        if (decl && !takesComponent(decl, r.def)) {
+          issues.push({ field: `${path}.componentId`, message: `the “${decl.label}” slot of “${holder.name}” takes ${slotAccepts(decl, scratch)}, not “${r.def.name}”` });
+          return null;
+        }
+        return r;
+      });
+      // A slot sent sets its blocks: those it leaves out go, and what is no block (text, a container) stays where it is.
+      const held = section.node ? slotChildren(section.node, name) : [];
+      // A copy of the block made a section is no longer the block: it stays, and the block is added.
+      const plan = planSections(scratch, nodes, held, blocks.map(wantOf), true, (id) => expressibleBlock(scratch, nodes, id), (n) => isBlock(scratch, n.definitionId));
+      const matched = new Map<number, InstanceNode>();
+      for (const slot of plan.slots) if (slot.kind === 'keep' && slot.section !== undefined) matched.set(slot.section, nodes[slot.id] as InstanceNode);
+      out.push({ name, plan, blocks: blocks.flatMap((r, j) => (r ? [place(list[j], r, `${at}.slots.${name}[${j}]`, matched.get(j))] : [])) });
+    }
+    return out;
+  };
+
+  const compiled = sections.map((s, i) => {
+    const at = `sections[${i}]`;
+    const r = resolved[i];
+    if (!r) {
+      const block = blockDefinition(scratch, s.componentId);
+      if (block) {
+        issues.push({ field: `${at}.componentId`, message: blockAsSection(scratch, block.def, s.componentId) });
+        return null;
+      }
+      const names = catalogueEntries(state.site.themeId).filter((e) => !e.block).map((e) => e.componentId).join(', ');
+      issues.push({ field: `${at}.componentId`, message: `unknown component "${s.componentId}". Components: ${names}` });
+      return null;
+    }
+    const section = place(s, r, at, updates.get(i));
+    // Its anchor, entrance and form tool, set on the placement it updates or on the one it places, by the ID place chose.
+    const holder = section.node && Object.hasOwn(scratch.components, section.node.definitionId) ? scratch.components[section.node.definitionId] : r.def;
+    const content = placementOps(owner, section.nodeId, s.placement ?? {}, placementFields(scratch, holder, section.node), placementAt(i), issues);
+    return { ...section, content, slots: placeSlots(s, section, at) };
   });
-  // A block sent as a section cannot be repaired away (a repair replaces an index, never removes one): the page is sent again.
-  const repairNote = compiled.some((c, i) => !c && isThemeBlock(themeDesign(scratch, sections[i].componentId)))
-    ? 'Nothing was applied. Call again without repair, with the page’s sections and no block among them.'
-    : 'Nothing was applied. Call again with repair: true and only the named sections, each with its index; the other sections are kept.';
+  const repairNote = 'Nothing was applied. Call again with repair: true and only the named sections, each with its index; the other sections are kept.';
   if (issues.length) {
     keepDraft();
     return fieldError(issues, repairNote);
@@ -904,10 +1107,11 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
 
   // Compile: page, removals, sections in their final order, navigation, then links waiting for this page.
   const ops: EditOperation[] = [];
-  const opSection: Array<number | null> = [];
-  const push = (op: EditOperation, section: number | null = null) => {
+  /** The field an op writes, so an engine error is reported against it, and the section a repair resends. */
+  const opField: Array<{ field: string; section: number } | null> = [];
+  const push = (op: EditOperation, at: { field: string; section: number } | null = null) => {
     ops.push(op);
-    opSection.push(section);
+    opField.push(at);
   };
   // A language and a translation are set together, so a new version can join its translations in its own language.
   // A dated article's details go as page.update takes them.
@@ -934,61 +1138,91 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   if (Object.keys(settings).length) push({ type: 'page.update', pageId, ...settings });
 
   for (const id of plan.removed) push({ type: 'node.remove', owner, nodeId: id });
+  /** Where an anchor, entrance or form tool the engine refuses is named: by its field, as a property is. */
+  const contentAt = (op: EditOperation, section: number) => ({ field: op.type === 'node.setContent' ? `${placementAt(section)}${op.field}` : `sections[${section}]`, section });
   // An anchor a kept section gives up is let go before any section takes one, so sections can trade theirs in one call.
   good.forEach((c, i) => {
     const held = updates.get(i)?.anchor;
     const next = c.content.find((op) => op.type === 'node.setContent' && op.field === 'anchor') as Extract<EditOperation, { type: 'node.setContent' }> | undefined;
-    if (held && next && String(next.value ?? '').replace(/^#/, '') !== held) push({ type: 'node.setContent', owner, nodeId: c.nodeId, field: 'anchor', value: '' }, i);
+    if (held && next && String(next.value ?? '').replace(/^#/, '') !== held) push({ type: 'node.setContent', owner, nodeId: c.nodeId, field: 'anchor', value: '' }, contentAt(next, i));
   });
-  const order = (page?.rootIds ?? []).filter((id) => !plan.removed.includes(id));
   // Places this call gives a value of its own. A link still waiting there is replaced by that value, never
   // filled later; an item field left out keeps its waiting link.
   const written = new Set<string>();
   const slotKey = (nodeId: string, prop: string, itemId = '', field = '') => JSON.stringify([nodeId, prop, itemId, field]);
   const superseded = (p: PendingLink) => p.pageId === pageId && written.has(slotKey(p.nodeId, p.prop, p.itemId, p.field));
-  const insertAt = new Map<number, number>();
+
+  /** Write a placement's props and variants to the node it updates. */
+  const update = (c: Placement, node: InstanceNode, at: { field: string; section: number }) => {
+    const props = scratch.components[node.definitionId]?.properties ?? {};
+    for (const [prop, value] of Object.entries(c.props)) {
+      const schema = Object.hasOwn(props, prop) ? props[prop] : undefined;
+      const stored = node.props[prop];
+      if (schema?.type === 'list' && Array.isArray(value) && Array.isArray(stored)) {
+        const merged = withStoredFields(schema, value, stored, (item) => effectiveItem(scratch, schema, item));
+        const def = scratch.components[node.definitionId];
+        merged.ids.forEach((id, i) => {
+          if (!id) return;
+          for (const f of Object.keys(value[i] as object)) if (f !== 'id') written.add(slotKey(node.id, prop, id, f));
+          // An item whose visible email or phone changes carries the link that opened it, as an edit to it would.
+          for (const link of followStoredLinks(def, prop, (stored as ListItem[]).find((x) => x.id === id), value[i], merged.items[i])) written.add(slotKey(node.id, prop, id, link));
+        });
+        push({ type: 'instance.setProp', owner, nodeId: node.id, prop, value: merged.items }, at);
+        continue;
+      }
+      // An object merges what is sent over what it holds: only the fields sent are written.
+      if (schema?.type === 'object' && value && typeof value === 'object' && !Array.isArray(value)) for (const f of Object.keys(value)) written.add(slotKey(node.id, prop, '', f));
+      else written.add(slotKey(node.id, prop));
+      push({ type: 'instance.setProp', owner, nodeId: node.id, prop, value }, at);
+    }
+    // One choice per axis, so tone and layout set together each keep the other.
+    for (const [axis, variant] of Object.entries(c.variants ?? {})) push({ type: 'instance.setVariant', owner, nodeId: node.id, variant, axis }, at);
+  };
+
+  /** Place a section's blocks in the slots it sends: removals first, so a full slot can take their replacements. */
+  const fillSlots = (c: (typeof good)[number], section: number) => {
+    for (const { name, plan: slotPlan, blocks } of c.slots) {
+      const at = { field: `${c.path}.slots.${name}`, section };
+      for (const id of slotPlan.removed) push({ type: 'node.remove', owner, nodeId: id }, at);
+      const order = (c.node ? slotChildren(c.node, name) : []).filter((id) => !slotPlan.removed.includes(id));
+      slotPlan.slots.forEach((slot, position) => {
+        if (slot.kind === 'new') {
+          const b = blocks[slot.section];
+          push({ type: 'node.insert', newNodeId: b.nodeId, owner, parentId: c.nodeId, slot: name, index: position, ...b.ref, ...(b.variants ? { variants: b.variants } : {}), props: b.props }, { field: b.path, section });
+          order.splice(position, 0, b.nodeId);
+          return;
+        }
+        if (order[position] !== slot.id) {
+          order.splice(order.indexOf(slot.id), 1);
+          order.splice(position, 0, slot.id);
+          push({ type: 'node.move', owner, nodeId: slot.id, parentId: c.nodeId, slot: name, index: position }, slot.section === undefined ? at : { field: blocks[slot.section].path, section });
+        }
+        if (slot.section !== undefined) update(blocks[slot.section], blocks[slot.section].node!, { field: blocks[slot.section].path, section });
+      });
+    }
+  };
+
+  const order = (page?.rootIds ?? []).filter((id) => !plan.removed.includes(id));
   if (args.sections) {
     plan.slots.forEach((slot, position) => {
       if (slot.kind === 'new') {
         const c = good[slot.section];
-        insertAt.set(ops.length, slot.section);
-        push({ type: 'node.insert', owner, index: position, ...(c.content.length ? { newNodeId: c.nodeId } : {}), ...c.ref, ...(c.variants ? { variants: c.variants } : {}), props: c.props }, slot.section);
-        for (const op of c.content) push(op, slot.section);
-        order.splice(position, 0, `new:${slot.section}`);
+        push({ type: 'node.insert', newNodeId: c.nodeId, owner, index: position, ...c.ref, ...(c.variants ? { variants: c.variants } : {}), props: c.props }, { field: c.path, section: slot.section });
+        for (const op of c.content) push(op, contentAt(op, slot.section));
+        order.splice(position, 0, c.nodeId);
+        fillSlots(c, slot.section);
         return;
       }
       if (order[position] !== slot.id) {
         order.splice(order.indexOf(slot.id), 1);
         order.splice(position, 0, slot.id);
-        push({ type: 'node.move', owner, nodeId: slot.id, parentId: null, index: position }, slot.section ?? null);
+        push({ type: 'node.move', owner, nodeId: slot.id, parentId: null, index: position }, slot.section === undefined ? null : { field: `sections[${slot.section}]`, section: slot.section });
       }
       if (slot.section === undefined) return;
       const c = good[slot.section];
-      const node = page!.nodes[slot.id] as InstanceNode;
-      const props = scratch.components[node.definitionId]?.properties ?? {};
-      for (const [prop, value] of Object.entries(c.props)) {
-        const schema = Object.hasOwn(props, prop) ? props[prop] : undefined;
-        const stored = node.props[prop];
-        if (schema?.type === 'list' && Array.isArray(value) && Array.isArray(stored)) {
-          const merged = withStoredFields(schema, value, stored, (item) => effectiveItem(scratch, schema, item));
-          const def = scratch.components[node.definitionId];
-          merged.ids.forEach((id, i) => {
-            if (!id) return;
-            for (const f of Object.keys(value[i] as object)) if (f !== 'id') written.add(slotKey(slot.id, prop, id, f));
-            // An item whose visible email or phone changes carries the link that opened it, as an edit to it would.
-            for (const link of followStoredLinks(def, prop, (stored as ListItem[]).find((x) => x.id === id), value[i], merged.items[i])) written.add(slotKey(slot.id, prop, id, link));
-          });
-          push({ type: 'instance.setProp', owner, nodeId: slot.id, prop, value: merged.items }, slot.section);
-          continue;
-        }
-        // An object merges what is sent over what it holds: only the fields sent are written.
-        if (schema?.type === 'object' && value && typeof value === 'object' && !Array.isArray(value)) for (const f of Object.keys(value)) written.add(slotKey(slot.id, prop, '', f));
-        else written.add(slotKey(slot.id, prop));
-        push({ type: 'instance.setProp', owner, nodeId: slot.id, prop, value }, slot.section);
-      }
-      // One choice per axis, so tone and layout set together each keep the other.
-      for (const [axis, variant] of Object.entries(c.variants ?? {})) push({ type: 'instance.setVariant', owner, nodeId: slot.id, variant, axis }, slot.section);
-      for (const op of c.content) push(op, slot.section);
+      update(c, c.node!, { field: c.path, section: slot.section });
+      for (const op of c.content) push(op, contentAt(op, slot.section));
+      fillSlots(c, slot.section);
     });
   }
 
@@ -996,17 +1230,15 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   // places one (the theme's or a copy of it) itself.
   if (createOp && args.articleDate !== undefined && catalogueComponent(scratch.site.themeId, ARTICLE_HEADER) && !good.some((c) => isArticleHeader(scratch, c.def, c.props))) push({ type: 'node.insert', owner, index: 0, componentId: ARTICLE_HEADER });
 
-  // Everything compiled so far, on a draft: an engine error is reported against its section.
+  // Everything compiled so far, on a draft: an engine error is reported against the section or block that made it.
   for (const [i, op] of ops.entries()) {
     if (op === createOp) continue;
     try {
       applyOperation(scratch, op);
     } catch (e) {
-      const section = opSection[i];
+      const at = opField[i];
       keepDraft();
-      // An anchor, entrance or form tool the engine refuses is named by its field, as a property is.
-      const field = section === null ? 'page' : op.type === 'node.setContent' ? `${placementAt(section)}${op.field}` : `sections[${section}]`;
-      return fieldError([{ field, message: (e as Error).message }], section === null ? 'Nothing was applied.' : repairNote);
+      return fieldError([{ field: at ? at.field : 'page', message: (e as Error).message }], at ? repairNote : 'Nothing was applied.');
     }
   }
   const label = args.navLabel || page?.navLabel || title;
@@ -1031,7 +1263,22 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
   const pending = pendingLinkOps(scratch, memory, route, pageId, superseded, limit?.pageId);
   for (const op of pending.ops) push(op);
 
-  if (!ops.length) return { ok: true, content: { ok: true, pageId, route, created: false, revision: host.revision(), note: 'Nothing needed to change.' } };
+  const placed = () =>
+    good.map((c, i) => ({
+      index: i,
+      nodeId: c.nodeId,
+      componentId: c.def.componentId ?? c.def.id,
+      ...(c.slots.length ? { slots: Object.fromEntries(c.slots.map((slot) => [slot.name, slot.blocks.map((b) => ({ componentId: b.sent, nodeId: b.nodeId }))])) } : {})
+    }));
+  if (!ops.length) {
+    // A repair is merged into the whole rejected draft: with nothing to change, the page already is that draft.
+    if (rawArgs.repair) {
+      memory.drafts.delete(route);
+      memory.outdated?.delete(route);
+      memory.replaced?.delete(route);
+    }
+    return { ok: true, content: { ok: true, pageId, route, created: false, revision: host.revision(), ...(good.length ? { sections: placed() } : {}), note: 'Nothing needed to change.' } };
+  }
 
   const res = await host.apply(ops, host.revision(), createOp ? `Add page ${title}` : `Update ${title}`, callId, { navigation });
   if (!res.ok) {
@@ -1039,32 +1286,27 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     return applyFailure(res);
   }
 
-  // Record where this page's sections landed, and any links waiting for pages not built yet.
-  const results = (res.results ?? []) as Array<{ nodeId?: string }>;
-  const nodeFor = new Map<number, string>();
-  plan.slots.forEach((slot) => {
-    if (slot.kind === 'keep' && slot.section !== undefined) nodeFor.set(slot.section, slot.id);
-  });
-  for (const [opIndex, section] of insertAt) if (results[opIndex]?.nodeId) nodeFor.set(section, results[opIndex].nodeId!);
+  // Record any links waiting for pages not built yet, where each section and block landed.
   const after = host.state();
   const saved = after.pages[pageId];
   // Links this call replaced, and any on this page whose place is gone or holds a value now, wait no longer.
   memory.pendingLinks = memory.pendingLinks.filter((p) => !pending.filled.includes(p) && !superseded(p) && (p.pageId !== pageId || stillWaiting(after, p)));
-  good.forEach((c, i) => {
-    const nodeId = nodeFor.get(i);
-    if (!nodeId) return;
-    for (const d of c.deferred) {
+  const placements = good.flatMap((c) => [c, ...c.slots.flatMap((slot) => slot.blocks)]);
+  for (const { nodeId, deferred } of placements) {
+    for (const d of deferred) {
       if (d.itemIndex === undefined) {
         memory.pendingLinks.push({ route: d.route, pageId, nodeId, prop: d.prop, ...(d.field !== undefined ? { field: d.field } : {}) });
         continue;
       }
+      // An item's ID as the saved page has it: a new item's is made as it is written.
       const list = (saved?.nodes[nodeId] as InstanceNode | undefined)?.props[d.prop] as ListItem[] | undefined;
       const itemId = list?.[d.itemIndex]?.id;
       if (itemId) memory.pendingLinks.push({ route: d.route, pageId, nodeId, prop: d.prop, itemId, field: d.field });
     }
-  });
+  }
   memory.drafts.delete(route);
   memory.outdated?.delete(route);
+  memory.replaced?.delete(route);
 
   const waiting = [...new Set(memory.pendingLinks.map((p) => p.route))].filter((r) => !pageAtRoute(after, r));
   const fullNav = Object.entries(nav).filter(([, s]) => s === 'full').map(([k]) => k);
@@ -1074,7 +1316,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
     route,
     created: !page,
     revision: res.revision,
-    sections: good.map((c, i) => ({ index: i, nodeId: nodeFor.get(i), componentId: c.def.componentId ?? c.def.id })),
+    sections: placed(),
     ...(Object.keys(nav).length ? { navigation: nav } : {}),
     ...(plan.kept.length ? { keptSections: plan.kept } : {}),
     ...(waiting.length ? { linksWaitingForPages: waiting } : {}),
@@ -1121,7 +1363,11 @@ function formServiceNotes(def: ComponentDefinition, props: JsonSchema): JsonSche
 /** Tool schema for one project: each section is typed by its component, with closed props. */
 /** `only`: the route of the one page a run may build; the call then cannot link the page to a translation either. */
 /** `focused`: a small model's run, whose tool lists only what focusedListing keeps. */
-export function upsertToolSchema(state: ProjectState, only?: string, focused = false): JsonSchema {
+/**
+ * `blocks`: the request calls for blocks (see asksForBlocks), so each section with slots types the blocks they take. Only
+ * then: the blocks' schemas are sent with every request, and a run that asks for none keeps that room for the rest.
+ */
+export function upsertToolSchema(state: ProjectState, only?: string, focused = false, blocks = false): JsonSchema {
   // A section that lists a collection's posts shows nothing until the project has a collection: it is offered from then.
   const offered = (d: ComponentDefinition) => hasCollections(state) || !listsEntries(d);
   const listed = (d: ComponentDefinition): ComponentDefinition[] => {
@@ -1138,30 +1384,52 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
     }),
     ...Object.values(state.components).filter((d) => d.owner === 'project' && d.category !== 'shell').flatMap(listed)
   ];
+  /** A placement's closed branch: its componentId, variant choices and props. */
+  const branch = (d: ComponentDefinition, index = false, slots: JsonSchema | null = null) => {
+    const variants = [...new Set(variantOptions(d).map((o) => o.id))];
+    const byAxis = variantsJsonSchema(d);
+    return {
+      type: 'object',
+      properties: {
+        componentId: { type: 'string', enum: [d.owner === 'project' ? d.id : d.componentId] },
+        // Bare, as in placements: it is repeated in every section's entry, and a negative index is refused by the parse.
+        ...(index ? { index: { type: 'integer' } } : {}),
+        ...(variants.length ? { variant: { type: 'string', enum: variants } } : {}),
+        ...(byAxis ? { variants: byAxis } : {}),
+        props: formServiceNotes(d, compactPropsSchema(d)),
+        ...(slots ? { slots } : {})
+      },
+      required: ['componentId'],
+      additionalProperties: false
+    };
+  };
+  // Each block is written once, under $defs, however many slots take it.
+  const typed = blocks ? slotBlocks(state, offered).flatMap(listed) : [];
+  const blockDefs: Record<string, JsonSchema> = {};
+  const blockRef = (d: ComponentDefinition) => {
+    const key = `block${typed.indexOf(d)}`;
+    blockDefs[key] ??= branch(d);
+    return { $ref: `#/$defs/${key}` };
+  };
+  const slotsSchema = (d: ComponentDefinition): JsonSchema | null => {
+    const properties: Record<string, JsonSchema> = {};
+    for (const name of Object.keys(d.slots ?? {})) {
+      const decl = usableSlot(d, name);
+      const fits = typed.filter((b) => !decl || takesComponent(decl, b));
+      if (!fits.length) continue;
+      // Only a slot's own limit is written: the call's cap on blocks is checked when it arrives, and every byte here is sent.
+      properties[name] = { type: 'array', ...(decl?.max !== undefined ? { maxItems: Math.min(MAX_BLOCKS, decl.max) } : {}), items: { oneOf: fits.map(blockRef) } };
+    }
+    return Object.keys(properties).length ? { type: 'object', properties, additionalProperties: false } : null;
+  };
   const section = {
-    oneOf: defs.map((d) => {
-      const variants = [...new Set(variantOptions(d).map((o) => o.id))];
-      const byAxis = variantsJsonSchema(d);
-      return {
-        type: 'object',
-        properties: {
-          componentId: { type: 'string', enum: [d.owner === 'project' ? d.id : d.componentId] },
-          // Bare, as in placements: it is repeated in every section's entry, and a negative index is refused by the parse.
-          index: { type: 'integer' },
-          ...(variants.length ? { variant: { type: 'string', enum: variants } } : {}),
-          ...(byAxis ? { variants: byAxis } : {}),
-          props: formServiceNotes(d, compactPropsSchema(d))
-        },
-        required: ['componentId'],
-        additionalProperties: false
-      };
-    })
+    oneOf: defs.map((d) => branch(d, true, slotsSchema(d)))
   };
   // Defined only where a required image refers to it: every byte here is sent with each constrained request.
-  const requiredImage = JSON.stringify(section).includes('"#/$defs/requiredImage"');
+  const requiredImage = JSON.stringify([section, blockDefs]).includes('"#/$defs/requiredImage"');
   return {
     type: 'object',
-    $defs: { image: IMAGE_SCHEMA, ...(requiredImage ? { requiredImage: REQUIRED_IMAGE_SCHEMA } : {}) },
+    $defs: { image: IMAGE_SCHEMA, ...(requiredImage ? { requiredImage: REQUIRED_IMAGE_SCHEMA } : {}), ...blockDefs },
     properties: {
       slug: { type: 'string', maxLength: SLUG_CHARS, description: only ? `This request may build only the page at ${only}: use "${only}".` : 'Page path such as "services". "home" is the home page.' },
       title: { type: 'string', maxLength: 80 },
@@ -1197,7 +1465,7 @@ export function upsertToolSchema(state: ProjectState, only?: string, focused = f
         maxItems: MAX_SECTIONS,
         items: section,
         description:
-          'The page, top to bottom. variant picks one option; variants picks one per axis, such as { "tone": "muted", "layout": "two-columns" }, and axes left out keep their choice. Link props are strings: a route such as /contact/, an https:// URL, mailto:, tel:, #anchor, or "". Rich text is a string with blank lines between paragraphs.'
+          `The page, top to bottom.${Object.keys(blockDefs).length ? " A block goes in a section's slots, never here." : ''} variant picks one option; variants picks one per axis, such as { "tone": "muted", "layout": "two-columns" }, and axes left out keep their choice. Link props are strings: a route such as /contact/, an https:// URL, mailto:, tel:, #anchor, or "". Rich text is a string with blank lines between paragraphs.`
       },
       placements: { ...PLACEMENT_LIST_SCHEMA, maxItems: MAX_SECTIONS },
       repair: { type: 'boolean', description: 'After an error: sections holds only the failed sections, each with the index the error named.' }
