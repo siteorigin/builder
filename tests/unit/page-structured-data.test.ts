@@ -5,20 +5,23 @@
  * while they are not.
  */
 import { afterEach, describe, expect, it } from 'vitest';
+import { z } from 'zod';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { OPERATION_SCHEMAS } from '@shared/ops';
+import { OPERATION_SCHEMAS, validateOperation } from '@shared/ops';
 import { applyOperations } from '@engine/apply';
 import { runSeoAudit } from '@engine/seo-audit';
 import { generateProject } from '@generator/index';
 import { documentGraph } from '@generator/structured-data';
 import type { GraphNode, SeoGraph } from '@generator/seo-graph';
-import { checkCurrency, checkEventDate, checkPrice, endsBeforeStart, inspectPageStructuredData, patchPageStructuredData } from '@shared/page-structured-data';
+import { checkCurrency, checkEventDate, checkPrice, endsBeforeStart, inspectPageStructuredData, PAGE_STRUCTURED_TYPES, patchPageStructuredData } from '@shared/page-structured-data';
 import { fieldKey, readField, shownField, typedText } from '../../src/renderer/src/lib/held';
 import { checkAuthority } from '../../src/agent/scope';
+import { STRUCTURED_DATA_DESCRIPTION, UPSERT_ARGS, UPSERT_BRIEF, UPSERT_DESCRIPTION } from '../../src/agent/macros';
+import { PAGE_SEO_ARGS, PAGE_SEO_BRIEF, PAGE_SEO_DESCRIPTION } from '../../src/agent/seo-tools';
 import { FOCUSED_PAGE_OPERATIONS, PAGE_OPERATIONS, toolDefinitions } from '../../src/agent/tools';
 import { ProjectSession } from '../../src/main/project/session';
 import { copy, run, seoSite } from './fixtures/seo-site';
@@ -141,17 +144,25 @@ describe('the facts page.update saves for a page type', () => {
 
   it('refuses a how-to guide and its steps, which search engines no longer show, and reads one saved by hand as an unknown type', () => {
     const { state } = seoSite();
+    expect(PAGE_STRUCTURED_TYPES).toEqual(['WebPage', 'AboutPage', 'ContactPage', 'Service', 'Product', 'Event']);
+    expect(refusal(state, { type: 'page.update', pageId: 'pg_services', structuredData: { type: 'HowTo' } } as never)).toMatch(/not a page type/);
     const update = (structuredData: Record<string, unknown>) => ({ type: 'page.update', pageId: 'pg_services', structuredData });
     for (const structuredData of [{ type: 'HowTo' }, { type: 'Service', serviceType: 'Pottery classes', steps: ['Wedge the clay'] }, { steps: ['Wedge the clay'] }]) {
       expect(OPERATION_SCHEMAS['page.update'].safeParse(update(structuredData)).success, JSON.stringify(structuredData)).toBe(false);
-      expect(refusal(state, update(structuredData) as EditOperation), JSON.stringify(structuredData)).not.toBeNull();
+      expect(validateOperation(update(structuredData)).ok, JSON.stringify(structuredData)).toBe(false);
     }
     expect(inspectPageStructuredData({ type: 'HowTo', steps: ['Wedge the clay'] })).toMatchObject({ type: 'WebPage', ready: false, issues: [{ field: 'type', blocking: true }] });
     const saved = copy(state);
     (saved.pages.pg_services as PageDoc).seo.structuredData = { type: 'HowTo', steps: ['Wedge the clay'] } as never;
     expect(ids(graph(saved))).toEqual(ids(graph(state)));
     // Neither the choices the AI is given nor their descriptions offer it.
-    for (const tool of toolDefinitions({ codeEnabled: false, operations: PAGE_OPERATIONS })) expect(JSON.stringify(tool), tool.name).not.toMatch(/HowTo|How-to (?:guide|JSON-LD)|steps replaces/);
+    const offered = [
+      ...toolDefinitions({ codeEnabled: false, operations: PAGE_OPERATIONS }),
+      z.toJSONSchema(PAGE_SEO_ARGS, { io: 'input' }),
+      z.toJSONSchema(UPSERT_ARGS, { io: 'input' }),
+      [STRUCTURED_DATA_DESCRIPTION, UPSERT_DESCRIPTION, UPSERT_BRIEF, PAGE_SEO_DESCRIPTION, PAGE_SEO_BRIEF]
+    ];
+    for (const said of offered) expect(JSON.stringify(said)).not.toMatch(/HowTo|how-to|steps replaces/i);
   });
 
   it('patches whatever was stored by hand without trusting it, and drops it when another type is chosen', () => {
@@ -364,6 +375,8 @@ describe('a typed edit held while the AI works', () => {
     expect(fieldKey([op({ price: '12' })])).toBe(fieldKey([op({ price: '13' })]));
     expect(fieldKey([op({ type: 'Event' })])).not.toBe(fieldKey([op({ price: '12' })]));
     expect(typedText(op({ price: '12' }))).toBe('12');
+    // A list typed one per line is shown that way.
+    expect(typedText({ type: 'site.update', identity: { sameAs: ['https://one.example', 'https://two.example'] } } as EditOperation)).toBe('https://one.example\nhttps://two.example');
     const held = readField(s, op({ price: '12' }));
     expect(shownField(op({ price: '12' }), held?.found ? held.value : undefined)).toBe('10');
   });
