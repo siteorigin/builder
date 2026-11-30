@@ -1443,6 +1443,11 @@ let revealDirty = false;
  * a filter that keeps hiding it (nothing in the page takes the request) is asked a few times, not every frame.
  */
 let revealUnfiltered = 0;
+/**
+ * A code placement's text being typed in the inspector: { ctx, node, items, bind, value, restore } from the editor
+ * (see lib/reveal.ts), or null. A null `value` ends the typing; `restore` says it was cancelled.
+ */
+let typed = null;
 /** Elements showing typed text in place of their own text node: el -> { ours, theirs, released } */
 const drafts = new Map();
 /** Typed text no longer wanted goes once the page shows the saved text, or after this long at most (a refused save). */
@@ -1474,6 +1479,13 @@ function setReveal(target) {
     revealDeclined = new Set();
     revealUnfiltered = 0;
   } else if (reveal && reveal.text && !(before && before.text && before.text.value === reveal.text.value)) revealTyped = true;
+  reconcileReveal();
+  scheduleRects();
+}
+function setTyped(t) {
+  const str = (v) => typeof v === 'string' && v.length <= 2000;
+  const value = t && typeof t.value === 'string' && t.value.length <= MAX_TEXT_CHARS ? t.value : null;
+  typed = t && str(t.ctx) && str(t.node) && str(t.bind) && t.bind ? { ctx: t.ctx, node: t.node, items: str(t.items) ? t.items : '', bind: t.bind, value, restore: !!t.restore } : null;
   reconcileReveal();
   scheduleRects();
 }
@@ -1533,7 +1545,11 @@ function reconcileReveal() {
     d.open = true;
     revealOpened.add(d);
   }
-  showDrafts(textEls, reveal && reveal.text ? reveal.text.value : null, reveal ? ofNodes(els, reveal.restore) : []);
+  const typedEls = typed && mode === 'edit' ? findAll(typed) : [];
+  const shown = new Map();
+  if (reveal && reveal.text) for (const el of textEls) shown.set(el, reveal.text.value);
+  if (typed && typed.value !== null) for (const el of typedEls) shown.set(el, typed.value);
+  showDrafts(shown, [...(reveal ? ofNodes(els, reveal.restore) : []), ...(typed && typed.restore ? typedEls : [])]);
   unfilter(roots);
   placeReveal(roots);
 }
@@ -1649,13 +1665,12 @@ function clipped(list, el, toStart) {
   return (r.left < left - 1 ? r.left - left : r.right - right) / k;
 }
 /**
- * Typed text (`value`, or null for none), shown in the given plain text elements in a text node of the bridge's own.
+ * Typed text (`want`: plain text element -> what is typed for it), shown there in a text node of the bridge's own.
  * The page's node is kept aside, not changed, so an update the page makes to it meanwhile is what shows once the
  * typed text goes: at once in the `restoreNow` elements (typing there was cancelled) and in Preview, otherwise once
  * the save has arrived.
  */
-function showDrafts(els, value, restoreNow) {
-  const want = new Set(value === null ? [] : els);
+function showDrafts(want, restoreNow) {
   const now = new Set(restoreNow);
   for (const [el, d] of drafts) {
     // The page replaced the text itself: nothing of the bridge's is left there.
@@ -1666,15 +1681,16 @@ function showDrafts(els, value, restoreNow) {
       scheduleSettle();
     }
   }
-  if (value === null) return;
-  for (const el of want) {
+  for (const [el, value] of want) {
     // The text being edited on the page itself is the inline edit's.
     if (editing && editing.el === el) continue;
     let d = drafts.get(el);
     if (!d) {
-      const kids = [...el.childNodes];
-      if (kids.length > 1 || (kids[0] && kids[0].nodeType !== Node.TEXT_NODE)) continue;
-      d = { ours: document.createTextNode(value), theirs: kids[0] || null, released: 0 };
+      // Svelte's anchors stay where they are: a `<svelte:element>` has a comment after its text when the server
+      // rendered it, and an empty text node when the browser did.
+      const [text, ...rest] = [...el.childNodes].filter((n) => n.nodeType !== Node.COMMENT_NODE);
+      if ((text && text.nodeType !== Node.TEXT_NODE) || rest.some((n) => n.nodeType !== Node.TEXT_NODE || n.nodeValue)) continue;
+      d = { ours: document.createTextNode(value), theirs: text || null, released: 0 };
       drafts.set(el, d);
       if (d.theirs) el.replaceChild(d.ours, d.theirs);
       else el.appendChild(d.ours);
@@ -1694,7 +1710,7 @@ function restoreDraft(el) {
 }
 /** The page's own text for an element showing typed text. */
 function pageText(el, d) {
-  return d.theirs ? d.theirs.nodeValue : [...el.childNodes].filter((n) => n !== d.ours).map((n) => n.textContent).join('');
+  return d.theirs ? d.theirs.nodeValue : [...el.childNodes].filter((n) => n !== d.ours && n.nodeType !== Node.COMMENT_NODE).map((n) => n.textContent).join('');
 }
 /**
  * Typed text no longer wanted goes once the page's own text says the same (the save arrived), so the old text never
@@ -2529,7 +2545,8 @@ function onEditKey(e) {
   if (e.key === 'Escape') {
     e.preventDefault();
     endEditByKey(cancelEdit);
-  } else if (e.key === 'Enter' && !e.shiftKey && !editing.rich) {
+  } else if (e.key === 'Enter' && !editing.rich) {
+    // With Shift too: plain text is saved as one line, so no line break goes into it.
     e.preventDefault();
     endEditByKey(commitEdit);
   } else if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
@@ -5747,6 +5764,9 @@ window.addEventListener('message', async (e) => {
     case 'reveal':
       setReveal(m.payload.target);
       break;
+    case 'typedText':
+      setTyped(m.payload.target);
+      break;
     case 'beginTextEdit':
       beginTextEdit(m.payload.desc, m.payload.editId, m.payload.hit, m.payload.rich, m.payload.copyOnly);
       break;
@@ -5990,7 +6010,7 @@ new MutationObserver(() => {
   }
   // An update re-rendered the page: a revealed item comes back closed, and without the text being typed. Brought up
   // to date once per frame, however many changes arrive.
-  if (reveal || revealOpened.size || drafts.size) revealDirty = true;
+  if (reveal || typed || revealOpened.size || drafts.size) revealDirty = true;
   // A dialog the author shows in place, rendered afresh, shows again before the frame is drawn.
   if (overlaysShown.size) applyOverlaysShown();
   // Outlines are measured again only while there is one to keep in place, or an element a scroll waits for. With

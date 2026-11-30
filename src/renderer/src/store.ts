@@ -20,7 +20,7 @@ import { PANEL_DEFAULTS, compactSidePanels, restorePanelWidth, restoreViewport, 
 import { draftCount, HELD_DRAFT, refusedDraftCount, sendTyped, setDraft, trackApply, type ApplyOutcome } from './lib/pending';
 import { sendHeldPicks } from './lib/pick-gate';
 import { checkHeld, fieldKey, placeOf, readFields, savedRowName, shownField, tableRowNameEdit, typedText, whereOf } from './lib/held';
-import type { RevealedItem } from './lib/reveal';
+import type { RevealedItem, TypedText } from './lib/reveal';
 import { withoutAltReview, type AltReviewRecord } from './lib/alt-review-saved';
 import type { StyleCopy } from './lib/style-copy';
 import type { LayerSet } from './lib/layer-set';
@@ -363,6 +363,8 @@ export interface State {
   styleStatePart: string | null;
   /** The list item open in the inspector, revealed on the page while it is edited. Never saved. */
   revealedItem: RevealedItem | null;
+  /** A code placement's text being typed in the Inspector, shown on the page before it is saved. Never saved. */
+  typedText: TypedText | null;
   /** Bumped when a Layers row asks for its layer to be shown on the page, even one already selected (see showLayer). */
   showSelection: number;
   /**
@@ -620,6 +622,7 @@ const live = create<State>((set) => ({
   styleState: null,
   styleStatePart: null,
   revealedItem: null,
+  typedText: null,
   showSelection: 0,
   showMoved: null,
   libraryVersion: 0,

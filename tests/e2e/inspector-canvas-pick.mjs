@@ -44,6 +44,9 @@ await win.keyboard.insertText(typed);
 assert.equal(await heading().evaluate((el) => el === document.activeElement), true, 'the Heading field still has focus');
 assert.equal(await heading().inputValue(), typed);
 assert.notEqual(props(home.hero).heading, typed, 'nothing is saved while typing');
+const heroHeading = frame.locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.hero}"] [data-so-text="heading"]`).first();
+await eventually(async () => assert.equal(await heroHeading.innerText(), typed, 'the canvas shows what is typed before it is saved (#2146)'));
+assert.notEqual(props(home.hero).heading, typed, 'still nothing is saved');
 
 step('click another section on the canvas: the hero keeps what was typed, the section clicked keeps its own');
 await frame.locator(`[data-so-ctx="page:${home.pageId}"][data-so-node="${home.other}"]`).first().getByRole('heading', { name: savedOther, exact: true }).click();

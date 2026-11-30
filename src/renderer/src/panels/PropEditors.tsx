@@ -11,7 +11,7 @@ import { api, copyTextAction, getState, markDraft, setState, toast, useStore, ty
 import { isImeComposing } from '../lib/ime';
 import { linkFieldProblem } from '../lib/link-problems';
 import { readNumberDraft } from '../lib/number-draft';
-import type { ListPlace } from '../lib/reveal';
+import type { ListPlace, TypedText } from '../lib/reveal';
 import { DisclosureMark, DraftInput, Field, FieldHome, InfoTip, missingNote, openMenus, openSection, RequiredMark, Switch, SwitchRow, useFieldHome, useLockedFields } from '../components/ui';
 import { TEXT_LIMITS } from '@shared/text-limits';
 import { isSettling, refusedWithin, registerUnsent, savesInFlight } from '../lib/pending';
@@ -2754,7 +2754,7 @@ export interface ListOrder {
   locked: string | null;
 }
 
-export function PropField({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, linkPairs, error, action, place, everywhere, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab }: {
+export function PropField({ name, schema, value, onChange, onField, onList, onTable, read, alive, itemAlive, state, openItem, label, hint, annotate, hiddenFields, linkPairs, error, action, place, everywhere, pickImages, pickOnly, fill, order, refused, setProps, copyOnly, sameTab, typedAt }: {
   name: string;
   schema: PropSchema;
   value: unknown;
@@ -2811,6 +2811,8 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
    * address, with no new tab, section on the page, email or phone to offer.
    */
   sameTab?: boolean;
+  /** For a text property of a code placement: the placement, so what is typed shows on the page before it is saved. */
+  typedAt?: ElementRef;
 }) {
   if (schema.type === 'list' && schema.feed) return <ComputedList name={name} schema={schema} state={state} place={place} setProps={setProps} />;
   // Fields inside belong to this property of the node around them (see FieldHome).
@@ -2827,10 +2829,47 @@ export function PropField({ name, schema, value, onChange, onField, onList, onTa
         <ObjectEditor name={name} schema={schema} value={value} onField={onField ?? ((f, v, edit) => onChange({ [f]: v }, edit))} state={state} label={label} everywhere={everywhere} error={error ?? refused?.({}) ?? missingNote(schema, value)} action={action} refused={refused && ((field) => refused({ field }))} />
       </FieldHome>
     );
+  const field = (onLive?: (text: string) => void) => (
+    <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} copyOnly={copyOnly} sameTab={sameTab} onLive={onLive} />
+  );
   return (
     <FieldHome part={`prop:${name}`} alive={alive}>
-      <ScalarField schema={schema} value={value} onChange={onChange} read={read} state={state} label={label} hint={hint} error={refused?.({}) ?? error} action={action} everywhere={everywhere} copyOnly={copyOnly} sameTab={sameTab} />
+      {typedAt && schema.type === 'string' ? (
+        <TypedOnPage at={typedAt} prop={name} value={value}>
+          {field}
+        </TypedOnPage>
+      ) : (
+        field()
+      )}
     </FieldHome>
+  );
+}
+
+/**
+ * Shows on the page what is typed into a code placement's text field before it is saved (see lib/reveal). Typing ends
+ * when the field is left, goes, or its saved value changes; Escape cancels it.
+ */
+function TypedOnPage({ at, prop, value, children }: { at: ElementRef; prop: string; value: unknown; children: (onLive: (text: string) => void) => ReactNode }) {
+  const owner = useId();
+  const cancelling = useRef(false);
+  const end = (cancelled = false) => {
+    const t = getState().typedText;
+    if (t?.owner === owner && t.text !== null) setState({ typedText: { ...t, text: null, cancelled } satisfies TypedText });
+  };
+  useEffect(() => () => end(), [refKey(at), prop, value]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div
+      style={{ display: 'contents' }}
+      onBlur={() => {
+        end(cancelling.current);
+        cancelling.current = false;
+      }}
+      onKeyDownCapture={(e) => {
+        if (e.key === 'Escape' && !isImeComposing(e) && (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) cancelling.current = true;
+      }}
+    >
+      {children((text) => setState({ typedText: { owner, ref: at, prop, text } }))}
+    </div>
   );
 }
 
