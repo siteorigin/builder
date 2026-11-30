@@ -25,7 +25,7 @@ import { isArticleDate } from '@shared/articles';
 import { columnName, recordName, type RecordTable } from '@shared/record-table';
 import { applyOperations } from './apply';
 import { contentModeRefusal } from './content-mode';
-import { fieldValue } from './collections';
+import { fieldValue, MAX_TERMS } from './collections';
 
 /** The custom fields a file's cells can fill, as text a spreadsheet holds. */
 export const RECORD_FIELD_TYPES: ReadonlySet<string> = new Set(['string', 'number', 'boolean', 'enum', 'date', 'link', 'richtext']);
@@ -147,7 +147,9 @@ export function suggestMapping(collection: Pick<Collection, 'settings'>, columns
     map.set(key, map.has(key) && map.get(key) !== t ? null : t);
   };
   for (const t of targets) {
-    const names = [exportHeader(collection, t), ...(t.startsWith('field:') ? [`field.${t.slice(6)}`] : t.startsWith('terms:') ? [`terms.${t.slice(6)}`] : [])];
+    // A grouping is also named by its bare ID, as another tool's file names it, unless that is a built-in detail's name.
+    const bare = t.startsWith('terms:') && !BUILT_IN_NAMES.has(lower(t.slice(6))) ? [t.slice(6)] : [];
+    const names = [exportHeader(collection, t), ...(t.startsWith('field:') ? [`field.${t.slice(6)}`] : t.startsWith('terms:') ? [`terms.${t.slice(6)}`, ...bare] : [])];
     for (const n of names) {
       offer(spelled, n, t);
       offer(cased, lower(n), t);
@@ -159,7 +161,9 @@ export function suggestMapping(collection: Pick<Collection, 'settings'>, columns
     for (const alias of own(ALIASES, t) ?? []) offer(near, loose(alias), t);
   }
   const first = (...found: Array<RecordTarget | null | undefined>) => found.find((t) => t !== undefined) ?? null;
-  const wanted = columns.map((c) => first(spelled.get(c.trim()), cased.get(lower(c.trim())), near.get(loose(c))));
+  // A column named as a collection's file names a field or a grouping (`field.…`, `terms.…`) is that one or none.
+  const prefixed = (c: string) => /^(field|terms)\./i.test(c.trim());
+  const wanted = columns.map((c) => first(spelled.get(c.trim()), cased.get(lower(c.trim())), prefixed(c) ? null : near.get(loose(c))));
   const counts = new Map<RecordTarget, number>();
   for (const t of wanted) if (t) counts.set(t, (counts.get(t) ?? 0) + 1);
   return wanted.map((t) => (t && counts.get(t) === 1 ? t : null));
@@ -210,33 +214,44 @@ function termsText(taxonomy: CollectionTaxonomy, entry: EntryDoc, taxonomyId: st
   if (!Array.isArray(ids)) return '';
   return ids
     .flatMap((id) => {
-      const label = own(taxonomy.terms, id)?.label?.trim();
-      if (typeof label !== 'string' || !label) return [];
+      const stored: unknown = own(taxonomy.terms, id)?.label;
+      const label = typeof stored === 'string' ? stored.trim() : '';
+      if (!label) return [];
       return [label.includes(',') || label.startsWith('"') ? `"${label.replace(/"/g, '""')}"` : label];
     })
     .join(', ');
 }
 
-/** The names a cell of terms gives, as termsText writes them: between commas, a name in double quotes taken whole. */
+/**
+ * The names a cell of terms gives, as termsText writes them: between commas, a name in double quotes taken whole ("" a
+ * quote of its own) when its closing quote ends it. Anything else (an unclosed quote, text after the closing one) is
+ * taken as written, up to the next comma.
+ */
 function splitTerms(text: string): string[] {
   const names: string[] = [];
+  const space = (i: number) => i < text.length && /\s/.test(text[i]);
   let i = 0;
   while (i <= text.length) {
-    while (text[i] === ' ' || text[i] === '\t') i++;
-    let name = '';
+    while (space(i)) i++;
     if (text[i] === '"') {
-      // Quoted: to the quote that closes it, "" a quote of its own; anything after it before the comma is kept too.
-      for (i++; i < text.length; i++) {
-        if (text[i] !== '"') name += text[i];
-        else if (text[i + 1] === '"') name += text[++i];
+      let name = '';
+      let j = i + 1;
+      for (; j < text.length; j++) {
+        if (text[j] !== '"') name += text[j];
+        else if (text[j + 1] === '"') name += text[++j];
         else break;
       }
-      i++;
+      let k = j + 1;
+      while (space(k)) k++;
+      if (j < text.length && (k >= text.length || text[k] === ',')) {
+        names.push(name.trim());
+        i = k + 1;
+        continue;
+      }
     }
     const comma = text.indexOf(',', i);
     const end = comma < 0 ? text.length : comma;
-    name += text.slice(i, end);
-    names.push(name.trim());
+    names.push(text.slice(i, end).trim());
     i = end + 1;
   }
   return names;
@@ -506,30 +521,44 @@ export function planRecordImport(
       }
       planned.add(lower(slug));
     });
-  // The terms the import adds, by grouping: each new name, in lowercase, with the ID it is made with, and every ID a new
-  // term can't take (the grouping's, those entries are still filed under, and those already planned).
-  const adding = new Map<string, Map<string, string>>();
-  const takenIds = new Map<string, Set<string>>();
+  // Each grouping's terms by name and by ID in lowercase, then the terms the import adds to it, by name and by ID, and
+  // every ID a new term can't take (the grouping's, those entries are still filed under, and those already planned).
+  interface Lookup {
+    named: Map<string, string>;
+    byId: Map<string, string>;
+    added: Map<string, string>;
+    addedIds: Set<string>;
+    taken: Set<string>;
+  }
+  const lookups = new Map<string, Lookup>();
+  const lookupOf = (taxonomyId: string, t: CollectionTaxonomy): Lookup => {
+    let l = lookups.get(taxonomyId);
+    if (l) return l;
+    const ids = Object.keys(t.terms);
+    const named = new Map<string, string>();
+    for (const id of ids) {
+      const label: unknown = t.terms[id]?.label;
+      if (typeof label === 'string' && !named.has(lower(label.trim()))) named.set(lower(label.trim()), id);
+    }
+    l = { named, byId: new Map(ids.map((id) => [lower(id), id])), added: new Map(), addedIds: new Set(), taken: new Set([...ids, ...assignedTermIds(c, taxonomyId)]) };
+    lookups.set(taxonomyId, l);
+    return l;
+  };
   const termOps: PlannedRecord[] = [];
   /** The term of grouping `taxonomyId` a name gives: one by that name, then one this import adds, then one by that ID; else one added. */
   const termFor = (taxonomyId: string, t: CollectionTaxonomy, name: string, row: number): string => {
     const key = lower(name);
-    const ids = Object.keys(t.terms);
-    const named = ids.find((id) => typeof t.terms[id]?.label === 'string' && lower(t.terms[id].label.trim()) === key);
-    if (named) return named;
-    const added = adding.get(taxonomyId) ?? new Map<string, string>();
-    adding.set(taxonomyId, added);
-    const planned = added.get(key);
-    if (planned) return planned;
-    const byId = ids.find((id) => lower(id) === key) ?? [...added.values()].find((id) => id === key);
-    if (byId) return byId;
+    const l = lookupOf(taxonomyId, t);
+    const found = l.named.get(key) ?? l.added.get(key) ?? l.byId.get(key) ?? (l.addedIds.has(key) ? key : undefined);
+    if (found) return found;
     if (name.length > TERM_LABEL_MAX) return refuse(`“${name.slice(0, 40)}…” is longer than ${TERM_LABEL_MAX} characters, the most a term’s name can have`);
     if (name.includes(',')) return refuse(`“${name.slice(0, 40)}” has a comma in it, which a term’s name can’t have`);
-    let taken = takenIds.get(taxonomyId);
-    if (!taken) takenIds.set(taxonomyId, (taken = new Set([...ids, ...assignedTermIds(c, taxonomyId)])));
-    const termId = termIdFor({}, name, undefined, taken);
-    added.set(key, termId);
-    taken.add(termId);
+    // A grouping holds so many terms: a file naming more is said at once, never planned term by term.
+    if (l.byId.size + l.added.size >= MAX_TERMS) return refuse(`“${name.slice(0, 40)}” would be a new term, and ${t.label} can have at most ${MAX_TERMS} terms`);
+    const termId = termIdFor({}, name, undefined, l.taken);
+    l.added.set(key, termId);
+    l.addedIds.add(termId);
+    l.taken.add(termId);
     termOps.push({ row, op: { type: 'collection.createTerm', collectionId, taxonomyId, label: name, termId } });
     return termId;
   };
@@ -619,10 +648,12 @@ export function planRecordImport(
       const ids = isBlank(v)
         ? []
         : reading(column, () => {
-            const names = termNames(v, taxonomy.label);
-            // Said before any is looked up: a cell of thousands of names is refused at once.
-            if (new Set(names.map(lower)).size > ENTRY_TERMS_MAX) refuse(`it names more than ${ENTRY_TERMS_MAX} terms, the most an entry can have in ${taxonomy.label}`);
-            return [...new Set(names.map((n) => termFor(taxonomyId, taxonomy, n, row)))];
+            const names = [...new Set(termNames(v, taxonomy.label))];
+            const tooMany = () => refuse(`it names more than ${ENTRY_TERMS_MAX} terms, the most an entry can have in ${taxonomy.label}`);
+            // A term may be named twice (by its name and its ID): a cell of many more names than that is refused before any is looked up.
+            if (names.length > ENTRY_TERMS_MAX * 2) tooMany();
+            const found = [...new Set(names.map((n) => termFor(taxonomyId, taxonomy, n, row)))];
+            return found.length > ENTRY_TERMS_MAX ? tooMany() : found;
           });
       if (ids === undefined) return;
       // Compared with every ID the entry is filed under, so one no term has any more is cleared too.
@@ -693,7 +724,7 @@ export function planRecordImport(
     plan.records.push({ row, op: op as EditOperation });
   });
   // The terms first, so the entries filed under them find them.
-  plan.records.unshift(...termOps);
+  plan.records = [...termOps, ...plan.records];
   plan.newTerms = termOps.length;
   if (untitled)
     problems.unshift(

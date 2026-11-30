@@ -436,6 +436,43 @@ describe('groupings, dates, authors and status (#2129)', () => {
     delete s.collections.courses.settings.taxonomies.draft;
     const without = suggestMapping(s.collections.courses, header);
     expect([without[header.indexOf('status')], without[header.indexOf('terms.draft')]]).toEqual(['status', null]);
+    // Nor is it taken for a field whose name reads alike.
+    s.collections.courses.settings.fields = { ...s.collections.courses.settings.fields, termsDraft: { type: 'string', label: 'Terms draft', default: '' } };
+    expect(suggestMapping(s.collections.courses, ['terms.draft', 'termsDraft'])).toEqual([null, 'field:termsDraft']);
+    // Another tool's file names a grouping by its bare ID.
+    s.collections.courses.settings.taxonomies.workflow = { label: 'Stage', terms: {} };
+    s.collections.courses.settings.taxonomies['work-flow'] = { label: 'Flow', terms: {} };
+    expect(suggestMapping(s.collections.courses, ['workflow', 'work-flow'])).toEqual(['terms:workflow', 'terms:work-flow']);
+  });
+
+  it('reads a quoted name whole only when its quote closes it, and every other name as written', () => {
+    const s = filed();
+    const terms = (cell: string) => {
+      const p = plan(s, [['slug', 'categories'], ['summer', cell]], 'update');
+      expect(p.problems).toEqual([]);
+      return [(p.records.at(-1)?.op as { terms?: Record<string, string[]> } | undefined)?.terms?.categories, p.records.filter((r) => r.op.type === 'collection.createTerm').map((r) => (r.op as { label: string }).label)];
+    };
+    // Any space before a quoted name, a no-break space too, and a quote of its own doubled.
+    expect(terms('Clay,\u00a0"Art, Design" , "He said ""hi"""')).toEqual([['ceramics', 'arts', 'he-said-hi'], ['He said "hi"']]);
+    // An unclosed quote, or text after the closing one, is part of the name: never a different term, nor none.
+    expect(terms('"Clay')[1]).toEqual(['"Clay']);
+    expect(terms('"Clay"ware')[1]).toEqual(['"Clay"ware']);
+    expect(terms('"')[1]).toEqual(['"']);
+  });
+
+  it('counts a term named twice once, and refuses more new terms than a grouping can hold', () => {
+    const s = filed();
+    const many = Array.from({ length: 26 }, (_, i) => `Topic ${i}`);
+    const named = applyOperations(s, many.map((label) => ({ type: 'collection.createTerm', collectionId: 'courses', taxonomyId: 'tags', label })) as EditOperation[]).state;
+    const both = plan(named, [['title', 'tags'], ['A', [...many, ...many.map((_, i) => `topic-${i}`)].join(', ')]]);
+    expect(both.problems).toEqual([]);
+    expect((both.records[0].op as { terms: Record<string, string[]> }).terms.tags).toHaveLength(26);
+    // Two hundred terms is the most a grouping has (Tags has one): a file naming more new ones is refused at each record's first too many.
+    const rows = [['title', 'tags'], ...Array.from({ length: 6 }, (_, r) => [`R${r}`, Array.from({ length: 50 }, (_, i) => `n${r * 50 + i}`).join(', ')])];
+    const started = Date.now();
+    const p = plan(s, rows);
+    expect(Date.now() - started).toBeLessThan(1000);
+    expect(p.problems).toEqual(['Row 5, tags: “n199” would be a new term, and Tags can have at most 200 terms.', 'Row 6, tags: “n200” would be a new term, and Tags can have at most 200 terms.', 'Row 7, tags: “n250” would be a new term, and Tags can have at most 200 terms.']);
   });
 
   it('writes the groupings and publishing details, and reads them back changing nothing (the counterexample)', () => {
@@ -496,6 +533,7 @@ describe('groupings, dates, authors and status (#2129)', () => {
       return all.find((x) => x.slug === 'd')!.draft && !all.find((x) => x.slug === 'e')!.draft;
     });
     expect(bySlug(apply(s, plan(s, [['title', 'Published'], ['F', 'no']])), 'f').draft).toBe(true);
+    expect(bySlug(apply(s, plan(s, [['title', 'isDraft'], ['G', 'true']])), 'g').draft).toBe(true);
   });
 
   it('imports records published when chosen with no status column at all', () => {
@@ -572,6 +610,7 @@ describe('groupings, dates, authors and status (#2129)', () => {
     const ok = json(s, '[{"title":"A","categories":["Clay","Glaze"],"published":true,"date":"2024-05-06","updated":"2024-06-07","author":"Bo"}]', ['title', 'terms:categories', 'status', 'publishedAt', 'updatedAt', 'author']);
     expect(ok.problems).toEqual([]);
     expect(bySlug(apply(s, ok), 'a')).toMatchObject({ draft: false, publishedAt: '2024-05-06', updatedAt: '2024-06-07', author: 'Bo', terms: { categories: ['ceramics', 'glaze'] } });
+    expect(apply(s, ok).collections.courses.settings.taxonomies.categories.terms.glaze).toEqual({ label: 'Glaze' });
   });
 
   it('names the record a new term is for when Content mode keeps the groupings as they are', () => {
