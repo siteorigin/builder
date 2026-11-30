@@ -7,6 +7,7 @@ import { envelopeSchema, parseEnvelope, partialStatus, signature } from '@agent/
 import { dropEnumTypes, findForbiddenShapes, inlineDefinitions, OPEN_VALUE_KEY, toStrictSchema } from '@agent/strict-schema';
 import { constrainedToolSets } from './fixtures/constrained-tools';
 import { DEFAULT_LOCAL_PROFILE, localModelProfile, modelInfo } from '@agent/models';
+import { thinksInPrompt } from '@shared/local-models';
 import { toolDefinitions, toolsForRun } from '@agent/tools';
 import { createStarterState } from '@catalogue/starters';
 import { P, prop } from '@catalogue/dsl';
@@ -174,6 +175,33 @@ describe('streaming', () => {
     const events = await run(native(), { tools: [] });
     expect(textOf(events)).toBe('Here is the answer.');
     expect(doneOf(events).text).toBe('Here is the answer.');
+  });
+
+  it('keeps reasoning out of the chat when the chat template opened the think block in the prompt', async () => {
+    server.script(textReply('The user wants a greeting, so I will say hello.\n</think>\n\nHello there.', { size: 3 }));
+    const events = await run(native(), { tools: [], model: 'qwen3.5:2b' });
+    expect(textOf(events)).toBe('Hello there.');
+    expect(doneOf(events).text).toBe('Hello there.');
+  });
+
+  it('holds a reasoning model\'s text until its reply ends when no think block closes, then gives it whole', async () => {
+    server.script(textReply('Hello there.', { size: 3 }));
+    const events = await run(native(), { tools: [], model: 'Qwen3-4B-Q4_K_M.gguf' });
+    expect(textOf(events)).toBe('');
+    expect(doneOf(events).text).toBe('Hello there.');
+  });
+
+  it('keeps an explicit think block out of the chat for a model whose template may open it', async () => {
+    server.script(textReply('<think>Plan the reply.</think>\n\nHello there.', { size: 2 }));
+    const events = await run(native(), { tools: [], model: 'qwq:32b' });
+    expect(textOf(events)).toBe('Hello there.');
+    expect(doneOf(events).text).toBe('Hello there.');
+  });
+
+  it('streams other models straight away, even past a stray closing think tag', async () => {
+    server.script(textReply('Use </think> to close it.', { size: 3 }));
+    const events = await run(native(), { tools: [], model: 'llama-3.2-3b' });
+    expect(textOf(events)).toBe('Use </think> to close it.');
   });
 
   it('treats an empty reply as an error, not as a finished turn', async () => {
@@ -887,6 +915,45 @@ describe('capability profiles', () => {
     expect(adapter({ model: id }).capabilities()).toMatchObject({ contextWindowTokens: 32_768, maxOutputTokens: 8192 });
   });
 
+  it.each([
+    ['qwen3.5:0.8b', 131_072, 'Qwen3.5-0.8B'],
+    ['Qwen/Qwen3.5-0.8B', 131_072, 'Qwen3.5-0.8B'],
+    ['Qwen3.5-0.8B-Q8_0.gguf', 131_072, 'Qwen3.5-0.8B'],
+    ['hf.co/unsloth/Qwen3.5-0.8B-GGUF:Q4_K_M', 131_072, 'Qwen3.5-0.8B'],
+    ['qwen3.5:4b', 65_536, 'Qwen3.5-4B'],
+    ['Qwen/Qwen3.5-4B', 65_536, 'Qwen3.5-4B'],
+    ['/Users/me/models/Qwen3.5-4B-Instruct-Q4_K_M.gguf', 65_536, 'Qwen3.5-4B'],
+    ['qwen_3.5_4b', 65_536, 'Qwen3.5-4B']
+  ] as const)('gives %s its own context and reply budget', (id, contextWindow, name) => {
+    expect(localModelProfile(id)).toMatchObject({ toolCalling: 'constrained-json', contextWindow, maxOutput: 16_384, capacity: { name, tokens: 262_144 } });
+    expect(modelInfo('local', id)).toMatchObject({ contextWindow, maxOutput: 16_384 });
+  });
+
+  it.each(['notqwen3.5-0.8b', 'notqwen3.5-4b', '/models/Qwen3.5-0.8B/llama-3.2-1b.gguf', 'qwen3.5-0.8bx', 'qwen3.5-10.8b', 'qwen3.5-0x8b', 'qwen3.5-0.8billion', 'qwen3.5-14b', 'qwen3.5-4b2', 'qwen3-4b', '/models/Qwen3.5-4B/Qwen3.5-27B.gguf'])('does not take %s for Qwen3.5-0.8B or 4B', (id) => {
+    expect(localModelProfile(id)).toEqual(DEFAULT_LOCAL_PROFILE);
+  });
+
+  it.each([
+    ['qwen3.5:2b', true],
+    ['Qwen3-4B-Q4_K_M.gguf', true],
+    ['qwen3:8b', true],
+    ['qwq:32b', true],
+    ['deepseek-r1:7b', true],
+    ['DeepSeek-R1-Distill-Qwen-7B', true],
+    ['qwen3-coder:30b', false],
+    ['Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf', false],
+    ['qwen3.5:coder-tuned', true],
+    ['Qwen3-4B-Instruct-2507-Q4_K_M.gguf', false],
+    ['notqwen3:8b', false],
+    ['qwen2.5:7b', false],
+    ['qwen30', false],
+    ['deepseek-r10', false],
+    ['llama-3.2-3b', false],
+    ['/models/qwen3/llama-3.2-3b.gguf', false]
+  ] as const)('knows whether %s opens its think block in the prompt', (id, expected) => {
+    expect(thinksInPrompt(id)).toBe(expected);
+  });
+
   it('holds Qwen3.5-2B to the smaller of Settings and the server, and to its profile only with neither', () => {
     const window = (endpoint: Partial<LocalEndpoint>, windowTokens?: number) => adapter({ model: 'qwen3.5:2b', ...endpoint }, { context: windowTokens ? { windowTokens } : {} }).capabilities();
     expect(window({}, 8192)).toMatchObject({ contextWindowTokens: 8192, contextWindowKnown: true, maxOutputTokens: 16_384 });
@@ -1088,10 +1155,66 @@ describe('constrained JSON', () => {
     expect(JSON.parse(posts()[1].body.messages[2].content).action.tool).toBe('finish');
   });
 
-  it('ignores prose before a stray closing think tag, and keeps the tag inside a fenced object', () => {
+  it('reads past reasoning whose opening tag was in the prompt, and keeps the tag inside a fenced object', () => {
     const env = JSON.stringify({ brief_status: 'a </think> b', action: { tool: 'finish', args: { message: 'Done.' } } });
-    expect(parseEnvelope(`I will run this </think>${env}`).ok).toBe(false);
+    expect(parseEnvelope(`I will run this </think>${env}`)).toMatchObject({ ok: true, status: 'a </think> b', finish: 'Done.' });
     expect(parseEnvelope(`\`\`\`json\n${env}\n\`\`\``)).toMatchObject({ ok: true, finish: 'Done.' });
+    expect(parseEnvelope(`Plan it.\n</think>\n\`\`\`json\n${env}\n\`\`\``)).toMatchObject({ ok: true, finish: 'Done.' });
+  });
+
+  it('runs the answer after prompt-opened reasoning, never a draft inside it', () => {
+    const draft = JSON.stringify({ brief_status: 'draft', action: { tool: 'apply_operations', args: { operations: [] } } });
+    const env = JSON.stringify({ brief_status: 'Reading', action: { tool: 'read_page', args: { pageId: 'p' } } });
+    expect(parseEnvelope(`Maybe ${draft}? No, read first.\n</think>\n\n${env}`)).toMatchObject({ ok: true, tool: 'read_page', status: 'Reading' });
+    expect(parseEnvelope(`Maybe ${draft}? No, read first.`).ok).toBe(false);
+    // Reasoning that opens with a draft object is still reasoning once a close follows it.
+    expect(parseEnvelope(`${draft}\nNo, read first.\n</think>\n${env}`)).toMatchObject({ ok: true, tool: 'read_page' });
+    expect(parseEnvelope(`\`\`\`json\n${draft}\n\`\`\`\n</think>\n${env}`)).toMatchObject({ ok: true, tool: 'read_page' });
+    // Prose around the answer after the close is not an answer.
+    expect(parseEnvelope(`Plan.</think>\nHere it is: ${env}`).ok).toBe(false);
+    expect(parseEnvelope(`Plan.</think>\n${env}\nDone.`).ok).toBe(false);
+  });
+
+  it('shows no status from a draft that opens prompt-opened reasoning', async () => {
+    const env = JSON.stringify({ brief_status: 'Reading the home page', action: { tool: 'read_page', args: { pageId: 'pg_home' } } });
+    server.script(textReply(`{"brief_status":"Drafting a long plan of edits","action":{}}\nNo, read it first.\n</think>\n${env}`, { size: 5 }));
+    const events = await run(adapter({ model: 'qwen3.5:0.8b' }), { model: 'qwen3.5:0.8b' });
+    expect(textOf(events)).toBe('Reading the home page');
+    expect(doneOf(events).toolCalls[0]).toMatchObject({ name: 'read_page' });
+  });
+
+  it('shows the status of a direct answer that opens after blank lines, in small chunks', async () => {
+    server.script(textReply(`\n\n   ${JSON.stringify({ brief_status: 'Reading', action: { tool: 'read_page', args: { pageId: 'p' } } })}`, { size: 1 }));
+    const events = await run(adapter());
+    expect(textOf(events)).toBe('Reading');
+    expect(doneOf(events).toolCalls[0]).toMatchObject({ name: 'read_page' });
+  });
+
+  it('shows the status of a reasoning model whose server sends the reasoning on its own', async () => {
+    const env = JSON.stringify({ brief_status: 'Reading', action: { tool: 'read_page', args: { pageId: 'p' } } });
+    const pieces = env.match(/.{1,4}/gs) ?? [];
+    server.script({ frames: [sseChunk({ role: 'assistant' }), sseChunk({ reasoning_content: 'Read it first.' }), ...pieces.map((content) => sseChunk({ content })), sseChunk({}, 'stop'), DONE] });
+    const events = await run(adapter({ model: 'qwen3.5:2b' }), { model: 'qwen3.5:2b' });
+    expect(textOf(events)).toBe('Reading');
+    expect(doneOf(events).toolCalls[0]).toMatchObject({ name: 'read_page' });
+  });
+
+  it('stops looking for a status 2,000 characters into the answer', async () => {
+    const env = JSON.stringify({ brief_status: 'Reading the home page', action: { tool: 'read_page', args: { pageId: 'pg_home' } } });
+    server.script(textReply(`Short plan.</think>\n${' '.repeat(2100)}${env}`, { size: 50 }));
+    const events = await run(adapter({ model: 'qwen3.5:2b' }), { model: 'qwen3.5:2b' });
+    expect(textOf(events)).toBe('');
+    expect(doneOf(events).toolCalls[0]).toMatchObject({ name: 'read_page' });
+  });
+
+  it('acts on prompt-opened reasoning in one request and shows only the answer\'s status', async () => {
+    const env = JSON.stringify({ brief_status: 'Reading the home page', action: { tool: 'read_page', args: { pageId: 'pg_home' } } });
+    const draft = '{"brief_status":"Drafting something else","action":';
+    server.script(textReply(`${'Thinking it over. '.repeat(150)}${draft}\n</think>\n\`\`\`json\n${env}\n\`\`\``, { size: 7 }));
+    const events = await run(adapter({ model: 'qwen3.5:4b' }), { model: 'qwen3.5:4b' });
+    expect(textOf(events)).toBe('Reading the home page');
+    expect(doneOf(events).toolCalls[0]).toMatchObject({ name: 'read_page', arguments: '{"pageId":"pg_home"}' });
+    expect(posts()).toHaveLength(1);
   });
 
   it('honors a structured error parameter over the wording', async () => {
@@ -1220,6 +1343,15 @@ describe('constrained JSON', () => {
     expect(partialStatus('{"brief_status":"tail\\')).toEqual({ text: 'tail', complete: false });
     expect(partialStatus('{"brief_status":"x\\u00')).toEqual({ text: 'x', complete: false });
     expect(partialStatus('{"action":')).toBeNull();
+    expect(partialStatus('Reasoning first.\n</think>\n{"brief_status":"Upd')).toEqual({ text: 'Upd', complete: false });
+    expect(partialStatus('<think>x</think>\n```json\n{"brief_status":"Upd"')).toEqual({ text: 'Upd', complete: true });
+    expect(partialStatus('```json\n{"brief_status":"Upd')).toEqual({ text: 'Upd', complete: false });
+    // Until the reasoning closes, a status in it is a draft.
+    expect(partialStatus('Maybe {"brief_status":"draft"')).toBeNull();
+    expect(partialStatus('<think>{"brief_status":"draft"')).toBeNull();
+    expect(partialStatus('Plan.</think>\n``')).toBeNull();
+    // A caller that knows where the answer begins is not second-guessed by a later close.
+    expect(partialStatus('Plan.</think>Then </think>{"brief_status":"x"', 'Plan.</think>'.length)).toBeNull();
   });
 
   it('writes readable signatures', () => {

@@ -64,21 +64,49 @@ export function stripThinking(text: string): string {
   return text.replace(/^\s*(?:<think>)?[\s\S]*?<\/think>\s*/, '');
 }
 
+const THINK_END = '</think>';
+
+/** Where the text after the first `</think>` begins, or -1 when none has arrived. */
+export function afterThinking(text: string): number {
+  const end = text.indexOf(THINK_END);
+  return end < 0 ? -1 : end + THINK_END.length;
+}
+
+/**
+ * Where the JSON answer in a reply begins, or -1 while it is still reasoning. A reply that opens with an object or a
+ * code fence is the answer itself, so a `</think>` inside its strings stays put. Anything else is reasoning up to
+ * the first `</think>`, with or without its opening tag: Qwen3 and DeepSeek-R1 templates put `<think>` in the prompt.
+ */
+export function answerStart(text: string): number {
+  return opensWithAnswer(text) ? 0 : afterThinking(text);
+}
+
+/** A reply that opens with an object or a code fence is the answer itself. */
+export function opensWithAnswer(text: string): boolean {
+  return /^\s*(?:\{|```)/.test(text);
+}
+
 /**
  * Read a model reply. A server that ignores the grammar may add a closed reasoning block or a code fence
  * around the whole object. Nothing is searched for inside other text: a draft in unfinished reasoning must
  * never run as an action.
  */
 export function parseEnvelope(raw: string): ParsedEnvelope {
-  // Only a closed block at the very start is reasoning; the tag may also appear inside the object's strings.
-  const body = raw.replace(/^\s*<think>[\s\S]*?<\/think>/, '').trim();
-  const text = /^```(?:json)?\s*\n?([\s\S]*?)\n?```$/.exec(body)?.[1] ?? body;
-  let value: unknown;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return { ok: false, problem: 'it was not a single valid JSON object' };
-  }
+  // Closed reasoning before the object is skipped, even when it opens with a draft object of its own. A reply that
+  // opens with an object is also read whole, since the tag may appear inside the object's strings.
+  const close = afterThinking(raw);
+  const bodies = close < 0 ? [raw] : answerStart(raw) === 0 ? [raw.slice(close), raw] : [raw.slice(close)];
+  const values = bodies.flatMap((body) => {
+    const trimmed = body.trim();
+    const text = /^```(?:json)?\s*\n?([\s\S]*?)\n?```$/.exec(trimmed)?.[1] ?? trimmed;
+    try {
+      return [JSON.parse(text) as unknown];
+    } catch {
+      return [];
+    }
+  });
+  if (!values.length) return { ok: false, problem: 'it was not a single valid JSON object' };
+  const value = values.find((v) => v && typeof v === 'object' && !Array.isArray(v)) ?? values[0];
   const env = value as { brief_status?: unknown; action?: { tool?: unknown; args?: unknown } } | null;
   if (!env || typeof env !== 'object' || Array.isArray(env)) return { ok: false, problem: 'it was not a JSON object' };
   if (typeof env.brief_status !== 'string') return { ok: false, problem: 'it had no brief_status' };
@@ -100,9 +128,13 @@ export function parseEnvelope(raw: string): ParsedEnvelope {
   }
 }
 
-/** The status text of a reply still being generated, so the chat can show it before the action is complete. */
-export function partialStatus(buffer: string): { text: string; complete: boolean } | null {
-  const m = /^\s*\{\s*"brief_status"\s*:\s*"((?:[^"\\]|\\[\s\S])*)("?)/.exec(buffer);
+/**
+ * The status text of a reply still being generated, so the chat can show it before the action is complete. `start`
+ * is where the answer begins, when the caller already knows.
+ */
+export function partialStatus(buffer: string, start = answerStart(buffer)): { text: string; complete: boolean } | null {
+  if (start < 0) return null;
+  const m = /^\s*(?:```(?:json)?\s*)?\{\s*"brief_status"\s*:\s*"((?:[^"\\]|\\[\s\S])*)("?)/.exec(buffer.slice(start));
   if (!m) return null;
   const safe = m[1].replace(/\\(?:u[0-9a-fA-F]{0,3})?$/, '');
   try {
