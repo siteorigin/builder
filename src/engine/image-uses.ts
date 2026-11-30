@@ -1,5 +1,6 @@
-import type { BackgroundImageValue, ImageUseTarget, ImageValue, OwnerRef, ProjectState, ValuePlace } from '@shared/types';
-import { allTrees } from './tree';
+import type { BackgroundImageValue, ComponentDefinition, GraphNode, ImageUseTarget, ImageValue, OwnerRef, ProjectState, PropSchema, ValuePlace } from '@shared/types';
+import { parseAssetIcon } from '@shared/asset-icons';
+import { allTrees, subtreeIds } from './tree';
 import { orderedEntries } from '@shared/collections';
 import { galleryRows } from '@shared/gallery-field';
 
@@ -33,7 +34,158 @@ export type ImageUse = {
   /** A style rule's background image, and the rule that holds it, where a replacement writes its new value. */
   background?: true;
   holder?: Record<string, unknown>;
-} & ({ place: ValuePlace; value: ImageValue } | { place?: undefined; value?: undefined });
+} & (
+  | { place: ValuePlace; value: ImageValue; icon?: undefined }
+  | { place?: undefined; value?: undefined; icon?: undefined }
+  /** An SVG shown as an icon (#2112): the `asset:<id>` string at `key` of `in`, where a replacement writes the new one. */
+  | { place: ValuePlace; value?: undefined; icon: { in: Record<string, unknown> | unknown[]; key: string | number } }
+);
+
+/** Each string in `v`, at any depth, that reads as a library SVG named as an icon (`asset:<id>`, #2112), with what holds it. */
+export function iconTokens(v: unknown, visit: (assetId: string, holder: Record<string, unknown> | unknown[], key: string | number) => void): void {
+  if (Array.isArray(v)) {
+    v.forEach((x, i) => {
+      const id = parseAssetIcon(x);
+      if (id !== undefined) visit(id, v, i);
+      else iconTokens(x, visit);
+    });
+  } else if (v && typeof v === 'object') {
+    for (const [k, x] of Object.entries(v)) {
+      const id = parseAssetIcon(x);
+      if (id !== undefined) visit(id, v as Record<string, unknown>, k);
+      else iconTokens(x, visit);
+    }
+  }
+}
+
+type IconVisit = (assetId: string, holder: Record<string, unknown> | unknown[], key: string | number) => void;
+
+const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+
+/**
+ * What of a component's properties its design passes on to an icon (#2112), whatever their own type: a design may
+ * show a text or choice property, or a list item's text field, as an icon. By property, then (`fields`) by the field of a
+ * list or object property: a node's icon bound to it, or a nested placement's icon property given it.
+ */
+interface IconFed {
+  props: Set<string>;
+  fields: Map<string, Set<string>>;
+}
+
+function iconFed(state: ProjectState, def: ComponentDefinition | undefined): IconFed {
+  const out: IconFed = { props: new Set(), fields: new Map() };
+  const nodes = def?.tree?.nodes;
+  if (!nodes) return out;
+  const add = (prop: unknown, field?: unknown) => {
+    if (typeof prop !== 'string') return;
+    if (typeof field !== 'string') out.props.add(prop);
+    else (out.fields.get(prop) ?? out.fields.set(prop, new Set()).get(prop)!).add(field);
+  };
+  // The list property each node inside a repeat shows an item of.
+  const itemOf = new Map<string, string>();
+  for (const n of Object.values(nodes)) if (n?.kind === 'repeat' && typeof n.list === 'string') for (const id of subtreeIds(def!.tree!, n.id)) if (id !== n.id) itemOf.set(id, n.list);
+  const fed = (v: unknown, at: string) => {
+    if (!record(v)) return;
+    if (typeof v.$prop === 'string') add(v.$prop, v.field);
+    else if (typeof v.$item === 'string') add(itemOf.get(at), v.$item);
+  };
+  for (const n of Object.values(nodes)) {
+    if (!n) continue;
+    fed((n as { icon?: unknown }).icon, n.id);
+    if (n.kind !== 'instance' || !record(n.props)) continue;
+    const nested = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+    for (const [k, v] of Object.entries(n.props)) if (nested && Object.hasOwn(nested.properties, k) && nested.properties[k]?.type === 'icon') fed(v, n.id);
+  }
+  return out;
+}
+
+/** The fields of a list or object property that are icons, of their own type or as its design shows them. */
+const iconFieldNames = (schema: PropSchema | undefined, fed?: ReadonlySet<string>): string[] =>
+  schema && (schema.type === 'list' || schema.type === 'object') ? Object.entries(schema.fields ?? {}).flatMap(([f, fs]) => (record(fs) && (fs.type === 'icon' || fed?.has(f)) ? [f] : [])) : [];
+
+/** Whether a property is an icon, of its own type or as its design shows it. */
+const isIconProp = (schema: PropSchema | undefined, prop: string, fed: IconFed) => !!schema && (schema.type === 'icon' || ((schema.type === 'string' || schema.type === 'enum') && fed.props.has(prop)));
+
+/** Each library SVG a property's value shows as an icon: the value of an icon property, or of a list item's or an object's icon field. */
+function valueIconTokens(schema: PropSchema | undefined, prop: string, fed: IconFed, holder: Record<string, unknown> | unknown[], key: string | number, visit: IconVisit): void {
+  const v = (holder as Record<string | number, unknown>)[key];
+  if (isIconProp(schema, prop, fed)) {
+    const id = parseAssetIcon(v);
+    if (id !== undefined) visit(id, holder, key);
+    return;
+  }
+  const fields = iconFieldNames(schema, fed.fields.get(prop));
+  if (!fields.length) return;
+  const one = (o: unknown) => {
+    if (!record(o)) return;
+    for (const f of fields) {
+      const id = parseAssetIcon(o[f]);
+      if (id !== undefined) visit(id, o, f);
+    }
+  };
+  if (schema!.type === 'list' && Array.isArray(v)) v.forEach(one);
+  else if (schema!.type === 'object') one(v);
+}
+
+/** Each library SVG a component's property starts with as an icon (#2112): its default, and its icon fields' defaults. */
+export function schemaIconTokens(state: ProjectState, def: ComponentDefinition, prop: string, visit: IconVisit, fed: IconFed = iconFed(state, def)): void {
+  const schema = Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
+  if (!schema) return;
+  valueIconTokens(schema, prop, fed, schema as unknown as Record<string, unknown>, 'default', visit);
+  for (const f of iconFieldNames(schema, fed.fields.get(prop))) {
+    const fs = (schema as unknown as { fields: Record<string, Record<string, unknown>> }).fields[f];
+    const id = parseAssetIcon(fs.default);
+    if (id !== undefined) visit(id, fs, 'default');
+  }
+}
+
+/** Each library SVG a component's properties start with as icons (schemaIconTokens). */
+export function definitionIconTokens(state: ProjectState, def: ComponentDefinition, visit: IconVisit): void {
+  const fed = iconFed(state, def);
+  for (const prop of Object.keys(def.properties ?? {})) schemaIconTokens(state, def, prop, visit, fed);
+}
+
+/**
+ * The library SVGs a node shows as icons (#2112): its own icon (an icon, a button, a divider), and the values a
+ * placement gives its component's icons. Text that happens to read alike is no icon. Without `state`, any value a
+ * placement is given that reads as one, for a package, which carries what its components name whatever they are.
+ */
+export function iconTokenPlaces(n: GraphNode, visit: IconVisit, state?: ProjectState): void {
+  const own = parseAssetIcon((n as { icon?: unknown }).icon);
+  if (own !== undefined) visit(own, n as unknown as Record<string, unknown>, 'icon');
+  if (n.kind !== 'instance' || !record(n.props)) return;
+  if (!state) return iconTokens(n.props, visit);
+  const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
+  const fed = iconFed(state, def);
+  for (const prop of Object.keys(n.props)) valueIconTokens(def && Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined, prop, fed, n.props, prop, visit);
+}
+
+/** Whether a placement's value at `path` (['props', prop, …]) is one of its component's icons. */
+function iconFieldAt(state: ProjectState, node: GraphNode, path: ReadonlyArray<string | number>, fedOf: (def: ComponentDefinition | undefined) => IconFed): boolean {
+  if (node.kind !== 'instance' || path[0] !== 'props' || typeof path[1] !== 'string') return false;
+  const def = Object.hasOwn(state.components, node.definitionId) ? state.components[node.definitionId] : undefined;
+  const schema = def && Object.hasOwn(def.properties, path[1]) ? def.properties[path[1]] : undefined;
+  const fed = fedOf(def);
+  if (path.length === 2) return isIconProp(schema, path[1], fed);
+  const fields = iconFieldNames(schema, fed.fields.get(path[1]));
+  if (schema?.type === 'list') return path.length === 4 && fields.includes(String(path[3]));
+  return schema?.type === 'object' && path.length === 3 && fields.includes(String(path[2]));
+}
+
+/** Whether a path within a component's property ([prop, …]) is where an icon starts (schemaIconTokens). */
+function iconDefaultAt(state: ProjectState, definitionId: string, path: ReadonlyArray<string | number>, fedOf: (def: ComponentDefinition | undefined) => IconFed): boolean {
+  const def = Object.hasOwn(state.components, definitionId) ? state.components[definitionId] : undefined;
+  const prop = typeof path[0] === 'string' ? path[0] : '';
+  const schema = def && Object.hasOwn(def.properties, prop) ? def.properties[prop] : undefined;
+  if (!schema) return false;
+  const fed = fedOf(def);
+  const rest = path.slice(1);
+  if (rest.length === 1 && rest[0] === 'default') return isIconProp(schema, prop, fed);
+  const fields = iconFieldNames(schema, fed.fields.get(prop));
+  if (rest.length === 3 && rest[0] === 'fields' && rest[2] === 'default') return fields.includes(String(rest[1]));
+  if (schema.type === 'list') return rest.length === 3 && rest[0] === 'default' && fields.includes(String(rest[2]));
+  return schema.type === 'object' && rest.length === 2 && rest[0] === 'default' && fields.includes(String(rest[1]));
+}
 
 /**
  * Whether a path from an element reaches a style rule's background image (`styles.base.backgroundImage`, a part's
@@ -79,7 +231,20 @@ function targetOf(place: ValuePlace): ImageUseTarget | null {
 export function imageUses(state: ProjectState, assetId: string): ImageUse[] {
   const out: ImageUse[] = [];
   const idOf = (x: unknown) => (x && typeof x === 'object' && typeof (x as { id?: unknown }).id === 'string' ? (x as { id: string }).id : undefined);
-  const walk = (v: unknown, at: { owner: OwnerRef; nodeId: string } | { definitionId: string }, path: Array<string | number>, holder?: Record<string, unknown>) => {
+  const token = `asset:${assetId}`;
+  // What each component's design passes on to an icon, worked out once per component for this look.
+  const fed = new Map<ComponentDefinition | undefined, IconFed>();
+  const fedOf = (def: ComponentDefinition | undefined) => fed.get(def) ?? fed.set(def, iconFed(state, def)).get(def)!;
+  // An SVG shown as an icon (#2112): a string in a place an icon comes from, which is the use's own value.
+  const iconAt = (x: unknown, at: { owner: OwnerRef; nodeId: string; node: GraphNode } | { definitionId: string }, path: Array<string | number>, parent: Record<string, unknown> | unknown[], key: string | number) => {
+    if (x !== token) return false;
+    if ('node' in at ? !((path.length === 1 && path[0] === 'icon') || iconFieldAt(state, at.node, path, fedOf)) : !iconDefaultAt(state, at.definitionId, path, fedOf)) return true;
+    const where = 'node' in at ? { owner: at.owner, nodeId: at.nodeId } : at;
+    const place: ValuePlace = { ...where, path };
+    out.push({ place, target: targetOf(place), icon: { in: parent, key } });
+    return true;
+  };
+  const walk = (v: unknown, at: { owner: OwnerRef; nodeId: string; node: GraphNode } | { definitionId: string }, path: Array<string | number>, holder?: Record<string, unknown>) => {
     if (Array.isArray(v)) {
       // A list item is reached by its ID only when no other item of the list has it; otherwise by position, so it
       // is never mistaken for the other one.
@@ -88,19 +253,20 @@ export function imageUses(state: ProjectState, assetId: string): ImageUse[] {
       for (const id of ids) if (id !== undefined) seen.set(id, (seen.get(id) ?? 0) + 1);
       v.forEach((x, i) => {
         const id = ids[i];
-        walk(x, at, [...path, id && seen.get(id) === 1 ? id : i]);
+        const step = [...path, id && seen.get(id) === 1 ? id : i];
+        if (!iconAt(x, at, step, v, i)) walk(x, at, step);
       });
     } else if (v && typeof v === 'object') {
       if ((v as { assetId?: unknown }).assetId === assetId) {
-        const place: ValuePlace = { ...at, path };
+        const place: ValuePlace = 'node' in at ? { owner: at.owner, nodeId: at.nodeId, path } : { ...at, path };
         // Only an element's own style rules hold a background image; a starting value's path is a property's.
         const background = 'nodeId' in at && holder && isBackgroundPath(path);
         out.push({ place, value: v as ImageValue, target: targetOf(place), ...(background ? { background: true as const, holder } : {}) });
       }
-      for (const [k, x] of Object.entries(v)) walk(x, at, [...path, k], v as Record<string, unknown>);
+      for (const [k, x] of Object.entries(v)) if (!iconAt(x, at, [...path, k], v as Record<string, unknown>, k)) walk(x, at, [...path, k], v as Record<string, unknown>);
     }
   };
-  for (const t of allTrees(state)) for (const n of Object.values(t.tree.nodes)) walk(n, { owner: t.owner, nodeId: n.id }, []);
+  for (const t of allTrees(state)) for (const n of Object.values(t.tree.nodes)) walk(n, { owner: t.owner, nodeId: n.id, node: n }, []);
   for (const d of Object.values(state.components)) for (const [prop, schema] of Object.entries(d.properties)) walk(schema, { definitionId: d.id }, [prop]);
   // A design's variant options hold background images for its elements (only those: a variant styles, never fills in
   // content). Each is placed at its element, but has no target: one changes only with every other use.

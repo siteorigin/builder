@@ -1035,7 +1035,7 @@ describe('update_site_brand', () => {
     const state = createStarterState('business', 'Test', false);
     const host = { state: () => state, revision: () => 7 } as unknown as ToolHost;
     const alone = await executeTool('read_project', JSON.stringify({ sections: ['icons'] }), host, 'i1');
-    expect(alone.content).toEqual({ ok: true, revision: 7, icons: Object.keys(ICONS) });
+    expect(alone.content).toEqual({ ok: true, revision: 7, icons: Object.keys(ICONS), note: expect.stringContaining('search_assets lists each one that can be an icon with its iconValue') });
     const mixed = (await executeTool('read_project', JSON.stringify({ sections: ['catalogue', 'icons'] }), host, 'i2')).content as { error?: { code: string; message: string } };
     expect(mixed.error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringMatching(/Read icons on its own/) });
     expect((await executeTool('read_project', JSON.stringify({ sections: ['catalogue'] }), host, 'i3')).content).not.toHaveProperty('icons');

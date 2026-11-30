@@ -54,6 +54,7 @@ import { authorityCheck, authorityLabel, canEditContracts, checkAuthority, layou
 import { connectPendingLinks, newMacroMemory } from './macros';
 import { untilStopped } from './validation';
 import { SAYS_DEVELOPER_MODE, developerModeCheck } from '@engine/developer-mode';
+import { hasLocks } from '@engine/locks';
 import { formRoutingPrompt, formRoutingQuestion, formRoutingReview, type FormRoutingGrant, type FormRoutingReview } from '@engine/form-routing';
 import { FORM_ROUTING_PROPS } from '@engine/form-destinations';
 import { guestEditProblem } from '@engine/guest-edits';
@@ -991,7 +992,16 @@ function editorGuidance(run: RunTools): string {
 /** The instructions for a run, by what it may do and the model it goes to. */
 function instructions(state: ProjectState, run: RunTools, constrained: boolean): string {
   const offered = (name: string) => run.tools.some((t) => t.name === name);
-  return modeInstructions(state, run, constrained) + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '');
+  return modeInstructions(state, run, constrained) + (run.mode !== 'ask' && projectHasLocks(state) ? LOCK_GUIDANCE : '') + (offered('open_page') ? OPEN_PAGE_GUIDANCE : '') + (offered('open_in_editor') ? openEditorGuidance(opensSourceViews(run)) : '') + (offered('connect_external_source') ? CONNECT_SOURCE_GUIDANCE : '') + (offered('save_version') ? SAVE_VERSION_GUIDANCE : '') + (offered('list_versions') ? VERSION_READ_GUIDANCE : '') + (offered('restore_version') ? RESTORE_VERSION_GUIDANCE : '') + (offered('capture_review_edition') ? REVIEW_EDITION_GUIDANCE : offered('list_review_editions') ? REVIEW_LIST_GUIDANCE : '') + (offered('replace_site_text') ? CONTENT_REPLACE_GUIDANCE : offered('search_site_content') ? CONTENT_SEARCH_GUIDANCE : '') + (offered('list_notes') ? noteGuidance(offered('resolve_notes') || offered('pin_note')) : '');
+}
+
+/** Sections and elements the author locked (#2404): only told to a run that can change the site while the project has one. */
+const LOCK_GUIDANCE =
+  '\n\nLocked content: a section or element marked locked: true is locked by its author, with everything inside it (a section marked holdsLocked: true has a locked element inside it, and insideLocked names the lock a selection sits in). Never change, restyle, move, replace or delete locked content, or put anything into it: the app refuses it, and you cannot unlock it. Leave it exactly as it is and do the rest of the request around it. When the request asks to change locked content, say that it is locked and that the author can unlock it in the editor (its toolbar, Layers or the Inspector), then change it once they have.';
+
+/** Whether any page, or the shared header or footer, has a locked node. */
+function projectHasLocks(state: ProjectState): boolean {
+  return hasLocks(state.site.shell.header) || hasLocks(state.site.shell.footer) || Object.values(state.pages).some((p) => hasLocks(p));
 }
 
 /** Finding words across the site (#1948): one search, rather than reading every page and entry. */
@@ -1091,7 +1101,7 @@ Working rules:
 Things that are easy to get wrong:
 - The site name (site.update name) sets the browser title and metadata, and the shared header's and footer's "siteName" and the footer's "© {year} Name" copyright line ({year} shows the year the site is built in; keep it when you edit the line, and write digits only for a fixed year the user asks for) wherever they showed the old name. A name or copyright line the author wrote themselves is kept: change it only when the user asks for that. The footer's "tagline" and "contact" list (email and phone links) do not follow the name: when you rebrand the site, update them and replace placeholder contact details.
 - Fonts: only these font families are installed: ${[...new Set([...installedFonts(state).map((f) => f.family), ...projectFontFamilies(state).map((f) => f.family)])].join(', ')}${projectFontFamilies(state).length ? ` (${projectFontFamilies(state).map((f) => f.family).join(', ')} uploaded to Assets by the author: read_project lists their files and where they are used)` : ''}. Any other family name falls back to a system font. System stacks (system-ui, Georgia, ui-serif, ui-monospace) are always fine. Change fonts with token.set on font.body / font.display.
-- Icons: icon props accept only the icon names listed by read_project with sections ["icons"] (for example sparkles, compass, leaf, phone, mail). Unknown names are rejected.
+- Icons: icon props accept only the icon names listed by read_project with sections ["icons"] (for example sparkles, compass, leaf, phone, mail), or an SVG's iconValue from search_assets. Unknown names are rejected.
 - Text styles: textStyle is always a token reference such as { "token": "text.h2" }, never a bare string.
 - ${SEO_GUIDANCE}${componentGuidance(run.tools)}
 

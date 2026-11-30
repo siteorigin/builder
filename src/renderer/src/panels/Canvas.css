@@ -578,4 +578,6 @@
   .peer-away-row > svg { flex: none; width: 16px; height: 16px; color: var(--peer); }
   .peer-away-row .ellipsis { flex: 1; min-width: 0; }
   .peer-away-row .btn { flex: none; }
+  /* Locked (#2404): its Unlock beside the name. */
+  .ov-chip .chip-text.locked svg { color: var(--accent-text); }
 }

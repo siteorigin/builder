@@ -468,6 +468,8 @@ export const OP_REACH: Record<OperationType, OpReach> = {
   // The editor's own clipboard; the session refuses it from an AI run.
   'node.paste': 'wider',
   'node.rename': 'node',
+  // The editor's own; the session refuses it from an AI run.
+  'node.setLocked': 'wider',
   'node.setStyle': 'node',
   'node.resetStyles': 'node',
   'node.setContent': 'node',

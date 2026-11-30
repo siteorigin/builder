@@ -16,6 +16,7 @@ import { partStyleControls } from '@shared/styles';
 import { isRichBlock, richTextToMarkdown, spansToText, type RichPages } from '@shared/richtext';
 import { cellSpans } from '@shared/table-cells';
 import { childLists, displayName, enclosingRepeatProp, getTree, subtreeIds } from '@engine/tree';
+import { lockedAt, lockedInside } from '@engine/locks';
 import { slotDecl } from '@engine/slots';
 import { shownSlots } from '@engine/theme-updates';
 import { TABLE_LIMITS } from '@engine/table';
@@ -598,6 +599,8 @@ export function collectionsSummary(state: ProjectState) {
         ...(s?.termArchives === false ? { termArchives: false } : {}),
         ...(typeof s?.description === 'string' && s.description ? { description: s.description } : {}),
         ...(fields.length ? { fields } : {}),
+        // The facts its record cards show, where it chooses them (define_collection's cardFields).
+        ...(Array.isArray(s?.cardFields) ? { cardFields: s.cardFields } : {}),
         // What its entries' pages are about for search engines, and the fields that state each type's facts
         // (define_collection's structuredData replaces it whole).
         ...(s ? { entryType: collectionEntryType(s) } : {}),
@@ -690,6 +693,8 @@ export function compactNode(state: ProjectState, tree: NodeTree, id: string, dep
   const n = tree.nodes[id];
   if (!n) return { id, missing: true };
   const base: Record<string, unknown> = { id: n.id, name: displayName(state, n) };
+  // Locked by the author (#2404): it and everything inside it stay as they are.
+  if (n.locked === true) base.locked = true;
   // A language's own header or footer (shell.localize): its top-level nodes show on that language's pages alone.
   if (typeof n.language === 'string' && n.language) base.language = n.language;
   // The ID links jump to (node.setContent anchor; a section's or element's anchor in the selection and page tools).
@@ -864,12 +869,14 @@ function glanceInstance(state: ProjectState, id: string, n: InstanceNode): { id:
 function sectionGlance(state: ProjectState, tree: NodeTree, id: string, texts: boolean): Record<string, unknown> {
   const n = tree.nodes[id];
   if (!n) return { id, missing: true };
+  // Locked by the author (#2404), or holding something locked: left as it is.
+  const lock = n.locked === true ? { locked: true } : lockedInside(tree, id) ? { holdsLocked: true } : {};
   if (n.kind !== 'instance') {
     const text = texts && n.kind === 'text' && typeof n.text === 'string' && n.text.trim() ? { text: clip(n.text.trim().replace(/\s+/g, ' '), GLANCE_TEXT_CHARS) } : {};
-    return { id, kind: n.kind, name: displayName(state, n), ...text };
+    return { id, kind: n.kind, name: displayName(state, n), ...lock, ...text };
   }
   const def = Object.hasOwn(state.components, n.definitionId) ? state.components[n.definitionId] : undefined;
-  const out: Record<string, unknown> = glanceInstance(state, id, n);
+  const out: Record<string, unknown> = { ...glanceInstance(state, id, n), ...lock };
   if (!texts || !def) return out;
   const value = (prop: string) => (Object.hasOwn(n.props, prop) ? n.props[prop] : def.properties[prop]?.default);
   const props = Object.keys(def.properties);
@@ -1381,12 +1388,15 @@ export function describeSelection(state: ProjectState, ref: ElementRef | null, o
   const tree: NodeTree | undefined =
     ref.owner.kind === 'page' ? state.pages[ref.owner.id] : ref.owner.kind === 'shell' ? state.site.shell[ref.owner.id as 'header' | 'footer'] : state.components[ref.owner.id]?.tree;
   if (!tree) return null;
+  // The selection sits inside a section the author locked (#2404): nothing in it may change.
+  const lock = lockedAt(tree, ref.instancePath[0] ?? ref.nodeId);
+  const insideLocked = lock && (ref.instancePath.length || lock.id !== ref.nodeId) ? { insideLocked: { nodeId: lock.id, name: displayName(state, lock) } } : {};
   if (!ref.instancePath.length) {
     const node = compactNode(state, tree, ref.nodeId);
     const selected = tree.nodes[ref.nodeId];
     if (selected?.kind === 'instance') node.props = selectedProps(state.components[selected.definitionId], selected.props, state.pages);
     const update = selected?.kind === 'instance' ? themeUpdateNote(state, state.components[selected.definitionId]) : undefined;
-    return { owner: ref.owner, nodeId: ref.nodeId, node, ...(update ? { themeUpdate: update } : {}), ...updatesInside(state, tree, ref.nodeId, selected?.kind === 'instance' ? selected.definitionId : undefined) };
+    return { owner: ref.owner, nodeId: ref.nodeId, node, ...insideLocked, ...(update ? { themeUpdate: update } : {}), ...updatesInside(state, tree, ref.nodeId, selected?.kind === 'instance' ? selected.definitionId : undefined) };
   }
   const instId = ref.instancePath[0];
   const inst = tree.nodes[instId];
@@ -1429,6 +1439,7 @@ export function describeSelection(state: ProjectState, ref: ElementRef | null, o
     instanceNodeId: instId,
     component: def?.name,
     definitionId: def?.id,
+    ...insideLocked,
     ...(update ? { themeUpdate: update } : {}),
     ...updatesInside(state, tree, instId, def?.id),
     partId: ref.partId ?? null,

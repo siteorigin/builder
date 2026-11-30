@@ -118,6 +118,11 @@ export function peek<T>(container: Record<string, T>, key: string): T {
   return container[key];
 }
 
+/** Whether a draft has not read `container[key]` yet, so it is still the state's own object; false for anything not a draft's. */
+export function unread(container: Record<string, unknown>, key: string): boolean {
+  return lazy.has(container) && !!Object.getOwnPropertyDescriptor(container, key)?.get;
+}
+
 const put = (o: Record<string, unknown>, key: string, value: unknown) => Object.defineProperty(o, key, { value, writable: true, enumerable: true, configurable: true });
 
 /**

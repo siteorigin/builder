@@ -1,7 +1,8 @@
 /**
  * The project brief (#518): a short description and working notes that belong to the project and are private to it.
  * They are kept in a document of their own, so Duplicate project and a copied folder carry them while every export
- * leaves the one file out, and nothing that builds the website ever reads them.
+ * leaves the one file out (but for an editable project whose author asks for it, #2194), and nothing that builds the
+ * website ever reads them.
  */
 import type { ProjectBriefDoc } from './types';
 

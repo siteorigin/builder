@@ -2,15 +2,15 @@ import './ProjectBrief.css';
 /**
  * The Project tab (#518): the project's private brief, a description and working notes that say what the site is
  * for, and its to-do list (#1927, ProjectTasks). They belong to the project, are kept in its folder and edited like everything else (undo, History), and
- * never reach visitors: the website and every export leave them out. The AI reads them as background on every request
+ * never reach visitors: the website leaves them out, as the editable project does unless its author asks for them (#2194). The AI reads them as background on every request
  * (agent/brief.ts), the description whole and only the start of long notes. Site details' description is the
  * visitor-facing one, and stays where it is.
  */
 import { useRef } from 'react';
-import { NotebookPen } from 'lucide-react';
+import { ArchiveRestore, NotebookPen } from 'lucide-react';
 import { briefText } from '@shared/brief';
 import { TEXT_LIMITS } from '@shared/text-limits';
-import { applyOps, useStore } from '../store';
+import { applyOps, setState, useStore } from '../store';
 import { BlockedNote, BlockedStatus, readOnlyBlock } from '../components/BlockedNote';
 import { DraftInput, Field } from '../components/ui';
 import { ProjectTasks } from './ProjectTasks';
@@ -34,6 +34,19 @@ export function ProjectBrief() {
   if (opening === undefined) return null;
   // Keyed by the project's opening: text typed in one project never shows in the next.
   return <BriefFields key={opening} />;
+}
+
+/** The way back (#2405): to the project as it was handed over when there is that, otherwise to its saved versions. */
+function Recovery() {
+  const handover = useStore((s) => s.snapshot?.versions?.list.find((v) => v.handover)?.id);
+  const opening = useStore((s) => s.snapshot?.workspaceKey);
+  return (
+    <div className="brief-recovery">
+      <button type="button" className="link-btn" onClick={() => setState({ modal: { kind: 'history', tab: 'versions', ...(handover ? { versionId: handover, opening } : {}) } })}>
+        <ArchiveRestore aria-hidden="true" /> {handover ? 'Restore original handover…' : 'Saved versions…'}
+      </button>
+    </div>
+  );
 }
 
 function BriefFields() {
@@ -61,7 +74,7 @@ function BriefFields() {
           </span>
           <div className="insp-name">
             <h3>Project brief</h3>
-            <span className="insp-kind-label">Guides every AI request · never exported</span>
+            <span className="insp-kind-label">Guides every AI request · private, not in website</span>
           </div>
         </div>
         <BlockedStatus block={block} lifted="You can edit the brief again." />
@@ -72,6 +85,7 @@ function BriefFields() {
       <div className="brief-content-mode">
         <ContentModeSetting />
       </div>
+      <Recovery />
       <div className="brief-fields">
         {locked ? (
           // Read-only fields stay focusable, so the brief can still be read, selected and copied.

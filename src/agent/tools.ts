@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import type { AssetRecord, ComponentDefinition, ElementRef, OwnerRef, ProjectState } from '@shared/types';
+import type { AssetRecord, ComponentDefinition, ElementRef, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { EDITOR_VIEWS, type ChatGeneratedFile, type ChatImageRef, type ChatTextFile, type EditorOpening, type EditorView, type FieldLocation, type InspectLayoutOptions, type LocatedDestination, type SavedComponent, type SavedInsertPlace, type SavedInsertResult, type SaveToLibraryResult } from '@shared/api';
 import { findCollectionToOpen, findComponentToOpen, findEntryToOpen, findLayoutToOpen, findSectionToOpen, GO_TO, namedIn } from './editor-nav';
 import type { EditOperation, ToolError } from '@shared/ops';
@@ -9,6 +9,7 @@ import { addressSlug, normalizeRoute } from '@shared/routes';
 import { FOCUSED_WINDOW_TOKENS } from '@shared/tokens';
 import { catalogueComponent, searchCatalogue } from '@catalogue/index';
 import { ICONS } from '@shared/icons';
+import { assetIconValue, isSvgIconAsset } from '@shared/asset-icons';
 import { sourceHash, assetUsages } from '@engine/apply';
 import { documentTypeLabel } from '@shared/document-files';
 import { videoTypeLabel } from '@shared/video-files';
@@ -24,6 +25,7 @@ import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
 import type { PerformanceStatus } from '@shared/performance';
 import { getTree, findParent, displayName, instancesOf, subtreeIds } from '@engine/tree';
+import { lockableOwner, lockedAt } from '@engine/locks';
 import { NEWS_IS_POSTS } from './retired-articles';
 import { newMacroMemory, RETIRED_PAGE_ARGS, runUpsert, slotBlockNames, supersedeDraft, UPSERT_ARGS, UPSERT_BLOCKS_BRIEF, UPSERT_BLOCKS_DESCRIPTION, UPSERT_BRIEF, UPSERT_DESCRIPTION, upsertToolSchema, type MacroMemory } from './macros';
 import { BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, BRAND_FOCUSED_DESCRIPTION, brandToolSchema, runBrand } from './brand';
@@ -526,6 +528,12 @@ const describe = (name: ToolName) => ({ description: DESCRIPTIONS[name], ...(BRI
 /** The page tool's guidance: how to place blocks in slots only when its schema offers them (see asksForBlocks). */
 const describeUpsert = (blocks: boolean) => (blocks ? { description: UPSERT_BLOCKS_DESCRIPTION, brief: UPSERT_BLOCKS_BRIEF } : describe('upsert_page_with_sections'));
 
+/** The locked node a read node sits inside (#2404), named, when it is not the node itself (which says locked: true). */
+function insideLock(state: ProjectState, tree: NodeTree | undefined, nodeId: string): { insideLocked?: { nodeId: string; name: string } } {
+  const lock = tree ? lockedAt(tree, nodeId) : undefined;
+  return lock && lock.id !== nodeId ? { insideLocked: { nodeId: lock.id, name: displayName(state, lock) } } : {};
+}
+
 /** Operations the assistant never sends: images and component packages are added only by the verified importer,
  *  a theme update one component at a time through update_theme_component, and pastes come from the editor's own Copy. A collection is shaped with define_collection, its entries written with upsert_collection_entry and shown with connect_collection_list: a run reaches collections only through them. */
 const NEVER_OFFERED = new Set<OperationType>([
@@ -539,6 +547,8 @@ const NEVER_OFFERED = new Set<OperationType>([
   'component.import',
   'theme.refresh',
   'node.paste',
+  // A lock is the author's (#2404): the assistant leaves locked content as it is, and never unlocks it.
+  'node.setLocked',
   'collection.create',
   'collection.update',
   'collection.remove',
@@ -1581,7 +1591,9 @@ export function assetSummary(a: AssetRecord) {
   if (a.kind === 'audio') return { kind: 'audio' as const, assetId: a.id, name: a.name, ...originalName, format: audioTypeLabel(a.mime, a.file), ...(typeof a.duration === 'number' ? { seconds: Math.round(a.duration) } : {}), description: a.description };
   // A font file is one face of a family: the family name is what a font token or style names.
   if (a.kind === 'font') return { kind: 'font' as const, assetId: a.id, name: a.name, ...originalName, family: a.font?.family, weight: a.font?.weight, style: a.font?.style, description: a.description };
-  return { kind: 'image' as const, assetId: a.id, name: a.name, ...originalName, width: a.width, height: a.height, description: a.description, altSuggestion: a.altSuggestion };
+  // An SVG fit to be an icon (#2112) says the value an icon takes for it, so none is ever made up.
+  const icon = isSvgIconAsset(a) ? { iconValue: assetIconValue(a.id) } : {};
+  return { kind: 'image' as const, assetId: a.id, name: a.name, ...originalName, width: a.width, height: a.height, ...icon, description: a.description, altSuggestion: a.altSuggestion };
 }
 
 /** How a conversation names an image or a document: an empty name still reads as something. */
@@ -1994,6 +2006,9 @@ export function fitInspection<R>(envelope: Record<string, unknown>, report: R): 
 
 type AssetSummary = ReturnType<typeof assetSummary> & { uses: number };
 
+/** What read_project's icons say beside the names: the project's own SVGs are icons too (#2112). */
+const ICONS_NOTE = 'An icon can also be an SVG from Assets: search_assets lists each one that can be an icon with its iconValue ("asset:<assetId>"), to set exactly as given.';
+
 /**
  * Assets found by search_assets, cut when they must be to fit one result, so every one listed keeps what tells it
  * apart (its kind, ID, name, file name, and an image's size or a document's format): descriptions and alt suggestions
@@ -2174,7 +2189,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       // The icon names are read alone too: beside a large project's summary, or the catalogue, a cut result would lose them.
       if (a.sections?.includes('icons')) {
         if (a.sections.length > 1) return toolError('INVALID_ARGUMENT', 'Read icons on its own: sections ["icons"]. Read the other sections in another call.');
-        return { ok: true, content: { revision: host.revision(), icons: Object.keys(ICONS) } };
+        return { ok: true, content: { revision: host.revision(), icons: Object.keys(ICONS), note: ICONS_NOTE } };
       }
       // The site's own code is read alone, so no summary beside it can push it past what one result holds.
       if (a.sections?.includes('siteCode')) {
@@ -2221,7 +2236,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       if (a.nodeId) {
         const page = state.pages[a.pageId];
         if (!page.nodes[a.nodeId]) return toolError('INVALID_ARGUMENT', `No node "${a.nodeId}" on this page.`);
-        return { ok: true, content: { revision: host.revision(), owner: detail.owner, node: compactNode(state, page, a.nodeId) } };
+        return { ok: true, content: { revision: host.revision(), owner: detail.owner, node: compactNode(state, page, a.nodeId), ...insideLock(state, page, a.nodeId) } };
       }
       return { ok: true, content: { revision: host.revision(), ...detail } };
     }
@@ -2247,7 +2262,8 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
           // Full props, with a table too large to show whole given every row ID and its cells shortened.
           node: n.kind === 'instance' ? { ...n, props: agentProps(state.components[n.definitionId], n.props, state.pages, true) } : { ...n },
           displayName: displayName(state, n),
-          parent: parent ? { parentId: parent.parentId, slot: parent.slot, index: parent.index, siblings: parent.list.length } : null
+          parent: parent ? { parentId: parent.parentId, slot: parent.slot, index: parent.index, siblings: parent.list.length } : null,
+          ...insideLock(state, lockableOwner(a.owner) ? tree : undefined, a.nodeId)
         };
         if (n.kind === 'instance' && state.components[n.definitionId]) {
           out.component = componentDetail(state.components[n.definitionId]);
@@ -2322,7 +2338,7 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
         .filter((x) => !!x && librarySearchable(state, x.id) === x)
         .map((x): AssetSummary => ({ ...assetSummary(x), uses: usage[x.id] ?? 0 }))
         .filter((x) => !a.unusedOnly || x.uses === 0)
-        .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' || x.kind === 'video' || x.kind === 'audio' ? x.format : x.kind === 'font' ? x.family : x.altSuggestion].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q));
+        .filter((x) => !q || [x.name, x.originalName, x.description, x.kind === 'document' || x.kind === 'video' || x.kind === 'audio' ? x.format : x.kind === 'font' ? x.family : x.altSuggestion, x.kind === 'image' && x.iconValue ? 'svg icon' : ''].map((t) => (typeof t === 'string' ? t : '')).join(' ').toLowerCase().includes(q));
       // Font files go after the images and documents, so a library of many faces never crowds them out of a search.
       matched.sort((x, y) => Number(x.kind === 'font') - Number(y.kind === 'font'));
       const list = matched.slice(0, a.limit ?? 20);
@@ -2331,10 +2347,11 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
       const documents = list.some((x) => x.kind === 'document') ? ' A document is a file visitors download: link a button, a menu item or another link field to it with { type: "document", target: assetId } (written as text: "document:<assetId>"). Text links cannot go to a document.' : '';
       const videos = list.some((x) => x.kind === 'video') ? ' A video is an MP4 or WebM file the site plays: set a video property (the url of a Video section or a Compact video) to its assetId. It is never an image or an attachment.' : '';
       const recordings = list.some((x) => x.kind === 'audio') ? ' A recording (kind audio) plays in an audio property, such as an Audio player section’s: set it to { "assetId": assetId, "url": "" }. Nothing else can show it.' : '';
+      const icons = list.some((x) => x.kind === 'image' && x.iconValue) ? ' An SVG with an iconValue can be an icon too: set an icon property, an icon field or a button\'s icon to that iconValue exactly ("asset:<assetId>"). It is drawn in the color of the text around it.' : '';
       const fonts = list.some((x) => x.kind === 'font') ? ' A font is a file of a family (weight and style): use it by its family name in a font token or style (update_site_brand, or token.set on font.body / font.display), never by assetId.' : '';
       const left = omitted ? ` ${omitted} more matched but did not fit: search with narrower words, or a lower limit.` : '';
       const past = beyond ? ` ${beyond} more matched beyond the limit: raise it (up to 50) or search with narrower words.` : '';
-      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${videos}${recordings}${fonts}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}${past}` } };
+      return { ok: true, content: { assets, note: `Image contents are not available; rely on names and descriptions. A description is a private note: never use it as alt text.${documents}${videos}${recordings}${icons}${fonts}${assets !== list && !omitted ? SHORTENED_ASSETS : ''}${left}${past}` } };
     }
     case 'apply_operations': {
       const a = args as z.infer<(typeof TOOL_ARGS)['apply_operations']>;

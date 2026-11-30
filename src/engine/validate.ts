@@ -545,7 +545,7 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
   visit(tree.rootIds);
   for (const n of Object.values(tree.nodes)) {
     // Every tree, a theme's copy too: the site shows a plain line, or the default icon, for what cannot be drawn.
-    const divider = dividerProblem(n);
+    const divider = dividerProblem(n, state.assets.assets);
     if (divider) out.push({ severity: 'error', code: 'DIVIDER_INVALID', message: `${label}: ${nodeLabel(n)} ${divider}`, owner, nodeId: n.id, site: `${n.id}|shape` });
     // A language's own header or footer (src/shared/shell-languages.ts) is marked on that part's top-level nodes alone.
     if (Object.hasOwn(n, 'language')) {
@@ -554,6 +554,9 @@ function treeDiagnostics(state: ProjectState, { owner, tree, label }: CheckedTre
       else if (!isShellLanguageMark(n.language))
         out.push({ severity: 'error', code: 'SHELL_LANGUAGE_INVALID', message: `${label}: ${displayName(state, n)} is marked with the language “${shownValue(n.language)}”, which is not a language code in lower case, such as “es”.`, owner, nodeId: n.id });
     }
+    // A lock (#2404) is `true` or absent, and only on the content of a page or the shared header or footer.
+    if (Object.hasOwn(n, 'locked') && (n.locked !== true || (owner.kind !== 'page' && owner.kind !== 'shell')))
+      out.push({ severity: 'error', code: 'NODE_LOCK_INVALID', message: `${label}: ${displayName(state, n)} is marked locked${n.locked === true ? ', which only a section or element of a page or the shared header or footer can be' : ` with “${shownValue(n.locked)}”, where a lock is true or left out`}.`, owner, nodeId: n.id });
     if (n.kind === 'instance') {
       const def = state.components[n.definitionId];
       if (!def) out.push({ severity: 'error', code: 'DEF_MISSING', message: `${label}: ${n.definitionId} is not installed.`, owner, nodeId: n.id });
