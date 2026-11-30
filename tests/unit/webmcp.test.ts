@@ -726,7 +726,6 @@ describe('why a form offers agents no tool yet', () => {
 describe('WebMCP off is the author’s choice (#2338)', () => {
   it('reports nothing for a site with a form or site search and WebMCP off', () => {
     const s = withSearch(withForms(fresh(), 2));
-    expect(runSeoAudit(s).map((f) => f.code)).not.toContain('SEO_WEBMCP_OFF');
     expect(runSeoAudit(s).filter((f) => f.site === 'webmcp')).toEqual([]);
   });
 });

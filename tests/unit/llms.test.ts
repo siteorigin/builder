@@ -677,6 +677,8 @@ describe('settings, audit and reserved addresses', () => {
     expect(codes(run(state, { type: 'site.update', llmsTxt: false }))).toEqual([]);
     const hidden = run(state, { type: 'page.update', pageId: home, noindex: true }, { type: 'page.update', pageId: services, noindex: true }, { type: 'entry.update', collectionId: 'posts', entryId: 'en_spring', draft: true } as never, { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: false } } as never);
     expect(codes(hidden)).toEqual([['SEO_LLMS_TXT_EMPTY', 'agentic', 'warning', 'llmsTxt', null]]);
+    // An empty index that is off is not reported as empty either.
+    expect(codes(run(hidden, { type: 'site.update', llmsTxt: false }))).toEqual([]);
     // A published collection index alone is something llms.txt lists (#2323).
     expect(codes(run(hidden, { type: 'collection.update', collectionId: 'posts', pages: { detail: true, archive: true } } as never))).toEqual([]);
   });
