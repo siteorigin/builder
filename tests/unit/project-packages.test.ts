@@ -151,10 +151,11 @@ describe('the Packages list (#1480)', () => {
       ['@sveltejs/kit', true, null],
       ['@sveltejs/vite-plugin-svelte', true, null],
       ['svelte', true, '5.59.1'],
-      ['vite', true, null]
+      ['vite', true, null],
+      ['vitest', true, null]
     ]);
     expect(await listPackages(dir, 'not json')).toEqual([]);
-    expect(await listPackages(dir, pkgWith({ dependencies: { '../../etc': '1' } }))).toHaveLength(6);
+    expect(await listPackages(dir, pkgWith({ dependencies: { '../../etc': '1' } }))).toHaveLength(7);
     expect(declaredVersion(pkg, 'leaflet')).toBe('1.9.4');
     expect(declaredVersion(pkg, 'lodash')).toBeNull();
   });

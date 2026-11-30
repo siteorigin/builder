@@ -275,6 +275,24 @@ describe('the code workspace in the controller', () => {
     expect(runs).toBe(0);
   });
 
+  it('runs the test file the workspace suggests in a project made from the starter, as it is made (#2232)', async () => {
+    const starter = join(process.cwd(), 'templates', 'sveltekit-brochure', 'files');
+    const pkg = readFileSync(join(starter, 'package.json'), 'utf8');
+    const lock = readFileSync(join(starter, 'package-lock.json'), 'utf8');
+    const { c, dir, opening, sent } = await opened({ 'package.json': pkg, 'package-lock.json': lock });
+    expect(await c.createCodeFile(opening, 'src/lib/helpers.test.ts')).toEqual({ ok: true, path: 'src/lib/helpers.test.ts' });
+    // The test file imports Vitest, which the starter installs at the version its lock holds.
+    expect(readFileSync(join(dir, 'src/lib/helpers.test.ts'), 'utf8')).toContain("from 'vitest'");
+    const wanted = (JSON.parse(pkg) as { devDependencies: Record<string, string> }).devDependencies.vitest;
+    expect(wanted).toBeTruthy();
+    expect((JSON.parse(lock) as { packages: Record<string, { version?: string }> }).packages['node_modules/vitest']?.version).toBe(wanted);
+    let runs = 0;
+    c.projectTestRunner = async (opts) => (runs++, expect(opts.dir).toBe(dir), { status: 'passed', exitCode: 0, summary: 'The tests passed.' });
+    const started = await c.runProjectCheck(opening, 'test');
+    expect(await ended(sent, started.ok ? started.run.runId : '')).toMatchObject({ status: 'passed', exitCode: 0 });
+    expect(runs).toBe(1);
+  });
+
   it('runs no tests the project does not declare', async () => {
     const { c, opening, sent } = await opened({ 'package.json': JSON.stringify({ name: 'site', scripts: { dev: 'vite dev' } }) });
     const started = await c.runProjectCheck(opening, 'test');
