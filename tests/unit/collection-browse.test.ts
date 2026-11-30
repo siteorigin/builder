@@ -528,6 +528,24 @@ describe('a structured collection with a reference and facts on its cards (#2228
     expect(rows.find((r) => r.id === 'en_vases')!.text!.split('\n')).toEqual(['Tall Vases', 'Mei-Ling Zhou', 'Tom Reyes, Ana Silva']);
   });
 
+  it('sorts the entries a reference names in any language the site accepts, even one the runtime does not know', () => {
+    for (const language of ['zh-yue', 'sv']) {
+      const s = workshops({ filters: ['field.assistants'] });
+      s.site.language = language;
+      expect(() => generateProject(s)).not.toThrow();
+      expect(browseControls(s, 'workshops').filters[0]).toMatchObject({ key: 'field.assistants', options: [{ label: 'Ana Silva' }, { label: 'Tom Reyes' }] });
+    }
+  });
+
+  it('keeps an empty option a choice field offers, while a reference that names nothing has none', () => {
+    const s = homes({ filters: ['field.status'] });
+    const fields = s.collections.homes.settings.fields;
+    (fields.status as { options: Array<{ value: string; label: string }> }).options.push({ value: '', label: 'Unlisted' });
+    s.collections.homes.entries.en_quay.values.status = '';
+    expect(browseControls(s, 'homes').filters[0].kind === 'choice' && browseControls(s, 'homes').filters[0].options.map((o) => o.label)).toContain('Unlisted');
+    expect(buildBrowseIndex(s, 'homes').find((r) => r.id === 'en_quay')!.values['field.status']).toEqual(['']);
+  });
+
   it('lists what a visitor searches for or picks, as the site runs it', async () => {
     const s = publishedState(workshops({ search: true, filters: ['field.instructor', 'field.assistants'] }));
     const dir = mkdtempSync(join(tmpdir(), 'browse-'));

@@ -198,11 +198,25 @@ function controlValue(ctx: EntryReadContext, key: string, kind: BrowseFilterKind
     return Array.isArray(ids) ? [...new Set(ids.filter((id): id is string => typeof id === 'string' && !!own(terms, id)))] : [];
   }
   const raw = entryFieldValue(ctx, key, 'raw');
-  // A choice holds one option; a reference names one entry, or a list of them (none as '' or []).
-  if (kind === 'choice') return Array.isArray(raw) ? [...new Set(raw.filter((v): v is string => typeof v === 'string' && v !== ''))] : typeof raw === 'string' && raw !== '' ? [raw] : [];
+  if (kind === 'choice') {
+    // A choice holds one option (an empty one too, when the field offers it); a reference names one entry, or a list of
+    // them, and none as '' or [].
+    const reference = own(ctx.collection.settings.fields, key.slice(6))?.type === 'reference';
+    if (Array.isArray(raw)) return [...new Set(raw.filter((v): v is string => typeof v === 'string' && v !== ''))];
+    return typeof raw === 'string' && !(reference && raw === '') ? [raw] : [];
+  }
   if (kind === 'yesno') return raw === true;
   if (kind === 'range' || kind === 'number') return typeof raw === 'number' && Number.isFinite(raw) ? raw : null;
   return typeof raw === 'string' ? raw : '';
+}
+
+/** How the site's language sorts text: the runtime's own way for a tag the site accepts that it does not know (zh-yue). */
+function siteCollator(language: string): Intl.Collator {
+  try {
+    return new Intl.Collator(language);
+  } catch {
+    return new Intl.Collator();
+  }
 }
 
 /**
@@ -221,7 +235,7 @@ function choiceOptions(state: ProjectState, collectionId: string, key: string): 
     // Read from the collection itself, not its pages: a data-only collection's records are named too.
     const entries = Object.values(own(state.collections, f.collection)?.entries ?? {});
     const options = entries.flatMap((e) => (e && typeof e.id === 'string' && !isDraftEntry(e) && typeof e.title === 'string' && e.title.trim() ? [{ value: e.id, label: e.title.trim() }] : []));
-    const collator = new Intl.Collator(siteLanguage(state.site));
+    const collator = siteCollator(siteLanguage(state.site));
     return options.sort((a, b) => collator.compare(a.label, b.label) || (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
   }
   const options = f?.type === 'enum' && Array.isArray(f.options) ? f.options : [];

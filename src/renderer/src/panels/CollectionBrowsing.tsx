@@ -46,7 +46,7 @@ export function CollectionBrowsing(props: { collectionId: string; name: string; 
       <SwitchRow
         checked={!!now.search}
         label="Search"
-        hint="Visitors search the entries’ titles, excerpts and categories, the facts their cards show, and the options they can filter by."
+        hint="Visitors search the entries’ titles, excerpts and categories, the facts the index’s ready-made cards show, and the options they can filter by."
         onChange={(on) => commit((was) => ({ ...was, search: on }), on ? `Let visitors search the ${name} index` : `Stop letting visitors search the ${name} index`)}
       />
       <fieldset className="pages-collection-checks">
