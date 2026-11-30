@@ -2754,7 +2754,7 @@ function stringsIn(value: unknown, out: Set<string>, depth = 0): void {
  * is not known as its own either. A theme's code that works a sizes out as it runs (the header's logo, a single width
  * from the picture's shape) writes values no file shows: where one is shown, a single width names nobody either.
  */
-export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<string, string> = () => generateProject(live, { instrument: false })): (route: string) => (sizes: string | null, assetId?: string) => string[] {
+export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<string, string> = () => generateProject(live, { instrument: false })): (route: string) => (sizes: string | null, assetId?: string, external?: boolean) => string[] {
   const own = new Set(Object.values(live.components).flatMap((d) => (d?.kind === 'code' && d.owner === 'project' ? [defFile(d), webMcpFormFile(d)] : [])));
   let site: SizesWriting | null | undefined;
   /** What the website's own markup writes; null when it could not be made, when every value may be its. */
@@ -2788,7 +2788,7 @@ export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<str
     // Read only when a picture of the page needs its sizes' writer.
     let by: ((sizes: string | null) => string[]) | undefined;
     let computed: ReturnType<typeof computedPictures> | undefined;
-    return (sizes, assetId) => {
+    return (sizes, assetId, external = false) => {
       by ??= routeSizesWriters(live, route, writingOf);
       const names = by(sizes);
       if (!names.length || generated(sizes)) return [];
@@ -2796,7 +2796,8 @@ export function sizesWriters(live: ProjectState, generate: () => ReadonlyMap<str
       // A theme's section on the page that works its sizes out as it runs (the header's logo) may have written any single
       // width for a picture it is given: such a picture's names nobody.
       computed ??= computedPictures(live, route, writingOf);
-      const theirs = computed.unknown || (computed.pictured && (assetId === undefined ? computed.addressed : computed.strings.has(assetId)));
+      // A file the library does not know is a library picture's only when another host serves it.
+      const theirs = computed.unknown || (computed.pictured && (assetId === undefined ? computed.addressed || external : computed.strings.has(assetId)));
       return theirs ? [] : names;
     };
   };

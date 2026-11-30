@@ -539,7 +539,7 @@ describe('who wrote a picture’s sizes, as the export’s performance report sa
     ]);
     return r.state;
   };
-  const writersAt = (s: ProjectState, route: string) => (sizes: string | null, assetId?: string) => sizesWriters(publishedState(s))(route)(sizes, assetId);
+  const writersAt = (s: ProjectState, route: string) => (sizes: string | null, assetId?: string, external?: boolean) => sizesWriters(publishedState(s))(route)(sizes, assetId, external);
 
   it('names the project’s code components on the page whose code writes the sizes a picture carries', () => {
     const s = placed();
@@ -602,8 +602,9 @@ describe('who wrote a picture’s sizes, as the export’s performance report sa
     (header as { props: Record<string, unknown> }).props.logo = { assetId: 'a_logo', alt: 'Harbour Lane' };
     expect(writersAt(s, '/')('160px', 'a_logo')).toEqual([]);
     expect(writersAt(s, '/')('160px', 'a_photo')).toEqual(['Wide card']);
-    // A file the library does not know can't be a library logo; it can be one given by its address.
+    // A file of the website's own the library does not know can't be a library logo; one another host serves can.
     expect(writersAt(s, '/')('160px')).toEqual(['Wide card']);
+    expect(writersAt(s, '/')('160px', undefined, true)).toEqual([]);
     (header as { props: Record<string, unknown> }).props.logo = { src: 'https://cdn.example/logo.png', alt: 'Harbour Lane' };
     expect(writersAt(s, '/')('160px')).toEqual([]);
     expect(writersAt(s, '/')('160px', 'a_photo')).toEqual(['Wide card']);

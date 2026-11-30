@@ -8183,7 +8183,8 @@ export class Controller {
     const assetFor = (url: string) => pictures.get(url.split('?')[0]);
     const byRoute = new Map(checks.map((c) => [c.page.route, c.check] as const));
     const writers = sizesWriters(live);
-    const bySizes = (by: (sizes: string | null, assetId?: string) => string[]) => (sizes: string | null, url: string) => by(sizes, assetFor(url));
+    // The website's own files are read from its root; another host's by their whole address.
+    const bySizes = (by: (sizes: string | null, assetId?: string, external?: boolean) => string[]) => (sizes: string | null, url: string) => by(sizes, assetFor(url), !url.startsWith('/'));
     // A page of the site's own is also known by its ID, which a later move of the page leaves as it is.
     const ids = new Map(live.site.pageOrder.filter((id) => Object.hasOwn(live.pages, id)).map((id) => [live.pages[id].route, id] as const));
     const pages = reviewPages(live).map((page) => {
