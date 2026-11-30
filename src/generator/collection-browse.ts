@@ -353,7 +353,7 @@ export function generateBrowseIndex(state: ProjectState, collectionId: string): 
 
 /**
  * The matching code as the website runs it: plain JavaScript with no dependencies. An entry matches when every word
- * searched for is in its words (ignoring case and accents, as site search does), it has one of the options picked in
+ * searched for is in its words (compared as site search compares them), it has one of the options picked in
  * every choice filter, it is (or is not) what each yes/no filter asks, and its number is within each range given.
  * Sorting by a field puts entries without a value last either way; entries that tie keep the index's order.
  */
@@ -492,9 +492,10 @@ function textCollator(locale) {
 export function browse(entries, controls, criteria, locale) {
 	const words = [...new Set(searchWords(criteria.query))];
 	const tests = [];
-	if (words.length) tests.push((e) => {
+	const terms = words.map(searchTerm);
+	if (terms.length) tests.push((e) => {
 		const t = wordsOf(e);
-		return t !== null && words.every((w) => t.includes(w));
+		return t !== null && terms.every((term) => findTerm(term, [t]));
 	});
 	for (const f of controls.filters) {
 		const v = (e) => (e.values ? e.values[f.key] : undefined);

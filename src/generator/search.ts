@@ -407,7 +407,8 @@ const SERVICE = null;`;
 
 /**
  * How site search and collection browsing compare text, as source for the code they ship: lower case, without accents,
- * every other mark kept with its letter, a Japanese voicing mark joined to its kana. `fold(text)` is the text as compared.
+ * every other mark kept with its letter, a Japanese voicing mark joined to its kana. `fold(text)` is the text as compared,
+ * and `findTerm(searchTerm(word), texts)` finds a folded word searched for in texts as compared.
  */
 export const FOLD_JS = `const ASCII = /^[\\x00-\\x7f]*$/;
 /** What belongs to the character before it: an accent or other mark, or an emoji's skin tone. */
@@ -422,11 +423,11 @@ const MARK = /^\\p{M}/u;
  */
 const ACCENTS = /(?=\\p{M})[\\u0300-\\u036f\\u1ab0-\\u1aff\\u1dc0-\\u1dff\\ufe20-\\ufe2f\\u0591-\\u05bd\\u05bf\\u05c1\\u05c2\\u05c4\\u05c5\\u05c7\\u0610-\\u061a\\u064b-\\u065f\\u0670\\u06d6-\\u06dc\\u06df-\\u06e4\\u06e7\\u06e8\\u06ea-\\u06ed\\u302e\\u302f\\ufe00-\\ufe0f\\u{e0100}-\\u{e01ef}]/gu;
 
-/** One character as search compares it: lower case, without accents, and a final sigma like any other. */
+/** One character as search compares it: lower case, without accents, a final sigma like any other and a sharp s as "ss". */
 function foldChar(c) {
 	if (c.charCodeAt(0) < 0x80) return c.toLowerCase();
 	const d = c.normalize('NFKD');
-	return (d.includes('\\u3099') || d.includes('\\u309a') ? d.normalize('NFC') : d).replace(ACCENTS, '').toLowerCase().replace(/\\u03c2/g, '\\u03c3');
+	return (d.includes('\\u3099') || d.includes('\\u309a') ? d.normalize('NFC') : d).replace(ACCENTS, '').toLowerCase().replace(/\\u03c2/g, '\\u03c3').replace(/\\u00df/g, 'ss');
 }
 
 /**
@@ -464,13 +465,53 @@ function fold(text) {
 	for (const c of text) join(parts, foldChar(c));
 	return parts.join('');
 }
+
+/** Chinese characters and Japanese kana, whose words are written without spaces between them. */
+const UNSPACED = /[\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}]/u;
+/** A word long enough to tell something by: two characters or more. */
+const LONG = /^.{2}/su;
+let segmenter;
+
+/**
+ * A folded word searched for, and what finds it when it is not found whole: for Chinese or Japanese typed without
+ * spaces ("小児科予約"), the words in it ("小児科" and "予約"), as the browser's dictionary tells them apart. All of
+ * them are needed (\`parts\`), and the longer ones are what a result marks (\`marks\`). A word with fewer than two
+ * different longer ones in it ("東京都") is only found whole: single characters are found nearly anywhere.
+ */
+function searchTerm(word) {
+	const term = { word, parts: null, marks: null };
+	if (!UNSPACED.test(word) || typeof Intl.Segmenter !== 'function') return term;
+	segmenter ??= new Intl.Segmenter('ja', { granularity: 'word' });
+	const parts = new Set();
+	const marks = new Set();
+	// Composed again first: folding takes Korean syllables apart, and the dictionary reads them whole.
+	for (const s of segmenter.segment(word.normalize('NFC'))) {
+		if (!s.isWordLike) return term;
+		const part = fold(s.segment);
+		parts.add(part);
+		if (LONG.test(s.segment)) marks.add(part);
+	}
+	if (marks.size > 1) {
+		term.parts = [...parts];
+		term.marks = [...marks];
+	}
+	return term;
+}
+
+/** What of a word searched for to mark in folded texts: the word, else the words in it; null when they have neither. */
+function findTerm(term, texts) {
+	const has = (w) => texts.some((t) => t.includes(w));
+	if (has(term.word)) return [term.word];
+	return term.parts && term.parts.every(has) ? term.marks : null;
+}
 `;
 
 /**
  * The search code as the website runs it. Plain JavaScript with no dependencies, so the site needs nothing else to
  * search. Matching ignores case and accents ("cafe" finds "Café") but not Japanese voicing marks ("かぎ" is not "かき") or
  * the vowel signs of scripts such as Hindi and Tamil ("दिन" is not "दान"), and a page matches when every word searched for
- * is in its title, browser title, description or content. A page named exactly by the search comes first, then pages
+ * is in its title, browser title, description or content (Chinese or Japanese typed without spaces by the words in it,
+ * after pages that have it as typed). A page named exactly by the search comes first, then pages
  * whose title has the words as a phrase, then pages that have the phrase anywhere, then the rest, each group in page
  * order. Highlights and passages are cut where they never split a character from its accents.
  */
@@ -644,29 +685,37 @@ export function searchPages(pages, query, limit = SHOWN) {
 	const words = searchWords(query);
 	if (!words.length || !Array.isArray(pages)) return { total: 0, results: [] };
 	const phrase = words.join(' ');
-	const unique = [...new Set(words)];
+	const terms = [...new Set(words)].map(searchTerm);
 	const found = [];
 	pages.forEach((page, order) => {
 		if (!page || typeof page.route !== 'string') return;
 		const p = prepare(page);
 		const fields = [p.title, p.alias, p.description, p.text].filter(Boolean);
-		if (!unique.every((w) => fields.some((t) => t.includes(w)))) return;
+		const marks = new Set();
+		let split = false;
+		for (const term of terms) {
+			const matched = findTerm(term, fields);
+			if (!matched) return;
+			if (matched === term.marks) split = true;
+			for (const w of matched) marks.add(w);
+		}
 		let score = 0;
 		if (p.title === phrase) score += 1000;
 		else if (p.alias === phrase) score += 500;
 		if (p.title.includes(phrase)) score += 300;
 		else if (p.alias.includes(phrase)) score += 200;
 		else if (fields.some((t) => t.includes(phrase))) score += 100;
-		for (const w of unique) if (p.title.includes(w) || p.alias.includes(w)) score += 10;
-		found.push({ page, p, score, order });
+		for (const w of marks) if (p.title.includes(w) || p.alias.includes(w)) score += 10;
+		found.push({ page, p, marks: [...marks], split, score, order });
 	});
-	found.sort((a, b) => b.score - a.score || a.order - b.order);
+	// A page that has every word as typed comes before one that only has the words within one.
+	found.sort((a, b) => Number(a.split) - Number(b.split) || b.score - a.score || a.order - b.order);
 	return {
 		total: found.length,
-		results: found.slice(0, Math.max(0, limit)).map(({ page, p }) => ({
+		results: found.slice(0, Math.max(0, limit)).map(({ page, p, marks }) => ({
 			route: page.route,
-			title: typeof page.title === 'string' ? highlight(page.title, unique) : [],
-			excerpt: excerpt(page, p, unique, phrase)
+			title: typeof page.title === 'string' ? highlight(page.title, marks) : [],
+			excerpt: excerpt(page, p, marks, phrase)
 		}))
 	};
 }
