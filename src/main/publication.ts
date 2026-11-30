@@ -65,6 +65,13 @@ import {
   withheldStaticFiles
 } from './export';
 
+/** Whether a text names library asset `id` as an icon (#2112), `asset:<id>`, however it is quoted (code writes it in any quotes). */
+const namesSvgIcon = (text: string, id: string) => {
+  const token = assetIconValue(id);
+  for (let at = text.indexOf(token); at >= 0; at = text.indexOf(token, at + 1)) if (!/[A-Za-z0-9_-]/.test(text[at + token.length] ?? '')) return true;
+  return false;
+};
+
 /** The publication's history in the versions repository: a branch of its own, never one with a saved version in it. */
 export { PUBLISH_BRANCH };
 
@@ -189,7 +196,7 @@ export async function libraryAsShipped(dir: string, state: ProjectState): Promis
     const a = edit ? rest : record;
     const shipped = await readShipped(a.file);
     // An SVG shown as an icon (#2112) is named as `asset:<id>`.
-    if (!text.includes(JSON.stringify(id)) && !text.includes(JSON.stringify(assetIconValue(id))) && !(a.kind === 'font' && shipped)) continue;
+    if (!text.includes(JSON.stringify(id)) && !namesSvgIcon(text, id) && !(a.kind === 'font' && shipped)) continue;
     assets[id] = shipped && (shipped.length !== a.bytes || sha(shipped) !== a.hash) ? { ...a, bytes: shipped.length, hash: sha(shipped) } : a;
   }
   return { ...state, assets: { ...state.assets, assets } };

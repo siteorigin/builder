@@ -3,7 +3,6 @@ import { ofFrozen } from '@engine/draft';
 import { ICONS } from '@shared/icons';
 import { assetIconPath, parseAssetIcon, resolveAssetIcon } from '@shared/asset-icons';
 import { derived } from './cache';
-import { heldComponents } from './projection';
 
 /**
  * Small, ordinary Svelte helpers written into every generated project.
@@ -587,8 +586,8 @@ export const ICON_NOTICE = `/*
 /**
  * The library SVGs (#2112) a project shows as icons, by their `asset:<id>` value: any such string in its pages, shell,
  * collection layouts, collection entries and component definitions, and quoted in code components' source. A draft
- * left out of a published copy (publishedState) takes its own with it, and so does a component only drafts place.
- * Over-inclusion only lists a file the site has anyway.
+ * page left out of a published copy (publishedState) takes its own with it. Listing one names no file the website
+ * ships: the export ships an SVG only with a page or component the website reaches that shows it (main/export.ts).
  */
 export function usedAssetIcons(state: ProjectState): string[] {
   const found = new Set<string>();
@@ -601,15 +600,13 @@ export function usedAssetIcons(state: ProjectState): string[] {
   for (const page of Object.values(state.pages)) visit(page);
   visit(state.site.shell);
   for (const c of Object.values(state.collections ?? {})) {
-    // An entry's layout shows while the collection has an entry; an entry's own values may be passed on to an icon.
-    if (Object.keys(c?.entries ?? {}).length) visit(c?.settings?.template);
+    visit(c?.settings?.template);
     visit(c?.settings?.archiveTemplate);
+    // An entry's own values, and its fields' defaults, may be passed on to an icon.
+    visit(c?.settings?.fields);
     visit(c?.entries);
   }
-  // A component only drafts place is held out of a published copy as its file is (draftOnlyComponents), and so are its SVGs.
-  const held = heldComponents(state);
   for (const def of Object.values(state.components)) {
-    if (held.has(def.id)) continue;
     if (def.kind === 'code') for (const m of (def.source ?? '').matchAll(/['"`](asset:[A-Za-z0-9][A-Za-z0-9_-]{0,60})['"`]/g)) found.add(m[1]);
     visit(def.properties);
     visit(def.tree);

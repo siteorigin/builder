@@ -134,8 +134,10 @@ describe('icon fields taking an SVG from Assets', () => {
 describe('the uses of an SVG shown as an icon', () => {
   it('counts each icon, lists it in Where used, and keeps text that reads alike out of both', () => {
     const { s: start, home, iconId, gridId } = marked();
-    // A heading whose words happen to be the value is no icon.
-    const s = insert(start, home, { primitive: 'heading', text: MARK }).s;
+    // A heading, or a list item's title, whose words happen to be the value is no icon.
+    let s = insert(start, home, { primitive: 'heading', text: MARK }).s;
+    const grid = s.pages[home.id].nodes[gridId] as InstanceNode;
+    s = apply(s, [{ type: 'instance.setProp', owner: home, nodeId: gridId, prop: 'items', value: [...(grid.props.items as object[]), { id: 'f3', title: MARK, icon: 'leaf' }] }]).state;
     expect(assetUsages(s).a_mark).toBe(2);
     const rows = imageUseRows(s, 'a_mark');
     expect(rows).toHaveLength(2);
@@ -180,6 +182,7 @@ describe('the uses of an SVG shown as an icon', () => {
     const r = apply(shown, [{ type: 'asset.replace', assetId: 'a_mark', withAssetId: 'a_other' }]);
     expect((r.state.pages[home.id].nodes[iconId] as IconNode).icon).toBe('asset:a_other');
     expect(((r.state.pages[home.id].nodes[gridId] as InstanceNode).props.items as Array<{ icon: string }>).map((i) => i.icon)).toEqual(['asset:a_other', 'star']);
+    expect(((r.state.pages[home.id].nodes[gridId] as InstanceNode).props.items as Array<{ title: string }>).map((i) => i.title)).toEqual(['Ours', 'Theirs']);
     expect(assetUsages(r.state).a_mark ?? 0).toBe(0);
     expect((r.results[0].altReview as unknown[]).length).toBe(1);
   });
@@ -279,24 +282,6 @@ describe('the generated site', () => {
 });
 
 describe('publishing an SVG icon', () => {
-  it('leaves out an SVG only a component placed on drafts shows, as that component’s file is held out', () => {
-    const { s: start } = site();
-    const draft: OwnerRef = { kind: 'page', id: 'pg_soon0001' };
-    let s = apply(start, [
-      { type: 'page.create', pageId: 'pg_soon0001', title: 'Coming soon' },
-      { type: 'page.update', pageId: 'pg_soon0001', draft: true },
-      { type: 'node.insert', owner: draft, parentId: null, componentId: 'layout.section', newNodeId: 'n_soonsec1' }
-    ]).state;
-    const icon = apply(s, [{ type: 'node.insert', owner: draft, parentId: 'n_soonsec1', slot: 'content', primitive: 'icon' }]);
-    s = apply(icon.state, [{ type: 'node.setContent', owner: draft, nodeId: icon.results[0].nodeId as string, field: 'icon', value: MARK }]).state;
-    s = apply(s, [{ type: 'component.createFromNode', owner: draft, nodeId: 'n_soonsec1', name: 'Teaser' }]).state;
-    // The page holds only a placement now; the mark is the component's starting icon.
-    expect(usedAssetIcons(s)).toEqual([MARK]);
-    const live = publishedState(s);
-    expect(usedAssetIcons(live)).toEqual([]);
-    expect(generateProject(live, { instrument: false }).get(`${RUNTIME_DIR}/icons.js`)).not.toContain('client-mark');
-  });
-
   it('keeps the record of an SVG only an icon names in the publication’s library', async () => {
     const { s } = marked();
     const dir = mkdtempSync(join(tmpdir(), 'so-icon-pub-'));
@@ -304,6 +289,11 @@ describe('publishing an SVG icon', () => {
       const shipped = await libraryAsShipped(dir, s);
       expect(Object.keys(shipped.assets.assets)).toContain('a_mark');
       expect(Object.keys(shipped.assets.assets)).not.toContain('a_other');
+      // Named in a code component's source, in single quotes, it is kept too; a longer ID that starts alike is not it.
+      const coded = apply(site().s, [{ type: 'component.createCode', name: 'Mark', source: "<script>\n  import SoIcon from '$lib/siteorigin/runtime/Icon.svelte';\n</script>\n\n<SoIcon name={'asset:a_other'} />\n<SoIcon name={'asset:a_markX'} />\n" } as EditOperation]).state;
+      const kept = Object.keys((await libraryAsShipped(dir, coded)).assets.assets);
+      expect(kept).toContain('a_other');
+      expect(kept).not.toContain('a_mark');
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

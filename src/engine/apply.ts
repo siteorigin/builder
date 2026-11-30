@@ -86,7 +86,7 @@ import { getTheme, listThemes, themeLockEntry } from '@catalogue/index';
 import { resolveFontStack } from '@catalogue/fonts';
 import { codeTakesBlocks, designHasMedia, effectiveTokens, generateStandaloneComponent, isDraftPage, variantProp, CUSTOM_DIR } from '@generator/index';
 import { isCarouselTrack, slotsInsideCards } from '@generator/card-links';
-import { chosenUses, iconTokenPlaces, iconTokens, imageUses, variantBackgrounds } from './image-uses';
+import { chosenUses, iconTokenPlaces, imageUses, schemaIconTokens, variantBackgrounds } from './image-uses';
 import { isPictureAsset } from '@shared/background-image';
 import { NO_SHELL_IDS, labelKeyFor, pageIds, type CheckParts } from '@generator/checks';
 import { pageLinkUses, type PageLinkUse } from './page-links';
@@ -922,9 +922,9 @@ function valueUses(root: unknown, out = new Map<string, number>()): Map<string, 
 }
 
 /** The assets a tree uses: its values' (valueUses), and each library SVG an icon of it shows (#2112, see iconTokenPlaces). */
-function treeUses(nodes: NodeTree['nodes']): Map<string, number> {
+function treeUses(state: ProjectState, nodes: NodeTree['nodes']): Map<string, number> {
   const out = valueUses(nodes);
-  for (const n of Object.values(nodes)) iconTokenPlaces(n, (id) => out.set(id, (out.get(id) ?? 0) + 1));
+  for (const n of Object.values(nodes)) iconTokenPlaces(n, (id) => out.set(id, (out.get(id) ?? 0) + 1), state);
   return out;
 }
 
@@ -955,7 +955,7 @@ function componentUses(state: ProjectState): Map<string, number> {
   for (const d of Object.values(state.components)) {
     valueUses(d.properties, out);
     // Each library SVG a property's default (or an option of one) names as its icon (#2112).
-    for (const schema of Object.values(d.properties ?? {})) iconTokens(schema, (id) => out.set(id, (out.get(id) ?? 0) + 1));
+    for (const schema of Object.values(d.properties ?? {})) schemaIconTokens(schema, (id) => out.set(id, (out.get(id) ?? 0) + 1));
   }
   for (const v of variantBackgrounds(state)) countUse(out, v.value);
   return out;
@@ -1084,7 +1084,7 @@ export function assetUsages(state: ProjectState, parts?: CheckParts): Record<str
   const shared = (key: string, compute: () => Map<string, number>) => (parts ? parts.shared(key, compute) : compute());
   // The uses walkValues finds, part by part in its order: each tree, the components, each page's sharing settings,
   // then the collections.
-  for (const t of allTrees(state)) add(parts ? parts.tree(t, 'assetUses', () => treeUses(t.tree.nodes)) : treeUses(t.tree.nodes));
+  for (const t of allTrees(state)) add(parts ? parts.tree(t, 'assetUses', () => treeUses(state, t.tree.nodes)) : treeUses(state, t.tree.nodes));
   add(shared('componentAssetUses', () => componentUses(state)));
   for (const [id, p] of Object.entries(state.pages)) add(parts ? parts.tree({ owner: { kind: 'page', id }, tree: p, label: p.title }, 'seoAssetUses', () => valueUses(p.seo)) : valueUses(p.seo));
   add(shared('collectionAssetUses', () => collectionUses(state)));
@@ -2875,7 +2875,7 @@ export function captureClipboard(state: ProjectState, pageId: string, nodeIds: s
     Object.values(o).forEach(walk);
   };
   walk(clip.tree.nodes);
-  for (const n of Object.values(clip.tree.nodes)) iconTokenPlaces(n, (id) => ((clip.icons ??= {})[id] = own(state.assets.assets, id)?.name ?? id));
+  for (const n of Object.values(clip.tree.nodes)) iconTokenPlaces(n, (id) => ((clip.icons ??= {})[id] = own(state.assets.assets, id)?.name ?? id), state);
   return clip;
 }
 
@@ -4750,7 +4750,7 @@ function convertToCode(state: ProjectState, op: Op<'component.convertToCode'>): 
   if (designHasMedia(def)) fail(`"${def.name}" shows a background image from the library, which a code copy would hold only as a file address the library no longer tracks. Remove the background image from its design first.`);
   // So would an SVG its design shows as an icon (#2112); one a property gives stays a property the library counts.
   let svgIcon: string | undefined;
-  for (const n of Object.values(def.tree.nodes)) iconTokenPlaces(n, (id) => (svgIcon ??= id));
+  for (const n of Object.values(def.tree.nodes)) iconTokenPlaces(n, (id) => (svgIcon ??= id), state);
   if (svgIcon !== undefined) fail(`"${def.name}" shows ${own(state.assets.assets, svgIcon) ? `"${state.assets.assets[svgIcon].name}"` : 'an SVG'} from Assets as an icon in its design, which a code copy would hold only as text the library no longer tracks. Give it an icon property for that icon first, or choose a bundled icon.`);
   const name = op.name?.trim() || `${def.name} (code)`;
   const newId = projectDefId(name, 'code');

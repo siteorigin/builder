@@ -2,6 +2,7 @@
  * Export helpers: copying a clean snapshot of a project, checking it, and making the exported source ready
  * to hand over. Nothing here depends on Electron, so it is unit tested directly.
  */
+import { isSvgIconAsset } from '@shared/asset-icons';
 import { galleryAssetIds } from '@shared/gallery-field';
 import { markdownMirrorRoute } from '@shared/llms';
 import { randomUUID } from 'node:crypto';
@@ -530,10 +531,10 @@ export function namesFile(text: string, file: string): boolean {
  * the files of components only drafts place: the published pages never import those, so a picture only they name
  * stays out of the website with the drafts.
  */
-async function websiteFiles(project: string, state: ProjectState): Promise<{ files: string[]; candidate: (rel: string) => boolean; draftOnly: Set<string>; browse: ReadonlySet<string>; code: ReadonlySet<string> }> {
+async function websiteFiles(project: string, state: ProjectState): Promise<{ files: string[]; candidate: (rel: string) => boolean; draftOnly: Set<string>; browse: ReadonlySet<string>; code: ReadonlySet<string>; icons: ReadonlyMap<string, string> }> {
   const library = libraryAssetFiles(state);
   const files = (await listFiles(project)).map((f) => f.split(sep).join('/'));
-  return { files, browse: browseIndexes(state), code: codeFiles(state), draftOnly: new Set(draftOnlyComponents(state).map(defFile)), candidate: (rel: string) => rel.startsWith('static/assets/') && (library.has(rel) || IMPORTED_ASSET.test(rel.slice('static/assets/'.length))) };
+  return { files, browse: browseIndexes(state), code: codeFiles(state), icons: svgIconFiles(state), draftOnly: new Set(draftOnlyComponents(state).map(defFile)), candidate: (rel: string) => rel.startsWith('static/assets/') && (library.has(rel) || IMPORTED_ASSET.test(rel.slice('static/assets/'.length))) };
 }
 
 /** The generated index of the pages Site search finds: the words pages show, which never load a file. */
@@ -573,6 +574,30 @@ const withoutBrowseData = (rel: string, text: string, code: ReadonlySet<string>)
 /** The files of the project's code components, read whole whatever they hold (a design's file converted to code keeps its note). */
 const codeFiles = (state: ProjectState): ReadonlySet<string> => new Set(Object.values(state.components).flatMap((d) => (d.kind === 'code' ? [defFile(d)] : [])));
 
+/** The icon module the generator writes, whose list of library SVGs (#2112) is every one anything may show as an icon. */
+const ICONS_MODULE = `${RUNTIME_DIR}/icons.js`;
+/** A library SVG named as an icon (`asset:<id>`), wherever it is written. */
+const SVG_ICON = /asset:([A-Za-z0-9][A-Za-z0-9_-]{0,60})(?![A-Za-z0-9_-])/g;
+
+/**
+ * A file's text as it names library SVGs shown as icons (#2112): the icon module's list of them names none of their
+ * files (it lists every SVG any component may show, a draft's too), and a file that shows one as `asset:<id>` names
+ * its file, so the SVG ships with whatever page or component the website reaches that shows it.
+ */
+function withSvgIconNames(text: string, rel: string, icons: ReadonlyMap<string, string>): string {
+  const own = rel === ICONS_MODULE ? text.replace(/export const ASSET_ICONS = [\s\S]*$/, '') : text;
+  if (!icons.size || !own.includes('asset:')) return own;
+  const files = new Set<string>();
+  for (const m of own.matchAll(SVG_ICON)) {
+    const file = icons.get(m[1]);
+    if (file) files.add(file);
+  }
+  return files.size ? `${own}\n${[...files].join('\n')}` : own;
+}
+
+/** The file name of each library SVG fit to be an icon, by its ID (see withSvgIconNames). */
+const svgIconFiles = (state: ProjectState): ReadonlyMap<string, string> => new Map(Object.values(state.assets.assets).flatMap((a) => (isSvgIconAsset(a) ? [[a.id, basename(a.file)] as const] : [])));
+
 /**
  * What of a generated file names the files it loads, for finding the library files the website uses: all of it
  * (but what its browsed listings' controls read), nothing of the search index, and of a collection's browse index
@@ -580,12 +605,12 @@ const codeFiles = (state: ProjectState): ReadonlySet<string> => new Set(Object.v
  * values of its entries (a sorted text field may hold any file's name). A browse index that does not read as the
  * generator writes it (edited by hand) counts whole, so nothing it may name is left out.
  */
-function namingText(rel: string, text: string, browse: ReadonlySet<string>, code: ReadonlySet<string>): string {
+function namingText(rel: string, text: string, browse: ReadonlySet<string>, code: ReadonlySet<string>, icons: ReadonlyMap<string, string> = new Map()): string {
   if (rel === SEARCH_INDEX) return '';
-  if (!browse.has(rel)) return withoutBrowseData(rel, text, code);
+  if (!browse.has(rel)) return withSvgIconNames(withoutBrowseData(rel, text, code), rel, icons);
   try {
     const rows: unknown = JSON.parse(text.slice(text.indexOf('['), text.lastIndexOf(']') + 1));
-    if (!Array.isArray(rows)) return text;
+    if (!Array.isArray(rows)) return withSvgIconNames(text, rel, icons);
     const out: string[] = [];
     const take = (v: unknown) => typeof v === 'string' && out.push(v);
     for (const row of rows) {
@@ -598,9 +623,9 @@ function namingText(rel: string, text: string, browse: ReadonlySet<string>, code
       take(image.srcset);
       if (Array.isArray(image.sources)) for (const s of image.sources) take((s as { srcset?: unknown } | null)?.srcset);
     }
-    return out.join('\n');
+    return withSvgIconNames(out.join('\n'), rel, icons);
   } catch {
-    return text;
+    return withSvgIconNames(text, rel, icons);
   }
 }
 
@@ -614,12 +639,12 @@ function namingText(rel: string, text: string, browse: ReadonlySet<string>, code
  * start of the next, as a search of them all joined by line breaks would; any other is found exactly as that would.
  * With `unreached`, the texts of the draft-only components' files nothing the website reads names are put there.
  */
-async function websiteNames(project: string, { files, candidate, draftOnly, browse, code }: { files: string[]; candidate: (rel: string) => boolean; draftOnly: Set<string>; browse: ReadonlySet<string>; code: ReadonlySet<string> }, names: Iterable<string>, unreached?: string[]): Promise<NameMatcher> {
+async function websiteNames(project: string, { files, candidate, draftOnly, browse, code, icons }: { files: string[]; candidate: (rel: string) => boolean; draftOnly: Set<string>; browse: ReadonlySet<string>; code: ReadonlySet<string>; icons: ReadonlyMap<string, string> }, names: Iterable<string>, unreached?: string[]): Promise<NameMatcher> {
   const matcher = new NameMatcher([...names, ...[...draftOnly].map((rel) => basename(rel))]);
   const held = new Map<string, string>();
   for (const rel of files) {
     if (!/^(src|static)\//.test(rel) || candidate(rel) || !TEXT_FILE.test(rel) || rel === SEARCH_INDEX) continue;
-    const text = namingText(rel, await readExportFile(join(project, rel), 'utf8'), browse, code);
+    const text = namingText(rel, await readExportFile(join(project, rel), 'utf8'), browse, code, icons);
     if (draftOnly.has(rel)) held.set(rel, text);
     else matcher.scan(text);
   }
@@ -752,7 +777,7 @@ export async function draftOnlyAssetFiles(project: string, state: ProjectState, 
   const unshipped = new Set(candidates.filter((rel) => !namesAsset(shipped, rel) && !photos.has(rel)));
   if (!unshipped.size) return [];
   const used = new NameMatcher([...unshipped].map((rel) => basename(rel)));
-  for (const [path, text] of drafts) if (/^(src|static)\//.test(path) && TEXT_FILE.test(path) && path !== SEARCH_INDEX) used.scan(namingText(path, text, site.browse, site.code));
+  for (const [path, text] of drafts) if (/^(src|static)\//.test(path) && TEXT_FILE.test(path) && path !== SEARCH_INDEX) used.scan(namingText(path, text, site.browse, site.code, site.icons));
   for (const text of unreached) used.scan(text);
   const held = new Set([...unshipped].filter((rel) => namesAsset(used, rel)));
   // And a record the drafts use by its ID where the published site does not, whether or not they show it (a document

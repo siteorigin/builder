@@ -6289,7 +6289,7 @@ if (parentWin === window && previewAtStart) {
     // An SVG from Assets shown as an icon is a mask (#2112), whose file is no image of the page's: each in view is
     // fetched (the mask then draws from the cache) and waited for, a frame drawn with it after.
     const masks = new Set();
-    for (const el of document.querySelectorAll('.so-icon--mask')) {
+    for (const el of document.querySelectorAll('.so-icon__mask')) {
       if (!inView(el)) continue;
       const cs = getComputedStyle(el);
       const url = /url\(["']?(.*?)["']?\)/.exec(cs.maskImage || cs.webkitMaskImage || '')?.[1];
