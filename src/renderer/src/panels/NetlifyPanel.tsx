@@ -6,7 +6,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { CircleAlert, ExternalLink } from 'lucide-react';
 import type { HostingAccount, HostingErrorCode, HostingSite } from '@shared/hosting';
-import { api } from '../store';
+import { api, useStore } from '../store';
 import { NetlifyMark } from '../components/NetlifyMark';
 import { Spinner } from '../components/ui';
 import type { HostPanelProps } from './PublishPanel';
@@ -29,8 +29,10 @@ function Alert({ id, children }: { id?: string; children: string }) {
   );
 }
 
-export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget, setRefused }: HostPanelProps) {
+export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget, refused, setRefused, setWorking: tellWorking }: HostPanelProps) {
   const ids = useId();
+  // A project open read-only takes no site, so none is made for it either; the connection is the user's own.
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   // What connecting or disconnecting came to, until the connection is read again.
   const [said, setSaid] = useState<boolean | null>(null);
   useEffect(() => setSaid(null), [connection]);
@@ -52,6 +54,14 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
   const [useProblem, setUseProblem] = useState('');
   const [working, setWorking] = useState<'connect' | 'disconnect' | 'create' | 'use' | null>(null);
   const [note, setNote] = useState('');
+  // Sites made here, listed even when a read of Netlify's list does not have them yet.
+  const made = useRef<HostingSite[]>([]);
+  const tell = useRef(tellWorking);
+  tell.current = tellWorking;
+  useEffect(() => {
+    tell.current(!!working);
+    return () => tell.current(false);
+  }, [working]);
 
   // Nothing that comes back after the panel has gone (the dialog closed, another host or project) changes anything.
   const mounted = useRef(true);
@@ -61,9 +71,12 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
   }, []);
   // One change at a time, from the moment it is asked for.
   const acting = useRef(false);
+  // The control a change was asked from: the focus is moved on only from there, or from one that has gone.
+  const from = useRef<Element | null>(null);
   const start = (what: NonNullable<typeof working>) => {
     if (acting.current || disabled) return false;
     acting.current = true;
+    from.current = document.activeElement;
     setWorking(what);
     setNote('');
     return true;
@@ -77,6 +90,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
   const reads = useRef(0);
   const forget = () => {
     reads.current++;
+    made.current = [];
     setLoading(false);
     setUser('');
     setTeams([]);
@@ -98,7 +112,8 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
       setRefused(false);
       setUser(r.user ?? '');
       setTeams(r.accounts);
-      setSites(r.sites.filter((s) => s.kind === 'site'));
+      const listed = r.sites.filter((s) => s.kind === 'site');
+      setSites([...made.current.filter((m) => !listed.some((s) => s.id === m.id)), ...listed]);
       setListProblem(null);
       return;
     }
@@ -133,7 +148,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
     if (!el || el.disabled) return;
     wantFocus.current = null;
     const at = document.activeElement;
-    if (!at || at === document.body || at.contains(el) || root.current?.contains(at)) el.focus();
+    if (!at || at === document.body || at === from.current || at.contains(el)) el.focus();
   });
 
   const connect = async (e: FormEvent) => {
@@ -206,7 +221,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
 
   const create = async (e: FormEvent) => {
     e.preventDefault();
-    if (!teamId || !start('create')) return;
+    if (!teamId || loading || readOnly || !start('create')) return;
     setCreateProblem('');
     try {
       const r = await api.project.hostingCreateSite('netlify', teamId, name.trim() || undefined);
@@ -217,10 +232,10 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
         if (r.code !== 'invalid') void loadRef.current();
         return;
       }
-      // A list on its way was asked for before the site was there.
-      reads.current++;
-      setLoading(false);
-      setSites((now) => [r.site, ...(now ?? []).filter((s) => s.id !== r.site.id)]);
+      made.current = [r.site, ...made.current];
+      setSites((now) => now && [r.site, ...now.filter((s) => s.id !== r.site.id)]);
+      // Read again: a list on its way was asked for before the site was there, or none was read at all.
+      void loadRef.current();
       setChosen(r.site.id);
       setName('');
       setNote(`Netlify made ${r.site.name}. Choose “Use this site” to publish this project to it.`);
@@ -235,7 +250,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
   };
 
   const choose = async () => {
-    if (!picked || picked.id === bound || !start('use')) return;
+    if (!picked || picked.id === bound || readOnly || !start('use')) return;
     setUseProblem('');
     try {
       const r = await setTarget({ provider: 'netlify', accountId: picked.accountId, kind: 'site', siteId: picked.id, siteName: picked.name, mode: 'static' });
@@ -298,11 +313,11 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
 
       {connected && (
         <>
-          {listProblem && (
+          {(listProblem || refused) && (
             <div className="publish-netlify-failure">
-              <Alert>{listProblem.message}</Alert>
+              <Alert>{listProblem?.message ?? 'Netlify refused the saved token for a publish. Replace it, or try again if you have since allowed it at Netlify.'}</Alert>
               <div className="publish-netlify-row">
-                {listProblem.code === 'auth-rejected' && !replacing && (
+                {(refused || listProblem?.code === 'auth-rejected') && !replacing && (
                   <button
                     type="button"
                     className="btn btn-sm"
@@ -340,7 +355,7 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
                       : null}
                     {sites.filter((s) => teams.length <= 1 || !grouped.has(s.id)).map(option)}
                   </select>
-                  <button type="button" className="btn btn-sm" aria-disabled={off || !picked || picked.id === bound || undefined} onClick={() => void choose()}>
+                  <button type="button" className="btn btn-sm" aria-disabled={off || readOnly || !picked || picked.id === bound || undefined} onClick={() => void choose()}>
                     Use this site
                   </button>
                 </div>
@@ -352,7 +367,11 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
                   ) : sites.length ? (
                     'Publishing replaces what the site serves now.'
                   ) : (
-                    'Create a site below to publish this project.'
+                    teams.length ? (
+                      'Create a site below to publish this project.'
+                    ) : (
+                      'This token reaches no Netlify team. Connect one from an account that belongs to a team.'
+                    )
                   )}
                 </span>
               </div>
@@ -384,14 +403,14 @@ export function NetlifyPanel({ connection, binding, disabled, refresh, setTarget
               <div className="field">
                 <label htmlFor={`${ids}-name`}>Subdomain (optional)</label>
                 <div className="publish-netlify-row">
-                  <input id={`${ids}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={63} readOnly={off} value={name} aria-invalid={!!createProblem || undefined} aria-describedby={[...(createProblem ? [`${ids}-create-problem`] : []), `${ids}-name-hint`].join(' ')} onChange={(e) => (setName(e.target.value), setCreateProblem(''))} />
+                  <input id={`${ids}-name`} className="input" autoComplete="off" spellCheck={false} maxLength={63} readOnly={off || readOnly} value={name} aria-invalid={!!createProblem || undefined} aria-describedby={[...(createProblem ? [`${ids}-create-problem`] : []), `${ids}-name-hint`].join(' ')} onChange={(e) => (setName(e.target.value), setCreateProblem(''))} />
                   <span className="publish-netlify-suffix">.netlify.app</span>
-                  <button type="submit" className="btn btn-sm" aria-disabled={off || undefined}>
+                  <button type="submit" className="btn btn-sm" aria-disabled={off || loading || readOnly || undefined}>
                     {working === 'create' ? 'Creating…' : 'Create site'}
                   </button>
                 </div>
                 <span className="field-hint" id={`${ids}-name-hint`}>
-                  Leave it empty for Netlify to choose a name.
+                  {readOnly ? 'This project is open read-only, so no site can be chosen for it.' : 'Leave it empty for Netlify to choose a name.'}
                 </span>
               </div>
               {createProblem && <Alert id={`${ids}-create-problem`}>{createProblem}</Alert>}

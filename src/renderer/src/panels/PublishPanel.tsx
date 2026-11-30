@@ -25,8 +25,12 @@ export interface HostPanelProps {
   refresh(): void;
   /** Choose the site the project publishes to (null: none), for the project the dialog was opened on. */
   setTarget(target: HostingTarget | null): Promise<HostingBindingResult>;
+  /** The host refused the saved token, as these controls or a publish found. */
+  refused: boolean;
   /** Say whether the host refused the saved token: a publish there waits until it is replaced, rather than build for nothing. */
   setRefused(refused: boolean): void;
+  /** A change these controls asked for is on its way: the host stays shown until it lands, so its answer is not lost. */
+  setWorking(working: boolean): void;
 }
 
 /**
@@ -257,6 +261,7 @@ export function useHostingPublish(opening: string | undefined): HostingState {
         else if (r.code === 'smoke-failed') say({ kind: 'live', receipt: r.receipt, host: label, siteName: j.siteName, warnings: r.warnings, laterEdits: !!r.laterEdits, unverified: r.message });
         else if (r.code === 'cancelled') say({ kind: 'cancelled', message: r.message || HOSTING_CANCELLED });
         else say({ kind: 'failed', code: r.code, message: r.message, warnings: r.warnings, ...(r.details ? { details: r.details } : {}) });
+        if (!r.ok && r.code === 'auth-rejected' && live.current === at && job.current === j) setRefused(binding.provider, true);
         // The receipt kept with the target, or a target that changed meanwhile, read again: what the next publish goes to.
         if (live.current === at && job.current === j && (r.ok || r.code === 'smoke-failed' || r.code === 'not-bound')) refresh();
       } catch (e) {
@@ -272,7 +277,7 @@ export function useHostingPublish(opening: string | undefined): HostingState {
         }
       }
     },
-    [binding, publishable, refresh]
+    [binding, publishable, refresh, setRefused]
   );
 
   // Cancel publish, or Escape: asked of the main process once, by its ID, until the host has confirmed it. One whose
@@ -353,6 +358,7 @@ export function LiveReceipt({ receipt, title, line }: { receipt: HostingReceipt;
 export function PublishPanel({ hosting, node, unavailable, describedBy, locked, onPublish, onShowFiles, publishRef, outcomeRef }: { hosting: HostingState; node: boolean; unavailable: boolean; describedBy: string[]; locked: boolean; onPublish: () => void; onShowFiles: () => void; publishRef: Ref<HTMLButtonElement>; outcomeRef: Ref<HTMLDivElement> }) {
   const { connections, binding, problem, outcome } = hosting;
   const [chosen, setChosen] = useState<HostingProviderId | null>(null);
+  const [working, setWorking] = useState(false);
   const targetId = useId();
   if (node)
     return (
@@ -444,8 +450,8 @@ export function PublishPanel({ hosting, node, unavailable, describedBy, locked, 
       <section className="publish-hosts" aria-labelledby={`${targetId}-hosts`} data-testid="publish-hosts">
         <div className="publish-hosts-head">
           <h3 id={`${targetId}-hosts`}>{binding ? 'Hosts' : 'Choose a host'}</h3>
-          <fieldset className="publish-host-control" role="presentation" disabled={locked}>
-            <Segmented radio label="Host" value={shown} onChange={(v) => !locked && setChosen(v)} options={HOSTING_PROVIDERS.map((p) => ({ value: p, label: HOSTING_PROVIDER_LABELS[p] }))} />
+          <fieldset className="publish-host-control" role="presentation" disabled={locked || working}>
+            <Segmented radio label="Host" value={shown} onChange={(v) => !locked && !working && setChosen(v)} options={HOSTING_PROVIDERS.map((p) => ({ value: p, label: HOSTING_PROVIDER_LABELS[p] }))} />
           </fieldset>
         </div>
         <div className="publish-host" data-testid="publish-host" data-host={shown}>
@@ -459,7 +465,9 @@ export function PublishPanel({ hosting, node, unavailable, describedBy, locked, 
                 hosting.refresh();
               }}
               setTarget={hosting.setTarget}
+              refused={hosting.refused.includes(shown)}
               setRefused={(is) => hosting.setRefused(shown, is)}
+              setWorking={setWorking}
             />
           ) : (
             <p className="publish-host-status">

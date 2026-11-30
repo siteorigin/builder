@@ -1755,12 +1755,13 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
 
   // Netlify's own controls (#2500).
   const netlify = () => page.getByTestId('publish-netlify');
-  const calls = (kind: string) => page.evaluate<unknown[][], string>((k) => (window as unknown as { __calls: unknown[][] }).__calls.filter((c) => c[0] === k), kind);
+  const calls = (kind: string) => page.evaluate<unknown[][]>(`window.__calls.filter((c) => c[0] === '${kind}')`);
 
   it('connects a Netlify token, which it does not keep, chooses a site and disconnects', async () => {
     await open({ setup: 'window.__binding = null; window.__connected = [];' });
     await page.getByTestId('publish-hosts').getByRole('radio', { name: 'Netlify' }).click();
     const field = netlify().getByLabel('Personal access token');
+    expect(await field.getAttribute('type')).toBe('password');
     await netlify().getByRole('button', { name: /Create a token in Netlify/ }).click();
     expect(await calls('open')).toEqual([['open', 'https://app.netlify.com/user/applications#personal-access-tokens']]);
     await page.evaluate("window.__connectAnswer = { ok: false, code: 'auth-rejected', message: 'Netlify refused the token.' }");
@@ -1776,7 +1777,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await netlify().getByLabel('Personal access token').count()).toBe(0);
     // The focus goes on to the site, and nothing is chosen until the author says so.
     const picker = netlify().getByLabel('Site', { exact: true });
-    await expect.poll(() => picker.evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => page.evaluate(`document.activeElement?.tagName === 'SELECT'`)).toBe(true);
     const use = netlify().getByRole('button', { name: 'Use this site' });
     expect(await use.getAttribute('aria-disabled')).toBe('true');
     await picker.selectOption('site-2');
@@ -1788,7 +1789,7 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await netlify().getByRole('button', { name: 'Disconnect' }).click();
     await expect.poll(() => netlify().getByTestId('netlify-account').innerText()).toBe('Not connected');
     // The host stays in view, and the focus goes to the token field.
-    await expect.poll(() => netlify().getByLabel('Personal access token').evaluate((el) => el === document.activeElement)).toBe(true);
+    await expect.poll(() => page.evaluate(`document.activeElement?.type === 'password'`)).toBe(true);
     await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
   });
 
@@ -1842,11 +1843,34 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     expect(await netlify().getByRole('heading', { name: 'Netlify' }).count()).toBe(1);
     const colours: string[] = [];
     for (const appearance of ['light', 'dark']) {
-      await page.evaluate((a) => (document.documentElement.dataset.appearance = a), appearance);
-      const [fill, text] = await mark.evaluate((el) => [getComputedStyle(el).fill, getComputedStyle(el.parentElement!).color]);
+      await page.evaluate(`document.documentElement.dataset.appearance = '${appearance}'`);
+      const [fill, text] = await page.evaluate<string[]>(`(() => { const el = document.querySelector('svg.netlify-mark'); return [getComputedStyle(el).fill, getComputedStyle(el.parentElement).color]; })()`);
+      expect((await mark.locator('path').boundingBox())!.width).toBeGreaterThan(15);
       expect(fill).toBe(text);
       colours.push(fill);
     }
     expect(colours[0]).not.toBe(colours[1]);
+  });
+
+  it('keeps the host shown while a site is made, and keeps every site when it is made', async () => {
+    await open();
+    await netlify().getByLabel('Subdomain (optional)').fill('new-shop');
+    await netlify().getByRole('button', { name: 'Create site' }).click();
+    const vercel = page.getByTestId('publish-hosts').getByRole('radio', { name: 'Vercel' });
+    await expect.poll(() => vercel.isDisabled()).toBe(true);
+    // Netlify's list does not have the new site yet.
+    await page.evaluate("window.__settleCreate({ ok: true, site: { id: 'site-3', name: 'new-shop', accountId: 'acc-1', kind: 'site', url: null } })");
+    await expect.poll(() => netlify().getByLabel('Site', { exact: true }).locator('option:not([disabled])').allInnerTexts()).toEqual(['new-shop', 'test-studio (publishing here)', 'other-site']);
+    await expect.poll(() => vercel.isDisabled()).toBe(false);
+  });
+
+  it('asks for a new token once a publish is refused', async () => {
+    await open();
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBeNull();
+    await publishButton().click();
+    await expect.poll(() => page.evaluate('window.__publishes.length')).toBe(1);
+    await page.evaluate("window.__settlePublish({ ok: false, code: 'auth-rejected', message: 'Netlify refused the token.', warnings: [] })");
+    await expect.poll(() => publishButton().getAttribute('aria-disabled')).toBe('true');
+    expect(await netlify().getByRole('button', { name: 'Replace token' }).count()).toBe(1);
   });
 });

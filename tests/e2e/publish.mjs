@@ -39,7 +39,7 @@ try {
         return made;
       },
       // Each upload is held until the test lets it finish or it is called off, which the host answers definitely.
-      deployFiles: async (_token, { files, signal, onProgress }) => {
+      deployFiles: async (_token, { siteId, files, signal, onProgress }) => {
         host.files = files.length;
         onProgress?.(1, files.length);
         await new Promise((resolve, reject) => {
@@ -49,7 +49,7 @@ try {
         }).finally(() => (host.held = false));
         onProgress?.(files.length, files.length);
         host.deploys++;
-        return { deployId: `dep-${host.deploys}`, url: sites.at(-1).url };
+        return { deployId: `dep-${host.deploys}`, url: sites.find((s) => s.id === siteId).url };
       }
     });
   });
@@ -74,6 +74,7 @@ try {
   const before = await desktopCursor(app);
   await netlify.getByRole('button', { name: /Create a token in Netlify/ }).click();
   await eventually(async () => assert.deepEqual((await desktopIntents(app, before)).filter((x) => x.kind === 'open-external').map((x) => x.target), ['https://app.netlify.com/user/applications#personal-access-tokens']));
+  assert.equal(await netlify.getByLabel('Personal access token').getAttribute('type'), 'password');
   await netlify.getByLabel('Personal access token').fill(TOKEN);
   await netlify.getByRole('button', { name: 'Connect', exact: true }).click();
   await eventually(async () => assert.equal(await account.innerText(), 'Connected as Sam Example'));

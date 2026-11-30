@@ -502,7 +502,7 @@ interface PendingPostImport {
 type DeployHandoff = (built: { out: string; server?: { build: StagedServerBuild; within: string }; live: ProjectState; state: ProjectState; revision: number; notes: ExportNote[]; warn: (...messages: string[]) => void; browserCheck?: ExportBrowserCheck }) => Promise<ExportResult>;
 
 /** What a publish to Netlify says when a page it sent has a form for Netlify Forms (#2500). */
-const NETLIFY_FORMS_NOTE = 'This website sends a form through Netlify Forms. Turn on form detection under Forms in the site’s Netlify settings (publish again if you have only just turned it on), then send a message from the live site to check that it arrives.';
+const NETLIFY_FORMS_NOTE = 'This website sends a form through Netlify Forms, which receives its messages only with form detection on. Turn on form detection under Forms in the site’s Netlify settings (publish again if it was off), and once the website is live, send a message from it to check that it arrives.';
 
 /** A website published straight to a host (#2492, #2522): the way it is published, and where the built website goes. */
 interface DeployRun {
@@ -9388,7 +9388,8 @@ export class Controller {
     // local export (a folder, a preview, Recent exports) is made.
     if (opts.deploy) {
       try {
-        // Netlify takes the form's messages only once its form detection is on, which is off for a new site.
+        // Netlify takes the form's messages only once its form detection is on, which is off for a new site. Said
+        // with a publish that fails too, so it does not claim the website is live.
         if (netlifyForms && opts.deploy.provider === 'netlify') warn(NETLIFY_FORMS_NOTE);
         return await opts.deploy.handoff({ out, ...(hostBuild ? { server: { build: hostBuild.build, within: project } } : {}), live, state, revision, notes, warn, ...(browserCheck ? { browserCheck } : {}) });
       } finally {

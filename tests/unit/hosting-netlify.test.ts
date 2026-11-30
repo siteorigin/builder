@@ -397,8 +397,11 @@ describe('Netlify: sites', () => {
     expect(net.requests.slice(before).filter((r) => r.method === 'POST')).toHaveLength(1);
     expect(net.sites.at(-1)).toMatchObject({ name: expect.stringMatching(/^quiet-river-/) });
     // Nor is a request Netlify says it timed out waiting for.
+    const posts = () => net.requests.filter((r) => r.method === 'POST').length;
+    const sent = posts();
     net.intercept = (r) => (r.method === 'POST' ? { status: 408 } : undefined);
     expect(await failing(a.createSite(TOKEN, { accountId: 'acc_books', kind: 'site' }))).toMatchObject({ code: 'failed', message: expect.stringMatching(/may or may not have made the site.*Check your Netlify sites/) });
+    expect(posts()).toBe(sent + 1);
   });
 });
 
