@@ -1,0 +1,43 @@
+/**
+ * Publishing straight to a hosting provider (#2492) reaches the main process on channels of its own: each method the
+ * preload offers invokes the channel named for it, which the main process hands to the controller method of the same
+ * name. Its progress events reach the editor of this computer's project only, never while a live session's remote
+ * project is shown.
+ */
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+const preload = readFileSync('src/preload/index.ts', 'utf8');
+const main = readFileSync('src/main/index.ts', 'utf8');
+const transport = readFileSync('src/renderer/src/lib/transport.ts', 'utf8');
+/** The renderer's device channels, as transport.ts lists them. */
+const deviceChannels = transport.slice(transport.indexOf('DEVICE_CHANNELS'), transport.indexOf(']);', transport.indexOf('DEVICE_CHANNELS')));
+
+describe('the hosting IPC', () => {
+  it.each(['hostingStatus', 'hostingConnect', 'hostingDisconnect', 'hostingListSites', 'hostingCreateSite', 'hostingBinding', 'hostingSetBinding', 'hostingPublish', 'hostingCancel'])(
+    'project.%s invokes its own channel, which the main process hands to the controller',
+    (method) => {
+      expect(preload).toContain(`    ${method}: invoke('project:${method}'),`);
+      const at = main.indexOf(`handle('project:${method}'`);
+      expect(at).toBeGreaterThan(-1);
+      expect(main.indexOf(`handle('project:${method}'`, at + 1)).toBe(-1);
+      const body = main.slice(at, main.indexOf('handle(', at + 1));
+      expect(body).toContain(`controller.${method}(`);
+    }
+  );
+
+  it('refuses choosing the target or publishing in a project open read-only, before the controller is asked', () => {
+    for (const method of ['hostingSetBinding', 'hostingPublish']) {
+      const at = main.indexOf(`handle('project:${method}'`);
+      const body = main.slice(at, main.indexOf('handle(', at + 1));
+      expect(body.indexOf('readOnlyReason()')).toBeGreaterThan(-1);
+      expect(body.indexOf('readOnlyReason()')).toBeLessThan(body.indexOf(`controller.${method}(`));
+    }
+  });
+
+  it('lets the editor hear a publish’s stages, as the shown project’s events, never the device’s', () => {
+    expect(preload).toMatch(/ALLOWED_EVENTS = new Set\(\[[^\]]*'hosting:progress'/);
+    expect(deviceChannels).toContain("'create:progress'");
+    expect(deviceChannels).not.toContain('hosting:progress');
+  });
+});

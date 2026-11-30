@@ -8,6 +8,7 @@ import type { ReviewCaptureProgress, ReviewEditionManifest, ReviewEditionResult,
 import type { ApplyResult, EditBatch, Op } from './ops';
 import type { AltReview, AssetRecord, ElementRef, OwnerRef, ProjectState } from './types';
 import type { ImageEdit } from './image-edit';
+import type { HostingBindingResult, HostingCancelResult, HostingConnectResult, HostingProgress, HostingProviderId, HostingPublishRequest, HostingPublishResult, HostingSiteResult, HostingSitesResult, HostingStatusResult, HostingTarget } from './hosting';
 import type { ThemeUpdates } from '@engine/theme-updates';
 import type { LocalProviderSettings } from './local';
 import type { CodeFileChange, CodeFileList, CodeFileRead, CodeFileSave, EditorOpenResult, EditorTarget, ExternalEditor, PreviewLogLine, ProjectCheckRun, ProjectCheckTask } from './code-workspace';
@@ -2265,6 +2266,28 @@ export interface BuilderApi {
     stopExport(id: string): Promise<void>;
     /** Open a delivered website folder's unchecked pages in a browser again, from its preview (RecentExport.browserCheck). */
     recheckExportPages(id: string): Promise<RecheckExportResult>;
+    /** Every hosting provider (#2492): whether the app can publish to it yet, and whether a token is saved for it. Never a token. */
+    hostingStatus(): Promise<HostingStatusResult>;
+    /** Check `token` with `provider` and keep it in the user's own credential file once it is accepted. Never sent back. */
+    hostingConnect(provider: HostingProviderId, token: string): Promise<HostingConnectResult>;
+    /** Forget the token kept for `provider`. Projects keep the sites they publish to. */
+    hostingDisconnect(provider: HostingProviderId): Promise<HostingConnectResult>;
+    /** The accounts the saved token for `provider` reaches, every one of them, and their sites. */
+    hostingListSites(provider: HostingProviderId): Promise<HostingSitesResult>;
+    /** Make a site named `name` in account `accountId` at `provider`; no project's target until one chooses it. */
+    hostingCreateSite(provider: HostingProviderId, accountId: string, name: string): Promise<HostingSiteResult>;
+    /** The open project's deployment target and its last receipt, or null when it has none here. */
+    hostingBinding(): Promise<HostingBindingResult>;
+    /** Choose the site the open project publishes to, or none (null). */
+    hostingSetBinding(target: HostingTarget | null): Promise<HostingBindingResult>;
+    /**
+     * Publish the open project's static website straight to the target the author confirmed (`bindingId`): built and
+     * checked as exportStatic builds it, uploaded, and recorded once the provider confirms it. With `id`, its stages are
+     * sent as `hosting:progress` events carrying it, and hostingCancel(id) calls it off. `published` is as exportStatic's.
+     */
+    hostingPublish(request: HostingPublishRequest): Promise<HostingPublishResult>;
+    /** Call off the publish asked for with `id`, unless the provider already confirmed it. */
+    hostingCancel(id: string): Promise<HostingCancelResult>;
     /** The project's review editions (#1133), newest first. */
     reviewEditions(): Promise<ReviewEditionManifest[]>;
     /**
@@ -2514,6 +2537,8 @@ export interface BuilderApi {
   on(channel: 'review:progress', cb: (p: ReviewCaptureProgress) => void): () => void;
   /** A website export moved on to another stage (BuilderApi.project.exportStatic, #1891). */
   on(channel: 'export:progress', cb: (p: ExportProgress) => void): () => void;
+  /** A publish to a hosting provider moved on to another stage (BuilderApi.project.hostingPublish, #2492). */
+  on(channel: 'hosting:progress', cb: (p: HostingProgress) => void): () => void;
   /** A project ZIP file is being unpacked, sent as it starts and as its files are written (null: it finished, failed or was called off). */
   on(channel: 'projects:unpacking', cb: (u: Unpacking | null) => void): () => void;
   /** A project of this computer's is opening from the folder named, however it was asked for (#1766). */

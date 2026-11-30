@@ -1102,6 +1102,17 @@ function registerIpc() {
   );
   // The author calls a website export off from its dialog (#1891): only the one asked for with that ID.
   handle('project:stopExport', (id: unknown) => controller.stopExport(id));
+  // Publishing straight to a hosting provider (#2492). A token comes from the editor only to connect, and never goes back.
+  // Choosing the target and publishing write to the project, so they need the writer lock, as an export does.
+  handle('project:hostingStatus', () => controller.hostingStatus());
+  handle('project:hostingConnect', (provider: unknown, token: unknown) => controller.hostingConnect(provider, token));
+  handle('project:hostingDisconnect', (provider: unknown) => controller.hostingDisconnect(provider));
+  handle('project:hostingListSites', (provider: unknown) => controller.hostingListSites(provider));
+  handle('project:hostingCreateSite', (provider: unknown, accountId: unknown, name: unknown) => controller.hostingCreateSite(provider, accountId, name));
+  handle('project:hostingBinding', () => controller.hostingBinding());
+  handle('project:hostingSetBinding', (target: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason() } : controller.hostingSetBinding(target)));
+  handle('project:hostingPublish', (request: unknown) => (readOnlyReason() ? { ok: false, code: 'read-only', message: readOnlyReason(), warnings: [] } : controller.hostingPublish(request)));
+  handle('project:hostingCancel', (id: unknown) => controller.hostingCancel(id));
   // Checking a delivered website's pages again only reads the folder it was delivered to.
   handle('project:recheckExportPages', (id?: unknown) => (typeof id === 'string' ? controller.recheckExportPages(id) : { ok: false, message: 'No export was named.' }));
   // Client review (#1133, #1134): capturing an edition builds the site as an export does, so it needs the writer lock;
