@@ -47,3 +47,7 @@ wrangler r2 object put "siteorigin-builder-audit/$(date +%F)/annotated/example.p
 ```
 
 Embed the resulting URL directly in GitHub issue markdown (`![Short description](https://pub-423baa1e74ff457f9b976d8f9d801dc4.r2.dev/YYYY-MM-DD/annotated/example.png)`).
+
+## Video screencast capture
+
+Record automated product footage through the headless Playwright Electron harness (`tests/e2e/` + `headless-desktop.ts`) using CDP `Page.startScreencast` piped straight into `ffmpeg` (high-bitrate H.264 or ProRes, one `.mp4` clip per script section, never loose PNG dumps). Keep every video identical: `1600x900` logical viewport at `3x` DPR (`4800x2700`, 16:9) so the 3-pane UI stays slightly zoomed in for mobile viewers while leaving crisp pixel headroom for punch-in zooms on a 4K (`3840x2160`) timeline, Light appearance by default (unless demonstrating dark mode), and a shared SVG cursor overlay with curved eased moves, subtle click feedback, and natural typing cadence. Store raw footage locally (outside Git and Dropbox) with a `shots.json` cue log for syncing to audio-only narration; capture native OS chrome (menu bar Wi-Fi, Activity Monitor, Finder) manually when needed.
