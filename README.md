@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>Websites you own, built visually.</strong><br>
-  A free, open-source desktop editor for business sites, blogs, portfolios and small publications.<br>
+  A free, open-source desktop editor, made first for business sites, blogs, portfolios and small publications, with room to grow into your own code, server endpoints, outside data and Git.<br>
   Every site is a plain SvelteKit project in a folder you control. No account, and no Builder code in the published site.
 </p>
 

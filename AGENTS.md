@@ -1,6 +1,8 @@
 # SiteOrigin Builder
 
-Electron + React desktop editor that builds portable SvelteKit 3 / Svelte 5 brochure sites. Canonical JSON documents under `siteorigin/` are the source of truth; the generator turns them into plain Svelte and CSS with no Builder runtime in the exported site. Manual edits and the AI assistant both go through the same validated `EditOperation` pipeline.
+Electron + React desktop editor that builds portable SvelteKit 3 / Svelte 5 websites. Canonical JSON documents under `siteorigin/` are the source of truth; the generator turns them into plain Svelte and CSS with no Builder runtime in the exported site. Manual edits and the AI assistant both go through the same validated `EditOperation` pipeline.
+
+**Scope.** Brochure and content sites (business sites, blogs, portfolios, small publications) are the target: the defaults, starters and Foundation sections are built for them first. They are not the limit. A site can grow into its own code components, a Node.js server with API endpoints, outside data sources, Git-backed versions and live sessions with clients and collaborators, for authors working at a developer's level. Don't cut, refuse or narrow a feature because a brochure site wouldn't need it: judge it on whether it works, is reachable and is worth maintaining.
 
 ## Where the project is
 
