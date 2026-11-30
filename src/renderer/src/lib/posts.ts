@@ -154,8 +154,6 @@ export function postShown(state: ProjectState, workspace: 'write' | 'preview', p
   return { kind: 'post', ref: null, title: collection ? collection.settings.name : 'Content', draft: false };
 }
 
-/** Text as the find compares it, character by character as the list's marks do (lib/fold). */
-const words = (s: unknown) => (typeof s === 'string' ? fold(s) : '');
 
 /** Whether a post is filed under a term of a grouping. */
 export function filedUnder(e: EntryDoc, g: PostGrouping): boolean {
@@ -170,22 +168,44 @@ function kept(e: EntryDoc, filter: PostFilter): boolean {
   return !filter.grouping || filedUnder(e, filter.grouping);
 }
 
-/** Long text as the find reads it: on one line, folded once for every keystroke after the first (rich text is kept as it was until it changes). */
+/** Text as the find compares it, kept for the next keystroke: a project's names and values are compared on every one. */
+const foldedWords = new Map<string, string>();
+function words(s: unknown): string {
+  if (typeof s !== 'string') return '';
+  let f = foldedWords.get(s);
+  if (f === undefined) {
+    if (foldedWords.size >= 20_000) foldedWords.clear();
+    foldedWords.set(s, (f = fold(s)));
+  }
+  return f;
+}
+
+/**
+ * Long text as the find reads it: on one line, folded once for every keystroke after the first (rich text is kept as it
+ * was until it changes, and an entry's change gives it new blocks).
+ */
 interface Searchable {
   text: string;
   folded: string;
-  /** For each folded unit, the index of the character (as [...text] counts them) it came from. */
-  at: number[];
+  /** For each folded unit, the index of the character (as [...text] counts them) it came from: worked out once it is first found. */
+  at?: number[];
 }
 const searchable = (text: string): Searchable => {
   const line = text.replace(/\s+/g, ' ').trim();
-  const f = folded(line);
-  return { text: line, folded: f.text, at: f.at };
+  return { text: line, folded: fold(line) };
 };
 const plainOf = new WeakMap<object, Searchable>();
 function richSearchable(blocks: RichText): Searchable {
   let s = plainOf.get(blocks);
-  if (!s) plainOf.set(blocks, (s = searchable(richTextToPlain(blocks))));
+  if (!s) {
+    let plain = '';
+    try {
+      plain = richTextToPlain(blocks);
+    } catch {
+      // Blocks not as they should be are found by none of their words, and never stop the rest being found.
+    }
+    plainOf.set(blocks, (s = searchable(plain)));
+  }
   return s;
 }
 
@@ -194,11 +214,14 @@ const BEFORE = 40;
 const AFTER = 120;
 /** The part of long text around where `q` (folded) is first found in it, with … where it was cut. */
 function around(s: Searchable, q: string): string | undefined {
+  // Its spaces as the text's own are: one between words.
+  q = q.replace(/\s+/g, ' ');
   const i = s.folded.indexOf(q);
   if (i < 0) return undefined;
+  const at = (s.at ??= folded(s.text).at);
   const chars = [...s.text];
-  const start = s.at[i];
-  const end = s.at[i + q.length - 1] + 1;
+  const start = at[i];
+  const end = at[i + q.length - 1] + 1;
   const from = Math.max(0, start - BEFORE);
   const to = Math.min(chars.length, Math.max(end, start + AFTER));
   return `${from > 0 ? '…' : ''}${chars.slice(from, to).join('')}${to < chars.length ? '…' : ''}`;
@@ -221,7 +244,8 @@ function valueWords(field: CollectionFieldSchema, v: unknown, collections: Recor
       return Array.isArray(v) ? [richSearchable(v as RichText)] : str(v);
     case 'link': {
       const l = v && typeof v === 'object' ? (v as { type?: unknown; target?: unknown }) : undefined;
-      return l && (l.type === 'url' || l.type === 'email' || l.type === 'tel') ? str(l.target) : [];
+      // What is written in it: an address, an email address, a number or an anchor; the rest name things by their IDs.
+      return l && (l.type === 'url' || l.type === 'email' || l.type === 'tel' || l.type === 'anchor') ? str(l.target) : [];
     }
     case 'image':
       return v && typeof v === 'object' ? str((v as { alt?: unknown }).alt) : [];

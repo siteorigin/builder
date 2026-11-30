@@ -1472,7 +1472,7 @@ export function PostsPanel() {
             {filterGroups.length > 0 && (
               // One term of any grouping: each grouping a group of options when there are several.
               <select className="select sm posts-category" aria-label={`Filter by ${filterGroups.length === 1 ? filterGroups[0].label.toLowerCase() : termsManagerTitle(collection).toLowerCase()}`} value={groupKey} onChange={(e) => setGroup(e.target.value)}>
-                <option value="">All {plural(2)}</option>
+                <option value="">All {(filterGroups.length === 1 ? filterGroups[0].label : termsManagerTitle(collection)).toLowerCase()}</option>
                 {filterGroups.length === 1
                   ? filterGroups[0].terms.map((t) => (
                       <option key={t.id} value={groupKeyOf(filterGroups[0].id, t.id)}>

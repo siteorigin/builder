@@ -369,16 +369,17 @@ describe.skipIf(!browserInstalled)('picking several posts and changing them toge
     s.collections.posts.entries.en_three.terms = { tags: ['kilns'] };
     await mount(s);
     const filter = page.getByRole('combobox', { name: 'Filter by categories and tags' });
-    expect(await filter.locator('optgroup').evaluateAll((els) => els.map((e) => [e.getAttribute('label'), e.textContent]))).toEqual([
+    expect(await filter.locator('optgroup').evaluateAll((els) => els.map((e) => [(e as unknown as { label: string }).label, (e as unknown as { textContent: string }).textContent]))).toEqual([
       ['Categories', 'News'],
       ['Tags', 'Kilns']
     ]);
     await filter.selectOption({ label: 'Kilns' });
     await expect.poll(() => page.locator('[role="option"]').evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.post))).toEqual(['en_three']);
-    await filter.selectOption({ label: 'All posts' });
+    await filter.selectOption({ label: 'All categories and tags' });
     // A post found by its own text says so, with the words around them.
     await page.getByLabel('Find a post by its words, groupings or fields').fill('see five');
     await expect.poll(() => page.locator('[role="option"]').evaluateAll((els) => els.map((e) => (e as unknown as { dataset: Record<string, string> }).dataset.post))).toEqual(['en_four']);
     expect(await row('Four').getAttribute('aria-description')).toContain('Text: See five');
+    expect(await row('Four').locator('.post-found').textContent()).toBe('See five');
   });
 });

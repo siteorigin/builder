@@ -110,13 +110,16 @@ await eventually(async () => assert.deepEqual(await titles(), ['Studio plans'], 
 await win.getByRole('radio', { name: 'All 2' }).click();
 await win.getByLabel('Find a post by its words, groupings or fields').fill('kiln');
 await eventually(async () => assert.deepEqual(await titles(), ['New kiln'], 'its words narrow it further'));
+// Found by its Glaze tag (#2224), while the post called Glaze night, outside the category, is not.
 await win.getByLabel('Find a post by its words, groupings or fields').fill('glaze');
+await eventually(async () => assert.deepEqual(await titles(), ['New kiln'], 'a post is found by its tag, inside the category only'));
+await win.getByLabel('Find a post by its words, groupings or fields').fill('night');
 await eventually(async () => assert.match(await win.locator('.posts-panel .posts-none').innerText(), /No post matches these filters\./, 'a post outside the category is not found'));
 await win.getByLabel('Find a post by its words, groupings or fields').fill('');
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln']));
 await byCategory.selectOption({ label: 'Craft' });
 await eventually(async () => assert.deepEqual(await titles(), ['Glaze night'], 'another category narrows to its posts'));
-await byCategory.selectOption({ label: 'All posts' });
+await byCategory.selectOption({ label: 'All categories and tags' });
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln', 'Glaze night']));
 await byCategory.selectOption({ label: 'Studio news' });
 await eventually(async () => assert.deepEqual(await titles(), ['Studio plans', 'New kiln']));
