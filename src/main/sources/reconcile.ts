@@ -189,6 +189,11 @@ export function syncOperations(plan: SyncPlan, state: ProjectState, assetIds: Re
       // whatever a converter gave.
       featuredImageAlt: r.featuredImage?.$image.alt?.trim() ? oneLine(r.featuredImage.$image.alt, TEXT_LIMITS.imageAlt) : null,
       terms,
+      // Its search settings as the record gives them: one it leaves out goes back to what the entry's page says.
+      seoTitle: r.seo?.title ?? '',
+      description: r.seo?.description ?? '',
+      canonical: r.seo?.canonical ?? '',
+      noindex: r.seo?.noindex === true,
       values,
       body: text(r.body ?? [])
     };

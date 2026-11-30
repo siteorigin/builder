@@ -16,7 +16,7 @@ import { AdapterError, type AdapterEnv, type SourceAdapter } from './registry';
 import { createTransport, type Fetch } from './transport';
 import { mappingFieldsProblem, mapRecord, MappingError, shapeConverted } from './mapping';
 import { ConverterError, runConverter } from './converter';
-import { contentfulRichText, htmlRichText, markdownRichText, type LinkRead } from './richtext';
+import { contentfulRichText, htmlRichText, markdownRichText, portableText, strapiBlocks, type LinkRead } from './richtext';
 import {
   DROPPED_LINK_RECORDS,
   imageAddressProblem,
@@ -245,7 +245,16 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
         const out = await runConverter(
           req.converter,
           {
-            richText: (kind, text) => (kind === 'contentful' ? contentfulRichText(JSON.parse(text), links) : kind === 'html' ? htmlRichText(text, links) : markdownRichText(text, links)),
+            richText: (kind, text) =>
+              kind === 'contentful'
+                ? contentfulRichText(JSON.parse(text), links)
+                : kind === 'portabletext'
+                  ? portableText(JSON.parse(text), links)
+                  : kind === 'strapi-blocks'
+                    ? strapiBlocks(JSON.parse(text), links)
+                    : kind === 'html'
+                      ? htmlRichText(text, links)
+                      : markdownRichText(text, links),
             fetchJson: async (url, init) => {
               const r = converterRequest(init as Record<string, unknown>, given, req.adapter);
               let u: URL;
@@ -278,7 +287,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
       } else {
         const mapping = effectiveMapping(req.adapter, req.mapping);
         // Said before anything is read, so a source with no records yet never makes a mapping look right.
-        const wrong = mappingFieldsProblem(mapping, fields);
+        const wrong = mappingFieldsProblem(mapping, fields, req.taxonomies ?? {});
         if (wrong) return failed('invalid', wrong);
         read = await items();
         if (Array.isArray(read)) fetched = read;
@@ -287,7 +296,7 @@ export async function runSync(req: SyncRequest, deps: RunDeps): Promise<SyncRepl
           // any way it can be spelled, is never read from: its query would ride along into the entry's links.
           const page = adapter.pageOf?.(item);
           const links: LinkRead = { base: page && !holdsSecretValue(addressViews(page), secrets) ? page : undefined, dropped: 0 };
-          const r = mapRecord(item, mapping, fields, i, links);
+          const r = mapRecord(item, mapping, fields, i, links, req.taxonomies ?? {});
           if (links.dropped) {
             dropped.count += links.dropped;
             if (dropped.records++ < DROPPED_LINK_RECORDS) dropped.first.push(i);

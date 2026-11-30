@@ -6,7 +6,7 @@
  */
 import type { ProjectState, SourceConfig, SourceDoc, SourceMapping, SourceRemoval } from './types';
 import type { SourceDroppedLinks } from './api';
-import { isCollectionId } from './collections';
+import { isCollectionId, isTermId } from './collections';
 import { interpolatedSecretNames, isPath, secretTemplateProblem } from './source-paths';
 
 /** A source's ID and folder name: a lowercase slug, like a collection's. */
@@ -152,8 +152,9 @@ const SENSITIVE_NAME = { test: isSensitiveName };
 const HEADER_NAME = /^[A-Za-z0-9!#$%&'*+.^_`|~-]{1,100}$/;
 const ID_RE = /^[A-Za-z0-9_.-]{1,64}$/;
 const FIELD_NAME = /^[A-Za-z_][A-Za-z0-9_-]{0,63}$/;
-const MAPPING_KEYS = new Set(['externalId', 'title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt', 'featuredImageUrl', 'featuredImageAlt', 'body', 'bodyFormat', 'values']);
-const BODY_FORMATS = new Set(['text', 'html', 'markdown', 'contentful']);
+const MAPPING_KEYS = new Set(['externalId', 'title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt', 'featuredImageUrl', 'featuredImageAlt', 'body', 'bodyFormat', 'seoTitle', 'description', 'canonical', 'noindex', 'values', 'terms']);
+/** What a source's text can be written in, as a mapping names it. */
+export const BODY_FORMATS: ReadonlyArray<NonNullable<SourceMapping['bodyFormat']>> = ['text', 'html', 'markdown', 'contentful', 'portabletext', 'strapi-blocks'];
 
 const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -355,12 +356,18 @@ export function mappingProblem(m: unknown): string | null {
   for (const [k, v] of Object.entries(m)) {
     if (!MAPPING_KEYS.has(k)) return `where its details are read from names one no entry has (${k.slice(0, 40)}).`;
     if (k === 'bodyFormat') {
-      if (!BODY_FORMATS.has(v as string)) return 'its text is not read as text, html, markdown or contentful.';
+      if (!BODY_FORMATS.includes(v as never)) return `its text is not read as ${BODY_FORMATS.join(', ')}.`;
     } else if (k === 'values') {
       if (!isPlain(v) || Object.keys(v).length > 100) return 'where its fields are read from is damaged.';
       for (const [f, path] of Object.entries(v)) {
         if (!FIELD_NAME.test(f) || f in Object.prototype) return 'one of its fields has a name no field can have.';
         if (!isPath(path)) return `where its ${f} field is read from is not a path ("fields.role").`;
+      }
+    } else if (k === 'terms') {
+      if (!isPlain(v) || Object.keys(v).length > 100) return 'where its groupings are read from is damaged.';
+      for (const [t, path] of Object.entries(v)) {
+        if (!isTermId(t)) return 'one of its groupings has an ID no grouping can have.';
+        if (!isPath(path)) return `where its ${t} are read from is not a path ("fields.categories").`;
       }
     } else if (!isPath(v)) return `where its ${k} is read from is not a path ("fields.title").`;
   }
@@ -371,9 +378,9 @@ export function mappingProblem(m: unknown): string | null {
 export function cleanMapping(m: SourceMapping): SourceMapping {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(m)) {
-    if (k === 'values') {
-      const values = Object.fromEntries(Object.entries((v as Record<string, string>) ?? {}).flatMap(([f, p]) => (typeof p === 'string' && p.trim() ? [[f, p.trim()]] : [])));
-      if (Object.keys(values).length) out.values = values;
+    if (k === 'values' || k === 'terms') {
+      const paths = Object.fromEntries(Object.entries((v as Record<string, string>) ?? {}).flatMap(([f, p]) => (typeof p === 'string' && p.trim() ? [[f, p.trim()]] : [])));
+      if (Object.keys(paths).length) out[k] = paths;
     } else if (typeof v === 'string' && v.trim()) out[k] = v.trim();
   }
   return out as SourceMapping;

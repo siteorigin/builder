@@ -18,7 +18,7 @@ import type { SourceSyncGrant } from '@engine/sources';
 import { SyncError, syncFailureMessage, type SyncResult, type SyncRunner } from './client';
 import type { SecretStore } from './secrets';
 import type { ApprovalStore } from './approvals';
-import { SAMPLE_SIZE, type FieldKinds, type NormalizedRecord } from './protocol';
+import { SAMPLE_SIZE, type FieldKinds, type NormalizedRecord, type TermNames } from './protocol';
 import { openSpool, type Spool } from './spool';
 import { knownHashes, planIsEmpty, planSourceSync, SyncPlanError, syncOperations, type SyncPlan } from './reconcile';
 import { redactSecrets } from './redact';
@@ -138,14 +138,21 @@ export function fieldKinds(state: ProjectState, collectionId: string): FieldKind
   return Object.fromEntries(Object.entries(c?.settings.fields ?? {}).map(([k, f]) => [k, f.type]));
 }
 
-/** What the worker is asked for a source: its kind, settings, how its records are put in shape, and its collection's fields. */
+/** The names of the collection's groupings' terms, by term ID, by grouping ID: what a mapping matches a record's terms to. */
+export function termNames(state: ProjectState, collectionId: string): TermNames {
+  const c = Object.hasOwn(state.collections ?? {}, collectionId) ? state.collections[collectionId] : undefined;
+  return Object.fromEntries(Object.entries(c?.settings.taxonomies ?? {}).map(([tax, t]) => [tax, Object.fromEntries(Object.entries(t.terms ?? {}).map(([id, term]) => [id, term.label]))]));
+}
+
+/** What the worker is asked for a source: its kind, settings, how its records are put in shape, and its collection's fields and groupings. */
 export function sourceRequest(state: ProjectState, source: SourceDoc) {
   return {
     adapter: source.adapter,
     config: source.config,
     ...(source.mapping ? { mapping: source.mapping } : {}),
     ...(typeof source.converter?.code === 'string' ? { converter: source.converter.code } : {}),
-    fields: fieldKinds(state, source.collectionId)
+    fields: fieldKinds(state, source.collectionId),
+    taxonomies: termNames(state, source.collectionId)
   };
 }
 

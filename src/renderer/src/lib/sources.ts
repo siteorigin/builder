@@ -72,7 +72,8 @@ export interface SourceForm {
 /** A converter to start from: each record's details read from where the source keeps them. */
 export const CONVERTER_TEMPLATE = `// convert gets every record the source sent, and gives back one entry for each.
 // helpers: get(value, "a.b[0]"), image(url, { alt }), date(value), and
-// richText.fromText / fromHtml / fromMarkdown / fromContentful.
+// richText.fromText / fromHtml / fromMarkdown / fromContentful / fromPortableText /
+// fromStrapiBlocks.
 export function convert(items, helpers) {
   return items.map((item) => ({
     // The key that names each record for good: its ID, uuid or slug, whatever the source calls it.

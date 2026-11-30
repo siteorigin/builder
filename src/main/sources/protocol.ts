@@ -5,6 +5,8 @@
  * nothing else.
  */
 import type { RichText, SourceConfig, SourceMapping } from '@shared/types';
+import { TEXT_LIMITS } from '@shared/text-limits';
+import { checkCanonicalUrl } from '@shared/seo';
 
 /** A picture a record shows, at an address on the web. */
 export interface SourceImage {
@@ -41,9 +43,19 @@ export interface NormalizedRecord {
   featuredImage?: SourceImageRef;
   /** Term IDs by taxonomy ID, among the collection's own terms. */
   terms?: Record<string, string[]>;
+  /** How search engines and link previews show its page. What it leaves out goes back to what the entry's page says. */
+  seo?: RecordSeo;
   /** Custom field values by field name; an image field's is a SourceImageRef. */
   values?: Record<string, unknown>;
   body?: RichText;
+}
+
+/** A record's search settings, as an entry keeps them: its search title, description and canonical address, and noindex. */
+export interface RecordSeo {
+  title?: string;
+  description?: string;
+  canonical?: string;
+  noindex?: boolean;
 }
 
 /**
@@ -71,6 +83,9 @@ export type SyncFailure = 'adapter-unavailable' | 'auth' | 'network' | 'invalid'
 /** The kind of value each of a collection's custom fields holds, by field name: what a mapped value is read as. */
 export type FieldKinds = Record<string, string>;
 
+/** Each of a collection's groupings' terms, their names by term ID, by grouping ID: what a mapped term is matched to. */
+export type TermNames = Record<string, Record<string, string>>;
+
 export interface SyncRequest {
   id: number;
   adapter: string;
@@ -81,6 +96,8 @@ export interface SyncRequest {
   converter?: string;
   /** The custom fields of the collection it syncs into. */
   fields?: FieldKinds;
+  /** The groupings of the collection it syncs into, and their terms. */
+  taxonomies?: TermNames;
   /**
    * `sample`: the records read and put in shape, and the first few as the source sent them, with no picture fetched.
    * `inspect`: only the first few as the kind of source reads them, and how many it has, put in no shape at all (its
@@ -257,6 +274,10 @@ export function recordProblem(r: unknown): string | null {
   if (o.featuredImage !== undefined && !isImageRef(o.featuredImage)) return 'a record has a featured image that is not a web address';
   if (o.terms !== undefined && (!o.terms || typeof o.terms !== 'object' || Array.isArray(o.terms) || !Object.values(o.terms).every((t) => Array.isArray(t) && t.every((x) => typeof x === 'string'))))
     return 'a record has terms that are not lists of term IDs';
+  if (o.seo !== undefined) {
+    const seo = seoProblem(o.seo);
+    if (seo) return seo;
+  }
   if (o.values !== undefined && (!o.values || typeof o.values !== 'object' || Array.isArray(o.values))) return 'a record has field values that are damaged';
   if (o.body !== undefined && !Array.isArray(o.body)) return 'a record has text that is damaged';
   // A picture in a record's text is one the source has, at its address: never the project's own library image.
@@ -266,4 +287,15 @@ export function recordProblem(r: unknown): string | null {
   return null;
 }
 
-const RECORD_KEYS = new Set(['externalId', 'title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt', 'featuredImage', 'terms', 'values', 'body']);
+const RECORD_KEYS = new Set(['externalId', 'title', 'slug', 'publishedAt', 'updatedAt', 'draft', 'author', 'excerpt', 'featuredImage', 'terms', 'seo', 'values', 'body']);
+
+/** What is wrong with a record's search settings, or null. Never quotes what they hold. */
+function seoProblem(seo: unknown): string | null {
+  if (!seo || typeof seo !== 'object' || Array.isArray(seo)) return 'a record has search settings that are damaged';
+  const o = seo as Record<string, unknown>;
+  for (const k of Object.keys(o)) if (!['title', 'description', 'canonical', 'noindex'].includes(k)) return 'a record has a search setting no entry has';
+  if (!text(o.title, TEXT_LIMITS.seoTitle) || !text(o.description, TEXT_LIMITS.pageDescription)) return 'a record has a search title or description too long';
+  if (o.canonical !== undefined && (typeof o.canonical !== 'string' || !checkCanonicalUrl(o.canonical).ok)) return 'a record has a canonical address that is not a whole web address';
+  if (o.noindex !== undefined && typeof o.noindex !== 'boolean') return 'a record says whether search engines may list it in a way that is not true or false';
+  return null;
+}
