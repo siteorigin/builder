@@ -2,7 +2,7 @@
  * The record of website folders this app exported, and the in-place update of one (#2300): what an update may
  * replace or remove, and what stops it.
  */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync, promises as fsp } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, statSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync, promises as fsp } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -170,6 +170,27 @@ describe('a recorded website folder', () => {
     writeFileSync(join(site, 'index.html'), 'edited meanwhile');
     await expect(applySiteFolderUpdate(userData, 'pr_1', build, site, id, record, next, plan)).rejects.toMatchObject({ changedPath: 'index.html' });
     expect(readFileSync(join(site, 'index.html'), 'utf8')).toBe('edited meanwhile');
+    // A file that appeared meanwhile holding just what the website puts there is someone's all the same.
+    writeFileSync(join(site, 'index.html'), 'home A');
+    writeFileSync(join(site, 'new.html'), 'new');
+    const more = tree({ 'index.html': 'home B', 'new.html': 'new' });
+    const moreFiles = (await hashSiteFiles(more)).files;
+    await expect(applySiteFolderUpdate(userData, 'pr_1', more, site, id, record, moreFiles, { conflicts: [], remove: [], kept: [] })).rejects.toMatchObject({ changedPath: 'new.html' });
+  });
+
+  it('delivers a read-only file of the build, keeping it read-only', async () => {
+    const userData = temp('userdata');
+    const site = await exported(userData, { 'index.html': 'home' });
+    const build = tree({ 'index.html': 'home', 'robots.txt': 'User-agent: *' });
+    chmodSync(join(build, 'robots.txt'), 0o444);
+    const next = (await hashSiteFiles(build)).files;
+    const record = (await recordedSiteFolder(userData, site, 'pr_1'))!;
+    const plan = await planSiteFolderUpdate(site, record, next);
+    const id = (await folderIdentity(site))!;
+    await prepareSiteFolderUpdate(userData, 'pr_1', site, id, record, next, plan);
+    expect(await applySiteFolderUpdate(userData, 'pr_1', build, site, id, record, next, plan)).toBe(true);
+    expect(readFileSync(join(site, 'robots.txt'), 'utf8')).toBe('User-agent: *');
+    if (process.platform !== 'win32') expect(statSync(join(site, 'robots.txt')).mode & 0o777).toBe(0o444);
   });
 
   it('writes nothing into another folder put at its path after the plan was made', async () => {
@@ -245,7 +266,7 @@ describe('export folder names', () => {
 
 describe('the preview of a website folder', () => {
   it('never serves a Git repository kept in it, by its name or through a link', async () => {
-    const site = tree({ 'index.html': 'home', '.git/config': '[core]', '.well-known/security.txt': 'contact', 'x/.GIT/config': 'upper' });
+    const site = tree({ 'index.html': 'home', '.git/config': '[core]', '.env': 'SECRET=1', '.well-known/security.txt': 'contact', 'x/.GIT/config': 'upper' });
     symlinkSync(join(site, '.git'), join(site, 'repo'), 'dir');
     const previews = new StaticPreviews();
     try {
@@ -253,6 +274,7 @@ describe('the preview of a website folder', () => {
       expect((await fetch(new URL('/.git/config', url))).status).toBe(404);
       expect((await fetch(new URL('/x/.GIT/config', url))).status).toBe(404);
       expect((await fetch(new URL('/repo/config', url))).status).toBe(404);
+      expect((await fetch(new URL('/.env', url))).status).toBe(404);
       expect(await (await fetch(new URL('/.well-known/security.txt', url))).text()).toBe('contact');
     } finally {
       previews.stopAll();

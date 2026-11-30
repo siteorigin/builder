@@ -98,7 +98,8 @@ async function readRecords(userData: string, setAside = false): Promise<Record<s
 /** The identity of the folder at `folder` (not following a link), or null when it is not a folder. */
 export async function folderIdentity(folder: string): Promise<string | null> {
   const st = await fs.lstat(folder, { bigint: true }).catch(() => null);
-  return st?.isDirectory() ? `${st.dev}:${st.ino}` : null;
+  // A disk that gives no file numbers cannot tell one folder from another.
+  return st?.isDirectory() && st.ino !== 0n ? `${st.dev}:${st.ino}` : null;
 }
 
 /** The record of `folder` when it is a website folder this app exported (from any project); else null. */
@@ -171,11 +172,15 @@ export async function hashSiteFiles(dir: string, stopped?: () => boolean): Promi
   return { files, others };
 }
 
-/** The hashes recorded for `rel`, looked up by its exact name, then by a name differing only in case. */
-function recordedHashes(record: SiteFolderRecord, rel: string): string[] {
+/**
+ * The hashes recorded for `rel` in `root`: by its exact name, or by a name differing only in case when the two are one
+ * entry on disk (a disk that folds case). A file of the author's that only shares a name's letters is never ours.
+ */
+async function recordedHashes(root: string, record: SiteFolderRecord, rel: string): Promise<string[]> {
   if (Object.hasOwn(record.files, rel)) return record.files[rel];
   const lower = rel.toLowerCase();
-  return Object.entries(record.files).find(([p]) => p.toLowerCase() === lower)?.[1] ?? [];
+  for (const [p, hashes] of Object.entries(record.files)) if (p.toLowerCase() === lower && (await sameEntry(root, p, rel))) return hashes;
+  return [];
 }
 
 /** The first thing on the way to `rel` in `root` that is not a real folder (a file, or a link), if any. */
@@ -224,7 +229,7 @@ export async function planSiteFolderUpdate(root: string, record: SiteFolderRecor
     }
     const now = await current(root, rel);
     if (now === null) continue;
-    if (now === 'other' || !recordedHashes(record, rel).includes(now)) conflicts.add(rel);
+    if (now === 'other' || !(await recordedHashes(root, record, rel)).includes(now)) conflicts.add(rel);
   }
   for (const rel of Object.keys(record.files)) {
     if (next.has(rel) || remove.has(rel) || (await blockedOnTheWay(root, rel))) continue;
@@ -245,10 +250,10 @@ export async function planSiteFolderUpdate(root: string, record: SiteFolderRecor
  * folder an update leaves part way (the app quit) is still one the next export updates. Nothing in the folder changes
  * here: an update called off after this leaves a folder the record still describes.
  */
-export function prepareSiteFolderUpdate(userData: string, projectId: string, root: string, id: string, record: SiteFolderRecord, next: ReadonlyMap<string, string>, plan: SiteFolderPlan): Promise<string> {
-  const pending: Record<string, string[]> = {};
+export async function prepareSiteFolderUpdate(userData: string, projectId: string, root: string, id: string, record: SiteFolderRecord, next: ReadonlyMap<string, string>, plan: SiteFolderPlan): Promise<string> {
+  const pending = Object.create(null) as Record<string, string[]>;
   for (const [rel, hashes] of Object.entries(record.files)) if (!plan.kept.includes(rel)) pending[rel] = [...hashes];
-  for (const [rel, hash] of next) pending[rel] = [...new Set([...(Object.hasOwn(pending, rel) ? pending[rel] : recordedHashes(record, rel)), hash])];
+  for (const [rel, hash] of next) pending[rel] = [...new Set([...(Object.hasOwn(pending, rel) ? pending[rel] : await recordedHashes(root, record, rel)), hash])];
   return recordSiteFolder(userData, root, projectId, pending, id);
 }
 
@@ -260,28 +265,32 @@ export function prepareSiteFolderUpdate(userData: string, projectId: string, roo
  * on disk before the record names only the new contents. Returns false when that last record could not be written.
  */
 export async function applySiteFolderUpdate(userData: string, projectId: string, from: string, root: string, id: string, record: SiteFolderRecord, next: ReadonlyMap<string, string>, plan: SiteFolderPlan): Promise<boolean> {
-  const ours = (rel: string, now: string | null | 'other', hash: string) => now === null || (now !== 'other' && (now === hash || recordedHashes(record, rel).includes(now)));
+  // What the earlier export delivered, unchanged: a file that appeared meanwhile is someone's, whatever it holds.
+  const ours = async (rel: string, now: string | null | 'other') => now === null || (now !== 'other' && (await recordedHashes(root, record, rel)).includes(now));
   const stillRoot = async (rel: string) => {
     if ((await folderIdentity(root)) !== id) throw new SiteFolderChanged(rel);
   };
   const touched = new Set<string>();
   const swept = new Set<string>();
-  // Delivered files the website no longer has go first: one may stand where the website now has a folder.
   const emptied = new Set<string>();
-  for (const rel of plan.remove) {
+  const removeStale = async (rel: string) => {
     await stillRoot(rel);
-    if (await blockedOnTheWay(root, rel)) continue;
+    if (await blockedOnTheWay(root, rel)) return;
     const now = await current(root, rel);
-    if (now === null || now === 'other' || !record.files[rel].includes(now)) continue;
+    if (now === null || now === 'other' || !record.files[rel].includes(now)) return;
     await fs.rm(join(root, rel), { force: true });
     touched.add(dirname(join(root, rel)));
     for (let d = dirname(rel); d !== '.'; d = dirname(d)) emptied.add(d);
-  }
-  for (const [rel, hash] of next) {
+  };
+  // A delivered file standing where the website now has a folder goes first; every other stale file goes once the new
+  // files are in place, so the website a host serves meanwhile never loses a file its pages still use.
+  const blockers = plan.remove.filter((rel) => [...next.keys()].some((p) => p.startsWith(`${rel}/`)));
+  for (const rel of blockers) await removeStale(rel);
+  for (const rel of next.keys()) {
     const target = join(root, rel);
     await stillRoot(rel);
     if (await blockedOnTheWay(root, rel)) throw new SiteFolderChanged(rel);
-    if (!ours(rel, await current(root, rel), hash)) throw new SiteFolderChanged(rel);
+    if (!(await ours(rel, await current(root, rel)))) throw new SiteFolderChanged(rel);
     const dir = dirname(target);
     await fs.mkdir(dir, { recursive: true });
     if (!swept.has(dir)) {
@@ -292,28 +301,38 @@ export async function applySiteFolderUpdate(userData: string, projectId: string,
     const tmp = join(dir, `.${randomUUID()}.siteorigin-tmp`);
     try {
       await fs.copyFile(join(from, rel), tmp);
+      // Flushed with write access, which a build's read-only file would not give, then given its own mode back.
+      const mode = (await fs.stat(tmp)).mode & 0o7777;
+      if (!(mode & 0o200)) await fs.chmod(tmp, mode | 0o200);
       const handle = await fs.open(tmp, 'r+');
       try {
         await handle.sync();
       } finally {
         await handle.close();
       }
+      if (!(mode & 0o200)) await fs.chmod(tmp, mode);
       // Looked at again with the new file ready, and before each retry Windows needs: what is there is still ours.
-      const still = async () => (await folderIdentity(root)) === id && !(await blockedOnTheWay(root, rel)) && ours(rel, await current(root, rel), hash);
+      const still = async () => (await folderIdentity(root)) === id && !(await blockedOnTheWay(root, rel)) && (await ours(rel, await current(root, rel)));
       if (!(await still())) throw new SiteFolderChanged(rel);
       await renameReplacing(tmp, target, { again: still }).catch((e: unknown) => {
         throw e instanceof Error && e.name === 'RenameWithdrawn' ? new SiteFolderChanged(rel) : e;
       });
-      touched.add(dir);
+      for (let d = dir; d !== root && d.startsWith(root); d = dirname(d)) touched.add(d);
+      touched.add(root);
     } catch (e) {
       await fs.rm(tmp, { force: true }).catch(() => undefined);
       throw e;
     }
   }
+  for (const rel of plan.remove) if (!blockers.includes(rel)) await removeStale(rel);
   // Folders left empty by what was removed go too, deepest first; never the website folder itself, nor one with
   // anything else in it.
-  for (const d of [...emptied].sort((a, b) => b.split('/').length - a.split('/').length)) await fs.rmdir(join(root, d)).catch(() => undefined);
-  for (const d of touched) await syncDir(d).catch(() => undefined);
+  await stillRoot('.');
+  for (const d of [...emptied].sort((a, b) => b.split('/').length - a.split('/').length)) {
+    if (await fs.rmdir(join(root, d)).then(() => true, () => false)) touched.add(dirname(join(root, d)));
+  }
+  // Everything on disk, new folders' entries too, before the record forgets the old contents.
+  for (const d of touched) if (await folderIdentity(d)) await syncDir(d);
   return recordSiteFolder(userData, root, projectId, next, id).then(
     () => true,
     () => false

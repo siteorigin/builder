@@ -7138,17 +7138,24 @@ export class Controller {
         const one = plan.conflicts.length === 1;
         return refused(`${name} has ${one ? 'something' : 'things'} SiteOrigin Builder didn’t export, or that changed since it did, where the website puts its own files: ${namesList(plan.conflicts)}. Move or delete ${one ? 'it' : 'them'}, then export again; nothing in the folder was changed.`);
       }
+      // The folder's earlier proofs (by identity, whatever the path was spelled as), found before the last check.
+      const earlier: RecentExport[] = [];
+      for (const old of this.recentExports) if (old.format === 'folder' && (await folderIdentity(old.path)) === id) earlier.push(old);
       // Recorded as pending before the last check, so nothing is awaited between it and the first change.
       await prepareSiteFolderUpdate(userData, projectId, dest, id, record, next, plan);
-      if (this.session !== s) return refused(EXPORT_CLOSED);
-      if (!(await s.stillOwner())) return refused(s.readOnly?.reason ?? READ_ONLY);
-      if (this.session !== s) return refused(EXPORT_CLOSED);
-      if (job?.signal.aborted) return refused(this.calledOff(job.signal).message);
+      // Called off or taken over now, the folder is as it was: so is its record.
+      const undo = async (problem: string) => {
+        await recordSiteFolder(userData, dest, projectId, record.files, id).catch(() => undefined);
+        return refused(problem);
+      };
+      if (this.session !== s) return undo(EXPORT_CLOSED);
+      if (!(await s.stillOwner())) return undo(s.readOnly?.reason ?? READ_ONLY);
+      if (this.session !== s) return undo(EXPORT_CLOSED);
+      if (job?.signal.aborted) return undo(this.calledOff(job.signal).message);
       job?.commit();
       begun = true;
       // The folder's earlier proof would serve the files as they change: it is no longer this export's.
-      for (const old of this.recentExports) {
-        if (old.path !== dest) continue;
+      for (const old of earlier) {
         if (old.previewUrl) this.previews.stop(old.previewUrl);
         if (old.browserCheck && this.recheck?.id === old.browserCheck.id) this.recheck.job.abort();
       }

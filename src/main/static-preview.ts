@@ -36,6 +36,9 @@ export function byteRange(header: string | undefined, size: number): { start: nu
  * open in a browser keeps serving its own files while the author compares it with the next one (issue 212). They all
  * belong to the project that exported them and stop together when it closes.
  */
+/** A hidden file or folder's name, which the preview never serves (`.well-known` is published, so it is not one). */
+const hidden = (part: string) => part.startsWith('.') && part !== '.' && part !== '..' && part.toLowerCase() !== '.well-known';
+
 export class StaticPreviews {
   private servers = new Map<string, Server>();
   /** Bumped by stopAll, so a listener still binding when the project closed is stopped instead of kept. */
@@ -72,16 +75,17 @@ export class StaticPreviews {
           return res.end();
         }
         if (base && !pathname.startsWith(`${base}/`)) throw new Error('outside base');
-        // A website folder updated in place (#2300) can be a Git working copy too: its repository is never served.
-        if (pathname.split('/').some((part) => part.toLowerCase() === '.git')) throw new Error('denied');
+        // A website folder updated in place (#2300) can hold the author's own files too (a Git repository, a .env): no
+        // hidden file or folder is served, but for .well-known, which websites publish.
+        if (pathname.split('/').some(hidden)) throw new Error('denied');
         let p = base ? pathname.slice(base.length) : pathname;
         const realRoot = await fs.realpath(root);
         const contained = async (path: string) => {
           const real = await fs.realpath(normalize(join(root, path)));
           const rel = relative(realRoot, real);
           if (rel.startsWith('..') || isAbsolute(rel)) throw new Error('denied');
-          // Nor through a link that leads into it.
-          if (rel.split(sep).some((part) => part.toLowerCase() === '.git')) throw new Error('denied');
+          // Nor through a link that leads into one.
+          if (rel.split(sep).some(hidden)) throw new Error('denied');
           return real;
         };
         let real = await contained(p);
