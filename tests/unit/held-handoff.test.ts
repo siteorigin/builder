@@ -12,7 +12,7 @@ import { ProjectSession } from '../../src/main/project/session';
 import { written } from '../../src/main/project/save-error';
 import { saveStatusAnnouncement as saveAnnouncement } from '../../src/renderer/src/lib/announce';
 import { heldPrompt } from '../../src/renderer/src/lib/held';
-import { draftCount, settle } from '../../src/renderer/src/lib/pending';
+import { draftCount, readUnsent, settle } from '../../src/renderer/src/lib/pending';
 import { denyAccess } from './deny-access';
 
 /**
@@ -107,10 +107,13 @@ interface StoreModule {
   applyAiEvent(e: AiEvent): void;
   aiActivity(): number;
   getState(): StoreState;
+  trackHistory<T>(start: () => Promise<T>): Promise<T>;
   setState(patch: Partial<StoreState>): void;
   useStore: { subscribe(fn: (s: StoreState, prev: StoreState) => void): () => void };
 }
 const STORE_PATH = '../../src/renderer/src/store';
+/** Loaded by path for the same reason as the store. */
+const NOT_FOUND_LINKS_PATH = '../../src/renderer/src/lib/not-found-links';
 let store: StoreModule;
 let current: { session: ProjectSession; orch: Orchestrator; dir: string } | null = null;
 const stopCalls: string[] = [];
@@ -1460,9 +1463,9 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
     const { session, about } = await setup([]);
     const owner = { kind: 'page' as const, id: about };
     const inserted = await session.apply({ operations: [{ type: 'node.insert', owner, componentId: 'data.table' }] }, { label: 'Insert table', source: 'user' });
-    const nodeId = (inserted as { results: Array<{ nodeId: string }> }).results[0].nodeId;
+    const nodeId = inserted.results![0].nodeId as string;
     const table = (op: Record<string, unknown>) => ({ type: 'instance.editTable', owner, nodeId, prop: 'table', ...op }) as EditOperation;
-    const read = () => (session.state.pages[about].nodes[nodeId] as { props: { table: { columns: Array<{ id: string }>; rows: Array<{ id: string; cells: Record<string, unknown> }> } } }).props.table;
+    const read = () => (session.state.pages[about].nodes[nodeId] as unknown as { props: { table: { columns: Array<{ id: string }>; rows: Array<{ id: string; cells: Record<string, unknown> }> } } }).props.table;
     while (read().columns.length < 7) await session.apply({ operations: [table({ action: 'insertColumn' })] }, { label: 'Add column', source: 'user' });
     await session.apply({ operations: [table({ action: 'insertRow' })] }, { label: 'Add row', source: 'user' });
     const row = read().rows.at(-1)!.id;
@@ -1499,7 +1502,7 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
   });
 
   it('adds a not-found link clicked while the label left a moment before is still saving, keeping both', async () => {
-    const { changeNotFoundLinks } = (await import(/* @vite-ignore */ '../../src/renderer/src/lib/not-found-links')) as {
+    const { changeNotFoundLinks } = (await import(/* @vite-ignore */ NOT_FOUND_LINKS_PATH)) as {
       changeNotFoundLinks: (i: number, shown: null, edit: (current: Array<{ label: string; link: { type: string; target: string } }>) => unknown[] | null, commitAt: (patch: Record<string, unknown>, revision: number, replan: boolean) => Promise<{ ok: boolean } | null>) => Promise<boolean>;
     };
     const { session, about } = await setup([]);
@@ -1517,6 +1520,7 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
       if (first) {
         first = false;
         await new Promise((resolve) => setTimeout(resolve, 30));
+        store.setState({ snapshot: snapshot() });
       }
       return r;
     };
@@ -1528,6 +1532,8 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
       );
       await label;
       expect(await added).toBe(true);
+      // Planned once the label had landed, so with it: sent once, never refused as stale and planned again.
+      expect(applyCalls).toBe(2);
     } finally {
       bridge.apply = was;
     }
@@ -1537,5 +1543,93 @@ describe('Rapid typed edits of different fields in one window (#2177)', () => {
     ]);
     expect(store.getState().heldEdits).toEqual([]);
     expect(store.getState().toasts.slice(toastsBefore).filter((t) => t.kind === 'error')).toEqual([]);
+  });
+
+  /** Hold the next write's answer until the returned release is called; the write itself reaches the project first. */
+  function holdNextAnswer() {
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const was = bridge.apply;
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    bridge.apply = async (...a: unknown[]) => {
+      bridge.apply = was;
+      const r = await was(...a);
+      await gate;
+      return r;
+    };
+    return () => {
+      bridge.apply = was;
+      release();
+    };
+  }
+
+  it('offers text still waiting its turn back as unsent, until it is on its way', async () => {
+    const { session, about } = await setup([]);
+    const release = holdNextAnswer();
+    const first = typeAndCommit({ type: 'page.update', pageId: about, description: 'First field' }, 'Change description', 'First field');
+    const second = typeAndCommit(browserTitle(about, 'Second field'), 'Change browser title', 'Second field');
+    // Its field has let it go and nothing has sent it: a project taken away now (a host ending the session) offers it.
+    expect(readUnsent()).toEqual([expect.objectContaining({ label: 'Change browser title', text: 'Second field' })]);
+    release();
+    await Promise.all([first, second]);
+    expect(readUnsent()).toEqual([]);
+    expect(session.state.pages[about].seo).toMatchObject({ description: 'First field', title: 'Second field' });
+  });
+
+  it('sends an Undo only after the typed saves waiting ahead of it', async () => {
+    const { session, about } = await setup([]);
+    let undoSaw: string | null | undefined = null;
+    const release = holdNextAnswer();
+    const first = typeAndCommit({ type: 'page.update', pageId: about, description: 'First field' }, 'Change description', 'First field');
+    const second = typeAndCommit(browserTitle(about, 'Second field'), 'Change browser title', 'Second field');
+    // Undo pressed as the second field is left: it takes back that field, so it reaches the project after it.
+    const undo = store.trackHistory(async () => {
+      undoSaw = session.state.pages[about].seo.title;
+      return null;
+    });
+    await new Promise((r) => setTimeout(r, 10));
+    expect(undoSaw).toBeNull();
+    release();
+    await Promise.all([first, second, undo]);
+    expect(undoSaw).toBe('Second field');
+  });
+
+  it('checks a cell on the project’s own copy when the window has not heard of the row name saved just ahead of it', async () => {
+    const { session, about } = await setup([]);
+    const owner = { kind: 'page' as const, id: about };
+    const inserted = await session.apply({ operations: [{ type: 'node.insert', owner, componentId: 'data.table' }] }, { label: 'Insert table', source: 'user' });
+    const nodeId = inserted.results![0].nodeId as string;
+    const table = (op: Record<string, unknown>) => ({ type: 'instance.editTable', owner, nodeId, prop: 'table', ...op }) as EditOperation;
+    const read = () => (session.state.pages[about].nodes[nodeId] as unknown as { props: { table: { columns: Array<{ id: string }>; rows: Array<{ id: string; cells: Record<string, unknown> }> } } }).props.table;
+    await session.apply({ operations: [table({ action: 'insertRow' })] }, { label: 'Add row', source: 'user' });
+    const row = read().rows.at(-1)!.id;
+    const [name, second] = read().columns.map((c) => c.id);
+    store.setState({ snapshot: snapshot() });
+    const base = store.getState().snapshot;
+    // The window hears of the first save only: the row name typed again, and saved, is news it has not had yet.
+    const bridge = (globalThis as unknown as { window: { builder: { project: { apply: (...a: unknown[]) => Promise<unknown> } } } }).window.builder.project;
+    const was = bridge.apply;
+    let first = true;
+    bridge.apply = async (...a: unknown[]) => {
+      const r = await was(...a);
+      if (first) store.setState({ snapshot: snapshot() });
+      first = false;
+      return r;
+    };
+    const calls = applyCalls;
+    try {
+      await Promise.all([
+        typeAndCommit(table({ action: 'setCell', rowId: row, columnId: name, value: 'Mon' }), 'Edit cell', 'Mon', base),
+        typeAndCommit(table({ action: 'setCell', rowId: row, columnId: name, value: 'Monday' }), 'Edit cell', 'Monday', base),
+        typeAndCommit(table({ action: 'setCell', rowId: row, columnId: second, value: 'Wheel throwing' }), 'Edit cell', 'Wheel throwing', base)
+      ]);
+    } finally {
+      bridge.apply = was;
+    }
+    expect(store.getState().heldEdits).toEqual([]);
+    const cells = read().rows.find((r) => r.id === row)!.cells;
+    expect([JSON.stringify(cells[name]), JSON.stringify(cells[second])]).toEqual([JSON.stringify([{ text: 'Monday' }]), JSON.stringify([{ text: 'Wheel throwing' }])]);
+    // Each written once, none refused as stale first.
+    expect(applyCalls - calls).toBe(3);
   });
 });

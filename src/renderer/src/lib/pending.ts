@@ -132,9 +132,6 @@ export function within(p: Promise<unknown>, ms: number): Promise<void> {
     });
   });
 }
-
-/** Resolves once the changes on their way now have landed, or after EARLIER_MS. */
-export const earlierSavesLanded = (): Promise<void> => within(appliesLanded(), EARLIER_MS);
 export const isSettling = () => active.length > 0;
 /** A settle for leaving the project is running: text the project refuses meanwhile stays in its field, for the author
  *  to keep editing or leave without, rather than the saved value coming back. */

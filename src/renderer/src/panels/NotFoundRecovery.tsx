@@ -100,6 +100,11 @@ export function NotFoundRecoveryFields({
   const choices = useMemo(() => destinations(state), [state]);
   const byKey = new Map(choices.map((d) => [d.key, d]));
   const change = (i: number, shown: NotFoundLink | null, edit: (current: NotFoundLink[], at: number) => NotFoundLink[] | null) => changeNotFoundLinks(i, shown, edit, onCommitAt);
+  /** Move row `i` past the row shown beside it, while that row is still the one beside it: never past one not shown. */
+  const swapWith = (i: number, by: -1 | 1) => (current: NotFoundLink[], j: number) => {
+    const beside = links[i + by];
+    return beside && current[j + by] && keyOf(current[j + by].link) === keyOf(beside.link) ? move(current, j, by) : null;
+  };
   const unused = choices.find((d) => !links.some((l) => keyOf(l.link) === d.key));
   const searchHint = !searchOn
     ? undefined
@@ -140,6 +145,8 @@ export function NotFoundRecoveryFields({
                     const to = byKey.get(e.target.value);
                     if (!to) return;
                     void change(i, row, (current, j) => {
+                      // Another row has gone there since the choice was shown: never two rows to one place.
+                      if (current.some((l, k) => k !== j && keyOf(l.link) === to.key)) return null;
                       // A label that was the old place's name follows the new one; one of the author's own stays.
                       const named = at && current[j].label === at.label;
                       return current.map((l, k) => (k === j ? { label: named ? to.label : l.label, link: to.link } : l));
@@ -162,10 +169,10 @@ export function NotFoundRecoveryFields({
                   onCommit={(v) => (notFoundLinkLabel(v) ? onCommit({ notFoundLinkText: { label: v, link: row.link } }) : false)}
                 />
                 <div className="nf-link-actions">
-                  <button type="button" className="btn btn-sm" aria-label={`Move link ${n} up`} disabled={i === 0} onClick={() => void change(i, row, (current, j) => move(current, j, -1))}>
+                  <button type="button" className="btn btn-sm" aria-label={`Move link ${n} up`} disabled={i === 0} onClick={() => void change(i, row, swapWith(i, -1))}>
                     ↑
                   </button>
-                  <button type="button" className="btn btn-sm" aria-label={`Move link ${n} down`} disabled={i === links.length - 1} onClick={() => void change(i, row, (current, j) => move(current, j, 1))}>
+                  <button type="button" className="btn btn-sm" aria-label={`Move link ${n} down`} disabled={i === links.length - 1} onClick={() => void change(i, row, swapWith(i, 1))}>
                     ↓
                   </button>
                   <button
