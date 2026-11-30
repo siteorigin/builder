@@ -467,7 +467,7 @@ export const RICHTEXT_SVELTE = `<script>
 			{:else if block.type === 'blockquote'}
 				<blockquote>{@render inline(block.spans)}</blockquote>
 			{:else if block.type === 'pre'}
-				<pre class="so-rich__code"><code>{block.spans.map((s) => s.text).join('')}</code></pre>
+				<pre class="so-rich__code"><code class={block.lang ? \`language-\${block.lang}\` : undefined}>{block.spans.map((s) => s.text).join('')}</code></pre>
 			{:else if block.type === 'hr'}
 				<hr />
 			{:else if block.type === 'table'}

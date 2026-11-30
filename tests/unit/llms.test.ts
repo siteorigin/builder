@@ -791,6 +791,7 @@ describe('an article\'s code, tables, rules and lists inside lists in its Markdo
     const text = md([
       { type: 'p', spans: [{ text: 'Run ' }, { text: 'a `b` c', code: true }, { text: ' then *this*.' }] },
       { type: 'pre', spans: [{ text: '```\n<b>raw</b> *not em*' }] },
+      { type: 'pre', spans: [{ text: 'ls -la' }], lang: 'bash' },
       { type: 'hr' },
       { type: 'table', head: true, rows: [[[{ text: 'Plan' }], [{ text: 'Price | tax' }]], [[{ text: 'Basic', strong: true }], [{ text: 'See', link: { type: 'page', target: about.id } }]], [[], [{ text: 'two\nlines' }]]] },
       { type: 'table', rows: [[[{ text: 'x' }], [{ text: 'y' }]]] },
@@ -803,6 +804,8 @@ describe('an article\'s code, tables, rules and lists inside lists in its Markdo
       [
         'Run ``a `b` c`` then \\*this\\*.',
         '````\n```\n<b>raw</b> *not em*\n````',
+        // A block of code's language after its opening fence (#2236).
+        '```bash\nls -la\n```',
         '---',
         '| Plan | Price \\| tax |\n| --- | --- |\n| **Basic** | [See](/about/) |\n|   | two<br>lines |',
         '|   |   |\n| --- | --- |\n| x | y |',

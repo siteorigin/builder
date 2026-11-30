@@ -27,7 +27,16 @@ export type RichListType = 'ul' | 'ol' | 'check';
 export interface RichTextBlock {
   type: RichTextBlockType;
   spans: RichSpan[];
+  /** A block of code's language, as a fence names it (```` ```bash ````): only on `pre`, absent when none is named. */
+  lang?: string;
 }
+
+/** A language name a block of code can carry: what follows a fence's backticks, one word of letters, digits and `_+#.-`. */
+const CODE_LANG_RE = /^[\w+#.-]{1,40}$/;
+/** `v` as a block of code's language, or undefined when it is none (empty, or not a language name). */
+export const codeLang = (v: unknown): string | undefined => (typeof v === 'string' && CODE_LANG_RE.test(v) ? v : undefined);
+/** The language a fence's opening line names: the first word after its backticks, when it is a language name. */
+export const fenceLang = (line: string): string | undefined => codeLang(line.replace(/^\s*`+/, '').trim().split(/\s+/)[0]);
 /**
  * A list. In an article, a list inside a list item is a block of its own with a `depth` (1 and deeper, absent at the
  * top): it belongs to the last item of the nearest list before it one level up, and keeps its own kind. The list's
@@ -97,13 +106,15 @@ const isRun = (v: unknown) => Array.isArray(v) && v.every((s) => !!s && typeof s
 
 export function isRichBlock(v: unknown): v is RichBlock {
   if (!v || typeof v !== 'object') return false;
-  const b = v as { type?: unknown; spans?: unknown; items?: unknown; rows?: unknown; depth?: unknown; head?: unknown; assetId?: unknown; alt?: unknown; caption?: unknown; decorative?: unknown };
+  const b = v as { type?: unknown; spans?: unknown; items?: unknown; rows?: unknown; depth?: unknown; head?: unknown; assetId?: unknown; alt?: unknown; caption?: unknown; decorative?: unknown; lang?: unknown };
   if (typeof b.type !== 'string') return false;
   // A picture's fields are each what they claim to be: text damaged by a hand edit is no picture, and is reported.
   if (b.type === 'image') return typeof b.assetId === 'string' && (b.alt === undefined || typeof b.alt === 'string') && (b.caption === undefined || typeof b.caption === 'string') && (b.decorative === undefined || typeof b.decorative === 'boolean');
   if (b.type === 'hr') return true;
   if (b.type === 'table') return Array.isArray(b.rows) && b.rows.every((r) => Array.isArray(r) && r.every(isRun)) && (b.head === undefined || typeof b.head === 'boolean');
   if (LIST_BLOCKS.includes(b.type)) return Array.isArray(b.items) && (b.depth === undefined || (Number.isInteger(b.depth) && (b.depth as number) >= 0));
+  // Only a block of code names a language, and only one a fence could.
+  if (b.lang !== undefined && (b.type !== 'pre' || !codeLang(b.lang))) return false;
   return TEXT_BLOCKS.includes(b.type) && Array.isArray(b.spans);
 }
 
@@ -273,7 +284,8 @@ export function cleanBlocks(blocks: RichBlock[]): RichText {
       if (t) out.push(t);
     } else if (b.type === 'pre') {
       const text = codeText((Array.isArray(b.spans) ? b.spans : []).map((s) => String(s?.text ?? '')).join(''));
-      if (text) out.push({ type: 'pre', spans: [{ text }] });
+      const lang = codeLang(b.lang);
+      if (text) out.push({ type: 'pre', spans: [{ text }], ...(lang ? { lang } : {}) });
     } else if (isImageBlock(b)) {
       if (typeof b.assetId !== 'string' || !b.assetId) continue;
       const img: RichImageBlock = { type: 'image', assetId: b.assetId, alt: oneLine(b.alt) };
@@ -758,7 +770,8 @@ function articlePieces(input: string, opts: ParseOptions): ArticlePiece[] {
       let j = i + 1;
       while (j < lines.length && !new RegExp(`^ {0,3}\`{${fence[1].length},}\\s*$`).test(lines[j])) body.push(lines[j++]);
       endPlain();
-      out.push({ block: { type: 'pre', spans: [{ text: body.join('\n') }] } });
+      const lang = fenceLang(line);
+      out.push({ block: { type: 'pre', spans: [{ text: body.join('\n') }], ...(lang ? { lang } : {}) } });
       i = j + 1;
       continue;
     }
@@ -952,11 +965,14 @@ export function richTextToParagraphs(blocks: RichText): string[] {
   return blocks.flatMap((b) => (isListBlock(b) ? b.items.map(line) : isTableBlock(b) ? b.rows.map((r) => r.map(line).join(' ')) : isTextBlock(b) ? [line(b.spans)] : []));
 }
 
-/** A fenced block of code as the text form writes it: between lines of backticks longer than any line of them it holds. */
-function fenceToMarkdown(text: string): string {
+/**
+ * A fenced block of code as the text form writes it: between lines of backticks longer than any line of them it holds,
+ * its language (when it has one) after the opening backticks.
+ */
+export function fenceToMarkdown(text: string, lang?: string): string {
   const longest = Math.max(2, ...(text.match(/^ {0,3}`+/gm) ?? []).map((r) => r.trim().length));
   const fence = '`'.repeat(longest + 1);
-  return `${fence}\n${text}\n${fence}`;
+  return `${fence}${codeLang(lang) ?? ''}\n${text}\n${fence}`;
 }
 
 /** A table as the text form writes it: a row a line, `|` between cells, a line of dashes under a row of headings or, with none, first. */
@@ -987,7 +1003,7 @@ export function richTextToMarkdown(blocks: RichText, pages: RichPages, plainAs?:
         case 'ol':
           return b.items.map((it, i) => `${indent}${i + 1}. ${item(it)}`).join('\n');
         case 'pre':
-          return fenceToMarkdown(spansText(b.spans));
+          return fenceToMarkdown(spansText(b.spans), b.lang);
         case 'table':
           return tableToMarkdown(b, pages);
         case 'hr':

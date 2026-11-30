@@ -12,7 +12,7 @@
  * forward, so a damaged post is read in one pass. Its size is capped by the file it came from.
  */
 import type { LinkValue, RichText } from '@shared/types';
-import { cleanBlocks, isTableBlock, richTextToPlain, tableAsParagraphs, tableFits } from '@shared/richtext';
+import { cleanBlocks, codeLang, isTableBlock, richTextToPlain, tableAsParagraphs, tableFits } from '@shared/richtext';
 import { blocksFromDom, type RichDomNode } from '@shared/richtext-tree';
 import { relsFromAttribute } from '@shared/link-rel';
 import { decodeEntities } from '@shared/html-entities';
@@ -478,6 +478,14 @@ const KEEP = new Set(['p', 'div', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'blockquot
 const AS_BLOCK = new Set(['main', 'aside', 'nav', 'address', 'details', 'summary', 'dl', 'dt', 'dd', 'figcaption', 'fieldset', 'legend', 'center', 'hgroup', 'menu']);
 
 const hasClass = (el: HElement, name: string) => (el.attrs.class ?? '').split(/\s+/).includes(name);
+/** The language a block of code names in its class (`language-bash`, `lang-bash`), the convention highlighters read. */
+const classLang = (el: HElement): string | undefined => {
+  for (const c of (el.attrs.class ?? '').split(/\s+/)) {
+    const lang = codeLang(/^lang(?:uage)?-(.+)$/.exec(c)?.[1]);
+    if (lang) return lang;
+  }
+  return undefined;
+};
 const textOf = (n: HNode): string => (typeof n === 'string' ? n : n.children.map(textOf).join(''));
 const oneLine = (s: string) => s.replace(/\s+/g, ' ').trim();
 
@@ -673,7 +681,10 @@ function convert(nodes: HNode[], opts: ReadHtmlOptions, report: HtmlReport, pre 
       report.ticked += node.children.filter((c) => typeof c !== 'string' && c.tag === 'li' && hasClass(c, 'so-task-done')).length;
       out.push({ tag, check: true, children: kids() });
     }
-    else if (KEEP.has(tag)) out.push({ tag, children: kids() });
+    else if (tag === 'pre' || tag === 'code') {
+      const lang = classLang(node);
+      out.push({ tag, ...(lang ? { lang } : {}), children: kids() });
+    } else if (KEEP.has(tag)) out.push({ tag, children: kids() });
     else if (AS_BLOCK.has(tag)) out.push({ tag: 'div', children: kids() });
     else out.push({ tag: 'span', children: kids() });
   }

@@ -4,12 +4,13 @@
  * main process reads imports with the same rules the editor applies to what is typed.
  */
 import type { LinkValue, RichBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from './types';
-import { cleanBlocks, linkFromTarget, mergeLists, spanRuns, type RichIndexes, type RichPages } from './richtext';
+import { cleanBlocks, codeLang, linkFromTarget, mergeLists, spanRuns, type RichIndexes, type RichPages } from './richtext';
 
 /** A text node, or an element by tag name with its children. `b` and `i` carry an inline style's bold or
  *  italic (true) or its explicit removal (false), as the browser's own commands can leave them. `check` marks a
- *  check list, `href`, `newTab` and `rel` (its authored relationships, see LINK_RELS) a link. */
-export type RichDomNode = string | { tag: string; b?: boolean; i?: boolean; check?: boolean; href?: string; newTab?: boolean; rel?: string[]; image?: RichDomImage; children: RichDomNode[] };
+ *  check list, `href`, `newTab` and `rel` (its authored relationships, see LINK_RELS) a link, `lang` a block of code's
+ *  language (on its `pre`, or the `code` directly inside it). */
+export type RichDomNode = string | { tag: string; b?: boolean; i?: boolean; check?: boolean; href?: string; newTab?: boolean; rel?: string[]; image?: RichDomImage; lang?: string; children: RichDomNode[] };
 /** A picture placed in an article's text (the Posts writer's figures): read only in article mode. */
 export interface RichDomImage {
   assetId: string;
@@ -140,7 +141,9 @@ export function blocksFromDom(nodes: RichDomNode[], pages: RichPages, article?: 
     // A block of code, a rule and a table, in an article: each ends the block before it.
     if (article && tag === 'pre' && !list) {
       flush();
-      blocks.push({ type: 'pre', spans: [{ text: preText(n.children) }] });
+      const inner = n.children.find((c): c is Exclude<RichDomNode, string> => typeof c !== 'string' && c.tag.toLowerCase() === 'code');
+      const lang = codeLang(inner?.lang) ?? codeLang(n.lang);
+      blocks.push({ type: 'pre', spans: [{ text: preText(n.children) }], ...(lang ? { lang } : {}) });
       return;
     }
     if (article && tag === 'hr' && !list) {

@@ -18,7 +18,7 @@
 import type { ComponentDefinition, EntryDoc, GraphNode, InstanceNode, LinkValue, PageDoc, ProjectState, TableValue } from '@shared/types';
 import { isBinding } from '@shared/types';
 import { propBindingSchema } from '@shared/bindings';
-import { asParagraphList, isImageBlock, isListBlock, isTableBlock, toRichText, type RichBlock, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
+import { asParagraphList, fenceToMarkdown, isImageBlock, isListBlock, isTableBlock, toRichText, type RichBlock, type RichListType, type RichSpan, type RichText } from '@shared/richtext';
 import { findEntry } from '@shared/collections';
 import { cellSpans, columnAlign } from '@shared/table-cells';
 import { codePartsHidden, evaluate, hiddenInDesignEverywhere, shippedCode, walkRendered, type Scope } from './checks';
@@ -151,12 +151,6 @@ function spansMarkdown(ctx: MarkdownContext, spans: RichSpan[]): string[] {
 /** A heading's level in Markdown: `shift` levels below the one it has, at most six. */
 const headingMark = (level: number, shift: number) => '#'.repeat(Math.min(6, Math.max(1, level + shift)));
 
-/** A block of code, fenced by more backticks than any line of it starts with. */
-function fenced(text: string): string {
-  const fence = '`'.repeat(Math.max(2, ...(text.match(/^ {0,3}`+/gm) ?? []).map((r) => r.trim().length)) + 1);
-  return `${fence}\n${text}\n${fence}`;
-}
-
 /** A table of an article's text: its heading row (empty when it has none), a line of dashes, then its rows. */
 function richTableMarkdown(ctx: MarkdownContext, rows: RichSpan[][][], head: boolean): string {
   const width = rows[0]?.length ?? 0;
@@ -182,7 +176,7 @@ function richBlockMarkdown(ctx: MarkdownContext, b: RichBlock, columns: ListColu
     return caption ? { text: `*${inline(caption)}*` } : null;
   }
   if (b.type === 'hr') return { text: '---' };
-  if (b.type === 'pre') return { text: fenced(b.spans.map((s) => s.text).join('')) };
+  if (b.type === 'pre') return { text: fenceToMarkdown(b.spans.map((s) => s.text).join(''), b.lang) };
   if (isTableBlock(b)) return { text: richTableMarkdown(ctx, b.rows, !!b.head) };
   if (isListBlock(b)) {
     const depth = Math.min(b.depth ?? 0, columns.length);

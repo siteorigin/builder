@@ -29,7 +29,7 @@ import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../
 import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
 import { setTypedAheadField } from '../lib/typed-ahead';
 import { setPlainPaste } from '../lib/plain-paste';
-import { articleProblem, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, codeEnter, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pastedClipboard, pasteArticle, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
+import { articleProblem, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, backtickShortcut, codeEnter, codeTyping, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pastedClipboard, pasteArticle, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
 import { MAX_POST_TITLE, futureDateWarning, futurePublishChoice, futurePublishQuestion, listedCollection, postAt } from '../lib/posts';
 import { PostTermFields } from './PostTerms';
 import { entryTermLabels } from '@shared/entry-fields';
@@ -354,7 +354,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
    * yet, so entry text turned off meanwhile never takes away what was typed. Turned on again, it shows the saved text.
    */
   const bodyOn = collectionHasBody(collection.settings) || status.dirty || !!status.problem;
-  const [pressed, setPressed] = useState<{ bold: boolean; italic: boolean; code: boolean; block: string; link: boolean; held: boolean; figure: boolean }>({ bold: false, italic: false, code: false, block: 'p', link: false, held: false, figure: false });
+  const [pressed, setPressed] = useState<{ bold: boolean; italic: boolean; code: boolean; block: string; lang: string; link: boolean; held: boolean; figure: boolean }>({ bold: false, italic: false, code: false, block: 'p', lang: '', link: false, held: false, figure: false });
   /** Changes to the post's fields (title, date…) on their way, for the bar's save state. */
   const [fieldsSaving, setFieldsSaving] = useState(0);
   /** Whether a field of the post holds text it could not save (marked invalid beside it), for the bar and the note. */
@@ -434,8 +434,18 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (!el) return;
     rootEl.current = el;
     const onBeforeInput = (e: InputEvent) => {
-      // A space typed after `##`, `-` and the like at the start of a paragraph makes it a heading or a list.
-      const shortcut = draft.isComposing ? null : spaceShortcut(el, e);
+      // Words typed where code was just started or left go into it or after it, typed as ever (one undo step with the
+      // typing after them).
+      const typing = draft.isComposing || !el.isContentEditable ? null : codeTyping(el, e);
+      if (typing) {
+        e.preventDefault();
+        typing();
+        draft.input();
+        return;
+      }
+      // A space typed after `##`, `-` and the like at the start of a paragraph makes it a heading or a list, and a
+      // closing backtick makes code of the words since the opening one.
+      const shortcut = draft.isComposing ? null : (backtickShortcut(el, e) ?? spaceShortcut(el, e));
       if (shortcut) {
         e.preventDefault();
         commandRef.current(() => void shortcut());
@@ -540,18 +550,23 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     return () => clearTimeout(t);
   }, [reveal?.seq, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
   // The toolbar follows the caret.
+  const showPressed = () => {
+    const el = root.current;
+    const sel = document.getSelection();
+    if (!el || !sel?.anchorNode || !el.contains(sel.anchorNode)) return;
+    const block = blockAtCaret(el);
+    const tag = block?.tagName.toLowerCase() ?? 'p';
+    setPressed({ bold: document.queryCommandState('bold'), italic: document.queryCommandState('italic'), code: codeAtCaret(el), block: tag === 'ul' && block?.classList.contains('so-rich--check') ? 'check' : tag, lang: tag === 'pre' ? (block?.dataset.lang ?? '') : '', link: linkAtCaret(el), held: !!heldLink(el, selRange()), figure: !!heldFigure(el, selRange()) });
+  };
+  const showPressedRef = useRef(showPressed);
+  showPressedRef.current = showPressed;
   useEffect(() => {
-    const onSel = () => {
-      const el = root.current;
-      const sel = document.getSelection();
-      if (!el || !sel?.anchorNode || !el.contains(sel.anchorNode)) return;
-      const block = blockAtCaret(el);
-      const tag = block?.tagName.toLowerCase() ?? 'p';
-      setPressed({ bold: document.queryCommandState('bold'), italic: document.queryCommandState('italic'), code: codeAtCaret(el), block: tag === 'ul' && block?.classList.contains('so-rich--check') ? 'check' : tag, link: linkAtCaret(el), held: !!heldLink(el, selRange()), figure: !!heldFigure(el, selRange()) });
-    };
+    const onSel = () => showPressedRef.current();
     document.addEventListener('selectionchange', onSel);
     return () => document.removeEventListener('selectionchange', onSel);
   }, []);
+  /** Code within a line, started or left at the caret too: the button says so before anything is typed, the caret unmoved. */
+  const codeCommand = () => command(() => (toggleCode(root.current!), showPressedRef.current()));
   // A field holding text it could not save (too long, an address another page has) marks itself invalid beside it:
   // the bar says so too, wherever the author has scrolled. A link's section picker marking a section gone is not counted.
   useEffect(() => {
@@ -999,7 +1014,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (mod && !e.shiftKey && !e.altKey && k === 'b') return void (e.preventDefault(), command(() => document.execCommand('bold')));
     if (mod && !e.shiftKey && !e.altKey && k === 'i') return void (e.preventDefault(), command(() => document.execCommand('italic')));
     if (mod && !e.shiftKey && !e.altKey && k === 'k') return void (e.preventDefault(), e.stopPropagation(), openLink());
-    if (mod && e.shiftKey && !e.altKey && k === 'c') return void (e.preventDefault(), command(() => void toggleCode(root.current!)));
+    if (mod && e.shiftKey && !e.altKey && k === 'c') return void (e.preventDefault(), codeCommand());
     // Paste and Match Style by its keys (Shift+Cmd+V, Ctrl+Shift+V off macOS); the Edit menu's Option+Shift+Cmd+V comes
     // here through the menu (lib/plain-paste.ts).
     if (mod && e.shiftKey && !e.altKey && k === 'v') return void (e.preventDefault(), e.stopPropagation(), pastePlain());
@@ -1252,7 +1267,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     { id: 'pre', label: 'Code block', icon: <SquareCode />, on: pressed.block === 'pre', run: () => block('pre') },
     { id: 'bold', label: 'Bold', keys: '⌘B', icon: <Bold />, on: pressed.bold, run: () => command(() => document.execCommand('bold')), gap: true },
     { id: 'italic', label: 'Italic', keys: '⌘I', icon: <Italic />, on: pressed.italic, run: () => command(() => document.execCommand('italic')) },
-    { id: 'code', label: 'Code', keys: '⇧⌘C', icon: <Code />, on: pressed.code, run: () => command(() => void toggleCode(root.current!)) },
+    { id: 'code', label: 'Code', keys: '⇧⌘C', icon: <Code />, on: pressed.code, run: codeCommand },
     { id: 'ul', label: 'Bulleted list', icon: <List />, on: pressed.block === 'ul', run: () => list('ul'), gap: true },
     { id: 'ol', label: 'Numbered list', icon: <ListOrdered />, on: pressed.block === 'ol', run: () => list('ol') },
     { id: 'check', label: 'Check list', icon: <ListChecks />, on: pressed.block === 'check', run: () => list('check') },
@@ -1500,6 +1515,7 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
             ))}
             <span className="post-block-name" aria-hidden="true">
               {blockLabel[pressed.block] ?? ''}
+              {pressed.lang ? ` · ${pressed.lang}` : ''}
             </span>
           </div>
           </Hideable>

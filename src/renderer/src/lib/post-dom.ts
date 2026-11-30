@@ -6,7 +6,7 @@
  * around: they are chosen and described in a dialog, never typed into.
  */
 import type { LinkValue, ProjectState, RichBlock, RichImageBlock, RichListBlock, RichSpan, RichText, RichTextBlock } from '@shared/types';
-import { isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits } from '@shared/richtext';
+import { codeLang, fenceLang, isImageBlock, isListBlock, isTableBlock, isTextBlock, linkQuery, MAX_LIST_DEPTH, MAX_LINK_QUERY, MAX_TABLE_CELLS, linkToTarget, spanRuns, tableFits } from '@shared/richtext';
 import { linkRels, relsFromAttribute } from '@shared/link-rel';
 import { blocksFromDom, type ArticleRead, type RichDomNode } from './richtext';
 import { collectionIndexRoutes } from '@shared/archives';
@@ -116,12 +116,13 @@ function tableElement(rows: RichSpan[][][], head: boolean, state: ProjectState):
   return table;
 }
 
-/** A block of code as the writer shows it: its text as written, every line and space of it. */
-function preElement(text: string): HTMLElement {
-  const pre = document.createElement('pre');
+/** A block of code as the writer shows it: its text as written, every line and space of it, and its language kept on it. */
+function preElement(text: string, lang?: string, doc: Document = document): HTMLElement {
+  const pre = doc.createElement('pre');
   pre.textContent = text;
+  if (lang) pre.dataset.lang = lang;
   // An empty block still holds a line to type in.
-  if (!text) pre.appendChild(document.createElement('br'));
+  if (!text) pre.appendChild(doc.createElement('br'));
   return pre;
 }
 
@@ -129,7 +130,7 @@ function blockElement(b: RichBlock, state: ProjectState, devUrl: string | null):
   if (isImageBlock(b)) return figureElement(b, state, devUrl);
   if (b.type === 'hr') return document.createElement('hr');
   if (isTableBlock(b)) return tableElement(b.rows, !!b.head, state);
-  if (b.type === 'pre') return preElement(b.spans.map((s) => s.text).join(''));
+  if (b.type === 'pre') return preElement(b.spans.map((s) => s.text).join(''), b.lang);
   if (isListBlock(b)) {
     const list = newList(document, b.type);
     for (const item of b.items) appendSpans(list.appendChild(document.createElement('li')), item, state);
@@ -230,6 +231,7 @@ function toDom(n: Node): RichDomNode | null {
     if (rel.length) out.rel = rel;
   }
   if (tag === 'ul' && el.classList.contains(CHECK_CLASS)) out.check = true;
+  if (tag === 'pre' && el.dataset.lang) out.lang = el.dataset.lang;
   return out;
 }
 
@@ -310,6 +312,11 @@ function pastedNodes(n: Node, pre: boolean, preview: string | null): RichDomNode
     if (rel.length) out.rel = rel;
   }
   if (tag === 'ul' && el.classList.contains(CHECK_CLASS)) out.check = true;
+  // A block of code's language: the writer's own (copied from it), or the class a highlighter reads (`language-js`).
+  if (tag === 'pre' || tag === 'code') {
+    const lang = codeLang((el as HTMLElement).dataset?.lang) ?? [...el.classList].map((c) => codeLang(/^lang(?:uage)?-(.+)$/.exec(c)?.[1])).find(Boolean);
+    if (lang) out.lang = lang;
+  }
   return [out];
 }
 
@@ -936,9 +943,15 @@ function keepingCaret(from: Element, move: () => HTMLElement): HTMLElement {
   // Counted with a line break as one character, as a block of code holds it: the same place on either side of a change
   // between the two (see moveText).
   const offset = lineOffset(from);
+  // Code started or left at the caret goes along with it: the block changing under it (a heading now) is no move.
+  const carried = pendingCode && pendingCode.node === node && pendingCode.offset === at ? pendingCode : null;
   const to = move();
   if (sel && node && node !== from && node.isConnected && to.contains(node)) sel.collapse(node, Math.min(at, node.nodeType === Node.TEXT_NODE ? (node as Text).length : node.childNodes.length));
   else caretAtChar(to, offset);
+  if (carried && pendingCode === carried && sel?.anchorNode) {
+    carried.node = sel.anchorNode;
+    carried.offset = sel.anchorOffset;
+  }
   return to;
 }
 
@@ -1223,7 +1236,7 @@ export function enterShortcut(root: HTMLElement): (() => boolean) | null {
   if (!block || block.tagName !== 'P' || block.querySelector('img, br:not(:last-child)') || !sel?.isCollapsed || caretOffset(block) !== (block.textContent ?? '').length) return null;
   const words = (block.textContent ?? '').trim();
   // A language's name may follow the backticks ("```js"), never other words.
-  const to = /^-{3,}$/.test(words) ? root.ownerDocument.createElement('hr') : /^`{3,}[\w+#.-]*$/.test(words) ? preElement('') : null;
+  const to = /^-{3,}$/.test(words) ? root.ownerDocument.createElement('hr') : /^`{3,} ?[\w+#.-]*$/.test(words) ? preElement('', fenceLang(words), root.ownerDocument) : null;
   if (!to) return null;
   return () => {
     block.replaceWith(to);
@@ -1233,38 +1246,151 @@ export function enterShortcut(root: HTMLElement): (() => boolean) | null {
   };
 }
 
-/** The code element the selection is in, if it is in one. */
-function heldCode(root: HTMLElement): HTMLElement | null {
-  const node = root.ownerDocument.getSelection()?.anchorNode;
+/** The code element `node` is in, within `root`, if it is in one. */
+function codeOf(root: HTMLElement, node: Node | null): HTMLElement | null {
   const code = (node instanceof Element ? node : node?.parentElement)?.closest('code');
   return code && root.contains(code) ? (code as HTMLElement) : null;
 }
 
-/** Whether the caret is in code within a line. */
-export const codeAtCaret = (root: HTMLElement): boolean => !!heldCode(root);
+/** The code element the selection is in, if it is in one. */
+const heldCode = (root: HTMLElement): HTMLElement | null => {
+  const sel = root.ownerDocument.getSelection();
+  // Where the choice starts, whichever way it was made, as toggleCode reads it.
+  return codeOf(root, sel?.rangeCount ? sel.getRangeAt(0).startContainer : null);
+};
+
+/** The element of an article whose words a choice of code stays within: a paragraph, heading, quote, list item or cell. */
+const inlineHolder = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest('li, td, th, p, h2, h3, h4, blockquote, div');
 
 /**
- * Make the words chosen code within a line, or the code the caret is in words again. False when nothing can change: no
- * words chosen, a choice across blocks, cells or list items, or one in a block of code.
+ * Code started or left at a collapsed caret, waiting for the words typed there: nothing is written until they are, so
+ * code with no words in it is never left behind. `code` is the code being left (null when code is being started),
+ * `before` whether the words go before it. It holds while the caret stays where it was.
+ */
+interface PendingCode {
+  root: HTMLElement;
+  node: Node;
+  offset: number;
+  code: HTMLElement | null;
+  before: boolean;
+}
+/** One at a time: only the text with the caret has any. */
+let pendingCode: PendingCode | null = null;
+
+/** The code started or left at the caret, while the caret is still where it was; a caret moved since forgets it. */
+function livePending(root: HTMLElement): PendingCode | null {
+  const p = pendingCode;
+  if (!p || p.root !== root) return null;
+  const sel = root.ownerDocument.getSelection();
+  // A block of code holds its text as written: code started before it became one is forgotten.
+  if (sel?.rangeCount && sel.isCollapsed && sel.anchorNode === p.node && sel.anchorOffset === p.offset && root.contains(p.node) && (!p.code || root.contains(p.code)) && !caretPre(root)) return p;
+  pendingCode = null;
+  return null;
+}
+
+/** Remember code started or left where the caret now is. */
+function setPending(root: HTMLElement, code: HTMLElement | null, before: boolean): void {
+  const sel = root.ownerDocument.getSelection();
+  if (sel?.anchorNode) pendingCode = { root, node: sel.anchorNode, offset: sel.anchorOffset, code, before };
+}
+
+/** Whether the caret is in code within a line, or code was just started at it (and not left). */
+export const codeAtCaret = (root: HTMLElement): boolean => {
+  const p = livePending(root);
+  return p ? !p.code : !!heldCode(root);
+};
+
+/** Put the caret after `text`'s last character. */
+function caretAfter(text: Text): void {
+  const sel = text.ownerDocument.getSelection();
+  sel?.collapse(text, text.length);
+}
+
+/**
+ * Leave `code` at a collapsed caret inside it: at its end the words typed next go after it, at its start before it, and
+ * in the middle it is split in two there, the words going between.
+ */
+function leaveCode(root: HTMLElement, code: HTMLElement, range: Range): void {
+  const doc = root.ownerDocument;
+  const head = doc.createRange();
+  head.selectNodeContents(code);
+  head.setEnd(range.startContainer, range.startOffset);
+  const tail = doc.createRange();
+  tail.selectNodeContents(code);
+  tail.setStart(range.startContainer, range.startOffset);
+  const before = !head.toString() && !!tail.toString();
+  if (head.toString() && tail.toString()) {
+    const rest = code.cloneNode(false) as HTMLElement;
+    rest.appendChild(tail.extractContents());
+    code.after(rest);
+  }
+  caretTo(code, before ? 0 : (code.textContent ?? '').length);
+  setPending(root, code, before);
+}
+
+/**
+ * Words chosen inside one piece of code made words again, the code before and after them kept, and the words left
+ * chosen.
+ */
+function unwrapChosen(code: HTMLElement, range: Range): void {
+  const doc = code.ownerDocument;
+  const head = doc.createRange();
+  head.selectNodeContents(code);
+  head.setEnd(range.startContainer, range.startOffset);
+  const tail = doc.createRange();
+  tail.selectNodeContents(code);
+  tail.setStart(range.endContainer, range.endOffset);
+  const part = (r: Range) => {
+    const words = r.extractContents();
+    if (!words.textContent) return null;
+    const c = code.cloneNode(false) as HTMLElement;
+    c.appendChild(words);
+    return c;
+  };
+  const first = part(head);
+  const last = part(tail);
+  const chosen = [...code.childNodes];
+  code.replaceWith(...[first, ...chosen, last].filter((n): n is ChildNode => !!n));
+  const sel = doc.getSelection();
+  if (!sel || !chosen.length) return;
+  const after = doc.createRange();
+  after.setStartBefore(chosen[0]);
+  after.setEndAfter(chosen[chosen.length - 1]);
+  sel.removeAllRanges();
+  sel.addRange(after);
+}
+
+/**
+ * Make the words chosen code within a line, or the words chosen in code words again. At a collapsed caret it starts code
+ * there, or leaves the code the caret is in, for the words typed next (see codeTyping); the code already written stays
+ * code. False when nothing can change: a choice across blocks, cells or list items, or one in a block of code.
  */
 export function toggleCode(root: HTMLElement): boolean {
   const doc = root.ownerDocument;
   const sel = doc.getSelection();
   if (!sel?.rangeCount) return false;
-  const held = heldCode(root);
-  if (held) {
-    const parent = held.parentElement as HTMLElement;
-    // Counted within the element the code's words stay in.
-    keepingCaret(parent, () => {
-      held.replaceWith(...held.childNodes);
-      parent.normalize();
-      return parent;
-    });
+  // Pressed again before anything is typed: nothing was written, and nothing is.
+  if (livePending(root)) {
+    pendingCode = null;
     return true;
   }
   const range = sel.getRangeAt(0);
-  if (range.collapsed || caretPre(root)) return false;
-  const holder = (n: Node) => (n instanceof Element ? n : n.parentElement)?.closest('li, td, th, p, h2, h3, h4, blockquote, div');
+  if (caretPre(root)) return false;
+  const holder = inlineHolder;
+  const held = codeOf(root, range.startContainer);
+  if (range.collapsed) {
+    if (held) leaveCode(root, held, range);
+    else {
+      const at = holder(range.startContainer);
+      if (!at || !root.contains(at)) return false;
+      setPending(root, null, false);
+    }
+    return true;
+  }
+  if (held && held.contains(range.endContainer)) {
+    unwrapChosen(held, range);
+    return true;
+  }
   const a = holder(range.startContainer);
   if (!a || a !== holder(range.endContainer) || !root.contains(a)) return false;
   const code = doc.createElement('code');
@@ -1279,4 +1405,91 @@ export function toggleCode(root: HTMLElement): boolean {
   sel.removeAllRanges();
   sel.addRange(after);
   return true;
+}
+
+/**
+ * Typed words where code was started or left at the caret (toggleCode): into new code there, or beside the code left. A
+ * space goes in as a no-break space, as the browser types one at the end of a line, so it shows; the text reads it as a
+ * space.
+ */
+function typePending(root: HTMLElement, p: PendingCode, data: string): void {
+  const doc = root.ownerDocument;
+  const words = data.replace(/ /g, '\u00a0');
+  pendingCode = null;
+  if (!p.code) {
+    const range = doc.createRange();
+    range.setStart(p.node, p.offset);
+    const code = doc.createElement('code');
+    const text = code.appendChild(doc.createTextNode(words));
+    range.insertNode(code);
+    // An empty line's placeholder goes once it holds words.
+    const next = code.nextSibling;
+    if (next?.nodeName === 'BR' && !next.nextSibling && code.parentElement && !code.parentElement.textContent?.replace(words, '')) next.remove();
+    return caretAfter(text);
+  }
+  const side = p.before ? p.code.previousSibling : p.code.nextSibling;
+  if (side?.nodeType === Node.TEXT_NODE) {
+    const t = side as Text;
+    if (p.before) t.appendData(words);
+    else t.insertData(0, words);
+    return void doc.getSelection()?.collapse(t, p.before ? t.length : words.length);
+  }
+  const text = doc.createTextNode(words);
+  if (p.before) p.code.before(text);
+  else p.code.after(text);
+  caretAfter(text);
+}
+
+/**
+ * Code made of the words typed between backticks: a closing backtick typed after an opening one earlier on the same
+ * line, with words between them, makes those words code and the caret goes on after it. Null when the backtick is only a
+ * backtick: no opening one, nothing between, a run of them (a fence being typed), an escaped one, or the caret already
+ * in code or a block of code.
+ */
+function backtickCode(root: HTMLElement): (() => boolean) | null {
+  const doc = root.ownerDocument;
+  const sel = doc.getSelection();
+  if (!sel?.rangeCount || !sel.isCollapsed) return null;
+  const node = sel.anchorNode;
+  if (!node || node.nodeType !== Node.TEXT_NODE || caretPre(root) || codeOf(root, node)) return null;
+  const at = inlineHolder(node);
+  if (!at || !root.contains(at)) return null;
+  const text = node as Text;
+  const end = sel.anchorOffset;
+  const before = text.data.slice(0, end);
+  const open = before.lastIndexOf('`');
+  const words = before.slice(open + 1);
+  if (open < 0 || !words.trim() || before[open - 1] === '`' || before[open - 1] === '\\' || text.data[end] === '`') return null;
+  return () => {
+    const range = doc.createRange();
+    range.setStart(text, open);
+    range.setEnd(text, end);
+    range.deleteContents();
+    const code = doc.createElement('code');
+    code.textContent = words;
+    range.insertNode(code);
+    caretAfter(code.firstChild as Text);
+    setPending(root, code, false);
+    return true;
+  };
+}
+
+/**
+ * A character typed where code was just started or left at the caret (toggleCode), as a function that types it into new
+ * code there or beside the code left; null when none was, or the caret has moved since. It is typing, not a command:
+ * the writer cancels the event, runs it, and counts it as typed.
+ */
+export function codeTyping(root: HTMLElement, e: Pick<InputEvent, 'inputType' | 'data' | 'isComposing'>): (() => void) | null {
+  if (e.inputType !== 'insertText' || !e.data || e.isComposing) return null;
+  const p = livePending(root);
+  const data = e.data;
+  return p ? () => typePending(root, p, data) : null;
+}
+
+/**
+ * A closing backtick typed after words that an opening one starts (see backtickCode), as a function that makes them
+ * code; null for any other input. The writer cancels the event and runs it as a formatting command.
+ */
+export function backtickShortcut(root: HTMLElement, e: Pick<InputEvent, 'inputType' | 'data' | 'isComposing'>): (() => boolean) | null {
+  return e.inputType === 'insertText' && e.data === '`' && !e.isComposing ? backtickCode(root) : null;
 }
