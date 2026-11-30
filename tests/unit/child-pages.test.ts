@@ -245,6 +245,106 @@ describe('moving a page', () => {
   });
 });
 
+describe('where a moved page is listed (#2294)', () => {
+  /**
+   * Home, About, then Lookbook's section (Kitchens with Spring and Winter inside it, Baths, Gardens), then Contact and
+   * Work at the top level.
+   */
+  function listed(): ProjectState {
+    const s = fresh();
+    const about = byTitle(s, 'About').id;
+    return applyOperations(s, [
+      { type: 'page.create', pageId: 'pg_lookbook', title: 'Lookbook', afterPageId: about },
+      { type: 'page.create', pageId: 'pg_kitchens', title: 'Kitchens', route: '/lookbook/kitchens/', afterPageId: 'pg_lookbook' },
+      { type: 'page.create', pageId: 'pg_spring01', title: 'Spring', route: '/lookbook/kitchens/spring/', afterPageId: 'pg_kitchens' },
+      { type: 'page.create', pageId: 'pg_winter01', title: 'Winter', route: '/lookbook/kitchens/winter/', afterPageId: 'pg_spring01' },
+      { type: 'page.create', pageId: 'pg_baths', title: 'Baths', route: '/lookbook/baths/', afterPageId: 'pg_winter01' },
+      { type: 'page.create', pageId: 'pg_gardens', title: 'Gardens', route: '/lookbook/gardens/', afterPageId: 'pg_baths' },
+      { type: 'page.create', pageId: 'pg_work', title: 'Work' }
+    ]).state;
+  }
+  const titles = (s: ProjectState) => s.site.pageOrder.map((id) => s.pages[id].title);
+  const moveTo = (s: ProjectState, pageId: string, route: string) => applyOperations(s, [{ type: 'page.update', pageId, route }]).state;
+
+  it('starts with each section listed together', () => {
+    expect(titles(listed())).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Spring', 'Winter', 'Baths', 'Gardens', 'Contact', 'Work']);
+  });
+
+  it('lists a page taken out to the top level after the section it left, with its pages, and leaves its siblings in place', () => {
+    const s = moveTo(listed(), 'pg_kitchens', '/kitchens/');
+    expect(titles(s)).toEqual(['Home', 'About', 'Lookbook', 'Baths', 'Gardens', 'Kitchens', 'Spring', 'Winter', 'Contact', 'Work']);
+    // From two levels down: after the top-level section it was in, so the sections between keep their pages.
+    expect(titles(moveTo(listed(), 'pg_spring01', '/spring/'))).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Winter', 'Baths', 'Gardens', 'Spring', 'Contact', 'Work']);
+  });
+
+  it('lists a page taken out one level after the section it left, inside the section it joins', () => {
+    expect(titles(moveTo(listed(), 'pg_spring01', '/lookbook/spring/'))).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Winter', 'Spring', 'Baths', 'Gardens', 'Contact', 'Work']);
+  });
+
+  it('lists a page moved into another page at the end of that page’s section, with its pages', () => {
+    expect(titles(moveTo(listed(), 'pg_work', '/lookbook/work/'))).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Spring', 'Winter', 'Baths', 'Gardens', 'Work', 'Contact']);
+    expect(titles(moveTo(listed(), 'pg_kitchens', '/work/kitchens/'))).toEqual(['Home', 'About', 'Lookbook', 'Baths', 'Gardens', 'Contact', 'Work', 'Kitchens', 'Spring', 'Winter']);
+    // Into a sibling's section, which comes before it.
+    expect(titles(moveTo(listed(), 'pg_gardens', '/lookbook/kitchens/gardens/'))).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Spring', 'Winter', 'Gardens', 'Baths', 'Contact', 'Work']);
+  });
+
+  it('lists the pages it carries after the page each is inside, even one listed before it', () => {
+    let s = applyOperations(listed(), [{ type: 'page.create', pageId: 'pg_may00001', title: 'May', route: '/lookbook/kitchens/spring/may/' }]).state;
+    s.site.pageOrder = ['pg_may00001', 'pg_winter01', ...s.site.pageOrder.filter((id) => id !== 'pg_winter01' && id !== 'pg_may00001')];
+    s = moveTo(s, 'pg_kitchens', '/kitchens/');
+    // May follows Spring, which it is inside; Winter, listed before Spring, stays before it.
+    expect(titles(s)).toEqual(['Home', 'About', 'Lookbook', 'Baths', 'Gardens', 'Kitchens', 'Winter', 'Spring', 'May', 'Contact', 'Work']);
+  });
+
+  it('lists a page taken out several levels after the section it left at the level it joins', () => {
+    const s = applyOperations(listed(), [{ type: 'page.create', pageId: 'pg_shelf001', title: 'Shelf', route: '/lookbook/kitchens/spring/shelf/', afterPageId: 'pg_spring01' }]).state;
+    expect(titles(s)).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Spring', 'Shelf', 'Winter', 'Baths', 'Gardens', 'Contact', 'Work']);
+    expect(titles(moveTo(s, 'pg_shelf001', '/lookbook/shelf/'))).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Spring', 'Winter', 'Shelf', 'Baths', 'Gardens', 'Contact', 'Work']);
+    expect(titles(moveTo(s, 'pg_shelf001', '/lookbook/kitchens/shelf/'))).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Spring', 'Shelf', 'Winter', 'Baths', 'Gardens', 'Contact', 'Work']);
+  });
+
+  it('lists a page taken out of a section drawn apart from the one it joins at the end of that one', () => {
+    const s = listed();
+    // Contact between Lookbook and Kitchens: Kitchens' section is drawn apart from Lookbook's.
+    s.site.pageOrder = s.site.pageOrder.filter((id) => s.pages[id].title !== 'Contact');
+    s.site.pageOrder.splice(3, 0, byTitle(s, 'Contact').id);
+    expect(titles(moveTo(s, 'pg_spring01', '/lookbook/spring/'))).toEqual(['Home', 'About', 'Lookbook', 'Spring', 'Contact', 'Kitchens', 'Winter', 'Baths', 'Gardens', 'Work']);
+    // After the pages already listed in Lookbook's section.
+    s.site.pageOrder = s.site.pageOrder.filter((id) => id !== 'pg_baths');
+    s.site.pageOrder.splice(3, 0, 'pg_baths');
+    expect(titles(moveTo(s, 'pg_spring01', '/lookbook/spring/'))).toEqual(['Home', 'About', 'Lookbook', 'Baths', 'Spring', 'Contact', 'Kitchens', 'Winter', 'Gardens', 'Work']);
+  });
+
+  it('brings the pages already in the folder it moves to along with it', () => {
+    const s = applyOperations(listed(), [
+      { type: 'page.create', pageId: 'pg_guide001', title: 'Guide', route: '/work/kitchens/guide/' },
+      { type: 'page.create', pageId: 'pg_tiles001', title: 'Tiles', route: '/lookbook/rooms/tiles/' }
+    ]).state;
+    // Into another section: Guide, under Work until now, is inside Kitchens.
+    expect(titles(moveTo(s, 'pg_kitchens', '/work/kitchens/'))).toEqual(['Home', 'About', 'Lookbook', 'Baths', 'Gardens', 'Contact', 'Work', 'Kitchens', 'Spring', 'Winter', 'Guide', 'Tiles']);
+    // Renamed in its own section: Tiles, listed apart at the end, joins Baths where Baths is listed.
+    expect(titles(moveTo(s, 'pg_baths', '/lookbook/rooms/'))).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Spring', 'Winter', 'Baths', 'Tiles', 'Gardens', 'Contact', 'Work', 'Guide']);
+    // Tiles listed before it: Baths keeps its place among the rest, and Tiles follows it.
+    s.site.pageOrder = ['pg_tiles001', ...s.site.pageOrder.filter((id) => id !== 'pg_tiles001')];
+    expect(titles(moveTo(s, 'pg_baths', '/lookbook/rooms/'))).toEqual(['Home', 'About', 'Lookbook', 'Kitchens', 'Spring', 'Winter', 'Baths', 'Tiles', 'Gardens', 'Contact', 'Work', 'Guide']);
+  });
+
+  it('keeps a page that stays in its section where it is listed', () => {
+    const s = listed();
+    expect(moveTo(s, 'pg_baths', '/lookbook/bathrooms/').site.pageOrder).toEqual(s.site.pageOrder);
+    expect(moveTo(s, 'pg_work', '/projects/').site.pageOrder).toEqual(s.site.pageOrder);
+    // The whole section renamed: its pages keep their order.
+    expect(moveTo(s, 'pg_lookbook', '/gallery/').site.pageOrder).toEqual(s.site.pageOrder);
+  });
+
+  it('lets a later reorder in the same edit decide the order', () => {
+    const s = listed();
+    const order = [...s.site.pageOrder].reverse();
+    const r = applyOperations(s, [{ type: 'page.update', pageId: 'pg_work', route: '/lookbook/work/' }, { type: 'page.reorder', pageIds: order }]).state;
+    expect(r.site.pageOrder).toEqual(order);
+  });
+});
+
 describe('a page inside another in the header menu', () => {
   it('goes under its parent’s link, after the links already there, when it joins the menu', () => {
     const s = lookbook();
