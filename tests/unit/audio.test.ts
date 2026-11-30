@@ -1,5 +1,5 @@
 /**
- * Audio (#1945). An author imports an MP3, M4A, Ogg or WAV recording into Assets, where it shows how long it plays,
+ * Audio (#1945). An author imports an MP3, M4A, Ogg, Opus or WAV recording into Assets, where it shows how long it plays,
  * plays it in an Audio player section or a compact audio block, and the website ships the file. A file is taken only
  * when its bytes are the recording its name says, a player takes only a recording, and a recording stays while a
  * player plays it.
@@ -42,7 +42,7 @@ const { validateState } = await import('@engine/validate');
 const { createStarterState } = await import('@catalogue/starters');
 const { generateProject, resolveAudio, downloadName } = await import('@generator/index');
 const { sha } = await import('../../src/main/project/fsutil');
-const { formatDuration } = await import('@shared/audio-files');
+const { audioTypeLabel, formatDuration } = await import('@shared/audio-files');
 const { assetSummary } = await import('@agent/tools');
 const { AUDIO_SCHEMA } = await import('@agent/propschema');
 type AssetRecord = import('@shared/types').AssetRecord;
@@ -240,11 +240,27 @@ describe('importing a recording', () => {
       expect((await importFile(name, fixture(name.toLowerCase().endsWith('.mp3') ? 'tone.mp3' : name.endsWith('.ogg') ? 'tone.ogg' : 'tone.wav'))).record, name).toMatchObject({ kind: 'audio', mime, originalName: name });
   });
 
+  it('takes an .opus recording as the Ogg Opus file it is, and says it is Opus audio (#2198)', async () => {
+    const project = temp('project');
+    const data = fixture('tone-opus.ogg');
+    const { record } = await importFile('Voice note.opus', data, project);
+    expect(record).toMatchObject({ kind: 'audio', mime: 'audio/ogg', originalName: 'Voice note.opus', bytes: data.length });
+    expect(record.file).toBe(`static/assets/voice-note-${sha(data).slice(0, 8)}.opus`);
+    expect(IMPORTED_WHOLE_FILE.test(record.file.split('/').pop()!)).toBe(true);
+    expect(Math.abs(record.duration! - 1.5)).toBeLessThan(0.1);
+    expect(audioTypeLabel(record.mime, record.file)).toBe('Opus audio');
+    expect(audioTypeLabel('audio/ogg', 'hymn.ogg')).toBe('Ogg audio');
+    expect(await reviewAudioFile(sourceFile('Voice note.opus', data))).toMatchObject({ action: 'import', format: 'Opus audio' });
+    await expect(importFile('fake.opus', fixture('tone.mp3'), project)).rejects.toThrow(/^fake\.opus was not imported because it is not an Opus recording, although its name says it is\./);
+    await expect(importFile('renamed.opus', fixture('tone.ogg'), project)).rejects.toThrow(/^renamed\.opus was not imported because it is Ogg Vorbis audio, although its name says Opus\./);
+    expect(audioInfo(fixture('tone-opus.ogg'), 'ogg').ok).toBe(true);
+  });
+
   it('refuses a disguised or empty file, and a recording over 25 MB with what to do instead', async () => {
     const project = temp('project');
     await expect(importFile('clip.m4a', fixture('video.m4a'), project)).rejects.toThrow(/^clip\.m4a was not imported because it is a video, although its name says M4A\./);
     await expect(importFile('empty.mp3', Buffer.alloc(0), project)).rejects.toThrow(/^empty\.mp3 was not imported because the file is empty\./);
-    await expect(importFile('notes.flac', fixture('tone.wav'), project)).rejects.toThrow(/MP3, M4A, Ogg or WAV audio can be imported/);
+    await expect(importFile('notes.flac', fixture('tone.wav'), project)).rejects.toThrow(/MP3, M4A, Ogg, Opus or WAV audio can be imported/);
     // Too large to read at all: refused from its size, with a WAV's own remedy.
     const big = sourceFile('Sermon.wav', fixture('tone.wav'));
     truncateSync(big, 26 * 1024 * 1024);
@@ -263,7 +279,7 @@ describe('importing a recording', () => {
   it('gives a recording a new file from any recording, and refuses anything else', async () => {
     const project = temp('project');
     const { record } = await importFile('Interview.m4a', fixture('interview.m4a'), project);
-    await expect(locateAssetFile(project, record, sourceFile('guide.pdf', Buffer.from('%PDF-1.7\n')))).rejects.toThrow(/it is not a recording\. Choose an MP3, M4A, Ogg or WAV file\./);
+    await expect(locateAssetFile(project, record, sourceFile('guide.pdf', Buffer.from('%PDF-1.7\n')))).rejects.toThrow(/it is not a recording\. Choose an MP3, M4A, Ogg, Opus or WAV file\./);
     const other = await locateAssetFile(project, record, sourceFile('Take 2.mp3', fixture('tone.mp3')));
     expect(other).toMatchObject({ same: false, stored: { mime: 'audio/mpeg', originalName: 'Take 2.mp3' } });
     if (!other.same) expect(other.stored.duration).toBeCloseTo(1.5, 0);
@@ -381,9 +397,9 @@ describe('an audio property', () => {
     const s = createStarterState('blank', 'Studio', false);
     const rec = { id: 'a_r', name: 'R', file: 'static/assets/r-1a2b3c4d.mp3', mime: 'audio/mpeg', bytes: 10, hash: 'h', kind: 'audio', duration: 12.5, createdAt: '' } as AssetRecord;
     expect(applyOperations(s, [{ type: 'asset.add', asset: rec }]).state.assets.assets.a_r.duration).toBe(12.5);
-    expect(() => applyOperations(s, [{ type: 'asset.add', asset: { ...rec, width: 10, height: 10 } }])).toThrow(/is not an MP3, M4A, Ogg or WAV recording/);
-    expect(() => applyOperations(s, [{ type: 'asset.add', asset: { ...rec, file: 'static/assets/r-1a2b3c4d.pdf', mime: 'application/pdf' } }])).toThrow(/is not an MP3, M4A, Ogg or WAV recording/);
-    expect(() => applyOperations(s, [{ type: 'asset.add', asset: { ...rec, mime: 'audio/wav' } }])).toThrow(/is not an MP3, M4A, Ogg or WAV recording/);
+    expect(() => applyOperations(s, [{ type: 'asset.add', asset: { ...rec, width: 10, height: 10 } }])).toThrow(/is not an MP3, M4A, Ogg, Opus or WAV recording/);
+    expect(() => applyOperations(s, [{ type: 'asset.add', asset: { ...rec, file: 'static/assets/r-1a2b3c4d.pdf', mime: 'application/pdf' } }])).toThrow(/is not an MP3, M4A, Ogg, Opus or WAV recording/);
+    expect(() => applyOperations(s, [{ type: 'asset.add', asset: { ...rec, mime: 'audio/wav' } }])).toThrow(/is not an MP3, M4A, Ogg, Opus or WAV recording/);
     // Nothing else may be stored as a recording's file or type.
     expect(() => applyOperations(s, [{ type: 'asset.add', asset: { ...rec, kind: 'image' } }])).toThrow(/"R" is not an image/);
     expect(() => applyOperations(s, [{ type: 'asset.add', asset: { ...rec, kind: 'document' } }])).toThrow(/not a document the library takes/);
@@ -392,7 +408,7 @@ describe('an audio property', () => {
     const relinked = applyOperations(added, [{ type: 'asset.relink', assetId: 'a_r', file: 'static/assets/r2-5e6f7a8b.wav', mime: 'audio/wav', bytes: 20, hash: 'h2', duration: 3 }]).state.assets.assets.a_r;
     expect(relinked).toMatchObject({ file: 'static/assets/r2-5e6f7a8b.wav', mime: 'audio/wav', duration: 3 });
     expect(applyOperations(added, [{ type: 'asset.relink', assetId: 'a_r', file: 'static/assets/r2-5e6f7a8b.wav', mime: 'audio/wav', bytes: 20, hash: 'h2' }]).state.assets.assets.a_r.duration).toBeUndefined();
-    expect(() => applyOperations(added, [{ type: 'asset.relink', assetId: 'a_r', file: 'static/assets/r2-5e6f7a8b.pdf', mime: 'application/pdf', bytes: 20, hash: 'h2' }])).toThrow(/is not an MP3, M4A, Ogg or WAV recording/);
+    expect(() => applyOperations(added, [{ type: 'asset.relink', assetId: 'a_r', file: 'static/assets/r2-5e6f7a8b.pdf', mime: 'application/pdf', bytes: 20, hash: 'h2' }])).toThrow(/is not an MP3, M4A, Ogg, Opus or WAV recording/);
     // Nor does a picture take a recording's file under a picture's type.
     const pic = { id: 'a_p', name: 'P', file: 'static/assets/p-1a2b3c4d.jpg', mime: 'image/jpeg', bytes: 10, width: 1, height: 1, hash: 'h', kind: 'image', createdAt: '' } as AssetRecord;
     expect(() => applyOperations(applyOperations(s, [{ type: 'asset.add', asset: pic }]).state, [{ type: 'asset.relink', assetId: 'a_p', file: 'static/assets/p2-5e6f7a8b.mp3', mime: 'image/jpeg', bytes: 20, hash: 'h2', width: 1, height: 1 }])).toThrow(/"P" is not an image/);

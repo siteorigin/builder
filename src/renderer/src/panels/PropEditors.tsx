@@ -538,7 +538,7 @@ export function AudioEditor({ value, onChange, state, title, id, describedBy, in
           {problem}
         </div>
       )}
-      {!recordings.length && mode === 'none' && <p className="insp-link-file">Import an MP3, M4A, Ogg or WAV recording, or paste the https:// address of one.</p>}
+      {!recordings.length && mode === 'none' && <p className="insp-link-file">Import an MP3, M4A, Ogg, Opus or WAV recording, or paste the https:// address of one.</p>}
       {/* Importing plays the new recording here as well as adding it to Assets, and the button says so. */}
       <button type="button" className="btn btn-sm insp-link-import" disabled={importing} aria-label={`Import a recording for ${title}`} onClick={() => void importOne()}>
         <FilePlus />

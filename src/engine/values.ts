@@ -244,7 +244,7 @@ export function normalizeAudio(v: unknown, state: ProjectState, label: string): 
   if (typeof id !== 'string') fail(`${label}: a recording's assetId must be the ID of a library recording.`);
   const a = own(state.assets.assets, id as string);
   if (!a) fail(`${label}: asset "${String(id).slice(0, 60)}" does not exist.`);
-  if (a!.kind !== 'audio') fail(`${label}: "${a!.name}" is not a recording. Choose an MP3, M4A, Ogg or WAV recording from Assets.`);
+  if (a!.kind !== 'audio') fail(`${label}: "${a!.name}" is not a recording. Choose an MP3, M4A, Ogg, Opus or WAV recording from Assets.`);
   return { assetId: id as string };
 }
 

@@ -245,7 +245,7 @@ describe('importing a video', () => {
     await expect(importFile('cut.mp4', whole.subarray(0, whole.length - 5), project)).rejects.toThrow(/it is incomplete: the end of the video is missing/);
     await expect(importFile('empty.mp4', Buffer.alloc(0), project)).rejects.toThrow(/the file is empty/);
     await expect(importFile('long.mp4', Buffer.concat([mp4(), Buffer.alloc(25 * 1024 * 1024)]), project)).rejects.toThrow(/^long\.mp4 is larger than 25 MB, the most a video in Assets can be\. .*paste its address instead\.$/);
-    await expect(importFile('holiday.mov', isoMedia('qt  ', ['qt  ']), project)).rejects.toThrow(/MP4 or WebM videos, and MP3, M4A, Ogg or WAV audio can be imported/);
+    await expect(importFile('holiday.mov', isoMedia('qt  ', ['qt  ']), project)).rejects.toThrow(/MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be imported/);
     expect(existsSync(join(project, 'static'))).toBe(false);
   });
 });

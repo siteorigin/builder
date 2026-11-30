@@ -437,7 +437,7 @@ async function prepareFile(sourcePath: string, refuse: Refusal): Promise<Prepare
   const ext = extname(sourcePath).toLowerCase();
   if (isDesktopFont(sourcePath)) return prepareDesktopFont(sourcePath, refuse);
   const mime = MIME[ext];
-  if (!mime) throw new Error(`${basename(sourcePath)}: only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg or WAV audio can be imported.`);
+  if (!mime) throw new Error(`${basename(sourcePath)}: only JPEG, PNG, WebP, GIF, AVIF, SVG and HEIC images, WOFF2, WOFF, TTF or OTF fonts, PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP documents, MP4 or WebM videos, and MP3, M4A, Ogg, Opus or WAV audio can be imported.`);
   const stat = await fs.stat(sourcePath);
   if (stat.size > MAX_BYTES) throw kindOfMime(mime) === 'video' ? largeVideo(sourcePath) : kindOfMime(mime) === 'audio' ? largeAudio(sourcePath) : new Error(`${basename(sourcePath)} is larger than 25 MB.`);
   const bytes = await fs.readFile(sourcePath);
@@ -1217,7 +1217,7 @@ export async function locateAssetFile(projectDir: string, record: AssetRecord, s
   const document = record.kind === 'document' || record.kind === 'video' || record.kind === 'audio';
   if (record.kind === 'document' && !isAssetOfKind(sourcePath, 'document')) throw refuse('it is not a document. Choose a PDF, Word, Excel, PowerPoint, OpenDocument, text, CSV or ZIP file.');
   if (record.kind === 'video' && !isAssetOfKind(sourcePath, 'video')) throw refuse('it is not a video. Choose an MP4 or WebM file.');
-  if (record.kind === 'audio' && !isAssetOfKind(sourcePath, 'audio')) throw refuse('it is not a recording. Choose an MP3, M4A, Ogg or WAV file.');
+  if (record.kind === 'audio' && !isAssetOfKind(sourcePath, 'audio')) throw refuse('it is not a recording. Choose an MP3, M4A, Ogg, Opus or WAV file.');
   if (!document && isPhotoToConvert(sourcePath)) throw refuse('it is a HEIC photo, which browsers can’t show. Add it to Assets with Add images, which makes a JPEG copy, then use Replace everywhere.');
   if (!document && !isAssetOfKind(sourcePath, 'image')) throw refuse('it is not an image. Choose a JPEG, PNG, WebP, GIF, AVIF or SVG file.');
   const p = await prepareFile(sourcePath, refuse);

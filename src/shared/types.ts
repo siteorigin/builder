@@ -1434,7 +1434,7 @@ export interface AssetRecord {
   hash: string;
   /**
    * A document is a file visitors download (a PDF, a spreadsheet), linked to rather than shown. A video is an MP4 or
-   * WebM clip the site plays in its own player (#1899), and audio an MP3, M4A, Ogg or WAV recording the site plays in a
+   * WebM clip the site plays in its own player (#1899), and audio an MP3, M4A, Ogg, Opus or WAV recording the site plays in a
    * native audio player (#1945), each stored as it was added.
    */
   kind: 'image' | 'font' | 'document' | 'video' | 'audio';

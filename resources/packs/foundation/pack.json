@@ -11590,7 +11590,7 @@
 			"componentId": "media.audio",
 			"contractVersion": 1,
 			"name": "Audio player",
-			"description": "One recording in the browser’s own audio player under an optional heading, with its title, an artist or subtitle, an optional transcript visitors can open and an optional download link. Choose an MP3, M4A, Ogg or WAV recording from Assets, or paste the address of one. Use for a podcast episode, a song preview, a sermon or a pronunciation sample.",
+			"description": "One recording in the browser’s own audio player under an optional heading, with its title, an artist or subtitle, an optional transcript visitors can open and an optional download link. Choose an MP3, M4A, Ogg, Opus or WAV recording from Assets, or paste the address of one. Use for a podcast episode, a song preview, a sermon or a pronunciation sample.",
 			"category": "media",
 			"tags": [
 				"audio",
@@ -11680,7 +11680,7 @@
 					"default": {
 						"url": ""
 					},
-					"description": "A recording from Assets (MP3, M4A, Ogg or WAV), or the https:// address of one on the web. The player loads only its length until a visitor presses Play."
+					"description": "A recording from Assets (MP3, M4A, Ogg, Opus or WAV), or the https:// address of one on the web. The player loads only its length until a visitor presses Play."
 				},
 				"transcript": {
 					"type": "richtext",
@@ -15029,7 +15029,7 @@
 					"default": {
 						"url": ""
 					},
-					"description": "A recording from Assets (MP3, M4A, Ogg or WAV), or the https:// address of one on the web. The player loads only its length until a visitor presses Play."
+					"description": "A recording from Assets (MP3, M4A, Ogg, Opus or WAV), or the https:// address of one on the web. The player loads only its length until a visitor presses Play."
 				},
 				"transcript": {
 					"type": "richtext",
