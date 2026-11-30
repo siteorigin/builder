@@ -344,7 +344,7 @@ export const DE: VisitorText = {
   notFoundMessage: 'Leider gibt es unter dieser Adresse keine Seite. Sie wurde möglicherweise verschoben, oder die Adresse enthält einen Tippfehler.',
   notFoundLinkLabel: 'Zur Startseite',
   consentTitle: 'Datenschutz',
-  consentMessage: 'Dürfen wir optionale Dienste anderer Anbieter nutzen, etwa für Analyse, Marketing und Schriftarten? Einige können Cookies speichern. Sie können Ihre Wahl jederzeit ändern.',
+  consentMessage: 'Dürfen wir optionale Dienste anderer Anbieter nutzen, etwa Analyse- und Marketing-Dienste oder Schriftarten? Einige können Cookies speichern. Sie können Ihre Wahl jederzeit ändern.',
   consentAccept: 'Akzeptieren',
   consentReject: 'Ablehnen',
   consentSettings: 'Datenschutzeinstellungen'
@@ -686,7 +686,7 @@ export const NL: VisitorText = {
   notFoundMessage: 'Sorry, op dit adres staat geen pagina. Mogelijk is de pagina verplaatst, of is het adres verkeerd getypt.',
   notFoundLinkLabel: 'Naar de homepage',
   consentTitle: 'Privacykeuzes',
-  consentMessage: 'Mogen we optionele diensten van andere bedrijven gebruiken, zoals analyse, marketing en lettertypen? Sommige kunnen cookies opslaan. Je kunt je keuze altijd wijzigen.',
+  consentMessage: 'Mogen we optionele diensten van andere bedrijven gebruiken, zoals analyse- en marketingdiensten en lettertypen? Sommige kunnen cookies opslaan. Je kunt je keuze altijd wijzigen.',
   consentAccept: 'Accepteren',
   consentReject: 'Weigeren',
   consentSettings: 'Privacy-instellingen'
