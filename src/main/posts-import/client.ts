@@ -17,6 +17,8 @@ export interface ReadRequest {
   known?: KnownPosts;
   /** Read a WordPress export's ordinary pages too (#1847): an import into Posts brings them. */
   withPages?: boolean;
+  /** The WordPress post types read as posts (#2132); the reader's default without. */
+  postTypes?: string[];
   /** Report what the read cost (asked only while performance marks are on). */
   stats?: boolean;
 }
@@ -46,7 +48,7 @@ export interface ReaderHandle {
 
 export interface SourceReader {
   /** The posts in `path`, and with `withPages` a WordPress export's pages. Rejects with a reason the author can read. */
-  read(kind: SourceKind, path: string, pages: RichPages, known?: KnownPosts, withPages?: boolean): Promise<ParsedSource>;
+  read(kind: SourceKind, path: string, pages: RichPages, known?: KnownPosts, withPages?: boolean, postTypes?: string[]): Promise<ParsedSource>;
   /** End every read in progress; each rejects. */
   stop(): void;
 }
@@ -65,7 +67,7 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { timeoutMs?
     }
   };
   return {
-    read(kind, path, pages, known, withPages) {
+    read(kind, path, pages, known, withPages, postTypes) {
       const name = basename(path);
       return new Promise<ParsedSource>((resolve, reject) => {
         const id = ++ids;
@@ -119,7 +121,7 @@ export function createSourceReader(spawn: () => ReaderHandle, opts: { timeoutMs?
         w.on('exit', () => fail(`${name} could not be read: the reader stopped. It may be damaged, or larger than an import can read.`));
         w.on('error', () => fail(`${name} could not be read: the reader stopped.`));
         try {
-          w.postMessage({ id, kind, path, pages, ...(known ? { known } : {}), ...(withPages ? { withPages: true } : {}), ...(opts.onStats ? { stats: true } : {}) });
+          w.postMessage({ id, kind, path, pages, ...(known ? { known } : {}), ...(withPages ? { withPages: true } : {}), ...(postTypes ? { postTypes } : {}), ...(opts.onStats ? { stats: true } : {}) });
         } catch {
           fail(`${name} could not be read: the reader did not start.`);
         }

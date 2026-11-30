@@ -83,6 +83,7 @@ const api: BuilderApi = {
     removeSavedComponent: invoke('project:removeSavedComponent'),
     insertSavedComponent: invoke('project:insertSavedComponent'),
     reviewPostImport: invoke('project:reviewPostImport'),
+    refreshPostImport: invoke('project:refreshPostImport'),
     commitPostImport: invoke('project:commitPostImport'),
     cancelPostImport: invoke('project:cancelPostImport'),
     readRecordFile: invoke('project:readRecordFile'),

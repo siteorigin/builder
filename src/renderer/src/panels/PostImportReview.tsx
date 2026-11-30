@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { FileDown, TriangleAlert } from 'lucide-react';
 import { NOT_IN_FOLDER } from '@shared/api';
-import type { PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult } from '@shared/api';
+import type { PostImportExisting, PostImportKind, PostImportPreview, PostImportPreviewPage, PostImportPreviewPost, PostImportResult, PostImportReviewResult } from '@shared/api';
 import { formatArticleDate } from '@shared/articles';
 import { blogMenuLabel, blogMenuOffer, blogMenuSaid } from '../lib/page-navigation';
 import { api, getState, setState, toast, undoAction, useStore } from '../store';
@@ -32,6 +32,13 @@ export async function reviewPostImport(kind: PostImportKind, collectionId: strin
   }
   setState({ modal: { kind: 'post-import', opening, preview: r.preview } });
 }
+
+/** The post types a review brings, in the order it lists them (#2132). */
+const chosenTypes = (p: PostImportPreview) => (p.postTypes ?? []).filter((t) => t.chosen).map((t) => t.type);
+/** `types` in the order the review lists them, so the same choice always reads the same. */
+const ordered = (p: PostImportPreview, types: string[]) => (p.postTypes ?? []).map((t) => t.type).filter((t) => types.includes(t));
+/** A post type as the review names it: WordPress's own posts by their name, a custom type by its key, all the export says. */
+const typeLabel = (type: string) => (type === 'post' ? 'Posts' : type);
 
 /** The titles a reason names, in brackets after its count: "3 pages (“About”, “Contact” and “Team”): …". */
 const NAMES = / \((?:“[^”]*”|\d+ untitled)(?:,? (?:and )?(?:“[^”]*”|\d+ untitled))*\)/;
@@ -257,8 +264,17 @@ const sourceOf = (p: PostImportPreview) => `${p.kind === 'markdown' ? `The folde
  * author can undo; any other way out imports nothing. When some pictures could not be added, the dialog stays to list
  * each one, over the first imported post.
  */
-export function PostImportReviewModal({ preview, opening }: { preview: PostImportPreview; opening: string }) {
+export function PostImportReviewModal({ preview: first, opening }: { preview: PostImportPreview; opening: string }) {
+  // The review shown: the first, or one read again with other post types chosen (#2132).
+  const [preview, setPreview] = useState(first);
   const [busy, setBusy] = useState(false);
+  // The post types ticked, which the review shown brings once it is read again with them.
+  const [types, setTypes] = useState(() => chosenTypes(first));
+  const [reading, setReading] = useState(false);
+  const typesChanged = types.join('\n') !== chosenTypes(preview).join('\n');
+  // The latest review this dialog holds, for a read that comes back after it closed.
+  const shown = useRef(preview.id);
+  shown.current = preview.id;
   const [done, setDone] = useState<PostImportResult | null>(null);
   const [own] = useState(() => getState().modal);
   const resultRef = useRef<HTMLParagraphElement>(null);
@@ -281,13 +297,13 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
     if (getState().modal === own) setState({ modal: null });
   };
   const cancel = () => {
-    if (busy) return;
+    if (busy || reading) return;
     if (!done) void api.project.cancelPostImport(preview.id);
     close();
   };
   // The project it was made for has closed: the review goes with it.
   useEffect(() => {
-    if (workspaceKey !== opening && !busy) {
+    if (workspaceKey !== opening && !busy && !reading) {
       if (!done) void api.project.cancelPostImport(preview.id);
       close();
     }
@@ -323,6 +339,27 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
       ))}
     </ul>
   );
+  /** Read the export again with the post types ticked: its review takes this one's place, or this one stays. */
+  const reread = async () => {
+    setReading(true);
+    let r: PostImportReviewResult;
+    try {
+      r = await api.project.refreshPostImport(preview.id, opening, types);
+    } catch {
+      r = { ok: false, message: 'The export could not be read again. Try again.' };
+    } finally {
+      setReading(false);
+    }
+    // Closed meanwhile: the new review is no one's.
+    if (getState().modal !== own || getState().snapshot?.workspaceKey !== opening || shown.current !== preview.id) {
+      if (r.ok) void api.project.cancelPostImport(r.preview.id);
+      return;
+    }
+    if (!r.ok) return void (r.message && toast(r.message, 'error'));
+    setPreview(r.preview);
+    setTypes(chosenTypes(r.preview));
+    setExisting('skip');
+  };
   const run = async () => {
     setBusy(true);
     let r: PostImportResult;
@@ -416,6 +453,8 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
     );
   }
 
+  // An export with a custom post type offers its types to choose from (#2132).
+  const offersTypes = preview.kind === 'wordpress' && !!preview.postTypes?.some((t) => t.type !== 'post');
   const where = preview.collection.create ? `${preview.collection.name}, a new collection at ${preview.collection.route}` : `${preview.collection.name} at ${preview.collection.route}`;
   const toCheck = fresh.filter(needsCheck);
   const routine = fresh.filter((p) => !needsCheck(p));
@@ -551,19 +590,19 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
       }
       icon={blocked ? <TriangleAlert className="import-review-icon-blocked" /> : <FileDown />}
       onClose={cancel}
-      busy={busy}
+      busy={busy || reading}
       wide
       footer={
         blocked || nothing ? (
-          <button className="btn" onClick={cancel}>
+          <button className="btn" onClick={cancel} disabled={reading}>
             Close
           </button>
         ) : (
           <>
-            <button className="btn" onClick={cancel} disabled={busy}>
+            <button className="btn" onClick={cancel} disabled={busy || reading}>
               Cancel
             </button>
-            <button className="btn btn-primary" data-testid="post-import-confirm" onClick={() => void run()} disabled={busy}>
+            <button className="btn btn-primary" data-testid="post-import-confirm" onClick={() => void run()} disabled={busy || reading || typesChanged}>
               {busy ? 'Importing…' : importLabel(n, updates, newPages.length, pageUpdates)}
             </button>
           </>
@@ -626,7 +665,34 @@ export function PostImportReviewModal({ preview, opening }: { preview: PostImpor
               ))}
             </ul>
           ],
-          withPosts && ['Into', where],
+          offersTypes && [
+            'Post types',
+            <>
+              <span className="post-import-types" role="group" aria-label="Post types to import" data-testid="post-import-types">
+                {preview.postTypes!.map((t) => (
+                  <label key={t.type}>
+                    <input
+                      type="checkbox"
+                      checked={types.includes(t.type)}
+                      disabled={busy || reading || !t.count}
+                      onChange={(e) => setTypes(ordered(preview, e.target.checked ? [...types, t.type] : types.filter((x) => x !== t.type)))}
+                      onKeyDown={(e) => enterToggles(e, () => setTypes(ordered(preview, types.includes(t.type) ? types.filter((x) => x !== t.type) : [...types, t.type])))}
+                    />{' '}
+                    {typeLabel(t.type)} <span className="muted">{t.count.toLocaleString()}</span>
+                  </label>
+                ))}
+              </span>
+              {(typesChanged || reading) && (
+                <span className="post-import-types-apply">
+                  <button className="btn btn-sm" data-testid="post-import-types-apply" onClick={() => void reread()} disabled={busy || reading || !typesChanged}>
+                    {reading ? 'Reading…' : 'Update review'}
+                  </button>
+                  <span className="muted">The review shows the ticked types once it is updated.</span>
+                </span>
+              )}
+            </>
+          ],
+          (withPosts || offersTypes) && ['Into', where],
           ['From', sourceOf(preview)],
           (preview.redirects > 0 || !!preview.redirectsLost || chosen.archiveRedirects.kept > 0 || chosen.archiveRedirects.lost.length > 0 || preview.pageAddresses.kept > 0 || preview.pageAddresses.lost > 0) && [
             'Old addresses',

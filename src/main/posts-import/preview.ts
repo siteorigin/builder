@@ -38,6 +38,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     kind: plan.source.kind,
     source: plan.source.label,
     ...(plan.source.site ? { site: plan.source.site } : {}),
+    ...(plan.source.postTypes ? { postTypes: plan.source.postTypes.map(({ type, count, chosen }) => ({ type, count, chosen })) } : {}),
     collection: { id: plan.collection.id, name: plan.collection.name, route: plan.collection.route, create: plan.collection.create },
     posts: plan.posts.map((p) => ({
       title: p.title,

@@ -138,6 +138,13 @@ export interface SourceMedia {
   problem?: string;
 }
 
+/** A post type of a WordPress export (`post`, `portfolio`, `tribe_events`) as an import offers it (#2132). */
+export interface SourcePostType {
+  type: string;
+  count: number;
+  chosen: boolean;
+}
+
 export interface ParsedSource {
   kind: SourceKind;
   /** The chosen file or folder, as the author sees it named. */
@@ -151,6 +158,11 @@ export interface ParsedSource {
   /** The old site as its posts' IDs belong to it (its address with its installation's path), when the export says. */
   siteKey?: string;
   posts: SourcePost[];
+  /**
+   * A WordPress export's post types an import can bring as posts (#2132): `post` and the site's own custom types, each
+   * with how many items of it there are to bring, and whether it was read. The review lets the author choose.
+   */
+  postTypes?: SourcePostType[];
   /** A WordPress export's ordinary pages, read when they were asked for (an import into Posts): never batched. */
   pages?: SourcePage[];
   media: SourceMedia[];

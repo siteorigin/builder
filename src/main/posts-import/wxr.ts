@@ -98,6 +98,21 @@ function namesOf(titles: string[]): string {
   return ` (${all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all[all.length - 1]}` : all[0]})`;
 }
 
+/**
+ * Post types WordPress (and the plugins most sites run) keep for themselves, never content an author would import into
+ * a collection: the review never offers them (#2132). Any type starting `wp_` is WordPress's own too.
+ */
+const INTERNAL_TYPES = new Set(['post', 'page', 'attachment', 'revision', 'nav_menu_item', 'custom_css', 'customize_changeset', 'oembed_cache', 'user_request', 'acf-field', 'acf-field-group', 'acf-post-type', 'acf-taxonomy', 'acf-ui-options-page', 'wpcf7_contact_form', 'shop_order', 'shop_order_refund', 'shop_order_placehold', 'shop_coupon', 'shop_webhook', 'product_variation', 'scheduled-action', 'elementor_library', 'jp_mem_plan', 'feedback']);
+/** A post type key as WordPress allows one: lowercase letters, digits, dashes and underscores, at most 20. */
+const TYPE_KEY = /^[a-z0-9_-]{1,20}$/;
+/** A custom post type an import may bring into a collection (#2132): one of the site's own, not WordPress's. */
+export function isCustomPostType(type: string): boolean {
+  return TYPE_KEY.test(type) && !INTERNAL_TYPES.has(type) && !type.startsWith('wp_');
+}
+
+/** Taxonomies of a custom post type's items that are WordPress's own, never the author's groupings. */
+const INTERNAL_TAXONOMIES = new Set(['category', 'post_tag', 'post_format', 'nav_menu', 'link_category', 'wp_theme', 'wp_template_part_area', 'wp_pattern_category']);
+
 /** The plural, for counts in the report. */
 const KINDS: Record<string, [string, string]> = { page: ['page', 'pages'], nav_menu_item: ['menu item', 'menu items'], revision: ['revision', 'revisions'], wp_block: ['reusable block', 'reusable blocks'] };
 
@@ -117,11 +132,13 @@ interface LinkTarget {
 }
 
 /**
- * The posts of WordPress export `file`, and with `withPages` its ordinary pages (#1847). With `emit`, posts are handed
+ * The posts of WordPress export `file`, and with `withPages` its ordinary pages (#1847). `postTypes` names the post
+ * types read as posts (#2132): `post` and any of the site's custom types. Without it, `post` is read when the export has
+ * posts, or else its one custom type when it has just one and no pages are asked for. With `emit`, posts are handed
  * to it in batches as they are read (POSTS_PER_BATCH at a time, in order), and the source returned holds only those
  * read after the last batch; pages are few, and come in the source returned.
  */
-export async function readWordPress(file: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, known?: KnownPosts, withPages = false): Promise<ParsedSource> {
+export async function readWordPress(file: string, pages: RichPages, emit?: (posts: SourcePost[]) => void, known?: KnownPosts, withPages = false, postTypes?: readonly string[]): Promise<ParsedSource> {
   const root = dirname(file);
   const realRoot = await fs.realpath(root);
   const label = basename(file);
@@ -179,6 +196,18 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   const UNNAMED = new Set(['revision', 'nav_menu_item']);
   const items: XmlElement[] = [];
   const pageItems: XmlElement[] = [];
+  // The types an import can bring as posts, with how many of each are there to bring (none in the trash), in the
+  // export's order: `post` first. The author chooses among them in the review (#2132).
+  const available = new Map<string, number>();
+  for (const item of childElements(channel, 'item')) {
+    const type = childText(item, 'wp:post_type').trim();
+    if (type !== 'post' && !isCustomPostType(type)) continue;
+    const live = statusDraft(childText(item, 'wp:status').trim(), childText(item, 'wp:post_password').trim()) ? 1 : 0;
+    available.set(type, (available.get(type) ?? 0) + live);
+  }
+  const customs = [...available.keys()].filter((t) => t !== 'post');
+  const chosen = new Set(postTypes ? postTypes.filter((t) => available.has(t)) : available.has('post') ? ['post'] : customs.length === 1 && !withPages ? customs : []);
+  const typeList = [...available].sort(([a], [b]) => Number(b === 'post') - Number(a === 'post')).map(([type, count]) => ({ type, count, chosen: chosen.has(type) }));
   for (const item of childElements(channel, 'item')) {
     const type = childText(item, 'wp:post_type').trim();
     if (type === 'attachment') {
@@ -196,7 +225,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
         attachedTo.set(parent, list);
       }
     }
-    else if (type === 'post') items.push(item);
+    else if (chosen.has(type)) items.push(item);
     else if (type === 'page' && withPages) pageItems.push(item);
     else {
       const kind = type || 'other';
@@ -426,8 +455,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
         const shown = about.excerpt || teaser(childText(item, 'content:encoded'));
         return shown ? { excerpt: shown } : {};
       })(),
-      categories: terms(item, 'category'),
-      tags: terms(item, 'post_tag'),
+      ...filing(item),
       body: read.body,
       ...(thumbUrl ? { featured: media.key(thumbUrl), ...(thumbAlt ? { featuredAlt: thumbAlt } : {}) } : thumbId ? { featuredLost: true } : {}),
       ...(oldPath ? { oldPath } : {}),
@@ -469,8 +497,13 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
 
   const out: string[] = [];
   for (const [type, titles] of skipped) {
-    const [one, many] = KINDS[type] ?? ['other item', 'other items'];
     const n = titles.length;
+    // A type the author can choose in the review is named by its key, which is all the export says of it.
+    if (available.has(type)) {
+      out.push(type === 'post' ? `${n} ${n === 1 ? 'post' : 'posts'}${namesOf(titles)}: posts are not chosen for this import.` : `${n} “${type}” ${n === 1 ? 'item' : 'items'}${namesOf(titles)}: its type is not chosen for this import.`);
+      continue;
+    }
+    const [one, many] = KINDS[type] ?? ['other item', 'other items'];
     // Pages come in only with posts going into Posts: an import into another collection brings posts alone.
     const why = type === 'page' ? 'pages come in only when posts are imported into Posts' : withPages ? 'only posts and pages are imported' : 'only posts are imported';
     out.push(`${n} ${n === 1 ? one : many}${namesOf(titles)}: ${why}.`);
@@ -479,7 +512,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
   if (unpublishedPages.length) out.push(`${unpublishedPages.length} ${unpublishedPages.length === 1 ? 'page' : 'pages'}${namesOf(unpublishedPages)} in the trash or never started.`);
   if (over) out.push(`${over} more ${over === 1 ? 'post' : 'posts'}: an import brings at most ${MAX_IMPORT_POSTS}.`);
   if (overPages) out.push(`${overPages} more ${overPages === 1 ? 'page' : 'pages'}: an import brings at most ${MAX_IMPORT_PAGES}.`);
-  return { kind: 'wordpress', label, root, realRoot, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), media: media.items, skipped: out };
+  return { kind: 'wordpress', label, root, realRoot, ...(siteOrigin ? { site: siteOrigin } : {}), ...(siteKey ? { siteKey } : {}), posts, ...(withPages ? { pages: sourcePages } : {}), ...(typeList.length ? { postTypes: typeList } : {}), media: media.items, skipped: out };
 }
 
 /** An item's own excerpt as plain text; empty when it has none. */
@@ -549,6 +582,29 @@ function decodeSlug(s: string): string {
   } catch {
     return s;
   }
+}
+
+/**
+ * An item's categories and tags. A custom post type's item is filed under its own taxonomies too (#2132): one whose key
+ * names a tag (`portfolio_tag`, `jetpack-portfolio-tag`) among the tags, any other (`portfolio_category`,
+ * `jetpack-portfolio-type`) among the categories. Those come by name alone: their archives' old addresses are the
+ * site's own to choose, never `/category/<slug>/`, so none is kept for them.
+ */
+function filing(item: XmlElement): { categories: SourceTerm[]; tags: SourceTerm[] } {
+  const categories = terms(item, 'category');
+  const tags = terms(item, 'post_tag');
+  if (childText(item, 'wp:post_type').trim() === 'post') return { categories, tags };
+  const seen = { categories: new Set(categories.map((t) => t.label.toLowerCase())), tags: new Set(tags.map((t) => t.label.toLowerCase())) };
+  for (const c of childElements(item, 'category')) {
+    const domain = c.attrs.domain ?? '';
+    if (!domain || INTERNAL_TAXONOMIES.has(domain)) continue;
+    const label = htmlToPlain(textOf(c).slice(0, FIELD_CHARS));
+    const tax = /tag/i.test(domain) ? 'tags' : 'categories';
+    if (!label || seen[tax].has(label.toLowerCase())) continue;
+    seen[tax].add(label.toLowerCase());
+    (tax === 'tags' ? tags : categories).push({ label });
+  }
+  return { categories, tags };
 }
 
 /** The post's categories or tags: their names, and the IDs WordPress gave them. WordPress's own "Uncategorized" is left out. */
