@@ -54,8 +54,6 @@ import { isShellPart, showsPart, type ShellPart } from '@shared/page-shell';
 import { englishLanguageName, shellLanguage, shellLanguageMark, shellLanguages, shellMarkFor, shellMarkOf, shownShellRoots } from '@shared/shell-languages';
 import { pageParents, pageRows, pagesWithin, planRouteMove, routeLeaf } from '@shared/page-tree';
 import { validateRoute } from '@shared/routes';
-import { planPageAddress } from '@shared/page-address';
-import { wasPublishedFor } from '@shared/published';
 import { checkVideoValue, isVideoContract, videoFieldNotes } from '@shared/video';
 import { MAP_PLACE_PROPS, isMapContract, mapFieldNotes, pastedMapProps, type MapPlaceProp } from '@shared/map';
 import { embedFieldNotes, isEmbedContract } from '@shared/embed';
@@ -134,6 +132,7 @@ import { searchSummary } from '../lib/sharing';
 import type { SeoSubject } from '@shared/seo';
 import { SeoInlineActions, subjectKey, useDocumentPreview, useTypedSeo } from './SeoPreview';
 import { PageSearchFields } from './PageSearchFields';
+import { PageAddressField } from '../components/PageAddressField';
 import { pageAlive, pageUpdater, type PageUpd } from '../lib/page-settings';
 import { defaultReach, designContent, designContentOp, forwardedBinding, propDefaultOp, reachText, type ContentField, type DesignContent } from '../lib/design-content';
 import { pickImagesField, pickOperations, planChoice } from '../lib/gallery-picks';
@@ -3852,14 +3851,6 @@ function languageName(code: string): string {
   }
 }
 
-/** What a change of address also does, when it does more than move the page: one line under the field, or nothing. */
-function addressNote(published: boolean, inside: number): string | undefined {
-  const parts = [published ? 'Old address still works' : '', inside ? `moves ${inside === 1 ? '1 page' : `${inside} pages`} inside` : ''].filter(Boolean);
-  if (!parts.length) return undefined;
-  const line = parts.join(' · ');
-  return line.charAt(0).toUpperCase() + line.slice(1);
-}
-
 /**
  * Whether the website serves a page as plain HTML, without SvelteKit's scripts (generator/static-pages.ts): the author's
  * preference, and while it is on, whether the page gets it or the first thing that keeps its scripts. The preference
@@ -3917,17 +3908,11 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
   const previewing = useStore((s) => s.mode === 'preview');
   const dev = useStore((s) => !!s.settings?.developerMode);
   const [titleError, setTitleError] = useState<string | null>(null);
-  // Why the address typed in the field can't be saved, shown beside it while the typed text stays.
-  const [addressError, setAddressError] = useState<string | null>(null);
-  // Made Home (or back), the field is another one: a reason given for the last one's text goes with it.
-  const homeNow = !!page && page.id === state.site.homePageId;
-  useEffect(() => setAddressError(null), [homeNow]);
   if (!page) return null;
   // History says which page each setting was changed on: "Change browser title (About)".
   const upd = pageUpdater(page);
   const isHome = page.id === state.site.homePageId;
   const draft = isDraftPage(state, page);
-  const inside = pagesWithin(state.pages, page.id);
   return (
     <div className="panel-body insp">
       <Header title={page.title} kind={`${isHome ? 'Home page' : draft ? 'Draft page' : 'Page'} · ${isHome ? '/' : page.route}`} icon={isHome ? <House /> : <FileText />}>
@@ -3972,30 +3957,7 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
             />
           </Field>
         </div>
-        <Field
-          label="Address"
-          error={isHome ? null : addressError}
-          hint={isHome ? 'The home page is always at /' : addressNote(wasPublishedFor(state, page.route, page.id), inside.length)}
-          info={isHome ? undefined : `Change it and links on this site follow. ${followsPageOrder(state) ? 'Its link stays in the same part of the header menu, in the order the pages are listed.' : 'The page keeps its place in the header menu.'}`}
-        >
-          {isHome ? (
-            <input className="input" value="/" readOnly aria-label="Page address" />
-          ) : (
-            <DraftInput
-              value={page.route}
-              keep={`page:${page.id}:route`}
-              // Kept while the page can still take an address: not once it is Home, which is always at "/".
-              keepWhile={() => pageAlive(page.id)() && useStore.getState().snapshot?.state.site.homePageId !== page.id}
-              check={(v) => {
-                const plan = planPageAddress(state, page.id, v);
-                return 'error' in plan ? { message: plan.error } : null;
-              }}
-              onProblem={(p) => setAddressError(p?.message ?? null)}
-              onCommit={(v) => upd({ route: v }, 'Change page address')}
-              ariaLabel="Page address"
-            />
-          )}
-        </Field>
+        <PageAddressField page={page} state={state} upd={upd} />
         {!isHome && <PageLocation page={page} state={state} />}
         {/* The Home page is the website's front door: it is always published. */}
         {!isHome && (

@@ -9,7 +9,7 @@ import type { FirstStepsRecord } from '@shared/first-steps';
 import { refKey, type ElementRef, type OwnerRef, type StyleScope, type StyleState } from '@shared/types';
 import type { SampleContactKind } from '@shared/sample-contact';
 import { openingInSite } from '@shared/editor-opening';
-import { seoSubjectKey, type SeoViewSubject } from './lib/seo-view';
+import { seoSubjectKey, type SeoFilter, type SeoViewSubject } from './lib/seo-view';
 import { panelAfterSeo, rememberPanelBeforeSeo } from './lib/workspace';
 import { isAssetSort, type AssetSort } from '@shared/asset-order';
 import { parseSerpView, SERP_VIEW_KEY, type SerpView } from './lib/serp-page';
@@ -321,6 +321,8 @@ export interface State {
    * chosen, and once the project no longer has it (see App). Never saved: each opening starts with none.
    */
   seoSubject: SeoViewSubject | null;
+  /** What the SEO view's list and overview are narrowed to, for the opening it was typed in. */
+  seoFilter: SeoFilter | null;
   selection: ElementRef | null;
   /** Sibling layers selected in Layers together with `selection`, which is always one of them (lib/layer-set). */
   layerSet: LayerSet | null;
@@ -615,6 +617,7 @@ const live = create<State>((set) => ({
   postReveal: null,
   postOpening: null,
   seoSubject: null,
+  seoFilter: null,
   selection: null,
   layerSet: null,
   slotTarget: null,

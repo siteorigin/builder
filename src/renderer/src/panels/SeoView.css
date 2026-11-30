@@ -73,6 +73,8 @@
   }
 
   .seo-leave { margin-left: auto; flex: none; }
+  .seo-edit { margin-left: auto; flex: none; }
+  .seo-edit + .seo-leave { margin-left: 0; }
   .seo-back { margin-left: -6px; flex: none; gap: 4px; padding-left: 6px; }
   .seo-back svg { width: 15px; height: 15px; }
 
@@ -80,6 +82,15 @@
   .seo-ov { padding: 16px 20px 48px; font-size: 12px; color: var(--text-2); }
   .seo-ov-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 0 0 10px; }
   .seo-ov-summary { margin: 0; color: var(--text-3); }
+  /* Search and filter, then Problems only: they wrap under the summary in a narrow view. */
+  .seo-ov-narrow { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+  .seo-ov-narrow .seo-filter { flex-direction: row; flex-wrap: wrap; }
+  .seo-ov-narrow .search { margin: 0; width: 220px; }
+  .seo-ov-narrow .seo-scope { width: auto; max-width: 200px; }
+  .seo-filter { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .seo-panel-filter { padding: 0 10px 8px; flex: none; }
+  .seo-panel-filter .search { margin: 0; }
+  .seo-filter-count { margin: 6px 2px 0; font-size: 11px; color: var(--text-3); }
   .seo-ov-filter { display: inline-flex; align-items: center; gap: 8px; color: var(--text); cursor: pointer; }
   .seo-ov-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
   .seo-ov-table thead th { position: sticky; top: 0; z-index: 1; background: var(--bg); text-align: left; font-size: 11px; font-weight: 600; color: var(--text-3); padding: 6px 8px; border-bottom: 1px solid var(--border); }

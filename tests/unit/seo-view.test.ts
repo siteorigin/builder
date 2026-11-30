@@ -17,7 +17,7 @@ vi.stubGlobal('window', { builder: { project: { saveLocalState: async () => unde
 
 const { activeWorkspace, canvasCovered, stylesShortcutCloses } = await import('../../src/renderer/src/lib/workspace');
 const { waitingPreview } = await import('../../src/renderer/src/lib/posts');
-const { keepSeoSubject, sameSubject, seoDocument, seoDocuments } = await import('../../src/renderer/src/lib/seo-view');
+const { keepSeoSubject, sameSubject, seoCollectionScopes, seoDocument, seoDocuments, seoFilterFor, seoMatches } = await import('../../src/renderer/src/lib/seo-view');
 
 /** The editor's state as these tests read and set it. The store and actions are loaded by path, as in page-place. */
 interface EditorState {
@@ -518,5 +518,44 @@ describe('Site styles opened over a workspace (#1108)', () => {
     expect(stylesShortcutCloses({ ...showing, leftTab: 'posts', postView: 'preview', mode: 'preview', post: spring })).toBe(true);
     expect(stylesShortcutCloses({ ...showing, dockOpen: false })).toBe(false);
     expect(stylesShortcutCloses({ ...showing, rightTab: 'inspect' })).toBe(false);
+  });
+});
+
+describe('the SEO view\u2019s search and filter (#2302)', () => {
+  const entry = { subject: { kind: 'entry' as const, collectionId: 'posts', entryId: 'en_a' }, title: 'Café opening', address: '/blog/%E3%81%8A%E7%9F%A5%E3%82%89%E3%81%9B/' };
+  const index = { subject: { kind: 'archive' as const, collectionId: 'posts' }, title: 'Posts', address: '/blog/' };
+  const term = { subject: { kind: 'archive' as const, collectionId: 'posts', term: { taxonomy: 'tags', id: 'clay' } }, title: 'Clay', address: '/blog/tag/clay/' };
+  const page = { subject: { kind: 'page' as const, pageId: 'pg_a' }, title: 'About the café', address: '/about/' };
+
+  it('matches every word in the title or address, whatever its accents or encoding', () => {
+    const all = { scope: 'all' };
+    expect(seoMatches(entry, { ...all, query: 'CAFE blog' })).toBe(true);
+    expect(seoMatches(entry, { ...all, query: 'お知らせ' })).toBe(true);
+    expect(seoMatches(entry, { ...all, query: '/blog/%E3%81%8A' })).toBe(true);
+    expect(seoMatches(entry, { ...all, query: 'cafe about' })).toBe(false);
+    // A lone percent is read as written, never thrown on.
+    expect(seoMatches(entry, { ...all, query: '100%' })).toBe(false);
+  });
+
+  it('narrows to a kind or one collection', () => {
+    const shown = (scope: string) => [entry, index, term, page].filter((d) => seoMatches(d, { query: '', scope })).map((d) => d.title);
+    expect(shown('pages')).toEqual(['About the café']);
+    expect(shown('entries')).toEqual(['Café opening']);
+    expect(shown('indexes')).toEqual(['Posts']);
+    expect(shown('terms')).toEqual(['Clay']);
+    expect(shown('collection:posts')).toEqual(['Café opening', 'Posts', 'Clay']);
+    expect(shown('collection:other')).toEqual([]);
+  });
+
+  it('starts afresh in another opening, and lets a collection that has gone go', () => {
+    const state = applyOperations(createStarterState('business', 'Riverside Studio', false), [
+      { type: 'collection.create', collectionId: 'posts' } as EditOperation,
+      { type: 'entry.create', collectionId: 'posts', title: 'Hello', publishedAt: '2026-04-01', draft: false } as EditOperation
+    ]).state;
+    const stored = { workspaceKey: 'one', query: 'hello', scope: 'collection:posts' };
+    expect(seoCollectionScopes(seoDocuments(state)).map((c) => c.value)).toEqual(['collection:posts']);
+    expect(seoFilterFor(stored, 'one', state)).toEqual({ query: 'hello', scope: 'collection:posts' });
+    expect(seoFilterFor(stored, 'two', state)).toEqual({ query: '', scope: 'all' });
+    expect(seoFilterFor({ ...stored, scope: 'collection:gone' }, 'one', state)).toEqual({ query: 'hello', scope: 'all' });
   });
 });

@@ -10,6 +10,8 @@ import { entryRoute, orderedEntries } from '@shared/collections';
 import { archivePages, archiveWords, groupingName, sameTerm, type ArchivePage, type ArchiveTerm } from '@shared/archives';
 import { publishedState } from '@generator/index';
 import { readableState } from '@engine/readable-state';
+import { readablePath } from '@shared/routes';
+import { fold } from './fold';
 
 /**
  * A collection's index, or a term's archive (shared/archives.ts), as the view lists it: one row for its
@@ -166,4 +168,55 @@ export function seoDocument(state: ProjectState | null | undefined, subject: Seo
  */
 export function keepSeoSubject(state: ProjectState, subject: SeoViewSubject | null): { seoSubject?: null } {
   return subject && !seoDocument(state, subject) ? { seoSubject: null } : {};
+}
+
+/**
+ * What the SEO view's list and overview are narrowed to: words of a title or address, and a kind of document or one
+ * collection (`collection:<id>`). Kept with the opening it was typed in (`workspaceKey`), so another project starts
+ * with everything listed.
+ */
+export interface SeoFilter {
+  workspaceKey: string;
+  query: string;
+  scope: string;
+}
+
+/** The kinds a list can be narrowed to, beside "all" and each collection. */
+export const SEO_KIND_SCOPES = [
+  { value: 'pages', label: 'Pages' },
+  { value: 'entries', label: 'Entries' },
+  { value: 'indexes', label: 'Collection indexes' },
+  { value: 'terms', label: 'Term archives' }
+] as const;
+
+const COLLECTION_SCOPE = 'collection:';
+
+/** The collections a list can be narrowed to: those with a document in it, as the list groups them. */
+export function seoCollectionScopes(groups: readonly SeoDocumentGroup[]): Array<{ value: string; label: string }> {
+  return groups.flatMap((g) => {
+    const first = g.documents[0]?.subject;
+    return first && first.kind !== 'page' ? [{ value: `${COLLECTION_SCOPE}${first.collectionId}`, label: g.label }] : [];
+  });
+}
+
+/** The filter as it applies to this opening of this project: a collection gone since it was chosen narrows nothing. */
+export function seoFilterFor(filter: SeoFilter | null, workspaceKey: string | undefined, state: ProjectState | undefined): { query: string; scope: string } {
+  if (!filter || !state || filter.workspaceKey !== workspaceKey) return { query: '', scope: 'all' };
+  const gone = filter.scope.startsWith(COLLECTION_SCOPE) && !seoCollectionScopes(seoDocuments(state)).some((c) => c.value === filter.scope);
+  return { query: filter.query, scope: gone ? 'all' : filter.scope };
+}
+
+export const seoFiltering = (f: { query: string; scope: string }) => !!f.query.trim() || f.scope !== 'all';
+
+/** Whether a document is among what the filter shows: its kind or collection, and every word typed in its title or address. */
+export function seoMatches(doc: { subject: SeoViewSubject; title: string; address: string }, f: { query: string; scope: string }): boolean {
+  const s = doc.subject;
+  if (f.scope === 'pages' && s.kind !== 'page') return false;
+  if (f.scope === 'entries' && s.kind !== 'entry') return false;
+  if (f.scope === 'indexes' && !(s.kind === 'archive' && !s.term)) return false;
+  if (f.scope === 'terms' && !(s.kind === 'archive' && s.term)) return false;
+  if (f.scope.startsWith(COLLECTION_SCOPE) && !(s.kind !== 'page' && `${COLLECTION_SCOPE}${s.collectionId}` === f.scope)) return false;
+  // An address copied from a browser may be percent-encoded: both sides are read as they are written.
+  const hay = fold(`${doc.title} ${readablePath(doc.address)}`);
+  return fold(readablePath(f.query)).split(/\s+/).filter(Boolean).every((w) => hay.includes(w));
 }

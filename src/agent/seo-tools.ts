@@ -303,7 +303,7 @@ export async function runArchiveSeo(args: ArchiveSeoArgs, host: ToolHost, callId
       } else term = { taxonomy: found[0], id: termId, label: has(found[0])!.label };
     }
   } else if (args.taxonomy !== undefined) issues.push({ field: 'termId', message: 'name the term whose archive to change, or leave taxonomy out for the index' });
-  // Unless the term is still to be named (an ID two groupings share), which says nothing of whether it is a tag.
+  // An index has no such setting: only a term named (even one still to be told apart by its grouping) has it.
   if (args.noindex !== undefined && args.termId === undefined) issues.push({ field: 'noindex', message: 'only a term\'s archive can ask search engines not to list it, not a collection\'s index' });
   if (args.name !== undefined && !args.name.trim()) issues.push({ field: 'name', message: 'a name has words: leave name out to keep the one it has' });
   if (args.description === undefined && args.name === undefined && args.noindex === undefined) issues.push({ field: 'arguments', message: NOTHING });

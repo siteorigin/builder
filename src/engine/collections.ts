@@ -154,6 +154,22 @@ function refuseSlugTaken(state: ProjectState, c: Collection, slug: string, entry
 }
 
 /**
+ * Why the entry can't have the slug `input` (as typed: "Spring Sale" is "spring-sale"), in the words `entry.update`
+ * refuses it with, or null: what an Address field shows beside itself before anything is sent.
+ */
+export function entrySlugProblem(state: ProjectState, collectionId: string, entryId: string, input: string): string | null {
+  try {
+    const c = getCollection(state, collectionId);
+    const entry = getEntry(c, entryId);
+    const slug = explicitSlug(input);
+    if (slug !== entry.slug) refuseSlugTaken(state, c, slug, entry.id);
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : String(e);
+  }
+}
+
+/**
  * Refuses an address for collection `collectionId`'s pages where an archive's could not have theirs: one inside
  * another collection's archive folders, or, when it has an archive (`archive`), one whose own archive folders
  * (`folders`: `page/`, `category/`, `tag/` and its own groupings', see archiveFolders) already hold a page, an old
