@@ -937,7 +937,7 @@ function PerformancePage({ page: p, budgets }: { page: PagePerformance; budgets:
  */
 function PerformanceReadiness({ status }: { status: PerformanceStatus | null }) {
   const headId = useId();
-  const exportSite = () => setState({ modal: { kind: 'export' } });
+  const exportSite = () => setState({ modal: { kind: 'export', tab: 'files' } });
   if (!status)
     return (
       <section className="health-group performance-readiness quiet" aria-labelledby={headId} data-group="performance" data-testid="health-performance">

@@ -1,13 +1,13 @@
 import { projectTasks } from '@shared/tasks';
 import { runsOnNode } from '@shared/deploy-target';
 import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
-import { ChevronRight, CircleAlert, CircleCheck, Cloud, Copy, FolderCode, Globe, Info, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
+import { ChevronRight, CircleAlert, CircleCheck, Copy, FolderCode, Globe, HardDriveDownload, Info, MapPin, MapPinOff, TriangleAlert, Upload } from 'lucide-react';
 import { describeDraftLink, expiredHeaderNotices, publicationIds, publicationPlan, type DraftLink } from '@generator/checks';
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
 import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportNotesConsent, type ExportProgress, type ExportResult, type ExportStage, type RecentExport, type UnexportedChanges } from '@shared/api';
-import { api, editRunStatus, getState, keepSamples, setState, toast, useStore, type State } from '../store';
-import { Modal, Segmented, Spinner, SwitchRow, openSection } from '../components/ui';
+import { api, editRunStatus, getState, keepSamples, setState, toast, useStore, type PublishTab, type State } from '../store';
+import { Modal, Segmented, Spinner, SwitchRow, Tabs, openSection } from '../components/ui';
 import { goToShellPart, openAsset, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
 import { treeFor } from '../lib/model';
 import { settleEdits } from '../lib/leave';
@@ -28,6 +28,8 @@ import { BlockedNote, aiAwaiting, aiChanging, readOnlyBlock } from '../component
 import { ClientReview, type ReviewBusy } from './ClientReview';
 import { GitPublish, type GitBusy } from './GitPublish';
 import { ContentModeSetting } from './ContentModeSetting';
+import { BuildDetails } from './BuildDetails';
+import { PublishPanel, hostingStageText, useHostingPublish } from './PublishPanel';
 import './ExportModal.css';
 
 type ExportKind = 'static' | 'source';
@@ -602,46 +604,6 @@ function BrowserCheckPages({ check, record, disabled }: { check: ExportBrowserCh
 }
 
 /**
- * What a failed build said, for the author to read and copy into a support request. Copying works with the details
- * closed; a clipboard that is unavailable or refuses says so, and the text can still be selected.
- */
-function BuildDetails({ text, fix }: { text: string; fix?: ReactNode }) {
-  const bodyId = useId();
-  const [open, setOpen] = useState(false);
-  const [copied, setCopied] = useState<'copied' | 'failed' | null>(null);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied('copied');
-    } catch {
-      setCopied('failed');
-      setOpen(true);
-    }
-  };
-  return (
-    <div className="build-details" data-testid="export-build-details">
-      <div className="row wrap" style={{ gap: 6 }}>
-        {fix}
-        <button type="button" className="btn btn-sm btn-ghost export-details-toggle" aria-expanded={open} aria-controls={bodyId} onClick={() => setOpen(!open)}>
-          <ChevronRight size={14} /> Technical details
-        </button>
-        <button type="button" className="btn btn-sm" onClick={() => void copy()}>
-          <Copy size={13} /> Copy details
-        </button>
-        <span className="faint" role="status" style={{ fontSize: 12 }}>
-          {copied === 'copied' ? 'Copied to the clipboard.' : copied === 'failed' ? 'Could not copy. Select the details and copy them.' : ''}
-        </span>
-      </div>
-      <div id={bodyId} hidden={!open}>
-        <pre tabIndex={0} aria-label="Technical details of the failed build" data-testid="export-build-details-text">
-          {text}
-        </pre>
-      </div>
-    </div>
-  );
-}
-
-/**
  * What the dialog lists to fix besides the export's own notes: the starter's sample contact details not kept on purpose,
  * and what keeps the website from being found or shared. A result never says "Nothing to fix." over them.
  */
@@ -792,6 +754,8 @@ export function ExportModal() {
   // How the Git section stops its publish, for Escape while it runs.
   const gitStop = useRef<(() => void) | null>(null);
   const workspaceKey = useStore((s) => s.snapshot?.workspaceKey);
+  // Publishing straight to a host (#2497): the hosts, the project's target, and the publish under way.
+  const hosting = useHostingPublish(workspaceKey);
   const { routes: serverEndpoints, check: checkServerEndpoints, show: showServerEndpoints } = useStaticExportEndpoints(workspaceKey, node);
   // Read for each fix's label: Developer mode turned on since shows the section, and its button says so.
   const developerMode = useStore((s) => !!s.settings?.developerMode);
@@ -825,7 +789,7 @@ export function ExportModal() {
   const shortWindow = useShortWindow();
   const longLinks = draftLinks.length > LONG_LINK_LIST || shortWindow;
   // Anything that would close or replace the dialog, or change what an export makes, waits for either kind of work.
-  const locked = !!busy || sideBusy;
+  const locked = !!busy || sideBusy || hosting.busy;
   const close = () => !locked && setState({ modal: null });
   const blocked = readOnly || aiBusy || heldBack;
   // The last report stays until a new one replaces it, so cancelling the save picker on a retry keeps it to copy.
@@ -877,23 +841,38 @@ export function ExportModal() {
   const choiceRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
   // The first control the author can see and use: never one folded away or unavailable. What the body lists to see to
-  // comes first; with nothing there (the recent exports are further down, not a place to start), the format the
-  // exports save as, then Close. Never a card, which would start an export.
+  // comes first; with nothing there (the recent exports are further down, not a place to start, and Publish to web
+  // starts a publish), the format the exports save as, then the tab shown, then Close. Never a card, which would start
+  // an export.
   const firstControl = () =>
     [
-      ...(rootRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled):not([aria-disabled="true"])') ?? []),
+      ...[...(rootRef.current?.querySelectorAll<HTMLElement>('button:not(:disabled):not([aria-disabled="true"])') ?? [])].filter((b) => !b.closest('.export-history, .client-review, .git-publish, .publish-panel, [role="tablist"]')),
       ...(choiceRef.current?.querySelectorAll<HTMLElement>('[role="radio"][aria-checked="true"]:not(:disabled)') ?? []),
+      ...(rootRef.current?.querySelectorAll<HTMLElement>('[role="tab"][aria-selected="true"]') ?? []),
       ...(closeButtonRef.current && !closeButtonRef.current.disabled ? [closeButtonRef.current] : [])
-    ].find((b) => !b.closest('.export-history, .client-review, .git-publish') && b.offsetParent !== null);
+    ].find((b) => b.offsetParent !== null);
   // The dialog opens on its first control in the body, which can be a recent export below everything the body says.
   // Opened at Client review pages (from the command menu), it stays there, unfolded with its toggle focused.
   // Asked once: Client review mounted again later (after an export's result, say) keeps the fold the author left it in.
   const asked = useStore.getState().modal;
   const reviewFirst = useRef(asked?.kind === 'export' && asked.section === 'review');
+  // The tab it opens on (#2497): the one asked for (Client review pages are among the files), else Publish to web for a
+  // static website and Export files for a Node.js server, which no host here can run. It stays for this opening.
+  const [tab, setTab] = useState<PublishTab>(() => (asked?.kind === 'export' && asked.section === 'review' ? 'files' : asked?.kind === 'export' && asked.tab ? asked.tab : node ? 'files' : 'publish'));
+  const tabsId = useId();
+  const chooseTab = (next: PublishTab) => void (!locked && setTab(next));
+  // From a control inside a tab (Go to Export files): the tab it shows takes focus, as a tab chosen by key does. A tab
+  // clicked has it already, and keeps whatever the author moves it to next.
+  const showTab = (next: PublishTab) => {
+    if (locked) return;
+    setTab(next);
+    requestAnimationFrame(() => document.getElementById(`${tabsId}-tab-${next}`)?.focus());
+  };
   useEffect(() => {
     const review = reviewFirst.current;
     reviewFirst.current = false;
-    if (review || !document.activeElement?.closest('.export-history, .client-review, .git-publish')) return;
+    // The tab shown is where the dialog lands only when nothing above it or in it is a better start (firstControl).
+    if (review || !document.activeElement?.closest('.export-history, .client-review, .git-publish, [role="tablist"]')) return;
     firstControl()?.focus();
     rootRef.current?.parentElement?.scrollTo({ top: 0 });
   }, []);
@@ -942,7 +921,7 @@ export function ExportModal() {
   }, [busy, result]);
   /** `from`: the receipt's Export updated website, which the receipt keeps when its picker is cancelled. */
   const run = async (kind: ExportKind, from?: 'later') => {
-    if (busy || sideBusy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp)) || (kind === 'source' && publishedOnly && draftLinks.length)) return;
+    if (busy || sideBusy || hosting.busy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp)) || (kind === 'source' && publishedOnly && draftLinks.length)) return;
     setBusy(kind);
     setCancelled('');
     const job = kind === 'static' ? { id: newRunId(), asked: false, stopAsked: false } : null;
@@ -1050,6 +1029,8 @@ export function ExportModal() {
     });
   };
   const said = busy === 'static' ? exportStageText(stage, format === 'zip', stopping) : null;
+  // Once the host has it (its finalize stage, or a Cancel publish answered too late), it is being recorded.
+  const publishSaid = hosting.busy ? hostingStageText(hosting.finalizing ? { stage: 'finalize' } : hosting.progress, hosting.host, hosting.stopping) : null;
   // Back to the options from a result's sample contact details: their review opens there, with its choices.
   const [contactsFirst, setContactsFirst] = useState(false);
   const backToOptions = (contacts = false) => {
@@ -1066,6 +1047,31 @@ export function ExportModal() {
   const sourceUnavailable = blocked || (publishedOnly && draftLinks.length > 0);
   const sourceBlockedBy = [...blockedBy, ...(publishedOnly && draftLinks.length ? ['export-draft-links-summary'] : [])];
   const cardState = (kind: ExportKind) => (busy === kind ? ' is-running' : '');
+  // Publish (#2497): to the site the project publishes to, the website built from the pages and entries counted here.
+  // Focus goes to its outcome once it ends, or to the endpoint warning that stopped it before anything was asked.
+  const publishRef = useRef<HTMLButtonElement>(null);
+  const publishOutcomeRef = useRef<HTMLDivElement>(null);
+  const publishSettle = useRef(false);
+  const publishNow = () => {
+    if (locked || websiteUnavailable || !hosting.binding) return;
+    publishSettle.current = true;
+    const warned = serverEndpoints;
+    void hosting.publish({
+      published: () => (plan ? publicationIds(plan) : undefined),
+      // Checked again once the edits are saved, as an export does (#2141): an endpoint the warning did not name stops it.
+      ready: async () => {
+        const now = await checkServerEndpoints();
+        if (!now?.some((r) => !warned.includes(r))) return true;
+        showServerEndpoints(now);
+        return false;
+      }
+    });
+  };
+  useEffect(() => {
+    if (hosting.busy || !publishSettle.current) return;
+    publishSettle.current = false;
+    (publishOutcomeRef.current ?? rootRef.current?.querySelector<HTMLElement>('[data-testid="export-server-endpoints"] button') ?? publishRef.current)?.focus();
+  }, [hosting.busy]);
   const formatWords = format === 'zip' ? 'in one ZIP file' : 'as a folder';
   /** What the end of a card says it will do: start, work, or nothing until its blocker is cleared. Its name says the rest. */
   const cardEnd = (kind: ExportKind, unavailable: boolean) => (
@@ -1254,36 +1260,148 @@ export function ExportModal() {
     </div>
   );
 
+  // Export files (#2497): the two exports' results and history, and Client review pages, as they were before the tabs.
+  const filesPanel = () => (
+    <div className="export-files-panel">
+      {/* Always mounted, so a canceled export is announced (#1891); the options below are as they were, to export again. */}
+      <p className="export-cancelled" role="status" data-testid="export-cancelled">
+        {!busy && !!cancelled && (
+          <>
+            <Info aria-hidden /> <span>{cancelled}</span>
+          </>
+        )}
+      </p>
+      {shown && (
+        // A failure and its report read as one card; the report stays outside the alert itself.
+        <div className={shown.ok ? 'export-outcome' : 'export-outcome export-failure'}>
+          <div ref={resultRef} tabIndex={-1} className={`scope-note export-result ${shown.ok ? 'shared' : 'danger'}`} role={shown.ok ? 'status' : 'alert'} data-report={shown.report} aria-describedby={shown.ok && shown.hosting ? hostingId : undefined}>
+            {shown.ok ? <CircleCheck /> : <CircleAlert />}
+            <div className="export-note-body">
+              <strong>{shown.message}</strong>
+              {/* The export holds the project as it was when it started: an edit saved since, by the author or a
+                  collaborator, is said here, before anything else, with the way to an export that has it (#1892). */}
+              {shown.ok && shown.laterEdits && (
+                <span className="export-note-line warn" data-testid="export-later-edits">
+                  <TriangleAlert aria-hidden />
+                  <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t in these files.{' '}
+                  <button ref={laterButton} type="button" className="link-btn export-health-go" disabled={locked || websiteUnavailable} onClick={() => void run('static', 'later')}>
+                    Export updated website
+                    <ChevronRight size={13} aria-hidden />
+                  </button>
+                </span>
+              )}
+              {/* On success the newest recent export, directly below, already shows this path. */}
+              {shown.path && recent[0]?.path !== shown.path && <ExportPath path={shown.path} />}
+              {/* What the browser check left to do, apart from what was delivered (#1890). */}
+              {shownCheck && (
+                <span className={`export-note-line export-browser-check-line${browserCheckOpen(shownCheck) ? ' warn' : ''}`} data-testid="export-browser-check-status">
+                  {browserCheckOpen(shownCheck) && <TriangleAlert aria-hidden />}
+                  <strong>{browserCheckHeadline(shownCheck)}</strong>
+                </span>
+              )}
+              {/* What is still to check, in Project health's words and weights: the sample contact details keep their
+                  warning glyph, and each line in Project health leads there. */}
+              {shown.ok &&
+                shown.fixesListed?.map((line, i) => (
+                  <span className={`export-note-line${line.kind === 'contacts' ? ' warn' : ''}`} key={`listed-${i}`}>
+                    {line.kind === 'contacts' && (
+                      <>
+                        <TriangleAlert aria-hidden />
+                        <strong>Visitors can’t reach you yet.</strong>{' '}
+                      </>
+                    )}
+                    {line.text}{' '}
+                    <button
+                      type="button"
+                      className="link-btn export-health-go"
+                      onClick={() => (line.kind === 'contacts' ? backToOptions(true) : setState({ modal: line.kind === 'samples' ? { kind: 'health', section: 'samples' } : line.kind === 'seo' ? { kind: 'health', section: 'seo' } : { kind: 'health' } }))}
+                    >
+                      {line.kind === 'contacts' ? 'Review contact details' : line.kind === 'samples' ? 'Review sample content' : 'Review'}
+                      <ChevronRight size={13} aria-hidden />
+                    </button>
+                  </span>
+                ))}
+              {notesInRow ? (
+                <span>{shown.warnings.length === 1 ? '1 note to review below.' : `${shown.warnings.length} notes to review below.`}</span>
+              ) : nothingToFix({ ...shown, browserCheck: shownCheck }) ? (
+                <span className="export-clean">Nothing to fix.</span>
+              ) : (
+                shown.warnings.map((w, i) => (
+                  <span className="export-note-line" key={i}>
+                    {w}
+                  </span>
+                ))
+              )}
+              {!shown.ok && shown.details && <span className="export-note-next">{shown.message === UNEXPECTED_FAILURE || shown.message === BUILD_FAILED_UNPLACED ? 'Try exporting again. If it keeps failing, use Copy details and send the report to your developer or support.' : shown.fixes?.length ? 'If you can’t fix it, use Copy details and send the report to your developer or support.' : 'Check the page or component named above in the editor, then export again. If you can’t fix it, use Copy details and send the report to your developer or support.'}</span>}
+            </div>
+          </div>
+          {/* Outside the status: what the check left to do, to copy or check again, without the result announcing itself again. */}
+          {shownCheck && <BrowserCheckPages key={shownCheck.id} check={shownCheck} record={shownRecord} disabled={locked} />}
+          {/* Guidance for the host, not a note about the website: it is never counted among the notes to review. */}
+          {shown.ok && shown.hosting && (
+            <div className="scope-note info export-hosting-guide" id={hostingId} data-testid="export-hosting">
+              <Info aria-hidden />
+              <span className="export-note-body">
+                <strong>Publishing it</strong>
+                <span>{shown.hosting}</span>
+              </span>
+            </div>
+          )}
+          {/* Outside the alert: opening the report or copying it must not make the result announce itself again. The fix,
+              when there is one, leads the row as the dialog's primary action, and is the next stop after the result. */}
+          {!shown.ok && (shown.details ? <BuildDetails text={shown.details} fix={fix} /> : fix && (
+                <div className="build-details">
+                  <div className="row wrap">{fix}</div>
+                </div>
+              ))}
+        </div>
+      )}
+      {succeeded ? (
+        <>
+          {/* An editable-project export, or an edit saved since a website export's receipt (which says one saved during it). */}
+          {unexported && !shown!.laterEdits && <UnexportedNote changes={unexported} again={!readOnly} />}
+          {history}
+        </>
+      ) : (
+        <>
+          {!shown && !busy && <p className="export-intro">Host it anywhere or hand it to a developer. It runs without SiteOrigin Builder.</p>}
+          {unexported && <UnexportedNote changes={unexported} again={!readOnly} />}
+          {history}
+          {state && <ClientReview key={workspaceKey} state={state} startOpen={reviewFirst.current} workspaceKey={workspaceKey} blocked={blocked || toolsSettingUp} readOnly={readOnly} otherBusy={!!busy || !!gitBusy || hosting.busy} busy={reviewBusy} onBusy={setReviewBusy} />}
+        </>
+      )}
+    </div>
+  );
+
   return (
     <Modal
-      title="Export your website"
+      title="Publish your website"
       icon={<Upload />}
-      describedBy={succeeded ? undefined : readOnly ? 'export-blocked-read-only' : aiBusy ? 'export-blocked-ai' : heldBack ? 'export-blocked-conflict' : draftLinks.length ? 'export-draft-links-summary' : toolsSettingUp ? 'export-blocked-tools' : undefined}
+      describedBy={succeeded && tab === 'files' ? undefined : readOnly ? 'export-blocked-read-only' : aiBusy ? 'export-blocked-ai' : heldBack ? 'export-blocked-conflict' : draftLinks.length ? 'export-draft-links-summary' : toolsSettingUp ? 'export-blocked-tools' : undefined}
       onClose={close}
-      busy={!!busy || sideBusy}
-      onBusyEscape={busy === 'static' ? cancel : gitBusy === 'publish' ? () => gitStop.current?.() : undefined}
+      busy={locked}
+      onBusyEscape={busy === 'static' ? cancel : hosting.busy ? hosting.cancel : gitBusy === 'publish' ? () => gitStop.current?.() : undefined}
       footer={
         <>
-          {!succeeded && choice}
-          {!succeeded && (
-            <span className="export-hosting">
-              <Cloud size={14} aria-hidden /> One-click publishing with SiteOrigin Hosting is coming soon.
-            </span>
-          )}
+          {tab === 'files' && !succeeded && choice}
           <span className="spacer" />
-          {succeeded && (
+          {tab === 'files' && succeeded && (
             <button className="btn" onClick={() => backToOptions()}>
               Back to export options
             </button>
           )}
-          {/* In Close's place while the website is exported, and still there (unavailable) as it is called off or saved,
-              so the focus on it stays put. Escape does the same. */}
+          {/* In Close's place while the website is exported or published, and still there (unavailable) as it is called
+              off or saved, so the focus on it stays put. Escape does the same. */}
           {busy === 'static' ? (
             <button className="btn export-cancel" aria-disabled={stopping || stage?.phase === 'save' || undefined} title="Cancel export (Esc)" onClick={cancel}>
               Cancel export
             </button>
+          ) : hosting.busy ? (
+            <button className="btn export-cancel" aria-disabled={hosting.stopping || hosting.finalizing || undefined} title="Cancel publish (Esc)" onClick={hosting.cancel}>
+              Cancel publish
+            </button>
           ) : (
-            <button ref={closeButtonRef} className="btn" onClick={close} disabled={!!busy || sideBusy}>
+            <button ref={closeButtonRef} className="btn" onClick={close} disabled={locked}>
               Close
             </button>
           )}
@@ -1295,9 +1413,10 @@ export function ExportModal() {
         <div className="sr-only" role="status">
           {announced}
         </div>
-        {/* The report kept, by its id, while it is hidden by a running export: what a test compares a new report with. */}
-        <div className={`export-progress${busy ? '' : ' is-idle'}`} data-kept-report={result?.report}>
-          {busy && <Spinner decorative />}
+        {/* The report kept, by its id, while it is hidden by a running export: what a test compares a new report with. A
+            publish says its stages here too, the same for every host. */}
+        <div className={`export-progress${busy || hosting.busy ? '' : ' is-idle'}`} data-kept-report={result?.report} data-publish-stage={hosting.busy ? (hosting.progress?.stage ?? 'prepare') : undefined}>
+          {(busy || hosting.busy) && <Spinner decorative />}
           <span className="export-progress-text">
             {/* Always mounted, so each stage is announced as it starts. */}
             <span role="status">
@@ -1307,228 +1426,157 @@ export function ExportModal() {
                   <span>{said ? said.hint : 'The dialog stays open until it finishes.'}</span>
                 </>
               )}
+              {publishSaid && (
+                <>
+                  <strong>{publishSaid.title}</strong>
+                  <span>{publishSaid.hint}</span>
+                </>
+              )}
             </span>
             {/* Outside the announcements, which would otherwise come page by page: read when the banner is read. */}
             {busy && said?.count && <span className="export-progress-count">{said.count}</span>}
+            {publishSaid?.count && <span className="export-progress-count">{publishSaid.count}</span>}
           </span>
         </div>
-        {/* Always mounted, so a canceled export is announced (#1891); the options below are as they were, to export again. */}
-        <p className="export-cancelled" role="status" data-testid="export-cancelled">
-          {!busy && !!cancelled && (
-            <>
-              <Info aria-hidden /> <span>{cancelled}</span>
-            </>
+        {/* What stops the website, or should be seen to before it goes out, whichever way it goes: shared by both tabs. A
+            website export's success lists what is left to fix itself, in its own place. */}
+        {!(tab === 'files' && succeeded) && (
+          <div className="publish-readiness" data-testid="publish-readiness">
+          {/* A state, not a fault: read-only or the AI at work, said as every dialog says it; `availability` announces the change. */}
+          {readOnly ? (
+            <BlockedNote block={readOnlyBlock({ readOnly: { reason: readOnlyReason } })!} id="export-blocked-read-only" live={false} className="export-blocker" />
+          ) : (
+            aiBusy && <BlockedNote block={{ kind: 'ai', text: aiNote }} id="export-blocked-ai" live={false} className="export-blocker" />
           )}
-        </p>
-        {shown && (
-          // A failure and its report read as one card; the report stays outside the alert itself.
-          <div className={shown.ok ? 'export-outcome' : 'export-outcome export-failure'}>
-            <div ref={resultRef} tabIndex={-1} className={`scope-note export-result ${shown.ok ? 'shared' : 'danger'}`} role={shown.ok ? 'status' : 'alert'} data-report={shown.report} aria-describedby={shown.ok && shown.hosting ? hostingId : undefined}>
-              {shown.ok ? <CircleCheck /> : <CircleAlert />}
+          {heldBack && (
+            <div className="scope-note danger export-blocker">
+              <CircleAlert />
+              <span className="export-note-body export-blocker-text" id="export-blocked-conflict">
+                <strong>Both exports are unavailable.</strong>
+                <span>
+                  {conflictText}
+                  {aiBusy && ' You can open Project health once the AI finishes.'}
+                </span>
+              </span>
+              {!aiBusy && !locked && (
+                <button className="btn btn-sm btn-primary" aria-describedby="export-blocked-conflict" onClick={() => setState({ modal: { kind: 'health' } })}>
+                  Open project health
+                </button>
+              )}
+            </div>
+          )}
+          {toolsSettingUp && (
+            <div className="scope-note info export-blocker" data-testid="export-blocked-tools">
+              <Info aria-hidden />
+              <span className="export-note-body export-blocker-text" id="export-blocked-tools">
+                {/* With something else in the way too, its own note says what else waits. */}
+                {blocked || draftLinks.length > 0 ? TOOLS_NOTE_SHORT : TOOLS_NOTE}
+              </span>
+            </div>
+          )}
+          {serverEndpoints.length > 0 && (
+            <div className="scope-note info export-blocker" data-testid="export-server-endpoints" data-developer-mode={developerMode || undefined}>
+              <TriangleAlert aria-hidden />
               <div className="export-note-body">
-                <strong>{shown.message}</strong>
-                {/* The export holds the project as it was when it started: an edit saved since, by the author or a
-                    collaborator, is said here, before anything else, with the way to an export that has it (#1892). */}
-                {shown.ok && shown.laterEdits && (
-                  <span className="export-note-line warn" data-testid="export-later-edits">
-                    <TriangleAlert aria-hidden />
-                    <strong>Later edits are missing.</strong> Changes saved while the website was being built aren’t in these files.{' '}
-                    <button ref={laterButton} type="button" className="link-btn export-health-go" disabled={locked || websiteUnavailable} onClick={() => void run('static', 'later')}>
-                      Export updated website
-                      <ChevronRight size={13} aria-hidden />
+                <span className="export-blocker-text" id="export-server-endpoints-summary">
+                  <strong>{serverEndpoints.length === 1 ? 'An API endpoint may need a server.' : `${serverEndpoints.length} API endpoints may need a server.`}</strong>{' '}
+                  <span>
+                    {listEndpointRoutes(serverEndpoints)} {serverEndpoints.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so building a static website stops at {serverEndpoints.length === 1 ? 'it' : 'them'} unless a prerendered page fetches {serverEndpoints.length === 1 ? 'it' : 'them'}. Choose Node.js server under Deployment, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
+                  </span>
+                </span>
+                <span className="export-blocker-actions">
+                  {STATIC_ENDPOINT_FIXES.map((d, i) => (
+                    <button key={i} type="button" className="btn btn-sm" disabled={locked} aria-describedby="export-server-endpoints-summary" onClick={() => openEditorDestination(d)}>
+                      {fixLabel(d, getState())}
                     </button>
-                  </span>
-                )}
-                {/* On success the newest recent export, directly below, already shows this path. */}
-                {shown.path && recent[0]?.path !== shown.path && <ExportPath path={shown.path} />}
-                {/* What the browser check left to do, apart from what was delivered (#1890). */}
-                {shownCheck && (
-                  <span className={`export-note-line export-browser-check-line${browserCheckOpen(shownCheck) ? ' warn' : ''}`} data-testid="export-browser-check-status">
-                    {browserCheckOpen(shownCheck) && <TriangleAlert aria-hidden />}
-                    <strong>{browserCheckHeadline(shownCheck)}</strong>
-                  </span>
-                )}
-                {/* What is still to check, in Project health's words and weights: the sample contact details keep their
-                    warning glyph, and each line in Project health leads there. */}
-                {shown.ok &&
-                  shown.fixesListed?.map((line, i) => (
-                    <span className={`export-note-line${line.kind === 'contacts' ? ' warn' : ''}`} key={`listed-${i}`}>
-                      {line.kind === 'contacts' && (
-                        <>
-                          <TriangleAlert aria-hidden />
-                          <strong>Visitors can’t reach you yet.</strong>{' '}
-                        </>
-                      )}
-                      {line.text}{' '}
-                      <button
-                        type="button"
-                        className="link-btn export-health-go"
-                        onClick={() => (line.kind === 'contacts' ? backToOptions(true) : setState({ modal: line.kind === 'samples' ? { kind: 'health', section: 'samples' } : line.kind === 'seo' ? { kind: 'health', section: 'seo' } : { kind: 'health' } }))}
-                      >
-                        {line.kind === 'contacts' ? 'Review contact details' : line.kind === 'samples' ? 'Review sample content' : 'Review'}
-                        <ChevronRight size={13} aria-hidden />
-                      </button>
-                    </span>
                   ))}
-                {notesInRow ? (
-                  <span>{shown.warnings.length === 1 ? '1 note to review below.' : `${shown.warnings.length} notes to review below.`}</span>
-                ) : nothingToFix({ ...shown, browserCheck: shownCheck }) ? (
-                  <span className="export-clean">Nothing to fix.</span>
-                ) : (
-                  shown.warnings.map((w, i) => (
-                    <span className="export-note-line" key={i}>
-                      {w}
-                    </span>
-                  ))
-                )}
-                {!shown.ok && shown.details && <span className="export-note-next">{shown.message === UNEXPECTED_FAILURE || shown.message === BUILD_FAILED_UNPLACED ? 'Try exporting again. If it keeps failing, use Copy details and send the report to your developer or support.' : shown.fixes?.length ? 'If you can’t fix it, use Copy details and send the report to your developer or support.' : 'Check the page or component named above in the editor, then export again. If you can’t fix it, use Copy details and send the report to your developer or support.'}</span>}
+                </span>
               </div>
             </div>
-            {/* Outside the status: what the check left to do, to copy or check again, without the result announcing itself again. */}
-            {shownCheck && <BrowserCheckPages key={shownCheck.id} check={shownCheck} record={shownRecord} disabled={locked} />}
-            {/* Guidance for the host, not a note about the website: it is never counted among the notes to review. */}
-            {shown.ok && shown.hosting && (
-              <div className="scope-note info export-hosting-guide" id={hostingId} data-testid="export-hosting">
-                <Info aria-hidden />
-                <span className="export-note-body">
-                  <strong>Publishing it</strong>
-                  <span>{shown.hosting}</span>
-                </span>
+          )}
+          {state && draftLinks.length > 0 && (
+            <div className="scope-note danger export-blocker" data-testid="export-draft-links">
+              <CircleAlert />
+              <div className="export-note-body">
+                <div className="export-blocker-head">
+                  <span className="export-blocker-text" id="export-draft-links-summary">
+                    <strong>{draftLinks.length === 1 ? 'A link to a draft stops the website export.' : `${draftLinks.length} links to ${draftTargets === 1 ? 'a draft' : 'drafts'} stop the website export.`}</strong>{' '}
+                    <span>
+                      Change {draftLinks.length === 1 ? 'it' : 'them'}, or publish {draftTargets === 1 ? 'the draft' : 'those drafts'}.{!blocked && (publishedOnly ? ' They stop the editable project with published content only too.' : ' The editable project can still be exported.')}
+                    </span>
+                  </span>
+                  {/* Only a folded list has a disclosure, so nothing hidden can take focus. It sits before the list it opens. */}
+                  {longLinks && (
+                    <button type="button" className="btn btn-sm export-blocker-toggle" aria-expanded={linksOpen} aria-controls={linksId} aria-describedby="export-draft-links-summary" onClick={() => setLinksOpen(!linksOpen)}>
+                      <ChevronRight size={14} aria-hidden /> Review links to drafts
+                    </button>
+                  )}
+                </div>
+                <ul className="export-draft-links" id={linksId} hidden={longLinks && !linksOpen}>
+                  {draftLinks.map((l, i) => {
+                    const said = describeDraftLink(state, l);
+                    // A link in an entry's text is changed in the writer, where Project health's finding for it leads.
+                    const entry = l.owner.kind === 'entry' ? entryTextDestination(state, l.owner.id) : null;
+                    return (
+                      <li key={i}>
+                        <span className="grow">{said}</span>
+                        {entry ? (
+                          <button className="btn btn-sm" disabled={locked} aria-label={`${destinationLabel(entry)}: ${said}`} aria-describedby="export-draft-links-summary" onClick={() => openEditorDestination(entry)}>
+                            {destinationLabel(entry)}
+                          </button>
+                        ) : (
+                          l.owner.kind !== 'entry' && (
+                            <button className="btn btn-sm" disabled={locked} aria-label={`Open ${said} in the inspector`} aria-describedby="export-draft-links-summary" onClick={() => openDraftLink(l)}>
+                              Open
+                            </button>
+                          )
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
               </div>
-            )}
-            {/* Outside the alert: opening the report or copying it must not make the result announce itself again. The fix,
-                when there is one, leads the row as the dialog's primary action, and is the next stop after the result. */}
-            {!shown.ok && (shown.details ? <BuildDetails text={shown.details} fix={fix} /> : fix && (
-                  <div className="build-details">
-                    <div className="row wrap">{fix}</div>
-                  </div>
-                ))}
+            </div>
+          )}
+          {state && <VisitorReview forms={formNotes} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
+          <EndedNotices notes={noticeNotes} disabled={locked} />
+          {openTasks > 0 && (
+            <p className="export-health" data-testid="export-tasks-summary">
+              <span id="export-tasks-line">{openTasks === 1 ? '1 open task is still on your project to-do list.' : `${openTasks} open tasks are still on your project to-do list.`}</span>
+              <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-tasks-line" onClick={() => (setState({ modal: null }), showProjectTasks(false))}>
+                View tasks
+                <ChevronRight size={13} aria-hidden />
+              </button>
+            </p>
+          )}
+          {health && <HealthSummary notes={health} disabled={locked} />}
+          {plan && pagesText?.long && <PageLists published={plan.published} drafts={plan.drafts} />}
           </div>
         )}
-        {succeeded ? (
-          <>
-            {/* An editable-project export, or an edit saved since a website export's receipt (which says one saved during it). */}
-            {unexported && !shown!.laterEdits && <UnexportedNote changes={unexported} again={!readOnly} />}
-            {history}
-          </>
-        ) : (
-          <>
-            {!shown && !busy && <p className="export-intro">Host it anywhere or hand it to a developer. It runs without SiteOrigin Builder.</p>}
-            {unexported && <UnexportedNote changes={unexported} again={!readOnly} />}
-            {/* A state, not a fault: read-only or the AI at work, said as every dialog says it; `availability` announces the change. */}
-            {readOnly ? (
-              <BlockedNote block={readOnlyBlock({ readOnly: { reason: readOnlyReason } })!} id="export-blocked-read-only" live={false} className="export-blocker" />
-            ) : (
-              aiBusy && <BlockedNote block={{ kind: 'ai', text: aiNote }} id="export-blocked-ai" live={false} className="export-blocker" />
-            )}
-            {heldBack && (
-              <div className="scope-note danger export-blocker">
-                <CircleAlert />
-                <span className="export-note-body export-blocker-text" id="export-blocked-conflict">
-                  <strong>Both exports are unavailable.</strong>
-                  <span>
-                    {conflictText}
-                    {aiBusy && ' You can open Project health once the AI finishes.'}
-                  </span>
-                </span>
-                {!aiBusy && !locked && (
-                  <button className="btn btn-sm btn-primary" aria-describedby="export-blocked-conflict" onClick={() => setState({ modal: { kind: 'health' } })}>
-                    Open project health
-                  </button>
-                )}
-              </div>
-            )}
-            {toolsSettingUp && (
-              <div className="scope-note info export-blocker" data-testid="export-blocked-tools">
-                <Info aria-hidden />
-                <span className="export-note-body export-blocker-text" id="export-blocked-tools">
-                  {/* With something else in the way too, its own note says what else waits. */}
-                  {blocked || draftLinks.length > 0 ? TOOLS_NOTE_SHORT : TOOLS_NOTE}
-                </span>
-              </div>
-            )}
-            {!succeeded && serverEndpoints.length > 0 && (
-              <div className="scope-note info export-blocker" data-testid="export-server-endpoints" data-developer-mode={developerMode || undefined}>
-                <TriangleAlert aria-hidden />
-                <div className="export-note-body">
-                  <span className="export-blocker-text" id="export-server-endpoints-summary">
-                    <strong>{serverEndpoints.length === 1 ? 'An API endpoint may need a server.' : `${serverEndpoints.length} API endpoints may need a server.`}</strong>{' '}
-                    <span>
-                      {listEndpointRoutes(serverEndpoints)} {serverEndpoints.length === 1 ? 'isn’t' : 'aren’t'} set to prerender, so building a static website stops at {serverEndpoints.length === 1 ? 'it' : 'them'} unless a prerendered page fetches {serverEndpoints.length === 1 ? 'it' : 'them'}. Choose Node.js server under Deployment, or add <code>export const prerender = true</code> to an endpoint that answers the same every time.
-                    </span>
-                  </span>
-                  <span className="export-blocker-actions">
-                    {STATIC_ENDPOINT_FIXES.map((d, i) => (
-                      <button key={i} type="button" className="btn btn-sm" disabled={locked} aria-describedby="export-server-endpoints-summary" onClick={() => openEditorDestination(d)}>
-                        {fixLabel(d, getState())}
-                      </button>
-                    ))}
-                  </span>
-                </div>
-              </div>
-            )}
-            {state && draftLinks.length > 0 && (
-              <div className="scope-note danger export-blocker" data-testid="export-draft-links">
-                <CircleAlert />
-                <div className="export-note-body">
-                  <div className="export-blocker-head">
-                    <span className="export-blocker-text" id="export-draft-links-summary">
-                      <strong>{draftLinks.length === 1 ? 'A link to a draft stops the website export.' : `${draftLinks.length} links to ${draftTargets === 1 ? 'a draft' : 'drafts'} stop the website export.`}</strong>{' '}
-                      <span>
-                        Change {draftLinks.length === 1 ? 'it' : 'them'}, or publish {draftTargets === 1 ? 'the draft' : 'those drafts'}.{!blocked && (publishedOnly ? ' They stop the editable project with published content only too.' : ' The editable project can still be exported.')}
-                      </span>
-                    </span>
-                    {/* Only a folded list has a disclosure, so nothing hidden can take focus. It sits before the list it opens. */}
-                    {longLinks && (
-                      <button type="button" className="btn btn-sm export-blocker-toggle" aria-expanded={linksOpen} aria-controls={linksId} aria-describedby="export-draft-links-summary" onClick={() => setLinksOpen(!linksOpen)}>
-                        <ChevronRight size={14} aria-hidden /> Review links to drafts
-                      </button>
-                    )}
-                  </div>
-                  <ul className="export-draft-links" id={linksId} hidden={longLinks && !linksOpen}>
-                    {draftLinks.map((l, i) => {
-                      const said = describeDraftLink(state, l);
-                      // A link in an entry's text is changed in the writer, where Project health's finding for it leads.
-                      const entry = l.owner.kind === 'entry' ? entryTextDestination(state, l.owner.id) : null;
-                      return (
-                        <li key={i}>
-                          <span className="grow">{said}</span>
-                          {entry ? (
-                            <button className="btn btn-sm" disabled={locked} aria-label={`${destinationLabel(entry)}: ${said}`} aria-describedby="export-draft-links-summary" onClick={() => openEditorDestination(entry)}>
-                              {destinationLabel(entry)}
-                            </button>
-                          ) : (
-                            l.owner.kind !== 'entry' && (
-                              <button className="btn btn-sm" disabled={locked} aria-label={`Open ${said} in the inspector`} aria-describedby="export-draft-links-summary" onClick={() => openDraftLink(l)}>
-                                Open
-                              </button>
-                            )
-                          )}
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </div>
-              </div>
-            )}
-            {state && <VisitorReview forms={formNotes} search={searchNote} groups={samplesToReview} kept={samplesKept} disabled={locked} readOnly={readOnly} startOpen={contactsFirst} onSettle={() => firstControl()?.focus()} />}
-            <EndedNotices notes={noticeNotes} disabled={locked} />
-            {openTasks > 0 && (
-              <p className="export-health" data-testid="export-tasks-summary">
-                <span id="export-tasks-line">{openTasks === 1 ? '1 open task is still on your project to-do list.' : `${openTasks} open tasks are still on your project to-do list.`}</span>
-                <button type="button" className="link-btn export-health-go" disabled={locked} aria-describedby="export-tasks-line" onClick={() => (setState({ modal: null }), showProjectTasks(false))}>
-                  View tasks
-                  <ChevronRight size={13} aria-hidden />
-                </button>
-              </p>
-            )}
-            {health && <HealthSummary notes={health} disabled={locked} />}
-            {plan && pagesText?.long && <PageLists published={plan.published} drafts={plan.drafts} />}
-            {history}
-            {state && <ClientReview key={workspaceKey} state={state} startOpen={reviewFirst.current} workspaceKey={workspaceKey} blocked={blocked || toolsSettingUp} readOnly={readOnly} otherBusy={!!busy || !!gitBusy} busy={reviewBusy} onBusy={setReviewBusy} />}
-            {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
-          </>
-        )}
+        <Tabs<PublishTab>
+          value={tab}
+          onChange={chooseTab}
+          label="Publish your website"
+          idBase={tabsId}
+          keepMounted
+          disabled={locked}
+          panelClassName="publish-tab-panel"
+          options={[
+            {
+              value: 'publish',
+              label: 'Publish to web',
+              icon: <Globe size={14} aria-hidden />,
+              // Publishing to a Git repository (#2289) is publishing too: it sits with the hosts.
+              panel: () => (
+                <>
+                  <PublishPanel hosting={hosting} node={node} unavailable={websiteUnavailable} describedBy={websiteBlockedBy} locked={locked} onPublish={publishNow} onShowFiles={() => showTab('files')} publishRef={publishRef} outcomeRef={publishOutcomeRef} />
+                  {state && <GitPublish key={`git-${workspaceKey}`} workspaceKey={workspaceKey} readOnly={readOnly} blocked={blocked} otherBusy={!!busy || !!reviewBusy || hosting.busy} busy={gitBusy} onBusy={setGitBusy} stopper={gitStop} />}
+                </>
+              )
+            },
+            { value: 'files', label: 'Export files', icon: <HardDriveDownload size={14} aria-hidden />, panel: filesPanel }
+          ]}
+        />
       </div>
     </Modal>
   );

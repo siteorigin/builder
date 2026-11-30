@@ -120,7 +120,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await homeGlyphs()).toBe(1);
   });
 
-  it('marks Export while the website has changes its last export left out, keeping its name (#2137)', async () => {
+  it('marks Publish while the website has changes its last export left out, keeping its name (#2137, #2497)', async () => {
     const button = page.locator('.toolbar .export-btn');
     expect(await button.getAttribute('data-unexported')).toBeNull();
     expect(await button.locator('.export-unexported-dot').count()).toBe(0);
@@ -130,9 +130,9 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     });
     expect(await button.getAttribute('data-unexported')).toBe('true');
     expect(await button.locator('.export-unexported-dot').count()).toBe(1);
-    expect(await button.getAttribute('title')).toMatch(/^Website changes not exported yet\. Export your website/);
+    expect(await button.getAttribute('title')).toMatch(/^Website changes not exported yet\. Publish your website/);
     expect(await button.getAttribute('aria-description')).toBe('Website changes not exported yet');
-    expect(await page.getByRole('button', { name: 'Export', exact: true }).count()).toBe(1);
+    expect(await page.getByRole('button', { name: 'Publish', exact: true }).count()).toBe(1);
     await page.evaluate(() => {
       const w = globalThis as unknown as { set: (p: unknown) => void; current: () => Record<string, unknown> };
       w.set({ snapshot: { ...w.current(), unexported: null } });
@@ -140,7 +140,7 @@ describe.skipIf(!browserInstalled)('Toolbar place name (#1110)', { timeout: 60_0
     expect(await button.locator('.export-unexported-dot').count()).toBe(0);
     expect(await button.getAttribute('data-unexported')).toBeNull();
     expect(await button.getAttribute('aria-description')).toBeNull();
-    expect(await button.getAttribute('title')).toMatch(/^Export your website/);
+    expect(await button.getAttribute('title')).toMatch(/^Publish your website/);
   });
 
   it('names what covers a layout: the SEO view, a post previewed, or a component edited everywhere', async () => {

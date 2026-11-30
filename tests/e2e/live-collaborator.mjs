@@ -267,7 +267,7 @@ try {
   // shell never offers it over the host's project: the command says to leave the session first.
   await gw.evaluate(() => window.dispatchEvent(new CustomEvent('builder-command', { detail: 'export' })));
   await gw.locator('.toast', { hasText: 'Leave the live session first' }).waitFor();
-  assert.equal(await gw.getByRole('dialog', { name: /Export/ }).count(), 0, 'no export dialog opens over the host’s project');
+  assert.equal(await gw.getByRole('dialog', { name: 'Publish your website' }).count(), 0, 'no Publish dialog opens over the host’s project');
   const after = await hostSnap();
   assert.equal(after.revision, untouched.revision, 'nothing changed in the host’s project');
   assert.deepEqual(

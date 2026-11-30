@@ -179,7 +179,7 @@ try {
 
   step('principal journey: the website exported to a folder holds both changes');
   await menu('File', 'Export…');
-  await until('ui.context', { dialog: 'Export your website' });
+  await until('ui.context', { dialog: 'Publish your website' });
   await click(editor('radio', 'Folder'));
   await ok('desktop.setAnswers', { answers: [{ dialog: 'open', selection: 'folder', paths: ['exports'] }] });
   await click(editor('button', 'Website files, ready to upload', { exact: false }));
@@ -191,7 +191,7 @@ try {
   assert.ok(named.find.matches.length > 0, 'and the site’s new name');
   // Escape on the dialog itself: untargeted, it would go wherever the dialog has just put the focus (its result), and the
   // dialog's two Close buttons share their name.
-  await ok('ui.press', { key: 'Escape', target: { ref: (await find(editor('dialog', 'Export your website'))).ref } });
+  await ok('ui.press', { key: 'Escape', target: { ref: (await find(editor('dialog', 'Publish your website'))).ref } });
   await until('ui.context', { dialog: null });
 
   step('principal journey: closed and opened again, the project still holds both');

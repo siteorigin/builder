@@ -57,7 +57,7 @@ await win.waitForTimeout(300);
 await shot('35-cmdk.png');
 await win.keyboard.press('Escape');
 await win.locator('.cmdk').waitFor({ state: 'detached' });
-await win.getByRole('button', { name: 'Export', exact: true }).click();
+await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
 await win.locator('.modal').waitFor();
 await shot('36-export.png');
 await win.keyboard.press('Escape');

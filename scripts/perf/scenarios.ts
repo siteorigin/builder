@@ -2421,8 +2421,9 @@ async function websiteExportReady(ctx: ScenarioContext, parent: string): Promise
   const before = await win.evaluate(() => (globalThis as unknown as EditorPage).builder.project.snapshot());
   expect(before, 'no project is open');
   const earlier = new Set(before.recentExports.map((e) => e.path));
-  await win.getByRole('button', { name: 'Export', exact: true }).first().click();
+  await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).first().click();
   const modal = win.locator('.modal');
+  await modal.getByRole('tab', { name: 'Export files' }).click();
   const card = modal.getByRole('button', { name: /Website files, ready to upload/ });
   await card.waitFor({ timeout: 30_000 });
   for (let end = Date.now() + 30_000; (await card.getAttribute('aria-disabled')) === 'true'; ) {

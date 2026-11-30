@@ -286,12 +286,12 @@ export function CommandMenu() {
       { id: 'desktop', label: 'Preview at desktop width', group: 'View', icon: <Monitor />, run: () => setViewport(VIEWPORT_PRESETS.desktop) },
       { id: 'tablet', label: 'Preview at tablet width', group: 'View', icon: <Tablet />, run: () => setViewport(VIEWPORT_PRESETS.tablet) },
       { id: 'phone', label: 'Preview at phone width', group: 'View', icon: <Smartphone />, run: () => setViewport(VIEWPORT_PRESETS.phone) },
-      { id: 'export', kbd: '⌘E', label: 'Export or publish your website…', action: 'Open Export', group: 'Project', icon: <Upload />, run: () => setState({ modal: { kind: 'export' } }) },
+      { id: 'export', kbd: '⌘E', label: 'Publish or export your website…', keywords: 'export publish deploy host upload download zip folder', action: 'Open Publish', group: 'Project', icon: <Upload />, run: () => setState({ modal: { kind: 'export' } }) },
       // Both are the host's own (#1809): a guest in someone else's live session has neither Export nor Share.
       ...(remote
         ? []
         : [
-            { id: 'client-review', label: 'Client review pages…', keywords: 'pictures screenshots capture edition share client', action: 'Open Client review pages in Export', group: 'Project', icon: <FileImage />, run: () => setState({ modal: { kind: 'export', section: 'review' } }) },
+            { id: 'client-review', label: 'Client review pages…', keywords: 'pictures screenshots capture edition share client', action: 'Open Client review pages in Publish', group: 'Project', icon: <FileImage />, run: () => setState({ modal: { kind: 'export', section: 'review' } }) },
             // Opened once the menu has closed, so the popover's focus lands in it and not on the dialog going away.
             { id: 'share', label: 'Share a live session…', keywords: 'invite link collaborate guests', action: 'Open Share', group: 'Project', icon: <Radio />, run: () => void requestAnimationFrame(() => setState({ shareOpen: true })) }
           ]),

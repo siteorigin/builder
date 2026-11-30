@@ -12,12 +12,13 @@ import { createProject, eventually, launch, scratch, step, withTimeout } from '.
 const { WORK, SHOTS, cleanup } = scratch('starter-content');
 const { app, win, errors } = await launch(WORK);
 const snapshot = () => win.evaluate(() => window.builder.project.snapshot());
-const exportDialog = win.getByRole('dialog', { name: 'Export your website' });
+const exportDialog = win.getByRole('dialog', { name: 'Publish your website' });
 const find = win.getByRole('dialog', { name: 'Find and replace' });
 const websiteButton = exportDialog.getByRole('button', { name: /Website files, ready to upload/ });
 const openExport = async () => {
   await win.locator('.export-btn').click();
   await exportDialog.waitFor();
+  await exportDialog.getByRole('tab', { name: 'Export files' }).click();
 };
 const closeDialog = async (dialog) => {
   await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();

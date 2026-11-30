@@ -659,7 +659,8 @@ export function Editor() {
       }
       // Joining another computer's session closes this project first; the dialog says so.
       if (cmd === 'join-live') setState({ joinOpen: true });
-      if (cmd === 'export') setState({ modal: { kind: 'export' } });
+      if (cmd === 'publish') setState({ modal: { kind: 'export' } });
+      if (cmd === 'export') setState({ modal: { kind: 'export', tab: 'files' } });
       if (cmd === 'settings') setState({ modal: { kind: 'settings' } });
       // Leaving the project saves what is being typed first (the main process asks; see lib/leave.ts).
       if (cmd === 'close-project') void closeProject();

@@ -2119,7 +2119,7 @@ export const INTERACTIONS: Interaction[] = [
     area: 'export',
     intent: 'Publish the website to a folder',
     start: 'Business site open',
-    routes: ['menu:File > Export…', 'command:export', 'key:e', 'toolbar:Export', 'dialog:Export › Website'],
+    routes: ['menu:File > Export…', 'command:export', 'key:e', 'toolbar:Publish', 'dialog:Publish › Export files', 'dialog:Export › Website'],
     outcome: 'The exported folder holds the site’s pages with the edits made, the published posts and not the draft, the sitemap, and a branded not-found page; focus stays in the dialog while exporting and lands on the result',
     scenario: 'Business starter · none',
     proof: [
@@ -2132,6 +2132,24 @@ export const INTERACTIONS: Interaction[] = [
       { test: 'tests/unit/generator.test.ts', kind: 'unit' }
     ],
     gaps: [{ missing: 'Cmd/Ctrl+E pressed in the editor and Export from the command menu are never used by a test (menu.mjs checks the File menu item’s accelerator)', owner: 'export' }]
+  },
+  {
+    id: 'export.publish',
+    area: 'export',
+    intent: 'Put the website online at its host, straight from the editor',
+    start: 'Business site, a host connected and the site it publishes to chosen',
+    routes: ['toolbar:Publish', 'menu:File > Publish…', 'dialog:Publish › Publish to web', 'dialog:Publish › Publish', 'dialog:Publish › Cancel publish', 'dialog:Publish › Open live site', 'dialog:Publish › Copy URL'],
+    outcome: 'The dialog opens on Publish to web with the readiness checks above both tabs; a publish says its stages, keeps the tabs while it runs, is called off by Escape with nothing gone live, and once the host has it shows the live address to open in the browser or copy, kept for the next opening; a Node.js server opens on Export files and Publish to web says to export it',
+    scenario: 'Business starter · fake Netlify (hosting test hook)',
+    proof: [
+      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'the toolbar reads Publish, and opens the tabbed dialog on Publish to web with no hosting notice' },
+      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a publish says its stages, locks the tabs, and Escape calls it off' },
+      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'published, it shows the live address, to open or copy' },
+      { test: 'tests/e2e/publish.mjs', kind: 'e2e', step: 'a Node.js server opens on Export files, and Publish to web says to export it' },
+      { test: 'tests/unit/export-modal-actions-browser.test.ts', kind: 'unit' },
+      { test: 'tests/unit/hosting-publish.test.ts', kind: 'unit' }
+    ],
+    gaps: [{ missing: 'File > Publish… is never chosen by a test (menu.mjs checks its shortcut)', owner: 'export' }]
   },
   {
     id: 'export.zip',

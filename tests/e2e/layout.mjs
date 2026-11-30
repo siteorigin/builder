@@ -146,7 +146,7 @@ assert.equal(l.height, 700);
 assert.ok(l.side && l.dock, 'both panels are open');
 assert.equal(l.tier, 'compact');
 assertToolbarFits(l, '1100px');
-for (const n of ['Sidebar', /^Undo/, /^Redo/, 'Right panel', 'Edit', 'Preview', 'Desktop', 'Tablet', 'Phone', 'Settings', 'Export']) assert.ok(await button(n).isVisible(), `${n} stays in the toolbar`);
+for (const n of ['Sidebar', /^Undo/, /^Redo/, 'Right panel', 'Edit', 'Preview', 'Desktop', 'Tablet', 'Phone', 'Settings', 'Publish']) assert.ok(await button(n).isVisible(), `${n} stays in the toolbar`);
 assert.ok(await toolbar.locator('.zoom-btn').isVisible(), 'Zoom stays in the toolbar');
 assert.equal(await button('More').count(), 0, 'nothing needs a More menu yet');
 assert.equal(await button('Edit').innerText(), '', 'Edit shows its icon only');
@@ -243,7 +243,7 @@ l = await zoomUi(2, 550);
 assert.ok(l.canvas.width >= 200, `the canvas has room even when zoomed (${l.canvas.width}px)`);
 assert.ok(l.side && !l.dock, 'the sidebar stays open and the right panel gives the canvas room');
 assert.equal(await button('Right panel').getAttribute('aria-pressed'), 'false');
-for (const action of [toolbar.locator('.project-title'), button('Desktop'), button('Export')]) await action.click({ trial: true });
+for (const action of [toolbar.locator('.project-title'), button('Desktop'), button('Publish')]) await action.click({ trial: true });
 await win.screenshot({ path: join(OUT, 'layout-1100-zoom200.png') });
 
 l = await zoomUi(1, 1100);

@@ -948,7 +948,8 @@ const closeDialog = async () => {
   await modal.waitFor({ state: 'detached' });
 };
 for (let open = 0; open < 2; open++) {
-  await win.getByRole('button', { name: 'Export', exact: true }).click();
+  await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
+  await win.getByRole('tab', { name: 'Export files' }).click();
   const items = history.getByRole('listitem');
   await items.first().waitFor();
   assert.equal(await items.count(), recent.length, 'the dialog lists every export');
@@ -1004,7 +1005,8 @@ for (let open = 0; open < 2; open++) {
 }
 
 step('issue 212: an export made in the dialog joins the list at once');
-await win.getByRole('button', { name: 'Export', exact: true }).click();
+await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
+await win.getByRole('tab', { name: 'Export files' }).click();
 await intoFolder();
 await modal.getByRole('button', { name: /^Editable project/ }).click();
 await modal.getByRole('status').filter({ hasText: 'Source project exported.' }).waitFor({ timeout: 120000 });
@@ -1014,7 +1016,8 @@ assert.ok((await history.getByRole('listitem').first().innerText()).includes(sou
 await closeDialog();
 
 step('issue 55: keyboard focus stays in the dialog while exporting and lands on the result');
-await win.getByRole('button', { name: 'Export', exact: true }).click();
+await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
+await win.getByRole('tab', { name: 'Export files' }).click();
 const siteButton = modal.getByRole('button', { name: /Website files, ready to upload/ });
 await intoFolder();
 await siteButton.focus();
@@ -1154,7 +1157,8 @@ step('#817, #884: a site exports with nothing to fix only once the dialog lists 
     empty
   );
   assert.equal(publicUrl.ok, true, `the public URL is set: ${publicUrl.error?.message}`);
-  await win.getByRole('button', { name: 'Export', exact: true }).click();
+  await win.locator('.toolbar').getByRole('button', { name: 'Publish', exact: true }).click();
+  await win.getByRole('tab', { name: 'Export files' }).click();
   const dialog = win.locator('.modal');
   const outcome = dialog.locator('.export-result');
   // #884: what the dialog lists to fix before the export is said with its result, never contradicted by "Nothing to fix."

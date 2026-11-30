@@ -546,12 +546,12 @@ export function Toolbar() {
             <ShareControl compact={tier !== 'full'} />
             <button
               className="btn btn-primary btn-sm export-btn"
-              title={unexported ? `Website changes not exported yet. Export your website (${keys('⌘E')})` : `Export your website (${keys('⌘E')})`}
+              title={unexported ? `Website changes not exported yet. Publish your website (${keys('⌘E')})` : `Publish your website (${keys('⌘E')})`}
               aria-description={unexported ? 'Website changes not exported yet' : undefined}
               data-unexported={unexported || undefined}
               onClick={() => setState({ modal: { kind: 'export' } })}
             >
-              <Upload /> Export
+              <Upload /> Publish
               {unexported && <span className="export-unexported-dot" aria-hidden />}
             </button>
           </>

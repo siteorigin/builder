@@ -346,7 +346,7 @@ await pause(1200);
 
 // ---- 4. Export ----
 {
-  const dialog = win.getByRole('dialog', { name: 'Export your website' });
+  const dialog = win.getByRole('dialog', { name: 'Publish your website' });
   const openExport = async () => {
     await win.locator('.export-btn').click();
     await dialog.waitFor({ timeout: 5000 });

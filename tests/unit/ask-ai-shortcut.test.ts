@@ -97,14 +97,14 @@ describe('Ask AI shortcut binding (#750)', () => {
     expect(shortcutConflict('Mod+Z', 'win32')).toMatch(/Undo/);
     expect(shortcutConflict('Mod+Shift+Z', 'linux')).toMatch(/Redo/);
     expect(shortcutConflict('Mod+S', 'darwin')).toMatch(/Save/);
-    // Duplicate, Export and the command menu take their key with Shift held too.
+    // Duplicate, Publish and the command menu take their key with Shift held too.
     expect(shortcutConflict('Mod+Shift+D', 'darwin')).toMatch(/Duplicate/);
     expect(shortcutConflict('Mod+Shift+K', 'darwin')).toMatch(/command menu/);
     expect(shortcutConflict('Mod+Shift+G', 'darwin')).toMatch(/Ungroup/);
     expect(shortcutConflict('Mod+Shift+F', 'darwin')).toMatch(/Find and replace/);
     expect(shortcutConflict('Mod+B', 'darwin')).toMatch(/Bold/);
     expect(shortcutConflict('Mod+A', 'darwin')).toMatch(/Select all/);
-    expect(shortcutConflict('Mod+Shift+E', 'win32')).toMatch(/Export/);
+    expect(shortcutConflict('Mod+Shift+E', 'win32')).toMatch(/Publish/);
     expect(shortcutConflict('Mod+Shift+U', 'darwin')).toMatch(/Redo Selection/);
     expect(shortcutConflict('Mod+Shift+U', 'linux')).toMatch(/Unicode/);
     expect(shortcutConflict('Mod+Shift+U', 'win32')).toBeNull();
