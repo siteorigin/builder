@@ -42,22 +42,34 @@ async function clientNodesReady(html: string, pageUrl: URL, request: typeof fetc
  * Wait until the preview has API endpoint `route`, whose module exports `methods`, in its route list (#2234):
  * SvelteKit takes a new route file a moment after Vite does. Asked with OPTIONS, which runs none of the endpoint's
  * handlers: SvelteKit answers it for an endpoint without one with 405 and the methods it has, which no hook, page or
- * missing route answers with. True once it does, false when `timeoutMs` pass first or `live` says to stop.
+ * missing route answers with. True once it does, false when `timeoutMs` pass first, `live` says to stop, or OPTIONS
+ * tells nothing apart here (then after `settleMs`).
  */
 export async function waitForEndpointRoute(
   address: string,
   route: string,
   methods: string[],
-  opts: { request?: typeof fetch; timeoutMs?: number; live?: () => boolean } = {}
+  opts: { request?: typeof fetch; timeoutMs?: number; settleMs?: number; live?: () => boolean } = {}
 ): Promise<boolean> {
-  const { request = fetch, timeoutMs = 5_000, live = () => true } = opts;
+  const { request = fetch, timeoutMs = 5_000, settleMs = 400, live = () => true } = opts;
   const url = new URL(route, address);
   const deadline = Date.now() + timeoutMs;
   const handled = methods.some((m) => m === 'OPTIONS' || m === 'fallback');
+  const ask = async (at: URL) => {
+    const response = await request(at, { method: 'OPTIONS', redirect: 'manual', signal: AbortSignal.timeout(2_000) });
+    await response.body?.cancel().catch(() => undefined);
+    return response;
+  };
+  // A project hook that answers OPTIONS everywhere (CORS, say) says nothing of which routes there are: the moment
+  // SvelteKit takes to list a new route (a 100 ms debounce, then the list made again) is waited out instead.
+  const missing = await ask(new URL(`${route.replace(/\/+$/, '')}/so-route-check-${Math.random().toString(36).slice(2)}`, address)).catch(() => null);
+  if (missing && missing.status !== 404) {
+    await new Promise((resolve) => setTimeout(resolve, settleMs));
+    return false;
+  }
   while (live()) {
     try {
-      const response = await request(url, { method: 'OPTIONS', redirect: 'manual', signal: AbortSignal.timeout(2_000) });
-      await response.body?.cancel().catch(() => undefined);
+      const response = await ask(url);
       const allowed = new Set((response.headers.get('allow') ?? '').split(',').map((m) => m.trim().toUpperCase()));
       // An endpoint with its own OPTIONS (or fallback) handler answers it itself: anything but not found will do.
       if (handled ? response.status !== 404 : response.status === 405 && methods.every((m) => allowed.has(m))) return true;

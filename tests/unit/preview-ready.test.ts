@@ -79,27 +79,40 @@ describe('a page whose code component threw while it rendered (#1526)', () => {
 
 describe('a new API endpoint in the preview’s route list (#2234)', () => {
   const answer = (status: number, allow?: string) => new Response(null, { status, headers: allow ? { allow } : {} });
+  /** Answers an address no route has with `missing`, and the route with `answers` in turn. */
+  const preview = (answers: Response[], missing = 404) =>
+    vi.fn(async (url: URL) => (String(url).includes('/so-route-check-') ? answer(missing) : answers.shift()!)) as unknown as typeof fetch & ReturnType<typeof vi.fn>;
+  const routeCalls = (request: ReturnType<typeof vi.fn>) => request.mock.calls.filter(([url]) => !String(url).includes('/so-route-check-'));
 
-  it('waits for SvelteKit’s 405 naming the endpoint’s methods, past not found, a hook’s answer or another route’s methods', async () => {
-    const answers = [answer(404), answer(204), answer(405, 'GET, HEAD'), answer(405, 'GET, HEAD, POST')];
-    const request = vi.fn(async () => answers.shift()!) as unknown as typeof fetch;
+  it('waits for SvelteKit’s 405 naming the endpoint’s methods, past not found, a page’s answer or another route’s methods', async () => {
+    const request = preview([answer(404), answer(204), answer(405, 'GET, HEAD'), answer(405, 'HEAD, POST'), answer(405, 'GET, HEAD, POST')]);
     expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/search', ['GET', 'POST'], { request })).toBe(true);
-    expect(request).toHaveBeenCalledTimes(4);
-    expect(vi.mocked(request).mock.calls[0]).toEqual([new URL('http://127.0.0.1:12345/api/search'), expect.objectContaining({ method: 'OPTIONS', redirect: 'manual' })]);
+    expect(routeCalls(request)).toHaveLength(5);
+    expect(routeCalls(request)[0]).toEqual([new URL('http://127.0.0.1:12345/api/search'), expect.objectContaining({ method: 'OPTIONS', redirect: 'manual' })]);
   });
 
-  it('takes any answer but not found from an endpoint that answers OPTIONS itself', async () => {
-    const answers = [answer(404), answer(200)];
-    const request = vi.fn(async () => answers.shift()!) as unknown as typeof fetch;
-    expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/cors', ['GET', 'OPTIONS'], { request })).toBe(true);
-    expect(request).toHaveBeenCalledTimes(2);
+  it('takes any answer but not found from an endpoint that answers OPTIONS itself, or has a fallback', async () => {
+    for (const own of ['OPTIONS', 'fallback']) {
+      const request = preview([answer(404), answer(200)]);
+      expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/cors', ['GET', own], { request })).toBe(true);
+      expect(routeCalls(request)).toHaveLength(2);
+    }
   });
 
-  it('gives up when the time is up, or at once when told to stop', async () => {
-    const request = vi.fn(async () => answer(404)) as unknown as typeof fetch;
+  it('waits a moment instead where a hook answers OPTIONS everywhere, so the answer tells no route apart', async () => {
+    const request = preview([], 204);
+    const started = Date.now();
+    expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/search', ['GET'], { request, settleMs: 50 })).toBe(false);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(45);
+    expect(routeCalls(request)).toHaveLength(0);
+  });
+
+  it('gives up when the time is up, or as soon as it is told to stop', async () => {
+    const request = preview([answer(404), answer(404), answer(404)]);
     expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/search', ['GET'], { request, timeoutMs: 0 })).toBe(false);
-    expect(request).toHaveBeenCalledTimes(1);
-    expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/search', ['GET'], { request, live: () => false })).toBe(false);
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(routeCalls(request)).toHaveLength(1);
+    let rounds = 0;
+    expect(await waitForEndpointRoute('http://127.0.0.1:12345', '/api/search', ['GET'], { request, live: () => rounds++ < 1 })).toBe(false);
+    expect(routeCalls(request)).toHaveLength(2);
   });
 });

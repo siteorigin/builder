@@ -5665,8 +5665,8 @@ export class Controller {
           try {
             await change();
           } catch (e) {
-            // Stopped part way: what it left on disk is handed over too.
-            broke = true;
+            // Stopped part way: what it left on disk is handed over too (a file that was there already is not its).
+            broke = (e as NodeJS.ErrnoException).code !== 'EEXIST';
             throw e;
           }
         })
@@ -5682,8 +5682,9 @@ export class Controller {
     } else this.notifyPreview(s.revision);
     const dev = this.dev;
     if (!(await this.previewPublished(s.revision, 10_000)) || !route || this.session !== s || this.dev !== dev || dev?.status.state !== 'ready') return r;
-    const preview = loopbackPreview(dev.url);
-    if (preview) await waitForEndpointRoute(`http://127.0.0.1:${preview.port}`, route, r.endpoint.methods, { live: () => this.session === s && this.dev === dev && !this.closing });
+    const at = dev.url;
+    const preview = loopbackPreview(at);
+    if (preview) await waitForEndpointRoute(`http://127.0.0.1:${preview.port}`, route, r.endpoint.methods, { live: () => this.session === s && this.dev === dev && dev.url === at && !this.closing });
     return r;
   }
 

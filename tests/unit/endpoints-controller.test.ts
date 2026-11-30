@@ -106,16 +106,20 @@ describe('the Endpoints panel', () => {
     const { c, dir, opening } = await opened();
     const file = 'src/routes/api/search/+server.ts';
     const events: string[] = [];
-    // SvelteKit has the new route only a moment after Vite reports the files published. Until then the project's own
-    // hook answers OPTIONS (204), which says nothing of the route; then SvelteKit answers 405 with the endpoint's methods.
+    // SvelteKit has the new route only a moment after Vite reports the files published: until then it is not found,
+    // then SvelteKit answers OPTIONS with 405 and the endpoint's methods. An address no route has is never found.
     let routed = false;
     const asked: string[] = [];
     const server = createServer((req, res) => {
+      if (req.url?.startsWith('/api/search/so-route-check-')) {
+        res.statusCode = 404;
+        return void res.end();
+      }
       asked.push(`${req.method} ${req.url}`);
       if (routed && req.url === '/api/search') {
         res.statusCode = 405;
         res.setHeader('allow', 'GET, HEAD, POST');
-      } else res.statusCode = 204;
+      } else res.statusCode = 404;
       events.push(`probe ${res.statusCode}`);
       res.end();
     });
@@ -158,10 +162,10 @@ describe('the Endpoints panel', () => {
       const made = await c.createEndpoint('/api/search', 'ts', opening);
       expect(made).toMatchObject({ ok: true, endpoint: { file } });
       expect(events.slice(0, 4)).toEqual(['hold before the file', `release ${file} after the file`, 'revision', 'published']);
-      // The route is asked for only once the preview has the files, and waited for past the hook's answers.
+      // The route is asked for only once the preview has the files, and waited for while it is not found.
       const probes = events.slice(4, -2);
       expect(probes.length).toBeGreaterThan(0);
-      expect(new Set(probes)).toEqual(new Set(['probe 204']));
+      expect(new Set(probes)).toEqual(new Set(['probe 404']));
       expect(events.slice(-2)).toEqual(['routed', 'probe 405']);
       // Asked without running the endpoint's own handlers.
       expect(new Set(asked)).toEqual(new Set(['OPTIONS /api/search']));
