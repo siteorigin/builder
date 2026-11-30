@@ -225,13 +225,13 @@ function oggPage(buf: Buffer, at: number): { granule: bigint; serial: number; da
 }
 
 /** How a stream's samples are counted: its rate, and the samples Opus pads its start with. */
-type OggStream = { rate: number; skip: number; granule: bigint } | 'theora' | 'other';
+type OggStream = { codec: 'vorbis' | 'opus'; rate: number; skip: number; granule: bigint } | 'theora' | 'other';
 
 /** What a stream's first packet says it is. */
 function oggStream(head: Buffer): OggStream {
-  if (head.length >= 16 && head[0] === 1 && head.toString('latin1', 1, 7) === 'vorbis') return { rate: head.readUInt32LE(12), skip: 0, granule: 0n };
+  if (head.length >= 16 && head[0] === 1 && head.toString('latin1', 1, 7) === 'vorbis') return { codec: 'vorbis', rate: head.readUInt32LE(12), skip: 0, granule: 0n };
   // Opus always plays at 48 kHz, whatever rate the recording was made at; its first samples are padding.
-  if (head.length >= 19 && head.toString('latin1', 0, 8) === 'OpusHead') return { rate: 48000, skip: head.readUInt16LE(10), granule: 0n };
+  if (head.length >= 19 && head.toString('latin1', 0, 8) === 'OpusHead') return { codec: 'opus', rate: 48000, skip: head.readUInt16LE(10), granule: 0n };
   if (head.length >= 7 && head.toString('latin1', 1, 7) === 'theora') return 'theora';
   return 'other';
 }
@@ -260,6 +260,8 @@ function oggInfo(buf: Buffer, named: 'Ogg' | 'Opus'): AudioInfo {
       const kind = oggStream(buf.subarray(page.data, page.end));
       if (kind === 'theora') return no('it is an Ogg video, although its name says it is a recording. Export its sound as Ogg, MP3 or M4A, then add that.');
       if (kind === 'other') return no('it is not Ogg Vorbis or Opus audio, the kinds of Ogg file browsers play. Export it as Ogg (Vorbis or Opus), MP3 or M4A, then add that.');
+      // A file named .opus is labelled and downloaded as Opus, so a Vorbis recording renamed to it is said for what it is.
+      if (named === 'Opus' && kind.codec !== 'opus') return no('it is Ogg Vorbis audio, although its name says Opus. Rename it to .ogg, then add that.');
       streams.set(page.serial, kind);
     } else {
       const stream = streams.get(page.serial);

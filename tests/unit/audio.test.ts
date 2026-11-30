@@ -252,6 +252,8 @@ describe('importing a recording', () => {
     expect(audioTypeLabel('audio/ogg', 'hymn.ogg')).toBe('Ogg audio');
     expect(await reviewAudioFile(sourceFile('Voice note.opus', data))).toMatchObject({ action: 'import', format: 'Opus audio' });
     await expect(importFile('fake.opus', fixture('tone.mp3'), project)).rejects.toThrow(/^fake\.opus was not imported because it is not an Opus recording, although its name says it is\./);
+    await expect(importFile('renamed.opus', fixture('tone.ogg'), project)).rejects.toThrow(/^renamed\.opus was not imported because it is Ogg Vorbis audio, although its name says Opus\./);
+    expect(audioInfo(fixture('tone-opus.ogg'), 'ogg').ok).toBe(true);
   });
 
   it('refuses a disguised or empty file, and a recording over 25 MB with what to do instead', async () => {
