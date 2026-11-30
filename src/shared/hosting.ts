@@ -152,6 +152,6 @@ export interface HostingPublishRequest {
 export type HostingCancelResult = 'requested' | 'too-late' | 'not-found';
 
 /** What a publish called off says. */
-export const HOSTING_CANCELLED = 'Publishing was canceled before anything was uploaded. The site at the host is unchanged.';
+export const HOSTING_CANCELLED = 'Publishing was canceled before the new version went live. The site at the host is unchanged.';
 /** What a publish called off or cut off during its upload says. */
 export const HOSTING_OUTCOME_UNKNOWN = 'Publishing stopped during the upload, so the host may or may not have the new version. Check the site at the host before publishing again.';

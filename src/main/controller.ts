@@ -57,6 +57,7 @@ import { createRemoteCredentialStore, REMOTE_CREDENTIALS_FILE, RemoteCredentialE
 import { createHostingCredentialStore, HOSTING_CREDENTIALS_FILE, type HostingCredentialStore } from './hosting/credentials';
 import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, writeDeployBinding, type DeployOwner } from './hosting/binding';
 import { HostingError, type HostingProviders } from './hosting/provider';
+import { createVercelAdapter } from './hosting/vercel';
 import { deployBuilt, hostingStageOf } from './hosting/publish';
 import {
   HOSTING_CANCELLED,
@@ -7718,8 +7719,8 @@ export class Controller {
   // Publishing straight to a hosting provider (#2492)
   // -------------------------------------------------------------------------
 
-  /** The providers' adapters (main/hosting/provider.ts): none until each provider's lands; tests give fakes. */
-  hostingProviders: HostingProviders = {};
+  /** The providers' adapters (main/hosting/provider.ts), as each provider's lands; tests give fakes. */
+  hostingProviders: HostingProviders = { vercel: createVercelAdapter() };
 
   /** The providers' API tokens: the user's own file in the app's data folder, never a project. */
   hostingCredentials: HostingCredentialStore = createHostingCredentialStore(() => join(app.getPath('userData'), HOSTING_CREDENTIALS_FILE));

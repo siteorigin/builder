@@ -242,6 +242,12 @@ describe('connecting to a hosting provider', () => {
     expect(await c.hostingSetBinding(null)).toEqual({ ok: true, binding: null });
     expect(existsSync(join(dir, DEPLOY_STATE_FILE))).toBe(false);
   });
+
+  it('has Vercel’s own adapter, available to connect to', async () => {
+    const c = new Controller(() => null);
+    expect(c.hostingProviders.vercel?.id).toBe('vercel');
+    expect(await c.hostingStatus()).toMatchObject({ ok: true, connections: expect.arrayContaining([{ provider: 'vercel', available: true, connected: false }]) });
+  });
 });
 
 describe('publishing straight to a host', () => {
@@ -370,7 +376,7 @@ describe('publishing straight to a host', () => {
     expect(await c.hostingDisconnect('netlify')).toMatchObject({ ok: false, code: 'busy' });
     expect(c.hostingCancel('other')).toBe('not-found');
     expect(c.hostingCancel('p1')).toBe('requested');
-    expect(await run).toEqual({ ok: false, code: 'cancelled', message: 'Publishing was canceled before anything was uploaded. The site at the host is unchanged.', warnings: [] });
+    expect(await run).toEqual({ ok: false, code: 'cancelled', message: 'Publishing was canceled before the new version went live. The site at the host is unchanged.', warnings: [] });
     expect(host.deploys).toEqual([]);
     expect(await c.hostingBinding()).toEqual({ ok: true, binding });
     expect(c.hostingCancel('p1')).toBe('not-found');
