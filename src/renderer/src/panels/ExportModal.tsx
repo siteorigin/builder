@@ -636,14 +636,18 @@ function fixLabel(d: EditorDestination, s: State): string {
  * site set to run as a server too, as Publish to web says why Static site is unavailable for it (#2525). Empty until
  * the answer comes.
  */
-function useStaticExportEndpoints(opening: string | undefined): { routes: string[]; check: () => Promise<string[] | null>; show: (routes: string[]) => void } {
+function useStaticExportEndpoints(opening: string | undefined): { routes: string[]; check: (opts?: { strict?: boolean }) => Promise<string[] | null>; show: (routes: string[]) => void } {
   const [found, setFound] = useState<{ opening: string; routes: string[] } | null>(null);
   // Each scan's number: an answer to one asked before a later scan is dropped, so a slow one never overwrites a newer one.
   const asked = useRef(0);
   const live = useRef(opening);
   live.current = opening;
-  /** Ask the main process now, keeping and returning its answer; null when it could not say, or is no longer wanted. */
-  const check = useCallback(async (): Promise<string[] | null> => {
+  /**
+   * Ask the main process now, keeping and returning its answer; null when it could not say, or is no longer wanted.
+   * `strict`: null too for an answer that could not look everywhere, or that a later scan has overtaken (one choosing
+   * Static site goes only on a whole, current answer).
+   */
+  const check = useCallback(async ({ strict = false }: { strict?: boolean } = {}): Promise<string[] | null> => {
     const at = live.current;
     if (!at) return [];
     const n = ++asked.current;
@@ -652,6 +656,10 @@ function useStaticExportEndpoints(opening: string | undefined): { routes: string
       .catch(() => null);
     if (live.current !== at || r?.ok !== true || !Array.isArray(r.routes)) return null;
     const routes = r.routes.filter((x): x is string => typeof x === 'string');
+    if (strict && (r.complete !== true || n !== asked.current)) {
+      if (n === asked.current) setFound({ opening: at, routes });
+      return null;
+    }
     // Shown only when no later scan was asked for since; the answer still goes to whoever asked (an export waiting on it).
     if (n === asked.current) setFound({ opening: at, routes });
     return routes;
@@ -919,7 +927,7 @@ export function ExportModal() {
   }, [busy, result]);
   /** `from`: the receipt's Export updated website, which the receipt keeps when its picker is cancelled. */
   const run = async (kind: ExportKind, from?: 'later') => {
-    if (busy || sideBusy || hosting.busy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp)) || (kind === 'source' && publishedOnly && draftLinks.length)) return;
+    if (busy || sideBusy || hosting.busy || blocked || (kind === 'static' && (draftLinks.length || toolsSettingUp || modeSaving)) || (kind === 'source' && publishedOnly && draftLinks.length)) return;
     setBusy(kind);
     setCancelled('');
     const job = kind === 'static' ? { id: newRunId(), asked: false, stopAsked: false } : null;
@@ -1064,16 +1072,18 @@ export function ExportModal() {
     // Static site stays unavailable while an endpoint of the site's own needs a server: asked afresh before it is
     // chosen, so a scan still on its way (or one that failed) never lets it through.
     if (next === 'static' && staticRoutes.length) return;
+    // The dialog it was chosen in: one closed (or closed and opened again) while its scan ran changes nothing.
+    const dialog = getState().modal;
     setModeSaving(true);
     try {
       if (next === 'static') {
-        const now = await checkServerEndpoints();
+        const now = await checkServerEndpoints({ strict: true });
         if (now === null || now.length) return;
       }
-      // Applied only to the project as the author saw it: an undo or another window's change meanwhile refuses it.
       const at = getState().snapshot;
-      if (!at || at.workspaceKey !== snap.workspaceKey || publishModeOf(at) === next) return;
-      await applyOps([{ type: 'site.update', deployTarget: next === 'full' ? 'node' : 'static' }], next === 'full' ? 'Publish as a full site' : 'Publish as a static site', undefined, at.revision);
+      if (getState().modal !== dialog || !at || at.workspaceKey !== snap.workspaceKey || publishModeOf(at) === next) return;
+      // Applied only to the project as the author saw it when choosing: an undo, or another window's change, since refuses it.
+      await applyOps([{ type: 'site.update', deployTarget: next === 'full' ? 'node' : 'static' }], next === 'full' ? 'Publish as a full site' : 'Publish as a static site', undefined, snap.revision);
     } finally {
       setModeSaving(false);
     }

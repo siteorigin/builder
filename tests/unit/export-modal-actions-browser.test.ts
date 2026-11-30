@@ -302,7 +302,7 @@ const HOSTING_BRIDGE = `
     : key === 'staticExportEndpoints' ? async () => {
         // Held while window.__scanHeld, each scan answering once window.__releaseScans() is called.
         if (window.__scanHeld) await new Promise((r) => (window.__scansHeld = [...(window.__scansHeld ?? []), r]));
-        return { ok: true, routes: window.__routes ?? [], complete: true };
+        return { ok: true, routes: window.__routes ?? [], complete: window.__complete ?? true };
       }
     : key === 'apply' ? async (batch, opts) => {
         window.__applied.push({ operations: batch.operations, opening: opts?.opening, label: opts?.label });
@@ -1820,6 +1820,30 @@ describe.skipIf(!browserInstalled)('Publish dialog tabs and Publish to web (#249
     await expect.poll(() => page.getByTestId('publish-static-blocked').count()).toBe(1);
     expect(await page.evaluate('window.__applied.length')).toBe(0);
     expect(await radio('Full site').getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('keeps Full site when the endpoints could not all be read (#2525)', async () => {
+    await open({ state: full(), setup: "window.__complete = false; window.__binding = { ...window.__binding, mode: 'full' };" });
+    await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBeNull();
+    await radio('Static site').click();
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 100)))');
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
+    expect(await radio('Full site').getAttribute('aria-checked')).toBe('true');
+    // Read whole, it changes.
+    await page.evaluate('window.__complete = true');
+    await radio('Static site').click();
+    await expect.poll(() => page.evaluate('window.__applied.length')).toBe(1);
+  });
+
+  it('changes nothing when the dialog closed while Static site was checked (#2525)', async () => {
+    await open({ state: full(), setup: "window.__binding = { ...window.__binding, mode: 'full' };" });
+    await expect.poll(() => radio('Static site').getAttribute('aria-disabled')).toBeNull();
+    await page.evaluate('window.__scanHeld = true');
+    await radio('Static site').click();
+    await page.locator('.modal-foot').getByRole('button', { name: 'Close' }).click();
+    await page.evaluate('window.__releaseScans()');
+    await page.evaluate('new Promise((r) => requestAnimationFrame(() => setTimeout(r, 100)))');
+    expect(await page.evaluate('window.__applied.length')).toBe(0);
   });
 
   it('says it is checking a host before offering Full site there (#2525)', async () => {
