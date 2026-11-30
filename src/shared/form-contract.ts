@@ -44,11 +44,13 @@ export const FORM_PROVIDERS: Array<[string, string]> = [
 export const RESERVED_SOURCE = `	// Names the services or the form itself use; a visible field never takes one of them.
 	const RESERVED = ['_gotcha', 'botcheck', 'bot-field', 'form-name', 'access_key', 'subject', 'from_name', 'redirect'];`;
 export const FIELD_NAME_SOURCE = `	function fieldName(field, i) {
-		const slug = String(field.name || field.label || '')
-			.normalize('NFKC')
-			.toLowerCase()
-			.replace(/[^\\p{L}\\p{M}\\p{N}_]+/gu, '-')
-			.replace(/^-+|-+$/g, '');
+		const slug = (
+			String(field.name || field.label || '')
+				.normalize('NFKC')
+				.toLowerCase()
+				.normalize('NFKC')
+				.match(/(?:[\\p{L}\\p{N}]\\p{M}*|_)+/gu) ?? []
+		).join('-');
 		const name = slug || 'field-' + (i + 1);
 		return RESERVED.includes(name) ? name + '-field' : name;
 	}`;
@@ -325,15 +327,19 @@ function text(value: unknown): string {
 }
 
 /**
- * The words of a name or label joined by `-`: letters and numbers in any script, so a Japanese or Arabic label keeps
- * its words (#2218), with full-width and other compatibility forms folded to their usual ones (`ＥＭＡＩＬ` → `email`).
+ * The words of a name or label joined by `-`: letters and numbers in any script with the marks written on them, so a
+ * Japanese or Hindi label keeps its words (#2218), and full-width and other compatibility forms fold to their usual
+ * ones (`ＥＭＡＩＬ` → `email`). Normalized again after lowercasing, which can leave a letter and its mark apart, so
+ * the key made here is the one the form makes again from it when it is stored as the field's name.
  */
 function slug(text: string): string {
-  return text
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}_]+/gu, '-')
-    .replace(/^-+|-+$/g, '');
+  return (
+    text
+      .normalize('NFKC')
+      .toLowerCase()
+      .normalize('NFKC')
+      .match(/(?:[\p{L}\p{N}]\p{M}*|_)+/gu) ?? []
+  ).join('-');
 }
 
 /** The key the component sends one field's answer under: its `fieldName`, exactly. */
