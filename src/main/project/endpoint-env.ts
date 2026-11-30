@@ -76,14 +76,28 @@ export async function readLocalEnvValue(dir: string, name: string): Promise<stri
     const at = await fs.lstat(abs).catch(() => null);
     if (!st.isFile() || !at?.isFile() || at.ino !== st.ino || at.dev !== st.dev) throw new Error(`${LOCAL_ENV_FILE} is not a plain file in the project, so it is left as it is.`);
     if (st.size > MAX_DOTENV_BYTES) throw new Error(`${LOCAL_ENV_FILE} is too large to read here.`);
-    text = await handle.readFile('utf8');
+    const bytes = await handle.readFile();
+    // Grown since it was looked at: no more is read than a .env may hold.
+    if (bytes.length > MAX_DOTENV_BYTES) throw new Error(`${LOCAL_ENV_FILE} is too large to read here.`);
+    text = bytes.toString('utf8');
   } finally {
     await handle.close();
   }
   if (!dotenvNames(text).includes(name)) return null;
   const parsed = parseEnv(text) as Record<string, string | undefined>;
   const value = Object.prototype.hasOwnProperty.call(parsed, name) ? parsed[name] : undefined;
-  return typeof value === 'string' ? value.replace(/\\\$/g, '$') : null;
+  if (typeof value !== 'string') return null;
+  // A `$` the panel did not escape is dotenv-expand's reference to another variable, which Vite fills in from .env and
+  // the app's own environment: what the site reads here is not this text, and the host would read it as it is.
+  if (/(^|[^\\])\$/.test(value)) throw new LocalEnvReferenceError();
+  return value.replace(/\\\$/g, '$');
+}
+
+/** A .env value made from another variable (`${OTHER}`), which is not sent to a host as it is. */
+export class LocalEnvReferenceError extends Error {
+  constructor() {
+    super('The value is made from another variable.');
+  }
 }
 
 /** Why `change` cannot be made, or null. */

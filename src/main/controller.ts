@@ -173,7 +173,7 @@ import { NOTE_DRAFT_SCHEMA, NOTE_ID_RE, type LiveNote, type LiveNoteResult, type
 import { LiveGuestManager } from './live/guest';
 import { loopbackPreview } from './live/preview-proxy';
 import { createEndpoint, deleteEndpoint, listEndpoints, readEndpoint, saveEndpoint, type EndpointDelete, type EndpointWrite } from './project/endpoints';
-import { changeEndpointVariable, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, type EnvChange } from './project/endpoint-env';
+import { changeEndpointVariable, LocalEnvReferenceError, readDeclaredEnvNames, readEndpointEnvironment, readLocalEnvValue, type EnvChange } from './project/endpoint-env';
 import { sendEndpointRequest, type EndpointRequest, type EndpointResponse } from './runtime/endpoint-request';
 import { endpointAnswers, endpointFileFor, type EndpointFile } from '@shared/endpoints';
 import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE, envNameProblem, envValueProblem, type EndpointEnvironment } from '@shared/endpoint-env';
@@ -7936,12 +7936,15 @@ export class Controller {
   /** The publish to a host under way, one at a time: its ID, how to call it off, and whether it is being recorded. */
   private hostingRun: { id: string; abort: AbortController; provider: HostingProviderId | null; finalizing: boolean } | null = null;
   /**
-   * The variables being set on a host (#2522), by the project they were set from: no publish of that project starts,
-   * and no target is chosen for it, meanwhile. Another project opened since is not held up by one still under way.
+   * The variables being set on a host (#2522), by the project they were set from (its ID, in its folder): no publish
+   * of that project starts, and no target is chosen for it, meanwhile, even once it is closed and opened again. Another
+   * project is not held up by one still under way.
    */
-  private hostingEnvWrites = new Set<{ s: ProjectSession }>();
+  private hostingEnvWrites = new Set<{ owner: DeployOwner }>();
   private settingEnv(s: ProjectSession | null): boolean {
-    return [...this.hostingEnvWrites].some((w) => w.s === s);
+    if (!s) return false;
+    const owner = this.deployOwner(s);
+    return [...this.hostingEnvWrites].some((w) => w.owner.projectId === owner.projectId && w.owner.dir === owner.dir);
   }
   /** Connecting and disconnecting go one after another, so a token checked is the token kept. */
   private hostingQueue: Promise<unknown> = Promise.resolve();
@@ -8430,7 +8433,8 @@ export class Controller {
       if (r.source === 'local') {
         try {
           value = await readLocalEnvValue(at.s.dir, name);
-        } catch {
+        } catch (e) {
+          if (e instanceof LocalEnvReferenceError) return { ok: false, code: 'invalid', message: `${name} in this project’s .env is made from another variable, which the host would not read the same way. Enter its value instead.` };
           return { ok: false, code: 'failed', message: 'The project’s .env could not be read.' };
         }
         if (value === null) return { ok: false, code: 'invalid', message: `${name} has no value in this project’s .env.` };
@@ -8439,7 +8443,7 @@ export class Controller {
       } else value = r.value as string;
       const local = await readEndpointEnvironment(at.s.dir).then((e) => e.variables.some((v) => v.name === name && v.local), () => r.source === 'local');
       // Counted from here until the host answers: no publish starts and no target is chosen meanwhile.
-      const writing = { s: at.s };
+      const writing = { owner: this.deployOwner(at.s) };
       this.hostingEnvWrites.add(writing);
       try {
         // Looked at last under the project's write lock, so a target chosen meanwhile is seen, and the project is still

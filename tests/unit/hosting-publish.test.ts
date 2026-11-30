@@ -635,6 +635,8 @@ describe('publishing a full site (#2522)', () => {
       ['an entry that is not its own', fixtureServerBuilder({ build: (b) => ({ ...b, server: { ...b.server, entries: ['missing.js'] } }) }), { code: 'failed', message: expect.stringContaining('could not be read') }],
       ['an entry list with a hole', fixtureServerBuilder({ build: (b) => ({ ...b, server: { ...b.server, entries: new Array<string>(1) } }) }), { code: 'failed', message: expect.stringContaining('could not be read') }],
       ['server code listed as an asset under another case', fixtureServerBuilder({ build: (b) => ({ ...b, assets: { dir: '', files: [...b.assets.files.map((f) => `static/${f}`), 'Functions/index.js'] } }) }), { code: 'failed', message: expect.stringContaining('twice') }],
+      ['server code listed as an asset under a letter with two lower-case forms', fixtureServerBuilder({ build: (b) => ({ ...b, server: { ...b.server, files: [...b.server.files, 'ς.js'] }, assets: { dir: '', files: [...b.assets.files.map((f) => `static/${f}`), 'functions/Σ.js'] } }) }), { code: 'failed', message: expect.stringContaining('twice') }],
+      ['a file among the kept build tools, spelled in capitals', fixtureServerBuilder({ build: (b) => ({ ...b, root: dirname(b.root), server: { ...b.server, dir: 'Node_Modules/.cache/host' } }) }), { code: 'failed', message: expect.stringContaining('could not be read') }],
       ['server code listed as an asset too', fixtureServerBuilder({ build: (b) => ({ ...b, assets: { dir: '', files: [...b.assets.files.map((f) => `static/${f}`), 'functions/index.js'] } }) }), { code: 'failed', message: expect.stringContaining('lists functions/index.js twice') }],
       [
         'a root reached through a link',
@@ -767,7 +769,7 @@ describe('a full site’s variables on its host (#2522)', () => {
   it('says which variables are set on the host and in .env, sets one entered or sent from .env, and never says a value back', async () => {
     const logged: unknown[] = [];
     for (const level of ['log', 'info', 'warn', 'error', 'debug'] as const) vi.spyOn(console, level).mockImplementation((...args) => void logged.push(args));
-    const { c, host, binding, sent } = await withVariables();
+    const { c, dir, host, binding, sent } = await withVariables();
     const target = host.targetKey({ accountId: 'team_books', kind: 'site', siteId: 'site-1' });
     // A value the host already keeps, which is never read back.
     const HOST_SECRET = 'host-kept-5521';
@@ -814,6 +816,10 @@ describe('a full site’s variables on its host (#2522)', () => {
     expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'UNDECLARED', source: 'entered', value: 'x' })).toMatchObject({ ok: false, code: 'invalid', message: expect.stringContaining('Endpoints panel') });
     expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'EMPTY_ONE', source: 'local' })).toMatchObject({ ok: false, code: 'invalid', message: expect.stringContaining('is empty') });
     expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'HOST_ONLY', source: 'local' })).toMatchObject({ ok: false, code: 'invalid', message: 'HOST_ONLY has no value in this project’s .env.' });
+    // Made from another variable by hand: what the preview reads is not the text the host would get.
+    writeFileSync(join(dir, '.env'), `${readFileSync(join(dir, '.env'), 'utf8')}DERIVED=\${SEARCH_KEY}-suffix\n`);
+    writeFileSync(join(dir, 'src/env-names.json'), JSON.stringify(['SEARCH_KEY', 'MAIL_KEY', 'EMPTY_ONE', 'HOST_ONLY', 'DERIVED']));
+    expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'DERIVED', source: 'local' })).toMatchObject({ ok: false, code: 'invalid', message: expect.stringContaining('made from another variable') });
     expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'entered', value: '' })).toMatchObject({ ok: false, code: 'invalid' });
     expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'SEARCH_KEY', source: 'entered', value: 'two\nlines' })).toMatchObject({ ok: false, code: 'invalid' });
     expect(await c.hostingSetEnv({ bindingId: binding.id, name: 'PORT', source: 'entered', value: '80' })).toMatchObject({ ok: false, code: 'invalid' });

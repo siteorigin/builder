@@ -129,11 +129,12 @@ export async function serverArtifact(build: StagedServerBuild, opts: { within: s
   for (const p of parts)
     for (const f of p.files) {
       const rel = [p.dir, f].filter(Boolean).join('/');
-      // Compared as a disk that ignores case, or the form of an accented letter, would find the file.
-      const key = rel.normalize('NFC').toLowerCase();
+      // Compared as a disk that ignores case, or the form of an accented letter, would find the file: folded up and down,
+      // so letters with two lower-case forms (σ and ς) meet too.
+      const key = rel.normalize('NFC').toUpperCase().toLowerCase();
       if (listed.has(key)) throw new DeployListError(`The website’s server build lists ${rel} twice, so it was not published.`);
       listed.add(key);
-      if ([atRoot, rel].filter(Boolean).join('/').split('/')[0] === 'node_modules') throw unreadable();
+      if ([atRoot, rel].filter(Boolean).join('/').split('/')[0].normalize('NFC').toUpperCase().toLowerCase() === 'node_modules') throw unreadable();
     }
   const stopped = () => {
     if (opts.signal?.aborted) throw new DeployListError(HOSTING_CANCELLED);
@@ -156,6 +157,7 @@ export async function serverArtifact(build: StagedServerBuild, opts: { within: s
     }
   };
   // The staged project itself too: never a link put in its place.
+  stopped();
   const withinSt = await fs.lstat(opts.within).catch(() => null);
   if (!withinSt?.isDirectory()) throw unreadable();
   await plainFrom(opts.within, atRoot, false, () => 'a folder on the way to it');
