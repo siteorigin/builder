@@ -2807,7 +2807,12 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
           'e-pubdate.md': post('title: Pubdate\ndate: 2027-08-01\npubdate: 2027-08-15'),
           // Hugo takes `published` for the publication day; `published_at` is no setting of a generator's.
           'f-alias.md': post('title: Alias\ndate: 2027-08-01\npublished_at: 2027-08-02\npublished: 2027-08-15'),
-          'g-unread.md': post('title: Unread\ndate: 2027-08-01\npublishDate: *next')
+          'g-unread.md': post('title: Unread\ndate: 2027-08-01\npublishDate: *next'),
+          'h-written.md': post('title: Written\ndate: 2027-08-01\npublishDate: 15 Oct 2999'),
+          // The first publication setting decides: what follows it is not read.
+          'i-first.md': post('title: First\ndate: 2027-08-01\npublishDate: 2027-08-02T10:00:00Z\npubdate: 2027-08-15'),
+          'j-after.md': post('title: After\ndate: 2027-08-01\npublishDate: 2027-08-02\npubdate: *old'),
+          'k-stamp.md': post('title: Stamp\ndate: 2027-08-01\npublishDate: 2027-08-15T10:00:00Z')
         }),
         {}
       );
@@ -2821,7 +2826,11 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
         ['No date', true, scheduled],
         ['Pubdate', true, scheduled],
         ['Alias', true, scheduled],
-        ['Unread', true, 'its publishdate setting could not be read']
+        ['Unread', true, 'its publishdate setting could not be read'],
+        ['Written', true, 'its publishdate “15 Oct 2999” is not a date, such as 2024-03-01'],
+        ['First', false, undefined],
+        ['After', false, undefined],
+        ['Stamp', true, scheduled]
       ]);
       const { plan, after } = commit(site(), source);
       expect(postImportPreview('r1', plan).posts[0]).toMatchObject({ draft: true, draftReason: 'it was scheduled, not yet published' });
@@ -2832,11 +2841,11 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
   });
 
   it('spells out only the first reasons when every picture brings its own', async () => {
-    const dir = mdFolder({ 'one.md': post('title: One\ndate: 2020-01-01', [1, 2, 3, 4, 5].map((n) => `![w](https://host${n}.example/w.jpg)`).join('\n\n')) });
+    const dir = mdFolder({ 'one.md': post('title: One\ndate: 2020-01-01', [1, 2, 3, 4, 5, 5].map((n) => `![w](https://host${n}.example/w.jpg)`).join('\n\n')) });
     const plan = planPostImport(site(), await readMarkdownFolder(dir, {}));
     expect(plan.posts[0].notes).toHaveLength(4);
-    expect(plan.posts[0].notes[3]).toBe('2 more pictures it shows were left out for other reasons.');
-    expect(plan.missing).toHaveLength(5);
+    expect(plan.posts[0].notes[3]).toBe('3 more pictures it shows were left out for other reasons.');
+    expect(plan.missing).toHaveLength(6);
   });
 
   it('counts pictures left out for the same reason together', async () => {

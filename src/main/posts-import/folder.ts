@@ -265,14 +265,8 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     const date = DATE_KEYS.map((k) => day(fm.data[k])).find((d) => d !== null) ?? dated;
     const badDate = date ? undefined : unreadDate(fm.data, fm.unreadable);
     let { draft, reason }: { draft: boolean; reason?: string } = unread ? { draft: true, reason: 'its text could not be read' } : draftOf(fm.data, fm.unreadable);
-    if (!draft) {
-      // Calendar days only, as a post keeps them: one set for later today is published.
-      const publishDay = PUBLISH_KEYS.map((k) => day(fm.data[k])).find((d) => d !== null);
-      // A schedule that can't be read may be a day still to come.
-      const unreadSchedule = PUBLISH_KEYS.find((k) => fm.unreadable.includes(k));
-      if (unreadSchedule) [draft, reason] = [true, `its ${unreadSchedule} setting could not be read`];
-      else if ([date, publishDay].some((d) => d && d > today)) [draft, reason] = [true, 'it was scheduled, not yet published'];
-    }
+    const held = draft ? undefined : scheduleOf(fm.data, fm.unreadable, date, today);
+    if (held) [draft, reason] = [true, held];
     const full = (v: FrontValue | undefined) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 20 * FIELD_CHARS) : undefined);
     const summary = full(fm.data.description) ?? full(fm.data.excerpt) ?? full(fm.data.summary);
     let excerpt: string | undefined;
@@ -303,6 +297,24 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
   await media.resolve();
   if (over) skipped.push(`${over} more ${over === 1 ? 'post' : 'posts'}: an import brings at most ${MAX_IMPORT_POSTS}.`);
   return { kind: 'markdown', label, root, realRoot, posts, media: media.items, skipped };
+}
+
+/**
+ * Why a post is held until a day still to come, or one that can't be told: its date, or its publication setting, is
+ * after `today`. Calendar days only, as a post keeps them, so one set for later today is published. Of the publication
+ * settings the first one set decides, as Hugo takes them.
+ */
+function scheduleOf(data: Record<string, FrontValue>, unreadable: string[], date: string | null, today: string): string | undefined {
+  let publishDay: string | null = null;
+  for (const k of PUBLISH_KEYS) {
+    if (unreadable.includes(k)) return `its ${k} setting could not be read`;
+    const v = data[k];
+    if (v === undefined || typeof v === 'boolean' || !String(v).trim()) continue;
+    publishDay = day(v);
+    if (!publishDay) return `its ${k} “${String(v).trim().slice(0, 40)}” is not a date, such as 2024-03-01`;
+    break;
+  }
+  return [date, publishDay].some((d) => d && d > today) ? 'it was scheduled, not yet published' : undefined;
 }
 
 /**
