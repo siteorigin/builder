@@ -323,6 +323,13 @@ describe('planHandle: what each handle writes', () => {
     expect(plan('padding', 'bottom', element(['paddingBlock']))).toMatchObject({ property: 'paddingBlock', sides: ['bottom', 'top'] });
   });
 
+  it('keeps writing the dragged side alone over a pair that is set, which the inspector then names as overridden', () => {
+    const t = element(EDGES, { base: { paddingBlock: '24px', paddingInline: '16px' } });
+    expect(plan('padding', 'top', t)).toMatchObject({ property: 'paddingBlockStart', sides: ['top'] });
+    expect(plan('padding', 'left', t, 'base', 'desktop', true)).toMatchObject({ property: 'paddingInlineEnd', sides: ['left'] });
+    expect(plan('padding', 'bottom', t, 'phone', 'phone')).toMatchObject({ property: 'paddingBlockEnd', sides: ['bottom'] });
+  });
+
   it('shows no handle for what is not offered', () => {
     expect(plan('padding', 'left', element(['paddingBlock']))).toBeNull();
     expect(plan('margin', 'top', element(['paddingBlock']))).toBeNull();

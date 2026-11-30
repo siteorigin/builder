@@ -506,11 +506,21 @@ export function SpacingHandles({ state, selection, desc, box, frame, spacing, zo
   };
   const grips = target ? gripsFor(target) : [];
 
-  // Measured as the handles appear, so a drag rarely waits for it (and again when one starts, in case the site's
-  // styles changed since).
+  // Measured as the handles appear, and again once the page shows a change to the site styles a scale is made of (a
+  // page still behind it would answer with the old sizes), so a drag rarely waits for it and the handles' ranges
+  // follow the styles while idle. A drag measures again as it starts, in case the box's size changed since.
+  const scales = [...new Set(grips.flatMap((g) => (g.scale ? [g.scale] : [])))];
+  const scaleKey = scales.map((s) => `${s}:${groupSignature(state, SCALE_GROUP[s])}`).join('\n');
+  const behind = pageBehind();
+  const [, remeasured] = useState(0);
   useEffect(() => {
-    for (const s of new Set(grips.flatMap((g) => (g.scale ? [g.scale] : [])))) void measure(s);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+    if (behind || drag.current) return;
+    let live = true;
+    void Promise.all(scales.map(measure)).then(() => live && !drag.current && remeasured((n) => n + 1));
+    return () => {
+      live = false;
+    };
+  }, [scaleKey, behind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   /** Note whether the pointer has gone far enough to be a drag; its travel along the handle's axis. */
   const advance = (d: Drag): number => {
