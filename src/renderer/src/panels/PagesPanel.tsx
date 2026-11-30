@@ -19,7 +19,7 @@ import { visitAddress } from './Canvas';
 import { headerMenu as findHeaderMenu, footerMenuRoom, headerMenuRoom, headerMenuSlotUnder, shellMenus } from '@engine/tree';
 import { pageLanguage } from '@shared/languages';
 import { isDraftPage } from '@generator/index';
-import { isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
+import { pageArticle } from '@shared/articles';
 import { catalogueComponent } from '@catalogue/index';
 import { pageStarterComponents, type PageStarter } from '@engine/page-starters';
 import { headerOrderPlan, inHeaderMenu } from '../lib/page-navigation';
@@ -64,8 +64,7 @@ const PAGE_STARTERS: Array<[PageStarter, string]> = [
   ['about', 'About'],
   ['contact', 'Contact'],
   ['pricing', 'Pricing'],
-  ['faq', 'FAQ'],
-  ['article', 'Dated article']
+  ['faq', 'FAQ']
 ];
 
 /** The sections a starter places with this theme, by the names Insert shows them under. */
@@ -218,11 +217,9 @@ export function PagesPanel() {
   // The page the new page goes inside (its section), or null for the top level.
   const [parentId, setParentId] = useState<string | null>(null);
   const [addToNav, setAddToNav] = useState(true);
-  // What the new page starts with (see PAGE_STARTERS): an article is dated (news, an announcement).
+  // What the new page starts with (see PAGE_STARTERS). News and announcements are posts, never pages (#2318).
   const [starter, setStarter] = useState<PageStarter>('intro');
-  const asArticle = starter === 'article';
-  const [articleDate, setArticleDate] = useState(todayArticleDate);
-  // Whether the author chose the menu option themselves: choosing an article or a section then leaves it alone.
+  // Whether the author chose the menu option themselves: choosing a section then leaves it alone.
   const navChosen = useRef(false);
   const [query, setQuery] = useState('');
   const [renaming, setRenaming] = useState<string | null>(null);
@@ -315,11 +312,7 @@ export function PagesPanel() {
     if (!inside) addFrom.current = null;
     if (inside !== undefined) chooseParent(inside);
     if (typed !== undefined) setTitle(typed);
-    setAdding((was) => {
-      // A new article is dated today, as the day is when the form opens.
-      if (!was) setArticleDate(todayArticleDate());
-      return true;
-    });
+    setAdding(true);
     requestAnimationFrame(() => {
       formRef.current?.scrollIntoView({ block: 'nearest' });
       addInput.current?.focus({ preventScroll: true });
@@ -328,7 +321,7 @@ export function PagesPanel() {
   /** A page inside a section rarely belongs in the header menu, unless the author said otherwise. */
   const chooseParent = (id: string | null) => {
     setParentId(id);
-    if (!navChosen.current) setAddToNav(!id && !asArticle);
+    if (!navChosen.current) setAddToNav(!id);
   };
   useEffect(() => {
     const open = () => openForm();
@@ -489,8 +482,6 @@ export function PagesPanel() {
     setAddToNav(true);
     navChosen.current = false;
   };
-  // A half-typed or cleared date is no date: the article waits for a whole one rather than taking another.
-  const dateMissing = asArticle && !isArticleDate(articleDate);
   const cancelAdd = () => {
     if (creating) return;
     // Back where adding started: the row whose menu asked for a page inside it, or the header button.
@@ -557,15 +548,14 @@ export function PagesPanel() {
   };
   const add = async () => {
     const t = title.trim();
-    if (!t || creating || dateMissing || titleOver) return;
+    if (!t || creating || titleOver) return;
     setCreating(true);
     const nav = addToNav && (toHeader || toFooter);
     // Sent against the snapshot the address was previewed on: a project that changed meanwhile previews again
     // rather than taking an address it no longer has free.
-    const kind = asArticle ? { starter, articleDate } : { starter };
     const r = await applyOps(
-      [{ type: 'page.create', title: t, route: newRoute, ...kind, ...(placeAfter ? { afterPageId: placeAfter } : {}), ...(newLanguage ? { language: newLanguage } : {}), addToNavigation: nav || undefined }],
-      asArticle ? `Add article ${t}` : `Add page ${t}`,
+      [{ type: 'page.create', title: t, route: newRoute, starter, ...(placeAfter ? { afterPageId: placeAfter } : {}), ...(newLanguage ? { language: newLanguage } : {}), addToNavigation: nav || undefined }],
+      `Add page ${t}`,
       undefined,
       snap?.revision
     );
@@ -858,14 +848,14 @@ export function PagesPanel() {
             }}
           >
             <div className="pages-add-heading" id="pages-add-heading">
-              {asArticle ? 'New article' : 'New page'}
+              New page
             </div>
             <input
               ref={addInput}
               className="input inline-edit"
               autoFocus
-              placeholder={asArticle ? 'Article title' : 'Page title'}
-              aria-label={asArticle ? 'New article title' : 'New page title'}
+              placeholder="Page title"
+              aria-label="New page title"
               aria-describedby={titleOver ? 'pages-add-title-note pages-add-route' : 'pages-add-route'}
               aria-invalid={titleOver > 0 || undefined}
               value={title}
@@ -915,12 +905,7 @@ export function PagesPanel() {
                 value={starter}
                 disabled={creating}
                 aria-describedby="pages-add-starter-note"
-                onChange={(e) => {
-                  const next = e.target.value as PageStarter;
-                  setStarter(next);
-                  // News items rarely belong in the menu (News lists show them), unless the author said otherwise.
-                  if (!navChosen.current) setAddToNav(next !== 'article' && !parent);
-                }}
+                onChange={(e) => setStarter(e.target.value as PageStarter)}
               >
                 {PAGE_STARTERS.map(([id, label]) => (
                   <option key={id} value={id}>
@@ -932,17 +917,6 @@ export function PagesPanel() {
                 {starterNote(st, starter)}
               </span>
             </div>
-            {asArticle && (
-              <div className="pages-add-field stack">
-                <label className="label" htmlFor="pages-add-date">
-                  Publication date
-                </label>
-                <input id="pages-add-date" className="input" type="date" value={articleDate} disabled={creating} onChange={(e) => setArticleDate(e.target.value)} aria-describedby="pages-add-date-note" aria-invalid={dateMissing || undefined} />
-                <span className={dateMissing ? 'note error' : 'note'} id="pages-add-date-note">
-                  {dateMissing ? 'Enter the whole publication date.' : 'News lists show articles newest first.'}
-                </span>
-              </div>
-            )}
             {(headerMenu || footerRoom) && (
               <div className="pages-add-field stack">
                 <label className="pages-add-check">
@@ -975,8 +949,8 @@ export function PagesPanel() {
               </div>
             )}
             <div className="pages-add-actions">
-              <button className="btn btn-sm btn-primary" disabled={!title.trim() || creating || dateMissing || titleOver > 0} onMouseDown={(e) => e.preventDefault()} onClick={() => void add()}>
-                {creating ? (asArticle ? 'Adding article…' : 'Adding page…') : asArticle ? 'Add article' : 'Add page'}
+              <button className="btn btn-sm btn-primary" disabled={!title.trim() || creating || titleOver > 0} onMouseDown={(e) => e.preventDefault()} onClick={() => void add()}>
+                {creating ? 'Adding page…' : 'Add page'}
               </button>
               <button className="btn btn-sm btn-ghost" disabled={creating} onMouseDown={(e) => e.preventDefault()} onClick={cancelAdd}>
                 Cancel

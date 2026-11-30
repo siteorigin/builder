@@ -1057,7 +1057,7 @@ export async function commitText(ref: ElementRef, text: string | RichText, snaps
   if (sameValue(current, text)) return 'restore';
   // A news card or article header shows a page's settings: typing over it would change nothing, so it goes back.
   if (computedAt(snapshot.state, ref, target.value)) {
-    toast('This comes from the article’s page settings. Change its title, date, byline or excerpt there.', 'info');
+    toast('This comes from a dated article page. Change its title in that page’s settings.', 'info');
     return 'restore';
   }
   // Erasing a card's text that comes from its page leaves the card as it was (it has no text of its own to clear):

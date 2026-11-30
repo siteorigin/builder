@@ -56,7 +56,7 @@ import { wasPublishedFor } from '@shared/published';
 import { checkVideoValue, isVideoContract, videoFieldNotes } from '@shared/video';
 import { isMapContract, mapFieldNotes } from '@shared/map';
 import { embedFieldNotes, isEmbedContract } from '@shared/embed';
-import { formatArticleDate, isArticleDate, pageArticle, todayArticleDate } from '@shared/articles';
+import { pageArticle } from '@shared/articles';
 import { collectionHasBody, collectionKind, findEntry, hasDetailPages } from '@shared/collections';
 import { entryQuery, listsEntries } from '@shared/entry-feed';
 import { listedCollection, postAt, postShown } from '../lib/posts';
@@ -285,11 +285,6 @@ function readProp(owner: OwnerRef, nodeId: string, prop: string): { value: unkno
 const nodeAlive = (owner: OwnerRef, id: string) => () => {
   const s = getState().snapshot?.state;
   return !!s && Object.hasOwn(treeFor(s, owner)?.nodes ?? {}, id);
-};
-/** An article's own fields go when the page stops being an article. */
-const articleAlive = (id: string) => () => {
-  const pages = getState().snapshot?.state.pages ?? {};
-  return Object.hasOwn(pages, id) && !!pageArticle(pages[id]);
 };
 /** A placement's property goes when its component no longer has it. */
 const propAlive = (owner: OwnerRef, nodeId: string, prop: string) => () => {
@@ -3433,87 +3428,12 @@ function ComputedItemNote({ state, pageId, listLabel }: { state: ProjectState; p
   return (
     <>
       <p className="muted insp-note">
-        From {page.title}’s page settings, and follows them: its title, publication date, byline and excerpt are changed there, and every News list shows the change.
+        From {page.title}, and follows it: its title is changed in its page settings.{pageArticle(page) ? ' It is a dated article page; those are no longer made, so new news is written as posts.' : ''}
       </p>
       <button className="btn btn-sm insp-inline-btn" onClick={() => openPageSettings(page.id)}>
         Edit {page.title}
       </button>
     </>
-  );
-}
-
-/**
- * Whether a page is a dated article, and its date, byline, excerpt and place in News lists. The title is the page's
- * own (above), so renaming the page renames the article everywhere it is listed.
- */
-function ArticleSettings({ page, draft, upd }: { page: PageDoc; draft: boolean; upd: (patch: Record<string, unknown>, label?: string) => void }) {
-  const article = pageArticle(page);
-  // Open for an article; an ordinary page keeps it closed, with "Off" beside the heading.
-  return (
-    // Remembered apart for articles and ordinary pages, so closing one never hides the other.
-    <Section title="Article" id={article ? 'page-article' : 'page-article-off'} level={LEVEL} defaultOpen={!!article} scope={article ? `${formatArticleDate(article.date, 'en')}${draft ? ' · Draft' : ''}` : 'Off'}>
-      <SwitchRow
-        checked={!!article}
-        onChange={(v) => upd(v ? { articleDate: todayArticleDate() } : { article: false }, v ? 'Make page an article' : 'Make article an ordinary page')}
-        label="Dated article"
-        hint={article ? 'Turning off clears article details' : undefined}
-        info="For news and announcements: the page gets a date, byline and excerpt, and News lists show it."
-      />
-      {article && (
-        <>
-          <ArticleDateField date={article.date} upd={upd} />
-          <Field label="Byline">
-            <DraftInput prose limit={TEXT_LIMITS.byline} keep={`page:${page.id}:byline`} keepWhile={articleAlive(page.id)} placeholder="By Ana Ruiz" value={typeof article.byline === 'string' ? article.byline : ''} onCommit={(v) => upd({ byline: v }, 'Change byline')} />
-          </Field>
-          <Field label="Excerpt">
-            <DraftInput prose multiline placeholder="For News lists and the article header" limit={TEXT_LIMITS.excerpt} keep={`page:${page.id}:excerpt`} keepWhile={articleAlive(page.id)} value={typeof article.excerpt === 'string' ? article.excerpt : ''} onCommit={(v) => upd({ excerpt: v }, 'Change excerpt')} />
-          </Field>
-          <SwitchRow
-            checked={article.hidden !== true}
-            onChange={(v) => upd({ newsHidden: !v }, v ? 'Show article in news lists' : 'Hide article from news lists')}
-            label={draft ? 'Include in News lists once published' : 'Include in News lists'}
-            hint={article.hidden === true && !draft ? 'The page itself is still exported' : undefined}
-          />
-        </>
-      )}
-    </Section>
-  );
-}
-
-/**
- * An article's date. One left incomplete (or cleared) changes nothing, and says so under the field: the saved date
- * comes back. Its own component, so the reason goes with the field when the section closes.
- */
-function ArticleDateField({ date, upd }: { date: string; upd: (patch: Record<string, unknown>, label?: string) => void }) {
-  // Set when an incomplete date was left: the field shows the saved date again, so this is news, not an error.
-  const [restored, setRestored] = useState(false);
-  // Another change to the date (undo, the assistant) makes the note old news.
-  useEffect(() => setRestored(false), [date]);
-  return (
-    <Field
-      label="Article date"
-      hint={
-        restored ? (
-          <span role="status">Incomplete date · still {formatArticleDate(date, 'en')}</span>
-        ) : undefined
-      }
-    >
-      <DraftInput
-        type="date"
-        value={date}
-        onLive={() => setRestored(false)}
-        onCommit={(v) => {
-          // A native date field gives nothing for a date with a part missing, so there is no partial text to keep: the
-          // saved date comes back, and the note says so until the field is edited again.
-          if (!isArticleDate(v)) {
-            setRestored(true);
-            return false;
-          }
-          setRestored(false);
-          if (v !== date) upd({ articleDate: v }, 'Change publication date');
-        }}
-      />
-    </Field>
   );
 }
 
@@ -3751,7 +3671,6 @@ function PageSettings({ page, state }: { page: PageDoc; state: ProjectState }) {
         )}
       </Section>
       {/* Settings most pages leave alone sit closed, each heading saying where it stands, so Search & sharing is in reach. */}
-      <ArticleSettings page={page} draft={draft} upd={upd} />
       <PageLanguage page={page} state={state} />
       <Section title="Header & footer" id="page-shell" level={LEVEL} defaultOpen={false} scope={shellSummary(showsPart(page, 'header'), showsPart(page, 'footer'))}>
         <div className="insp-shell" role="group" aria-label="Shared header and footer on this page">

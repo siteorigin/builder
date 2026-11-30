@@ -820,7 +820,7 @@ function refuseFeed(schema: PropSchema) {
   if (schema.type !== 'list' || !schema.feed) return;
   if (schema.feed === 'entries') fail(`${schema.label} shows a collection’s published entries, newest first, and changes with them. Edit a post in Posts, or choose which posts show with the section’s Collection, Category, Tag and Number of entries.`);
   const what = schema.feed === 'articles' ? 'the site’s dated articles, newest first' : 'the page it is on';
-  fail(`${schema.label} shows ${what} and changes with them. Edit the article’s title, date, byline or excerpt in its page settings, or hide it from news lists there.`);
+  fail(`${schema.label} shows ${what} and changes with them. Change an article page’s title in its page settings; new news is written as posts.`);
 }
 
 /**
@@ -1811,13 +1811,11 @@ function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult 
   delete page.seo.title;
   delete page.seo.canonical;
   if (title !== src.title) delete page.navLabel;
-  // A copied article is a new piece, dated today as a new article is. The original's revision date is from before
-  // that, so the copy has none until its author gives it one.
-  const article = pageArticle(page);
-  if (article) {
-    article.date = todayArticleDate();
-    delete page.updatedAt;
-  }
+  // A copy is an ordinary page: dated articles are no longer made (#2318), so a copied article leaves its date, byline
+  // and excerpt with the original, and stays out of News lists. Its revision date is the original's too, so the copy
+  // has none until its author gives it one.
+  if (pageArticle(page)) delete page.updatedAt;
+  delete page.article;
   // The copy keeps the original's publication unless the caller asks for a working draft copy.
   if (op.draft) page.draft = true;
   const groups = new Map<string, string>();

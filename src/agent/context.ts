@@ -995,10 +995,10 @@ export function propSchemaSummary(schema: Record<string, PropSchema>) {
         label: s.label,
         computed:
           s.feed === 'articles'
-            ? "Filled automatically from the site's published dated articles, newest first. Never send it: make or change articles with page.create/page.update (articleDate, byline, excerpt, newsHidden)."
+            ? "Filled automatically from the site's existing dated article pages, newest first. Never send it. Dated articles are no longer made or changed: news, announcements and blog posts are entries of the \"posts\" collection, which a blog section (blog.grid) lists."
             : s.feed === 'entries'
               ? "Filled automatically from a collection's published entries (blog posts), newest first by publication date; drafts never show, and on an entry's own page that entry is left out. Never send it: choose what shows with the placement's collection (collection ID, empty for the blog), category and tag (term ID or name, empty for all) and count properties."
-              : "Filled automatically from the page it is on: its title, and its articleDate, byline and excerpt. Never send it: change them with page.update."
+              : "Filled automatically from the page it is on: its title, and the date, byline and excerpt of an existing dated article. Never send it: the title changes with page.update; article details are no longer changed."
       };
     else if (s.type === 'list')
       out[k] = {
@@ -1436,7 +1436,7 @@ export function describeSelection(state: ProjectState, ref: ElementRef | null, o
           note:
             opts.operations === false
               ? `This shows a page's article details, filled in from that page: they change on page ${itemId ?? '(the article)'}, not here. Style the part with style_selected_element.`
-              : `This shows a page's article details, filled in from that page: change its title, articleDate, byline or excerpt with page.update on pageId ${itemId ?? '(the article)'}, never instance.setProp. Style the part with node.setStyle using partId.`
+              : `This shows a page's article details, filled in from that page: its title changes with page.update on pageId ${itemId ?? '(the article)'}, never instance.setProp; its date, byline and excerpt are no longer changed. Style the part with node.setStyle using partId.`
         }
       : opts.operations === false
         ? itemReach

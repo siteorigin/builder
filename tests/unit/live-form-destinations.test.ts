@@ -145,12 +145,13 @@ describe('where a contact form sends its messages', () => {
     expect(guestEditProblem(state, grown(GUEST_BATCH_MAX_NEW_ELEMENTS + 1))).toMatch(/at most/);
   });
 
-  it('keeps adding dated articles to the host, a copy of one included', () => {
+  it('keeps adding dated articles to the host; a copy of one is an ordinary page (#2318)', () => {
     const { state } = project();
+    expect(guestEditProblem(state, run(state, [{ type: 'page.create', title: 'Spring news', starter: 'article' }]).state)).toMatch(/Only the host can add an article/);
     const article = run(state, [{ type: 'page.create', title: 'Spring news', starter: 'article' }]);
     const withArticle = article.state;
     const articleId = article.results[0].pageId as string;
-    expect(guestEditProblem(withArticle, run(withArticle, [{ type: 'page.duplicate', pageId: articleId }]).state)).toMatch(/Only the host can add an article/);
+    expect(guestEditProblem(withArticle, run(withArticle, [{ type: 'page.duplicate', pageId: articleId }]).state)).toBeNull();
     expect(guestEditProblem(withArticle, run(withArticle, [{ type: 'page.duplicate', pageId: withArticle.site.homePageId }]).state)).toBeNull();
     expect(guestEditProblem(withArticle, run(withArticle, [{ type: 'page.create', title: 'Workshops' }]).state)).toBeNull();
   });

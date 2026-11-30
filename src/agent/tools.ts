@@ -24,7 +24,8 @@ import { AUDIT_SEO_ARGS, seoReport } from './seo-report';
 import { AUDIT_PERFORMANCE_ARGS, performanceReport } from './performance-report';
 import type { PerformanceStatus } from '@shared/performance';
 import { getTree, findParent, displayName, instancesOf, subtreeIds } from '@engine/tree';
-import { newMacroMemory, runUpsert, slotBlockNames, supersedeDraft, UPSERT_ARGS, UPSERT_BLOCKS_BRIEF, UPSERT_BLOCKS_DESCRIPTION, UPSERT_BRIEF, UPSERT_DESCRIPTION, upsertToolSchema, type MacroMemory } from './macros';
+import { NEWS_IS_POSTS } from './retired-articles';
+import { newMacroMemory, RETIRED_PAGE_ARGS, runUpsert, slotBlockNames, supersedeDraft, UPSERT_ARGS, UPSERT_BLOCKS_BRIEF, UPSERT_BLOCKS_DESCRIPTION, UPSERT_BRIEF, UPSERT_DESCRIPTION, upsertToolSchema, type MacroMemory } from './macros';
 import { BRAND_ARGS, BRAND_BRIEF, BRAND_DESCRIPTION, BRAND_FOCUSED_DESCRIPTION, brandToolSchema, runBrand } from './brand';
 import { DELETE_PAGE_ARGS, DELETE_PAGE_BRIEF, DELETE_PAGE_DESCRIPTION, MANAGE_PAGES_ARGS, MANAGE_PAGES_BRIEF, MANAGE_PAGES_DESCRIPTION, MANAGE_REDIRECTS_ARGS, MANAGE_REDIRECTS_BRIEF, MANAGE_REDIRECTS_DESCRIPTION, runDeletePage, runManagePages, runManageRedirects } from './page-tools';
 import { ARCHIVE_SEO_ARGS, ARCHIVE_SEO_BRIEF, ARCHIVE_SEO_DESCRIPTION, archiveSeoToolSchema, PAGE_SEO_ARGS, PAGE_SEO_BRIEF, PAGE_SEO_DESCRIPTION, pageSeoToolSchema, runArchiveSeo, runPageSeo, runSiteSeo, SITE_SEO_ARGS, SITE_SEO_BRIEF, SITE_SEO_DESCRIPTION, SITE_SEO_FOCUSED_DESCRIPTION, siteSeoToolSchema } from './seo-tools';
@@ -701,9 +702,12 @@ const COMPONENT_CHECK: ToolName = 'inspect_component';
  * with the theme's sample text, which reads as a finished page: the model builds those pages from the request instead.
  */
 const MODEL_PAGE_STARTER = z
-  .enum(['empty', 'intro', 'article'])
+  .enum(['empty', 'intro'])
   .optional()
-  .describe('"intro" adds a page introduction section. "article" makes one dated announcement page (a news item): it adds an Article header showing the title, date, byline and excerpt, and a text section for the body. Blog posts are entries of the "posts" collection, never article pages.');
+  .describe('"intro" adds a page introduction section. News, announcements and blog posts are entries of the "posts" collection, never pages.');
+
+/** A dated article's fields, which no run sets any more (#2318): news, announcements and blog posts are posts. */
+const RETIRED_PAGE_FIELDS = { articleDate: true, byline: true, excerpt: true, newsHidden: true } as const;
 
 /**
  * The operation union the model is shown for a run; the app still checks every operation it receives. `only` narrows it.
@@ -715,7 +719,7 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
     .filter((t) => !NEVER_OFFERED.has(t) && (codeEnabled || !CODE_OPERATIONS.has(t)) && (definitionOps || !DEFINITION_OPERATIONS.has(t) || (layout && t === 'node.setBinding')) && (!only || only.has(t)))
     .map((t) =>
       t === 'page.create'
-        ? OPERATION_SCHEMAS[t].omit({ pageId: true }).extend({ starter: MODEL_PAGE_STARTER })
+        ? OPERATION_SCHEMAS[t].omit({ pageId: true, ...RETIRED_PAGE_FIELDS }).extend({ starter: MODEL_PAGE_STARTER })
         : t === 'node.insert'
           ? OPERATION_SCHEMAS[t].omit({ newNodeId: true })
           : t === 'node.duplicate'
@@ -730,9 +734,9 @@ function offeredOperations(codeEnabled: boolean, definitionOps: boolean, only?: 
               : t === 'site.update'
               ? // A recovery link's label alone is the editor's field-by-field save; the model sends the list whole.
                 OPERATION_SCHEMAS[t].omit({ notFoundLinkText: true })
-              : t === 'page.update' && only
+              : t === 'page.update'
                 ? // A run limited to a page changes its own settings: a new route or translation reaches other pages.
-                  OPERATION_SCHEMAS[t].omit({ route: true, linkTranslationTo: true })
+                  OPERATION_SCHEMAS[t].omit({ ...RETIRED_PAGE_FIELDS, article: true, ...(only ? { route: true, linkTranslationTo: true } : {}) })
               : t === 'node.setBinding'
                 ? OPERATION_SCHEMAS[t].extend({ binding: layout === 'entry' ? LAYOUT_BINDING : MODEL_BINDING })
                 : OPERATION_SCHEMAS[t]
@@ -917,12 +921,13 @@ export function asksForSource(text: string, state?: ProjectState): boolean {
 
 /**
  * Whether a request typed into the chat asks for a collection or its entries, which a small site or page run is then
- * offered the tools for: in so many words, by asking for a blog or to write its posts (the ready-made "posts" collection,
+ * offered the tools for: in so many words, by asking for a blog, news or announcements, or to write posts (the ready-made "posts" collection,
  * #1423; a post office or fence posts are no blog), by naming one of the project's collections (its ID, its name or
  * what one entry is called, "Add a Role field to Team"), or by an address one of them holds ("/properties/", #1408).
  */
 export function asksForCollection(text: string, state?: ProjectState): boolean {
-  if (/\b(?:collections?|entries|entry|team members?|staff|directory|records?|loop|blogs?|blogging)\b/i.test(text)) return true;
+  // News and announcements are posts too (#2318), never dated article pages.
+  if (/\b(?:collections?|entries|entry|team members?|staff|directory|records?|loop|blogs?|blogging|news|announcements?)\b/i.test(text)) return true;
   if (/\b(?:write|draft|publish)\s+(?:\S+\s+){0,3}?posts?\b/i.test(text)) return true;
   // A collection's index settings and terms (#1953), in a project that has one to change.
   // Named as such, never a bare word: "meta tags" or "archive this page" is no collection's.
@@ -2151,6 +2156,9 @@ async function runTool(name: string, rawArgs: string, host: ToolHost, callId: st
   const raw = name === 'apply_operations' && parsed && typeof parsed === 'object' ? (parsed as { operations?: unknown }).operations : undefined;
   const legacy = Array.isArray(raw) ? raw.map(legacyShellError).find(Boolean) : null;
   if (legacy) return toolError('INVALID_ARGUMENT', legacy);
+  // A dated article's fields, which parsing would drop and so make a plain page of a request for news (#2318).
+  const retired = name === 'upsert_page_with_sections' && parsed && typeof parsed === 'object' ? RETIRED_PAGE_ARGS.filter((k) => Object.hasOwn(parsed as object, k)) : [];
+  if (retired.length) return toolError('INVALID_ARGUMENT', `${retired.join(', ')}: dated article pages are no longer made, so the page tool takes none of these. ${NEWS_IS_POSTS} Nothing was changed.`);
   const r = schema.safeParse(parsed);
   if (!r.success && name === 'upsert_page_with_sections' && host.macros) supersedeDraft(host.state(), host.macros, parsed);
   if (!r.success) return toolError('INVALID_ARGUMENT', r.error.issues.slice(0, 8).map((i) => `${i.path.join('.') || 'arguments'}: ${i.message}`).join('; '));

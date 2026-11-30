@@ -163,7 +163,9 @@ describe('a request for a blog (#1423)', () => {
     expect(blogLine(some[0].system)).toMatch(/blog post[^\n]*Content[^\n]*"Journal"[^\n]*New entry/);
     expect(some[0].system).not.toMatch(/no blog yet/);
     for (const reqs of [none, some]) {
-      expect(blogLine(reqs[0].system)).toMatch(/never[^\n]*Article starter/);
+      expect(blogLine(reqs[0].system)).toMatch(/never as pages/);
+      // News and announcements are written there too (#2318).
+      expect(blogLine(reqs[0].system)).toMatch(/news[^\n]*announcement|announcement[^\n]*news/i);
       expect(blogLine(reqs[0].system)).not.toMatch(/→|->/);
       expect(reqs, 'answered without being sent back').toHaveLength(1);
     }
@@ -182,5 +184,94 @@ describe('a request for a blog (#1423)', () => {
     expect(system).toMatch(/^[^\n]*"posts"[^\n]*synced from an external source[^\n]*never[^\n]*pages[^\n]*$/im);
     expect(system).not.toMatch(/^[^\n]*"posts"[^\n]*widenScope[^\n]*$/im);
     expect(system).not.toMatch(/write each one with upsert_collection_entry/);
+  });
+});
+
+/** A request for news or an announcement (#2318): a post in the "posts" collection, never a dated article page. */
+const NEWS = 'Write an announcement that the studio reopens on 3 March, and a news item about our new kiln';
+
+describe('a request for news or announcements (#2318)', () => {
+  it('counts as a request for a collection, so a small model is offered the tools that write posts', () => {
+    for (const text of [NEWS, 'Add a news item about the spring fair', 'Post an announcement about holiday hours', 'Share some news: we won an award', 'Write two announcements']) expect(asksForCollection(text), text).toBe(true);
+    // A newsletter is no news.
+    for (const text of ['Add a newsletter signup to the footer', 'Make the hero teal']) expect(asksForCollection(text), text).toBe(false);
+    const small = { toolCalling: 'constrained-json' as const, contextWindowTokens: 8000 };
+    const tools = toolsForRun({ state: blank(), selection: null, capabilities: small, codeEnabled: false, definitionOps: false, collectionRequest: asksForCollection(NEWS) }).tools.map((t) => t.name);
+    expect(tools).toContain('define_collection');
+    expect(tools).toContain('upsert_collection_entry');
+  });
+
+  it.each([
+    ['a native model', undefined],
+    ['a grammar-constrained model', 'constrained-json' as const]
+  ])('tells %s that news and announcements are posts, never pages, and offers no article starter', async (_, toolCalling) => {
+    for (const start of [blank(), withPosts(blank())]) {
+      const { adapter } = await run(start, NEWS, { scope: 'site' }, { toolCalling });
+      const req = adapter.requests[0];
+      expect(req.system).toMatch(/^(?=[^\n]*\bnews\b)(?=[^\n]*announcements?)(?=[^\n]*"posts")(?=[^\n]*never[^\n]*pages)[^\n]*$/im);
+      expect(toolText(req, 'upsert_page_with_sections')).toMatch(/news[^\n]*entries of the "posts" collection/i);
+      expect(toolText(req, 'upsert_page_with_sections')).not.toMatch(/articleDate|newsHidden|content\.news|content\.article/);
+      expect(toolText(req, 'apply_operations')).not.toMatch(/articleDate|newsHidden|"article"/);
+    }
+  });
+
+  it('makes the posts collection when the site has none, then writes the news and the announcement as entries, with no page added', async () => {
+    const start = blank();
+    const results: Record<string, unknown>[] = [];
+    const { session } = await run(start, NEWS, { scope: 'site' }, {
+      turns: [
+        () => [call('n1', 'define_collection', { action: 'create', collectionId: 'posts' })],
+        (req) => (results.push(lastResult(req)), [call('n2', 'upsert_collection_entry', { collectionId: 'posts', title: 'We Reopen on 3 March', publishedAt: '2027-03-03', body: ['The studio reopens on 3 March.'] })]),
+        (req) => (results.push(lastResult(req)), [call('n3', 'upsert_collection_entry', { collectionId: 'posts', title: 'Our New Kiln', body: ['A bigger kiln arrives.'] })]),
+        (req) => (results.push(lastResult(req)), [{ type: 'done', stopReason: 'end', text: 'Added the announcement and the news item as draft posts.', toolCalls: [] }])
+      ]
+    });
+    for (const r of results) expect(r, JSON.stringify(r)).toMatchObject({ ok: true });
+    const entries = Object.values(session.state.collections.posts.entries);
+    expect(entries.map((e) => [e.title, e.draft]).sort()).toEqual([
+      ['Our New Kiln', true],
+      ['We Reopen on 3 March', true]
+    ]);
+    expect(entries.find((e) => e.title === 'We Reopen on 3 March')?.publishedAt).toBe('2027-03-03');
+    expect(Object.keys(session.state.pages)).toEqual(Object.keys(start.pages));
+    expect(Object.values(session.state.pages).filter((p) => p.article)).toEqual([]);
+  });
+
+  it('writes into the posts collection the site already has', async () => {
+    const start = withPosts(blank());
+    const { session, adapter } = await run(start, 'Post an announcement about holiday hours', { scope: 'site' }, {
+      turns: [() => [call('n1', 'upsert_collection_entry', { collectionId: 'posts', title: 'Holiday Hours', body: ['We close on the 25th.'] })], () => [{ type: 'done', stopReason: 'end', text: 'Drafted the announcement.', toolCalls: [] }]]
+    });
+    expect(adapter.requests[0].system).toMatch(/^(?=[^\n]*announcement)(?=[^\n]*upsert_collection_entry)(?=[^\n]*never[^\n]*pages)[^\n]*$/im);
+    expect(Object.values(session.state.collections.posts.entries).map((e) => e.title)).toEqual(['Holiday Hours']);
+    expect(Object.keys(session.state.pages)).toEqual(Object.keys(start.pages));
+  });
+
+  it('refuses a dated article page the model makes anyway, saying news is posts, and changes nothing', async () => {
+    const start = blank();
+    const { session, adapter } = await run(start, NEWS, { scope: 'site' }, {
+      turns: [
+        () => [call('a1', 'apply_operations', { expectedRevision: 0, operations: [{ type: 'page.create', title: 'We reopen', route: '/news/reopen/', starter: 'article' }] })],
+        () => [call('a2', 'upsert_page_with_sections', { slug: 'news/kiln', title: 'Our new kiln', articleDate: '2027-03-03', sections: [{ componentId: 'content.text', props: { heading: '', body: 'A bigger kiln.' } }] })],
+        () => [{ type: 'done', stopReason: 'end', text: 'Could not add them.', toolCalls: [] }]
+      ]
+    });
+    for (const [i, id] of [[1, 'a1'], [2, 'a2']] as const) {
+      const r = adapter.requests[i].items.find((it) => it.kind === 'tool_result' && it.callId === id) as { content: string; isError: boolean };
+      expect(r.isError, id).toBe(true);
+      expect(r.content, id).toMatch(/upsert_collection_entry/);
+    }
+    expect(Object.keys(session.state.pages)).toEqual(Object.keys(start.pages));
+  });
+
+  it.each([
+    ['a native model', undefined],
+    ['a grammar-constrained model', 'constrained-json' as const]
+  ])('has %s limited to one page ask to widen before it writes news', async (_, toolCalling) => {
+    for (const start of [blank(), withPosts(blank())]) {
+      const { adapter } = await run(start, NEWS, { scope: 'page' }, { toolCalling });
+      const req = adapter.requests[0];
+      expect(req.system).toMatch(/^(?=[^\n]*\bnews\b)(?=[^\n]*"posts")(?=[^\n]*request_clarification \(widenScope: true\))(?=[^\n]*never[^\n]*pages)[^\n]*$/im);
+    }
   });
 });

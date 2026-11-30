@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { InstanceNode, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
@@ -1908,16 +1908,14 @@ describe('a duplicated page says which page it is, not the original (#1942)', ()
     expect(r.state.pages[r.results[0].pageId as string].navLabel).toBeUndefined();
   });
 
-  it('dates a copy of an article today, keeping its byline and excerpt', () => {
+  it('makes a copy of an article an ordinary page, leaving the original its details (#2318)', () => {
     const { s, about } = calibres();
     about.article = { date: '2020-03-14', byline: 'Ana Ruiz', excerpt: 'A new movement.' };
     about.updatedAt = '2021-06-01';
-    vi.useFakeTimers({ toFake: ['Date'] });
-    vi.setSystemTime(new Date(2031, 4, 6, 12));
     const r = applyOperations(s, [{ type: 'page.duplicate', pageId: about.id }]);
-    vi.useRealTimers();
     const copy = r.state.pages[r.results[0].pageId as string];
-    expect(copy.article).toEqual({ date: '2031-05-06', byline: 'Ana Ruiz', excerpt: 'A new movement.' });
+    // Dated articles are no longer made: the copy takes no date, byline or excerpt.
+    expect(copy.article).toBeUndefined();
     // Its revision date was the original's, from before the copy was published.
     expect(copy.updatedAt).toBeUndefined();
     expect(r.state.pages[about.id].article?.date).toBe('2020-03-14');

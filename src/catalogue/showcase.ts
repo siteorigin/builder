@@ -10,7 +10,6 @@ import type { ComponentDefinition, GraphNode, ImageValue, InstanceNode, ListItem
 import { SCHEMA_VERSION } from '@shared/types';
 import { POSTS_COLLECTION_ID } from '@shared/collections';
 import { pickImagesField } from '@shared/image-lists';
-import { formatArticleDate } from '@shared/articles';
 import { newId } from '@shared/ids';
 import { installComponent, makeInstance } from '@engine/install';
 import { collectionCreate, entryCreate } from '@engine/collections';
@@ -18,7 +17,7 @@ import { shownOnceSlots, slotDecl, takesComponent } from '@engine/slots';
 import { labelKeyFor } from '@generator/checks';
 import { stateActionWorks } from '@generator/index';
 import { isEmptyPropValue } from '@shared/required';
-import { getTheme } from './index';
+import { getTheme, isRetiredComponent } from './index';
 import type { StarterAsset } from './starters';
 
 export type ShowcaseKind = 'heroes' | 'features' | 'content' | 'media' | 'proof' | 'pricing' | 'contact' | 'blog' | 'blocks';
@@ -54,30 +53,6 @@ const SAMPLE_POSTS = [
   { title: 'How we plan a first visit', excerpt: 'The questions we ask before anything is drawn, and why they matter.', publishedAt: '2025-05-09' }
 ];
 
-/** The dated pages a news list shows: news lists leave out the page they are on, so these are pages of their own. */
-const SAMPLE_NEWS = [
-  {
-    title: 'The studio moves to Harbor Lane',
-    route: '/news/harbor-lane/',
-    date: '2025-06-02',
-    excerpt: 'A bigger room, more light and a proper materials library.',
-    body: [
-      'After four years in two small rooms, the studio has a new home on Harbor Lane. There is space to lay out a whole project on one table and to leave it there overnight.',
-      'The materials library has its own wall at last, so samples can be compared side by side in daylight. Drop in to see it the next time you are nearby.'
-    ]
-  },
-  {
-    title: 'Open studio weekend',
-    route: '/news/open-studio/',
-    date: '2025-04-18',
-    excerpt: 'Come and see the work in progress, and bring your questions.',
-    body: [
-      'For one weekend the studio is open to everyone. Drawings, models and material samples from current projects will be out on the tables.',
-      'There is nothing to book. Stay for ten minutes or an hour, and bring a plan or a few photographs if there is a room you would like to talk about.'
-    ]
-  }
-];
-
 const hasFeed = (def: ComponentDefinition, feed?: string) => Object.values(def.properties).some((p) => p.type === 'list' && !!p.feed && (feed === undefined || p.feed === feed));
 
 /** The page of the showcase a theme component goes on, or null for the shared header and footer. */
@@ -88,7 +63,7 @@ export function showcaseKind(def: ComponentDefinition): ShowcaseKind | null {
   // Blocks, and the layouts that hold them.
   if (def.insertAs === 'element') return 'blocks';
   if (def.category === 'layout' && Object.keys(def.slots ?? {}).length) return 'blocks';
-  // Sections that list the site's posts or articles, or read their own page as one.
+  // Sections that list the site's posts, or read their own page.
   if (id.startsWith('blog.') || hasFeed(def)) return 'blog';
   if (id.startsWith('pricing.') || tags.has('pricing')) return 'pricing';
   if (id.startsWith('features.') || tags.has('features') || tags.has('steps')) return 'features';
@@ -99,10 +74,13 @@ export function showcaseKind(def: ComponentDefinition): ShowcaseKind | null {
   return 'content';
 }
 
-/** The theme's components on each kind page, in the theme's order; a kind with none has no page. */
+/**
+ * The theme's components on each kind page, in the theme's order; a kind with none has no page. The retired Article
+ * header and News list are left out (#2318): they show dated article pages, which nothing makes any more.
+ */
 export function showcasePages(themeId: string): Array<{ kind: ShowcaseKind; title: string; route: string; components: ComponentDefinition[] }> {
   const theme = getTheme(themeId);
-  return SHOWCASE_KINDS.map((k) => ({ ...k, components: theme.components.filter((c) => showcaseKind(c) === k.kind) })).filter((p) => p.components.length);
+  return SHOWCASE_KINDS.map((k) => ({ ...k, components: theme.components.filter((c) => !isRetiredComponent(c.componentId) && showcaseKind(c) === k.kind) })).filter((p) => p.components.length);
 }
 
 /** Home's sections: the component IDs it places, in order. */
@@ -236,15 +214,15 @@ export interface ShowcaseSite {
   nav: Array<{ label: string; pageId: string }>;
 }
 
-function sitePage(id: string, title: string, route: string, nodes: GraphNode[], rootIds: string[], extra: Partial<PageDoc> = {}): PageDoc {
+function sitePage(id: string, title: string, route: string, nodes: GraphNode[], rootIds: string[]): PageDoc {
   const map: Record<string, GraphNode> = {};
   for (const n of nodes) map[n.id] = n;
-  return { schemaVersion: SCHEMA_VERSION, id, title, route, seo: {}, showHeader: true, showFooter: true, rootIds, nodes: map, ...extra };
+  return { schemaVersion: SCHEMA_VERSION, id, title, route, seo: {}, showHeader: true, showFooter: true, rootIds, nodes: map };
 }
 
 /**
- * Fills a new project's `state` (its theme already set, nothing placed yet) with the showcase's pages, sample posts
- * and articles. Home's page is `homeId`; the caller builds the shared header and footer from `nav`.
+ * Fills a new project's `state` (its theme already set, nothing placed yet) with the showcase's pages and sample
+ * posts. Home's page is `homeId`; the caller builds the shared header and footer from `nav`.
  */
 export function buildShowcase(state: ProjectState, homeId: string, photos: StarterAsset[] | null): ShowcaseSite {
   const themeId = state.site.themeId;
@@ -267,9 +245,7 @@ export function buildShowcase(state: ProjectState, homeId: string, photos: Start
     const place = placeOn(id);
     if (k.kind !== 'blocks') {
       const nodes = k.components.map((c) => place(c.componentId));
-      // The Article header reads the page it is on as an article: this one, kept out of news lists.
-      const article = k.components.some((c) => hasFeed(c, 'currentPage')) ? { article: { date: SAMPLE_POSTS[0].publishedAt, byline: 'By the studio team', excerpt: SAMPLE_POSTS[0].excerpt, hidden: true } } : {};
-      pages.push(sitePage(id, k.title, k.route, nodes, nodes.map((n) => n.id), article));
+      pages.push(sitePage(id, k.title, k.route, nodes, nodes.map((n) => n.id)));
       continue;
     }
     pages.push(blocksPage(state, id, k, place));
@@ -280,65 +256,12 @@ export function buildShowcase(state: ProjectState, homeId: string, photos: Start
     collectionCreate(state, { type: 'collection.create', collectionId: POSTS_COLLECTION_ID, route: POSTS_ROUTE });
     for (const post of SAMPLE_POSTS) entryCreate(state, { type: 'entry.create', collectionId: POSTS_COLLECTION_ID, ...post, author: 'Studio team', draft: false });
   }
-  // News lists show the site's dated pages other than their own.
-  const news: PageDoc[] = kinds.some((k) => k.components.some((c) => hasFeed(c, 'articles')))
-    ? SAMPLE_NEWS.map((n) => {
-        const id = newId('pg');
-        return newsPage(state, id, n, placeOn(id));
-      })
-    : [];
 
   return {
     homeNodes,
-    pages: [...pages, ...news],
+    pages,
     nav: [{ label: 'Home', pageId: homeId }, ...kinds.map((k) => ({ label: k.title, pageId: ids.get(k.kind)! }))]
   };
-}
-
-/**
- * A sample news article's own page: the theme's Article header, which reads the page's title and details, over a Text
- * section with the article's words. A theme without either gets the same from plain text, so no article opens blank.
- */
-function newsPage(state: ProjectState, id: string, n: (typeof SAMPLE_NEWS)[number], place: (componentId: string) => InstanceNode): PageDoc {
-  const theme = getTheme(state.site.themeId);
-  const find = (componentId: string) => theme.components.find((c) => c.componentId === componentId);
-  const nodes: GraphNode[] = [];
-  const roots: string[] = [];
-  const text = (tag: 'h1' | 'p', words: string, datetime?: string): string => {
-    const id = newId('n');
-    nodes.push({ id, kind: 'text', tag, text: words, ...(datetime ? { datetime } : {}) });
-    return id;
-  };
-  const section = (children: string[]) => {
-    const node: GraphNode = { id: newId('n'), kind: 'element', tag: 'section', children };
-    nodes.push(node);
-    roots.push(node.id);
-  };
-  const add = (node: InstanceNode) => {
-    nodes.push(node);
-    roots.push(node.id);
-  };
-
-  const header = find('content.article');
-  if (header && hasFeed(header, 'currentPage')) {
-    const node = place(header.componentId);
-    if (header.properties.eyebrow?.type === 'string') node.props.eyebrow = '';
-    add(node);
-  } else section([text('h1', n.title), text('p', formatArticleDate(n.date, state.site.language), n.date)]);
-
-  const words = find('content.text');
-  // The section goes under the article's header with no heading of its own, so a theme that requires one is passed over.
-  const optional = (k: string) => !words?.properties[k]?.required;
-  if (words?.properties.body?.type === 'richtext' && optional('eyebrow') && optional('heading')) {
-    const node = place(words.componentId);
-    for (const k of ['eyebrow', 'heading']) if (words.properties[k]?.type === 'string') node.props[k] = '';
-    node.props.body = n.body.map((p) => ({ type: 'p', spans: [{ text: p }] }));
-    // With no heading of its own, the text sits in one column under the article's header.
-    if (words.variantAxes?.layout && Object.hasOwn(words.variantAxes.layout.options, 'stacked')) node.variants = { ...node.variants, layout: 'stacked' };
-    add(node);
-  } else section(n.body.map((p) => text('p', p)));
-
-  return sitePage(id, n.title, n.route, nodes, roots, { article: { date: n.date, byline: 'Studio team', excerpt: n.excerpt } });
 }
 
 /**

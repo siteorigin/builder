@@ -1317,7 +1317,7 @@ const PICTURE_ROWS: Readonly<Record<string, { node: string; field: string }>> = 
 function listFix(n: GraphNode & { kind: 'instance' }, prop: string, schema: Extract<PropSchema, { type: 'list' }>, pictures = true): { what: string; fix: string } {
   const what = ((typeof schema.label === 'string' && schema.label.trim()) || 'items').toLowerCase();
   if (n.listSources && Object.hasOwn(n.listSources, prop)) return { what: 'entries', fix: 'Add entries to the collection it shows, or show another one' };
-  if (schema.feed === 'articles') return { what: 'articles', fix: 'Publish a dated article that news lists show' };
+  if (schema.feed === 'articles') return { what: 'articles', fix: 'Replace it with a blog section that lists posts' };
   if (schema.feed) return { what, fix: `It fills itself from the site’s ${what}: add some` };
   if (schema.pageTeaser) return { what, fix: 'Choose the pages it links to' };
   if (pictures && Object.values(schema.fields).some((f) => f.type === 'image')) return { what, fix: `Choose its ${what} from Assets` };

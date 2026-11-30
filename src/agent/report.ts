@@ -776,10 +776,12 @@ export function pagesTouched(ops: EditOperation[], state?: ProjectState): Set<st
     } else if (op.type === 'page.update' && (['articleDate', 'byline', 'excerpt', 'newsHidden', 'article'] as const).some((k) => op[k] !== undefined)) {
       // News lists elsewhere show an article's date, byline and excerpt, and only while it is listed.
       return 'all';
-    } else if ((op.type === 'page.update' && op.draft !== undefined) || op.type === 'page.duplicate') {
-      // Publishing or drafting an article, or copying one, changes the News lists elsewhere.
-      if (article(op.pageId) && !(op.type === 'page.duplicate' && op.draft)) return 'all';
-      if (op.type === 'page.update') pages.add(op.pageId);
+    } else if (op.type === 'page.update' && op.draft !== undefined) {
+      // Publishing or drafting an article changes the News lists elsewhere.
+      if (article(op.pageId)) return 'all';
+      pages.add(op.pageId);
+    } else if (op.type === 'page.duplicate') {
+      // A copy is an ordinary page, even of an article (#2318): no other page lists it.
     } else if (op.type === 'page.update') pages.add(op.pageId);
     else if (op.type === 'page.reorder') {
       // A header menu that follows the pages moves with them, on every page.
