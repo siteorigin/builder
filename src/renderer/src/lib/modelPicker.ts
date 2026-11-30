@@ -27,13 +27,13 @@ export function modelPickerRows(providers: readonly ProviderStatus[], ai: Pick<A
   const rows: ModelPickerRow[] = [];
   // A list from a server other than the saved one (the address changed since it was asked) is not offered: a model
   // chosen from it would be kept for that other server, and the next message would not go to it.
-  const saved = ai.local ? localServerKey(ai.local.baseURL) : null;
-  const local: LocalListing = listing.state === 'listed' && listing.server && saved && localServerKey(listing.server) !== saved ? { state: 'loading' } : listing;
+  const savedServer = ai.local ? localServerKey(ai.local.baseURL) : null;
+  const local: LocalListing = listing.state === 'listed' && listing.server && savedServer && localServerKey(listing.server) !== savedServer ? { state: 'loading' } : listing;
   for (const id of ORDER) {
     const status = providers.find((p) => p.id === id);
     if (!status) continue;
     // A local provider whose server is on another machine is named as that server, not as a local model.
-    const label = id === 'local' && remoteServerHost(saved) ? providerLabel(id, saved) : status.label || providerLabel(id);
+    const label = id === 'local' && remoteServerHost(savedServer) ? providerLabel(id, savedServer) : status.label || providerLabel(id);
     rows.push({ kind: 'heading', provider: id, label });
     const active = ai.provider === id;
     if (id !== 'local') {
@@ -52,7 +52,7 @@ export function modelPickerRows(providers: readonly ProviderStatus[], ai: Pick<A
       continue;
     }
     if (local.state === 'loading') {
-      const host = remoteServerHost(saved);
+      const host = remoteServerHost(savedServer);
       rows.push({ kind: 'info', provider: id, label: host ? `Asking the server at ${host} for its models…` : 'Asking your local server for its models…' });
       continue;
     }
