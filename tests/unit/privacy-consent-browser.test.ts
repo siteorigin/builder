@@ -177,10 +177,10 @@ describe.skipIf(!browserInstalled)('the consent banner on the published website'
     expect(await tab.getByRole('button', { name: 'Reject', pressed: true }).isVisible()).toBe(true);
     expect(await tab.getByRole('button', { name: 'Accept', pressed: false }).isVisible()).toBe(true);
     // Seen as well as announced.
-    const underline = (name: string) => tab.getByRole('button', { name }).evaluate((b) => getComputedStyle(b).textDecorationLine);
+    const underline = (name: string) => tab.getByRole('button', { name }).evaluate((b) => (globalThis as unknown as { getComputedStyle(e: unknown): { textDecorationLine: string } }).getComputedStyle(b).textDecorationLine);
     expect([await underline('Reject'), await underline('Accept')]).toEqual(['underline', 'none']);
     // Escape from elsewhere on the page belongs to whatever has focus there.
-    await tab.locator('main h1').evaluate((h) => (h.setAttribute('tabindex', '-1'), (h as HTMLElement).focus()));
+    await tab.locator('main h1').evaluate((h: { setAttribute(name: string, value: string): void; focus(): void }) => (h.setAttribute('tabindex', '-1'), h.focus()));
     await tab.keyboard.press('Escape');
     expect(await ui()).toBe('choose');
     // Close puts the button back, with the choice as it was.
