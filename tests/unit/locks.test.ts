@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { InstanceNode, OwnerRef, ProjectState } from '@shared/types';
+import type { ElementNode, InstanceNode, OwnerRef, ProjectState } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
 import type { AiEvent, ChatContext } from '@shared/api';
 import type { AgentModelAdapter, CanonicalModelRequest, ModelEvent } from '@agent/types';
@@ -92,7 +92,7 @@ describe('locking a section or element (#2404)', () => {
       { type: 'node.insert', owner: o, newNodeId: 'n_more', parentId: 'n_stack', primitive: 'paragraph', text: 'More' },
       { type: 'node.move', owner: o, nodeId: 'n_other', parentId: null, index: 0 }
     );
-    expect(home(changed).nodes.n_stack.children).toEqual(['n_para', 'n_more']);
+    expect((home(changed).nodes.n_stack as ElementNode).children).toEqual(['n_para', 'n_more']);
     expect(home(changed).rootIds).toEqual(['n_other', 'n_section']);
     expect(home(changed).nodes.n_para).toEqual(home(s).nodes.n_para);
   });
