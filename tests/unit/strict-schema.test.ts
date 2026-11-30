@@ -275,6 +275,31 @@ describe('the compact wire schema (#364)', () => {
     }
   });
 
+  it('offers request_clarification choices as a label or a described label, in native and constrained-json runs (#2537)', () => {
+    const choicesOf = (schema: JsonSchema) => ((schema.properties as Record<string, JsonSchema>).choices as JsonSchema).items as JsonSchema;
+    const native = toolDefinitions({ codeEnabled: true, definitionOps: true }).find((t) => t.name === 'request_clarification')!;
+    const constrained = constrainedToolSets().flatMap(({ label, tools }) => tools.filter((t) => t.name === 'request_clarification').map((t) => ({ label, tool: t })));
+    expect(constrained.length).toBeGreaterThan(3);
+    for (const { label, tool } of [{ label: 'native', tool: native }, ...constrained]) {
+      const strict = toStrictSchema(tool.parameters);
+      expect(findForbiddenShapes(strict), label).toEqual([]);
+      const [plain, described] = choicesOf(strict).anyOf as JsonSchema[];
+      expect(plain, label).toMatchObject({ type: 'string', maxLength: 80 });
+      expect(described, label).toMatchObject({ type: 'object', required: ['label', 'description'], additionalProperties: false });
+      expect((described.properties as Record<string, JsonSchema>).description, label).toMatchObject({ type: 'string', maxLength: 160 });
+    }
+    for (const { label, tools } of constrainedToolSets().filter((s) => s.tools.some((t) => t.name === 'request_clarification'))) {
+      expect(findForbiddenShapes(envelopeSchema(tools)), label).toEqual([]);
+      expect(findForbiddenShapes(envelopeSchema(tools, { compact: true })), label).toEqual([]);
+    }
+    // Plain, described and mixed lists all parse; a described choice needs both parts.
+    const args = TOOL_ARGS.request_clarification;
+    expect(args.safeParse({ question: 'Which?', choices: ['Pages', 'A collection'] }).success).toBe(true);
+    expect(args.safeParse({ question: 'Which?', choices: [{ label: 'A collection', description: 'One shared template.' }, 'Pages'] }).success).toBe(true);
+    expect(args.safeParse({ question: 'Which?', choices: [{ label: 'A collection' }] }).success).toBe(false);
+    expect(args.safeParse({ question: 'Which?', choices: [{ label: 'A collection', description: 'x'.repeat(161) }] }).success).toBe(false);
+  });
+
   it('accepts root definitions only as lone local references to plain names', () => {
     const ok = { ...closed({ a: { $ref: '#/$defs/d0' } }), $defs: { d0: { type: 'string' } } };
     expect(findForbiddenShapes(ok)).toEqual([]);

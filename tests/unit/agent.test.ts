@@ -2332,6 +2332,24 @@ describe('scope authority', () => {
     expect(env.session.state.tokens.overrides['color.brand']).toBe('#000080');
   });
 
+  it('keeps a widening question to its own yes and no, whatever choices the model described (#2537)', async () => {
+    const env = await setup([
+      () => [call('w1', 'request_clarification', { question: 'Change the brand colour site-wide?', widenScope: true, choices: [{ label: 'Everywhere', description: 'Every page and the header.' }] })],
+      () => finish('Kept it here.')
+    ]);
+    const homeId = env.session.state.site.homePageId;
+    const nodeId = env.session.state.pages[homeId].rootIds[0];
+    const r = await env.orch.send('Use navy for this and everywhere', { pageId: homeId, pageTitle: 'Home', selection: { owner: { kind: 'page', id: homeId }, instancePath: [], nodeId }, selectionLabel: 'Split hero', viewport: 1280 });
+    for (let i = 0; i < 200 && !env.events.some((e) => e.message?.questions); i++) await new Promise((res) => setTimeout(res, 10));
+    const q = env.events.find((e) => e.message?.questions)!.message!.questions![0];
+    expect(q.widen).toBe(true);
+    expect(q.choices).toHaveLength(2);
+    expect(q.choices[0]).toMatch(/Yes, allow/);
+    expect(q).not.toHaveProperty('choiceDescriptions');
+    expect(env.orch.answer(r.runId!, q.id!, q.choices[1])).toBe(true);
+    while (env.orch.busy) await new Promise((res) => setTimeout(res, 10));
+  });
+
   it('accepts a typed yes when widening the scope', async () => {
     const env = await setup([
       () => [call('w1', 'request_clarification', { question: 'Change the brand colour site-wide?', widenScope: true })],
@@ -3105,6 +3123,70 @@ describe('clarification questions', () => {
     expect(env.orch.conversation!.messages.find((m) => m.role === 'assistant')!.questions!.map((q) => q.answered)).toEqual(['New clients', undefined]);
     expect(env.orch.answer(runIdOf(env), second.id!, 'Direct and brisk')).toBe(true);
     expect((await pending).result?.status).toBe('no-changes');
+  });
+
+  it('offers choices with a line on what each entails, and answers with the label alone (#2537)', async () => {
+    const structure = {
+      question: 'How should the case studies be set up?',
+      choices: [
+        { label: 'A Collection', description: 'One shared template; each case study is an entry you fill in.' },
+        { label: '  Separate pages  ', description: '  Each page laid out on its own, edited one by one.  ' },
+        'Not sure yet'
+      ]
+    };
+    let result: { answer?: string } | undefined;
+    const env = await setup([
+      () => [call('q1', 'request_clarification', structure)],
+      (req) => {
+        const last = req.items.at(-1);
+        result = last?.kind === 'tool_result' && last.callId === 'q1' ? (JSON.parse(last.content) as { answer?: string }) : undefined;
+        return finish('A collection it is.');
+      },
+      () => finish('Sure.')
+    ]);
+    const pending = env.run('Help me plan the case studies section');
+    const [q] = await asked(env, 1);
+    // The labels are what the buttons say and send; each line sits beside its own label, none where a choice has none.
+    expect(q.choices).toEqual(['A Collection', 'Separate pages', 'Not sure yet']);
+    expect(q.choiceDescriptions).toEqual(['One shared template; each case study is an entry you fill in.', 'Each page laid out on its own, edited one by one.', null]);
+    expect(env.orch.answer(runIdOf(env), q.id!, 'A Collection')).toBe(true);
+    expect((await pending).result?.status).toBe('no-changes');
+    // The model hears the concise label, and the thread records it.
+    expect(result?.answer).toBe('A Collection');
+    const turn = env.orch.conversation!.messages.find((m) => m.role === 'assistant')!;
+    expect(turn.questions?.[0]).toMatchObject({ answered: 'A Collection', choiceDescriptions: q.choiceDescriptions });
+    // The next request hears each choice with what it entails, so a follow-up can weigh them again.
+    const before = env.adapter.requests.length;
+    await env.run('Why that one?');
+    const items = env.adapter.requests[before].items;
+    expect(items.map((i) => (i.kind === 'tool_result' ? '' : i.text))).toContain(
+      `${structure.question}\nChoices: A Collection (One shared template; each case study is an entry you fill in.) | Separate pages (Each page laid out on its own, edited one by one.) | Not sure yet`
+    );
+  });
+
+  it('keeps label-only choices free of descriptions (#2537)', async () => {
+    const env = await setup([() => [call('q1', 'request_clarification', { question: 'Desktop or mobile?', choices: ['Desktop', 'Mobile'] })], () => finish('Done.')]);
+    const pending = env.run('Ask me which to check');
+    const [q] = await asked(env, 1);
+    expect(q.choices).toEqual(['Desktop', 'Mobile']);
+    expect(q).not.toHaveProperty('choiceDescriptions');
+    env.orch.answer(runIdOf(env), q.id!, 'Mobile');
+    await pending;
+  });
+
+  it('refuses choices whose labels could not be told apart, before asking (#2537)', async () => {
+    let error = '';
+    const env = await setup([
+      () => [call('q1', 'request_clarification', { question: 'Which layout?', choices: [{ label: 'Use pages', description: 'One page each.' }, 'use pages '] })],
+      (req) => {
+        const last = req.items.at(-1);
+        error = last?.kind === 'tool_result' ? last.content : '';
+        return finish('Asked again.');
+      }
+    ]);
+    await env.run('Ask me about the layout');
+    expect(JSON.parse(error).error).toMatchObject({ code: 'INVALID_ARGUMENT', message: expect.stringContaining('Two choices are both "use pages"') });
+    expect(env.events.some((e) => e.message?.questions?.length)).toBe(false);
   });
 
   it('asks before an edit and makes the change the answer points to (#22)', async () => {

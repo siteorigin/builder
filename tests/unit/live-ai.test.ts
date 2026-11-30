@@ -476,6 +476,14 @@ describe('where a collaborator’s turn points (#2029)', () => {
     expect(liveAiTurn('x', { ...base, questions: [{ id: 'q1', text: 'Which?', choices: ['A'] }] }, 'awaiting-input', scrub).question).not.toHaveProperty('images');
   });
 
+  it('shows a guest the line under each described choice, scrubbed, and nothing when no choice has one (#2537)', () => {
+    const asking: ChatMessage = { ...base, questions: [{ id: 'q1', text: 'How?', choices: ['A Collection', 'Pages'], choiceDescriptions: ['Entries in /Users/host/site/collections', null] }] };
+    const turn = liveAiTurn('x', asking, 'awaiting-input', scrub);
+    expect(turn.question).toEqual({ id: 'q1', text: 'How?', choices: ['A Collection', 'Pages'], choiceDescriptions: ['Entries in …/site/collections', null] });
+    expect(readAiTurnEvent({ kind: 'turn', turn })).toEqual({ kind: 'turn', turn });
+    expect(liveAiTurn('x', { ...base, questions: [{ id: 'q1', text: 'Which?', choices: ['A'] }] }, 'awaiting-input', scrub).question).not.toHaveProperty('choiceDescriptions');
+  });
+
   it('is refused by the guest when a change, a location or an image is not one a turn holds', () => {
     const turn = ended({ changes: [{ label: 'Heading', pageId: 'home' }] });
     const withResult = (result: Record<string, unknown>) => ({ kind: 'turn', turn: { ...turn, result: { ...turn.result, ...result } } });
@@ -504,7 +512,13 @@ describe('where a collaborator’s turn points (#2029)', () => {
       withQuestion({ images: [] }),
       withQuestion({ images: [{ assetId: '', name: 'Hero' }] }),
       withQuestion({ images: [{ assetId: 'img-1' }] }),
-      withQuestion({ images: Array.from({ length: 5 }, (_, i) => ({ assetId: `img-${i}`, name: 'Hero' })) })
+      withQuestion({ images: Array.from({ length: 5 }, (_, i) => ({ assetId: `img-${i}`, name: 'Hero' })) }),
+      // Lines under choices line up with them, and say something.
+      withQuestion({ choices: ['A', 'B'], choiceDescriptions: ['One'] }),
+      withQuestion({ choices: ['A'], choiceDescriptions: [null] }),
+      withQuestion({ choices: ['A'], choiceDescriptions: [''] }),
+      withQuestion({ choices: ['A'], choiceDescriptions: [3] }),
+      withQuestion({ choices: ['A'], choiceDescriptions: 'One' })
     ])
       expect(readAiTurnEvent(bad), JSON.stringify(bad)).toBeNull();
   });

@@ -57,6 +57,11 @@ const ENTRY = [
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), questions: [{ id: 'q1', text, choices: [] }], ...(guest ? { guest: { name: guest, id: 'grant-1' } } : {}) } });",
   "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'awaiting-input', mode: 'ask' });",
   '  }),',
+  // The run asks a question of its own making: choices, with or without a line on what each entails (#2537).
+  "  askWith: (question) => flushSync(() => {",
+  "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'message', message: { ...useStore.getState().conversation.messages.at(-1), questions: [{ id: 'q1', ...question }] } });",
+  "    applyAiEvent({ runId: 'run_live', conversationId: 'c_r', kind: 'status', status: 'awaiting-input', mode: 'ask' });",
+  '  }),',
   // Another thread on screen while the running request, filed in this one, asks its question here.
   "  elsewhere: () => flushSync(() => {",
   // Main's copy of the run's thread, as opening it answers: its turn asks its question.
@@ -386,6 +391,41 @@ describe.skipIf(!browserInstalled)('chat messages render only when they change (
     expect(await page.evaluate<string[]>('so.toasts()')).toContainEqual(expect.stringContaining('already empty'));
     expect(await page.evaluate('so.confirming()')).toBeNull();
     expect(await page.evaluate("so.calls('ai.send')")).toEqual([]);
+  });
+
+  it('shows a described choice as its label over a muted line, and answers with the label in one click or key (#2537)', async () => {
+    const question = {
+      text: 'How should the case studies be set up?',
+      choices: ['A Collection', 'Separate pages', 'Not sure yet'],
+      choiceDescriptions: ['One shared template; each case study is an entry you fill in.', 'Each page laid out on its own.', null]
+    };
+    await page.evaluate(`so.askWith(${JSON.stringify(question)})`);
+    const card = page.locator('.question-card');
+    await card.waitFor();
+    // The button is named by its label alone, the answer it sends; its line describes it, to sight and to a screen reader.
+    const described = card.getByRole('button', { name: 'A Collection', exact: true });
+    expect(await described.locator('.choice-label').innerText()).toBe('A Collection');
+    expect(await described.locator('.choice-description').innerText()).toBe('One shared template; each case study is an entry you fill in.');
+    const describedBy = await described.getAttribute('aria-describedby');
+    expect(await page.evaluate(`document.getElementById(${JSON.stringify(describedBy)})?.textContent`)).toBe('One shared template; each case study is an entry you fill in.');
+    // A plain choice beside it stays one line, with nothing describing it.
+    const plain = card.getByRole('button', { name: 'Not sure yet', exact: true });
+    expect(await plain.getAttribute('aria-describedby')).toBeNull();
+    expect(await plain.locator('.choice-description').count()).toBe(0);
+    // Tab reaches the choices in order, and Enter answers with the label alone.
+    await card.getByRole('button', { name: 'Separate pages', exact: true }).focus();
+    await page.keyboard.press('Shift+Tab');
+    expect(await page.evaluate('document.activeElement?.textContent')).toContain('A Collection');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction("so.calls('ai.answer').length === 1");
+    expect(await page.evaluate("so.calls('ai.answer')")).toEqual([['run_live', 'q1', 'A Collection']]);
+  });
+
+  it('answers a described choice with its label in one click (#2537)', async () => {
+    await page.evaluate(`so.askWith(${JSON.stringify({ text: 'Which URL structure?', choices: ['/work/name', '/name'], choiceDescriptions: ['Grouped under one address.', 'Each at the top level.'] })})`);
+    await page.locator('.question-card').getByRole('button', { name: '/name', exact: true }).click();
+    await page.waitForFunction("so.calls('ai.answer').length === 1");
+    expect(await page.evaluate("so.calls('ai.answer')")).toEqual([['run_live', 'q1', '/name']]);
   });
 
   it('never sends `/clear` as the answer to the AI’s question (#1356)', async () => {

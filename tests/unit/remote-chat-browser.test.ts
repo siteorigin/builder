@@ -368,4 +368,18 @@ describe.skipIf(!browserInstalled)('a collaborator’s request the host’s AI s
     await choices.getByRole('listitem').nth(1).getByRole('button', { name: /^Choose/ }).click();
     await expect.poll(() => page!.evaluate(`window.__answers`)).toEqual([{ joinId: 'j1', runId: 'run-1', questionId: 'q1', answer: { assetId: 'img-2' } }]);
   });
+
+  it('shows a guest each choice’s line under its label, and answers with the label (#2537)', async () => {
+    await open();
+    await page!.evaluate(`(() => {
+      const s = window.__store;
+      s.setState({ remoteAi: { ...s.getState().remoteAi, turns: [{ runId: 'run-1', request: 'Plan it', reply: '', status: 'awaiting-input', activities: [], question: { id: 'q1', text: 'How?', choices: ['A Collection', 'Pages'], choiceDescriptions: ['One shared template.', null] }, result: null }], activeRunId: 'run-1' } });
+    })()`);
+    const described = page!.getByRole('button', { name: 'A Collection', exact: true });
+    await described.waitFor();
+    expect(await described.locator('.choice-description').innerText()).toBe('One shared template.');
+    expect(await page!.getByRole('button', { name: 'Pages', exact: true }).getAttribute('aria-describedby')).toBeNull();
+    await described.click();
+    await expect.poll(() => page!.evaluate(`window.__answers`)).toEqual([{ joinId: 'j1', runId: 'run-1', questionId: 'q1', answer: 'A Collection' }]);
+  });
 });
