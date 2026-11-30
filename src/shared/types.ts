@@ -1936,6 +1936,11 @@ export interface EntryDoc {
  */
 export type EntryImport = { kind: 'wordpress'; site: string; postId: string } | { kind: 'markdown'; folder: string; file: string };
 
+/** Whether `file` is a Markdown file's path in the folder it was imported from: relative, `/`-separated, never leaving it. */
+export function isImportedFile(file: unknown): file is string {
+  return typeof file === 'string' && file.length > 0 && file.length <= 1000 && !/[\\\0]/.test(file) && file.split('/').every((seg) => seg !== '' && seg !== '.' && seg !== '..');
+}
+
 /** A collection in memory: its settings and its entries, each stored in a file of its own. */
 export interface Collection {
   settings: CollectionDoc;

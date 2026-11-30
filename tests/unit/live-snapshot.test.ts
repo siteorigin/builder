@@ -24,7 +24,7 @@ function project(): ProjectState {
   state.collections = {
     leads: {
       settings: { schemaVersion: 1, id: 'leads', name: 'Leads', sourceId: 'crm' } as never,
-      entries: { e1: { id: 'e1', title: 'Lead 17', draft: false, terms: {}, values: { files: [`${DIR}/static/a.pdf`, 'plain'] }, body: [], source: { externalId: 'file:///Volumes/ClientIntake/SECRET-lead-17.json' } } as never }
+      entries: { e1: { id: 'e1', title: 'Lead 17', draft: false, terms: {}, values: { files: [`${DIR}/static/a.pdf`, 'plain'] }, body: [], source: { externalId: 'file:///Volumes/ClientIntake/SECRET-lead-17.json' }, imported: { kind: 'markdown', folder: '0123456789abcdef01234567', file: 'content/posts/SECRET-draft-plans.md' } } as never }
     }
   };
   const authored = { id: 'cmp_mine', name: 'Mine', kind: 'code', owner: 'project', source: '<p>SECRET-authored-code</p>', sourcePath: 'src/lib/components/custom/Mine.svelte', properties: {} } as unknown as ComponentDefinition;
