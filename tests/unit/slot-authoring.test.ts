@@ -341,6 +341,7 @@ describe('a slot changed elsewhere while its form is open (#655)', () => {
     // The same change on both sides is no clash.
     expect(rebaseSlotDraft(typed, was, { ...was, label: 'Book now' }).clash).toBe(false);
     // What it takes changes as one: lists the author left alone follow the slot, even from Anything.
+    expect(rebaseSlotDraft({ ...slotDraft(was), restricted: true }, was, { label: 'Buttons', componentIds: ['layout.section'] }).draft.componentIds).toEqual(['layout.section']);
     expect(rebaseSlotDraft(slotDraft(was), was, { label: 'Buttons' }).draft).toMatchObject({ restricted: false, categories: [], primitives: [] });
     // A limit typed differently but the same number is no change of the author's: the newer limit stands.
     const padded = rebaseSlotDraft({ ...slotDraft(was), max: '02' }, was, { ...was, max: 3 });

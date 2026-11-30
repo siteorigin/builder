@@ -129,8 +129,8 @@ const DRAFT_PARTS: Array<{ keys: Array<keyof SlotDraft>; same: (a: SlotDraft, b:
   { keys: ['label'], same: (a, b) => a.label.trim() === b.label.trim() },
   { keys: ['description'], same: (a, b) => a.description.trim() === b.description.trim() },
   {
-    keys: ['restricted', 'categories', 'primitives', 'componentIds'],
-    same: (a, b) => a.restricted === b.restricted && (!a.restricted || (sameSet(a.categories, b.categories) && sameSet(a.primitives, b.primitives) && sameSet(a.componentIds, b.componentIds)))
+    keys: ['restricted', 'categories', 'primitives'],
+    same: (a, b) => a.restricted === b.restricted && (!a.restricted || (sameSet(a.categories, b.categories) && sameSet(a.primitives, b.primitives)))
   },
   { keys: ['max'], same: (a, b) => limitOf(a.max) === limitOf(b.max) }
 ];
@@ -151,6 +151,8 @@ export function rebaseSlotDraft(draft: SlotDraft, from: SlotDef, now: SlotDef): 
     if (mine && !part.same(current, was) && !part.same(draft, current)) clash = true;
     if (!mine) for (const k of part.keys) (out as Record<string, unknown>)[k] = current[k];
   }
+  // The form never edits the components a slot names by ID, so the draft always shows the slot's current ones.
+  out.componentIds = current.componentIds;
   return { draft: out, clash };
 }
 
