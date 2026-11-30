@@ -181,7 +181,7 @@ describe('Site search and Contact form as they are placed (#2325)', () => {
     const form = placed.find((n) => s.components[n.definitionId].componentId === 'contact.form')!;
     expect([search.props.label, search.props.buttonLabel, search.props.clearLabel, form.props.submitLabel].map((v) => v ?? '')).toEqual(['', '', '', '']);
     // Nor do the components fall back on English of their own.
-    for (const def of [search, form].map((n) => s.components[n.definitionId])) expect(def.source).not.toMatch(/'(Search for|Search|Clear search|Send message)'/);
+    for (const def of [search, form].map((n) => s.components[n.definitionId])) expect(def.source).not.toMatch(/(['"`])(Search for|Search|Clear search|Send message)\1/);
     expect(visitorTextFor(s.site, 'fr').searchClear).toBe('Effacer la recherche');
   });
 });

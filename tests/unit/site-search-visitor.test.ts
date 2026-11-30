@@ -599,18 +599,22 @@ describe.skipIf(!browserInstalled)('site search on a site in French, with its ow
       await page.goto(`${ORIGIN}${AT}`);
       // The props a Site search placed on the page and left alone has.
       const props = Object.fromEntries(Object.entries(makeInstance(siteSearchDefinition(), {}).props).filter(([, v]) => typeof v === 'string')) as Record<string, string>;
-      // Beside it, one whose author named the box and the button, and gave the clear button a name of spaces alone.
-      const named = { heading: 'Chercher', label: 'Chercher un projet', buttonLabel: 'Go', clearLabel: '   ' };
-      await page.evaluate(`window.mountSearch(${JSON.stringify([{ ...props, heading: 'Trouver un projet' }, named])}, [])`);
-      const box = page.getByRole('searchbox', { name: fr.searchLabel, exact: true });
-      await expect(box.count()).resolves.toBe(1);
-      await expect(page.getByRole('button', { name: fr.searchButton, exact: true }).count()).resolves.toBe(1);
-      await box.fill('chêne');
-      await expect(page.getByRole('button', { name: fr.searchClear, exact: true }).count()).resolves.toBe(1);
+      // Beside it, one whose author named the box and both buttons, and one with no labels at all but a clear button
+      // name of spaces alone, which says what the component itself falls back on.
+      const named = { heading: 'Chercher', label: 'Chercher un projet', buttonLabel: 'Go', clearLabel: 'Vider la case' };
+      const bare = { heading: 'Nu', clearLabel: '   ' };
+      await page.evaluate(`window.mountSearch(${JSON.stringify([{ ...props, heading: 'Trouver un projet' }, named, bare])}, [])`);
+      const boxes = page.getByRole('searchbox', { name: fr.searchLabel, exact: true });
+      await expect(boxes.count()).resolves.toBe(2);
+      await expect(page.getByRole('button', { name: fr.searchButton, exact: true }).count()).resolves.toBe(2);
+      await boxes.nth(0).fill('chêne');
+      await boxes.nth(1).fill('chêne');
+      await expect(page.getByRole('button', { name: fr.searchClear, exact: true }).count()).resolves.toBe(2);
       await expect(page.getByRole('button', { name: 'Clear search' }).count()).resolves.toBe(0);
-      // The author's own words win; a name that shows nothing falls back to the site's.
+      // The author's own words win.
       await page.getByRole('searchbox', { name: 'Chercher un projet', exact: true }).fill('lin');
       await expect(page.getByRole('button', { name: 'Go', exact: true }).count()).resolves.toBe(1);
+      await expect(page.getByRole('button', { name: 'Vider la case', exact: true }).count()).resolves.toBe(1);
       await expect(page.getByRole('button', { name: fr.searchClear, exact: true }).count()).resolves.toBe(2);
     } finally {
       await context.close();

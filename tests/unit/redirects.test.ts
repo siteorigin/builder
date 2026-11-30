@@ -12,7 +12,7 @@ import type { EditOperation } from '@shared/ops';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
 import { validateState } from '@engine/validate';
-import { generateProject, generateRedirect, liveRedirects, publishedState, redirectFile } from '@generator/index';
+import { generateExternalRedirect, generateProject, generateRedirect, liveRedirects, publishedState, redirectFile } from '@generator/index';
 import { publicationPlan } from '@generator/checks';
 import { GenerationCache } from '@generator/cache';
 import { generateHostHeaders, generateHostRedirects, generateVercelConfig, HOST_HEADERS_FILE, HOST_REDIRECTS_FILE, IMMUTABLE_CACHE_CONTROL, NOJEKYLL_FILE, VERCEL_CONFIG_FILE } from '@generator/host-redirects';
@@ -241,6 +241,12 @@ describe('the page at an old address (#2325)', () => {
     const s = run(createStarterState('business', 'Riverside Studio', false), { type: 'site.update', language: 'ar' }, { type: 'page.create', pageId: 'pg_ur', title: 'Urdu', route: '/ur/' }, { type: 'page.update', pageId: 'pg_ur', language: 'ur' });
     expect(link(generateRedirect(s, '/old/', s.pages.pg_ur))).toBe(`<a bind:this={link} href={to} lang="en" dir="ltr">{${JSON.stringify(visitorTextFor(s.site, 'en').redirect)}}</a>`);
     expect(link(generateRedirect(s, '/old/', pageAt(s, '/about/')))).toBe(`<a bind:this={link} href={to}>{${JSON.stringify(visitorTextFor(s.site, 'ar').redirect)}}</a>`);
+    // An English site the author turned right to left: English wording on its way to an Urdu page keeps its own direction.
+    const turned = run(s, { type: 'site.update', language: 'en', direction: 'rtl' });
+    expect(link(generateRedirect(turned, '/old/', turned.pages.pg_ur))).toBe(`<a bind:this={link} href={to} dir="ltr">{${JSON.stringify(visitorTextFor(s.site, 'en').redirect)}}</a>`);
+    // An address that leads to another site says so in the site's own language.
+    const french = run(s, { type: 'site.update', language: 'fr', direction: 'auto' });
+    expect(generateExternalRedirect(french, '/old/', 'https://example.org/')).toContain(`{${JSON.stringify(visitorTextFor(french.site, 'fr').redirect)}}</a>`);
   });
 });
 

@@ -5880,7 +5880,7 @@ export function generateRedirect(state: ProjectState, from: string, page: Pick<P
   const { words, english } = resolveVisitorText(state.site, language);
   const spoken = english.includes('redirect') ? 'en' : language;
   const dir = spoken === language ? pageDirection(state.site, page) : languageDirection(spoken);
-  const marked = sameLanguage(spoken, siteLanguage(state.site)) ? '' : ` lang=${js(spoken)}${dir === siteDirection(state.site) ? '' : ` dir=${js(dir)}`}`;
+  const marked = (sameLanguage(spoken, siteLanguage(state.site)) ? '' : ` lang=${js(spoken)}`) + (dir === siteDirection(state.site) ? '' : ` dir=${js(dir)}`);
   return (
     HEADER_NOTE('siteorigin/site.json') +
     `<script>
