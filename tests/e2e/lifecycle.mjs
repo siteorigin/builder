@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { MOD, answerChoosers, chooseMenu, eventually, launch, openInspector, scratch, step } from './harness.mjs';
+import { MOD, answerChoosers, chooseMenu, desktopCursor, desktopIntents, eventually, launch, openInspector, scratch, step } from './harness.mjs';
 
 const { WORK, cleanup } = scratch('lifecycle');
 const dirA = join(WORK, 'sites', 'quayside-studio');
@@ -187,9 +187,17 @@ const goodManifest = readFileSync(manifestB, 'utf8');
 writeFileSync(manifestB, goodManifest.slice(0, 40));
 await pickFolder(dirB);
 await menu('Open Project…');
-// Each error names its own folder in full, in quotes (one project's folder name starts with the other's).
-const damaged = (dir) => win.locator('.toast.error', { hasText: `"${realpathSync(dir)}"` }).filter({ hasText: 'siteorigin.project.json' });
-await damaged(dirB).waitFor();
+// The dialog names the file, and shows its own folder in full (one project's folder name starts with the other's).
+const damaged = win.getByRole('dialog', { name: 'Couldn’t open project' });
+/** The dialog about `dir`'s damaged manifest, then closed, so menus and cards take input again. */
+async function saidDamaged(dir) {
+  await damaged.waitFor();
+  assert.match(await damaged.innerText(), /Could not read siteorigin\.project\.json: it is incomplete or damaged \(not valid JSON\)\./);
+  assert.equal((await damaged.locator('.path-text').textContent())?.replace(/\u200b/g, ''), realpathSync(dir), 'the dialog shows the damaged project’s folder');
+  await damaged.getByRole('button', { name: 'Close', exact: true }).last().click();
+  await damaged.waitFor({ state: 'detached' });
+}
+await saidDamaged(dirB);
 await stillEditing(dirA, 'Kept through New Project', 'after a damaged project failed to open');
 writeFileSync(manifestB, goodManifest);
 await pickFolder(dirB);
@@ -207,7 +215,7 @@ writeFileSync(manifestC, goodC.slice(0, 40));
 const openButton = win.locator('.welcome-action:not([disabled])', { hasText: 'Open project…' });
 await pickFolder(dirC);
 await openButton.click();
-await damaged(dirC).waitFor();
+await saidDamaged(dirC);
 assert.equal(await win.locator('.welcome').count(), 1, 'Welcome is still shown');
 writeFileSync(manifestC, goodC);
 await pickFolder(dirC);
@@ -231,7 +239,13 @@ const openRecent = (dir) =>
     assert.equal(clicked, true, 'the recent project can be chosen');
   });
 await openRecent(dirA);
-await damaged(dirA).waitFor();
+await damaged.waitFor();
+// A listed project can be taken off the list, and its file shown; showing it leaves the dialog up.
+await damaged.getByRole('button', { name: 'Remove from Recent projects' }).waitFor();
+const before = await desktopCursor(app);
+await damaged.getByRole('button', { name: 'Show in folder' }).click();
+await eventually(async () => assert.match(JSON.stringify(await desktopIntents(app, before)), /reveal.*siteorigin\.project\.json|siteorigin\.project\.json.*reveal/, 'the damaged file is revealed'));
+await saidDamaged(dirA);
 assert.equal(await win.locator('.welcome').count(), 1, 'Welcome is still shown');
 writeFileSync(manifestA, goodA);
 await openRecent(dirA);

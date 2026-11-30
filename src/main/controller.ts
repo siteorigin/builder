@@ -13,7 +13,7 @@ import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExpo
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
-import type { AppSettings, NearbyProject, SavedCopy, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
+import type { AppSettings, DamagedProject, NearbyProject, SavedCopy, SourceSettingsDraft, SourceSyncStatus, TrustRequest, Unpacking } from '@shared/api';
 import { EXPORT_CANCELLED } from '@shared/api';
 import { maskSecrets } from '../runtime/build-diagnostics';
 import { ProjectFeed, type ProjectChange } from '@shared/project-feed';
@@ -45,7 +45,7 @@ import { pickReviewPages, reviewDraftsAsked, reviewPages, reviewRoutes, reviewSt
 import { answeredAddressFile, assetSizeWarnings, isPlainFile, builtPhotosMessage, deliverVercelConfig, pageLanguageWarning, publicUrlNote, cleanBuiltSite, cleanWebsiteMedia, cleanWebsitePhotos, copyProjectSource, draftLinksStop, draftOnlyAssetFiles, draftSourceNotes, editSourceFiles, heldDraftAssetsNote, heldEditSourcesNote, missingEditSourceWarnings, publishedChanged, withheldRoutes, withheldStaticFiles, editedGeneratedFile, explainBuildFailure, finishExportedSource, leaveOutDrafts, leaveOutRetiredAssets, listFiles, locatedMedia, locatedPhotos, locationKeptNote, locationRemovedNote, mediaLocationKeptNote, mediaLocationRemovedNote, missingAssetsStop, missingSourceWarnings, missingUnusedWarnings, missingWebsiteAssets, notFoundAddressWarning, notFoundHostNote, notFoundPageProblem, omittedAssetsWarning, ownNotFoundFileNote, ownNotFoundFileStop, ownServerHookNote, readNotFoundPage, rootOnlyFiles, settleServerHook, settlePageModules, stripCodeMarkers, carriesCodeMarker, projectInventory, inventoryChanged, readExportFile, type ExportHashes, projectReadme, publishFolder, pruneWebsiteAssets, replaceEmptyFolder, readLibraryImage, sectionLinkWarnings, uncleanableMessage, uniqueChild, unlinkedButtonWarnings, unlinkedMenuLinkWarnings, emptySectionWarnings, blankPageWarnings, formNameWarnings, netlifyFormMarkup, runtimeFontWarnings, brokenPagesStop, checkedPage, errorPageDetail, inBatches, nodeServerHostNote, nodeUncleanedMessage, writeNodeServerFiles, variantCredits, writeExportedSources, exportedSourcesProblem, listNames } from './export';
 import { LOCAL_DIR, NO_LOCK, ProjectLockedError, ProjectSession, ThemeUnavailableError, type ExportedVersion } from './project/session';
 import { written } from './project/save-error';
-import { DOC_DIR, MANIFEST_FILE, ProjectFormatError } from './project/documents';
+import { couldNotRead, DOC_DIR, MANIFEST_FILE, NOT_JSON, ProjectFormatError, type DamagedFile } from './project/documents';
 import { AUDIO_EXTENSIONS, DOCUMENT_EXTENSIONS, FONT_EXTENSIONS, IMAGE_EXTENSIONS, IMPORT_IMAGE_EXTENSIONS, VIDEO_EXTENSIONS, fontName, importAsset, importAssetBatch, importPackageImage, makePendingCopies, MEDIA_PARALLEL, isAssetOfKind, inspectLibraryImage, isOpaquePicture, libraryWebCopyPlan, locateAssetFile, measuredWebCopyPlan, originalNameOf, pictureMime, releaseMediaWorkers, restoreAssetFiles, restoreEditSource, reviewAudioFile, reviewImportFile, storeImageEdit, storeLibraryWebCopy } from './project/assets';
 import { editSourceOf, sameEdit, settleEdit, type ImageEdit } from '@shared/image-edit';
 import { postReader, stopPostReads } from './posts-import/process';
@@ -493,7 +493,7 @@ function traceSentNow(channel: string, payload: unknown) {
   trace('send', channel);
 }
 
-type OpenResult = { ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject };
+type OpenResult = { ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject; damaged?: DamagedProject };
 
 /** Whether every part of `file` below `root` is there under exactly that name, as a disk that ignores case would not say. */
 function spelledExactly(root: string, file: string): boolean {
@@ -621,8 +621,8 @@ async function isZipFile(path: string): Promise<boolean> {
   return (await fs.stat(path).catch(() => null))?.isFile() ?? false;
 }
 
-/** A failure message that says which project folder it is about. */
-const inFolder = (message: string, dir: string) => `${message} Project folder: "${dir}".`;
+/** A failure message that says which project folder it is about, as a sentence of its own. */
+const inFolder = (message: string, dir: string) => `${/[.!?]["'”’)]*$/.test(message) ? message : `${message}.`} Project folder: "${dir}".`;
 
 /** A file system failure a person can act on, by its cause; null for any other, which is reported as it is. */
 function actionable(e: unknown): 'full' | 'denied' | null {
@@ -671,7 +671,7 @@ export function projectNotFound(dir: string): string {
  * Read just enough of a project's manifest to name it. A missing, empty, truncated or otherwise unreadable
  * manifest comes back as a message naming the file and folder; nothing is thrown and nothing is changed.
  */
-export async function readManifestSummary(dir: string): Promise<{ ok: true; name: string } | { ok: false; message: string }> {
+export async function readManifestSummary(dir: string): Promise<{ ok: true; name: string } | { ok: false; message: string; damaged?: DamagedFile }> {
   const where = `${MANIFEST_FILE} in "${dir}"`;
   let text: string | null;
   try {
@@ -679,14 +679,23 @@ export async function readManifestSummary(dir: string): Promise<{ ok: true; name
   } catch (e) {
     return { ok: false, message: `Could not read ${where}: ${(e as Error).message}` };
   }
+  // A manifest that is there but cannot be read is a damaged file, not a folder that is no project.
+  if (text === null && existsSync(join(dir, MANIFEST_FILE))) {
+    const reason = couldNotRead(MANIFEST_FILE, 'the file could not be opened');
+    return { ok: false, message: `Could not read ${where}: the file could not be opened. The folder was not changed.`, damaged: { file: MANIFEST_FILE, reason } };
+  }
   if (text === null) return { ok: false, message: NOT_A_PROJECT };
   let parsed: unknown;
   try {
     parsed = JSON.parse(text);
   } catch {
-    return { ok: false, message: `${where} is incomplete or damaged, so the project was not opened. If it was copied or downloaded, replace it with a complete copy and try again, or choose another project. The folder was not changed.` };
+    const damaged = { file: MANIFEST_FILE, reason: couldNotRead(MANIFEST_FILE, NOT_JSON) };
+    return { ok: false, message: `${where} is incomplete or damaged, so the project was not opened. If it was copied or downloaded, replace it with a complete copy and try again, or choose another project. The folder was not changed.`, damaged };
   }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { ok: false, message: `${where} is not a valid project file, so the project was not opened. The folder was not changed.` };
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    const damaged = { file: MANIFEST_FILE, reason: couldNotRead(MANIFEST_FILE, 'it is not a valid project file') };
+    return { ok: false, message: `${where} is not a valid project file, so the project was not opened. The folder was not changed.`, damaged };
+  }
   const name = (parsed as { name?: unknown }).name;
   return { ok: true, name: typeof name === 'string' && name.trim() ? name : basename(dir) };
 }
@@ -850,6 +859,8 @@ export class Controller {
   private localTimer: NodeJS.Timeout | null = null;
   private localWrites: Promise<void> = Promise.resolve();
   private exportPaths = new Set<string>();
+  /** What a damaged project's Show in folder may reveal (#2151), each with the project folder it must still lead into. */
+  private damagedReveals = new Map<string, string>();
   private watchers: FolderWatch[] = [];
   /** The folders the last watchExternalChanges could not watch because they were not there, project-relative. */
   private unwatched = new Set<string>();
@@ -1804,7 +1815,7 @@ export class Controller {
       // The trust prompt names the project, so a manifest that cannot be read (a truncated copy, say) stops here.
       const manifest = await readManifestSummary(dir);
       trace('open', `not trusted: ${manifest.ok ? 'asking to trust it' : manifest.message}`);
-      if (!manifest.ok) return { ok: false, message: manifest.message };
+      if (!manifest.ok) return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
       return { ok: false, needsTrust: { dir, name: manifest.name, reason: (await wasTrusted(dir)) ? 'changed' : 'new' } };
     }
     return this.openTrusted(dir, { replaces, warm });
@@ -1898,7 +1909,24 @@ export class Controller {
     for (const abort of this.openAborts) abort.abort();
   }
 
-  async trustAndOpen(opened: string, opts: { replaces?: string } = {}): Promise<{ ok: boolean; message?: string }> {
+  /** A project one of whose files could not be read: `message`, and what the author can do about it (DamagedProject). */
+  private async damagedProject(dir: string, damaged: DamagedFile, message: string): Promise<OpenResult> {
+    // The file is revealed where it is the project's own; one that is missing, or a link leading out, shows the manifest.
+    let reveal = join(dir, MANIFEST_FILE);
+    try {
+      const file = safeJoin(dir, damaged.file);
+      if (existsSync(file)) reveal = file;
+    } catch {
+      /* The manifest stands for the folder. */
+    }
+    this.damagedReveals.set(reveal, canonicalDir(dir));
+    const recents = await loadSettings().then((s) => s.recents, () => []);
+    // The entry as it is listed: by this folder, or by a link that leads to it.
+    const listed = recents.find((r) => r.dir === dir) ?? recents.find((r) => existsSync(r.dir) && canonicalDir(r.dir) === dir);
+    return { ok: false, message, damaged: { dir, reason: damaged.reason, reveal, ...(listed ? { recent: listed.dir } : {}) } };
+  }
+
+  async trustAndOpen(opened: string, opts: { replaces?: string } = {}): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     try {
       const dir = canonicalDir(opened);
       trace('open', `trusted and opening ${dir}`);
@@ -1909,13 +1937,13 @@ export class Controller {
     }
   }
 
-  private async openTrusted(dir: string, opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null } = {}): Promise<{ ok: boolean; message?: string }> {
+  private async openTrusted(dir: string, opts: { force?: boolean | string; replaces?: string; warm?: WarmRuntime | null } = {}): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     // Opening the folder that is open now (an unlock, say) reopens it: this app holds a folder's lock only once, so it
     // is left (what is being typed in it saved first) and closed before it opens again.
     if (this.session?.dir === dir) {
       // Its manifest is read first, so a damaged one is explained with the project still open.
       const manifest = await readManifestSummary(dir);
-      if (!manifest.ok) return { ok: false, message: manifest.message };
+      if (!manifest.ok) return manifest.damaged ? this.damagedProject(dir, manifest.damaged, manifest.message) : { ok: false, message: manifest.message };
       if (!(await this.mayLeave())) return { ok: false };
       await this.close();
     }
@@ -1984,10 +2012,13 @@ export class Controller {
             lockToken: locked ? e.owner.token : undefined,
             ...(e instanceof ThemeUnavailableError ? { preview: `${e.message} The preview needs it too.` } : {})
           });
-        } catch {
+        } catch (again) {
+          // Behind another app's lock, a damaged file is what really stops the project opening. A newer version's project
+          // keeps its own reason: a file this version cannot read may be sound to that one.
+          if (locked && again instanceof ProjectFormatError && again.damaged) return this.damagedProject(dir, again.damaged, inFolder(again.message, dir));
           return { ok: false, message: inFolder(e.message, dir) };
         }
-      } else if (e instanceof ProjectFormatError) return { ok: false, message: inFolder(e.message, dir) };
+      } else if (e instanceof ProjectFormatError) return e.damaged ? this.damagedProject(dir, e.damaged, inFolder(e.message, dir)) : { ok: false, message: inFolder(e.message, dir) };
       else return { ok: false, message: openFailure(e, dir) ?? inFolder(`Could not open the project: ${(e as Error).message}`, dir) };
     }
     // Until attach takes it over, anything that ends this opening lets its publication go on (it waits under the lock).
@@ -2039,7 +2070,7 @@ export class Controller {
   }
 
   /** Take over a project another app holds (the user confirmed it is not running) and reopen it for editing. */
-  async unlock(): Promise<{ ok: boolean; message?: string }> {
+  async unlock(): Promise<{ ok: boolean; message?: string; damaged?: DamagedProject }> {
     const s = this.session;
     if (!s?.readOnly?.canUnlock) return { ok: false, message: 'This project is not locked.' };
     // Reopening closes this read-only session: a page being added in it is settled (or kept) first (see openTrusted).
@@ -8227,6 +8258,15 @@ export class Controller {
     const dir = this.session?.dir;
     const p = path ?? dir;
     if (!p) return;
+    const root = this.damagedReveals.get(p);
+    if (root !== undefined) {
+      // Checked as it is now: a link put there since must not lead out of the project that was reported.
+      void fs.realpath(p).then((real) => {
+        const r = relative(root, real);
+        if (r !== '' && !r.startsWith('..') && !isAbsolute(r)) shell.showItemInFolder(real);
+      }, () => undefined);
+      return;
+    }
     const inside = (root: string) => {
       const r = relative(root, p);
       return r === '' || (!r.startsWith('..') && !isAbsolute(r));

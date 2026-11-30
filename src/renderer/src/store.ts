@@ -1,7 +1,7 @@
 import { createContext, useContext } from 'react';
 import { create, useStore as useStoreOf, type StoreApi } from 'zustand';
 import type { RecordTable } from '@shared/record-table';
-import type { AiEvent, AppSettings, EditorOpening, BuilderApi, ChatContext, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
+import type { AiEvent, AppSettings, EditorOpening, BuilderApi, DamagedProject, ChatContext, ChatEditScope, ChatMessage, ChatMode, Conversation, FormRoutingPrompt, ImportReviewRow, LiveHostState, LivePresence, LocalWorkspaceState, PostImportPreview, PackRefusal, ProjectSnapshot, ProviderId, ProviderStatus, SavedLayout, SettingsPatch, RemoteAi, RemotePresence, RemoteState, RunStatus, RuntimeState, SavedAltReview, SourceSettingsDraft } from '@shared/api';
 import type { LiveNotes } from '@shared/live/notes';
 import type { LiveAiContext } from '@shared/live/ai';
 import type { ApplyResult, EditOperation } from '@shared/ops';
@@ -259,6 +259,10 @@ export interface State {
    *  project's snapshot arrives (or the open is refused, needs trust or fails, and Welcome comes back). `id` tells one
    *  attempt from the next, so a late answer to one never ends another. */
   openingProject: { id: number; name: string } | null;
+  /** A project that was not opened because one of its files is damaged (#2151), said in its own dialog. */
+  damagedProject: DamagedProject | null;
+  /** The Recent projects entry that dialog last removed, for Welcome to read its list again. */
+  removedRecent: { dir: string } | null;
   /** When the opening on its way began (performance.now()): the click on a recent project, or the project's arrival for
    *  any other open. The one loading sign shows only once the wait has run past a moment (EditorSkeleton). */
   openingSince: number | null;
@@ -580,6 +584,8 @@ const oneView = (p: Partial<State>): Partial<State> => {
 const live = create<State>((set) => ({
   screen: 'welcome',
   openingProject: null,
+  damagedProject: null,
+  removedRecent: null,
   openingSince: null,
   openingPage: false,
   keptPageShown: false,

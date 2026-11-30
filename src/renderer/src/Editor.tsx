@@ -6,6 +6,7 @@ import { instancesOf } from '@engine/tree';
 import { openDialogs, openMenus, Tabs, useMenu, useWindowWidth, type MenuItem } from './components/ui';
 import { api, applyOps, dismissToast, toastWithId, errorText, getState, leaveSeoView, projectHistory, RIGHT_TABS, saveLocal, setState, toast, useStore, type LeftTab, type RightTab } from './store';
 import { nearbyOffer } from './lib/nearby-project';
+import { showDamagedProject } from './lib/damaged-project';
 import { Toolbar } from './panels/Toolbar';
 import { Canvas, showEditedPage, stepVisitor, visitAddress } from './panels/Canvas';
 import { entryRoute } from '@shared/collections';
@@ -552,6 +553,7 @@ export function Editor() {
           else if (!r.ok) {
             // Leaving was agreed but the switch did not happen: this project takes input again.
             endEditingHold();
+            if (r.damaged) return showDamagedProject(r.damaged, askedIn);
             // A folder beside a project offers that project (#1433), while this one is open and no live session has
             // taken its place: a project of the author's own opens only once they have left it, as Open project does.
             // Nor while this project is being closed: the notice is outside the editor that leaving holds.
