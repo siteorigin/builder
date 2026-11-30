@@ -2,8 +2,8 @@
  * Turn into slot (#659): a container of a project component's design becomes the place where each placement puts
  * content of its own. The container stays where it is, with its tag, layout and styles; its children give way to the
  * outlet of a new slot that takes anything, all in one change. They either move into that slot of every placement,
- * each getting its own copy as it shows them now (its values, its look, its own style changes), or go, leaving the
- * slot empty everywhere.
+ * each getting its own copy as it shows them now (its values, its look, its own style changes), stay as what the slot
+ * shows while a placement leaves it empty, or go, leaving the slot empty everywhere.
  */
 import type { ComponentDefinition, ElementNode, GraphNode, NodeTree, ProjectState, SlotNode } from '@shared/types';
 import { conditionRef, isBinding, isBindingRef } from '@shared/types';
@@ -171,8 +171,9 @@ function slotNameProblem(state: ProjectState, def: RenderedDesign, slot: string)
 /**
  * The operation: the container's children give way to a new slot's outlet, and the slot is declared, taking anything.
  * With `keep: 'placements'`, each placement first gets its own copy of the children as it shows them, in its new slot,
- * rendered as detaching renders a design; with `keep: 'none'`, the children go, and the slot starts empty everywhere.
- * Their parts and variant rules go with them, and so do the placements' own style changes to those parts (each
+ * rendered as detaching renders a design; with `keep: 'fallback'`, the children stay in the design as what the slot
+ * shows wherever a placement leaves it empty, with their parts and variant rules; with `keep: 'none'`, the children go,
+ * and the slot starts empty everywhere. Moved or removed, their parts and variant rules go with them, and so do the placements' own style changes to those parts (each
  * copy carries them already). The component's properties stay, though nothing in the design may show some of them
  * any more: placements keep their values.
  */
@@ -223,16 +224,21 @@ export function containerToSlot(state: ProjectState, op: Op<'component.container
       filled++;
     }
   }
-  // The container keeps everything of its own; what it held goes, with the parts and variant rules on it.
-  const removed = new Set(held);
-  for (const id of removed) delete tree.nodes[id];
-  for (const [pid, part] of Object.entries(def.parts))
-    if (pid !== 'root' && removed.has(part.nodeId)) {
-      delete def.parts[pid];
-      dropPartOverrides(state, def.id, pid);
-    }
-  for (const { option } of variantOptions(def)) for (const nid of Object.keys(option.styles ?? {})) if (removed.has(nid)) delete option.styles![nid];
   const outlet: SlotNode = { id: newId('n'), kind: 'slot', slot: op.slot };
+  if (op.keep === 'fallback') {
+    // What it held stays in the design, with its parts and variant rules, as what the slot shows while it is empty.
+    if (children.length) outlet.children = children;
+  } else {
+    // The container keeps everything of its own; what it held goes, with the parts and variant rules on it.
+    const removed = new Set(held);
+    for (const id of removed) delete tree.nodes[id];
+    for (const [pid, part] of Object.entries(def.parts))
+      if (pid !== 'root' && removed.has(part.nodeId)) {
+        delete def.parts[pid];
+        dropPartOverrides(state, def.id, pid);
+      }
+    for (const { option } of variantOptions(def)) for (const nid of Object.keys(option.styles ?? {})) if (removed.has(nid)) delete option.styles![nid];
+  }
   tree.nodes[outlet.id] = outlet;
   node.children = [outlet.id];
   setSlot(state, { type: 'component.setSlot', definitionId: def.id, slot: op.slot, label });

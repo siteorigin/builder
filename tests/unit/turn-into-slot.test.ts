@@ -25,7 +25,7 @@ import { defaultSlotLabel, turnIntoSlotItem, turnIntoSlotOp, turnIntoSlotPreflig
 const run = (s: ProjectState, ops: EditOperation[]) => applyOperations(s, ops);
 const errors = (s: ProjectState) => validateState(s).filter(blocksSaving);
 const named = (def: ComponentDefinition, name: string): GraphNode => Object.values(def.tree!.nodes).find((n) => n.name === name)!;
-const toSlot = (definitionId: string, nodeId: string, keep: 'placements' | 'none', slot = 'sideColumn', label = 'Side column'): EditOperation => ({
+const toSlot = (definitionId: string, nodeId: string, keep: 'placements' | 'fallback' | 'none', slot = 'sideColumn', label = 'Side column'): EditOperation => ({
   type: 'component.containerToSlot',
   definitionId,
   nodeId,
@@ -206,6 +206,66 @@ describe('Turn into slot (#659)', () => {
     expect((def.tree!.nodes[root] as ElementNode).children.map((c) => def.tree!.nodes[c].kind)).toEqual(['slot']);
     expect(def.parts.root.nodeId).toBe(root);
     expect(errors(s)).toEqual([]);
+  });
+
+  it('keeps what the container held as what the slot shows while a placement leaves it empty (#2311)', async () => {
+    const t = split();
+    const before = t.s.components[t.defId];
+    const column = before.tree!.nodes[t.side] as ElementNode;
+    const heading = column.children[0];
+    const partId = Object.entries(before.parts).find(([, p]) => p.nodeId === heading)![0];
+    const owner: OwnerRef = { kind: 'component', id: t.defId };
+    const styled = run(t.s, [
+      { type: 'component.setVariant', definitionId: t.defId, axis: 'tone', axisLabel: 'Tone', variant: 'loud', label: 'Loud' },
+      { type: 'node.setStyle', owner, nodeId: heading, variant: 'loud', axis: 'tone', scope: 'base', property: 'textTransform', value: 'uppercase' },
+      { type: 'node.setStyle', owner: t.page, nodeId: t.first, partId, scope: 'base', property: 'textAlign', value: 'center' }
+    ]).state;
+    const r = run(styled, [toSlot(t.defId, t.side, 'fallback')]);
+    const s = r.state;
+    expect(r.results[0]).toMatchObject({ definitionId: t.defId, slot: 'sideColumn', filled: 0 });
+    const def = s.components[t.defId];
+    // The container holds the outlet alone, and the outlet holds what the container held, as it was.
+    const kept = def.tree!.nodes[t.side] as ElementNode;
+    expect(kept.children).toEqual([r.results[0].nodeId]);
+    expect(def.tree!.nodes[kept.children[0]]).toEqual({ id: kept.children[0], kind: 'slot', slot: 'sideColumn', children: column.children });
+    for (const id of column.children) expect(def.tree!.nodes[id]).toEqual(styled.components[t.defId].tree!.nodes[id]);
+    expect(def.slots).toEqual({ sideColumn: { label: 'Side column' } });
+    // Its parts, their placement styles and the look's rules stay with it.
+    expect(def.parts[partId]).toEqual(styled.components[t.defId].parts[partId]);
+    expect(placement(s, t.page, t.first).overrides?.[partId]).toMatchObject({ base: { textAlign: 'center' } });
+    expect(def.variantAxes!.tone.options.loud.styles?.[heading]).toBeTruthy();
+    // No placement gets content of its own, and nothing moved onto the page.
+    expect(placement(s, t.page, t.first).slots).toBeUndefined();
+    expect(placement(s, t.page, t.second).slots).toBeUndefined();
+    expect(Object.keys(s.pages[t.page.id].nodes).sort()).toEqual(Object.keys(t.s.pages[t.page.id].nodes).sort());
+    expect(errors(s)).toEqual([]);
+    // The page reads the same: each placement shows the fallback with its own values.
+    const html = await renderHome(s);
+    for (const text of ['Opening hours', 'Mon to Fri, 8 to 6', 'Weekend hours', 'Sat, 9 to 1']) expect(html.split(text)).toHaveLength(2);
+    // Content a placement puts in the slot takes the fallback's place there only.
+    const filled = run(s, [{ type: 'node.insert', owner: t.page, parentId: t.first, slot: 'sideColumn', primitive: 'paragraph', text: 'Closed today' }]).state;
+    const shown = await renderHome(filled);
+    expect(shown).toContain('Closed today');
+    expect(shown).not.toContain('Mon to Fri, 8 to 6');
+    expect(shown.split('Sat, 9 to 1')).toHaveLength(2);
+  });
+
+  it('keeps what the container held as the fallback of a component placed nowhere yet (#2311)', () => {
+    const t = split();
+    const unplaced = run(t.s, [
+      { type: 'node.remove', owner: t.page, nodeId: t.first },
+      { type: 'node.remove', owner: t.page, nodeId: t.second }
+    ]).state;
+    const column = unplaced.components[t.defId].tree!.nodes[t.side] as ElementNode;
+    const def = unplaced.components[t.defId];
+    expect(turnIntoSlotScope(unplaced, def, t.side)).toEqual({ children: 2, placements: 0, code: [] });
+    const op = turnIntoSlotOp(unplaced, def, t.side, 'Side column', 'fallback')!;
+    expect(op).toMatchObject({ keep: 'fallback' });
+    expect(turnIntoSlotPreflight(unplaced, op)).toBeNull();
+    const r = run(unplaced, [op]);
+    const outlet = r.state.components[t.defId].tree!.nodes[r.results[0].nodeId as string];
+    expect(outlet).toMatchObject({ kind: 'slot', slot: 'sideColumn', children: column.children });
+    expect(errors(r.state)).toEqual([]);
   });
 
   it('turns an empty container into an empty slot', () => {

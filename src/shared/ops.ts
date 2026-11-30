@@ -1231,10 +1231,10 @@ export const OPERATION_SCHEMAS = {
       slot: z.string().describe('The new slot\'s name: a camelCase identifier no slot, property or placement of the component uses yet.'),
       label: z.string().min(1).max(60),
       keep: z
-        .enum(['placements', 'none'])
-        .describe('placements: each placement gets its own copy of the children, as it shows them now, in its new slot. none: the children are removed, and the slot starts empty everywhere.')
+        .enum(['placements', 'fallback', 'none'])
+        .describe('placements: each placement gets its own copy of the children, as it shows them now, in its new slot. fallback: the children stay in the design as the slot\'s fallback content, shown wherever a placement leaves the slot empty. none: the children are removed, and the slot starts empty everywhere.')
     })
-    .describe('Turn a container of a project component into a slot that takes anything, in one change: its children become each placement\'s content there, or go.'),
+    .describe('Turn a container of a project component into a slot that takes anything, in one change: its children become each placement\'s content there, the slot\'s fallback content, or go.'),
 
   'theme.apply': z.object({ type: z.literal('theme.apply'), themeId: z.string() }),
   'theme.refresh': z
