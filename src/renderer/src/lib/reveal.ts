@@ -27,6 +27,27 @@ export interface RevealedItem extends ListPlace {
 }
 
 /**
+ * A code placement's own text property being typed in the Inspector and not saved yet. A code component has no tree
+ * to reveal a node of: the page finds the text its code marked as showing the property (see shared/code-text.ts).
+ */
+export interface TypedText {
+  /** The field typing it, so only it can change or clear it. */
+  owner: string;
+  ref: ElementRef;
+  prop: string;
+  /** What is typed, or null once typing has ended. */
+  text: string | null;
+  /** Typing was cancelled (Escape): the page shows its own text again at once. */
+  cancelled?: boolean;
+}
+
+/** What the preview bridge is told of it: the placement's descriptor, the marker, and what to show there. */
+export function typedTarget(typed: TypedText, desc: { ctx: string; node: string; items: string }) {
+  const value = typed.text !== null && typed.text.length <= MAX_DRAFT_CHARS ? typed.text : null;
+  return { ctx: desc.ctx, node: desc.node, items: desc.items, bind: typed.prop, value, restore: !!typed.cancelled };
+}
+
+/**
  * What the preview bridge reveals: the item's elements under the placement's context (`ctx`), found by the stable
  * item id, never by label or position. The item is the same one while `ctx`, `list` and `items` are; a change to the
  * design only changes how it is found. `nodes` are what the list's repeats render for each item (outlined and

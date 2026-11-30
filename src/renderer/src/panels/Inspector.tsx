@@ -726,6 +726,7 @@ function CopyPropFields({ state, owner, node, def, props }: { state: ProjectStat
             alive={propAlive(owner, node.id, key)}
             refused={refused(key)}
             state={state}
+            typedAt={def.kind === 'code' ? here : undefined}
             copyOnly
           />
         );
@@ -1495,6 +1496,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
                   error={found ? unlinkedNote({ hide: own?.hide }) : fieldNote(key)?.error}
                   action={hideAction(own)}
                   place={schema.type === 'list' ? { ref: selection, list: key } : undefined}
+                  typedAt={def.kind === 'code' ? selection : undefined}
                   pickImages={pickImagesField(def, key, schema)}
                   fill={key === 'links' && footerMenuId === node.id ? footerCopyFill(state, node.id) : undefined}
                   order={key === 'links' && headerMenuId === node.id ? { control: <HeaderMenuOrderSelect state={state} />, locked: followsPageOrder(state) ? FOLLOWING_MOVE_NOTE : null } : undefined}

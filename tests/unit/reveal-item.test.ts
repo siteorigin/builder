@@ -327,6 +327,60 @@ describe.skipIf(!browserInstalled)('revealing the list item being edited', () =>
     await page.focus('#field');
   });
 
+  it('shows typed text in an element that holds framework comment anchors beside its text', async () => {
+    // As Svelte 5 renders `<svelte:element>{heading}</svelte:element>`: the text, then a comment anchor.
+    await inFrame(`const el = ${answer('a')}; window.own = el.firstChild; window.anchor = doc.createComment('anchor'); el.appendChild(window.anchor);`);
+    const nodes = () => inFrame<boolean[]>(`const el = ${answer('a')}; return [el.childNodes.length === 2, el.firstChild === window.own, el.lastChild === window.anchor];`);
+    await reveal('a', 'page:p|faq', { text: 'Typed beside an anchor' });
+    expect(await answerText()).toBe('Typed beside an anchor');
+    expect(await nodes()).toEqual([true, false, true]);
+    // The save arrives: the comment's own words are no part of the page's text.
+    await reveal('a');
+    await inFrame(`window.own.nodeValue = 'Typed beside an anchor';`);
+    await page.waitForTimeout(400);
+    expect(await nodes()).toEqual([true, true, true]);
+    await inFrame(`window.own.nodeValue = 'Answer A'; window.anchor.remove();`);
+  });
+
+  it('leaves an element holding other elements as the page shows it', async () => {
+    await inFrame(`const el = ${answer('a')}; window.extra = el.appendChild(doc.createElement('b')); window.extra.textContent = '!';`);
+    await reveal('a', 'page:p|faq', { text: 'Typed' });
+    expect(await answerText()).toBe('Answer A!');
+    await reveal(null);
+    await inFrame(`window.extra.remove();`);
+  });
+
+  it('shows text typed for a code placement in the elements its code marked, however Svelte anchored them', async () => {
+    // A heading as the server renders `<svelte:element>` (text, comment) and as the browser mounts it (text, empty text).
+    await inFrame(`
+      const code = doc.createElement('div');
+      code.id = 'code';
+      code.setAttribute('data-so-ctx', 'page:p');
+      code.setAttribute('data-so-node', 'hero');
+      code.setAttribute('data-so-code', 'true');
+      code.innerHTML = '<h2 data-so-text="heading">Saved heading<!----></h2><h3 data-so-text="heading"></h3><p data-so-text="lead">Saved lead</p>';
+      code.querySelector('h3').append('Saved heading', '');
+      doc.body.appendChild(code);`);
+    const texts = () => inFrame<string[]>(`return [...doc.querySelectorAll('#code > *')].map((el) => el.textContent);`);
+    const typedText = (value: string | null, restore = false) => send('typedText', { target: value === null && !restore ? null : { ctx: 'page:p', node: 'hero', items: '', bind: 'heading', value, restore } });
+    await typedText('Typed heading');
+    expect(await texts()).toEqual(['Typed heading', 'Typed heading', 'Saved lead']);
+    // A list item revealed meanwhile, or no longer, leaves it alone.
+    await reveal('a', 'page:p|faq', { text: 'Answer typed too' });
+    expect(await texts()).toEqual(['Typed heading', 'Typed heading', 'Saved lead']);
+    await reveal(null, 'page:p|faq');
+    expect(await texts()).toEqual(['Typed heading', 'Typed heading', 'Saved lead']);
+    // The browser renders the heading afresh, as a change of its level does: what is typed shows in the new element.
+    await inFrame(`const h = doc.createElement('h4'); h.setAttribute('data-so-text', 'heading'); h.append('Saved heading', ''); doc.querySelector('#code h3').replaceWith(h);`);
+    await settle();
+    expect(await texts()).toEqual(['Typed heading', 'Typed heading', 'Saved lead']);
+    await typedText(null, true);
+    expect(await texts()).toEqual(['Saved heading', 'Saved heading', 'Saved lead']);
+    expect(await inFrame(`return [...doc.querySelectorAll('#code [data-so-text="heading"]')].map((el) => el.childNodes.length);`)).toEqual([2, 2]);
+    await typedText(null);
+    await inFrame(`doc.querySelector('#code').remove();`);
+  });
+
   it('keeps a question the author closed on the page closed, even re-rendered, until its answer is typed again', async () => {
     await reveal('a');
     await reveal('b');

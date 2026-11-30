@@ -101,6 +101,17 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
     await expect.poll(() => lastOf('textCommit')).toEqual({ desc: desc('features.title#b'), editId: 'e2', text: 'Building things' });
   });
 
+  it('ends a plain text edit on Shift+Enter, as Enter does, putting no line break in it', async () => {
+    await post('beginTextEdit', { desc: desc('tagline'), editId: 's1', rich: false });
+    await expect.poll(() => editable('dup1')).toBe('plaintext-only');
+    await page.keyboard.type(' twice');
+    await page.keyboard.press('Shift+Enter');
+    await expect.poll(() => lastOf('textCommit')).toEqual({ desc: desc('tagline'), editId: 's1', text: 'Same words twice' });
+    expect(await editable('dup1')).toBeNull();
+    expect(await frame.evaluate(`document.getElementById('dup1').innerHTML`)).toBe('Same words twice');
+    await frame.evaluate(`document.getElementById('dup1').textContent = 'Same words'`);
+  });
+
   it('edits rich text as rich text, and refuses text shown otherwise than its property is', async () => {
     await post('beginTextEdit', { desc: desc('body'), editId: 'r1', rich: true });
     await expect.poll(() => editable('body')).toBe('true');
@@ -124,9 +135,7 @@ describe.skipIf(!browserInstalled)('marked text of a code component in the previ
   it('hands back an edit of a row the page reused for another item as text the update took away', async () => {
     await post('beginTextEdit', { desc: desc('features.title#a'), editId: 'u1', rich: false });
     await expect.poll(() => editable('t1')).toBe('plaintext-only');
-    await page.keyboard.type(' ahead');
-    await page.keyboard.press('Shift+Enter');
-    await page.keyboard.type('now');
+    await page.keyboard.type(' ahead now');
     // A list shown without keys gives the row to the next item: its marker and words change in place.
     await frame.evaluate(`(() => { const el = document.getElementById('t1'); el.setAttribute('data-so-text', 'features.title#c'); el.firstChild.nodeValue = 'Launch'; })()`);
     // What was typed goes back, never the other item's words the page wrote over it, and nothing is put back there.

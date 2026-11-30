@@ -30,7 +30,7 @@ import { setAssetDropTarget, type AssetDrag } from '../lib/asset-drag';
 import { aimKey, assetAim, descKey, imageDropTargets, imageInsertOps, resolveImageDrop, type AssetAim, type ImageTarget } from '../lib/image-drop';
 import { askFrame, followed, followReport, newFrameNav, samePath, sendsFrame } from '../lib/frame-nav';
 import { inlineLinkProblem } from '../lib/link-problems';
-import { revealTarget, sameTarget, type RevealTarget } from '../lib/reveal';
+import { revealTarget, sameTarget, typedTarget, type RevealTarget } from '../lib/reveal';
 import { ARRIVAL_MS, arrivalShown, takeArrival } from '../lib/arrival';
 import { externalLink } from '@shared/links';
 import { confirmOpenExternal } from '../lib/open-external';
@@ -162,6 +162,7 @@ export function Canvas() {
   const hover = useOverlay((s) => s.hover);
   const rects = useOverlay((s) => s.rects);
   const revealedItem = useStore((s) => s.revealedItem);
+  const typedText = useStore((s) => s.typedText);
   const showSelection = useStore((s) => s.showSelection);
   const showMoved = useStore((s) => s.showMoved);
   const inspectorShown = useStore((s) => s.dockOpen && s.rightTab === 'inspect');
@@ -347,6 +348,8 @@ export function Canvas() {
   const nav = useRef(newFrameNav());
   /** The list item the page was last asked to reveal (see syncReveal). */
   const sentReveal = useRef<RevealTarget | null>(null);
+  /** The typed text the page was last asked to show (see syncTypedText). */
+  const sentTyped = useRef('null');
   /** The route the page last said it is showing, or null while a navigation the editor asked for is on its way. */
   const frameAt = useRef<string | null>(null);
   const frameLoadFailed = useRef(false);
@@ -1140,6 +1143,8 @@ export function Canvas() {
           // A new page starts with nothing revealed.
           sentReveal.current = null;
           syncReveal();
+          sentTyped.current = 'null';
+          syncTypedText();
           syncForcedState();
           // A component preview has no address of its own to go to: the frame stays on it.
           if (studio) break;
@@ -1828,6 +1833,22 @@ export function Canvas() {
   useEffect(() => {
     if (ready) syncReveal();
   }, [ready, revealedItem, mode, inspectorShown, snapshot?.revision, view?.key, definitionMode]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  /** Text being typed in the Inspector for a code placement, shown on the page under the same terms as a list item. */
+  function syncTypedText() {
+    const s = getState();
+    const typed = s.typedText;
+    const shown = !!typed && s.mode === 'edit' && s.dockOpen && s.rightTab === 'inspect';
+    const desc = shown ? descFor(typed.ref) : null;
+    const target = typed && desc ? typedTarget(typed, desc) : null;
+    const key = JSON.stringify(target);
+    if (key === sentTyped.current) return;
+    sentTyped.current = key;
+    post('typedText', { target });
+  }
+  useEffect(() => {
+    if (ready) syncTypedText();
+  }, [ready, typedText, mode, inspectorShown, snapshot?.revision, view?.key, definitionMode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (ready) post('mode', { mode });
