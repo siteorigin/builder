@@ -1,0 +1,164 @@
+/**
+ * A placement of the project's own component shows its reach at the top of the Inspector, and a component with no
+ * settings or slots of its own says how to change its content, not to add elements inside it from Insert (#2147).
+ * The real Inspector and store run in a real browser, over a project the engine made.
+ */
+import { existsSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { chromium, type Browser, type BrowserContext, type Page } from 'playwright';
+import { build, type Rolldown } from 'vite';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import type { ProjectState } from '@shared/types';
+import { listThemes } from '@catalogue/index';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+
+const browserInstalled = existsSync(chromium.executablePath());
+const SITE = 'http://inspector-component-reach.test';
+const renderer = (path: string) => JSON.stringify(resolve('src/renderer/src', path));
+
+const ENTRY = [
+  "import { createElement as h } from 'react';",
+  "import { createRoot } from 'react-dom/client';",
+  "import { flushSync } from 'react-dom';",
+  `import { Inspector } from ${renderer('panels/Inspector')};`,
+  `import { useStore } from ${renderer('store')};`,
+  `import { keepViewValid } from ${renderer('lib/model')};`,
+  `import { applyOperations } from ${JSON.stringify(resolve('src/engine/apply'))};`,
+  `import { registerPacks } from ${JSON.stringify(resolve('src/catalogue/index'))};`,
+  // As the editor does before it first renders.
+  'window.packs = (list) => registerPacks(list);',
+  "const root = createRoot(document.getElementById('root'));",
+  // An edit as the editor sees it: the project that changed arrives first, with the view kept to what it still has
+  // (App.tsx, project:changed), and then the answer.
+  // `window.delivery` turns the two around, or holds the answer back until `window.answer()`.
+  'window.engineApply = async ({ operations }) => {',
+  "  const r = applyOperations(useStore.getState().snapshot.state, operations);",
+  "  const publish = () => { const s = useStore.getState(); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 2, state: r.state }, ...keepViewValid(r.state, s) })); };",
+  "  if (window.delivery === 'reply-first') setTimeout(publish, 50);",
+  "  else publish();",
+  "  if (window.delivery === 'held') await new Promise((done) => { window.answer = done; });",
+  "  return { ok: true, revision: 2, results: r.results };",
+  '};',
+  'window.select = (selection) => flushSync(() => useStore.setState({ selection }));',
+  'window.pickSlot = (slotTarget) => flushSync(() => useStore.setState({ slotTarget }));',
+  'window.slot = () => useStore.getState().slotTarget;',
+  // A later change arriving before the answer does, as an Undo can.
+  'window.change = (operations) => { const s = useStore.getState(); const r = applyOperations(s.snapshot.state, operations); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 3, state: r.state }, ...keepViewValid(r.state, s) })); };',
+  'window.selection = () => useStore.getState().selection;',
+  'window.modal = () => useStore.getState().modal;',
+  'window.show = (state, patch) => {',
+  "  flushSync(() => useStore.setState({ snapshot: { workspaceKey: 'w', revision: 1, state }, pageId: state.site.homePageId, selection: null, leftTab: 'posts', postView: 'write', mode: 'edit', post: null, postPreviewAt: null, seoSubject: null, ...patch }));",
+  "  flushSync(() => root.render(h('div', { id: 'dock-panel-inspect' }, h(Inspector))));",
+  '};'
+].join('\n');
+
+/** The preload bridge: an edit goes to the engine, and every other call answers nothing. */
+const BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: (_, __, args) => (path === 'project.apply' ? window.engineApply(args[0]) : any(''))
+  });
+  window.builder = any('');
+`;
+
+async function bundle(): Promise<string> {
+  const out = (await build({
+    configFile: false,
+    logLevel: 'silent',
+    resolve: { alias: Object.fromEntries(['shared', 'engine', 'generator', 'catalogue', 'agent', 'runtime'].map((n) => [`@${n}`, resolve('src', n)])) },
+    define: { 'process.env.NODE_ENV': '"development"' },
+    plugins: [
+      {
+        name: 'inspector-component-reach',
+        enforce: 'pre',
+        resolveId: (id, importer) => (id === '\0entry' ? id : id.endsWith('.css') && importer && existsSync(resolve(dirname(importer), id)) ? '\0empty' : null),
+        load: (id) => (id === '\0entry' ? ENTRY : id === '\0empty' ? '' : null)
+      }
+    ],
+    build: { write: false, minify: false, rolldownOptions: { input: '\0entry', output: { format: 'iife', codeSplitting: false } } }
+  })) as Rolldown.RolldownOutput | Rolldown.RolldownOutput[];
+  const chunk = (Array.isArray(out) ? out[0] : out).output.find((o) => o.type === 'chunk');
+  if (!chunk || chunk.type !== 'chunk') throw new Error('The Inspector did not bundle');
+  return chunk.code;
+}
+
+/** A Section holding a Callout, made into "Seasonal Promo Banner" on Home and placed on About and Contact too. */
+function project() {
+  let s: ProjectState = createStarterState('blank', 'Expo', false);
+  const home = { kind: 'page' as const, id: s.site.homePageId };
+  const pages = applyOperations(s, [
+    { type: 'page.create', title: 'About' },
+    { type: 'page.create', title: 'Contact' }
+  ]);
+  const [about, contact] = pages.results.map((r) => r.pageId as string);
+  let r = applyOperations(pages.state, [{ type: 'node.insert', owner: home, parentId: null, componentId: 'layout.section' }]);
+  const section = r.results[0].nodeId as string;
+  r = applyOperations(r.state, [{ type: 'node.insert', owner: home, parentId: section, slot: 'content', componentId: 'block.callout' }]);
+  r = applyOperations(r.state, [{ type: 'component.createFromNode', owner: home, nodeId: section, name: 'Seasonal Promo Banner' }]);
+  const definitionId = r.results[0].definitionId as string;
+  r = applyOperations(r.state, [
+    { type: 'node.insert', owner: { kind: 'page', id: about }, parentId: null, definitionId },
+    { type: 'node.insert', owner: { kind: 'page', id: contact }, parentId: null, definitionId }
+  ]);
+  s = r.state;
+  return { s, about, definitionId, placed: r.results[0].nodeId as string };
+}
+
+describe.skipIf(!browserInstalled)('a shared component placement in the Inspector (#2147)', { timeout: 30_000 }, () => {
+  let browser: Browser;
+  let script: string;
+  let context: BrowserContext;
+  let page: Page;
+  let errors: string[];
+  const { s, about, definitionId, placed } = project();
+
+  beforeAll(async () => {
+    [script, browser] = await Promise.all([bundle(), chromium.launch({ headless: true })]);
+  }, 120_000);
+  afterAll(async () => {
+    await browser?.close();
+  }, 60_000);
+
+  beforeEach(async () => {
+    context = await browser.newContext({ viewport: { width: 800, height: 900 } });
+    context.setDefaultTimeout(5_000);
+    page = await context.newPage();
+    errors = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    await page.route(`${SITE}/**`, (route) =>
+      new URL(route.request().url()).pathname === '/app.js'
+        ? route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: script })
+        : route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><body><div id="root"></div><script>${BRIDGE}</script><script src="/app.js"></script>` })
+    );
+    await page.goto(`${SITE}/`);
+    await page.evaluate((list) => (globalThis as unknown as { packs: (l: unknown) => void }).packs(list), listThemes() as unknown);
+  });
+  afterEach(async () => {
+    await context?.close();
+    expect(errors).toEqual([]);
+  });
+
+  type Editor = { show: (s: unknown, p: unknown) => void; selection: () => unknown };
+  const showAbout = () =>
+    page.evaluate(
+      ([st, patch]) => (globalThis as unknown as Editor).show(st, patch),
+      [s, { leftTab: null, pageId: about, selection: { owner: { kind: 'page', id: about }, instancePath: [], nodeId: placed } }] as const
+    );
+
+  it('says at the top where its design is used, and that settings here are this page’s alone', async () => {
+    await showAbout();
+    const scope = page.locator('.insp-scope .grow').first();
+    await expect.poll(() => scope.textContent()).toBe('Shared component. Used on 3 pages: Home, About and Contact. Edit everywhere changes every one; settings here are only on the About page.');
+  });
+
+  it('points an empty Content at Edit everywhere and Make unique, not at Insert', async () => {
+    await showAbout();
+    const note = page.locator('#dock-panel-inspect .insp-note').first();
+    await expect.poll(() => note.textContent()).toBe('This section has no settings of its own: its content is part of its design. Choose Edit everywhere to change it on every page that uses it, or Make unique to change a copy for this placement alone.');
+    expect(await page.getByText(/from Insert/).count()).toBe(0);
+    await page.getByRole('button', { name: 'Edit everywhere…' }).first().click();
+    await expect.poll(() => page.evaluate(() => (globalThis as unknown as { modal: () => unknown }).modal())).toMatchObject({ kind: 'edit-definition' });
+    expect(definitionId).toBeTruthy();
+  });
+});

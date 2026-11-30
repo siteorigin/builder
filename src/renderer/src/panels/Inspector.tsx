@@ -111,6 +111,8 @@ import { copySelection, pasteFromMenu } from '../lib/clipboard';
 import type { FocusImage } from './FocusEditor';
 import { repeatAsListTarget } from '../lib/repeat-as-list';
 import { turnIntoSlotItem, turnIntoSlotTarget } from '../lib/turn-into-slot';
+import { emptyContentNote, sharedReach } from '../lib/component-reach';
+import { slotOverviews } from '../lib/slot-overview';
 import { assetUrl, createComponentTarget, definitionView, isCodePart, ownerLabel, placedFeedRows, placedSlot, placementsOn, refLabel, resolveRef, shellPageNames, shellReach, shownOrDefault, throughPlacement, treeFor, withoutSlot } from '../lib/model';
 import { enclosingGroup, partInInteractionGroup, withoutGroupStates } from '@shared/interaction-groups';
 import { canDuplicate } from '../lib/duplicate-component';
@@ -1050,7 +1052,11 @@ function ShellLanguageAction({ state, part, nodeId, pageId }: { state: ProjectSt
   );
 }
 
-function OwnerScope({ owner, state, aside }: { owner: OwnerRef; state: ProjectState; aside?: ReactNode }) {
+/**
+ * Who a change affects. `reach`: where else a placed project component's shared design shows (see sharedReach), said
+ * first, so a placement on one page never reads as page-only (#2147).
+ */
+function OwnerScope({ owner, state, aside, reach }: { owner: OwnerRef; state: ProjectState; aside?: ReactNode; reach?: string | null }) {
   const pageId = useStore((s) => s.pageId);
   const selection = useStore((s) => s.selection);
   if (owner.kind === 'shell') {
@@ -1101,6 +1107,12 @@ function OwnerScope({ owner, state, aside }: { owner: OwnerRef; state: ProjectSt
     return (
       <Scope tone="shared" icon={<Users />} aside={aside}>
         <strong>{state.collections[owner.id]?.settings.name ?? 'Collection'} index layout.</strong> Changes show on its index and its category and tag pages.
+      </Scope>
+    );
+  if (reach)
+    return (
+      <Scope tone="shared" icon={<Users />} aside={aside}>
+        <strong>Shared component.</strong> {reach} Edit everywhere changes every one; settings here are only on the {ownerLabel(state, owner)} page.
       </Scope>
     );
   return (
@@ -1442,6 +1454,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
   const goToField = (prop: string, field?: string) => revealContentField('content', prop, field);
   // A refused edit that would empty a required value is said at its field, not in a toast.
   const { claim, refused } = useFieldRefusals(`${owner.kind}:${owner.id}:${node.id}`);
+  // Only read when Content has nothing else to show.
+  const slotRows = fields.length === 0 ? slotOverviews(state, owner, node) : [];
   return (
     <>
       <Header
@@ -1455,6 +1469,7 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
         <OwnerScope
           owner={owner}
           state={state}
+          reach={sharedReach(state, def, owner)}
           aside={
             (def.kind === 'managed' || codeStyled) && (
               <span className="insp-mini-row">
@@ -1508,7 +1523,26 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
       </Problems>
       <EntryFieldsSection state={state} owner={owner} node={node} />
       <Section title="Content" id="content" level={LEVEL} remember={fields.length > 0}>
-        {fields.length === 0 && <p className="faint insp-note">This {noun} has no content of its own. Add elements inside it from Insert.</p>}
+        {fields.length === 0 && (
+          <>
+            <p className="faint insp-note">{emptyContentNote({ noun, slots: slotRows, managed: def.kind === 'managed', canMakeUnique })}</p>
+            {/* A design with no slots is changed as a whole: everywhere, or as this placement's own copy. */}
+            {!readOnly && !slotRows.length && (def.kind === 'managed' || canMakeUnique) && (
+              <div className="action-grid">
+                {def.kind === 'managed' && (
+                  <button className="btn btn-sm" onClick={editEverywhere}>
+                    <Pencil /> Edit everywhere…
+                  </button>
+                )}
+                {canMakeUnique && (
+                  <button className="btn btn-sm" onClick={makeUnique}>
+                    <Split /> Make unique…
+                  </button>
+                )}
+              </div>
+            )}
+          </>
+        )}
         <FieldHome root={`${owner.kind}:${owner.id}:${node.id}`} alive={nodeAlive(owner, node.id)}>
           <FieldGroups
             groups={fields}
