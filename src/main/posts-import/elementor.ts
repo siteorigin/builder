@@ -9,12 +9,15 @@
  * Nothing read is trusted: the JSON is bounded in size, its nesting and widgets are counted, and every setting is
  * checked for its type where it is used.
  */
+import { LONE_SHORTCODES } from './html';
 import { MAX_ITEMS, MAX_LAYOUT_WIDGETS, attachment, esc, list, obj, plain, rich, truthy, type Obj, type SoButton, type SoPart, type SoPicture, type SoWidget } from './siteorigin';
 
 /** The largest `_elementor_data` read, the deepest its elements are followed, and the most of them read. */
 const MAX_DATA_CHARS = 8_000_000;
 const MAX_DEPTH = 32;
 const MAX_ELEMENTS = 10_000;
+/** The most widgets read before they are put together (cards side by side become one): past it the rest are left out. */
+const MAX_READ_WIDGETS = MAX_LAYOUT_WIDGETS * 4;
 
 /** What the import notes call the builder (see wxr.ts). */
 export const ELEMENTOR = 'Elementor';
@@ -42,7 +45,20 @@ const buttonOf = (label: string, link: unknown): SoButton | null => {
 };
 
 /** A heading's text as HTML, its own links taken out when the heading links somewhere as a whole. */
-const unlinked = (html: string) => html.replace(/<\/?a\b[^>]*>/gi, '');
+const unlinked = (html: string) => html.replace(/<\/?a\b[^<>]*>/gi, '');
+
+/** HTML without its comments: one left open would otherwise hide every widget after it. */
+const uncommented = (html: string) => html.replace(/<!--[\s\S]*?(?:-->|$)/g, '');
+
+/**
+ * The shortcodes a shortcode widget holds that a post's reader would leave as written (see readShortcodes): a plugin's
+ * own, whose words the import can't bring.
+ */
+function unreadShortcodes(text: string): string[] {
+  const closing = new Set([...text.matchAll(/\[\/([a-z][a-z0-9_-]{0,40})\]/gi)].map((m) => m[1].toLowerCase()));
+  const names = [...text.matchAll(/\[([a-z][a-z0-9_-]{0,40})(?=[\s\]\/])/gi)].map((m) => m[1].toLowerCase());
+  return [...new Set(names.filter((n) => n !== 'caption' && !closing.has(n) && !LONE_SHORTCODES.has(n) && !/[_-]/.test(n)))];
+}
 
 /** Widgets that show nothing a site keeps: space, and the anchors a menu scrolls to. */
 const NOTHING = new Set(['spacer', 'menu-anchor']);
@@ -57,30 +73,36 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
     case 'heading': {
       const title = rich(s.title).trim();
       if (!title) return [];
-      const level = typeof s.header_size === 'string' && /^h[1-6]$/.test(s.header_size) ? s.header_size : 'h2';
+      // Its level, or a paragraph for a heading saved as one of the plain tags Elementor offers.
+      const size = typeof s.header_size === 'string' ? s.header_size : '';
+      const level = /^h[1-6]$/.test(size) ? size : /^(?:p|div|span)$/.test(size) ? 'p' : 'h2';
       const { href, newTab } = linkOf(s.link);
       const inner = href ? `<a href="${esc(href)}"${newTab ? ' target="_blank"' : ''}>${unlinked(title)}</a>` : title;
       return [{ kind: 'text', title: '', html: `<${level}>${inner}</${level}>`, autop: false }];
     }
     case 'text-editor': {
-      const html = rich(s.editor);
+      const html = uncommented(rich(s.editor));
       return html.trim() ? [{ kind: 'text', title: '', html, autop: true }] : [];
     }
     case 'html': {
-      const html = rich(s.html);
+      const html = uncommented(rich(s.html));
       return html.trim() ? [{ kind: 'text', title: '', html, autop: false }] : [];
     }
     case 'shortcode': {
-      const html = rich(s.shortcode);
-      return html.trim() ? [{ kind: 'text', title: '', html, autop: false }] : [];
+      const html = uncommented(rich(s.shortcode));
+      if (!html.trim()) return [];
+      // A plugin's shortcode shows what only that plugin can: named as left out, never brought as its bracketed words.
+      const unread = unreadShortcodes(html);
+      return unread.length ? [{ kind: 'unsupported', name: `shortcode [${unread[0]}]` }] : [{ kind: 'text', title: '', html, autop: false }];
     }
     case 'image': {
       const picture = pictureOf(s.image);
       if (!picture) return [];
       // Linked to its own file, or to an address of its own; by default to nothing.
       const link = s.link_to === 'custom' ? linkOf(s.link) : s.link_to === 'file' ? { href: picture.url, newTab: false } : { href: '', newTab: false };
+      // Its own caption, or its picture's in the media library.
       const caption = s.caption_source === 'custom' ? plain(s.caption) : '';
-      return [{ kind: 'image', title: '', picture, href: link.href, newTab: link.newTab, ...(caption ? { caption } : {}) }];
+      return [{ kind: 'image', title: '', picture, href: link.href, newTab: link.newTab, ...(caption ? { caption } : s.caption_source === 'attachment' ? { libraryCaption: true as const } : {}) }];
     }
     case 'image-gallery':
       return list(s.wp_gallery)
@@ -97,9 +119,9 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
     case 'image-box': {
       const title = plain(s.title_text);
       const html = rich(s.description_text);
-      if (!title && !html.trim()) return [];
-      const more = buttonOf(title, s.link);
       const picture = type === 'image-box' ? pictureOf(s.image) : null;
+      if (!title && !html.trim() && !picture) return [];
+      const more = buttonOf(title, s.link);
       return [{ kind: 'features', title: '', items: [{ title, html, more: more?.href ? more : null, picture }], titleLinks: true, ...(type === 'image-box' ? { pictures: true as const } : {}) }];
     }
     case 'accordion':
@@ -119,7 +141,8 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
     }
     case 'video': {
       const host = typeof s.video_type === 'string' ? s.video_type : 'youtube';
-      if (host === 'hosted') {
+      // A VideoPress video is its address only when one is given; otherwise the media library's, as a hosted one.
+      if (host === 'hosted' || (host === 'videopress' && !on(s.insert_url))) {
         // Its own file, or an address given in its place.
         if (on(s.insert_url)) {
           const url = linkOf(s.external_url).href;
@@ -130,8 +153,8 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
         const file = attachment(own.id);
         return url || file ? [{ kind: 'video', title: '', url, file }] : [];
       }
-      const field = { youtube: 'youtube_url', vimeo: 'vimeo_url', dailymotion: 'dailymotion_url', videopress: 'videopress_url' }[host];
-      const url = field ? plain(s[field]) : '';
+      const fields: Record<string, string> = { youtube: 'youtube_url', vimeo: 'vimeo_url', dailymotion: 'dailymotion_url', videopress: 'videopress_url' };
+      const url = Object.hasOwn(fields, host) ? plain(s[fields[host]]) : '';
       return url ? [{ kind: 'video', title: '', url, file: '' }] : [];
     }
     case 'divider':
@@ -147,16 +170,20 @@ export function elementorWidget(type: string, s: Obj): SoWidget[] {
     case 'icon-list': {
       const items = list(s.icon_list)
         .slice(0, MAX_ITEMS)
-        .map((i) => ({ text: plain(obj(i).text), ...linkOf(obj(i).link) }))
+        // Each item's words as Elementor shows them: HTML, its marks kept.
+        .map((i) => ({ text: uncommented(rich(obj(i).text)).slice(0, FIELD_HTML_CHARS).trim(), ...linkOf(obj(i).link) }))
         .filter((i) => i.text);
       if (!items.length) return [];
-      const li = items.map((i) => `<li>${i.href ? `<a href="${esc(i.href)}"${i.newTab ? ' target="_blank"' : ''}>${esc(i.text)}</a>` : esc(i.text)}</li>`).join('');
+      const li = items.map((i) => `<li>${i.href ? `<a href="${esc(i.href)}"${i.newTab ? ' target="_blank"' : ''}>${unlinked(i.text)}</a>` : i.text}</li>`).join('');
       return [{ kind: 'text', title: '', html: `<ul>${li}</ul>`, autop: false }];
     }
     default:
       return NOTHING.has(type) ? [] : [{ kind: 'unsupported', name: type }];
   }
 }
+
+/** The longest an icon list item's HTML is read. */
+const FIELD_HTML_CHARS = 20_000;
 
 /** Widgets an import may put in a hero: a heading and a little plain text, with its buttons, over a picture. */
 const HERO_WIDGETS = new Set(['heading', 'text-editor', 'button', 'spacer', 'divider']);
@@ -178,13 +205,15 @@ function heroOf(el: Obj, read: Read[]): SoWidget | null {
   const shown = read.filter((r) => r.widgets.length);
   if (!picture || !shown.length || !read.every((r) => HERO_WIDGETS.has(r.type))) return null;
   if (shown[0].type !== 'heading' || shown.filter((r) => r.type === 'heading').length !== 1) return null;
+  const heading = shown[0].widgets[0];
+  // A heading that links somewhere keeps its link in the page's text: a hero's heading holds words alone.
+  if (heading.kind !== 'text' || /<a\b/i.test(heading.html)) return null;
   const buttons = shown.flatMap((r) => r.widgets.flatMap((w) => (w.kind === 'button' ? [w.button] : [])));
   if (buttons.length > 2) return null;
   const texts = shown.filter((r) => r.type === 'text-editor').flatMap((r) => r.widgets.flatMap((w) => (w.kind === 'text' ? [w.html] : [])));
-  const words = texts.join('').replace(/<[^>]*>/g, '');
-  if (texts.some((t) => !HERO_TEXT.test(t)) || words.length > HERO_TEXT_CHARS) return null;
-  const heading = shown[0].widgets[0];
-  if (heading.kind !== 'text') return null;
+  // Its markup counted too, so nothing long is read further.
+  if (texts.reduce((n, t) => n + t.length, 0) > HERO_TEXT_CHARS * 8 || texts.some((t) => !HERO_TEXT.test(t))) return null;
+  if (texts.join('').replace(/<[^<>]*>/g, '').length > HERO_TEXT_CHARS) return null;
   return { kind: 'hero', frames: [{ html: heading.html + texts.map((t) => (/<p\b/i.test(t) ? t : `<p>${t}</p>`)).join(''), buttons, picture }] };
 }
 
@@ -194,7 +223,8 @@ function merged(widgets: SoWidget[]): SoWidget[] {
   for (const w of widgets) {
     const last = out[out.length - 1];
     if (last?.kind === 'features' && w.kind === 'features' && !!last.pictures === !!w.pictures && last.items.length + w.items.length <= MAX_ITEMS) out[out.length - 1] = { ...last, items: [...last.items, ...w.items] };
-    else if (last?.kind === 'testimonials' && w.kind === 'testimonials' && last.items.length + w.items.length <= MAX_ITEMS) out[out.length - 1] = { ...last, items: [...last.items, ...w.items] };
+    // A testimonial with no words of its own can't share a section with those that have them.
+    else if (last?.kind === 'testimonials' && w.kind === 'testimonials' && [...last.items, ...w.items].every((t) => t.html.trim()) && last.items.length + w.items.length <= MAX_ITEMS) out[out.length - 1] = { ...last, items: [...last.items, ...w.items] };
     else out.push(w);
   }
   return out;
@@ -202,9 +232,10 @@ function merged(widgets: SoWidget[]): SoWidget[] {
 
 /**
  * The layout an item's Elementor metas hold, as the parts of its text (all of it widgets): null when it is not built with
- * Elementor or its layout holds no elements, and `'damaged'` when it says it is but its layout can't be read.
+ * Elementor, `'empty'` when its layout holds no elements, and `'damaged'` when it says it is built with Elementor but
+ * its layout can't be read.
  */
-export function elementorParts(editMode: string | undefined, data: string | undefined): SoPart[] | 'damaged' | null {
+export function elementorParts(editMode: string | undefined, data: string | undefined): SoPart[] | 'damaged' | 'empty' | null {
   if (editMode?.trim() !== 'builder') return null;
   const raw = data?.trim() ?? '';
   if (!raw || raw.length > MAX_DATA_CHARS) return 'damaged';
@@ -215,8 +246,11 @@ export function elementorParts(editMode: string | undefined, data: string | unde
     return 'damaged';
   }
   if (!Array.isArray(tree)) return 'damaged';
-  if (!tree.length) return null;
+  // Built with Elementor and nothing in it: its content is read, never a layout another builder left behind.
+  if (!tree.length) return 'empty';
   let elements = 0;
+  let known = 0;
+  let produced = 0;
   let cut = false;
   /** The widgets of `items`, in the order the page shows them: each element's own, then those inside it. */
   const walk = (items: unknown, depth: number, into: Read[]) => {
@@ -227,9 +261,18 @@ export function elementorParts(editMode: string | undefined, data: string | unde
         return;
       }
       const el = obj(item);
+      if (typeof el.elType === 'string' && ['section', 'column', 'container', 'widget'].includes(el.elType)) known++;
       if (el.elType === 'widget') {
         const type = plain(el.widgetType, 100);
-        if (type) into.push({ type, widgets: elementorWidget(type, obj(el.settings)) });
+        if (type) {
+          const widgets = elementorWidget(type, obj(el.settings));
+          produced += widgets.length;
+          if (produced > MAX_READ_WIDGETS) {
+            cut = true;
+            return;
+          }
+          into.push({ type, widgets });
+        }
         // A widget holding elements of its own (nested tabs, a nested accordion) brings what they hold, its own
         // titles named as left out.
         if (list(el.elements).length) walk(el.elements, depth + 1, into);
@@ -251,6 +294,8 @@ export function elementorParts(editMode: string | undefined, data: string | unde
       widgets.push(w);
     }
   }
+  // A layout none of whose elements could be read is a damaged one.
+  if (!known) return 'damaged';
   // Said in the import's notes, never left out without a word.
   if (cut) widgets.push({ kind: 'more' });
   return [{ widgets }];

@@ -222,7 +222,8 @@ export type SoWidget =
   | { kind: 'accordion'; title: string; items: Array<{ title: string; html: string }>; tabs?: true }
   | { kind: 'testimonials'; title: string; items: Array<{ name: string; role: string; html: string; picture: SoPicture | null; href: string }> }
   | { kind: 'prices'; title: string; columns: Array<{ title: string; sub: string; price: string; per: string; featured: boolean; features: string[]; button: SoButton | null }> }
-  | { kind: 'image'; title: string; picture: SoPicture; href: string; newTab: boolean; caption?: string }
+  /** `caption`: its own; `libraryCaption`: its picture's in the media library, which the export lists (#2491). */
+  | { kind: 'image'; title: string; picture: SoPicture; href: string; newTab: boolean; caption?: string; libraryCaption?: true }
   | { kind: 'video'; title: string; url: string; file: string }
   /** A line across the text (#2491). */
   | { kind: 'rule' }
@@ -570,7 +571,7 @@ const anchor = (b: SoButton) => `<a href="${esc(b.href)}"${b.newTab ? ' target="
 const heading = (level: number, text: string) => (text ? `<h${level}>${esc(text)}</h${level}>` : '');
 
 /** How the HTML of a widget names a picture: its file's address, or null when the export lists no such picture. */
-export type PictureSource = (p: SoPicture) => { src: string; alt: string } | null;
+export type PictureSource = (p: SoPicture) => { src: string; alt: string; caption?: string } | null;
 
 /**
  * A widget as HTML for a post's text (#2154), which the post's own reader then reads as it reads the rest: headings,
@@ -628,7 +629,8 @@ export function widgetHtml(w: SoWidget, src: PictureSource, autop: (html: string
       const shown = img(w.picture);
       if (!shown) return '';
       const linked = w.href ? `<a href="${esc(w.href)}"${w.newTab ? ' target="_blank"' : ''}>${shown}</a>` : shown;
-      return heading(3, w.title) + (w.caption ? `<figure>${linked}<figcaption>${esc(w.caption)}</figcaption></figure>` : `<p>${linked}</p>`);
+      const caption = w.caption || (w.libraryCaption ? (src(w.picture)?.caption ?? '') : '');
+      return heading(3, w.title) + (caption ? `<figure>${linked}<figcaption>${esc(caption)}</figcaption></figure>` : `<p>${linked}</p>`);
     }
     case 'video': {
       // Its own file when the export lists it, else its address.
@@ -679,8 +681,8 @@ export interface SectionReader<L> {
 /** The most items a section of each list takes in the site's own design: a widget with more fills more sections. */
 const SECTION_ITEMS = { features: 12, rows: 6, faq: 30, testimonials: 12, plans: 6 };
 
-/** Whether HTML holds a link or a picture, which a section's plain words would lose. */
-const linksOrPictures = (html: string) => /<a\b[^>]*\bhref\s*=|<img\b/i.test(html);
+/** Whether HTML holds a link or a picture (a gallery's too), which a section's plain words would lose. */
+const linksOrPictures = (html: string) => /<a\b[^<]*\shref\s*=|<img\b|\[gallery\b/i.test(html);
 
 const chunks = <T>(items: T[], size: number): T[][] => {
   const out: T[][] = [];
@@ -731,9 +733,10 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
           componentId: 'features.alternating',
           props: {
             heading: i ? '' : w.title,
-            items: items.map((f) => {
+            // Its pictures on alternate sides, as the section shows them.
+            items: items.map((f, j) => {
               const image = r.image(f.picture);
-              return { title: f.title, text: r.plain(f.html), ...(image ? { image } : {}), ...(f.more ? action({ ...f.more, label: f.more.label || f.title }, 'linkLabel', 'link') : {}) };
+              return { title: f.title, text: r.plain(f.html), ...(image ? { image } : {}), side: j % 2 ? 'start' : 'end', ...(f.more ? action({ ...f.more, label: f.more.label || f.title }, 'linkLabel', 'link') : {}) };
             })
           }
         }));

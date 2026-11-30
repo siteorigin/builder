@@ -36,7 +36,7 @@ function wxr(items: string[], files: string[] = []): string {
 const entry = (type: string, id: number, title: string, slug: string, body: string, extra = '') =>
   `<wp:post_id>${id}</wp:post_id><wp:post_type>${type}</wp:post_type><title><![CDATA[${title}]]></title><wp:post_name>${slug}</wp:post_name><link>https://old.example/${slug}/</link><wp:status>publish</wp:status><wp:post_date>2020-01-02 00:00:00</wp:post_date><content:encoded><![CDATA[${body}]]></content:encoded>${extra}`;
 const meta = (key: string, value: string) => `<wp:postmeta><wp:meta_key>${key}</wp:meta_key><wp:meta_value><![CDATA[${value}]]></wp:meta_value></wp:postmeta>`;
-const attachment = (id: number, file: string, alt: string) => `<wp:post_id>${id}</wp:post_id><wp:post_type>attachment</wp:post_type><wp:attachment_url>https://old.example/wp-content/uploads/${file}</wp:attachment_url>${meta('_wp_attachment_image_alt', alt)}`;
+const attachment = (id: number, file: string, alt: string, caption = '') => `<wp:post_id>${id}</wp:post_id><wp:post_type>attachment</wp:post_type><wp:attachment_url>https://old.example/wp-content/uploads/${file}</wp:attachment_url><excerpt:encoded><![CDATA[${caption}]]></excerpt:encoded>${meta('_wp_attachment_image_alt', alt)}`;
 /** An item's metas as Elementor saves them: built with it, and its layout as JSON. */
 const elementor = (data: unknown) => meta('_elementor_edit_mode', 'builder') + meta('_elementor_data', typeof data === 'string' ? data : JSON.stringify(data));
 
@@ -77,7 +77,7 @@ const sections = (s: ProjectState, route: string) => {
 const OVEN = upload(50, '2020/01/oven.jpg');
 const ADA = upload(51, '2020/01/ada.jpg');
 const FILES = ['2020/01/oven.jpg', '2020/01/ada.jpg'];
-const ATTACHMENTS = [attachment(50, '2020/01/oven.jpg', 'The oven'), attachment(51, '2020/01/ada.jpg', 'Ada')];
+const ATTACHMENTS = [attachment(50, '2020/01/oven.jpg', 'The oven'), attachment(51, '2020/01/ada.jpg', 'Ada', 'Ada at work')];
 /** What Elementor keeps in the content beside its layout: never what the import brings. */
 const COPY = '<h2>Copy Elementor keeps</h2><p>Plain words.</p>';
 
@@ -104,11 +104,20 @@ const sectionLayout = () => [
       widget('video', { youtube_url: 'https://www.youtube.com/watch?v=abc123def45' }),
       widget('divider'),
       // A section inside a column, its picture captioned.
-      section({}, column(widget('image', { image: OVEN, caption_source: 'custom', caption: 'Our oven' })), column(widget('image-box', { image: ADA, title_text: 'Ada bakes', description_text: 'Since 1990.' }))),
+      section(
+        {},
+        column(widget('image', { image: OVEN, caption_source: 'custom', caption: 'Our oven' })),
+        column(widget('image', { image: ADA, caption_source: 'attachment' })),
+        column(widget('image-box', { image: ADA, title_text: 'Ada bakes', description_text: 'Since 1990.' })),
+        column(widget('image-box', { image: OVEN, title_text: 'The oven', link: { url: 'https://old.example/visit/' } }))
+      ),
       widget('call-to-action', { title: 'Hungry?', description: 'Order ahead.', button: 'Order', link: { url: 'https://shop.example/order' }, bg_image: OVEN }),
       widget('form', { form_name: 'Contact' }),
       widget('eael-adv-tabs'),
-      widget('form')
+      widget('form'),
+      // A plugin's shortcode, which only the plugin can show; and WordPress's own, which the import reads.
+      widget('shortcode', { shortcode: '[products limit="4"]' }),
+      widget('shortcode', { shortcode: '[embed]https://old.example/menu/[/embed]' })
     )
   )
 ];
@@ -135,16 +144,25 @@ describe('reading Elementor layouts', () => {
   it('reads a layout only for an item Elementor built, and a damaged one as damaged', () => {
     const data = JSON.stringify([container({}, widget('heading', { title: 'Hi' }))]);
     expect(elementorParts(undefined, data)).toBeNull();
+    expect(elementorParts('wp_post', data)).toBeNull();
     // Turned back to WordPress's own editor, its old layout stays behind unused.
     expect(elementorParts('', data)).toBeNull();
     expect(elementorParts('builder', data)).toEqual([{ widgets: [{ kind: 'text', title: '', html: '<h2>Hi</h2>', autop: false }] }]);
     // No elements at all is no layout: the content is read instead.
-    expect(elementorParts('builder', '[]')).toBeNull();
-    for (const bad of [undefined, '', '{"elType":"section"}', '[{"elType":', 'a:1:{i:0;s:1:"x";}', `[${' '.repeat(8_000_001)}]`]) expect(elementorParts('builder', bad)).toBe('damaged');
+    expect(elementorParts('builder', '[]')).toBe('empty');
+    for (const bad of [undefined, '', '{"elType":"section"}', '[{"elType":', '[null, "x", {"elType":"row"}]', 'a:1:{i:0;s:1:"x";}', `[${' '.repeat(8_000_001)}]`]) expect(elementorParts('builder', bad)).toBe('damaged');
   });
 
   it('reads settings saved as an empty list, and skips what isn’t an element', () => {
-    expect(elementorParts('builder', JSON.stringify([{ elType: 'section', settings: [], elements: [null, 'x', 3, { elType: 'column', settings: [], elements: [{ elType: 'widget', widgetType: 'button', settings: [] }] }] }]))).toEqual([{ widgets: [{ kind: 'button', button: { label: 'Click here', href: '', newTab: false } }] }]);
+    const column = { elType: 'column', settings: [], elements: [{ elType: 'widget', widgetType: 'button', settings: [] }, { elType: 'widget', widgetType: 'button', settings: { text: 'Order', link: { url: 'https://shop.example/', is_external: 'on' } } }] };
+    expect(elementorParts('builder', JSON.stringify([{ elType: 'section', settings: [], elements: [null, 'x', 3, column] }]))).toEqual([
+      {
+        widgets: [
+          { kind: 'button', button: { label: 'Click here', href: '', newTab: false } },
+          { kind: 'button', button: { label: 'Order', href: 'https://shop.example/', newTab: true } }
+        ]
+      }
+    ]);
   });
 
   it('leaves out what is past the deepest or most it reads, and says so', () => {
@@ -170,8 +188,28 @@ describe('reading Elementor layouts', () => {
         ]
       }
     ]);
-    // A backdrop gradient, or one behind anything else, is never a picture of the page's.
+    // A linked heading keeps its link in the text, and a backdrop behind anything else is no hero.
+    const linked = elementorParts('builder', JSON.stringify([section({ background_background: 'classic', background_image: OVEN }, column(widget('heading', { title: 'Trail permit', link: { url: 'https://old.example/visit/' } })))]));
+    expect((linked as Array<{ widgets: SoWidget[] }>)[0].widgets.map((w) => w.kind)).toEqual(['text']);
+    const pictured = elementorParts('builder', JSON.stringify([section({ background_background: 'classic', background_image: OVEN }, column(widget('heading', { title: 'Trail permit' }), widget('image', { image: ADA })))]));
+    expect((pictured as Array<{ widgets: SoWidget[] }>)[0].widgets.map((w) => w.kind)).toEqual(['text', 'image']);
+    // A backdrop gradient is never a picture of the page's.
     expect(elementorParts('builder', JSON.stringify([section({ background_background: 'gradient', background_image: OVEN }, column(widget('heading', { title: 'Hi' })))]))).toEqual([{ widgets: [{ kind: 'text', title: '', html: '<h2>Hi</h2>', autop: false }] }]);
+  });
+
+  it('reads hostile markup in time, and never lets a comment left open hide the widgets after it', () => {
+    const started = Date.now();
+    const angles = '<'.repeat(300_000);
+    const parts = elementorParts(
+      'builder',
+      JSON.stringify([
+        section({ background_background: 'classic', background_image: OVEN }, column(widget('heading', { title: `${'<a'.repeat(300_000)}x`, link: { url: 'https://old.example/' } }), widget('text-editor', { editor: angles }))),
+        container({}, widget('icon-list', { icon_list: [{ text: '<a'.repeat(5000), link: { url: 'https://old.example/' } }] }))
+      ])
+    );
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(Array.isArray(parts)).toBe(true);
+    expect(elementorWidget('html', { html: '<p>Before</p><!-- unfinished' })).toEqual([{ kind: 'text', title: '', html: '<p>Before</p>', autop: false }]);
   });
 
   it('never brings Elementor’s sample words for a field left as it was, and names a widget it can’t bring by its type', () => {
@@ -185,6 +223,12 @@ describe('reading Elementor layouts', () => {
     expect(elementorWidget('video', { video_type: 'hosted', hosted_url: { id: 60, url: 'https://old.example/tour.mp4' } })).toEqual([{ kind: 'video', title: '', url: 'https://old.example/tour.mp4', file: '60' }]);
     expect(elementorWidget('video', { video_type: 'hosted', insert_url: 'yes', external_url: { url: 'https://cdn.example/tour.mp4' } })).toEqual([{ kind: 'video', title: '', url: 'https://cdn.example/tour.mp4', file: '' }]);
     expect(elementorWidget('video', { video_type: 'vimeo', vimeo_url: 'https://vimeo.com/123' })).toEqual([{ kind: 'video', title: '', url: 'https://vimeo.com/123', file: '' }]);
+    expect(elementorWidget('video', { video_type: 'videopress', hosted_url: { id: 61, url: 'https://old.example/v.mp4' } })).toEqual([{ kind: 'video', title: '', url: 'https://old.example/v.mp4', file: '61' }]);
+    expect(elementorWidget('video', { video_type: 'constructor' })).toEqual([]);
+    // A heading saved as a paragraph, an image box with only its picture, and a list item's marks.
+    expect(elementorWidget('heading', { title: 'Small print', header_size: 'p' })).toEqual([{ kind: 'text', title: '', html: '<p>Small print</p>', autop: false }]);
+    expect(elementorWidget('image-box', { image: ADA })).toMatchObject([{ kind: 'features', items: [{ title: '', picture: { id: '51' } }], pictures: true }]);
+    expect(elementorWidget('icon-list', { icon_list: [{ text: '<strong>Open</strong> daily' }] })).toEqual([{ kind: 'text', title: '', html: '<ul><li><strong>Open</strong> daily</li></ul>', autop: false }]);
   });
 });
 
@@ -192,15 +236,15 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
   it('fills a page’s section and column layout with the site’s own sections, never its content’s copy, and names what it can’t bring', async () => {
     const s = site();
     const source = await read(wxr([entry('page', 20, 'Home bakery', 'home-bakery', COPY, elementor(sectionLayout())), entry('page', 21, 'Visit', 'visit', '<p>Find us.</p>'), ...ATTACHMENTS], FILES), s);
-    const page = source.pages.find((p) => p.title === 'Home bakery')!;
+    const page = source.pages!.find((p) => p.title === 'Home bakery')!;
     expect(page.builder).toBe('Elementor');
-    expect(page.notes).toContain('Elementor widgets the import can’t bring were left out: “form”, “eael adv tabs”.');
+    expect(page.notes).toContain('Elementor widgets the import can’t bring were left out: “form”, “eael adv tabs”, “shortcode [products]”.');
     const { plan, after } = commit(s, source);
     const visit = pageAt(after, '/visit/');
     const shown = sections(after, '/home-bakery/');
     expect(JSON.stringify(shown)).not.toContain('Copy Elementor keeps');
-    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'hero.split', 'features.grid', 'content.text', 'faq.list', 'testimonials.grid', 'tabs.showcase', 'media.video', 'media.gallery', 'features.alternating', 'cta.banner']);
-    const [, hero, features, questions, faq, testimonials, tabs, video, picture, boxes, cta] = shown;
+    expect(shown.map((x) => x.componentId)).toEqual(['intro.page', 'hero.split', 'features.grid', 'content.text', 'faq.list', 'testimonials.grid', 'tabs.showcase', 'media.video', 'media.gallery', 'features.alternating', 'cta.banner', 'content.text']);
+    const [, hero, features, questions, faq, testimonials, tabs, video, picture, boxes, cta, embed] = shown;
     expect(hero.props).toMatchObject({ heading: 'Fresh from the oven', headingLevel: 'h2', lead: 'Every morning.', primaryLabel: 'Visit us', primaryLink: { type: 'page', target: visit.id }, image: { assetId: expect.stringMatching(/^a_el/), alt: 'The oven' } });
     expect(features.props).toMatchObject({
       heading: '',
@@ -219,13 +263,27 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
       ['Bread', ['p:Sourdough and rye.']],
       ['Cakes', ['p:On Fridays.']]
     ]);
-    expect(JSON.stringify(tabItems[0].copy)).toContain(`{"type":"page","target":"${visit.id}"}`);
+    expect((tabItems[0].copy[0] as { spans: unknown[] }).spans).toEqual([{ text: 'Sourdough and ' }, { text: 'rye', link: { type: 'page', target: visit.id } }, { text: '.' }]);
     expect(video.props).toMatchObject({ url: { url: 'https://www.youtube.com/watch?v=abc123def45' } });
-    expect(picture.props.images).toMatchObject([{ image: { assetId: expect.stringMatching(/^a_el/), alt: 'The oven' }, caption: 'Our oven' }]);
-    expect(boxes.props).toMatchObject({ items: [{ title: 'Ada bakes', text: 'Since 1990.', image: { assetId: expect.stringMatching(/^a_el/), alt: 'Ada' } }] });
+    const oven = (hero.props.image as { assetId: string }).assetId;
+    const ada = (testimonials.props.items as Array<{ portrait: { assetId: string } }>)[0].portrait.assetId;
+    expect(oven).not.toBe(ada);
+    // Its caption, or its picture's in the media library.
+    expect(picture.props.images).toMatchObject([
+      { image: { assetId: oven, alt: 'The oven' }, caption: 'Our oven' },
+      { image: { assetId: ada, alt: 'Ada' }, caption: 'Ada at work' }
+    ]);
+    // Image boxes as rows, their pictures on alternate sides, a linked one's link its title's.
+    expect(boxes.props).toMatchObject({
+      items: [
+        { title: 'Ada bakes', text: 'Since 1990.', image: { assetId: ada, alt: 'Ada' }, side: 'end', linkLabel: '' },
+        { title: 'The oven', text: '', image: { assetId: oven, alt: 'The oven' }, side: 'start', linkLabel: 'The oven', link: { type: 'page', target: visit.id } }
+      ]
+    });
+    expect(text(embed.props.body as RichText)).toEqual(['p:https://old.example/menu/']);
     // Its backdrop is never brought as a picture of the page's.
     expect(cta.props).toMatchObject({ heading: 'Hungry?', lead: 'Order ahead.', primaryLabel: 'Order', primaryLink: { type: 'url', target: 'https://shop.example/order' } });
-    expect(plan.pages.find((p) => p.title === 'Home bakery')!.notes).toContain('Elementor widgets the import can’t bring were left out: “form”, “eael adv tabs”.');
+    expect(plan.pages.find((p) => p.title === 'Home bakery')!.notes).toContain('Elementor widgets the import can’t bring were left out: “form”, “eael adv tabs”, “shortcode [products]”.');
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
   });
 
@@ -240,7 +298,8 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
     const visit = pageAt(after, '/visit/');
     const story = Object.values(after.collections.posts.entries).find((e) => e.title === 'Our day')!;
     // Its heading's link, and its list's, go to the imported page; its emphasis stays.
-    expect(JSON.stringify(story.body)).toContain(`{"type":"page","target":"${visit.id}"}`);
+    const list = (story.body as RichText).find((b) => b.type === 'ul') as { items: Array<Array<{ text: string; link?: unknown }>> };
+    expect(list.items).toEqual([[{ text: 'Rye' }], [{ text: 'Spelt', link: { type: 'page', target: visit.id } }]]);
     expect((story.body as RichText)[0]).toMatchObject({ type: 'h2', spans: expect.arrayContaining([expect.objectContaining({ text: 'bake', em: true, link: { type: 'page', target: visit.id } })]) });
     expect(JSON.stringify(story.body)).toMatch(/"assetId":"a_el\d+"/);
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
@@ -249,29 +308,38 @@ describe('importing Elementor layouts from a WordPress export (#2491)', () => {
   it('reads the content when the layout can’t be read, and says so; with no content either, the page is not brought as written', async () => {
     const s = site();
     const source = await read(
-      wxr([entry('page', 20, 'Broken', 'broken', COPY, elementor('[{"elType":"section","elements":[')), entry('post', 1, 'Broken post', 'broken-post', COPY, elementor('{"not":"a list"}')), entry('page', 22, 'Empty', 'empty', '', elementor('[{"elType":'))]),
+      wxr([entry('page', 20, 'Broken', 'broken', COPY, elementor('[{"elType":"section","elements":[')), entry('post', 1, 'Broken post', 'broken-post', COPY, elementor('[{"elType":"widget","widgetType":"heading","settings":{"title":"Hi"}')), entry('page', 22, 'Empty', 'empty', '', elementor('[{"elType":'))]),
       s
     );
     const note = 'Its Elementor layout could not be read: its text is the plain copy WordPress kept of it, without the layout’s sections.';
-    const broken = source.pages.find((p) => p.title === 'Broken')!;
+    const broken = source.pages!.find((p) => p.title === 'Broken')!;
     expect(text(broken.body)).toEqual(['h2:Copy Elementor keeps', 'p:Plain words.']);
     expect(broken.notes).toContain(note);
     expect(broken.draft).toBe(false);
     expect(text(source.posts[0].body)).toEqual(['h2:Copy Elementor keeps', 'p:Plain words.']);
     expect(source.posts[0].notes).toContain(note);
-    const empty = source.pages.find((p) => p.title === 'Empty')!;
+    const empty = source.pages!.find((p) => p.title === 'Empty')!;
     expect(empty).toMatchObject({ draft: true, draftReason: 'its text could not be read', body: [] });
   });
 
   it('reads the content of an item Elementor no longer edits, and prefers Elementor’s layout to a Page Builder one left behind', async () => {
     const s = site();
     const data = JSON.stringify([container({}, widget('heading', { title: 'From Elementor' }))]);
-    const panels = 'a:1:{s:7:"widgets";a:1:{i:0;a:2:{s:4:"text";s:15:"From PageBuilder";s:11:"panels_info";a:1:{s:5:"class";s:31:"SiteOrigin_Widget_Editor_Widget";}}}}';
+    const panels = 'a:1:{s:7:"widgets";a:1:{i:0;a:2:{s:4:"text";s:16:"From PageBuilder";s:11:"panels_info";a:1:{s:5:"class";s:31:"SiteOrigin_Widget_Editor_Widget";}}}}';
     const source = await read(
-      wxr([entry('post', 1, 'Classic again', 'classic-again', '<p>Written in WordPress.</p>', meta('_elementor_data', data)), entry('post', 2, 'Both', 'both', COPY, meta('panels_data', panels) + elementor(data))]),
+      wxr([
+        entry('post', 1, 'Classic again', 'classic-again', '<p>Written in WordPress.</p>', meta('_elementor_data', data)),
+        entry('post', 2, 'Both', 'both', COPY, meta('panels_data', panels) + elementor(data)),
+        entry('post', 3, 'Page Builder', 'page-builder', COPY, meta('panels_data', panels)),
+        // An Elementor layout emptied out: its content, never the Page Builder layout left from before.
+        entry('post', 4, 'Emptied', 'emptied', COPY, meta('panels_data', panels) + elementor('[]'))
+      ]),
       s
     );
-    expect(text(source.posts.find((p) => p.title === 'Classic again')!.body)).toEqual(['p:Written in WordPress.']);
-    expect(text(source.posts.find((p) => p.title === 'Both')!.body)).toEqual(['h2:From Elementor']);
+    const body = (title: string) => text(source.posts.find((p) => p.title === title)!.body);
+    expect(body('Classic again')).toEqual(['p:Written in WordPress.']);
+    expect(body('Page Builder')).toEqual(['p:From PageBuilder']);
+    expect(body('Both')).toEqual(['h2:From Elementor']);
+    expect(body('Emptied')).toEqual(['h2:Copy Elementor keeps', 'p:Plain words.']);
   });
 });

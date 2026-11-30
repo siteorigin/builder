@@ -423,7 +423,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     const elementor = elementorParts(meta('_elementor_edit_mode'), meta('_elementor_data'));
     const builder = Array.isArray(elementor) ? ELEMENTOR : 'Page Builder';
     try {
-      const parts: SoPart[] | null = elementor === 'damaged' ? null : (elementor ?? pageBuilderParts(content, panels ? childText(panels, 'wp:meta_value') : undefined));
+      const parts: SoPart[] | null = elementor === 'damaged' || elementor === 'empty' ? null : (elementor ?? pageBuilderParts(content, panels ? childText(panels, 'wp:meta_value') : undefined));
       if (!parts) {
         body = htmlToRichText(prose(content), opts, report);
         if (elementor === 'damaged') {
@@ -438,7 +438,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
         const picture = (p: SoPicture) => {
           const listed = p.id ? attachments.get(p.id) : undefined;
           const src = listed?.src || p.url;
-          return src ? { src, alt: (p.alt || listed?.alt || '').slice(0, FIELD_CHARS) } : null;
+          return src ? { src, alt: (p.alt || listed?.alt || '').slice(0, FIELD_CHARS), ...(listed?.caption ? { caption: listed.caption } : {}) } : null;
         };
         const budget = { left: MAX_POST_GALLERY_PICTURES };
         const html = (part: string) => wordpressHtml(blocks ? part : prose(part), report, gallery, !blocks, budget);
@@ -472,8 +472,9 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
             link: (href: string, newTab: boolean) => link(href, newTab),
             plain: (h: string) => htmlToPlain(h, { autop: true, shortcodes: true }).replace(/\s+/g, ' ').trim(),
             // A section's text holds words and links, never pictures: a widget's with any goes into the page's text.
+            // Nor a gallery or footnotes, which only the page's text brings whole.
             rich: (h: string) => {
-              if (/<img\b/i.test(h)) return null;
+              if (/<img\b|\[gallery\b|\bdata-fn\b|<!--\s*wp:footnotes\b/i.test(h)) return null;
               const aside = emptyReport();
               const text = htmlToRichText(wordpressHtml(h, aside, undefined, true), { ...written, wordpress: { footnotes: [] } }, aside);
               return text.some((b) => 'assetId' in b) ? null : text;
