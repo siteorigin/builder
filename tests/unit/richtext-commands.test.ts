@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { addItem, applyTextEdit, linkAt, listState, moveItem, removeItem, removeLink, setLink, toggleBlock, toggleList, blockState, typedLink, type TextAt, type TextEdit } from '../../src/renderer/src/lib/richtext-commands';
+import { addItem, applyTextEdit, linkAt, listState, moveItem, pasteEdit, removeItem, removeLink, setLink, toggleBlock, toggleList, blockState, typedLink, type TextAt, type TextEdit } from '../../src/renderer/src/lib/richtext-commands';
 import { linkFromTarget, parseRichText, type RichPages } from '../../src/shared/richtext';
+import type { RichSpan, RichText } from '../../src/shared/types';
 
 const pages: RichPages = { pg_about: { id: 'pg_about', route: '/about/' } };
 
@@ -283,5 +284,119 @@ describe('Inspector subheading and quote commands', () => {
     const a = at('One\\\ntw|o');
     const e = toggleBlock(a, 'blockquote')!;
     expect(blocks(applyTextEdit(a.text, e))).toEqual([{ type: 'blockquote', spans: [{ text: 'One\ntwo' }] }]);
+  });
+});
+
+describe('Inspector paste of formatted text (#2158)', () => {
+  const p = (...spans: RichSpan[]) => ({ type: 'p' as const, spans });
+  const about = { type: 'page' as const, target: 'pg_about' };
+  const linked: RichSpan = { text: 'our story', link: about };
+  /** The text after pasting `pasted` at the marked selection, the caret marked; and the blocks it reads as. */
+  const pasteAt = (marked: string, pasted: RichText, plainAs?: TextAt['plainAs']) => {
+    const a = at(marked, plainAs);
+    const made = pasteEdit(a, pasted, pages);
+    if (!made) throw new Error('no edit');
+    const text = applyTextEdit(a.text, made.edit);
+    return { text, caret: text.slice(0, made.edit.start) + '‸' + text.slice(made.edit.start), blocks: blocks(text, plainAs), dropped: made.droppedLinks };
+  };
+
+  it('puts one paragraph among the words where it lands, with its marks and links, its own stars kept as words', () => {
+    const out = pasteAt('Read | today', [p({ text: 'about ' }, { text: 'us', strong: true }, { text: ' in ' }, linked, { text: ' *now*' })]);
+    expect(out.caret).toBe('Read about **us** in [our story](/about/) \\*now\\*‸ today');
+    expect(out.blocks).toEqual([p({ text: 'Read about ' }, { text: 'us', strong: true }, { text: ' in ' }, linked, { text: ' *now* today' })]);
+  });
+
+  it('keeps words at the start of a paragraph that read as a marker as words', () => {
+    expect(pasteAt('|', [p({ text: '### News' })]).blocks).toEqual([p({ text: '### News' })]);
+    expect(pasteAt('| News', [p({ text: '###' })]).blocks).toEqual([p({ text: '### News' })]);
+  });
+
+  it('pastes words into bold or a link as part of it, the link pasted giving way to the one it lands in', () => {
+    expect(pasteAt('**|Left**', [p({ text: 'New', strong: true })]).blocks).toEqual([p({ text: 'NewLeft', strong: true })]);
+    const out = pasteAt('[our |story](/about/)', [p({ text: 'new', link: { type: 'url', target: 'https://other.test/' } })]);
+    expect(out.blocks).toEqual([p({ text: 'our newstory', link: about })]);
+    expect(out.dropped).toBe(1);
+  });
+
+  it('leaves a paste in a link’s address or a marker to the browser', () => {
+    for (const marked of ['[our story](/ab|out/)', '[our story](https://example.com/pa|th)', '1|. First', '##|# First'])
+      expect(pasteEdit(at(marked), [p({ text: 'New' })], pages)).toBeNull();
+    // Inside the separator that keeps a line a paragraph.
+    expect(pasteEdit({ text: '\\|Intro', start: 1, end: 1 }, [p({ text: 'New' })], pages)).toBeNull();
+    expect(pasteEdit(at('[our |story](/about/)'), [p({ text: 'X' }), p({ text: 'Y' })], pages)).not.toBeNull();
+  });
+
+  it('puts blocks between the two halves of the block they land in, each half keeping its kind', () => {
+    const out = pasteAt('- before | after\n- next', [{ type: 'h3', spans: [{ text: 'Head' }] }, { type: 'ol', items: [[{ text: 'One' }], [{ text: 'Two', em: true }]] }]);
+    expect(out.blocks).toEqual([
+      { type: 'ul', items: [[{ text: 'before' }]] },
+      { type: 'h3', spans: [{ text: 'Head' }] },
+      { type: 'ol', items: [[{ text: 'One' }], [{ text: 'Two', em: true }]] },
+      { type: 'ul', items: [[{ text: 'after' }], [{ text: 'next' }]] }
+    ]);
+    expect(out.caret).toMatch(/2\. \*Two\*‸\n/);
+    expect(pasteAt('**be|fore**', [p({ text: 'X' }), p({ text: 'Y' })]).blocks).toEqual([p({ text: 'be', strong: true }), p({ text: 'X' }), p({ text: 'Y' }), p({ text: 'fore', strong: true })]);
+    // Words after the caret that would read as a marker on a line of their own stay words.
+    expect(pasteAt('Hello |* world', [{ type: 'h4', spans: [{ text: 'H' }] }]).blocks).toEqual([p({ text: 'Hello' }), { type: 'h4', spans: [{ text: 'H' }] }, p({ text: '* world' })]);
+    expect(pasteAt('- Before |[ ] todo', [{ type: 'h4', spans: [{ text: 'H' }] }]).blocks).toEqual([{ type: 'ul', items: [[{ text: 'Before' }]] }, { type: 'h4', spans: [{ text: 'H' }] }, { type: 'ul', items: [[{ text: '[ ] todo' }]] }]);
+  });
+
+  it('keeps a block that goes on after a line break whole, the pasted blocks after it', () => {
+    expect(pasteAt('Alpha\\\n|Beta', [{ type: 'h3', spans: [{ text: 'Title' }] }]).blocks).toEqual([p({ text: 'Alpha\n' }), { type: 'h3', spans: [{ text: 'Title' }] }, p({ text: 'Beta' })]);
+  });
+
+  it('replaces an empty item, and a selection across lines, with the pasted blocks', () => {
+    expect(pasteAt('Intro\n\n- |', [{ type: 'ul', items: [[{ text: 'A' }], [{ text: 'B' }]] }]).caret).toBe('Intro\n\n- A\n- B‸');
+    expect(pasteAt('One «two\n\nthree» four', [p({ text: 'X' }), p({ text: 'Y' })]).blocks).toEqual([p({ text: 'One' }), p({ text: 'X' }), p({ text: 'Y' }), p({ text: 'four' })]);
+  });
+
+  it('keeps a pasted paragraph a paragraph in a field whose plain lines are list items', () => {
+    expect(pasteAt('One\nTwo|', [p({ text: 'Lead' }), { type: 'ul', items: [[{ text: 'Three' }]] }], 'ul').blocks).toEqual([{ type: 'ul', items: [[{ text: 'One' }], [{ text: 'Two' }]] }, p({ text: 'Lead' }), { type: 'ul', items: [[{ text: 'Three' }]] }]);
+    // A paragraph's words written after a separator in a list item stay in it.
+    expect(pasteAt('**One**|\\|*two*', [{ type: 'h4', spans: [{ text: 'H' }] }], 'ol').blocks).toEqual([{ type: 'ol', items: [[{ text: 'One', strong: true }]] }, { type: 'h4', spans: [{ text: 'H' }] }, { type: 'ol', items: [[{ text: 'two', em: true }]] }]);
+  });
+
+  it('changes only the part of the text the paste does', () => {
+    const a = at('First\n\nRead | today\n\nLast');
+    expect(pasteEdit(a, [p({ text: 'more', em: true })], pages)!.edit).toEqual({ from: 12, to: 12, insert: '*more*', start: 18, end: 18 });
+  });
+
+  it('leaves the paste to the browser where the lines hold a link the field can’t read, or a break would be lost', () => {
+    // A post's link in an entry's field: written again here it would be words.
+    expect(pasteEdit(at('[Spring notes](entry:en_spring) and |'), [p({ text: '!', em: true })], pages)).toBeNull();
+    expect(pasteEdit(at('[|](https://example.com)'), [{ type: 'h3', spans: [{ text: 'Title' }] }], pages)).toBeNull();
+    expect(pasteEdit(at('Alpha|\\\n\\\n'), [{ type: 'h3', spans: [{ text: 'Title' }] }], pages)).toBeNull();
+    // Lines the selection is not in are left as they are, links the field can't read included.
+    const out = pasteAt('[Spring notes](entry:en_spring)\n\n* one\n\nRead | today', [p({ text: 'more', em: true })]);
+    expect(out.text).toBe('[Spring notes](entry:en_spring)\n\n* one\n\nRead *more* today');
+  });
+
+  it('leaves the paste to the browser where a selection across lines would take part of a block or a link after it', () => {
+    expect(pasteEdit(at('[Spring\\\nnotes](entry:en_spring) and tail|'), [p({ text: 'X', strong: true })], pages)).toBeNull();
+    expect(pasteEdit(at('Intro «replace\n»### Keep me'), [{ type: 'h3', spans: [{ text: 'New' }] }], pages)).toBeNull();
+    expect(pasteEdit(at('Intro «replace\n[»Keep me](/about/)'), [{ type: 'h3', spans: [{ text: 'New' }] }], pages)).toBeNull();
+    expect(pasteEdit(at('1|. '), [p({ text: 'X', strong: true })], pages)).toBeNull();
+    expect(pasteEdit(at('A|'), [{ type: 'h3', spans: [{ text: '\uE001' }] }], pages)).toBeNull();
+  });
+
+  it('replaces a whole list item with a pasted list of its kind, as one list', () => {
+    expect(pasteAt('1. A\n«2. B»\n3. C', [{ type: 'ol', items: [[{ text: 'X' }]] }]).blocks).toEqual([{ type: 'ol', items: [[{ text: 'A' }], [{ text: 'X' }], [{ text: 'C' }]] }]);
+  });
+
+  it('puts the caret after what was pasted where it joins the marks or link beside it', () => {
+    expect(pasteAt('|. Plan', [p({ text: '1' })]).caret).toBe('1‸\\. Plan');
+    expect(pasteAt('|**Right**', [p({ text: 'X', strong: true })]).caret).toBe('**X‸Right**');
+    expect(pasteAt('Left **b|**', [p({ text: 'X', strong: true })]).caret).toBe('Left **bX‸**');
+    expect(pasteAt('|[Right](/about/)', [p({ text: 'X', link: about })]).caret).toBe('[X‸Right](/about/)');
+  });
+
+  it('numbers a list split around a pasted one as the field reads it', () => {
+    const out = pasteAt('1. A|B\n2. C', [{ type: 'ol', items: [[{ text: 'X' }]] }]);
+    expect(out.blocks).toEqual([{ type: 'ol', items: [[{ text: 'A' }], [{ text: 'X' }], [{ text: 'B' }], [{ text: 'C' }]] }]);
+    expect(out.caret).toBe('1. A\n2. X‸\n3. B\n4. C');
+  });
+
+  it('pastes nothing when the copy holds no blocks', () => {
+    expect(pasteEdit(at('A|'), [], pages)).toBeNull();
   });
 });

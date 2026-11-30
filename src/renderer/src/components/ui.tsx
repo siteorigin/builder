@@ -1243,6 +1243,8 @@ interface DraftInputProps {
   /** A single line of text that wraps (a post's title, a table cell): all of it shows, Enter saves it as in any
    *  single-line field, and line breaks, however they arrive, become spaces. Without `multiline`, which keeps lines. */
   wrap?: boolean;
+  /** Hears a paste before the field takes it: a handler that calls preventDefault puts in what was pasted itself. */
+  onPaste?: (e: React.ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => void;
   className?: string;
   placeholder?: string;
   rows?: number;
@@ -1313,6 +1315,7 @@ function DraftField({
   onLive,
   multiline,
   wrap,
+  onPaste,
   className = 'input',
   placeholder,
   rows,
@@ -1866,14 +1869,18 @@ function DraftField({
       onLive?.(text);
     },
     // Pasted line breaks become spaces where the text lands, so the caret stays where it should.
-    onPaste: wrap
-      ? (e: React.ClipboardEvent) => {
-          const text = e.clipboardData.getData('text/plain');
-          if (!/[\r\n\u2028\u2029]/.test(text)) return;
-          e.preventDefault();
-          document.execCommand('insertText', false, oneLine(text));
-        }
-      : undefined,
+    onPaste:
+      wrap || onPaste
+        ? (e: React.ClipboardEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+            if (readOnly) return;
+            onPaste?.(e);
+            if (e.defaultPrevented || !wrap) return;
+            const text = e.clipboardData.getData('text/plain');
+            if (!/[\r\n\u2028\u2029]/.test(text)) return;
+            e.preventDefault();
+            document.execCommand('insertText', false, oneLine(text));
+          }
+        : undefined,
     // A word an input method is still composing is saved once it is chosen.
     onCompositionStart: () => {
       composing.current = true;
