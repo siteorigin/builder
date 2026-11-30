@@ -1732,7 +1732,8 @@ const carouselOffered = (node: GraphNode): node is ElementNode => node.kind === 
 
 /** Makes a bulleted list a carousel (`ElementNode.carousel`). */
 function CarouselSwitch({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
-  const on = node.carousel === true;
+  // Any mark shows as on, so a damaged one (`false` or text in a hand-edited document) can be taken off too.
+  const on = node.carousel !== undefined;
   // Turning it off is always open; turning it on is not while the list is itself a link.
   const blocked = !on && !isCarouselTrack({ ...node, carousel: true });
   return (

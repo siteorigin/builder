@@ -40,7 +40,7 @@ const BRIDGE = `
   window.sent = [];
   const any = (path) => new Proxy(function () {}, {
     get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
-    apply: (_, __, args) => { if (/apply/i.test(path)) window.sent.push(JSON.stringify(args)); return any(''); }
+    apply: (_, __, args) => { if (path === 'project.apply') window.sent.push(JSON.stringify(args)); return any(''); }
   });
   window.builder = any('');
 `;
@@ -83,7 +83,10 @@ function project() {
   nodes.n_plainlist = { id: 'n_plainlist', kind: 'element', tag: 'ul', children: [] } as ElementNode;
   nodes.n_linklist = { id: 'n_linklist', kind: 'element', tag: 'ul', children: [], link: { type: 'url', target: 'https://example.com' } } as ElementNode;
   nodes.n_box = { id: 'n_box', kind: 'element', tag: 'div', children: [] } as ElementNode;
-  s.pages[home].rootIds.push('n_plainlist', 'n_linklist', 'n_box');
+  // Marks a hand edit can leave: on a container that is no list, and one that is not even `true`.
+  nodes.n_stale = { id: 'n_stale', kind: 'element', tag: 'div', children: [], carousel: true } as ElementNode;
+  nodes.n_damaged = { id: 'n_damaged', kind: 'element', tag: 'div', children: [], carousel: false } as unknown as ElementNode;
+  s.pages[home].rootIds.push('n_plainlist', 'n_linklist', 'n_box', 'n_stale', 'n_damaged');
   return { s, home, track, design: design.id };
 }
 
@@ -127,20 +130,22 @@ describe.skipIf(!browserInstalled)('the Carousel switch of a bulleted list (#233
     return page.getByRole('switch', { name: 'Carousel', exact: true });
   };
   const onPage = (nodeId: string) => show({ selection: { owner: { kind: 'page', id: home }, instancePath: [], nodeId } });
-  const sent = () => page.evaluate(() => (globalThis as unknown as { sent: string[] }).sent.join('\n'));
+  /** The operations of each edit the Inspector has asked the app to make. */
+  const sent = () => page.evaluate(() => (globalThis as unknown as { sent: string[] }).sent.map((a) => (JSON.parse(a) as [{ operations: unknown[] }])[0].operations));
+  const toggled = (nodeId: string, value: boolean, owner: { kind: string; id: string } = { kind: 'page', id: home }) => [[{ type: 'node.setContent', owner, nodeId, field: 'carousel', value }]];
 
   it('shows a detached carousel as on, and turns it off', async () => {
     const control = await onPage(track);
     expect(await control.isChecked()).toBe(true);
     await control.click();
-    await expect.poll(sent).toContain(`"nodeId":"${track}","field":"carousel","value":false`);
+    await expect.poll(sent).toEqual(toggled(track, false));
   });
 
   it('turns a plain list into one', async () => {
     const control = await onPage('n_plainlist');
     expect(await control.isChecked()).toBe(false);
     await control.click();
-    await expect.poll(sent).toContain('"nodeId":"n_plainlist","field":"carousel","value":true');
+    await expect.poll(sent).toEqual(toggled('n_plainlist', true));
   });
 
   it('is locked on a list that is a link, saying why, and absent from other containers', async () => {
@@ -149,10 +154,20 @@ describe.skipIf(!browserInstalled)('the Carousel switch of a bulleted list (#233
     expect(await (await onPage('n_box')).count()).toBe(0);
   });
 
+  it('stays open to take a mark off a container that can no longer be a carousel', async () => {
+    for (const nodeId of ['n_stale', 'n_damaged']) {
+      const control = await onPage(nodeId);
+      expect(await control.isChecked(), nodeId).toBe(true);
+      expect(await control.isDisabled(), nodeId).toBe(false);
+    }
+    await page.getByRole('switch', { name: 'Carousel', exact: true }).click();
+    await expect.poll(sent).toEqual(toggled('n_damaged', false));
+  });
+
   it('is on the list in the component’s own design too', async () => {
     const control = await show({ definitionMode: { definitionId: design }, selection: { owner: { kind: 'component', id: design }, instancePath: [], nodeId: 'track' } });
     expect(await control.isChecked()).toBe(true);
     await control.click();
-    await expect.poll(sent).toContain('"nodeId":"track","field":"carousel","value":false');
+    await expect.poll(sent).toEqual(toggled('track', false, { kind: 'component', id: design }));
   });
 });

@@ -482,7 +482,7 @@ describe('turning a list into a carousel (node.setContent "carousel")', () => {
     const before = trackOf(s, id);
     const off = applyOperations(s, [set('track', false, owner)]).state;
     const { carousel: _, ...plain } = before;
-    expect(trackOf(off, id)).toStrictEqual(plain);
+    expect(off.components[id].tree!.nodes).toStrictEqual({ ...s.components[id].tree!.nodes, track: plain });
     expect(generateProject(off).get(defFile(off.components[id]))).not.toContain('SoCarousel');
     const on = applyOperations(off, [set('track', true, owner)]).state;
     expect(trackOf(on, id)).toStrictEqual(before);
@@ -496,6 +496,9 @@ describe('turning a list into a carousel (node.setContent "carousel")', () => {
     (linked.components[owner.id].tree!.nodes.track as ElementNode).link = { type: 'url', target: 'https://example.com' };
     delete (linked.components[owner.id].tree!.nodes.track as ElementNode).carousel;
     expect(() => applyOperations(linked, [set('track', true, owner)])).toThrow(/not itself a link/);
+    const opens = structuredClone(linked);
+    Object.assign(opens.components[owner.id].tree!.nodes.track, { link: undefined, action: 'image' });
+    expect(() => applyOperations(opens, [set('track', true, owner)])).toThrow(/not itself a link/);
     for (const value of ['yes', null, 1]) expect(() => applyOperations(s, [set('track', value, owner)])).toThrow(/carousel is true or false/);
   });
 
@@ -514,6 +517,22 @@ describe('turning a list into a carousel (node.setContent "carousel")', () => {
     const introduced = (ops: EditOperation[]) => introducedDiagnostics(validateState(s), validateState(applyOperations(s, ops).state)).map((d) => d.code);
     expect(introduced([retag])).toContain('CAROUSEL_INVALID');
     expect(introduced([set('track', false, owner), retag])).not.toContain('CAROUSEL_INVALID');
+    expect((applyOperations(s, [set('track', false, owner), retag]).state.components[owner.id].tree!.nodes.track as ElementNode).tag).toBe('ol');
+  });
+
+  it('counts a newly broken carousel even beside one that already reads the same', () => {
+    const { s, owner } = seed();
+    const nodes = s.components[owner.id].tree!.nodes;
+    delete nodes.track.name;
+    nodes.other = { id: 'other', kind: 'element', tag: 'div', children: [], carousel: true } as ElementNode;
+    (nodes.inner as ElementNode).children.push('other');
+    const after = applyOperations(s, [{ type: 'node.setContent', owner, nodeId: 'track', field: 'tag', value: 'ol' }]).state;
+    expect(introducedDiagnostics(validateState(s), validateState(after)).filter((d) => d.code === 'CAROUSEL_INVALID').map((d) => d.nodeId)).toEqual(['track']);
+  });
+
+  it('is turned off before the list can be ungrouped, which the refusal says first', () => {
+    const { s, owner } = seed();
+    expect(() => applyOperations(s, [{ type: 'node.unwrap', owner, nodeIds: ['track'] }])).toThrow(/is a carousel, so it can’t be ungrouped\. Turn the carousel off first/);
   });
 
   it('is a content field the focused design tool offers on a list, or on a node left with the mark', () => {
@@ -522,6 +541,9 @@ describe('turning a list into a carousel (node.setContent "carousel")', () => {
     expect(nodeFields(nodes.track).carousel).toMatchObject({ type: 'boolean' });
     expect(nodeFields({ ...(nodes.track as ElementNode), carousel: undefined }).carousel).toMatchObject({ type: 'boolean' });
     expect(nodeFields({ ...(nodes.track as ElementNode), tag: 'div' }).carousel).toMatchObject({ type: 'boolean' });
+    const unmarked = { ...(nodes.track as ElementNode), carousel: undefined };
+    expect(nodeFields({ ...unmarked, link: { type: 'url', target: 'https://example.com' } }).carousel).toBeUndefined();
+    expect(nodeFields({ ...unmarked, action: 'image' }).carousel).toBeUndefined();
     expect(nodeFields(nodes.inner).carousel).toBeUndefined();
     expect(nodeFields(nodes.caption).carousel).toBeUndefined();
   });
