@@ -2,12 +2,14 @@
  * In a collection's layout: what an element, or a section placed there, shows of each entry. Each place that can show
  * an entry's field (a text's words, an image, a button's link and label, a section's property) offers the fields that
  * fit it, or its own value, which is then the same on every entry's page; and the element can be shown only on the
- * entries that have a value for a field (a featured image, an author).
+ * entries whose field has a value (a featured image, an author), has none, or is (or is not) one value (a choice, a
+ * yes/no field, a number). A layout's container can also hide when everything inside it is hidden.
  */
-import type { Collection, GraphNode, OwnerRef, ProjectState, PropSchema } from '@shared/types';
-import { conditionRef, isBinding, isEntryBinding } from '@shared/types';
+import { useEffect, useRef } from 'react';
+import type { Collection, ConditionValue, GraphNode, OwnerRef, ProjectState, PropSchema } from '@shared/types';
+import { isBinding, isEntryBinding } from '@shared/types';
 import type { EditOperation } from '@shared/ops';
-import { entryChoiceProblem, entryFieldLabel, entryFieldSchemas, isEntryDateField } from '@shared/entry-fields';
+import { customFieldName, entryChoiceProblem, entryComparisonProblem, entryFieldLabel, entryFieldSchemas, isEntryDateField } from '@shared/entry-fields';
 import { rowFieldSchemas } from '@shared/collection-rows';
 import { galleryFitProblem } from '@shared/gallery-field';
 import { acceptedTypes, type BindField } from '@engine/schema';
@@ -15,7 +17,10 @@ import { loopCollection, loopMembers } from '@engine/collection-sources';
 import { formDestinationLookup } from '@engine/form-destinations';
 import { getTree } from '@engine/tree';
 import { applyOps } from '../store';
-import { Field, Section } from '../components/ui';
+import { Field, Section, SwitchRow } from '../components/ui';
+import { comparisonInput, shownLiteral, startValue, type ConditionSource } from '../lib/conditions';
+import { entryRead, entryRuleOps, readEntryRule, type EntryRule, type EntryTest } from '../lib/entry-conditions';
+import { ConditionValueInput } from './ConditionControls';
 
 interface Place {
   /** A field node.setBinding sets: a filter's switch is set with the rest of its design. */
@@ -92,21 +97,13 @@ function readerFor(state: ProjectState, owner: OwnerRef, node: GraphNode): Reade
   return { key: '$entry', collection, fields: entryFieldSchemas(collection) };
 }
 
-/** The entry field a value reads through `key`, or '' for a value of its own. */
-const readOf = (v: unknown, key: Reader['key']): string => (key === '$entry' ? (isEntryBinding(v) ? v.$entry : '') : isBinding(v) && '$item' in v && typeof v.$item === 'string' ? v.$item : '');
-
 export function EntryFieldsSection({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: GraphNode }) {
   const reader = readerFor(state, owner, node);
   if (!reader) return null;
   const { collection, fields, key } = reader;
-  const shown = (v: unknown) => readOf(v, key);
+  const shown = (v: unknown) => entryRead(v, key);
   const ref = (field: string) => (key === '$entry' ? { $entry: field } : { $item: field });
   const places = placesOf(state, node, fields);
-  // What decides whether it shows: one entry field being there (`with:`) or not (`without:`). A condition read from
-  // anything else (a hand edit) shows as it is, and choosing On every entry clears both.
-  const when = conditionRef(node.when);
-  const unless = conditionRef(node.unless);
-  const condition = shown(when) ? `with:${shown(when)}` : shown(unless) ? `without:${shown(unless)}` : node.when !== undefined || node.unless !== undefined ? 'other' : '';
   const bind = (place: Place, field: string) => {
     const ops: EditOperation[] = [{ type: 'node.setBinding', owner, nodeId: node.id, field: place.field, ...(place.prop ? { prop: place.prop } : {}), binding: field ? ref(field) : null }];
     // A text showing a date states it for machines too (a <time>); showing anything else, it states none.
@@ -115,13 +112,6 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
       else if (shown(node.datetime)) ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'datetime', binding: null });
     }
     void applyOps(ops, field ? `Show ${entryFieldLabel(collection, field)}` : `Unbind ${place.label}`);
-  };
-  const showWhen = (choice: string) => {
-    const [how, field] = choice.split(/:(.*)/s);
-    const ops: EditOperation[] = [];
-    if (node.when !== undefined || how === 'with') ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'when', binding: how === 'with' ? ref(field) : null });
-    if (node.unless !== undefined || how === 'without') ops.push({ type: 'node.setBinding', owner, nodeId: node.id, field: 'unless', binding: how === 'without' ? ref(field) : null });
-    if (ops.length) void applyOps(ops, how === 'with' ? `Show only with ${entryFieldLabel(collection, field)}` : how === 'without' ? `Show only without ${entryFieldLabel(collection, field)}` : 'Show on every entry');
   };
   return (
     <Section title="Entry content" id="entry-fields" level={4}>
@@ -144,35 +134,133 @@ export function EntryFieldsSection({ state, owner, node }: { state: ProjectState
           </Field>
         );
       })}
-      <Field label="Show" controlId={`entry-when-${node.id}`}>
-        <select id={`entry-when-${node.id}`} className="select" value={condition} data-testid="entry-field-when" onChange={(e) => showWhen(e.target.value)}>
-          <option value="">On every entry</option>
-          {condition === 'other' && (
-            <option value="other" disabled>
-              Under a condition set elsewhere
-            </option>
-          )}
-          {condition.includes(':') && !Object.hasOwn(fields, condition.split(/:(.*)/s)[1]) && <option value={condition}>{condition.split(/:(.*)/s)[1]} (gone)</option>}
-          {Object.keys(fields).map((f) => (
-            <option key={`with:${f}`} value={`with:${f}`}>
-              Only on entries with {fields[f].label.toLowerCase()}
-            </option>
-          ))}
-          {Object.keys(fields).map((f) => (
-            <option key={`without:${f}`} value={`without:${f}`}>
-              Only on entries without {fields[f].label.toLowerCase()}
-            </option>
-          ))}
-        </select>
-      </Field>
+      <EntryShowRule owner={owner} node={node} reader={reader} />
+      {/* A row's container never collapses; one moved into a row with the switch on can still be turned off. */}
+      {node.kind === 'element' && owner.kind === 'template' && (key === '$entry' || !!node.collapseEmpty) && (
+        <SwitchRow
+          id={`entry-field-collapse-${node.id}`}
+          checked={!!node.collapseEmpty}
+          label="Hide when everything inside is hidden"
+          hint="Leaves the container out, spacing and background too, on the entries where the rules of everything inside it hide it all. A list of entries inside counts as shown."
+          onChange={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'collapseEmpty', value: v }], v ? 'Hide empty container' : 'Always show container')}
+        />
+      )}
     </Section>
+  );
+}
+
+const TEST_WORDS: Record<EntryTest, string> = { set: 'has a value', unset: 'has no value', eq: 'is', ne: 'is not' };
+
+/**
+ * Which entries an element shows on: every one, or only those whose field has a value, has none, or is (or is not)
+ * one value. A condition this cannot show as one of those (a hand edit) shows as set elsewhere, untouched until the
+ * author chooses another.
+ */
+function EntryShowRule({ owner, node, reader }: { owner: OwnerRef; node: GraphNode; reader: Reader }) {
+  const { collection, fields, key } = reader;
+  const rule = readEntryRule(node, key);
+  // A value just typed is committed as its field loses focus, which choosing "is" or "is not" makes it do, before the
+  // project has answered: that choice keeps the value typed, not the one shown a moment before (as ConditionControls).
+  const typed = useRef<{ field: string; value: ConditionValue } | null>(null);
+  const inFlight = useRef(0);
+  const saved = JSON.stringify([node.when ?? null, node.unless ?? null]);
+  useEffect(() => {
+    if (!inFlight.current) typed.current = null;
+  }, [saved]);
+  const schemaOf = (f: string): PropSchema | undefined => (Object.hasOwn(fields, f) ? fields[f] : undefined);
+  const nameOf = (f: string) => (schemaOf(f)?.label ?? entryFieldLabel(collection, f)).toLowerCase();
+  const sourceOf = (f: string): ConditionSource | undefined => {
+    const schema = schemaOf(f);
+    return schema ? { key: f, binding: key === '$entry' ? { $entry: f } : { $item: f }, schema, label: schema.label } : undefined;
+  };
+  // A reference holds the ID of the entry it names, never its title: compared with typed text it would never match,
+  // so it is only tested for naming one (a comparison made by hand still shows).
+  const reference = (f: string) => {
+    const name = customFieldName(f);
+    return name !== undefined && collection.settings.fields?.[name]?.type === 'reference';
+  };
+  const inputOf = (f: string) => {
+    const schema = schemaOf(f);
+    return schema && !reference(f) && !entryComparisonProblem(collection, f) ? comparisonInput(schema) : null;
+  };
+  const save = (next: EntryRule | null) => {
+    typed.current = next && next.value !== undefined ? { field: next.field, value: next.value } : null;
+    const words = next ? `Show only where ${nameOf(next.field)} ${TEST_WORDS[next.test]}${next.value !== undefined ? ` ${shownLiteral(next.value, sourceOf(next.field))}` : ''}` : 'Show on every entry';
+    inFlight.current++;
+    void applyOps(entryRuleOps(owner, node, key, next), words).then((r) => {
+      inFlight.current--;
+      if (!r) typed.current = null;
+    });
+  };
+  const pickField = (f: string) => {
+    if (!f) return save(null);
+    // Another field keeps a has/has-no-value test; a value compared with one field rarely fits another.
+    save({ field: f, test: rule && rule !== 'other' && rule.test === 'unset' ? 'unset' : 'set' });
+  };
+  const current = rule && rule !== 'other' ? rule : null;
+  const pickTest = (test: EntryTest) => {
+    if (!current) return;
+    if (test === 'set' || test === 'unset') return save({ field: current.field, test });
+    // "Is" and "is not" swap keeping the value; a has-a-value test starts from the field's default.
+    const schema = schemaOf(current.field);
+    const value = current.test === 'eq' || current.test === 'ne' ? (typed.current?.field === current.field ? typed.current.value : current.value) : schema ? startValue(schema) : undefined;
+    if (value === undefined) return;
+    save({ field: current.field, test, value });
+  };
+  const id = `entry-when-${node.id}`;
+  const compared = current && (current.test === 'eq' || current.test === 'ne');
+  const input = current ? inputOf(current.field) : null;
+  const schema = current ? schemaOf(current.field) : undefined;
+  const terms = (f: string) => f === 'categories' || (f.startsWith('terms.') && !f.endsWith('.links'));
+  const hint = !compared || !input || !current ? undefined : isEntryDateField(collection, current.field) ? 'A date is compared as written: YYYY-MM-DD.' : terms(current.field) ? 'Compared with all its names, in the order they were given, separated by commas: “Craft, News”.' : undefined;
+  return (
+    <Field label="Show" controlId={id}>
+      <select id={id} className="select" value={rule === 'other' ? 'other' : (current?.field ?? '')} data-testid="entry-field-when" onChange={(e) => pickField(e.target.value)}>
+        <option value="">On every entry</option>
+        {rule === 'other' && (
+          <option value="other" disabled>
+            Under a condition set elsewhere
+          </option>
+        )}
+        {current && !schemaOf(current.field) && <option value={current.field}>{current.field} (gone)</option>}
+        {Object.keys(fields).map((f) => (
+          <option key={f} value={f}>
+            Only where {fields[f].label.toLowerCase()}…
+          </option>
+        ))}
+      </select>
+      {current && (
+        <div className="insp-condition-test">
+          <select className="select" aria-label="Show test" data-testid="entry-field-when-test" value={current.test} onChange={(e) => pickTest(e.target.value as EntryTest)}>
+            <option value="set">{TEST_WORDS.set}</option>
+            <option value="unset">{TEST_WORDS.unset}</option>
+            {(input || current.test === 'eq') && <option value="eq">{TEST_WORDS.eq}</option>}
+            {(input || current.test === 'ne') && <option value="ne">{TEST_WORDS.ne}</option>}
+          </select>
+          {compared &&
+            (input && schema ? (
+              <ConditionValueInput
+                key={`${node.id}:${current.field}:${current.test}`}
+                source={sourceOf(current.field)!}
+                value={current.value}
+                label="Show value"
+                testId="entry-field-when-value"
+                onChange={(value) => save({ field: current.field, test: current.test, value })}
+              />
+            ) : (
+              <span className="faint">{JSON.stringify(current.value)}</span>
+            ))}
+          {hint && <div className="field-hint">{hint}</div>}
+        </div>
+      )}
+    </Field>
   );
 }
 
 /** A note in place of a field that shows each entry's own value: it is changed in the entry, not here. */
 export function EntryBoundNote({ state, owner, value, label, node }: { state: ProjectState; owner: OwnerRef; value: unknown; label: string; node?: GraphNode }) {
   const reader = node ? readerFor(state, owner, node) : owner.kind === 'template' && Object.hasOwn(state.collections, owner.id) ? { key: '$entry' as const, collection: state.collections[owner.id], fields: {} } : null;
-  const field = reader ? readOf(value, reader.key) : '';
+  const field = reader ? entryRead(value, reader.key) : '';
   if (!reader || !field) return null;
   return (
     <p className="faint insp-note" data-testid="entry-bound-note">
