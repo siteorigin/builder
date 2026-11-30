@@ -1,6 +1,10 @@
 node_modules
 /build
 /.svelte-kit
+# A server's build for a host (SITEORIGIN_ADAPTER) and Wrangler's local state
+/.vercel
+/.netlify
+.wrangler
 .DS_Store
 .[eE][nN][vV]
 .[eE][nN][vV].*

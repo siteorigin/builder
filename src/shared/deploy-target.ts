@@ -4,6 +4,10 @@
  * project's own (`src/routes/**\/+server.js` or `.ts`) that is not prerendered stops its build. A Node.js server is built
  * with SvelteKit's adapter-node: its pages are prerendered all the same, and it also runs the endpoints when visitors
  * ask. The generated project's vite.config.js reads the choice from src/lib/siteorigin/paths.json at build time.
+ *
+ * A server is built for Node.js unless a build names a host (SERVER_HOSTS): the project's `SITEORIGIN_ADAPTER` then
+ * builds it with that host's own SvelteKit adapter instead, for that build alone, so the same site can be exported as
+ * a Node.js server and published to a host without changing its settings. A static website ignores it.
  */
 import type { DeployTarget, SiteDoc } from './types';
 
@@ -28,6 +32,13 @@ export const DEPLOY_TARGET_HINTS: Record<DeployTarget, string> = {
   static: 'Every page is built into plain files that any static host serves. API endpoints that need a server stop the export.',
   node: 'Builds a Node.js server (SvelteKit adapter-node) that runs your API endpoints. Pages are still prerendered. Start it with node index.js on any host that runs Node.js 22 or later.'
 };
+
+/** The hosts a server can be built for with their own SvelteKit adapter, besides Node.js (adapter-node). */
+export const SERVER_HOSTS = ['vercel', 'netlify', 'cloudflare'] as const;
+export type ServerHost = (typeof SERVER_HOSTS)[number];
+
+/** The variable the project's vite.config.js reads the host of one server build from (unset: a Node.js server). */
+export const SERVER_HOST_VARIABLE = 'SITEORIGIN_ADAPTER';
 
 /** The command that starts an exported Node.js server, from inside its folder. */
 export const NODE_START_COMMAND = 'node index.js';
