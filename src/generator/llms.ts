@@ -20,7 +20,7 @@ import { publicUrl } from '@shared/public-url';
 import { routeUrl } from '@shared/routes';
 import { isArticleDate } from '@shared/articles';
 import { entryRoute, isDraftEntry } from '@shared/collections';
-import { derived } from './cache';
+import { derived, isTracked } from './cache';
 import { archiveMetadata, createSeoResolver } from './seo-metadata';
 import { escapeLineStart, inlineMarkdown, pageMarkdown, type MarkdownContext } from './markdown';
 import { entryArticle } from './checks';
@@ -247,7 +247,9 @@ export function documentMarkdown(state: ProjectState, subject: ListedSubject, fr
     // What its page shows on the website: its collection's layout read for it, with its fields, its byline and
     // groupings, and its text where the layout places it. Read in the published projection, so a field naming a draft
     // entry shows nothing of it. The tree itself, as entryArticle makes it, so its feeds know which entry's page it is.
-    const live = publishedOnce(state);
+    // In a cached run each document works the projection out from its own view, so it records the reads that decide
+    // which entries are drafts: one shared with the documents before it would leave those reads to the first of them.
+    const live = isTracked(state) ? publishedState(state) : publishedOnce(state);
     const shown = live.collections[subject.collectionId];
     body = pageMarkdown({ ...ctx, state: live }, entryArticle(live, shown, shown.entries[subject.entryId], { body: true }), { kind: 'template', id: subject.collectionId });
   }

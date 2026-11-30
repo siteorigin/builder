@@ -906,7 +906,7 @@ describe('a collection entry’s Markdown copy says what its page shows (#2152)'
     const s = opened();
     const out = files(s);
     const copy = out.get(COPY)!;
-    expect(copy).toContain('# Town hall');
+    expect(copy).toMatch(/^# Town hall$/m);
     expect(copy).toContain('Client\n\nRiverside Council');
     expect(copy).toContain('Completed\n\nApril 30, 2026');
     expect(copy).toContain('[Website](https://hall.example.com)');
@@ -920,8 +920,14 @@ describe('a collection entry’s Markdown copy says what its page shows (#2152)'
     const hidden = run(s, { type: 'node.setStyle', owner: { kind: 'template', id: 'projects' }, nodeId: client.id, scope: 'base', property: 'hidden', value: true } as EditOperation);
     expect(files(hidden).get(COPY)).not.toContain('Riverside Council');
     const removed = run(s, { type: 'node.remove', owner: { kind: 'template', id: 'projects' }, nodeId: client.id });
-    expect(files(removed).get(COPY)).not.toContain('Riverside Council');
-    expect(files(removed).get(COPY)).toContain('A **civic** hall by the water.');
+    for (const state of [hidden, removed]) {
+      const out = files(state);
+      for (const text of [out.get(COPY)!, out.get('static/llms-full.txt')!]) {
+        expect(text).not.toContain('Riverside Council');
+        expect(text).toContain('Completed\n\nApril 30, 2026');
+        expect(text).toContain('A **civic** hall by the water.');
+      }
+    }
   });
 
   it('writes an article’s byline and groupings with its text', () => {
@@ -940,14 +946,42 @@ describe('a collection entry’s Markdown copy says what its page shows (#2152)'
     const cache = new GenerationCache();
     const s = opened();
     const client = nodeOf(s, 'projects', 'field.client');
-    const steps = [
-      s,
-      run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', values: { client: 'Harbour Trust' } } as EditOperation),
-      run(s, { type: 'node.remove', owner: { kind: 'template', id: 'projects' }, nodeId: client.id }),
-      run(s, { type: 'entry.create', collectionId: 'projects', entryId: 'en_mill', title: 'Old mill', draft: false } as EditOperation),
-      run(s, { type: 'entry.update', collectionId: 'team', entryId: 'en_draft', draft: false } as EditOperation)
-    ];
-    for (const step of steps) expect([...generateProject(step, {}, cache).entries()].sort()).toEqual([...generateProject(step).entries()].sort());
-    expect(generateProject(steps[1], {}, cache).get(COPY)).toContain('Harbour Trust');
+    const edited = run(s, { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', values: { client: 'Harbour Trust' } } as EditOperation);
+    const unplaced = run(edited, { type: 'node.remove', owner: { kind: 'template', id: 'projects' }, nodeId: client.id });
+    const neighbour = run(unplaced, { type: 'entry.create', collectionId: 'projects', entryId: 'en_mill', title: 'Old mill', draft: false } as EditOperation);
+    const made = [s, edited, unplaced, neighbour].map((step) => {
+      const cached = generateProject(step, {}, cache);
+      expect([...cached.entries()].sort()).toEqual([...generateProject(step).entries()].sort());
+      return cached.get(COPY)!;
+    });
+    expect(made[1]).toContain('Harbour Trust');
+    expect(made[2]).not.toContain('Harbour Trust');
+    expect(made[2]).toContain('Completed\n\nApril 30, 2026');
+  });
+
+  it('follows a referenced record into and out of draft in a cached run, whichever document reads the drafts first', () => {
+    // A record named by a project, with another draft left in the project so the published projection is a copy.
+    const named = (s: ProjectState) =>
+      run(
+        s,
+        { type: 'entry.create', collectionId: 'team', entryId: 'en_ruiz', title: 'Ana Ruiz', draft: false } as EditOperation,
+        { type: 'entry.update', collectionId: 'projects', entryId: 'en_hall', values: { lead: 'en_ruiz' } } as EditOperation
+      );
+    const withUrl = named(run(opened(), { type: 'entry.create', collectionId: 'projects', entryId: 'en_arch', title: 'Arches', draft: false } as EditOperation));
+    const withoutUrl = named(run(opened(), { type: 'site.update', baseUrl: '' }));
+    for (const shown of [withUrl, withoutUrl]) {
+      const cache = new GenerationCache();
+      const hidden = run(shown, { type: 'entry.update', collectionId: 'team', entryId: 'en_ruiz', draft: true } as EditOperation);
+      for (const [step, has] of [
+        [shown, true],
+        [hidden, false],
+        [shown, true]
+      ] as const) {
+        const cached = generateProject(step, {}, cache);
+        expect([...cached.entries()].sort()).toEqual([...generateProject(step).entries()].sort());
+        expect(cached.get(COPY)!.includes('Ana Ruiz')).toBe(has);
+        expect(cached.get('static/llms-full.txt')!.includes('Ana Ruiz')).toBe(has);
+      }
+    }
   });
 });
