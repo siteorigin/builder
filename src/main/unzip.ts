@@ -14,6 +14,7 @@ import { Readable, Transform, Writable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { createInflateRaw, crc32 } from 'node:zlib';
 import { replaceEmptyFolder } from './export';
+import { markHandover } from './project/handover-marker';
 import { foldName } from './project/snapshot-inventory';
 import { isCredentialFile } from './project/private-files';
 
@@ -493,21 +494,23 @@ export function expectedFolder(parent: string, name: string): string {
  * taken), and return its path. The files go to a private folder beside it first; the name is claimed only once every
  * file is written and checked, so a folder that is there already, or appears meanwhile, is never written into or
  * replaced. `beforePublish` runs once the empty folder is claimed, before the project appears in it. Aborting `signal`
- * any time before the final move removes everything written; the ZIP file itself is only read.
+ * any time before the final move removes everything written; the ZIP file itself is only read. With `handover` the
+ * project is marked as handed over (#2405) before it moves into place, so it never appears without its mark.
  */
 export async function unpackProject(
   file: string,
   project: { root: string; entries: ZipEntry[] },
   parent: string,
   name: string,
-  opts: { signal?: AbortSignal; beforePublish?: (dir: string) => Promise<void>; onProgress?: (done: number, total: number) => void } = {}
+  opts: { signal?: AbortSignal; beforePublish?: (dir: string) => Promise<void>; onProgress?: (done: number, total: number) => void; handover?: boolean } = {}
 ): Promise<string> {
-  const { signal, beforePublish, onProgress } = opts;
+  const { signal, beforePublish, onProgress, handover } = opts;
   const total = filesToWrite(project.entries, project.root);
   const base = folderBase(name);
   const tmp = await fs.mkdtemp(join(parent, '.siteorigin-open-'));
   try {
     await extractEntries(file, project.entries, project.root, tmp, signal, onProgress && ((done) => onProgress(done, total)));
+    if (handover) await markHandover(tmp);
     for (let i = 1; i <= MAX_NAMES; i++) {
       signal?.throwIfAborted();
       const dest = join(parent, i === 1 ? base : `${base}-${i}`);

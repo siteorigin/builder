@@ -5,6 +5,9 @@
   .brief-head { flex: none; padding: 12px 14px; border-bottom: 1px solid var(--border-strong); display: flex; flex-direction: column; gap: 8px; }
   /* Content mode (#2403): how the project opens for editing. */
   .brief-content-mode { flex: none; padding: 10px 14px; border-bottom: 1px solid var(--border-strong); }
+  .brief-recovery { flex: none; padding: 8px 14px; border-bottom: 1px solid var(--border-strong); }
+  .brief-recovery .link-btn { display: inline-flex; align-items: center; gap: 6px; }
+  .brief-recovery svg { width: 14px; height: 14px; flex: none; }
   /* Description keeps its height; the notes take a good share of the dock and scroll inside themselves, so both fields
      are in view together with the start of the to-do list under them (ProjectTasks.css). */
   .brief-fields { flex: none; padding: 14px; display: flex; flex-direction: column; gap: 16px; }

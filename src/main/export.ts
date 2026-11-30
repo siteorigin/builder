@@ -29,6 +29,7 @@ import { webMcpOn } from '@shared/webmcp';
 import { NODE_START_COMMAND, runsOnNode } from '@shared/deploy-target';
 import { searchProvider } from '@shared/site-search';
 import { HANDOVER_HEADING, HANDOVER_INTRO, projectHandover } from './handover';
+import { HANDOVER_MARKER } from './project/handover-marker';
 import { BROWSE_DATA_PREFIX, FONTS_DIR, GENERATED_DIR, RUNTIME_DIR, SERVER_HOOK_FILE, SITE_HANDLE, SITE_HANDLE_FILE, SITE_HANDLE_USAGE, defFile, webMcpFormFile, draftOnlyComponents, generateProject, generateServerHook, liveRedirects, pageAlternates, publishedState, redirectFile, siteEntries, isDraftEntry } from '@generator/index';
 import { isFileAddress } from '@shared/routes';
 import { SEARCH_INDEX_FILE } from '@generator/search';
@@ -312,6 +313,8 @@ function sourcePathKept(root: string, p: string): boolean {
   // The editor's own data (history, which holds every version of the brief) by any spelling: on a case-insensitive
   // disk, `.SiteOrigin` is the same folder.
   if (EXCLUDE_TOP.has(top) || top.toLowerCase() === '.siteorigin' || /\.tmp$/.test(p)) return false;
+  // The mark of a project handed over (#2405) is for the folder it is in: each editable export writes its own.
+  if (rel.toLowerCase() === HANDOVER_MARKER) return false;
   // Wrangler's local state (#1126), beside any Worker or Pages Function in the project: its local databases and
   // bundles hold what `.dev.vars` gave them.
   if (rel.split(sep).some((part) => part.toLowerCase() === '.wrangler')) return false;

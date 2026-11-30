@@ -44,6 +44,8 @@ vi.mock('../../src/main/runtime/manager', async (original) => ({
 vi.mock('../../src/main/runtime/stage', async (original) => ({ ...(await original<typeof import('../../src/main/runtime/stage')>()), KeptTools: class { take = async () => ({ keep: async () => undefined }); } }));
 
 const { Controller } = await import('../../src/main/controller');
+const { HANDOVER_MARKER } = await import('../../src/main/project/handover-marker');
+const { readProjectZip, unpackProject } = await import('../../src/main/unzip');
 const { ProjectSession } = await import('../../src/main/project/session');
 const { createStarterState } = await import('@catalogue/starters');
 
@@ -127,6 +129,29 @@ describe('the starting version, as a project opens', () => {
     await c.close();
     const copy = await open((dup as { dir: string }).dir);
     expect(listed(copy)).toEqual(['Starting version']);
+  });
+});
+
+describe('a project handed over (#2405)', () => {
+  it.each(['folder', 'zip'] as const)('is exported marked, and opens with a pinned "Original handover" [%s]', async (format) => {
+    const dir = await project();
+    const c = await open(dir);
+    const out = join(temp('out'), format === 'zip' ? 'handover.zip' : 'handover');
+    expect(await c.exportSourceTo(out, format)).toMatchObject({ ok: true });
+    // The sender's own project is never marked.
+    expect(existsSync(join(dir, HANDOVER_MARKER))).toBe(false);
+    await c.close();
+    let received = out;
+    if (format === 'zip') {
+      const parent = temp('received');
+      const zip = await readProjectZip(out);
+      if (zip.kind !== 'project') throw new Error('not a project ZIP');
+      received = await unpackProject(out, zip, parent, 'handover');
+    }
+    expect(existsSync(join(received, HANDOVER_MARKER))).toBe(true);
+    const client = await open(received);
+    expect(client.snapshot()!.versions!.list).toMatchObject([{ name: 'Original handover', pinned: true, handover: true }]);
+    expect(existsSync(join(received, HANDOVER_MARKER))).toBe(false);
   });
 });
 
