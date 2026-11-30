@@ -11,6 +11,9 @@ import type { NotFoundLink, ProjectState } from '@shared/types';
 import { listThemes } from '@catalogue/index';
 import { createStarterState } from '@catalogue/starters';
 import { applyOperations } from '@engine/apply';
+// The panels reach the page through the bundle alone: imported here too, so a change to one runs this file.
+import '../../src/renderer/src/panels/SiteStyles.tsx?raw';
+import '../../src/renderer/src/panels/NotFoundRecovery.tsx?raw';
 
 const browserInstalled = existsSync(chromium.executablePath());
 const SITE = 'http://site-not-found.test';
@@ -27,6 +30,8 @@ const ENTRY = [
   'registerPacks(window.__packs);',
   'let revision = 0;',
   "window.show = (state) => flushSync(() => useStore.setState({ screen: 'editor', snapshot: { state, revision: ++revision, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
+  // A change to the site alone, the pages kept as they are, as the project's own updates arrive.
+  "window.site = (patch) => { const { state } = useStore.getState().snapshot; window.show({ ...state, site: { ...state.site, ...patch } }); };",
   "window.mount = (state) => { window.show(state); flushSync(() => createRoot(document.getElementById('root')).render(h('div', { className: 'panel-body', style: { height: '860px', overflow: 'auto' } }, h(SiteStyles)))); };"
 ].join('\n');
 
@@ -119,39 +124,61 @@ describe.skipIf(!browserInstalled)('Site styles’ Not-found page (#2174)', { ti
   const addLink = () => page.locator('#site-not-found-add-link');
   const saved = () => page.evaluate('window.calls.flatMap((c) => c.operations).map((o) => o.notFoundLinks)');
 
-  it('starts a new link at the first page that is not Home or Home in another language', async () => {
-    await open(addPage(withTranslatedHome(), 'pg_services', 'Services', '/services/'));
+  it('starts a new link at the first published page that is not Home or Home in another language', async () => {
+    const s = addPage(addPage(addPage(withTranslatedHome(), 'pg_old', 'Old', '/old/', { draft: true }), 'pg_services', 'Services', '/services/'), 'pg_about', 'About', '/about/');
+    await open(s);
     await addLink().click();
     await expect.poll(saved).toEqual([[link('pg_services', 'Services')]]);
-    // Home stays a choice for a link already there.
-    await call('show', run(addPage(withTranslatedHome(), 'pg_services', 'Services', '/services/'), { type: 'site.update', notFoundLinks: [link('pg_services', 'Services')] }));
-    await expect.poll(() => page.getByLabel('Link 1: where it goes').locator('option').allTextContents()).toEqual(['Home', 'Arabic home', 'Services']);
+    // Home stays a choice for a link already there, and the next new link passes over the one saved.
+    await call('show', run(s, { type: 'site.update', notFoundLinks: [link('pg_services', 'Services')] }));
+    await expect.poll(() => page.getByLabel('Link 1: where it goes').locator('option').allTextContents()).toEqual(['Home', 'Arabic home', 'Services', 'About']);
+    await addLink().click();
+    await expect.poll(saved).toEqual([[link('pg_services', 'Services')], [link('pg_services', 'Services'), link('pg_about', 'About')]]);
+  });
+
+  it('starts at a collection index before a Home in another language, and at that Home once there is nowhere else', async () => {
+    await open(run(withTranslatedHome(), { type: 'collection.create', collectionId: 'posts' }));
+    await addLink().click();
+    await expect.poll(async () => (await saved() as NotFoundLink[][])[0]?.[0]?.link).toEqual({ type: 'collection', target: 'posts' });
+    await call('show', withTranslatedHome());
+    await expect.poll(() => page.getByText('such as your courses', { exact: false }).isVisible()).toBe(true);
+    await addLink().click();
+    await expect.poll(async () => (await saved() as NotFoundLink[][])[1]).toEqual([link('pg_arhome', 'Arabic home')]);
   });
 
   it('offers no new link while Home is the only place to go, and says what would add one', async () => {
     await open(blank());
-    await expect.poll(() => page.getByText('Publish another page to add one here.', { exact: false }).isVisible()).toBe(true);
+    const hint = page.getByText('Publish another page to add one here.', { exact: false });
+    await expect.poll(() => hint.isVisible()).toBe(true);
     expect(await addLink().count()).toBe(0);
+    await call('show', addPage(blank(), 'pg_services', 'Services', '/services/'));
+    await expect.poll(() => addLink().count()).toBe(1);
+    expect(await hint.count()).toBe(0);
   });
 
   it('shows the search box and the links the built page shows, in their order', async () => {
     let s = addPage(addPage(addPage(blank(), 'pg_services', 'Services', '/services/'), 'pg_find', 'Find', '/find/'), 'pg_old', 'Old', '/old/');
     s = run(s, { type: 'node.insert', owner: { kind: 'page', id: 'pg_find' }, parentId: null, index: 0, componentId: 'site.search' });
-    s = run(s, { type: 'site.update', notFoundSearch: true, notFoundLinks: [link('pg_old', 'Old news'), link('pg_services', 'What we do')] });
+    const links = [link('pg_services', 'What we do'), link('pg_old', 'Old news'), { label: 'Journal', link: { type: 'collection' as const, target: 'posts' } }];
+    s = run(s, { type: 'collection.create', collectionId: 'posts' }, { type: 'site.update', notFoundSearch: true, notFoundLinks: links });
     await open(s);
-    await expect.poll(cardLinks).toEqual(['Old news', 'What we do']);
+    await expect.poll(cardLinks).toEqual(['What we do', 'Old news', 'Journal']);
     expect(await card().locator('.nf-search-label').textContent()).toBe('Search for');
     expect(await card().locator('.nf-search-button').textContent()).toBe('Search');
+    // A change to the site alone reaches the card.
+    await page.evaluate(`window.site({ notFoundLinks: ${JSON.stringify([...links].reverse())} })`);
+    await expect.poll(cardLinks).toEqual(['Journal', 'Old news', 'What we do']);
+    await page.evaluate('window.site({ notFoundSearch: false })');
+    await expect.poll(() => card().locator('.nf-search').count()).toBe(0);
+    expect(await cardLinks()).toHaveLength(3);
     // A draft is left off the page, so off the card too.
     await call('show', run(s, { type: 'page.update', pageId: 'pg_old', draft: true }));
-    await expect.poll(cardLinks).toEqual(['What we do']);
-    // No search box once it is turned off, or once no published page runs the search.
-    await call('show', run(s, { type: 'site.update', notFoundSearch: false }));
-    await expect.poll(() => card().locator('.nf-search').count()).toBe(0);
-    await call('show', s);
-    await expect.poll(() => card().locator('.nf-search').count()).toBe(1);
+    await expect.poll(cardLinks).toEqual(['What we do', 'Journal']);
+    expect(await card().locator('.nf-search').count()).toBe(1);
+    // No search box once no published page runs the search.
     await call('show', run(s, { type: 'page.update', pageId: 'pg_find', draft: true }));
     await expect.poll(() => card().locator('.nf-search').count()).toBe(0);
+    expect(await cardLinks()).toHaveLength(3);
   });
 
   it('words the card’s search box in the language chosen, marking built-in English', async () => {
@@ -165,9 +192,14 @@ describe.skipIf(!browserInstalled)('Site styles’ Not-found page (#2174)', { ti
     await language.selectOption('ar');
     await expect.poll(() => label.textContent()).toBe('ابحث عن');
     expect(await label.getAttribute('lang')).toBeNull();
+    const button = card().locator('.nf-search-button');
+    expect(await button.textContent()).toBe('بحث');
+    expect(await button.getAttribute('lang')).toBeNull();
     await language.selectOption('eo');
     await expect.poll(() => label.textContent()).toBe('Search for');
     expect(await label.getAttribute('lang')).toBe('en');
-    expect(await card().locator('.nf-search-button').getAttribute('lang')).toBe('en');
+    expect(await label.getAttribute('dir')).toBe('ltr');
+    expect(await button.getAttribute('lang')).toBe('en');
+    expect(await button.getAttribute('dir')).toBe('ltr');
   });
 });

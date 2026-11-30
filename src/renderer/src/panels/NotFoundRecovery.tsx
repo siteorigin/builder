@@ -17,8 +17,11 @@ interface Destination {
   link: NotFoundLink['link'];
   name: string;
   label: string;
-  /** Home, or Home in another language: where the page's own Home link already leads, so no new link starts there. */
-  home: boolean;
+  /**
+   * Home, or Home in another language. The page's own Home link leads to `root`, so no new link starts there; a
+   * `translated` Home is offered only once there is nowhere else, since that link leads to it under its own address.
+   */
+  home?: 'root' | 'translated';
 }
 
 const keyOf = (link: NotFoundLink['link']) => `${link.type}:${link.target}`;
@@ -28,8 +31,8 @@ function destinations(state: ProjectState): Destination[] {
   const pages = state.site.pageOrder
     .map((id) => (Object.hasOwn(state.pages, id) ? state.pages[id] : undefined))
     .filter((p): p is NonNullable<typeof p> => !!p && !isDraftPage(state, p))
-    .map((p) => ({ key: keyOf({ type: 'page', target: p.id }), link: { type: 'page' as const, target: p.id }, name: p.title, label: notFoundLinkLabel(p.title) || 'Page', home: isHomeVersion(state, p.id) }));
-  const indexes = linkableIndexes(state).map((c) => ({ key: keyOf({ type: 'collection', target: c.id }), link: { type: 'collection' as const, target: c.id }, name: `${c.name} index`, label: notFoundLinkLabel(c.name) || 'Index', home: false }));
+    .map((p) => ({ key: keyOf({ type: 'page', target: p.id }), link: { type: 'page' as const, target: p.id }, name: p.title, label: notFoundLinkLabel(p.title) || 'Page', home: p.id === state.site.homePageId ? ('root' as const) : isHomeVersion(state, p.id) ? ('translated' as const) : undefined }));
+  const indexes = linkableIndexes(state).map((c) => ({ key: keyOf({ type: 'collection', target: c.id }), link: { type: 'collection' as const, target: c.id }, name: `${c.name} index`, label: notFoundLinkLabel(c.name) || 'Index' }));
   return [...pages, ...indexes];
 }
 
@@ -146,9 +149,10 @@ export function NotFoundRecoveryFields({ state, onCommit }: { state: ProjectStat
     const next = edit(current, i);
     return next ? onCommit({ notFoundLinks: next }, snap.revision) : false;
   };
-  const unused = choices.find((d) => !d.home && !links.some((l) => keyOf(l.link) === d.key));
+  const free = choices.filter((d) => d.home !== 'root' && !links.some((l) => keyOf(l.link) === d.key));
+  const unused = free.find((d) => !d.home) ?? free[0];
   // With nowhere but Home to go there is no Add link button, so the empty list says what would bring one.
-  const nowhere = choices.every((d) => d.home);
+  const nowhere = choices.every((d) => d.home === 'root');
   const searchHint = !searchOn
     ? undefined
     : searchRoute
