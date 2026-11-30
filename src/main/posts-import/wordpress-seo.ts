@@ -75,6 +75,9 @@ const SEPARATOR = '-';
 /** The most words SEOPress takes of an excerpt. */
 const SEOPRESS_EXCERPT_WORDS = 50;
 
+/** The longest date format read: a date takes a few letters, and each costs time to write. */
+const FORMAT_CHARS = 60;
+
 /** A meta value as the plugin saved it, trimmed. */
 function metaText(item: XmlElement, key: string): string {
   const m = childElements(item, 'wp:postmeta').find((p) => childText(p, 'wp:meta_key') === key);
@@ -92,6 +95,7 @@ function primaryCategory(item: XmlElement, key: string, about: SeoItem): SourceT
  * format that asks for more than the day.
  */
 function writeDay(day: string, language: string, format: string | undefined): string | undefined {
+  if (format && format.length > FORMAT_CHARS) return undefined;
   const at = new Date(`${day}T00:00:00Z`);
   const parts = (options: Intl.DateTimeFormatOptions) => {
     const all: Intl.DateTimeFormatOptions = { ...options, timeZone: 'UTC', calendar: 'gregory', numberingSystem: 'latn' };
@@ -135,6 +139,10 @@ function writeDay(day: string, language: string, format: string | undefined): st
 function valueOf(value: Value, item: XmlElement, about: SeoItem, format: string | undefined): string | undefined {
   const excerpt = about.protected ? undefined : about.excerpt;
   const list = (terms: SourceTerm[]) => terms.map((t) => t.label).join(', ') || undefined;
+  /** The only category, which needs no marking as the primary one. */
+  const only = about.categories.length === 1 ? about.categories[0] : undefined;
+  // Options on a term placeholder (`%categories(limit=1)%`) say which terms to name: never name ones they leave out.
+  if (format !== undefined && (value === 'categories' || value === 'category' || value === 'tags' || value === 'tag')) return undefined;
   switch (value) {
     case 'title':
       return about.title;
@@ -156,10 +164,13 @@ function valueOf(value: Value, item: XmlElement, about: SeoItem, format: string 
     case 'category':
       return about.categories[0]?.label;
     case 'primary':
-      // A post in one category needs none marked.
-      return (metaText(item, '_yoast_wpseo_primary_category') ? primaryCategory(item, '_yoast_wpseo_primary_category', about) : about.categories.length === 1 ? about.categories[0] : undefined)?.label;
-    case 'chosen':
-      return (primaryCategory(item, '_seopress_robots_primary_cat', about) ?? about.categories[0])?.label;
+      return (only ?? primaryCategory(item, '_yoast_wpseo_primary_category', about))?.label;
+    case 'chosen': {
+      // A marked category the export doesn't identify (a Posts export lists no categories' IDs) is never guessed at.
+      const marked = metaText(item, '_seopress_robots_primary_cat');
+      if (!only && /^[1-9]\d*$/.test(marked) && !about.categorySlugs.has(marked)) return undefined;
+      return (only ?? primaryCategory(item, '_seopress_robots_primary_cat', about) ?? about.categories[0])?.label;
+    }
     case 'tags':
       return list(about.tags);
     case 'tag':

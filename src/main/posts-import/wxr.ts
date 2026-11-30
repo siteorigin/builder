@@ -159,7 +159,7 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     site: siteName,
     excerpt: excerptOf(item),
     protected: !!childText(item, 'wp:post_password').trim(),
-    // Uncategorized too, which the plugins name though the import files nothing under it.
+    // Every category the item is in, as the plugins name them: Uncategorized, and two of one name, included.
     categories: terms(item, 'category', true),
     tags: terms(item, 'post_tag'),
     categorySlugs,
@@ -545,14 +545,19 @@ function decodeSlug(s: string): string {
 }
 
 /** The post's categories or tags: their names, and the IDs WordPress gave them. WordPress's own "Uncategorized" is left out. */
-function terms(item: XmlElement, domain: string, uncategorized = false): SourceTerm[] {
+/** The item's terms in `domain`, one of each name; with `all`, each term there is, Uncategorized too. */
+function terms(item: XmlElement, domain: string, all = false): SourceTerm[] {
   const out: SourceTerm[] = [];
+  const seen = new Set<string>();
   for (const c of childElements(item, 'category')) {
     if (c.attrs.domain !== domain) continue;
     const label = htmlToPlain(textOf(c).slice(0, FIELD_CHARS));
     const slug = decodeSlug(c.attrs.nicename ?? '');
-    if (!label || (!uncategorized && domain === 'category' && slug === 'uncategorized')) continue;
-    if (!out.some((t) => t.label.toLowerCase() === label.toLowerCase())) out.push({ label, ...(slug ? { slug } : {}) });
+    if (!label || (!all && domain === 'category' && slug === 'uncategorized')) continue;
+    const key = all && slug ? slug : label.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push({ label, ...(slug ? { slug } : {}) });
   }
   return out;
 }

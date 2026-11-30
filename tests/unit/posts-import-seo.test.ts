@@ -211,12 +211,31 @@ describe('SEO template placeholders filled from the item (#2231)', () => {
     expect(source.posts[0].notes).toEqual([]);
   });
 
+  it('takes the primary category by its ID, else SEOPress the first, and guesses neither from a mark it can’t read', async () => {
+    const source = await readSite(
+      'en-US',
+      post(1, 'Marked', filed, meta('_yoast_wpseo_primary_category', '3'), meta('_yoast_wpseo_metadesc', '%%primary_category%%')),
+      post(2, 'Unmarked', filed, meta('_seopress_titles_desc', '%%post_category%%')),
+      post(3, 'Unlisted', filed, meta('_seopress_robots_primary_cat', '99'), meta('_seopress_titles_desc', '%%post_category%%')),
+      post(4, 'Only', category('oats', 'Oats'), meta('_yoast_wpseo_primary_category', '99'), meta('_yoast_wpseo_metadesc', '%%primary_category%%')),
+      post(5, 'Namesakes', category('bread', 'News'), category('grain', 'News'), meta('_yoast_wpseo_primary_category', '4'), meta('_yoast_wpseo_metadesc', '%%primary_category%%: %%category%%'))
+    );
+    expect(source.posts.map((p) => p.seo?.description)).toEqual(['Bread', 'Bread', undefined, 'Oats', 'News: News, News']);
+    expect(source.posts[4].categories.map((c) => c.label)).toEqual(['News']);
+  });
+
+  it('leaves out a Rank Math field with term options or an overlong date format', async () => {
+    const source = await readSite('en-US', post(1, 'Options', filed, meta('rank_math_title', '%categories(limit=1)%'), meta('rank_math_description', `%date(${'F'.repeat(61)})%`)));
+    expect(source.posts[0].seo).toBeUndefined();
+    expect(source.posts[0].notes).toHaveLength(2);
+  });
+
   it('gives Rank Math’s singular placeholders the first term, and writes a date as its format and the site’s language say', async () => {
     const source = await readSite(
       'en-US',
-      post(1, 'Rye', filed, meta('rank_math_title', '%category% %tag% %post_author% %date(Y-m-d)%'), meta('rank_math_description', '%categories%; %tags%; %date(D jS M y)%; %modified(l, n/d \\a\\t F)%'))
+      post(1, 'Rye', filed, meta('rank_math_title', '%category% %tag% %post_author% %date(Y-m-d)%'), meta('rank_math_description', '%categories%; %tags%; %date(D jS M y n)%; %modified(l, n/d \\a\\t F, jS)%'))
     );
-    expect(source.posts[0].seo).toEqual({ title: 'Bread Rye Ada Lovelace 2019-03-01', description: 'Bread, Grain; Rye, Oat; Fri 1st Mar 19; Tuesday, 12/22 at December' });
+    expect(source.posts[0].seo).toEqual({ title: 'Bread Rye Ada Lovelace 2019-03-01', description: 'Bread, Grain; Rye, Oat; Fri 1st Mar 19 3; Tuesday, 12/22 at December, 22nd' });
     const french = await readSite('fr-FR', post(1, 'Seigle', meta('rank_math_title', '%date(j F Y)%'), meta('rank_math_description', 'Publié le %date%')));
     expect(french.posts[0].seo).toEqual({ title: '1 mars 2019', description: 'Publié le 1 mars 2019' });
   });
@@ -248,10 +267,11 @@ describe('SEO template placeholders filled from the item (#2231)', () => {
     const source = await readSite(
       'en-US',
       post(1, 'One', category('uncategorized', 'Uncategorized'), meta('_yoast_wpseo_title', '%%title%% %%sep%% %%sitename%% %%primary_category%%'), meta('_yoast_wpseo_metadesc', 'All about %%title%%. %%excerpt_only%%')).replace(/<excerpt:encoded>.*<\/excerpt:encoded>/, ''),
-      post(2, 'Stock', meta('_yoast_wpseo_title', '%%title%% %%sep%% %%sitename%% %%excerpt_only%%')).replace(/<excerpt:encoded>.*<\/excerpt:encoded>/, '')
+      post(2, 'Stock', meta('_yoast_wpseo_title', '%%title%% %%sep%% %%sitename%% %%excerpt_only%%')).replace(/<excerpt:encoded>.*<\/excerpt:encoded>/, ''),
+      post(3, 'Own', meta('_yoast_wpseo_metadesc', '%%excerpt_only%%'))
     );
-    expect(source.posts.map((p) => p.seo)).toEqual([{ title: 'One - Old & Grazing Uncategorized', description: 'All about One.' }, undefined]);
-    expect(source.posts.map((p) => p.notes)).toEqual([[], []]);
+    expect(source.posts.map((p) => p.seo)).toEqual([{ title: 'One - Old & Grazing Uncategorized', description: 'All about One.' }, undefined, { description: 'A short excerpt for Own.' }]);
+    expect(source.posts.map((p) => p.notes)).toEqual([[], [], []]);
     expect(source.posts[0].categories).toEqual([]);
   });
 });
