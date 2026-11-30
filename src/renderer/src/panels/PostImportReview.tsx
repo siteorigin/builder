@@ -283,8 +283,9 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     return () => void (mounted.current = false);
   }, []);
   const typesRef = useRef<HTMLSpanElement>(null);
-  // Read again, the button that had focus is gone: focus goes back to the types chosen, once they can take it.
-  const refocus = useRef(false);
+  const frontRef = useRef<HTMLSpanElement>(null);
+  // Read again, the control that had focus is gone or was disabled: focus goes back to the choice made, once it can take it.
+  const refocus = useRef<'types' | 'front' | null>(null);
   // Downloaded, the button that had focus is gone: focus goes to what came of it.
   const downloadedRef = useRef<HTMLElement | null>(null);
   const refocusDownload = useRef(false);
@@ -295,7 +296,9 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   }, [preview.id, reading]);
   useEffect(() => {
     if (!refocus.current || reading) return;
-    refocus.current = false;
+    const was = refocus.current;
+    refocus.current = null;
+    if (was === 'front') return frontRef.current?.querySelector<HTMLInputElement>('input:checked')?.focus();
     const boxes = typesRef.current;
     (boxes?.querySelector<HTMLInputElement>('input:checked:enabled') ?? boxes?.querySelector<HTMLInputElement>('input:enabled'))?.focus();
   }, [preview.id, reading]);
@@ -370,15 +373,20 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
     </ul>
   );
   /**
-   * Read the export again with the post types ticked: its review takes this one's place, or this one stays. With
-   * `download`, the missing pictures this review offers for that way of importing are downloaded first (#2131).
+   * Read the export again with the post types ticked, and the old front page on Home or not: its review takes this
+   * one's place, or this one stays. With `download`, the missing pictures this review offers for that way of importing
+   * are downloaded first (#2131). `from` is the choice focus goes back to.
    */
-  const reread = async (download?: PostImportExisting) => {
+  const reread = async ({ download, intoHome = !!preview.frontPage?.into, from = 'types' }: { download?: PostImportExisting; intoHome?: boolean; from?: 'types' | 'front' } = {}) => {
     setReading(true);
     if (download) setDownloading(true);
     let r: PostImportReviewResult;
     try {
-      r = download ? await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download) : await api.project.refreshPostImport(preview.id, opening, types);
+      r = download
+        ? await api.project.refreshPostImport(preview.id, opening, chosenTypes(preview), download, ...(intoHome ? [true] : []))
+        : intoHome
+          ? await api.project.refreshPostImport(preview.id, opening, types, undefined, true)
+          : await api.project.refreshPostImport(preview.id, opening, types);
     } catch {
       r = { ok: false, message: download ? 'The pictures could not be downloaded. Try again.' : 'The export could not be read again. Try again.' };
     } finally {
@@ -390,13 +398,17 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
       if (r.ok) void api.project.cancelPostImport(r.preview.id);
       return;
     }
-    if (!r.ok) return void (r.message && toast(r.message, 'error'));
+    if (!r.ok) {
+      // The front page's choice was disabled while the export was read: focus goes back to the choice that stands.
+      if (from === 'front') refocus.current = from;
+      return void (r.message && toast(r.message, 'error'));
+    }
     setPreview(r.preview);
     setTypes(chosenTypes(r.preview));
     // The choice made for what is already here stands, while the new review still offers it.
     setExisting((was) => (was === 'update' && r.preview.update ? 'update' : 'skip'));
     if (download) refocusDownload.current = true;
-    else refocus.current = true;
+    else refocus.current = from;
   };
   const run = async () => {
     setBusy(true);
@@ -740,6 +752,27 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
               )}
             </>
           ],
+          preview.frontPage && [
+            'Front page',
+            <>
+              <span className="post-import-existing" role="radiogroup" aria-label={`Where the front page “${preview.frontPage.title}” goes`} data-testid="post-import-front-page" ref={frontRef}>
+                {[false, true].map((into) => (
+                  <label key={String(into)}>
+                    <input type="radio" name={`post-import-front-${preview.id}`} checked={preview.frontPage!.into === into} disabled={busy || reading} onChange={() => void reread({ intoHome: into, from: 'front' })} /> {into ? 'Add to Home (/)' : 'A page of its own'}
+                  </label>
+                ))}
+              </span>
+              <span className="muted" role="status">
+                {reading
+                  ? 'Reading the export again.'
+                  : !preview.frontPage.into
+                    ? `“${preview.frontPage.title}” becomes a new page, and Home stays as it is.`
+                    : preview.frontPage.sections
+                      ? `Its text goes below Home’s ${plural(preview.frontPage.sections, 'section', 'sections')}, which all stay. Home takes its title and any search settings.`
+                      : 'Home takes its title, text and any search settings.'}
+              </span>
+            </>
+          ],
           withPosts && ['Into', where],
           ['From', sourceOf(preview)],
           (preview.redirects > 0 || !!preview.redirectsLost || chosen.archiveRedirects.kept > 0 || chosen.archiveRedirects.lost.length > 0 || preview.pageAddresses.kept > 0 || preview.pageAddresses.lost > 0) && [
@@ -805,7 +838,7 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
                 {offered === 1 ? 'A picture the posts show is not in the chosen folder.' : `${plural(offered, 'picture', 'pictures')} the posts show are not in the chosen folder.`} Downloading {offered === 1 ? 'it' : 'them'} connects to {hosts.join(', ')} over the internet (HTTPS) and asks for those pictures alone, following a server’s redirect to another secure address when it gives one. Nothing is downloaded unless you choose to. Pictures that download are added to Assets when you import; any that can’t be are listed with why.
               </p>
               <span className="post-import-download-apply">
-                <button className="btn btn-sm" data-testid="post-import-download-apply" onClick={() => void reread(existing)} disabled={busy || reading || typesChanged}>
+                <button className="btn btn-sm" data-testid="post-import-download-apply" onClick={() => void reread({ download: existing })} disabled={busy || reading || typesChanged}>
                   {downloading ? 'Downloading…' : `Download ${plural(offered, 'picture', 'pictures')}`}
                 </button>
                 <span className="muted" role="status">

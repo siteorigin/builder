@@ -1,6 +1,6 @@
 import './PagesPanel.css';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronDown, ChevronRight, Copy, CornerDownRight, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
+import { ChevronDown, ChevronRight, Copy, CornerDownRight, FileDown, FilePen, FilePlus, FileText, Globe, House, LayoutTemplate, Menu, MoreHorizontal, Newspaper, Pencil, Plus, Search, Settings2, Sparkles, Trash2, ArrowUp, ArrowDown, Code, X, Languages } from 'lucide-react';
 import { suggestRoute } from '@shared/routes';
 import { MAX_PAGE_SIZE, archivePageSize, collectionRoutes, hasArchivePages, hasTermArchives, hasDetailPages } from '@shared/collections';
 import { defaultArchiveDescription } from '@shared/archives';
@@ -32,6 +32,7 @@ import { ListPeek, Marked, Runs, fold, found, shortDate } from '../components/Li
 import { CollectionSchemaDialog } from './CollectionSchemaDialog';
 import { saveOpenPost } from '../lib/post-draft';
 import { ancestorsOf, blockOf, dropOn, isInside, moved, outline, stepped, visiblePages, type Place } from '../lib/page-outline';
+import { reviewPostImport } from './PostImportReview';
 import { isRemoteShell } from '../lib/remote-session';
 
 /**
@@ -177,6 +178,10 @@ export function PagesPanel() {
   const folded = folds.dir === dir ? folds.ids : NONE_FOLDED;
   // Counts the pages brought out of a fold, so the one gone to is scrolled to once its row is there.
   const [revealed, setRevealed] = useState(0);
+  const guest = useStore(isRemoteShell);
+  /** The WordPress export is being read: one at a time, held from before the post being written is saved. */
+  const [importing, setImporting] = useState(false);
+  const importHeld = useRef(false);
   const [adding, setAdding] = useState(false);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState('');
@@ -804,6 +809,22 @@ export function PagesPanel() {
   };
 
   const language = st.site.language;
+  // The files a site is imported from are the project's own computer's (#1964).
+  const canImport = !snap.readOnly && !guest;
+  /** Review importing a WordPress export, as Content's import does, once the post being written is saved (#2155). */
+  const importPages = async () => {
+    const opening = snap.workspaceKey;
+    if (importHeld.current) return;
+    importHeld.current = true;
+    setImporting(true);
+    try {
+      if (!(await saveOpenPost())) return toast('The entry you are writing has a change that is not saved yet. See the note beside it.', 'error');
+      await reviewPostImport('wordpress', null, opening);
+    } finally {
+      importHeld.current = false;
+      setImporting(false);
+    }
+  };
   return (
     <div className="pages-panel">
       <div className="panel-head">
@@ -1258,6 +1279,13 @@ export function PagesPanel() {
                 Keep menu as is
               </button>
             </div>
+          </div>
+        )}
+        {canImport && !finding && (
+          <div className="pages-import">
+            <button className="btn btn-sm btn-ghost" data-testid="pages-import" onClick={() => void importPages()} disabled={importing} title="Its pages come in as pages of the site, and any posts into Posts">
+              <FileDown aria-hidden="true" /> {importing ? 'Reading the export…' : 'Import from WordPress…'}
+            </button>
           </div>
         )}
         <CollectionLayouts state={st} />

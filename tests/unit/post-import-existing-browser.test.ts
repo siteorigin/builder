@@ -379,6 +379,36 @@ describe.skipIf(!browserInstalled)('Posts import review with posts already in th
     ]);
   });
 
+  it('issue 2155: chooses whether the old front page goes on Home, reading the export again for it', async () => {
+    const welcome = (into: boolean, id: string): PostImportPreview =>
+      preview([], { id, pages: [{ title: 'Welcome', from: 'Welcome', route: into ? '/' : '/home/', draft: false, notes: [] }], frontPage: { title: 'Welcome', into, sections: 3 } });
+    await open(welcome(false, 'r1'), 'post-import-front-page');
+    const choice = page.getByTestId('post-import-front-page');
+    expect(await page.getByRole('radio', { name: 'A page of its own' }).isChecked()).toBe(true);
+    expect(await page.getByText('“Welcome” becomes a new page, and Home stays as it is.').count()).toBe(1);
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: welcome(true, 'r2') })}`);
+    await choice.getByRole('radio', { name: 'Add to Home (/)' }).click();
+    await page.getByText('Its text goes below Home’s 3 sections, which all stay. Home takes its title and any search settings.').waitFor();
+    // Focus goes back to the choice made, which was disabled while the export was read.
+    await page.waitForFunction('document.activeElement?.closest("label")?.textContent?.includes("Add to Home")', undefined, { timeout: 5000 });
+    // And back again, to a page of its own.
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: true, preview: welcome(false, 'r3') })}`);
+    await choice.getByRole('radio', { name: 'A page of its own' }).click();
+    await page.getByText('“Welcome” becomes a new page, and Home stays as it is.').waitFor();
+    // A read that fails leaves the choice as it was, with focus on it.
+    await page.evaluate(`window.__refresh = ${JSON.stringify({ ok: false, message: 'The export is gone.' })}`);
+    await choice.getByRole('radio', { name: 'Add to Home (/)' }).click();
+    await page.waitForFunction('document.activeElement?.closest("label")?.textContent?.includes("A page of its own")', undefined, { timeout: 5000 });
+    await page.getByTestId('post-import-confirm').click();
+    await page.waitForFunction('window.__modal === null');
+    expect(await page.evaluate('window.__calls')).toEqual([
+      ['refresh', 'r1', 'w1', [], undefined, true],
+      ['refresh', 'r2', 'w1', []],
+      ['refresh', 'r3', 'w1', [], undefined, true],
+      ['commit', 'r3', 'w1', false, 'skip']
+    ]);
+  });
+
   it('issue 2132: closes while the export is read again, canceling the review and the one read for it', async () => {
     const types = [
       { type: 'post', count: 1, chosen: true },
