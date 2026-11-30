@@ -26,6 +26,12 @@ function downloads(plan: PostImportPlan): PostImportDownloads | undefined {
   const failed = new Set(plan.missing.flatMap((m) => (m.downloadFailed ? [m.ref] : []))).size;
   return offered.length || downloaded || failed ? { offered: offered.length, hosts, downloaded, failed } : undefined;
 }
+/** How many old addresses `posts` keep working. */
+const addresses = (posts: PostImportPlan['posts']) => posts.reduce((n, p) => n + (p.redirectFrom ? 1 : 0) + (p.addressRedirects?.length ?? 0), 0);
+/** How many old addresses `posts` can't keep working. */
+const lostAddresses = (posts: PostImportPlan['posts']) => posts.reduce((n, p) => n + (p.lostAddress ? 1 : 0) + (p.lostAddresses ?? 0), 0);
+/** The old addresses updating the posts already here adds, and those it can't. */
+const updatedAddresses = (posts: PostImportPlan['posts']) => ({ kept: addresses(posts), pending: addresses(posts.filter((p) => p.draft)), lost: lostAddresses(posts) });
 const newTerms = (plan: PostImportPlan) => ({ categories: plan.newTerms.categories, tags: plan.newTerms.tags });
 const archiveRedirects = (plan: PostImportPlan) => ({
   kept: plan.archiveRedirects.length,
@@ -71,6 +77,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
       route: p.route,
       ...(p.wantedSlug ? { wantedSlug: p.wantedSlug } : {}),
       ...(p.redirectFrom ? { redirectFrom: p.redirectFrom } : {}),
+      ...(p.addressRedirects ? { addressRedirects: p.addressRedirects } : {}),
       ...(p.existing ? { existing: true, ...(p.existing.unread ? { unread: true } : {}) } : {}),
       pictures: p.body.filter(isImageBlock).length + (p.featured ? 1 : 0),
       categories: labels('categories', p.terms.categories),
@@ -98,9 +105,9 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     ...(downloads(skip) ? { downloads: downloads(skip) } : {}),
     newTerms: newTerms(skip),
     // The new posts': one already here keeps a new old address only when it is updated.
-    redirects: plan.posts.filter((p) => !p.existing && p.redirectFrom).length,
-    redirectsPending: plan.posts.filter((p) => !p.existing && p.redirectFrom && p.draft).length,
-    redirectsLost: plan.posts.filter((p) => !p.existing && p.lostAddress).length,
+    redirects: addresses(plan.posts.filter((p) => !p.existing)),
+    redirectsPending: addresses(plan.posts.filter((p) => !p.existing && p.draft)),
+    redirectsLost: lostAddresses(plan.posts.filter((p) => !p.existing)),
     // The new posts': one already here takes those its source gives only when it is updated.
     searchSettings: plan.posts.filter((p) => !p.existing && bringsSeo(p.seo)).length,
     skipped: plan.skipped,
@@ -108,7 +115,7 @@ export function postImportPreview(id: string, plan: PostImportPlan): PostImportP
     oldSiteLinks: skip.oldSiteLinks,
     problems: skip.problems,
     ...(update
-      ? { update: { posts: update.posts.filter((p) => p.existing).length, pages: update.pages.filter((p) => p.existing).length, pictures: pictures(update), missing: missing(update), ...(downloads(update) ? { downloads: downloads(update) } : {}), newTerms: newTerms(update), oldSiteLinks: update.oldSiteLinks, archiveRedirects: archiveRedirects(update), problems: update.problems } }
+      ? { update: { posts: update.posts.filter((p) => p.existing).length, pages: update.pages.filter((p) => p.existing).length, addresses: updatedAddresses(update.posts.filter((p) => p.existing)), pictures: pictures(update), missing: missing(update), ...(downloads(update) ? { downloads: downloads(update) } : {}), newTerms: newTerms(update), oldSiteLinks: update.oldSiteLinks, archiveRedirects: archiveRedirects(update), problems: update.problems } }
       : {})
   };
 }

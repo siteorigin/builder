@@ -50,10 +50,13 @@ const ROUTINE_SHOWN = 8;
 /** A post the author should read before importing: kept as a draft, given another address, or changed on the way. */
 const needsCheck = (p: PostImportPreviewPost) => !!(p.draftReason || p.wantedSlug || p.notes.length);
 
+/** The old addresses a post keeps: the one the old site gave it, or those its settings give. */
+const oldOf = (p: PostImportPreviewPost) => [...(p.redirectFrom ? [p.redirectFrom] : []), ...(p.addressRedirects ?? [])];
+
 function PostMeta({ p, language }: { p: PostImportPreviewPost; language?: string }) {
   return (
     <span className="import-review-meta">
-      {[p.dateAssigned ? `Dated on import, ${formatArticleDate(p.date, language)}` : formatArticleDate(p.date, language), p.route, p.redirectFrom ? `was ${p.redirectFrom}` : '', p.pictures ? plural(p.pictures, 'picture', 'pictures') : ''].filter(Boolean).join(' · ')}
+      {[p.dateAssigned ? `Dated on import, ${formatArticleDate(p.date, language)}` : formatArticleDate(p.date, language), p.route, oldOf(p).length ? `was ${oldOf(p).join(', ')}` : '', p.pictures ? plural(p.pictures, 'picture', 'pictures') : ''].filter(Boolean).join(' · ')}
     </span>
   );
 }
@@ -117,7 +120,7 @@ const FULL_UNDER = 4;
 function PlainPosts({ posts, language }: { posts: PostImportPreviewPost[]; language?: string }) {
   const [on, setOn] = useState(false);
   const short = posts.length < FULL_UNDER;
-  const more = posts.some((p) => p.redirectFrom || p.pictures || p.categories.length || p.tags.length || p.route.length > 48);
+  const more = posts.some((p) => oldOf(p).length || p.pictures || p.categories.length || p.tags.length || p.route.length > 48);
   const full = short || on;
   return (
     <>
@@ -340,7 +343,8 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   // A post or page already here shows as the chosen way leaves it: as it is now, or as updating it makes it (#2276).
   const asChosen = <T extends { draft: boolean; draftHere?: boolean; unread?: boolean; kept?: boolean }>(p: T): T => (!updating || p.unread || p.kept ? { ...p, draft: p.draftHere ?? p.draft } : p);
   const fresh = preview.posts.filter((p) => !p.existing);
-  const already = preview.posts.filter((p) => p.existing).map(asChosen);
+  // Skipped, one already here takes none of the old addresses its settings give since.
+  const already = preview.posts.filter((p) => p.existing).map((p) => asChosen(updating && !p.unread ? p : { ...p, addressRedirects: undefined }));
   // A WordPress export's pages (#1847): those imported before are skipped or updated with the posts (#2276).
   const newPages = preview.pages.filter((p) => !p.existing);
   const pagesHere = preview.pages.filter((p) => p.existing).map(asChosen);
@@ -348,6 +352,12 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
   const withPosts = preview.posts.length > 0;
   // What the chosen way of importing brings: the new posts, and the posts already here when they are updated.
   const chosen = updating ?? preview;
+  // The posts' old addresses: the new posts' own, and those updating the posts already here adds.
+  const postAddresses = {
+    kept: preview.redirects + (updating?.addresses.kept ?? 0),
+    pending: preview.redirectsPending + (updating?.addresses.pending ?? 0),
+    lost: (preview.redirectsLost ?? 0) + (updating?.addresses.lost ?? 0)
+  };
   const n = fresh.length;
   const updates = updating?.posts ?? 0;
   const pageUpdates = updating?.pages ?? 0;
@@ -775,28 +785,28 @@ export function PostImportReviewModal({ preview: first, opening }: { preview: Po
           ],
           withPosts && ['Into', where],
           ['From', sourceOf(preview)],
-          (preview.redirects > 0 || !!preview.redirectsLost || chosen.archiveRedirects.kept > 0 || chosen.archiveRedirects.lost.length > 0 || preview.pageAddresses.kept > 0 || preview.pageAddresses.lost > 0) && [
+          (postAddresses.kept > 0 || postAddresses.lost > 0 || chosen.archiveRedirects.kept > 0 || chosen.archiveRedirects.lost.length > 0 || preview.pageAddresses.kept > 0 || preview.pageAddresses.lost > 0) && [
             'Old addresses',
             <>
               {(() => {
                 // The posts' and pages' old addresses and the posts' categories' and tags' archives, counted together.
                 // Those kept for drafts start working once their posts or pages are published; those of a term no
                 // published post is filed under yet, once one is.
-                const pending = preview.redirectsPending + preview.pageAddresses.pending;
+                const pending = postAddresses.pending + preview.pageAddresses.pending;
                 const filing = chosen.archiveRedirects.pending;
-                const now = preview.redirects + preview.pageAddresses.kept + chosen.archiveRedirects.kept - pending - filing;
+                const now = postAddresses.kept + preview.pageAddresses.kept + chosen.archiveRedirects.kept - pending - filing;
                 const later = [
-                  pending ? `${pending.toLocaleString()} once ${pending === 1 ? `its ${preview.redirectsPending ? 'post' : 'page'} is` : `their ${!preview.pageAddresses.pending ? 'posts are' : !preview.redirectsPending ? 'pages are' : 'posts and pages are'}`} published` : '',
+                  pending ? `${pending.toLocaleString()} once ${pending === 1 ? `its ${postAddresses.pending ? 'post' : 'page'} is` : `their ${!preview.pageAddresses.pending ? 'posts are' : !postAddresses.pending ? 'pages are' : 'posts and pages are'}`} published` : '',
                   filing ? `${filing.toLocaleString()} once a post filed under ${filing === 1 ? 'its category or tag' : 'their categories or tags'} is published` : ''
                 ]
                   .filter(Boolean)
                   .join(' · ');
                 return now ? `${plural(now, 'keeps', 'keep')} working${later ? ` · ${later}` : ''}` : later ? `${later.charAt(0).toUpperCase()}${later.slice(1)}` : 'None keep working';
               })()}
-              {(preview.redirectsLost ?? 0) + preview.pageAddresses.lost + chosen.archiveRedirects.lost.length > 0 && (
+              {postAddresses.lost + preview.pageAddresses.lost + chosen.archiveRedirects.lost.length > 0 && (
                 <>
                   {' · '}
-                  <span className="import-summary-loss">{((preview.redirectsLost ?? 0) + preview.pageAddresses.lost + chosen.archiveRedirects.lost.length).toLocaleString()} can’t</span>
+                  <span className="import-summary-loss">{(postAddresses.lost + preview.pageAddresses.lost + chosen.archiveRedirects.lost.length).toLocaleString()} can’t</span>
                 </>
               )}
               {chosen.archiveRedirects.lost.length > 0 && (

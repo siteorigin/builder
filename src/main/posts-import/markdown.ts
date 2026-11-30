@@ -1,6 +1,6 @@
 /**
  * Markdown posts, as static site generators keep them: a file with optional frontmatter (YAML between `---` lines,
- * or TOML between `+++` lines) and a Markdown body. The body becomes HTML (`@shared/markdown-html`) and is read by the same HTML reader a
+ * TOML between `+++` lines, or a JSON object) and a Markdown body. The body becomes HTML (`@shared/markdown-html`) and is read by the same HTML reader a
  * WordPress post is, so raw HTML inside Markdown is cleaned by the same rules.
  *
  * Only the common subset is read: headings, paragraphs, quotes, lists (task lists among them), code, tables, links,
@@ -213,7 +213,7 @@ function readYaml(raw: string[], first: number): Read {
     }
     const key = keyName(m[1]);
     const at = first + i;
-    const raw = m[2] ?? '';
+    const raw = /^#/.test(m[2] ?? '') ? '' : (m[2] ?? '');
     // A list in brackets is read to where it closes, so none of its lines is taken for a setting. It may open on the
     // line after its name, as formatters wrap a long one.
     let from = i;
@@ -240,11 +240,11 @@ function readYaml(raw: string[], first: number): Read {
     // An indented block after an empty value: a list of items, a block of text, or nested settings (not read).
     const block: string[] = [];
     // Only an empty value or a block marker (| or >) has lines of its own after it; any other line is read for itself.
-    if (!list && (!raw.trim() || /^[|>][+-]?$/.test(raw.trim()))) while (i + 1 < lines.length && (/^\s/.test(lines[i + 1]) || !lines[i + 1].trim() || /^- /.test(lines[i + 1]))) block.push(lines[++i]);
-    while (block.length && !block[block.length - 1].trim()) block.pop();
+    if (!list && (!raw.trim() || /^[|>][+-]?$/.test(raw.trim()))) while (i + 1 < lines.length && (/^\s/.test(lines[i + 1]) || !lines[i + 1].trim() || /^- /.test(lines[i + 1]) || (!raw.trim() && /^#/.test(lines[i + 1])))) block.push(lines[++i]);
+    while (block.length && (!block[block.length - 1].trim() || (!raw.trim() && /^\s*#/.test(block[block.length - 1])))) block.pop();
     if (!raw.trim() && block.length) {
-      if (block.every((l) => !l.trim() || /^\s*- /.test(l) || /^\s*-$/.test(l))) {
-        const items = block.filter((l) => l.trim()).map((l) => scalar(l.replace(/^\s*-\s?/, '')));
+      if (block.every((l) => !l.trim() || /^\s*#/.test(l) || /^\s*- /.test(l) || /^\s*-$/.test(l))) {
+        const items = block.filter((l) => l.trim() && !/^\s*#/.test(l)).map((l) => scalar(l.replace(/^\s*-\s?/, '')));
         if (items.every((x) => typeof x === 'string')) data[key] = (items as string[]).filter(Boolean);
         else (problems.push(`line ${first + i}: ${key} holds a list that could not be read`), unreadable.add(key));
       } else unreadable.add(key);
@@ -320,16 +320,72 @@ function readToml(lines: string[], first: number): Read {
   return { data, problems, unreadable: [...unreadable] };
 }
 
+/** Where the JSON object opening `src` closes, brackets inside its text aside; -1 when it never does. */
+function jsonEnd(src: string): number {
+  let depth = 0;
+  let quoted = false;
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quoted) {
+      if (c === '\\') i++;
+      else if (c === '"') quoted = false;
+    } else if (c === '"') quoted = true;
+    else if (c === '{' || c === '[') depth++;
+    else if ((c === '}' || c === ']') && !--depth) return i + 1;
+  }
+  return -1;
+}
+
+/** JSON front matter, as Hugo and Eleventy take it: an object, its text and lists read as YAML's are, then the body. */
+function readJson(json: string, body: string): Frontmatter {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    parsed = undefined;
+  }
+  // Settings that can't be read can't be trusted to say it is no draft.
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return { data: {}, problems: ['its JSON frontmatter could not be read'], unreadable: ['draft', 'published'], body };
+  const data: Record<string, FrontValue> = {};
+  const problems: string[] = [];
+  const unreadable = new Set<string>();
+  for (const [name, v] of Object.entries(parsed)) {
+    const key = name.toLowerCase();
+    if (Object.hasOwn(data, key) || unreadable.has(key)) {
+      problems.push(`${key} is given twice`);
+      unreadable.add(key);
+    } else if (typeof v === 'string' || typeof v === 'boolean') data[key] = v;
+    else if (typeof v === 'number') data[key] = String(v);
+    else if (Array.isArray(v) && v.every((x) => typeof x === 'string')) data[key] = (v as string[]).filter(Boolean);
+    // A null gives nothing; nested settings are passed over, and named.
+    else if (v !== null) unreadable.add(key);
+  }
+  for (const key of unreadable) delete data[key];
+  return { data, problems, unreadable: [...unreadable], body };
+}
+
 /** A Markdown file's frontmatter, read, and its body. A file without frontmatter is all body. */
 export function readFrontmatter(text: string): Frontmatter {
   const src = (text.charCodeAt(0) === 0xfeff ? text.slice(1) : text).replace(/\r\n?/g, '\n');
-  const fence = /^(---|\+\+\+)[ \t]*\n/.exec(src);
+  // A JSON object's first name is quoted, with its colon: a body opening with a shortcode (`{{<`, `{%`), an MDX
+  // comment or a quoted expression (`{"Welcome"}`) is not one.
+  // Hugo passes over blank lines and spaces before it; indented four spaces or more, it is a block of code.
+  const object = src.replace(/^(?:[ \t]*\n)* {0,3}/, '');
+  if (/^\{\s*(?:\}|"(?:[^"\\\n]|\\.)*"\s*:)/.test(object)) {
+    const end = jsonEnd(object);
+    return end < 0 ? readJson(object, src) : readJson(object.slice(0, end), object.slice(end).replace(/^[ \t]*\n/, ''));
+  }
+  // Eleventy fences its JSON, naming it (`---json`) or not.
+  const fence = /^(---(?:[ \t]*json)?|\+\+\+)[ \t]*\n/.exec(src);
   if (!fence) return { data: {}, problems: [], unreadable: [], body: src };
-  const mark = fence[1];
+  const named = fence[1].endsWith('json');
+  const mark = named ? '---' : fence[1];
   const lines = src.slice(fence[0].length).split('\n');
   const end = lines.findIndex((l) => l.trim() === mark || (mark === '---' && l.trim() === '...'));
   // Settings never closed can't be read, a draft setting among them included.
   if (end < 0) return { data: {}, problems: ['its frontmatter is never closed'], unreadable: ['draft', 'published'], body: src };
+  const settings = lines.slice(0, end).join('\n');
+  if (named || (mark === '---' && /^\s*\{[\s\S]*\}\s*$/.test(settings))) return readJson(settings, lines.slice(end + 1).join('\n'));
   const read = mark === '---' ? readYaml : readToml;
   return { ...read(lines.slice(0, end), 2), body: lines.slice(end + 1).join('\n') };
 }

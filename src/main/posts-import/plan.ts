@@ -12,7 +12,7 @@ import { POSTS_COLLECTION_ID, archiveFolders, archiveRouteOwner, postImportTarge
 import { archivePathTail, archiveRoute, collectionIndexRoutes } from '@shared/archives';
 import { hasTerm, publishedEntries } from '@shared/entry-feed';
 import { isArticleDate, todayArticleDate } from '@shared/articles';
-import { addressSlug, normalizeRoute, numberedSlug, slugify, validateRoute, validateSegment } from '@shared/routes';
+import { addressSlug, normalizeRoute, numberedSlug, slugify, validateRoute, validateSegment, isFileAddress } from '@shared/routes';
 import { cleanBlocks, isImageBlock, isListBlock, isRuleBlock, isTableBlock, mapRuns, spanRuns, withoutArticleForms, type RichPages } from '@shared/richtext';
 import { newId } from '@shared/ids';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -98,6 +98,9 @@ export interface PlannedPost {
    * sends on to it yet, kept working only when the post is updated (#2276, see selectPlan).
    */
   redirectFrom?: string;
+  /** The old addresses its settings give (Markdown, #2130) sent on to it, and how many can't keep working. */
+  addressRedirects?: string[];
+  lostAddresses?: number;
   /** The old address it had, when that one can't keep working (its note says why). */
   lostAddress?: string;
   oldPath?: string;
@@ -318,6 +321,28 @@ function websiteRoute(mount: string, path: string): string | null {
 /** Why an old address outside the folder the website is published in can't keep working. */
 const outside = (mount: string) => `it is outside ${mount}/, where the website is published`;
 
+/** A note saying an old address can't keep working, and why. */
+const lostNote = (address: string, why: string) => `Its old address (${address}) can’t keep working, because ${why.charAt(0).toLowerCase()}${why.slice(1).replace(/\.$/, '')}.`;
+
+/**
+ * The most old addresses the posts of one import keep working. The website writes two host rules for a folder's address,
+ * and hosts take about 2,000 (Cloudflare Pages); each is also checked against all the others, so thousands would hold
+ * the app up.
+ */
+export const MAX_IMPORT_REDIRECTS = 1000;
+const tooMany = `an import keeps at most ${MAX_IMPORT_REDIRECTS} old addresses working`;
+
+/** Why `at`, a Markdown post's old address (#2130), can't be spelled as one, or null. */
+function unfitAddress(at: string): string | null {
+  if (at === '/') return 'it is the Home page';
+  if (!isFileAddress(at) && normalizeRoute(at) !== at) return validateRoute(at) ?? `it is not spelled as the website’s addresses are (${normalizeRoute(at)})`;
+  // The website keeps its pictures and files there, under names not known until they are added.
+  if (/^\/assets\//i.test(at) && isFileAddress(at)) return 'it is in the folder the website keeps its pictures and files in';
+  const device = at.split('/').filter(Boolean).find(isDeviceName);
+  if (!isFileAddress(at) && device) return `“${device}” can’t be the name of a folder on every computer`;
+  return redirectSourceProblem(at);
+}
+
 /** Text cut to `max` characters at a word, ending in an ellipsis when it was cut. */
 function clip(text: string, max: number): { text: string; cut: boolean } {
   const t = text.trim();
@@ -515,7 +540,7 @@ export function selectPlan(plan: PostImportPlan, existing: ExistingPosts): PostI
   const drafted = new Set(updated.flatMap((p) => (p.draft && !p.existing!.draft ? [p.entryId] : [])));
   const published = new Set(updated.flatMap((p) => (!p.draft && p.existing!.draft ? [p.entryId] : [])));
   // A post already here keeps a new old address only when it is updated.
-  const unkept = new Set(existing === 'update' ? [] : plan.posts.flatMap((p) => (p.existing && p.redirectFrom ? [lower(p.redirectFrom)] : [])));
+  const unkept = new Set(existing === 'update' ? [] : plan.posts.flatMap((p) => (p.existing ? [...(p.redirectFrom ? [p.redirectFrom] : []), ...(p.addressRedirects ?? [])].map(lower) : [])));
   const postAddresses = Object.fromEntries(
     Object.entries(plan.postAddresses).flatMap(([at, a]) => {
       if (unkept.has(at)) return [];
@@ -744,7 +769,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const freeForPage = (r: string, id?: string) => r !== '/' && !validateRoute(r) && !r.slice(1, -1).split('/').some(isDeviceName) && (!taken.has(lower(r)) || ownAddress(r, id)) && !planned.has(lower(r)) && !pageRoutes.has(lower(r)) && !forCollection(r) && !archiveRouteOwner(state, r);
   const oldAt = (p: SourcePage) => (p.oldPath ? onWebsite(mount, p.oldPath) : null);
   // The new posts' old addresses, which a page's new address never takes: each is kept working for its post.
-  const postsOld = new Set(source.posts.flatMap((p) => (p.oldPath && !already.has(p.key) ? [onWebsite(mount, p.oldPath)] : [])).flatMap((at) => (at ? [lower(at)] : [])));
+  const postsOld = new Set(source.posts.flatMap((p) => (already.has(p.key) ? [] : [...(p.oldPath ? [p.oldPath] : []), ...(p.oldAddresses ?? [])])).flatMap((old) => { const at = onWebsite(mount, old); return at ? [lower(at)] : []; }));
   // Every page at its own old address first, so a page's new address is never one another page had.
   if (intoHome) pageRoute.set(intoHome.key, '/');
   for (const p of sourcePages) {
@@ -839,8 +864,11 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
   const redirects = new Map<string, string>();
   const oldClaims = new Map<string, number>();
   for (const p of source.posts) {
-    const at = p.oldPath && !already.has(p.key) ? onWebsite(mount, p.oldPath) : null;
-    if (at) oldClaims.set(lower(at), (oldClaims.get(lower(at)) ?? 0) + 1);
+    if (already.has(p.key)) continue;
+    // Each post claims an address once, however many ways it spells it.
+    // A spelling that can't be an address claims nothing from a post that spells it as one.
+    const claims = new Set([...(p.oldPath ? [p.oldPath] : []), ...(p.oldAddresses ?? [])].flatMap((old) => { const at = onWebsite(mount, old); return at && (old === p.oldPath || !unfitAddress(at)) ? [lower(at)] : []; }));
+    for (const at of claims) oldClaims.set(at, (oldClaims.get(at) ?? 0) + 1);
   }
 
   const byKey = new Map(source.posts.map((p) => [p.key, p]));
@@ -1001,7 +1029,44 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
         redirects.set(lower(from), p.key);
       } else if (why) {
         lostAddress = p.oldPath;
-        notes.push(`Its old address (${p.oldPath}) can’t keep working, because ${why.charAt(0).toLowerCase()}${why.slice(1).replace(/\.$/, '')}.`);
+        notes.push(lostNote(p.oldPath!, why));
+      }
+    }
+    const addressRedirects: string[] = [];
+    let lostAddresses = was && p.unread ? 0 : (p.unfitAddresses ?? 0);
+    const detailPages = !existing || hasDetailPages(existing.settings);
+    for (const old of was ? [] : (p.oldAddresses ?? [])) {
+      const at = onWebsite(mount, old);
+      // The very address it is at needs nothing sent on.
+      // Nor does one kept already, spelled another way.
+      if (at !== null && (lower(at) === lower(entryRoute) || addressRedirects.some((a) => lower(a) === lower(at)))) continue;
+      const why =
+        at === null
+          ? outside(mount)
+          : !detailPages
+            ? `entries of ${name} have no pages`
+            : redirects.size >= MAX_IMPORT_REDIRECTS
+              ? tooMany
+            : (unfitAddress(at) ??
+              (archived && lower(at) === lower(route)
+                ? `it is the address of the ${name} collection`
+                : taken.has(lower(at))
+                  ? heldBy(taken.get(lower(at))!)
+                  : planned.has(lower(at))
+                    ? 'another imported post has that address'
+                    : pageRoutes.has(lower(at))
+                      ? 'an imported page has that address'
+                      : (oldClaims.get(lower(at)) ?? 0) > 1 || redirects.has(lower(at))
+                        ? 'another imported post had it too'
+                        : (archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at)
+                          ? 'it is kept for a collection’s archive pages'
+                          : null));
+      if (why === null) {
+        addressRedirects.push(at!);
+        redirects.set(lower(at!), p.key);
+      } else {
+        lostAddresses++;
+        notes.push(lostNote(old, why));
       }
     }
     return {
@@ -1027,6 +1092,8 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       ...(featuredAlt ? { featuredAlt } : {}),
       ...(redirectFrom ? { redirectFrom } : {}),
       ...(lostAddress ? { lostAddress } : {}),
+      ...(addressRedirects.length ? { addressRedirects } : {}),
+      ...(lostAddresses ? { lostAddresses } : {}),
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
       ...(was ? {} : importedFrom(source, p)),
       ...(was ? { existing: { draft: was.draft, ...(p.unread ? { unread: true as const } : {}) } } : {}),
@@ -1186,8 +1253,44 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     }
   };
   const sentTo = (o: RouteOwner, route: string) => o.kind === 'redirect' && 'to' in o && typeof o.to === 'string' && redirectTargetKey(o.to) === lower(route);
+  // A Markdown post's own, each on its own (#2130).
+  const addressAlias = (old: string, post: PlannedPost) => {
+    const at = onWebsite(mount, old);
+    const k = at === null ? '' : lower(at);
+    const held = at === null ? undefined : taken.get(k);
+    if (at !== null && (k === lower(post.route) || post.addressRedirects?.some((a) => lower(a) === k) || (held?.kind === 'redirect' && held.entryId === post.entryId) || (held && sentTo(held, post.route)) || isDroppedAddress(state, at, { entryId: post.entryId }))) return;
+    const why =
+      at === null
+        ? outside(mount)
+        : existing && !hasDetailPages(existing.settings)
+          ? `entries of ${name} have no pages`
+          : redirects.size + aliases.size >= MAX_IMPORT_REDIRECTS
+            ? tooMany
+          : (unfitAddress(at) ??
+            (archived && k === lower(route)
+              ? `it is the address of the ${name} collection`
+              : held
+                ? heldBy(held)
+                : planned.has(k)
+                  ? 'an imported post has that address'
+                  : pageRoutes.has(k)
+                    ? 'an imported page has that address'
+                    : redirects.has(k) || pageRedirects.has(k) || aliases.has(k)
+                      ? 'another imported post or page had it too'
+                      : (archived && underArchiveFolder(route, at, folders)) || archiveRouteOwner(state, at)
+                        ? 'it is kept for a collection’s archive pages'
+                        : null));
+    if (why === null) {
+      (post.addressRedirects ??= []).push(at!);
+      aliases.set(k, { post });
+    } else {
+      post.lostAddresses = (post.lostAddresses ?? 0) + 1;
+      post.notes.push(lostNote(old, why));
+    }
+  };
   source.posts.forEach((p, i) => {
     const was = already.get(p.key);
+    if (was && !p.unread) for (const old of p.oldAddresses ?? []) addressAlias(old, posts[i]);
     const at = was && !p.unread && p.oldPath ? onWebsite(mount, p.oldPath) : null;
     if (at === null) return;
     const post = posts[i];
@@ -1209,6 +1312,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     const at = p.redirectFrom ?? (p.oldPath && !p.lostAddress ? onWebsite(mount, p.oldPath) : null);
     const pending = p.existing ? p.existing.draft : p.draft;
     if (at && (p.redirectFrom || lower(at) === lower(p.route))) postAddresses[lower(at)] = { to: p.route, entryId: p.entryId, ...(pending ? { pending: true as const } : {}) };
+    for (const from of p.addressRedirects ?? []) postAddresses[lower(from)] = { to: p.route, entryId: p.entryId, ...(pending ? { pending: true as const } : {}) };
   }
   const entryRoutes = new Map(owners.flatMap((o) => (o.kind === 'entry' ? [[o.entryId, o.route] as const] : [])));
   for (const o of owners) {
@@ -2475,6 +2579,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
     }
   }
   for (const p of pages) if (p.redirectFrom) ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId } as EditOperation);
+  for (const p of plan.posts) for (const from of p.addressRedirects ?? []) ops.push({ type: 'redirect.add', from, entryId: p.entryId } as EditOperation);
   // The address a post or page already here has at the source now, which nothing sent on to it before.
   for (const p of plan.posts) if (p.existing && p.redirectFrom) ops.push({ type: 'redirect.add', from: p.redirectFrom, entryId: p.entryId } as EditOperation);
   for (const p of pagesHere) if (p.redirectFrom) ops.push({ type: 'redirect.add', from: p.redirectFrom, pageId: p.pageId } as EditOperation);
