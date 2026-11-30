@@ -179,10 +179,10 @@ function valueProblem(kind: Kind, was: unknown, now: unknown, before: ProjectSta
 /** A value a Copy Editor may change: a text element's words, or a placed component's property. */
 type Leaf = { kind: 'text'; rich: boolean } | { kind: 'prop'; prop: string; type: Kind; schema: PropSchema };
 
-const sameExcept = (a: object, b: object, skip: string): boolean => {
+const sameExcept = (a: object, b: object, ...skip: string[]): boolean => {
   const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
   for (const k of keys) {
-    if (k === skip) continue;
+    if (skip.includes(k)) continue;
     if (Object.hasOwn(a, k) !== Object.hasOwn(b, k) || !sameValue((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k])) return false;
   }
   return true;
@@ -198,7 +198,11 @@ function nodeProblem(was: GraphNode, now: GraphNode, leaves: readonly Leaf[], be
     if (!leaves.some((l) => l.kind === 'text') || !sameExcept(was, now, 'text')) return COPY_ONLY;
     return valueProblem(was.rich ? 'rich' : 'text', was.text, now.text, before);
   }
-  if (was.kind !== 'instance' || now.kind !== 'instance' || !sameExcept(was, now, 'props')) return COPY_ONLY;
+  if (was.kind !== 'instance' || now.kind !== 'instance' || !sameExcept(was, now, 'props', 'keepsText')) return COPY_ONLY;
+  // Text kept through a site rename (a brand property of the header or footer) stops following it once it is reworded.
+  const kept = new Set(now.keepsText);
+  for (const prop of was.keepsText ?? []) if (!kept.has(prop) && !leaves.some((l) => l.kind === 'prop' && l.prop === prop)) return COPY_ONLY;
+  if ([...kept].some((prop) => !was.keepsText?.includes(prop))) return COPY_ONLY;
   const props = new Set([...Object.keys(was.props), ...Object.keys(now.props)]);
   for (const prop of props) {
     const leaf = leaves.find((l): l is Extract<Leaf, { kind: 'prop' }> => l.kind === 'prop' && l.prop === prop);

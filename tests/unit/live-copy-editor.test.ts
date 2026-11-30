@@ -553,6 +553,28 @@ describe('the shared header and footer (#2340)', () => {
   });
 });
 
+describe('the footer Foundation ships (#2340)', () => {
+  it('lets a copy editor reword its tagline and copyright, even after a site rename made them follow it, but nothing else', () => {
+    let state = createStarterState('blank', 'Copy', false);
+    const footer: OwnerRef = { kind: 'shell', id: 'footer' };
+    const id = Object.values(state.site.shell.footer.nodes).find((n) => n.kind === 'instance' && state.components[n.definitionId]?.componentId === 'shell.footer')?.id;
+    expect(id).toBeDefined();
+    const props = copyEditableProps(state)[(state.site.shell.footer.nodes[id!] as InstanceNode).definitionId];
+    expect(props).toEqual(expect.arrayContaining(['tagline', 'copyright']));
+    const set = (prop: string, value: unknown): EditOperation => ({ type: 'instance.setProp', owner: footer, nodeId: id!, prop, value } as EditOperation);
+    // Shown, as the host left them: rewording never adds or clears one.
+    state = applyOperations(state, [set('tagline', 'Words'), set('copyright', '© Me')]).state;
+    expect(copyEdit(state, [set('tagline', 'Words that sell'), set('copyright', '© Someone')]).problem).toBeNull();
+    // A link of the footer, or its layout, is the host's.
+    const other = Object.keys((state.components[(state.site.shell.footer.nodes[id!] as InstanceNode).definitionId]).properties).find((p) => !props.includes(p) && typeof (state.components[(state.site.shell.footer.nodes[id!] as InstanceNode).definitionId].properties[p] as { default?: unknown }).default === 'string');
+    if (other) expect(copyEdit(state, [set(other, 'x')]).problem).not.toBeNull();
+    // Text kept through a site rename stops following it once reworded.
+    const kept = applyOperations(state, [set('siteName', 'Copy')]).state;
+    const keeping: ProjectState = { ...kept, site: { ...kept.site, shell: { ...kept.site.shell, footer: { ...kept.site.shell.footer, nodes: { ...kept.site.shell.footer.nodes, [id!]: { ...kept.site.shell.footer.nodes[id!], keepsText: ['siteName'] } as never } } } } };
+    expect(copyEdit(keeping, [set('siteName', 'Copy Studio')]).problem).toBeNull();
+  });
+});
+
 describe('the copy of Foundation’s own sections', () => {
   const SPLIT = 'foundation.hero.split';
 

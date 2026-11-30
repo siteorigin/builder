@@ -18,7 +18,7 @@ const PACKS = ['foundation', 'foundation-alt'];
 
 const INTRO = ['eyebrow', 'heading', 'lead'] as const;
 
-/** By component ID, the properties each section shows as copy. The shared header and footer are not a page's. */
+/** By component ID, the properties each section shows as copy. The footer is the shared one's. */
 export const SHIPPED_COPY: Readonly<Record<string, readonly string[]>> = {
   'hero.centered': [...INTRO, 'note'],
   'hero.split': [...INTRO, 'image'],
@@ -68,7 +68,9 @@ export const SHIPPED_COPY: Readonly<Record<string, readonly string[]>> = {
   'block.map': ['caption'],
   'block.embed': ['caption'],
   'block.download': ['heading'],
-  'block.facts': ['heading']
+  'block.facts': ['heading'],
+  // The shared footer's own words (#2340); the header shows none as plain copy.
+  'shell.footer': ['siteName', 'tagline', 'copyright', 'contactHeading']
 };
 
 /** The bundled definition `def` claims to be, when it is one of these packs' code. */

@@ -14,8 +14,6 @@ import { copyUses, type CopyUse } from './fixtures/svelte-copy-uses';
 const PACKS = ['foundation', 'foundation-alt'];
 /** The use that shows a property of each type. */
 const SHOWN: Partial<Record<PropSchema['type'], CopyUse>> = { string: 'text', richtext: 'rich', image: 'image' };
-/** The shared header and footer: never on a page, so never a Copy Editor's. */
-const SHELL = new Set(['shell.header', 'shell.footer']);
 
 const pack = (id: string) => {
   const theme = findTheme(id);
@@ -49,7 +47,6 @@ describe('the copy Builder lets a copy editor change on Foundation’s sections'
   it.each(PACKS)('lists all of %s’s copy, so none of it is left to the host by omission', (id) => {
     const found: Record<string, string[]> = {};
     for (const def of pack(id).components) {
-      if (SHELL.has(def.componentId)) continue;
       for (const prop of Object.keys(def.properties)) if (!notCopy(def, prop).length) (found[def.componentId] ??= []).push(prop);
     }
     const sorted = (r: Readonly<Record<string, readonly string[]>>) => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, [...v].sort()]));
