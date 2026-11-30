@@ -636,7 +636,7 @@ function focusedPrompt(state: ProjectState, mode: RunTools['mode'], images = fal
 ${rules} Mention anything a tool found that the user needs to act on.`;
     // A selection run has no layout checks for the result card to list.
     if (mode === 'selection')
-      return `You edit one selected element of a website; its current content is in <editor_context>. Change only it, and ask first with request_wider_scope when the request needs more.${images ? ' An image is set by its assetId, and one the user attached is in <editor_context>.' : ''}${documents}
+      return `You edit only one selected element of a website, shown in <editor_context>; ask with request_wider_scope before changing more.${images ? ' An image is set by its assetId; one the user attached is in <editor_context>.' : ''}${documents}
 ${rules} Mention anything a tool found that the user needs to act on.`;
     // Only a run about layers selected together (#2064) is a small model's general one.
     if (mode === 'general')
