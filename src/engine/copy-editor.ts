@@ -255,7 +255,7 @@ function nodeProblem(was: GraphNode, now: GraphNode, leaves: readonly Leaf[], be
   const edits = (key: string) => {
     const at = keptField(key);
     if (!at) return leaves.some((l) => (l.kind === 'prop' || l.kind === 'item') && l.prop === key);
-    return leaves.some((l) => l.prop === at.prop && (l.kind === 'prop' || (l.kind === 'item' && l.itemId === at.itemId && l.field === at.field)));
+    return leaves.some((l) => (l.kind === 'prop' && l.prop === at.prop) || (l.kind === 'item' && l.prop === at.prop && l.itemId === at.itemId && l.field === at.field));
   };
   for (const prop of was.keepsText ?? []) if (!kept.has(prop) && !edits(prop)) return COPY_ONLY;
   if ([...kept].some((prop) => !was.keepsText?.includes(prop))) return COPY_ONLY;
