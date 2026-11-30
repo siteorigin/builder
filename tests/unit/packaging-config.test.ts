@@ -2,6 +2,7 @@
 // the packaged smoke test (tests/e2e/packaged.mjs).
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { posix } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { PUBLISH_URL } from '../../scripts/release/feed';
 import { selectArtifacts } from '../../scripts/release/generate-update-metadata';
@@ -45,9 +46,9 @@ describe('the packaged app’s metadata', () => {
 describe('the theme packs the installers carry', () => {
   it('ships the packs folder, and the development fixtures in no installer (#2336)', () => {
     expect(config.extraResources).toContainEqual(expect.objectContaining({ from: 'resources/packs', to: 'resources/packs' }));
-    const copied = [config, config.mac, config.win, config.linux].flatMap((c) => c.extraResources ?? []).map((r) => r.from);
+    const copied = [config, config.mac, config.win, config.linux].flatMap((c) => c.extraResources ?? []).map((r) => posix.normalize(r.from));
     // Neither the fixtures' folder nor one that holds it.
-    for (const from of copied) expect(from).not.toMatch(/^(\.\/)?(resources\/?$|resources\/(packs-dev|\*))/);
+    for (const from of copied) expect(from).not.toMatch(/^(\.\/?$|resources\/?$|resources\/(packs-dev|\*))/);
     for (const pattern of config.files.filter((f) => !f.startsWith('!'))) expect(pattern).not.toMatch(/^(resources|\*)/);
   });
 });

@@ -110,6 +110,7 @@ describe('the committed theme releases', () => {
       expect(catalogue.packs.map((p) => p.id)).toEqual(['foundation']);
       const err = await ProjectSession.open(project, 'test').catch((e) => e);
       expect(err).toBeInstanceOf(ThemeUnavailableError);
+      expect((err as ThemeUnavailableError).readOnly).toBe(true);
       expect((err as Error).message).toMatch(/uses the theme "foundation-alt" 0\.1\.0, which is not installed/);
     } finally {
       await restorePacks();
