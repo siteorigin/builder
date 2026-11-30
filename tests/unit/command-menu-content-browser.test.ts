@@ -30,6 +30,7 @@ const ENTRY = [
   "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'cmdk' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: [], diagnostics: [] } }));",
   'window.__store = () => { const s = useStore.getState(); return { modal: s.modal, post: s.post, postView: s.postView, leftTab: s.leftTab, contentCollection: s.contentCollection }; };',
   "window.__reopen = (post = null) => flushSync(() => useStore.setState({ modal: { kind: 'cmdk' }, post, postView: 'write', leftTab: 'pages', contentCollection: null, toasts: [] }));",
+  'window.__toasts = () => useStore.getState().toasts.map((t) => t.text);',
   // A writer holding an entry whose fields can, or cannot, be saved.
   'window.__writer = (saves) => { window.__unregister?.(); window.__unregister = setOpenWriter(async () => true, async () => saves); };',
   "function Modals() { const kind = useStore((s) => s.modal?.kind); return kind === 'cmdk' ? h(CommandMenu) : null; }",
@@ -64,7 +65,7 @@ async function bundle(): Promise<{ script: string; styles: string }> {
 const entry = (id: string, slug: string, title: string, day: number, draft = false): EntryDoc => ({ schemaVersion: 1, id, slug, title, publishedAt: `2026-01-${String(day).padStart(2, '0')}`, draft, terms: {}, values: {}, body: [] });
 
 const collection = (settings: Partial<CollectionDoc> & { id: string; name: string }, entries: EntryDoc[]): Collection => ({
-  settings: { schemaVersion: 1, taxonomies: {}, fields: {}, ...settings },
+  settings: { schemaVersion: 1, taxonomies: {}, fields: {}, template: { nodes: {}, rootIds: [] }, ...settings },
   entries: Object.fromEntries(entries.map((e) => [e.id, e]))
 });
 
@@ -81,7 +82,9 @@ function withContent(state: ProjectState): ProjectState {
       ...Array.from({ length: 12 }, (_, i) => entry(`en_noise${i}`, `noise-${i}`, `Noise bylaw ${i}`, i + 1, i === 0))
     ]),
     bulk: collection({ id: 'bulk', name: 'Bulk', route: '/bulk/' }, Array.from({ length: 130 }, (_, i) => entry(`en_bulk${i}`, `item-${i}`, `Item ${i}`, 1))),
-    people: collection({ id: 'people', name: 'People', pages: { detail: false, archive: false } }, [entry('en_ada', 'ada-lovelace', 'Ada Lovelace', 1)])
+    kana: collection({ id: 'kana', name: 'Kana', route: '/kana/' }, [...Array.from({ length: 9 }, (_, i) => entry(`en_ka${i}`, ['ははは', 'ばはは', 'はばは', 'ははば', 'ぱはは', 'はぱは', 'ははぱ', 'ばばは', 'ばはば'][i], 'Kana', 2)), entry('en_papapa', 'ぱぱぱ', 'Kana', 1)]),
+    // A route it keeps from when it had pages claims nothing.
+    people: collection({ id: 'people', name: 'People', route: '/people/', pages: { detail: false, archive: false } }, [entry('en_ada1', 'ada-lovelace', 'Ada Lovelace', 1), { ...entry('en_grace', 'grace-hopper', 'Grace Hopper', 2), title: 7 as unknown as string }])
   };
   return state;
 }
@@ -143,7 +146,7 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
   });
 
   it.each(['Council Ordinances', 'ordinances council', '/ordinances/'])('"%s" opens the collection\'s list, letting go of the open entry', async (query) => {
-    await type(query, { collectionId: 'people', entryId: 'en_ada' });
+    await type(query, { collectionId: 'people', entryId: 'en_ada1' });
     await expect.poll(() => first().textContent()).toContain('Council Ordinances');
     expect(await first().textContent()).toContain('Collection');
     const seen = await enter();
@@ -153,17 +156,43 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
     expect(errors).toEqual([]);
   });
 
-  it('lists an entry that page words would crowd out, once', async () => {
+  it('lists an entry that page words would crowd out', async () => {
     await type('cycling');
+    await expect.poll(() => rows().count()).toBe(1);
+    expect(await rows().first().textContent()).toContain('Protected Cycling Lanes');
+  });
+
+  it('lists an entry found by its title once, with Find and replace still offered', async () => {
+    await type('lanes');
     await expect.poll(() => rows().count()).toBe(1);
     const all = await options().allTextContents();
     expect(all.filter((text) => text.includes('Protected Cycling Lanes'))).toHaveLength(1);
+    expect(all.some((text) => text.includes('Search all site content'))).toBe(true);
+  });
+
+  it('takes a whole address as just that entry, and an address as written before ones that only fold to it', async () => {
+    await type('/ordinances/ord-2026-42');
+    await expect.poll(() => options().count()).toBe(1);
+    await type('/kana/ぱぱぱ/');
+    await expect.poll(() => options().count()).toBe(1);
+    expect((await enter()).post).toEqual({ collectionId: 'kana', entryId: 'en_papapa' });
+    await type('ぱぱぱ');
+    await expect.poll(() => first().textContent()).toContain('/kana/ぱぱぱ/');
+    expect(errors).toEqual([]);
+  });
+
+  it('names an entry whose title is not text by its slug', async () => {
+    await type('people');
+    await expect.poll(() => rows().allTextContents()).toEqual(expect.arrayContaining([expect.stringContaining('grace-hopper')]));
+    expect(errors).toEqual([]);
   });
 
   it('finds an entry without a page by its slug, and says it is a draft where it is one', async () => {
     await type('ada-lovelace');
-    await expect.poll(() => first().textContent()).toContain('People');
-    expect((await enter()).post).toEqual({ collectionId: 'people', entryId: 'en_ada' });
+    await expect.poll(() => first().textContent()).toContain('People › ada-lovelace');
+    expect(await first().textContent()).not.toContain('/people/');
+    expect(await first().textContent()).not.toContain('Draft');
+    expect((await enter()).post).toEqual({ collectionId: 'people', entryId: 'en_ada1' });
     await type('noise bylaw 0');
     await expect.poll(() => first().textContent()).toContain('Draft');
   });
@@ -197,13 +226,15 @@ describe.skipIf(!browserInstalled)('Command menu collections and entries (#2297)
 
   it('keeps the open entry when it cannot be saved', async () => {
     await page.evaluate('window.__writer(false)');
-    const ada = { collectionId: 'people', entryId: 'en_ada' };
+    const ada = { collectionId: 'people', entryId: 'en_ada1' };
     await type('ord-2026-42', ada);
     await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');
-    expect((await enter()).post).toEqual(ada);
+    const stayed = { post: ada, leftTab: 'pages', contentCollection: null };
+    expect(await enter()).toMatchObject(stayed);
     await type('Council Ordinances', ada);
     await expect.poll(() => first().textContent()).toContain('Council Ordinances');
-    expect((await enter()).post).toEqual(ada);
+    expect(await enter()).toMatchObject(stayed);
+    expect(await page.evaluate('window.__toasts()')).toEqual([expect.stringContaining('not saved yet')]);
     await page.evaluate('window.__writer(true)');
     await type('ord-2026-42', ada);
     await expect.poll(() => first().textContent()).toContain('Protected Cycling Lanes');

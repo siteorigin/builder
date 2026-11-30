@@ -1985,16 +1985,21 @@ export async function openCollectionList(collectionId: string, still: () => bool
 
 /**
  * A collection's list, or one of its entries in the writer, as the command menu goes to them (#2297): everything the
- * entry open now holds is saved first, and it stays when something could not be. A choice made while that save runs,
- * a dialog opened meanwhile or another project takes its place.
+ * entry open now holds is saved first, and it stays when something could not be. Whatever the author goes to while
+ * that save runs (another entry or page, a dialog, another project) takes its place.
  */
 export async function openFromMenu(collectionId: string, entryId?: string) {
   // A new or duplicated entry on its way holds what is typed ahead for it.
   if (getState().postOpening) return toast('A new entry is still opening. Try again once it has.', 'info');
   noteContentChoice();
   const choice = contentChoiceCount();
-  const workspaceKey = getState().snapshot?.workspaceKey;
-  const still = () => getState().snapshot?.workspaceKey === workspaceKey && contentChoiceCount() === choice && !getState().modal;
+  const where = () => {
+    const s = getState();
+    return JSON.stringify([s.snapshot?.workspaceKey, s.leftTab, s.pageId, s.post?.entryId, s.definitionMode?.definitionId, s.templateMode?.collectionId]);
+  };
+  const from = where();
+  // The menu itself may still be on screen, closing; any other dialog (the writer's own picture dialog) is in the way.
+  const still = () => where() === from && contentChoiceCount() === choice && !getState().modal && !document.querySelector('[role="dialog"][aria-modal="true"]:not(.cmdk)');
   if (!entryId) return openCollectionList(collectionId, still);
   const saved = getState().post?.entryId === entryId || (await saveOpenPost());
   if (!still()) return;

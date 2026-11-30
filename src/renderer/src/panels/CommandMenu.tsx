@@ -332,7 +332,8 @@ export function CommandMenu() {
   }, [snap]);
   // The collections and entries the search names (#2297), listed only once something is typed. None for a guest:
   // Content is the host's.
-  const targets = useMemo(() => (snap && !role ? contentTargets(snap.state) : []), [snap, role]);
+  const searching = !!q.trim();
+  const targets = useMemo(() => (snap && !role && searching ? contentTargets(snap.state) : []), [snap, role, searching]);
   const matches = useMemo(() => findContentTargets(targets, q), [targets, q]);
   const contentRows = useMemo<Cmd[]>(() => {
     // A fold that would hide one match shows it instead.
@@ -415,9 +416,10 @@ export function CommandMenu() {
     const all = t.length < 2 ? [] : findContent(snap.state, t, { limit: 400 }, role ? fields.filter(reachesField) : fields);
     // What a guest is not shown here is still found in Find and replace, which the last row opens.
     const elsewhere = !!role && t.length >= 2 && all.length === 0 && findContent(snap.state, t, { limit: 1 }, fields.filter((f) => !reachesField(f))).length > 0;
-    // An entry listed by name does not take a second row for its title.
-    const listed = new Set(contentRows.map((c) => c.id));
-    const hits = all.filter((m) => !(m.field.entry?.field === 'title' && listed.has(`entry:${m.field.entry.collectionId}:${m.field.entry.entryId}`)) && (seen.has(m.field.key) ? false : (seen.add(m.field.key), true)));
+    // An entry found by name, listed or behind Show more, does not take a second row for its title. Taken from every
+    // match, not the rows shown, so opening more never changes the rows above the highlight.
+    const named = new Set(matches.map((m) => m.target.entryId));
+    const hits = all.filter((m) => !(m.field.entry?.field === 'title' && named.has(m.field.entry.entryId)) && (seen.has(m.field.key) ? false : (seen.add(m.field.key), true)));
     const words = hits.slice(0, 5).map((m) => {
       // Keeps the match near the start of the row, so a long run of words before it cannot push it out of view.
       const lead = m.before.length > 30 ? `…${m.before.slice(-28).replace(/^\S*\s+/, '')}` : m.before;
@@ -440,7 +442,7 @@ export function CommandMenu() {
     const fewer = all.length > words.length || t.length < 2 || elsewhere;
     const searchAll: Cmd[] = all.length || t.length < 2 || elsewhere ? [{ id: 'find:all', label: fewer ? `Search all site content for “${t}”` : `Open “${t}” in Find and replace`, onSite: true, rank: 4, group: 'Edit', icon: <Search />, run: () => setState({ modal: { kind: 'find', query: t } }) }] : [];
     return [...placed, ...showMore, ...words, ...searchAll];
-  }, [snap, q, sections, fields, clashing, sectionLimit, role, contentRows]);
+  }, [snap, q, sections, fields, clashing, sectionLimit, role, matches]);
   const typed = q.trim().toLowerCase();
   // The search as names and addresses are compared with it: case and accents never stop a match ("zurich" finds Zürich).
   const folds = fold(q.trim());
