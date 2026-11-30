@@ -437,11 +437,23 @@ function showElement(ref: ElementRef) {
 }
 
 /**
+ * The heading outline a heading warning is reviewed in: its page's, or the collection entry or index layout's, where
+ * the one asking can open it.
+ */
+function headingOutlineOf(d: Diagnostic, role: GuestRole | null, state: ProjectState): string | { kind: 'template' | 'archive'; id: string } | null {
+  if (!d.code.startsWith('HEADING_') || !d.owner) return null;
+  const { kind, id } = d.owner;
+  if (kind === 'page') return id;
+  if (kind !== 'template' && kind !== 'archive') return null;
+  return !role || guestReachesOwner(state, { kind, id }) ? { kind, id } : null;
+}
+
+/**
  * Open a page's heading outline on the heading a warning is about, so the fix is the next thing in reach: the flagged
  * row for that heading, the page's own fix for a missing Heading 1, or the outline's first row otherwise.
  */
-function showHeadings(pageId: string, d: Diagnostic) {
-  openOutline(pageId);
+function showHeadings(of: string | { kind: 'template' | 'archive'; id: string }, d: Diagnostic) {
+  if (!openOutline(of)) return;
   const land = () => {
     const view = document.querySelector<HTMLElement>('.outline-view');
     if (!view) return false;
@@ -1449,7 +1461,7 @@ export function HealthModal() {
   /** The element an item's row would show on the page: only when nothing else (Assets, the outline, a setting) fixes it. */
   const elementOf = (d: Diagnostic): ElementRef | null => {
     if (d.code === 'ASSET_FILE_MISSING' && d.owner?.kind === 'asset') return null;
-    if (d.code.startsWith('HEADING_') && d.owner?.kind === 'page') return null;
+    if (headingOutlineOf(d, role, st)) return null;
     if (reachable(destinationForDiagnostic(st, d) ?? seoDestinations.get(diagnosticKey(d)), role, st)) return null;
     return reachableTarget(diagnosticTarget(st, d), role, st);
   };
@@ -1463,7 +1475,7 @@ export function HealthModal() {
     const asset = (missing || d.code === 'ASSET_PIXEL_LIMIT') && d.owner?.kind === 'asset' ? d.owner.id : null;
     const uses = asset ? (snap.assetUsage[asset] ?? 0) : 0;
     // A page's heading outline is reviewed (and fixed) in its outline, beside the page.
-    const outlinePage = d.code.startsWith('HEADING_') && d.owner?.kind === 'page' ? d.owner.id : null;
+    const outlinePage = headingOutlineOf(d, role, st);
     // A page with nothing on it has no element to show: the page itself is opened.
     const blankPage = d.code === 'PAGE_EMPTY' && d.owner?.kind === 'page' ? d.owner.id : null;
     // A sample contact detail from the starter: replaced everywhere at once, changed in Site settings, or kept.

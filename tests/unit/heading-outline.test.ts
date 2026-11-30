@@ -885,7 +885,7 @@ describe('collection layouts (#2305)', () => {
   }
   const template = { kind: 'template', id: 'team' } as const;
   const archive = { kind: 'archive', id: 'team' } as const;
-  const heading = (id: string, tag: string, text: string): TextNode => ({ id, kind: 'text', tag, text });
+  const heading = (id: string, tag: 'h1' | 'h2' | 'h3' | 'h4' | 'h5', text: string): TextNode => ({ id, kind: 'text', tag, text });
   /** Adds headings at the end of a layout element's children. */
   const addTo = (tree: { nodes: Record<string, GraphNode> }, parent: string, ...nodes: TextNode[]) => {
     for (const n of nodes) {
@@ -938,6 +938,22 @@ describe('collection layouts (#2305)', () => {
     const { s, layout, reading } = team();
     addTo(layout, reading, heading('n_more', 'h3', 'More from the team'));
     expect(headingWarnings(s)).toEqual([]);
+    // Only the step across the text: one after it is judged as ever.
+    addTo(layout, reading, heading('n_deeper', 'h5', 'Elsewhere'));
+    expect(headingWarnings(s).map((d) => [d.code, d.nodeId])).toEqual([['HEADING_LEVEL_SKIP', 'n_deeper']]);
+  });
+
+  it('judges no level across an index’s list of entries, whose cards each entry fills', () => {
+    const { s } = team();
+    s.collections.team.settings.archiveTemplate = {
+      rootIds: ['n_loop', 'n_after'],
+      nodes: {
+        n_loop: { id: 'n_loop', kind: 'repeat', list: { $archive: true }, children: ['n_card'] } as GraphNode,
+        n_card: heading('n_card', 'h2', 'Card'),
+        n_after: heading('n_after', 'h3', 'Get in touch')
+      }
+    };
+    expect(headingWarnings(s)).toEqual([]);
   });
 
   it('counts the index’s own Heading 1 above an index layout', () => {
@@ -984,5 +1000,10 @@ describe('a collection layout’s heading warning in Project health (#2305)', ()
     (layout.nodes[title] as TextNode).tag = 'h2';
     const [d] = headingWarnings(s);
     expect(destinationForDiagnostic(s, d)).toEqual({ kind: 'element', owner: { kind: 'template', id: 'team' }, nodeId: title });
+    (layout.nodes[title] as TextNode).tag = 'h1';
+    s.collections.team.settings.pages = { ...s.collections.team.settings.pages, archive: true } as never;
+    s.collections.team.settings.archiveTemplate = { rootIds: ['n_a'], nodes: { n_a: { id: 'n_a', kind: 'text', tag: 'h4', text: 'Our people' } } };
+    const [skip] = headingWarnings(s);
+    expect([skip.code, destinationForDiagnostic(s, skip)]).toEqual(['HEADING_LEVEL_SKIP', { kind: 'element', owner: { kind: 'archive', id: 'team' }, nodeId: 'n_a' }]);
   });
 });

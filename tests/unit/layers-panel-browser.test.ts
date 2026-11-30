@@ -24,7 +24,7 @@ const ENTRY = [
   "import { flushSync } from 'react-dom';",
   `import { LayersPanel } from ${renderer('panels/LayersPanel')};`,
   `import { useStore } from ${renderer('store')};`,
-  `import { inspectElement } from ${renderer('lib/actions')};`,
+  `import { inspectElement, openOutline } from ${renderer('lib/actions')};`,
   // The project, made here with the theme packs loaded (tests/unit/setup.ts), as a snapshot brings it.
   'const state = window.__project;',
   'window.log = { commits: 0 };',
@@ -32,7 +32,8 @@ const ENTRY = [
   "flushSync(() => createRoot(document.getElementById('root')).render(h(Profiler, { id: 'layers', onRender: () => window.log.commits++ }, h('div', { className: 'side-panel-view' }, h(LayersPanel)))));",
   'window.home = state.site.homePageId;',
   'window.store = useStore;',
-  'window.inspectElement = inspectElement;'
+  'window.inspectElement = inspectElement;',
+  'window.openOutline = openOutline;'
 ].join('\n');
 
 /** The preload bridge: every call answers nothing. */
@@ -325,11 +326,23 @@ describe.skipIf(!browserInstalled)('Layers rows (#971)', { timeout: 60_000 }, ()
     await store(`{ templateMode: { collectionId: 'posts', entryId: null } }`);
     await headings.click();
     await expect.poll(rows).toEqual(['Heading 1, Entry’s title']);
+    expect(await page.locator('#layers-view-tree').isHidden()).toBe(true);
     await page.locator('.outline-view .outline-row').first().click();
     expect(await storeRead('s.selection')).toEqual({ owner: { kind: 'template', id: 'posts' }, instancePath: [], nodeId: title });
     // The index layout's own: the website gives its pages their Heading 1 above it.
     await store(`{ templateMode: { collectionId: 'posts', entryId: null, archive: true } }`);
     await expect.poll(() => page.locator('.outline-view .outline-given').count()).toBe(1);
     expect(await headings.getAttribute('aria-selected')).toBe('true');
+  });
+
+  it('opens a layout’s headings from Project health, and keeps a layout open for the outline command (#2305)', async () => {
+    const rows = () => page.evaluate<string[]>(`[...document.querySelectorAll('.outline-view .outline-row')].map((r) => r.getAttribute('aria-label'))`);
+    expect(await page.evaluate(`window.openOutline({ kind: 'template', id: 'posts' })`)).toBe(true);
+    expect(await storeRead('[s.templateMode?.collectionId, !!s.templateMode?.archive, s.layersView]')).toEqual(['posts', false, 'outline']);
+    await expect.poll(rows).toEqual(['Heading 1, Entry’s title']);
+    // With nothing named, the layout being edited shows its own headings, not the page's under it.
+    await store(`{ layersView: 'layers' }`);
+    await page.evaluate(`window.openOutline()`);
+    expect(await storeRead('[s.templateMode?.collectionId, s.layersView]')).toEqual(['posts', 'outline']);
   });
 });

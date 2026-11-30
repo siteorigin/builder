@@ -30,9 +30,11 @@ const wanted = (r: OutlineRow) => r.skip?.suggest ?? 2;
 const offered = (r: OutlineRow) => !r.heading.levels || r.heading.levels.includes(wanted(r));
 
 /** The next step for a flagged heading that has no one-click fix here. */
-function flagHint(r: OutlineRow): string | null {
+function flagHint(r: OutlineRow, titled = false): string | null {
   const h = r.heading;
   if (r.fix || !(r.extraTitle || r.skip)) return null;
+  // An index's pages have their own Heading 1 already: each copy of this one is another.
+  if (r.extraTitle && h.repeated && titled) return 'It repeats on each index page, which has its own Heading 1 already: give it a lower level.';
   if (r.extraTitle && h.repeated) return 'It repeats on this page, so each copy counts as another title. Give it a lower level, and the page a title shown once.';
   const n = wanted(r);
   // Rich text has Heading 3 and 4 subheadings only (Heading 2 in an article's text), set with the buttons above it.
@@ -305,7 +307,7 @@ export function OutlinePanel({
             const words = headingWords(h);
             const why = fixedWhy(h);
             // A held project says why once, above the list, rather than offering edits on every row.
-            const hint = held ? null : flagHint(r);
+            const hint = held ? null : flagHint(r, !!review.titled);
             const shellName = h.owner.kind === 'shell' ? WHERE[h.owner.id] : null;
             const mainNote = r.title && titled ? 'Main heading' : null;
             const tab = r.key === stop ? 0 : -1;

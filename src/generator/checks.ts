@@ -4134,6 +4134,8 @@ function headingsIn(state: ProjectState, trees: Array<[OwnerRef, NodeTree]>): { 
         return hiddenInDesignEverywhere(def, n.id, scope);
       },
       enter: (n) => {
+        // A collection loop the walk does not list (an index's cards): its headings are each entry's, so before them is not known.
+        if (n.kind === 'repeat') breaks.push(out.length);
         const hides = hiddenEverywhere(n.styles, n.kind === 'instance' ? n.overrides?.root : undefined);
         hiding.push(hides);
         if (hides) hidden++;
@@ -4332,7 +4334,11 @@ export function layoutOutline(state: ProjectState, owner: OwnerRef): { outline: 
   const tree = owner.kind === 'template' ? storedLayout(state, owner.id) : owner.kind === 'archive' ? collection?.settings?.archiveTemplate : undefined;
   if (!collection || !tree || typeof tree !== 'object' || !Array.isArray(tree.rootIds) || !tree.nodes || typeof tree.nodes !== 'object') return { outline: [], review: reviewHeadings([], false), uninspected: false };
   const { outline, uninspected, breaks } = headingsIn(state, [[owner, tree]]);
-  for (const h of outline) if (h.field) h.field = entryFieldLabel(collection, h.field);
+  for (const h of outline) {
+    const label = h.field ? entryFieldLabel(collection, h.field) : undefined;
+    // A hand-edited field label that is not words keeps the field's key.
+    if (h.field && typeof label === 'string' && label.trim()) h.field = label;
+  }
   return { outline, review: reviewHeadings(outline, !!tree.rootIds.length, uninspected, { titled: owner.kind === 'archive', breaks }), uninspected };
 }
 
