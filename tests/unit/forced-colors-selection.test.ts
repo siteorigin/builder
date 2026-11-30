@@ -103,7 +103,7 @@ describe("forced colours keep colour swatches and the crop drawing (#2264)", () 
     ])
       expect(css).toMatch(
         new RegExp(
-          `${sel.replace(".", "\\.")}[^{]*\\{[^}]*forced-color-adjust: none`,
+          `(?:^|[\\s,])${sel.replace(".", "\\.")}(?=[\\s,{])[^{]*\\{[^}]*forced-color-adjust: none`,
         ),
       );
     expect(css).toMatch(/\.color-pop-unit \{[^}]*forced-color-adjust: none/);

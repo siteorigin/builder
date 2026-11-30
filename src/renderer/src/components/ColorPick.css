@@ -73,7 +73,9 @@
     .color-pick, .color-chip, .color-pop-area { outline: 1px solid CanvasText; }
     .color-pick.linked, button.color-pick.linked:hover { outline-color: CanvasText; }
     button.color-pick:focus-visible, button.color-pick.linked:focus-visible { outline: 2px solid Highlight; }
-    button.color-pick.open { outline: 2px solid Highlight; }
+    button.color-pick.open, button.color-pick.linked.open, button.color-pick.linked.open:hover { outline: 2px solid Highlight; }
+    button.color-pick.linked:focus-visible, button.color-pick.linked.open:focus-visible { outline: 2px solid Highlight; }
+    .color-pop-area:has(input:focus-visible), .color-pop-track:focus-visible::before { outline-color: Highlight; }
     .color-pop-track::before { outline: 1px solid CanvasText; }
     .color-pop-thumb { border: 2px solid #fff; outline: 1px solid #000; }
     .color-pop-unit { forced-color-adjust: none; color: CanvasText; background: none; }
