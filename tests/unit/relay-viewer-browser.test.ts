@@ -483,7 +483,9 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       const guestId = await ask(s);
       await admit(s, guestId);
       expect(await s.tab.isVisible('#copy-invite')).toBe(false);
-      const said = () => s.tab.textContent('#announce');
+      // Every message is kept: a later one may replace it in the page before it is read.
+      await s.tab.evaluate(`window.said = []; new MutationObserver(() => window.said.push(document.getElementById('announce').textContent)).observe(document.getElementById('announce'), { childList: true })`);
+      const said = () => s.tab.evaluate<string>(`window.said.join('\\n')`);
       const setRole = (role: 'viewer' | 'copy-editor' | 'collaborator') => s.host.send('host-to-relay', { type: 'guest:set-role', guestId, role });
 
       setRole('copy-editor');
@@ -495,6 +497,7 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       await s.tab.click('#copy-invite');
       expect(await s.tab.isVisible('#handoff')).toBe(true);
       expect(await s.tab.textContent('#handoff-text')).toContain('change the words and pictures');
+      expect(await s.tab.textContent('#handoff-text')).toContain('makes you a copy editor');
       expect(await s.tab.inputValue('#handoff-link')).toBe(`${origin}/s/${s.room.roomId}`);
 
       // The open instructions follow the role they are about.
@@ -513,6 +516,27 @@ describe.skipIf(!browserInstalled)('the guest’s viewer', { timeout: 30_000 }, 
       expect(await s.tab.isVisible('#handoff')).toBe(false);
       expect(await s.tab.isVisible('#copy-invite')).toBe(false);
       expect(await s.tab.textContent('#panel-role')).toMatch(/^You’re watching as a viewer\./);
+    } finally {
+      await s.done();
+    }
+  });
+
+  it('tells a copy editor on a phone, with a dot on the view options, and drops the role line once the visit is over (#2183)', async () => {
+    const s = await scene();
+    try {
+      await s.tab.setViewportSize({ width: 390, height: 800 });
+      const guestId = await ask(s);
+      await admit(s, guestId);
+      expect(await s.tab.isVisible('#site-role')).toBe(false);
+      s.host.send('host-to-relay', { type: 'guest:set-role', guestId, role: 'copy-editor' });
+      await expect.poll(() => s.tab.isVisible('#site-role')).toBe(true);
+      expect(await s.tab.textContent('#site-role')).toBe('Copy editor');
+      expect(await s.tab.getAttribute('#bar-more', 'data-attention')).toBe('true');
+      await s.tab.click('#bar-more');
+      expect(await s.tab.isVisible('#copy-invite')).toBe(true);
+      s.host.send('host-to-relay', { type: 'room:end' });
+      await s.tab.waitForSelector('[data-phase="ended"]');
+      expect(await s.tab.isVisible('#site-role')).toBe(false);
     } finally {
       await s.done();
     }

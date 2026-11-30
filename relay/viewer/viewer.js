@@ -131,14 +131,14 @@ const ROLES = {
     label: 'Copy editor',
     panel: 'You’re a copy editor: you can change the words and pictures on this site’s pages in SiteOrigin Builder.',
     live: ' as a copy editor, and can change its words and pictures',
-    handoff: 'Open this invite link in SiteOrigin Builder on your computer to change the words and pictures on the site’s pages. This page only shows the preview.',
+    handoff: 'Open this invite link in SiteOrigin Builder on your computer to change the words and pictures on the site’s pages. This page only shows the preview. The host lets you in again there, and makes you a copy editor.',
     gained: 'You can now change the words and pictures on this site’s pages. How to edit says how.'
   },
   collaborator: {
     label: 'Collaborator',
     panel: 'You’re a collaborator: you can edit this site with the host in SiteOrigin Builder.',
     live: ' as a collaborator, and can edit it with the host',
-    handoff: 'Open this invite link in SiteOrigin Builder on your computer to edit the site with the host. This page only shows the preview.',
+    handoff: 'Open this invite link in SiteOrigin Builder on your computer to edit the site with the host. This page only shows the preview. The host lets you in again there, and makes you a collaborator.',
     gained: 'You can now edit this site with the host. How to edit says how.'
   }
 };
@@ -1128,6 +1128,8 @@ function render() {
   ui.barControls.hidden = over || (inRoom && pastDeadline);
   ui.barMore.hidden = over || (inRoom && pastDeadline);
   if (ui.barMore.hidden) closeOptions();
+  // The phone's line under the site's name is outside what the lines above fold away.
+  if (over) ui.siteRole.hidden = true;
   ui.stage.hidden = !inRoom;
   ui.screen.hidden = inRoom;
   if (!inRoom) ui.hostNote.hidden = true;
