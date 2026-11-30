@@ -2,7 +2,7 @@ import './ProjectBrief.css';
 /**
  * The Project tab (#518): the project's private brief, a description and working notes that say what the site is
  * for, and its to-do list (#1927, ProjectTasks). They belong to the project, are kept in its folder and edited like everything else (undo, History), and
- * never reach visitors: the website and every export leave them out. The AI reads them as background on every request
+ * never reach visitors: the website leaves them out, as the editable project does unless its author asks for them (#2194). The AI reads them as background on every request
  * (agent/brief.ts), the description whole and only the start of long notes. Site details' description is the
  * visitor-facing one, and stays where it is.
  */
@@ -74,7 +74,7 @@ function BriefFields() {
           </span>
           <div className="insp-name">
             <h3>Project brief</h3>
-            <span className="insp-kind-label">Guides every AI request · never exported</span>
+            <span className="insp-kind-label">Guides every AI request · private, not in website</span>
           </div>
         </div>
         <BlockedStatus block={block} lifted="You can edit the brief again." />

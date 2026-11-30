@@ -210,6 +210,87 @@ describe('exporting a project with a draft', () => {
     expect(zip).toMatchObject({ ok: true, message: 'Source project exported as a ZIP file. Private files such as .env, keys and credentials were left out.', warnings: [], notes: [] });
   });
 
+  it('#2194: sends the brief and to-do list with the editable project only when asked, as the project holds them', async () => {
+    const dir = temp('project');
+    await (await ProjectSession.create(dir, cleanSite())).close();
+    const c = await open(dir);
+    expect(
+      await c.apply({
+        operations: [
+          { type: 'page.create', pageId: 'pg_next0001', title: 'Next season' },
+          { type: 'page.update', pageId: 'pg_next0001', draft: true },
+          { type: 'brief.update', notes: 'The hall key is with Ana.' },
+          { type: 'task.add', taskId: 'task_spring001', title: 'Update the spring dates', target: { kind: 'page', pageId: 'pg_next0001' } }
+        ]
+      })
+    ).toMatchObject({ ok: true });
+    // Copies left beside them, which can hold notes since taken out.
+    writeFileSync(join(dir, 'siteorigin/brief (1).json'), 'Notes since taken out');
+    writeFileSync(join(dir, 'siteorigin/tasks.json~'), 'Notes since taken out');
+    const notesIn = (root: string) => filesIn(join(root, 'siteorigin')).filter((f) => /brief|tasks/i.test(f));
+
+    const plain = await c.exportSourceTo(join(temp('out'), 'plain'));
+    expect(plain).toMatchObject({ ok: true, message: 'Source project exported. Private files such as .env, keys and credentials were left out.' });
+    expect(notesIn(plain.path!)).toEqual([]);
+    expect(c.snapshot()!.recentExports[0]).not.toHaveProperty('privateNotes');
+
+    const handover = await c.exportSourceTo(join(temp('out'), 'handover'), 'folder', true);
+    expect(handover).toMatchObject({ ok: true, message: 'Source project exported. Private files such as .env, keys and credentials were left out. The project brief and to-do list are included: anyone with this copy can read them.', warnings: plain.warnings });
+    expect(notesIn(handover.path!)).toEqual(['brief.json', 'tasks.json']);
+    for (const f of ['siteorigin/brief.json', 'siteorigin/tasks.json']) expect(readFileSync(join(handover.path!, f), 'utf8')).toBe(readFileSync(join(dir, f), 'utf8'));
+    expect(c.snapshot()!.recentExports[0]).toMatchObject({ privateNotes: true });
+    // The copy opens with both.
+    const successor = await open(handover.path!);
+    expect(successor.snapshot()!.state.brief?.notes).toBe('The hall key is with Ana.');
+    expect(successor.snapshot()!.state.tasks?.items.map((t) => t.title)).toEqual(['Update the spring dates']);
+
+    // The next export leaves them out again unless asked again.
+    const after = await c.exportSourceTo(join(temp('out'), 'after'));
+    expect(after.ok).toBe(true);
+    expect(notesIn(after.path!)).toEqual([]);
+  });
+
+  it('#2194: includes nothing, and says nothing of it, for a project with no brief or tasks, and names only what there is', async () => {
+    const dir = temp('project');
+    await (await ProjectSession.create(dir, cleanSite())).close();
+    const c = await open(dir);
+    const bare = await c.exportSourceTo(join(temp('out'), 'bare'), 'folder', true);
+    expect(bare).toMatchObject({ ok: true, message: 'Source project exported. Private files such as .env, keys and credentials were left out.' });
+    expect(c.snapshot()!.recentExports[0]).not.toHaveProperty('privateNotes');
+    expect(await c.apply({ operations: [{ type: 'task.add', taskId: 'task_spring001', title: 'Update the spring dates' }] })).toMatchObject({ ok: true });
+    const listed = await c.exportSourceTo(join(temp('out'), 'listed'), 'folder', true);
+    expect(listed.message).toMatch(/The to-do list is included: anyone with this copy can read it\.$/);
+    expect(existsSync(join(listed.path!, 'siteorigin/brief.json'))).toBe(false);
+    expect(existsSync(join(listed.path!, 'siteorigin/tasks.json'))).toBe(true);
+  });
+
+  it('#2194: asked of an opening since closed, includes nothing and asks for no folder', async () => {
+    const dir = temp('project');
+    await (await ProjectSession.create(dir, cleanSite())).close();
+    const c = await open(dir);
+    const r = await c.exportSource('folder', 'another-opening');
+    expect(r).toMatchObject({ ok: false, message: 'The project was closed before the export started.' });
+    expect(env.dialogs).toBe(0);
+  });
+
+  it('#2194: refuses to send a brief or to-do list changed outside the app and not loaded yet', async () => {
+    // The change stays unloaded: nothing watches the folder here.
+    vi.spyOn(Controller.prototype as unknown as { watchExternalChanges: () => void }, 'watchExternalChanges').mockImplementation(() => undefined);
+    const dir = temp('project');
+    await (await ProjectSession.create(dir, cleanSite())).close();
+    const c = await open(dir);
+    expect(await c.apply({ operations: [{ type: 'brief.update', notes: 'The door code is 1234.' }] })).toMatchObject({ ok: true });
+    // A to-do list written while the project had none, then the brief removed.
+    writeFileSync(join(dir, 'siteorigin/tasks.json'), '{}');
+    expect(await c.exportSourceTo(join(temp('out'), 'added'), 'folder', true)).toMatchObject({ ok: false, message: 'siteorigin/tasks.json changed outside the app. Export again in a moment.' });
+    rmSync(join(dir, 'siteorigin/tasks.json'));
+    rmSync(join(dir, 'siteorigin/brief.json'));
+    const dest = join(temp('out'), 'removed');
+    expect(await c.exportSourceTo(dest, 'folder', true)).toMatchObject({ ok: false, message: 'siteorigin/brief.json changed outside the app. Export again in a moment.' });
+    expect(existsSync(dest)).toBe(false);
+    vi.restoreAllMocks();
+  });
+
   it('#1477: the editable project’s export names the installed theme whoever edits it needs, at the release it records', async () => {
     const packs = listThemes();
     const harbour = (version: string, name: string) => ({ ...findTheme('foundation-alt')!, name, version, source: 'user' as const, digest: `d-${version}` });

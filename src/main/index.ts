@@ -1100,7 +1100,7 @@ function registerIpc() {
     typeof id === 'string' && typeof key === 'string' ? controller.deleteVersion(id, key) : { ok: false, message: 'That saved version is no longer there.' }
   );
   // Export builds from the project folder and needs the writer lock (spec 20).
-  handle('project:exportSource', (format?: unknown) => (readOnlyReason() ? { ok: false, message: readOnlyReason(), warnings: [] } : controller.exportSource(format === 'zip' ? 'zip' : 'folder')));
+  handle('project:exportSource', (format?: unknown, notesFrom?: unknown) => (readOnlyReason() ? { ok: false, message: readOnlyReason(), warnings: [] } : controller.exportSource(format === 'zip' ? 'zip' : 'folder', typeof notesFrom === 'string' ? notesFrom : undefined)));
   handle('project:exportStatic', (format?: unknown, published?: unknown, id?: unknown) =>
     readOnlyReason()
       ? { ok: false, message: readOnlyReason(), warnings: [] }
@@ -1195,7 +1195,7 @@ function registerIpc() {
   // Development-only hooks used by the end-to-end tests in place of native save dialogs.
   if (!app.isPackaged) {
     handle('test:exportStatic', (dest: string, format?: unknown) => controller.buildStaticTo(dest, format === 'zip' ? 'zip' : 'folder'));
-    handle('test:exportSource', (dest: string, format?: unknown) => controller.exportSourceTo(dest, format === 'zip' ? 'zip' : 'folder'));
+    handle('test:exportSource', (dest: string, format?: unknown, includeNotes?: unknown) => controller.exportSourceTo(dest, format === 'zip' ? 'zip' : 'folder', includeNotes === true));
     // The publication history (#1154) has no window of its own yet: the export script prepares one to build it.
     handle('test:preparePublication', () => controller.preparePublication());
     handle('test:publicationStatus', () => controller.publicationStatus());

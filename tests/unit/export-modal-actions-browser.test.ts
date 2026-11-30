@@ -178,6 +178,21 @@ const LATER_BRIDGE = `
   window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
 `;
 
+/** The bridge answering each editable export as delivered, its arguments recorded on window.__calls. */
+const NOTES_BRIDGE = `
+  const any = (path) => new Proxy(function () {}, {
+    get: (_, key) => (key === 'then' || typeof key === 'symbol' ? undefined : any(path ? path + '.' + key : key)),
+    apply: () => any('')
+  });
+  window.__calls = [];
+  window.__answers = [{ ok: false, message: '', warnings: [] }, { ok: true, path: '/exports/test-studio-source', message: 'Source project exported.', warnings: [], notes: [], revision: 1 }];
+  const project = new Proxy({}, { get: (_, key) =>
+    key === 'exportSource' ? async (...a) => (window.__calls.push(a), window.__answers.shift() ?? { ok: false, message: '', warnings: [] })
+    : key === 'reviewEditions' ? async () => []
+    : any('project.' + String(key)) });
+  window.builder = new Proxy({}, { get: (_, key) => (key === 'project' ? project : key === 'then' ? undefined : any(String(key))) });
+`;
+
 /**
  * The bridge answering the website export as delivered, with the browser check out of time for 271 of its 600 pages
  * (#1890), listed with its preview; checking them again (recorded on window.__rechecks) finds them all working.
@@ -449,6 +464,54 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await inReach()).toEqual([true, true]);
     await line.getByRole('button', { name: 'View tasks' }).click();
     expect(await page.evaluate('[window.__modal, window.__rightTab]')).toEqual([null, 'project']);
+  });
+
+  const withNotes = (base: 'blank' | 'business'): ProjectState => ({ ...createStarterState(base, 'Test Studio', false), brief: { schemaVersion: 1, notes: 'The hall key is with Ana.' }, tasks: { schemaVersion: 1, items: [{ id: 'task_aaaa', title: 'Done one', done: true }] } });
+
+  it('sends the brief and to-do list with the editable project only when ticked, and unticks once they have gone (#2194)', async () => {
+    await open(1480, 920, { quiet: true, bridge: NOTES_BRIDGE, state: withNotes('blank') });
+    const box = page.getByRole('checkbox', { name: 'Include the project brief and to-do list in the editable project' });
+    const source = page.locator('.export-card.secondary');
+    const calls = () => page.evaluate<unknown[][]>('window.__calls');
+    const back = () => page.getByRole('button', { name: 'Back to export options' }).click();
+    expect(await box.isChecked()).toBe(false);
+    await box.check();
+    // The folder chooser cancelled: the choice stays for another try.
+    await source.click();
+    await expect.poll(async () => (await calls()).length).toBe(1);
+    expect(await calls()).toEqual([['folder', 'w1']]);
+    expect(await box.isChecked()).toBe(true);
+    await source.click();
+    await expect.poll(async () => (await calls()).length).toBe(2);
+    expect((await calls())[1]).toEqual(['folder', 'w1']);
+    await back();
+    expect(await box.isChecked()).toBe(false);
+    await source.click();
+    await expect.poll(async () => (await calls()).length).toBe(3);
+    expect((await calls())[2]).toEqual(['folder']);
+  });
+
+  it('offers only what the project holds, and nothing for a project with no brief or tasks (#2194)', async () => {
+    const { brief: _brief, ...listed } = withNotes('blank');
+    await open(1480, 920, { quiet: true, state: listed });
+    expect(await page.getByRole('checkbox', { name: 'Include the to-do list in the editable project' }).count()).toBe(1);
+    await page.context().close();
+    await open(1480, 920, { quiet: true });
+    expect(await page.locator('.export-private-notes').count()).toBe(0);
+  });
+
+  it.each([
+    [1100, 640],
+    [1100, 700]
+  ])('keeps both exports and the notes choice in reach at %i×%i (#2194)', async (width, height) => {
+    await open(width, height, { state: withNotes('business') });
+    await openReviews();
+    expect(await inReach()).toEqual([true, true]);
+    const box = (await page.locator('.export-private-notes').boundingBox())!;
+    expect(box.y + box.height).toBeLessThanOrEqual(height);
+    expect(await page.evaluate<number>(`document.querySelector('.modal-body').clientHeight`)).toBeGreaterThanOrEqual(100);
+    expect(await scrollWarnings('bottom')).toBe(true);
+    expect(await inReach()).toEqual([true, true]);
   });
 
   it('shows no task reminder once every task is done (#2315)', async () => {

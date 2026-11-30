@@ -844,6 +844,8 @@ export interface RecentExport {
   previewUrl?: string;
   /** What the export said about what it delivered, kept so the author can come back to it after fixing something. */
   notes?: ExportNote[];
+  /** An editable project that carries the project brief or to-do list, at its author's word (#2194). */
+  privateNotes?: true;
   /** A website that sends forms through Netlify Forms, which its preview cannot deliver (#1875). */
   netlifyForms?: boolean;
   /** Website content edited while it was built is missing from it (#1892, ExportResult.laterEdits). */
@@ -2283,7 +2285,8 @@ export interface BuilderApi {
     pinVersion(id: string, pinned: boolean, workspaceKey: string): Promise<{ ok: boolean; message?: string }>;
     /** Delete saved version `id`, freeing what only it held. A pinned one is refused. */
     deleteVersion(id: string, workspaceKey: string): Promise<{ ok: boolean; message?: string; freed?: number }>;
-    exportSource(format?: ExportFormat): Promise<ExportResult>;
+    /** `notesFrom`: the opening (workspaceKey) whose author asked for its brief and to-do list to go too. */
+    exportSource(format?: ExportFormat, notesFrom?: string): Promise<ExportResult>;
     /**
      * Build the website. `published` is the IDs of the pages the author was shown as published: an export whose
      * snapshot would publish other pages stops instead, so a page shown as a draft is never published unseen. With `id`,

@@ -1006,7 +1006,7 @@ for (let open = 0; open < 2; open++) {
 step('issue 212: an export made in the dialog joins the list at once');
 await win.getByRole('button', { name: 'Export', exact: true }).click();
 await intoFolder();
-await modal.getByRole('button', { name: /Editable project, for a developer/ }).click();
+await modal.getByRole('button', { name: /^Editable project/ }).click();
 await modal.getByRole('status').filter({ hasText: 'Source project exported.' }).waitFor({ timeout: 120000 });
 const sourceOut2 = join(exportsDir, 'harbour-lane-studio-source-2');
 assert.equal(await history.getByRole('listitem').count(), recent.length + 1, 'the new export is listed');
