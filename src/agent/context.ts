@@ -9,7 +9,7 @@ import { hasCode } from '@shared/site-code';
 import { inspectPageStructuredData } from '@shared/page-structured-data';
 import { asksConsent, usableIntegrations } from '@shared/integrations';
 import { verificationCodes } from '@shared/site-verification';
-import { blocksAiReaders, crawlerRules, storedCrawlerPolicy } from '@shared/crawler-policy';
+import { crawlerRules, storedCrawlerPolicy } from '@shared/crawler-policy';
 import type { CollectionFieldSchema, ComponentDefinition, ElementRef, GraphNode, InstanceNode, NodeTree, OwnerRef, PageDoc, ProjectState, PropSchema, SlotDef } from '@shared/types';
 import { isBinding, slotChildren } from '@shared/types';
 import { partStyleControls } from '@shared/styles';
@@ -397,8 +397,9 @@ function agentDiscoverySummary(site: ProjectState['site']): { agentDiscovery?: R
   const { llmsTxt, llmsFull, markdownMirrors } = agentDiscovery(site);
   const summary = oneLine(site.llmsSummary);
   const webmcp = webMcpOn(site);
-  // The index's default follows Crawlers: off while it keeps AI search and AI assistants out.
-  if (llmsTxt === !blocksAiReaders(crawlerRules(site)) && !llmsFull && !markdownMirrors && !summary && !webmcp) return {};
+  // The index's default follows Crawlers (off while it keeps AI search and AI assistants out), so an author's own choice
+  // is told even where it matches that default: it decides what a later change of policy does.
+  if (typeof site.llmsTxt !== 'boolean' && !llmsFull && !markdownMirrors && !summary && !webmcp) return {};
   return { agentDiscovery: { llmsTxt, llmsFull, markdownMirrors, ...(summary ? { summary } : {}), ...(webmcp ? { webmcp } : {}) } };
 }
 

@@ -695,6 +695,7 @@ describe('settings, audit and reserved addresses', () => {
     // Turned off, it stays off when Crawlers lets AI readers back in.
     const off = run(only, { type: 'site.update', llmsTxt: false });
     expect(off.site.llmsTxt).toBe(false);
+    expect(projectSummary(off, 1).site).toMatchObject({ agentDiscovery: { llmsTxt: false } });
     expect(agentDiscovery(run(off, { type: 'site.update', crawlerPolicy: { preset: 'allow-all' } }).site).llmsTxt).toBe(false);
     // Custom keeping every AI search and assistant crawler out reads the same; keeping out only one still has AI readers.
     const ai = ['OAI-SearchBot', 'Claude-SearchBot', 'PerplexityBot', 'ChatGPT-User', 'Claude-User', 'Perplexity-User'];
@@ -702,6 +703,10 @@ describe('settings, audit and reserved addresses', () => {
     expect(agentDiscovery(custom.site).llmsTxt).toBe(false);
     // Nor is keeping every AI search engine out reported, as it is when only some are.
     expect(runSeoAudit(custom).map((f) => f.code)).not.toContain('SEO_AI_SEARCH_CRAWLERS_BLOCKED');
+    // Closing the whole site as well leaves that to the search engines' warning.
+    const closed = run(custom, { type: 'site.update', crawlerPolicy: { disallowPaths: ['/'] } });
+    expect(runSeoAudit(closed).map((f) => f.code)).toEqual(expect.arrayContaining(['SEO_SEARCH_CRAWLERS_BLOCKED']));
+    expect(runSeoAudit(closed).map((f) => f.code)).not.toContain('SEO_AI_SEARCH_CRAWLERS_BLOCKED');
     const one = run(state, { type: 'site.update', crawlerPolicy: { preset: 'custom', overrides: { 'OAI-SearchBot': 'disallow' } } });
     expect(agentDiscovery(one.site).llmsTxt).toBe(true);
     expect(agentic(run(one, { type: 'site.update', llmsTxt: false }))).toEqual(['SEO_LLMS_TXT_OFF']);
