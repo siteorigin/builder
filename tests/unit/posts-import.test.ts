@@ -2848,14 +2848,14 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect([hugePage.draft, hugePage.draftReason]).toEqual([true, 'its text was longer than a page holds, so it was cut']);
     expect(hugePage.notes).toEqual(['Its text was longer than a page holds, so it ends after 80 of its 90 paragraphs.']);
     expect(mixed.notes).toEqual([
-      'A picture in its text was left out: a page’s text holds no pictures. Add it to the page in a section of its own.',
+      'A picture it shows was not found in the chosen folder, so it was left out.',
       'Its table became lines of text, one a row: a page’s text holds no tables.',
       'Its block of code became ordinary text.',
       'Lists inside its lists became items of the lists around them.',
       'Its dividing line was left out: a page’s text holds none.'
     ]);
     expect(sectionsOf(after, '/mixed/')[1]).toEqual(['content.text', '', ['Intro.', 'Mon · 9–5', 'code', 'One | Two']]);
-    // A page's pictures are never imported into the library.
+    // A picture not in the chosen folder is never imported into the library.
     expect(plan.media).toEqual([]);
   });
 
@@ -2929,6 +2929,118 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     expect(manyPage.sections.map((x) => x.length)).toEqual([499, 3]);
     expect(manyPage.sections[1][0]).toMatchObject({ type: 'h3', spans: [{ text: 'Last part' }] });
     expect(manyPage.notes).toEqual(['Its dividing line was left out: a page’s text holds none.']);
+  });
+
+  describe('a page’s pictures (#2230)', () => {
+    const attachment = (id: number, url: string, extra = '') => `<wp:post_id>${id}</wp:post_id><wp:post_type>attachment</wp:post_type><wp:attachment_url><![CDATA[${url}]]></wp:attachment_url>${extra}`;
+    const upload = (f: string) => `https://old.example/wp-content/uploads/2020/01/${f}`;
+    /** `file` with each of `files` in the uploads folder beside it. */
+    const withUploads = (file: string, files: string[]) => {
+      mkdirSync(join(file, '..', 'wp-content/uploads/2020/01'), { recursive: true });
+      for (const f of files) writeFileSync(join(file, '..', 'wp-content/uploads/2020/01', f), `picture ${f}`);
+      return file;
+    };
+    const pageAt = (state: ProjectState, route: string) => {
+      const p = at(state, route)!;
+      return p.rootIds.map((id) => p.nodes[id]).flatMap((n) => (n.kind === 'instance' ? [{ componentId: state.components[n.definitionId].componentId, props: n.props as Record<string, unknown> }] : []));
+    };
+    const assetOf = (state: ProjectState, name: string) => Object.values(state.assets.assets).find((a) => a.name.endsWith(name))?.id;
+
+    it('places the pictures found in the chosen folder between the page’s text, each run in a gallery with their descriptions and captions', async () => {
+      const s = site();
+      const many = Array.from({ length: 25 }, (_, i) => `p${i}.jpg`);
+      const body = `<p>Intro.</p><figure><img src="${upload('a.jpg')}" alt="Shop front"><figcaption>Our shop</figcaption></figure><img src="${upload('b.jpg')}" alt="Oven"><p>Middle.</p><img src="${upload('gone.jpg')}" alt="Gone"><p>End.</p>`;
+      const file = withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), body), page(11, live('Work', 'work', 'https://old.example/work/'), many.map((f) => `<img src="${upload(f)}" alt="${f}">`).join(''))]), ['a.jpg', 'b.jpg', ...many]);
+      const { plan, after } = commit(s, await read(file, s));
+      const [visit, work] = plan.pages;
+      // The text, the two pictures one after another in one gallery, then the rest of the text: a picture not found
+      // leaves the text around it together.
+      expect(visit.sections.map((x) => text(x))).toEqual([['Intro.'], ['[m1]', '[m2]'], ['Middle.', 'End.']]);
+      expect([visit.draft, visit.notes]).toEqual([false, ['A picture it shows was not found in the chosen folder, so it was left out.']]);
+      expect(plan.missing).toEqual([{ post: 'Visit', key: 'wp:10', ref: upload('gone.jpg'), problem: NOT_IN_FOLDER }]);
+      const sections = pageAt(after, '/visit/');
+      expect(sections.map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery', 'content.text']);
+      // The gallery shows no words of its own, as the text sections don't.
+      expect([sections[2].props.eyebrow, sections[2].props.heading, sections[2].props.lead]).toEqual(['', '', '']);
+      expect(sections[2].props.images).toMatchObject([
+        { image: { assetId: assetOf(after, 'm1'), alt: 'Shop front' }, caption: 'Our shop' },
+        { image: { assetId: assetOf(after, 'm2'), alt: 'Oven' }, caption: '' }
+      ]);
+      // As many pictures as a gallery holds, then a gallery more.
+      expect(work.sections.map((x) => x.length)).toEqual([24, 1]);
+      expect(pageAt(after, '/work/').map((x) => [x.componentId, Array.isArray(x.props.images) ? x.props.images.length : null])).toEqual([
+        ['intro.page', null],
+        ['media.gallery', 24],
+        ['media.gallery', 1]
+      ]);
+      expect(plan.media.length).toBe(27);
+      expect(postImportPreview('r', plan).pictures).toBe(27);
+      expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+    });
+
+    it('shares a page with its SEO plugin’s picture, else its featured picture, and says which it could not find', async () => {
+      const s = site();
+      const file = withUploads(
+        wxr([
+          attachment(500, upload('og.jpg')),
+          attachment(501, upload('featured.jpg')),
+          attachment(502, upload('lost.jpg')),
+          // Yoast's picture by its attachment, before the featured picture.
+          page(10, live('Yoast', 'yoast', 'https://old.example/yoast/'), '<p>A.</p>') + meta('_yoast_wpseo_opengraph-image-id', '500') + meta('_thumbnail_id', '501'),
+          // Rank Math's address, not in the chosen folder: the featured picture instead, and said.
+          page(11, live('Rank', 'rank', 'https://old.example/rank/'), '<p>B.</p>') + meta('rank_math_facebook_image', upload('away.jpg')) + meta('_thumbnail_id', '501'),
+          // SEOPress's address alone.
+          page(12, live('Press', 'press', 'https://old.example/press/'), '<p>C.</p>') + meta('_seopress_social_fb_img', upload('og.jpg')),
+          // A featured picture the export does not list.
+          page(13, live('Unlisted', 'unlisted', 'https://old.example/unlisted/'), '<p>D.</p>') + meta('_thumbnail_id', '999'),
+          // One listed but not found, and nothing to share instead.
+          page(14, live('Lost', 'lost', 'https://old.example/lost/'), '<p>E.</p>') + meta('_thumbnail_id', '502')
+        ]),
+        ['og.jpg', 'featured.jpg']
+      );
+      const { plan, after } = commit(s, await read(file, s));
+      const shared = (route: string) => at(after, route)!.seo.socialImage ?? null;
+      expect([shared('/yoast/'), shared('/rank/'), shared('/press/'), shared('/unlisted/'), shared('/lost/')]).toEqual([assetOf(after, 'm1'), assetOf(after, 'm2'), assetOf(after, 'm1'), null, null]);
+      const notes = Object.fromEntries(plan.pages.map((p) => [p.title, p.notes]));
+      expect(notes).toEqual({
+        Yoast: [],
+        Rank: [`Its sharing picture (${upload('away.jpg')}) was left out: ${NOT_IN_FOLDER}. It is shared with ${upload('featured.jpg')} instead.`],
+        Press: [],
+        Unlisted: ['Its sharing picture was left out: the export does not include it. Export All content to bring pictures’ details along.'],
+        Lost: [`Its sharing picture (${upload('lost.jpg')}) was left out: ${NOT_IN_FOLDER}.`]
+      });
+      expect(plan.missing.map((m) => [m.post, m.ref])).toEqual([
+        ['Rank', upload('away.jpg')],
+        ['Lost', upload('lost.jpg')]
+      ]);
+      // Two files, each imported once.
+      expect(postImportPreview('r', plan).pictures).toBe(2);
+      expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+    });
+
+    it('brings the pages’ pictures however the posts already here go', async () => {
+      const s = site();
+      const post = item(1, { title: 'News', 'wp:post_name': 'news', link: 'https://old.example/2020/news/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>Hello.</p>');
+      const first = commit(s, await read(wxr([post]), s)).after;
+      const file = withUploads(wxr([post, page(10, live('Visit', 'visit', 'https://old.example/visit/'), `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><img src="${upload('gone.jpg')}" alt="Gone">`)]), ['a.jpg']);
+      const source = await read(file, first);
+      for (const existing of ['skip', 'update'] as const) {
+        const { plan, after } = commit(first, structuredClone(source), existing);
+        expect([plan.media.map((m) => m.ref), plan.missing.map((m) => m.ref)]).toEqual([[upload('a.jpg')], [upload('gone.jpg')]]);
+        expect(pageAt(after, '/visit/').map((x) => x.componentId)).toEqual(['intro.page', 'content.text', 'media.gallery']);
+      }
+    });
+
+    it('leaves a page’s pictures out, and says so, where the design has no gallery', async () => {
+      const s = site();
+      const gallery = Object.values(s.components).find((c) => c.componentId === 'media.gallery');
+      // A design whose gallery takes no pictures as a list.
+      const def = gallery ?? createStarterState('business', 'x', false).components['foundation.media.gallery'];
+      s.components['foundation.media.gallery'] = { ...(def ?? { id: 'foundation.media.gallery', componentId: 'media.gallery' }), properties: { heading: { type: 'string', label: 'Heading', default: '' } } } as unknown as ProjectState['components'][string];
+      const file = withUploads(wxr([page(10, live('Visit', 'visit', 'https://old.example/visit/'), `<p>Hi.</p><img src="${upload('a.jpg')}" alt="A"><img src="${upload('a.jpg')}" alt="A">`)]), ['a.jpg']);
+      const plan = planPostImport(s, await read(file, s), '2026-11-24', { check: false });
+      expect([plan.pages[0].sections.map((x) => text(x)), plan.pages[0].notes, plan.media, plan.pageGallery]).toEqual([[['Hi.']], ['2 pictures in its text were left out: the site’s design has no gallery to show them in.'], [], null]);
+    });
   });
 });
 

@@ -451,7 +451,8 @@ export async function readWordPress(file: string, pages: RichPages, emit?: (post
     // The pictures it is shared with (#2230): its SEO plugin's, by the attachment the export lists or else the address
     // the plugin kept, then its featured picture. Each is looked for in the chosen folder with the text's pictures.
     const thumb = metaValue(item, '_thumbnail_id');
-    const named = [...wordpressSocialImages(item), ...(thumb ? [{ id: childText(thumb, 'wp:meta_value').trim(), url: '' }] : [])];
+    const thumbId = thumb ? childText(thumb, 'wp:meta_value').trim() : '';
+    const named = [...wordpressSocialImages(item), ...(/^[1-9]\d*$/.test(thumbId) ? [{ id: thumbId, url: '' }] : [])];
     const refs = [...new Set(named.flatMap(({ id, url }) => (id && attachments.get(id)?.src) || url || []))];
     const socialImages = refs.map((ref) => media.key(ref));
     const sharingNotes = !socialImages.length && named.some(({ id }) => id) ? ['Its sharing picture was left out: the export does not include it. Export All content to bring pictures’ details along.'] : [];
