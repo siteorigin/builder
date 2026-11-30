@@ -3,11 +3,16 @@
  * order, slices, `$current` and `excludeCurrent`, drafts and addresses the site cannot have left out, unknown names
  * finding nothing, and the stable key the generator's derived cache names a query's result by.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Collection, CollectionDoc, EntryDoc, ProjectState } from '@shared/types';
 import { createStarterState } from '@catalogue/starters';
-import { collectionQueryKey, normalizeCollectionQuery, queryEntries, type CollectionQuery, type QueryPlace } from '@shared/collection-query';
+import { collectionQueryKey, normalizeCollectionQuery, queryEntries, selectOnDay, todayDates, todayPlan, type CollectionQuery, type DaySelection, type QueryPlace } from '@shared/collection-query';
 import { queriedEntries, queriedEntryIds } from '@generator/collection-query';
+import { TODAY_JS } from '@generator/today';
+import { propLocals } from '@generator/index';
+import { z } from 'zod';
+import { COLLECTION_QUERY } from '@agent/collection-lists';
+import type { ComponentDefinition } from '@shared/types';
 import { GenerationCache, derived } from '@generator/cache';
 
 function entry(id: string, over: Partial<EntryDoc> = {}): EntryDoc {
@@ -792,5 +797,134 @@ describe('collection queries in a cached generator run', () => {
     finish();
     expect(a).toBe('en_samedate,en_second,en_third');
     expect(b).toBe('en_barn,en_dock');
+  });
+});
+
+describe('collection queries comparing a date with today (#2266)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  const posts = (where: CollectionQuery['where'], extra: Partial<CollectionQuery> = {}): CollectionQuery => ({ collectionId: 'posts', where, sort: [{ field: 'publishedAt' }], ...extra });
+
+  it('compares a built-in or custom date with the date given, every test as with a fixed date', () => {
+    const s = project();
+    const on = (q: unknown, today: string) => queryEntries(s, q, {}, { today }).map((e) => e.id);
+    // Upcoming and past, split on the day: the day itself is upcoming.
+    expect(on(posts([{ field: 'publishedAt', op: 'gte', value: 'today' }]), '2026-02-20')).toEqual(['en_samedate', 'en_third', 'en_second']);
+    expect(on(posts([{ field: 'publishedAt', op: 'lt', value: 'today' }]), '2026-02-20')).toEqual(['en_first']);
+    expect(on(posts([{ field: 'publishedAt', op: 'gt', value: 'today' }]), '2026-02-20')).toEqual(['en_second']);
+    expect(on(posts([{ field: 'publishedAt', op: 'lte', value: 'today' }]), '2026-02-20')).toEqual(['en_first', 'en_samedate', 'en_third']);
+    expect(on(posts([{ field: 'publishedAt', op: 'eq', value: 'today' }]), '2026-02-20')).toEqual(['en_samedate', 'en_third']);
+    expect(on(posts([{ field: 'publishedAt', op: 'ne', value: 'today' }]), '2026-02-20')).toEqual(['en_first', 'en_second']);
+    // The same query, a day later.
+    expect(on(posts([{ field: 'publishedAt', op: 'gte', value: 'today' }]), '2026-02-21')).toEqual(['en_second']);
+    // A custom date: an unset one is no date to compare, but is not today.
+    expect(on(team([{ field: 'field.joined', op: 'gte', value: 'today' }], byId), '2020-01-01')).toEqual(['en_okafor']);
+    expect(on(team([{ field: 'field.joined', op: 'lt', value: 'today' }], byId), '2020-01-01')).toEqual(['en_ruiz']);
+    expect(on(team([{ field: 'field.joined', op: 'ne', value: 'today' }], byId), '2022-09-15')).toEqual(['en_chen', 'en_ruiz']);
+  });
+
+  it('reads today as this computer’s date unless given one', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(2026, 1, 20, 12));
+    const s = project();
+    expect(queryEntries(s, posts([{ field: 'publishedAt', op: 'gte', value: 'today' }])).map((e) => e.id)).toEqual(['en_samedate', 'en_third', 'en_second']);
+    vi.setSystemTime(new Date(2026, 1, 21, 12));
+    expect(queryEntries(s, posts([{ field: 'publishedAt', op: 'gte', value: 'today' }])).map((e) => e.id)).toEqual(['en_second']);
+  });
+
+  it('keeps "today" as text where no date is compared', () => {
+    const s = project();
+    s.collections.posts.entries.en_first.title = 'today';
+    const on = (q: unknown) => queryEntries(s, q, {}, { today: '2026-02-20' }).map((e) => e.id);
+    expect(on(posts([{ field: 'title', op: 'eq', value: 'today' }]))).toEqual(['en_first']);
+    // A date "is one of" or "contains" the word as it is written.
+    expect(on(posts([{ field: 'publishedAt', op: 'in', value: ['today'] }]))).toEqual([]);
+    expect(on(posts([{ field: 'publishedAt', op: 'contains', value: 'today' }]))).toEqual([]);
+    expect(todayPlan(s, posts([{ field: 'title', op: 'eq', value: 'today' }]))).toBeUndefined();
+  });
+
+  it('plans the entries listed on any date, and picks those of one day as the query does', () => {
+    const s = project();
+    s.collections.posts.entries.en_samedate.publishedAt = '';
+    const queries: CollectionQuery[] = [
+      posts([{ field: 'publishedAt', op: 'gte', value: 'today' }], { offset: 1, limit: 1 }),
+      posts([{ field: 'publishedAt', op: 'lt', value: 'today' }], { sort: [{ field: 'publishedAt', direction: 'desc' }], limit: 2 }),
+      posts([
+        { field: 'publishedAt', op: 'ne', value: 'today' },
+        { field: 'terms.categories', op: 'eq', value: 'news' }
+      ]),
+      posts([
+        { field: 'publishedAt', op: 'gt', value: '2026-01-31' },
+        { field: 'publishedAt', op: 'lte', value: 'today' }
+      ]),
+      // Two dates compared with today, each passed by different entries: every one must pass.
+      posts([
+        { field: 'publishedAt', op: 'gte', value: 'today' },
+        { field: 'updatedAt', op: 'lt', value: 'today' }
+      ])
+    ];
+    s.collections.posts.entries.en_second.updatedAt = '2026-01-15';
+    s.collections.posts.entries.en_third.updatedAt = '2026-12-01';
+    const days = ['2025-12-31', '2026-01-10', '2026-02-19', '2026-02-20', '2026-03-02', '2027-01-01'];
+    const pick = new Function(`${TODAY_JS.slice(TODAY_JS.indexOf('export function pickOnDay')).replace(/^export /gm, '')}; return pickOnDay;`)() as typeof selectOnDay;
+    for (const q of queries) {
+      const plan = todayPlan(s, q)!;
+      expect(plan.candidates.where?.some((c) => c.value === 'today')).toBeFalsy();
+      expect(plan.candidates.limit).toBeUndefined();
+      const candidates = queryEntries(s, plan.candidates);
+      const dates = todayDates(s, plan, candidates);
+      const sel: DaySelection = { ops: plan.clauses.map((c) => c.op), offset: plan.offset, limit: plan.limit };
+      for (const day of days) {
+        const want = queryEntries(s, q, {}, { today: day }).map((e) => e.id);
+        expect(selectOnDay(dates, sel, day).map((i) => candidates[i].id)).toEqual(want);
+        // The website's own copy of the steps picks the same rows.
+        expect(pick(dates, sel, day).map((i) => candidates[i].id)).toEqual(want);
+      }
+    }
+  });
+
+  it('caps a connected list and a menu’s top level after the day’s pick', () => {
+    const dates = [['2026-01-01'], ['2026-02-01'], ['2026-03-01'], ['2026-04-01'], ['2026-05-01']];
+    expect(selectOnDay(dates, { ops: ['gte'], max: 2 }, '2026-02-01')).toEqual([1, 2]);
+    // The first row listed shows at the top level, marked or not.
+    expect(selectOnDay(dates, { ops: ['gte'], top: 1, sub: [false, true, true, false, true] }, '2026-02-01')).toEqual([1, 2]);
+    expect(selectOnDay(dates, { ops: ['gte'], top: 2, sub: [false, true, true, false, true] }, '2026-02-01')).toEqual([1, 2, 3, 4]);
+    // The website's copy caps the same way.
+    const pick = new Function(`${TODAY_JS.slice(TODAY_JS.indexOf('export function pickOnDay')).replace(/^export /gm, '')}; return pickOnDay;`)() as typeof selectOnDay;
+    expect(pick(dates, { ops: ['gte'], max: 2 }, '2026-02-01')).toEqual([1, 2]);
+    expect(pick(dates, { ops: ['gte'], top: 1, sub: [false, true, true, false, true] }, '2026-02-01')).toEqual([1, 2]);
+    expect(pick(dates, { ops: ['gte'], offset: 1, limit: 2, max: 1 }, '2026-01-01')).toEqual([1]);
+  });
+
+  it('never gives a component’s property the name of what a list picked by day reads', () => {
+    const def = { kind: 'managed', properties: Object.fromEntries(['soToday', 'soOnDay', 'soPickOnDay', 'soBuiltOn', 'so_all_0', 'so_pick_0', 'so_i'].map((n) => [n, { type: 'string', label: n, default: '' }])) } as unknown as ComponentDefinition;
+    const locals = [...propLocals(def).values()];
+    for (const name of ['soToday', 'soOnDay', 'soPickOnDay', 'soBuiltOn', 'so_all_0', 'so_pick_0', 'so_i']) expect(locals).not.toContain(name);
+  });
+
+  it('tells the assistant a date can be compared with today', () => {
+    const schema = JSON.stringify(z.toJSONSchema(COLLECTION_QUERY, { unrepresentable: 'any', io: 'input' }));
+    expect(schema).toContain('\\"today\\" with eq, ne, gt, gte, lt or lte');
+  });
+
+  it('works a cached run’s queries out again for a state on a later day', () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const cache = new GenerationCache();
+    const q = posts([{ field: 'publishedAt', op: 'gte', value: 'today' }]);
+    const fixed = posts([{ field: 'publishedAt', op: 'gte', value: '2026-02-20' }]);
+    const make = (s: ProjectState) => {
+      const { file, finish } = cache.run(s, false);
+      const content = [file('upcoming', (t) => queriedEntryIds(t, q).join(',')), file('fixed', (t) => queriedEntryIds(t, fixed).join(','))];
+      finish();
+      return content;
+    };
+    vi.setSystemTime(new Date(2026, 1, 20, 23, 59));
+    const s1 = project();
+    expect(make(s1)).toEqual(['en_samedate,en_third,en_second', 'en_samedate,en_third,en_second']);
+    vi.setSystemTime(new Date(2026, 1, 21, 0, 1));
+    // A new state on the next day: the list that compares with today is made again, the fixed one kept.
+    expect(make(structuredClone(s1))).toEqual(['en_second', 'en_samedate,en_third,en_second']);
+    expect(cache.made).toEqual(['upcoming']);
   });
 });

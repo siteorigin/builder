@@ -46,6 +46,17 @@ afterEach(() => {
 });
 
 describe('the starter’s vite.config.js', () => {
+  it('gives the build the date it is built on, which lists comparing a date with today start from (#2266)', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2026, 4, 3, 0, 5));
+      const { resolved } = await resolve({ command: 'build', mode: 'production' });
+      expect(resolved.define).toEqual({ __SO_BUILD_DAY__: '"2026-05-03"' });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('keeps the tests’ generated SvelteKit files apart from the preview’s and the build’s', async () => {
     expect((await resolve({ command: 'serve', mode: 'test' })).kit.outDir).toBe('.svelte-kit/vitest');
     expect((await resolve({ command: 'serve', mode: 'development' })).kit).not.toHaveProperty('outDir');

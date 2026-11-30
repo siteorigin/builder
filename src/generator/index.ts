@@ -116,7 +116,8 @@ import { NO_QUERY, codeEntryQueries, entryQuery, entryQueryKey, feedRowFields, f
 import { entryRoute, findEntry, isDraftEntry, isEntryPath, orderedEntries, siteEntries, type SiteEntry } from '@shared/collections';
 import { entryNeighbours, materializeTemplate } from './entry-template';
 import type { EntryNeighbours } from '@shared/entry-fields';
-import { connectedList, connectedListItems, loopBrowses, prepareLoops, type LoopRows } from './collection-loops';
+import { connectedList, connectedListItems, loopBrowses, prepareLoops, type LoopRows, type OnDay } from './collection-loops';
+import { TODAY_FILE, TODAY_IMPORT, TODAY_JS } from './today';
 import { archiveFile, generateArchive, siteArchives } from './archive';
 import { archiveNoindex, archivePages, collectionIndexRoutes, hasArchiveLayout, termArchiveKey, termArchiveRoutes } from '@shared/archives';
 import { actionWraps, brokenCardKeys, cardKey, isCardLink, isCarouselTrack } from './card-links';
@@ -257,7 +258,7 @@ const RESERVED_WORDS = new Set(
   ).split(' ')
 );
 /** Names a generated managed component declares itself. Properties never use them as local variables. */
-const INTERNAL_LOCALS = new Set(['variant', 'className', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_stagger', 'so_eager', 'so_pages', 'so_editing', 'globalThis', '__so', '__so_at', 'has', 'isDate', 'uid', 'children', 'SoImage', 'SoLink', 'SoRichText', 'SoIcon', 'SoAction', 'SoCarousel', 'richParagraphs', 'richList', 'thumbnail', 'stepState', 'tabKey', 'activeItem', 'stepItem', 'itemKey', 'filterKey', 'filterCategories', 'so_text', 'so_fill', 'so_visitorText', 'so_rememberSearch', 'overlayOpen', 'overlayDismissal', 'overlayClosed', 'beforeNavigate', 'so_previewing', 'SoBrowse', 'so_address', 'browseAddress', 'so_bar', 'so_more', 'so_matches', 'so_m', 'so_e']);
+const INTERNAL_LOCALS = new Set(['variant', 'className', 'so_o', 'so_oi', 'so_id', 'so_appear', 'so_stagger', 'so_eager', 'so_pages', 'so_editing', 'globalThis', '__so', '__so_at', 'has', 'isDate', 'uid', 'children', 'SoImage', 'SoLink', 'SoRichText', 'SoIcon', 'SoAction', 'SoCarousel', 'richParagraphs', 'richList', 'thumbnail', 'stepState', 'tabKey', 'activeItem', 'stepItem', 'itemKey', 'filterKey', 'filterCategories', 'so_text', 'so_fill', 'so_visitorText', 'so_rememberSearch', 'overlayOpen', 'overlayDismissal', 'overlayClosed', 'beforeNavigate', 'so_previewing', 'SoBrowse', 'so_address', 'browseAddress', 'so_bar', 'so_more', 'so_matches', 'so_m', 'so_e', 'so_i', 'soOnDay', 'soPickOnDay', 'soToday', 'soBuiltOn']);
 /**
  * Svelte's runes, by the name a local would hide them under: a property local named `state` would make `$state(...)`
  * read it as a store, so properties never take these names as locals either.
@@ -283,7 +284,7 @@ export function propLocals(def: ComponentDefinition): Map<string, string> {
   const taken = new Set<string>();
   for (const name of Object.keys(def.properties).sort()) {
     let local = /^[a-zA-Z_$][\w$]*$/.test(name) ? name : `_${name.replace(/[^\w$]/g, '_')}`;
-    if (RESERVED_WORDS.has(local) || INTERNAL_LOCALS.has(local) || RUNE_NAMES.has(local) || /^(\$|slot_|so_given_|variant_|so_slot_|so_children_|so_state_|so_filter_|so_dialog_|so_opener_|so_overlay_|so_rows_|so_browse_|so_matches_|so_listing_|C_|item\d*$)/.test(local)) local = `prop_${local.replace(/^\$/, '_')}`;
+    if (RESERVED_WORDS.has(local) || INTERNAL_LOCALS.has(local) || RUNE_NAMES.has(local) || /^(\$|slot_|so_given_|variant_|so_slot_|so_children_|so_state_|so_filter_|so_dialog_|so_opener_|so_overlay_|so_rows_|so_all_|so_pick_|so_browse_|so_matches_|so_listing_|C_|item\d*$)/.test(local)) local = `prop_${local.replace(/^\$/, '_')}`;
     let unique = local;
     for (let i = 2; taken.has(unique); i++) unique = `${local}_${i}`;
     taken.add(unique);
@@ -2014,7 +2015,8 @@ interface EmitCtx {
 /** One browsed listing while its host is emitted: its number in the file, and once the listing is written, what it browses. */
 interface BrowseSlot {
   n: number;
-  browse?: { controls: BrowseControls; size: number; name: string };
+  /** `only`: the places of the rows listed, when not every row the file holds is (see browsedRows). */
+  browse?: { controls: BrowseControls; size: number; name: string; only?: string };
 }
 
 /** One UI state variable of the definition being emitted: the local holding it and its well-formed declaration. */
@@ -2968,11 +2970,24 @@ function browseListings(ctx: EmitCtx): Map<string, string[]> {
  * rows that match are known, in the order chosen. The rows and what the controls read of each are declared once in
  * the script; the slot is told what the listing browses, so its host is placed in the controls (see browseWrap).
  */
-function browsedRows(ctx: EmitCtx, slot: BrowseSlot, rows: string, listing: NonNullable<ReturnType<typeof listingBrowse>>, name: string): string {
+function browsedRows(ctx: EmitCtx, slot: BrowseSlot, rows: string, listing: NonNullable<ReturnType<typeof listingBrowse>>, name: string, today?: OnDay): string {
   const n = slot.n;
   // On one line, which export reads past (see main/export.ts): a line or paragraph separator in an entry's text is
   // written as its escape.
   const data = js(listing.rows).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');
+  if (today) {
+    // A listing picked on the visitor's date (see ./today.ts) holds every row it could list, the controls' rows by
+    // their place among them; the controls find only among those listed on the day it is, and show the rows they match.
+    useImport(ctx, TODAY_IMPORT, `${RUNTIME_DIR}/${TODAY_FILE}`);
+    (ctx.browseData ??= []).push(
+      `\tconst so_all_${n} = ${rows};`,
+      `\tconst so_pick_${n} = $derived(soPickOnDay(${js(today.dates)}, ${js(today.sel)}, ${dayExpr(today)}));`,
+      `\tconst so_rows_${n} = $derived(so_pick_${n}.map((so_i) => so_all_${n}[so_i]));`,
+      `\t${BROWSE_DATA_PREFIX}${n} = ${data};`
+    );
+    slot.browse = { controls: listing.controls, size: listing.rows.length, name, only: `so_pick_${n}` };
+    return `(so_matches_${n} ? so_matches_${n}.map((so_m) => so_all_${n}[so_m.i]) : so_rows_${n})`;
+  }
   (ctx.browseData ??= []).push(`\tconst so_rows_${n} = ${rows};`, `\t${BROWSE_DATA_PREFIX}${n} = ${data};`);
   slot.browse = { controls: listing.controls, size: listing.rows.length, name };
   return `(so_matches_${n} ? so_matches_${n}.map((so_m) => so_rows_${n}[so_m.i]) : so_rows_${n})`;
@@ -2990,7 +3005,7 @@ export const BROWSE_DATA_PREFIX = 'const so_browse_';
  */
 function browseWrap(ctx: EmitCtx, slot: BrowseSlot, inner: string, section: boolean): string {
   const p = pad(ctx);
-  const { controls, size, name } = slot.browse!;
+  const { controls, size, name, only } = slot.browse!;
   const n = slot.n;
   useImport(ctx, 'SoBrowse', `${RUNTIME_DIR}/${BROWSE_COMPONENT_FILE}`);
   // Snippets of names no property's local takes, passed by name: inside a snippet called `content`, a design's own
@@ -3000,9 +3015,21 @@ function browseWrap(ctx: EmitCtx, slot: BrowseSlot, inner: string, section: bool
     `${p}{#snippet so_listing_${n}(so_matches_${n})}`,
     indentBlock(inner),
     `${p}{/snippet}`,
-    `${p}<SoBrowse controls={${js(controls)}} load={() => ({ default: so_browse_${n} })} size={${size}} name={${js(name)}} content={so_listing_${n}}${section ? ` frame={so_listing_frame_${n}}` : ''} />`
+    `${p}<SoBrowse controls={${js(controls)}} load={() => ({ default: so_browse_${n} })}${only ? ` only={${only}}` : ''} size={${size}} name={${js(name)}} content={so_listing_${n}}${section ? ` frame={so_listing_frame_${n}}` : ''} />`
   ].join('\n');
 }
+
+/**
+ * A list whose query compares a date with today, as the page lists it on the visitor's date (see ./today.ts): `rows`
+ * are every row it could list; until the visitor's date is known, those listed on the date the site was generated.
+ */
+function onDayRows(ctx: EmitCtx, rows: string, today: OnDay): string {
+  useImport(ctx, TODAY_IMPORT, `${RUNTIME_DIR}/${TODAY_FILE}`);
+  return `soOnDay(${rows}, ${js(today.dates)}, ${js(today.sel)}, ${dayExpr(today)})`;
+}
+
+/** The date a list picked by day is shown for: the visitor's, else the day the site was built, else generated. */
+const dayExpr = (today: OnDay): string => `$soToday ?? soBuiltOn ?? ${js(today.day)}`;
 
 function emitNode(ctx: EmitCtx, id: string): string {
   const node = ctx.tree.nodes[id];
@@ -3083,7 +3110,14 @@ function renderCondition(ctx: EmitCtx, node: GraphNode, seen: Set<string>, prese
   const kept = present === 'print' ? !!panel && !panel.choice : present && (!!panel || !!ctx.widgets?.overlays.has(node.id));
   if (node.when && !kept) parts.push(conditionExpr(ctx, node.when, false));
   if (node.unless && !kept) parts.push(conditionExpr(ctx, node.unless, true));
-  if (node.kind === 'repeat' && isCollectionLoop(node)) parts.push(js(!!ctx.loops?.get(node.id)?.rows.length));
+  if (node.kind === 'repeat' && isCollectionLoop(node)) {
+    const loop = ctx.loops?.get(node.id);
+    // One picked on the visitor's date shows while it lists any row that day.
+    if (loop?.today && loop.rows.length) {
+      useImport(ctx, TODAY_IMPORT, `${RUNTIME_DIR}/${TODAY_FILE}`);
+      parts.push(`soPickOnDay(${js(loop.today.dates)}, ${js(loop.today.sel)}, ${dayExpr(loop.today)}).length > 0`);
+    } else parts.push(js(!!loop?.rows.length));
+  }
   else if (node.kind === 'repeat') {
     useImport(ctx, '{ has }', `${RUNTIME_DIR}/util.js`);
     parts.push(`has(${bindExpr(ctx, node.list)})`);
@@ -3713,6 +3747,8 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       // A collection loop's rows are written in (see ./collection-loops); one with none prepared shows nothing.
       const loop = isCollectionLoop(node) ? ctx.loops?.get(node.id) : undefined;
       let list = isCollectionLoop(node) ? js(loop?.rows ?? []) : bindExpr(ctx, node.list);
+      const rows = list;
+      if (loop?.today) list = onDayRows(ctx, rows, loop.today);
       // In an index's own design that visitors browse, a loop over the page's entries shows the rows that match once
       // a visitor uses a control, each entry's row for this loop from the browse index (see buildLayoutBrowseIndex).
       const archive = loop ? ctx.archiveBrowse?.slots.get(node.id) : undefined;
@@ -3720,7 +3756,7 @@ function emitNodeInner(ctx: EmitCtx, node: GraphNode): string {
       // A query's loop that visitors browse shows the rows of its own that match.
       const slot = loop && loopBrowses(node) ? ctx.browse?.get(`repeat:${node.id}`) : undefined;
       const browsed = slot ? listingBrowse(ctx.state, loop!.collection, loop!.entries) : undefined;
-      if (slot && browsed) list = browsedRows(ctx, slot, list, browsed, loop!.collection!.settings.name);
+      if (slot && browsed) list = browsedRows(ctx, slot, loop!.today ? rows : list, browsed, loop!.collection!.settings.name, loop!.today);
       const listSchema = loop ? loop.schema : isCollectionLoop(node) ? undefined : bindingSchema(ctx, node.list);
       if (isCollectionLoop(node)) ctx.inLoop = (ctx.inLoop ?? 0) + 1;
       ctx.items.push(v);
@@ -3955,10 +3991,13 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     // every page shares) it takes the rows the page handed down (`so_pages`).
     const feed = schema.type === 'list' && schema.feed;
     // A list connected to a collection holds the entries its query finds where it is written (see ./collection-loops).
-    const listing = connectedList(ctx.state, def, node, propName, ctx.rctx);
+    const listing = connectedList(ctx.state, def, node, propName, ctx.rctx, { onDay: true });
     const connected = listing?.items;
+    const items = connected ? js(resolveValue(ownItems(schema), connected, rctx)) : '';
     let expr = connected
-      ? js(resolveValue(ownItems(schema), connected, rctx))
+      ? listing!.today
+        ? onDayRows(ctx, items, listing!.today)
+        : items
       : feed
       ? ctx.def
         ? designRowsExpr(schema, rctx, entryQuery(def.properties, node.props))
@@ -3969,7 +4008,7 @@ function emitInstance(ctx: EmitCtx, node: InstanceNode): string {
     // One visitors browse shows the items of its own that match.
     const slot = listing?.browse ? ctx.browse?.get(`prop:${node.id}|${propName}`) : undefined;
     const browsed = slot ? listingBrowse(ctx.state, listing!.collection, listing!.entries) : undefined;
-    if (slot && browsed) expr = browsedRows(ctx, slot, expr, browsed, listing!.collection!.settings.name);
+    if (slot && browsed) expr = browsedRows(ctx, slot, listing!.today ? items : expr, browsed, listing!.collection!.settings.name, listing!.today);
     // A value bound from the design arrives as blocks; each field the code takes as paragraph strings is converted.
     const fields = code && isBinding(raw) ? paragraphFields(schema) : [];
     if (code && isBinding(raw) && ((schema.type === 'richtext' && !codeTakesBlocks(schema)) || fields.length)) {
@@ -6856,6 +6895,7 @@ export function libraryFiles(state: ProjectState, opts: GenerateOptions, file: F
   put(`${RUNTIME_DIR}/Action.svelte`, () => ACTION_SVELTE);
   put(`${RUNTIME_DIR}/Carousel.svelte`, () => CAROUSEL_SVELTE);
   put(`${RUNTIME_DIR}/carousel.js`, () => CAROUSEL_JS);
+  put(`${RUNTIME_DIR}/${TODAY_FILE}`, () => TODAY_JS);
   put(`${RUNTIME_DIR}/RichText.svelte`, () => RICHTEXT_SVELTE);
   put(`${RUNTIME_DIR}/Icon.svelte`, () => iconSvelte());
   put(`${RUNTIME_DIR}/icons.js`, () => file('icons.js', iconsJs));

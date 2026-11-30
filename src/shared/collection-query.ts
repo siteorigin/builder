@@ -19,6 +19,10 @@
  * - `exists`: the entry has a value there: anything but blank text, an empty list or none (`0` and no are values).
  *   `value: false` asks for none.
  *
+ * A date field's `eq`, `ne`, `gt`, `gte`, `lt` and `lte` clause may compare with `today` (#2266): the date the list is
+ * shown on, worked out when it is (`QueryOptions.today`, this computer's date unless given), never kept in the query.
+ * The exported website works out the entries again with each visitor's own date (see generator/collection-loops.ts).
+ *
  * Values are compared as they are, so `true` never equals `"true"` and `10` never equals `"10"`. Drafts are left out,
  * and so is an entry whose collection gives it a page at an
  * address the site cannot have. A query naming a collection, field or term the project lacks finds nothing, and none
@@ -26,8 +30,9 @@
  */
 import type { Collection, EntryDoc, ProjectState, RichText } from './types';
 import { hasDetailPages, isDraftEntry, siteEntries } from './collections';
-import { entryFieldSchema, entryFieldValue, type EntryReadContext } from './entry-fields';
+import { entryFieldSchema, entryFieldValue, isEntryDateField, type EntryReadContext } from './entry-fields';
 import { termNamed } from './entry-feed';
+import { todayArticleDate } from './articles';
 import { isRichBlock, richTextToPlain } from './richtext';
 
 /** The collection whose entry's page a query is on. */
@@ -45,6 +50,27 @@ export interface QueryClause {
   op: QueryOperator;
   /** A list for `in`; a yes/no for `exists` (absent: yes); one value for the rest. */
   value?: QueryScalar | QueryScalar[];
+}
+
+/** The value a date clause compares with the date the list is shown on (#2266). */
+export const TODAY = 'today';
+/** The tests a date clause can make of today's date. */
+export const TODAY_OPERATORS: readonly QueryOperator[] = ['eq', 'ne', 'gt', 'gte', 'lt', 'lte'];
+
+/** Whether a clause of a query on `collection` compares a date field with today's date, rather than with text. */
+export function isTodayClause(collection: Pick<Collection, 'settings'>, clause: QueryClause): boolean {
+  return clause.value === TODAY && TODAY_OPERATORS.includes(clause.op) && isEntryDateField(collection, clause.field);
+}
+
+/** Whether any clause of a query could compare with today's date, whatever its collection's fields: a cheap first look. */
+export function mayReadToday(query: Pick<CollectionQuery, 'where'>): boolean {
+  return (query.where ?? []).some((c) => c.value === TODAY && TODAY_OPERATORS.includes(c.op));
+}
+
+/** How a query is worked out. */
+export interface QueryOptions {
+  /** The date `today` names, as YYYY-MM-DD. Absent: this computer's date. */
+  today?: string;
 }
 
 export type SortDirection = 'asc' | 'desc';
@@ -378,13 +404,13 @@ const ABSENT_LAST = (a: QueryScalar | undefined, b: QueryScalar | undefined): nu
  * collection the project lacks (or `$current` off an entry's page), a field the collection lacks or a term none of its
  * groupings has finds nothing.
  */
-export function queryEntries(state: ProjectState, raw: unknown, rawPlace: QueryPlace = {}): EntryDoc[] {
+export function queryEntries(state: ProjectState, raw: unknown, rawPlace: QueryPlace = {}, opts: QueryOptions = {}): EntryDoc[] {
   const query = normalizeCollectionQuery(raw);
   if (!query) return [];
   // The place is read only when the query reads it.
   const place = query.collectionId === CURRENT_COLLECTION || query.excludeCurrent ? normalizePlace(rawPlace) : {};
   try {
-    return evaluate(state, query, place);
+    return evaluate(state, query, place, mayReadToday(query) ? (opts.today ?? todayArticleDate()) : TODAY);
   } catch {
     // Documents damaged past what the readers expect (rich text holding no words where words go) find nothing,
     // rather than stopping whatever asked.
@@ -392,7 +418,7 @@ export function queryEntries(state: ProjectState, raw: unknown, rawPlace: QueryP
   }
 }
 
-function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace): EntryDoc[] {
+function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace, today: string): EntryDoc[] {
   const collection = queryCollection(state, query, place);
   if (!collection) return [];
 
@@ -401,7 +427,7 @@ function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace
     const read = fieldReader(state, collection, clause.field);
     if (!read) return [];
     const { op } = clause;
-    let want = op === 'exists' ? [] : op === 'in' ? (clause.value as QueryScalar[]) : [clause.value as QueryScalar];
+    let want = op === 'exists' ? [] : op === 'in' ? (clause.value as QueryScalar[]) : [isTodayClause(collection, clause) ? today : (clause.value as QueryScalar)];
     const taxonomy = clause.field === 'categories' ? 'categories' : clause.field.startsWith('terms.') ? clause.field.slice(6) : undefined;
     if (taxonomy && op !== 'exists') {
       // A term the grouping does not have matches nothing, whatever the clause asks of it; `in` passes it over and
@@ -467,4 +493,91 @@ function evaluate(state: ProjectState, query: CollectionQuery, place: QueryPlace
   }
   const start = query.offset ?? 0;
   return found.slice(start, query.limit === undefined ? undefined : start + query.limit);
+}
+
+/**
+ * How a query comparing a date with `today` is worked out where the date it is shown on is not known yet (the
+ * exported website, on each visitor's own date): the entries that could be listed on some date (`candidates`, the
+ * query without those clauses, its offset or its limit), and what then picks those listed on one date (selectOnDay).
+ * Undefined for a query that compares no date with today, or reads nothing.
+ */
+export interface TodayPlan {
+  candidates: CollectionQuery;
+  /** Each clause comparing a date with today, by its field and test. */
+  clauses: Array<{ field: string; op: QueryOperator }>;
+  offset?: number;
+  limit?: number;
+}
+
+export function todayPlan(state: ProjectState, raw: unknown, place: QueryPlace = {}): TodayPlan | undefined {
+  const query = normalizeCollectionQuery(raw);
+  if (!query || !mayReadToday(query)) return undefined;
+  try {
+    const collection = queryCollection(state, query, normalizePlace(place));
+    if (!collection) return undefined;
+    const where = query.where ?? [];
+    const clauses = where.filter((c) => isTodayClause(collection, c)).map(({ field, op }) => ({ field, op }));
+    if (!clauses.length) return undefined;
+    const rest = where.filter((c) => !isTodayClause(collection, c));
+    const { where: _w, offset, limit, ...kept } = query;
+    return { candidates: { ...kept, ...(rest.length ? { where: rest } : {}) }, clauses, ...(offset ? { offset } : {}), ...(limit !== undefined ? { limit } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The date each of `entries` holds in each field a plan compares with today, in its order: a date as YYYY-MM-DD, and
+ * null for none (unset, or not a date of text). What selectOnDay reads of each entry.
+ */
+export function todayDates(state: ProjectState, plan: TodayPlan, entries: readonly EntryDoc[], place: QueryPlace = {}): Array<Array<string | null>> {
+  const collection = queryCollection(state, plan.candidates, normalizePlace(place));
+  if (!collection) return entries.map(() => plan.clauses.map(() => null));
+  const readers = plan.clauses.map((c) => fieldReader(state, collection, c.field));
+  return entries.map((e) =>
+    readers.map((read) => {
+      const v = read?.(e);
+      return typeof v === 'string' ? v : null;
+    })
+  );
+}
+
+/** What picks a list's rows on one date: its clauses' tests, then its offset and limit, then how many the list takes. */
+export interface DaySelection {
+  ops: QueryOperator[];
+  offset?: number;
+  limit?: number;
+  /** The most rows the list takes, after the query's own limit. */
+  max?: number;
+  /** The most rows a menu shows at its top level, with whether each row is marked to show under the one above it. */
+  top?: number;
+  sub?: boolean[];
+}
+
+/**
+ * The places of the rows listed on `day` (YYYY-MM-DD), of rows whose dates are `dates` (todayDates), as queryEntries
+ * lists them: each clause's test of its date with the day as a date clause's of a fixed date, an unset date passing
+ * only `ne`. The exported website runs the same steps (TODAY_JS); tests hold the two to each other.
+ */
+export function selectOnDay(dates: ReadonlyArray<ReadonlyArray<string | null>>, sel: DaySelection, day: string): number[] {
+  const test = (d: string | null, op: QueryOperator): boolean => {
+    if (op === 'eq') return d === day;
+    if (op === 'ne') return d !== day;
+    if (d === null || d.trim() === '') return false;
+    return op === 'gt' ? d > day : op === 'gte' ? d >= day : op === 'lt' ? d < day : op === 'lte' ? d <= day : false;
+  };
+  let picked: number[] = [];
+  dates.forEach((row, i) => {
+    if (sel.ops.every((op, j) => test(row[j] ?? null, op))) picked.push(i);
+  });
+  const start = sel.offset ?? 0;
+  picked = picked.slice(start, sel.limit === undefined ? undefined : start + sel.limit);
+  if (sel.max !== undefined) picked = picked.slice(0, sel.max);
+  if (sel.top !== undefined) {
+    let n = 0;
+    // A row shows under the one above it as a menu shows its items (shownUnder): the first has none above it.
+    const end = picked.findIndex((i, k) => !(k > 0 && sel.sub?.[i] === true) && ++n > sel.top!);
+    if (end >= 0) picked = picked.slice(0, end);
+  }
+  return picked;
 }

@@ -21,6 +21,14 @@ function publishedBase(settings) {
 	return typeof base === 'string' && /^(\/[\w.-]+)*$/.test(base) ? base : '';
 }
 
+// The date the site is built on, on the building computer's calendar, as YYYY-MM-DD: a list of a collection's entries
+// that compares a date with today shows that day's entries in the built pages, until each visitor's own date takes over
+// (src/lib/siteorigin/runtime/today.js).
+function buildDay(now = new Date()) {
+	const pad = (n, w = 2) => String(n).padStart(w, '0');
+	return `${pad(now.getFullYear(), 4)}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+}
+
 // The hosts a server can be built for, named by SITEORIGIN_ADAPTER for one build (`node` when it is not set).
 const SERVER_ADAPTERS = ['node', 'vercel', 'netlify', 'cloudflare'];
 
@@ -55,6 +63,7 @@ export default defineConfig(async ({ command, mode, isPreview }) => {
 		// A CSS rule the build's minifier cannot read is left out with a warning, as a browser leaves it out, rather than
 		// stopping the build: the site's own CSS (Site settings > Custom code) is written by hand.
 		css: { lightningcss: { errorRecovery: true } },
+		define: { __SO_BUILD_DAY__: JSON.stringify(buildDay()) },
 		plugins: [
 			sveltekit({
 				compilerOptions: {

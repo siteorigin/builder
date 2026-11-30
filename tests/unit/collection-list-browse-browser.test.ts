@@ -80,7 +80,7 @@ function project(browse: boolean): { s: ProjectState; owner: OwnerRef; grid: str
     return r.results[0]?.nodeId as string;
   };
   apply(
-    { type: 'collection.create', collectionId: 'homes', name: 'Homes', kind: 'structured', route: '/homes/', fields: { garden: { type: 'boolean', label: 'Garden' } } } as EditOperation,
+    { type: 'collection.create', collectionId: 'homes', name: 'Homes', kind: 'structured', route: '/homes/', fields: { garden: { type: 'boolean', label: 'Garden' }, opens: { type: 'date', label: 'Opens' } } } as EditOperation,
     { type: 'entry.create', collectionId: 'homes', entryId: 'en_cliff', title: 'Cliff Cottage', draft: false, values: { garden: true } } as EditOperation
   );
   const grid = apply({ type: 'node.insert', owner, parentId: null, componentId: 'team.grid' });
@@ -159,5 +159,20 @@ describe.skipIf(!browserInstalled)("a collection list's visitor browsing switch"
       { type: 'instance.setListSource', owner, nodeId: grid, prop: 'people', source: { query: QUERY, fields: { name: 'title', role: 'title' }, browse: true } },
       { type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: QUERY } }
     ]);
+  });
+
+  it('compares a date filter with today however the word is typed, and says it can (#2266)', async () => {
+    const { s, owner, grid, loop } = project(false);
+    const fixed = { ...QUERY, where: [{ field: 'field.opens', op: 'gte', value: '2026-05-01' }] };
+    s.pages[owner.id].nodes[loop] = { ...s.pages[owner.id].nodes[loop], list: { $query: fixed } } as (typeof s.pages)[string]['nodes'][string];
+    await page.evaluate(`window.show(${JSON.stringify(s)}, ${JSON.stringify(owner)}, ${JSON.stringify(grid)}, ${JSON.stringify(loop)})`);
+    const loop$ = page.getByRole('region', { name: 'Loop' });
+    const value = loop$.getByRole('textbox', { name: 'Filter 1 value' });
+    await expect(value.getAttribute('placeholder')).resolves.toBe('YYYY-MM-DD or today');
+    await expect(loop$.getByText('A date written as 2026-05-01, or today for the date the list is seen on.').count()).resolves.toBe(1);
+    await value.fill(' Today ');
+    await value.press('Enter');
+    await expect.poll(() => saved().then((ops) => ops.length)).toBe(1);
+    expect(await saved()).toEqual([{ type: 'node.setRepeatSource', owner, nodeId: loop, source: { $query: { ...fixed, where: [{ field: 'field.opens', op: 'gte', value: 'today' }] } } }]);
   });
 });

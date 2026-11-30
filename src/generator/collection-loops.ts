@@ -7,14 +7,18 @@
  * condition on an entry field is decided once per row, so the row says whether it holds. The tree keeps its node IDs,
  * so the editor's preview selects an element in any row as it does in a component's list. Nothing reads a
  * collection in the visitor's browser.
+ *
+ * A query comparing a date with `today` (#2266) is the one exception to a list fixed when the site is generated: its
+ * rows are those it could list on some date, each with the dates it is compared by (`today`), and the page picks
+ * those listed on the visitor's date (see ./today.ts).
  */
 import type { Collection, ComponentDefinition, Condition, EntryDoc, GraphNode, InstanceNode, ListProp, NodeTree, ProjectState, PropSchema, RepeatNode } from '@shared/types';
 import { conditionHolds, conditionRef, isBinding, isBindingRef, isCollectionLoop } from '@shared/types';
 import { ENTRY_CONTENT_FIELDS, entryFieldPresent, isEntryDateField } from '@shared/entry-fields';
-import { CURRENT_COLLECTION, queryCollection, type QueryPlace } from '@shared/collection-query';
+import { CURRENT_COLLECTION, queryCollection, todayDates, todayPlan, type DaySelection, type QueryPlace } from '@shared/collection-query';
 import { connectedItems, normalizeConnection, projectField, rowFieldSchema, rowFieldValue } from '@shared/collection-rows';
-import { queriedEntries } from './collection-query';
-import { menuGroups, shownUnder } from '@engine/tree';
+import { generationDay, queriedEntries } from './collection-query';
+import { isSubItem, menuGroups, shownUnder } from '@engine/tree';
 import { emptyFor } from './entry-template';
 import { resolveValue, type ResolveContext } from './index';
 
@@ -24,6 +28,18 @@ export interface LoopRows {
   schema: ListProp;
   collection?: Collection;
   entries: EntryDoc[];
+  /** For a query comparing a date with today: the rows and entries are those it could list on some date, picked by this. */
+  today?: OnDay;
+}
+
+/**
+ * How a list whose query compares a date with today picks its rows on one date (see ./today.ts): the dates each row
+ * is compared by, in the list's order, what the list takes of those that pass, and the date the generator lists on.
+ */
+export interface OnDay {
+  dates: Array<Array<string | null>>;
+  sel: DaySelection;
+  day: string;
 }
 
 /** Where a tree with loops is written: an entry's page, an archive page (the entries it lists), or anywhere else. */
@@ -60,7 +76,14 @@ export function connectedListItems(state: ProjectState, def: ComponentDefinition
  * A connected list as connectedListItems reads it, with the collection and the entries its items show, one for each
  * item in order, and whether visitors browse them.
  */
-export function connectedList(state: ProjectState, def: ComponentDefinition, node: Pick<InstanceNode, 'listSources'>, prop: string, place: LoopPlace = {}): { items: Array<Record<string, unknown>>; collection?: Collection; entries: EntryDoc[]; browse: boolean } | undefined {
+export function connectedList(
+  state: ProjectState,
+  def: ComponentDefinition,
+  node: Pick<InstanceNode, 'listSources'>,
+  prop: string,
+  place: LoopPlace = {},
+  opts: { onDay?: boolean } = {}
+): { items: Array<Record<string, unknown>>; collection?: Collection; entries: EntryDoc[]; browse: boolean; today?: OnDay } | undefined {
   const raw = own(node.listSources, prop);
   if (raw === undefined) return undefined;
   const schema = own(def.properties, prop);
@@ -68,13 +91,29 @@ export function connectedList(state: ProjectState, def: ComponentDefinition, nod
   if (schema?.type !== 'list' || !connection) return undefined;
   const here = queryPlace(place);
   const collection = queryCollection(state, connection.query, here);
-  const found = collection ? queriedEntries(state, connection.query, here) : [];
   const max = typeof schema.max === 'number' && Number.isInteger(schema.max) && schema.max >= 0 ? schema.max : undefined;
+  const most = typeof schema.maxTopLevel === 'number' && Number.isInteger(schema.maxTopLevel) && schema.maxTopLevel >= 0 ? schema.maxTopLevel : undefined;
+  // Asked for the rows the website picks from on the visitor's date: every entry the list could show on some date.
+  const plan = opts.onDay && collection ? todayPlan(state, connection.query, here) : undefined;
+  if (plan) {
+    const entries = queriedEntries(state, plan.candidates, here);
+    const items = connectedItems(state, schema.fields, connection, collection, entries);
+    const groups = most !== undefined && menuGroups(schema);
+    const sel: DaySelection = {
+      ops: plan.clauses.map((c) => c.op),
+      ...(plan.offset ? { offset: plan.offset } : {}),
+      ...(plan.limit !== undefined ? { limit: plan.limit } : {}),
+      ...(max !== undefined ? { max } : {}),
+      ...(most !== undefined ? { top: most } : {}),
+      ...(groups ? { sub: items.map(isSubItem) } : {})
+    };
+    return { items, collection, entries, browse: connection.browse === true, today: { dates: todayDates(state, plan, entries, here), sel, day: generationDay(state) } };
+  }
+  const found = collection ? queriedEntries(state, connection.query, here) : [];
   let entries = max === undefined ? found : found.slice(0, max);
   let items = connectedItems(state, schema.fields, connection, collection, entries);
   // A menu shows no more entries at its top level than it takes there (#1931): the rows stop before the one too many.
-  const most = schema.maxTopLevel;
-  if (typeof most === 'number' && Number.isInteger(most) && most >= 0) {
+  if (most !== undefined) {
     const under = menuGroups(schema) ? shownUnder(items) : items.map(() => false);
     let top = 0;
     const end = under.findIndex((u) => !u && ++top > most);
@@ -103,6 +142,26 @@ export function loopEntries(state: ProjectState, node: Pick<RepeatNode, 'list'>,
   return { collection, entries: queriedEntries(state, query, here) };
 }
 
+/**
+ * The entries a loop's rows are made from where it is written: as loopEntries, but for a query comparing a date with
+ * today every entry it could list on some date, with how the page picks those listed on one.
+ */
+function loopRowsEntries(state: ProjectState, node: Pick<RepeatNode, 'list'>, place: LoopPlace): { collection?: Collection; entries: EntryDoc[]; today?: OnDay } {
+  const list = node.list as Record<string, unknown>;
+  if (!Object.hasOwn(list, '$archive') && Object.hasOwn(list, '$query')) {
+    const here = queryPlace(place);
+    const plan = todayPlan(state, list.$query, here);
+    if (plan) {
+      const collection = queryCollection(state, plan.candidates, here);
+      if (!collection) return { entries: [] };
+      const entries = queriedEntries(state, plan.candidates, here);
+      const sel: DaySelection = { ops: plan.clauses.map((c) => c.op), ...(plan.offset ? { offset: plan.offset } : {}), ...(plan.limit !== undefined ? { limit: plan.limit } : {}) };
+      return { collection, entries, today: { dates: todayDates(state, plan, entries, here), sel, day: generationDay(state) } };
+    }
+  }
+  return loopEntries(state, node, place);
+}
+
 /** The schema of the value a place takes, for the list whose rows hold it. */
 function placeSchema(node: GraphNode, field: (typeof CONTENT)[number]): PropSchema {
   if (field === 'image') return { type: 'image', label: 'Image', default: { assetId: null, alt: '' } };
@@ -125,7 +184,7 @@ export function prepareLoops(state: ProjectState, tree: NodeTree, rctx: ResolveC
   const copy: Record<string, GraphNode> = JSON.parse(JSON.stringify(nodes));
   for (const loop of Object.values(copy)) {
     if (!isCollectionLoop(loop) || loop.kind !== 'repeat') continue;
-    const { collection, entries } = loopEntries(state, loop, place);
+    const { collection, entries, today } = loopRowsEntries(state, loop, place);
     const fields: Record<string, PropSchema> = {};
     /** How each key's value is read for one entry. */
     const readers: Array<[string, (entry: EntryDoc) => unknown]> = [];
@@ -206,7 +265,7 @@ export function prepareLoops(state: ProjectState, tree: NodeTree, rctx: ResolveC
     };
     if (Array.isArray(loop.children)) loop.children.forEach(visit);
     const rows = entries.map((e) => Object.fromEntries([['id', e.id], ...readers.map(([key, read]) => [key, read(e)])]));
-    loops.set(loop.id, { rows, schema: { type: 'list', label: 'Entries', itemLabel: 'Entry', fields: fields as ListProp['fields'], default: [] }, collection, entries });
+    loops.set(loop.id, { rows, schema: { type: 'list', label: 'Entries', itemLabel: 'Entry', fields: fields as ListProp['fields'], default: [] }, collection, entries, ...(today ? { today } : {}) });
   }
   return { tree: { ...tree, nodes: copy }, loops };
 }
