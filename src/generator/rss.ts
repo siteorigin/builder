@@ -27,7 +27,7 @@
  * The feed is plain XML with a fixed order, and its build date is its posts' newest day rather than the clock's: the
  * same project always gives the same bytes.
  */
-import type { Collection, EntryDoc, NodeTree, ProjectState } from '@shared/types';
+import type { Collection, EntryDoc, NodeTree, ProjectState, ResponsiveStyles } from '@shared/types';
 import { isArticleDate } from '@shared/articles';
 import { inSiteFeed, siteEntries } from '@shared/collections';
 import { isLanguageCode, siteLanguage } from '@shared/languages';
@@ -42,7 +42,6 @@ import { entrySummary } from './entry-summary';
 import { articleHtml } from './article-html';
 import { entryArticle } from './checks';
 import { showsBody } from './entry-template';
-import { hiddenLayers } from './search';
 import { perRun } from './structured-data';
 import { publishedState } from './index';
 import { RSS_FILE, collectionFeedFile } from '@shared/rss-files';
@@ -239,22 +238,53 @@ export function feedCollectionIds(state: ProjectState): string[] {
   return isTracked(state) ? derived(state, 'rss-collections', ids) : perRun(state, 'rss-collections', ids);
 }
 
+const SIZES = ['phone', 'tablet', 'desktop'] as const;
+type Size = (typeof SIZES)[number];
+
 /**
- * Whether an entry's page shows its text to visitors: its layout places the text (showsBody), outside every layer it
- * hides at every size, so text a layout hides is never published whole in a feed.
+ * Whether a layer's own styles certainly hide it at one size: that size's rule hides it, or the every-size rule does
+ * ("Hide at every size") and neither that size's rule nor custom CSS says anything else about its display. Any other
+ * mix is read as shown, as site search reads it (see search.ts hiddenEverywhere).
+ */
+function hiddenAt(styles: ResponsiveStyles | undefined, size: Size): boolean {
+  if (!styles) return false;
+  if (styles[size]?.hidden === true) return true;
+  const own = styles[size];
+  const baseCss = styles.base?.customCss;
+  return styles.base?.hidden === true && !(typeof baseCss === 'string' && /display/i.test(baseCss)) && !(own && (own.hidden !== undefined || own.layout !== undefined || own.customCss !== undefined));
+}
+
+/**
+ * Whether an entry's page shows its text to visitors: its layout places the text (showsBody) on a path from the page's
+ * top that some screen size shows whole, so text whose layers hide it at every size between them (its section on
+ * tablets and desktops, itself on phones) is never published whole in a feed.
  */
 function showsTextToVisitors(live: ProjectState, collection: Collection, entry: EntryDoc): boolean {
   const article = entryArticle(live, collection, entry);
-  const hidden = hiddenLayers(article);
-  if (!hidden.size) return showsBody(collection, article);
-  const keep = (ids: unknown) => (Array.isArray(ids) ? ids.filter((id) => !hidden.has(id)) : ids);
-  const nodes: Record<string, unknown> = {};
-  for (const [id, n] of Object.entries(article.nodes)) {
-    if (hidden.has(id)) continue;
-    const node = n as unknown as { children?: unknown; slots?: Record<string, unknown> };
-    nodes[id] = { ...node, ...(Array.isArray(node.children) ? { children: keep(node.children) } : {}), ...(node.slots && typeof node.slots === 'object' ? { slots: Object.fromEntries(Object.entries(node.slots).map(([k, v]) => [k, keep(v)])) } : {}) };
+  const nodes = article.nodes as Record<string, { kind?: string; children?: unknown; slots?: Record<string, unknown>; styles?: ResponsiveStyles; overrides?: { root?: ResponsiveStyles } }>;
+  const inside = (n: (typeof nodes)[string]): string[] =>
+    [...(Array.isArray(n.children) ? n.children : []), ...Object.values(n.slots && typeof n.slots === 'object' ? n.slots : {}).flatMap((ids) => (Array.isArray(ids) ? ids : []))].filter((id): id is string => typeof id === 'string');
+  // The sizes each layer is shown at: those its way down from the top shows it at, less those it hides itself at.
+  const shownAt = new Map<string, Set<Size>>();
+  const visit = (id: string, from: ReadonlySet<Size>) => {
+    const n = Object.hasOwn(nodes, id) ? nodes[id] : undefined;
+    const styles = n?.kind === 'instance' ? n.overrides?.root : n?.styles;
+    const here = new Set([...from].filter((size) => !hiddenAt(styles, size)));
+    const had = shownAt.get(id) ?? new Set<Size>();
+    const more = [...here].filter((size) => !had.has(size));
+    if (!more.length) return;
+    for (const size of more) had.add(size);
+    shownAt.set(id, had);
+    if (n) for (const c of inside(n)) visit(c, had);
+  };
+  for (const id of Array.isArray(article.rootIds) ? article.rootIds : []) visit(id, new Set(SIZES));
+  const keep = (ids: unknown) => (Array.isArray(ids) ? ids.filter((id) => shownAt.has(id)) : ids);
+  const pruned: Record<string, unknown> = {};
+  for (const [id, n] of Object.entries(nodes)) {
+    if (!shownAt.has(id)) continue;
+    pruned[id] = { ...n, ...(Array.isArray(n.children) ? { children: keep(n.children) } : {}), ...(n.slots && typeof n.slots === 'object' ? { slots: Object.fromEntries(Object.entries(n.slots).map(([k, v]) => [k, keep(v)])) } : {}) };
   }
-  return showsBody(collection, { rootIds: keep(article.rootIds) as string[], nodes } as NodeTree);
+  return showsBody(collection, { rootIds: keep(article.rootIds) as string[], nodes: pruned } as NodeTree);
 }
 
 /** The feed's file, or null when the website has no feed. */

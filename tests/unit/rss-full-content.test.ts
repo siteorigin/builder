@@ -121,6 +121,22 @@ describe('what a feed item carries', () => {
     expect(contentOf(itemsOf(generateRssFeed(s))[0])).toBeUndefined();
   });
 
+  it('leaves out text hidden at every size between its layers, and keeps text one size shows', () => {
+    const s = copy(fullSite());
+    const t = s.collections.posts.settings.template;
+    const nodes = t.nodes as Record<string, { id: string; children?: string[]; slots?: Record<string, string[]>; styles?: unknown }>;
+    const body = Object.values(nodes).find((n) => JSON.stringify(n).includes('"$entry":"body"'))!;
+    const parent = Object.values(nodes).find((n) => n.children?.includes(body.id) || Object.values(n.slots ?? {}).some((ids) => ids.includes(body.id)))!;
+    expect(body && parent).toBeTruthy();
+    // Its section hidden on tablets and desktops, the text itself on phones: no size shows it.
+    parent.styles = { tablet: { hidden: true }, desktop: { hidden: true } };
+    body.styles = { phone: { hidden: true } };
+    expect(contentOf(itemsOf(generateRssFeed(s))[0])).toBeUndefined();
+    // Shown on desktops, it is published.
+    parent.styles = { tablet: { hidden: true } };
+    expect(contentOf(itemsOf(generateRssFeed(s))[0])).toBeDefined();
+  });
+
   it('writes nothing for text with nothing in it, and keeps other addresses as they are', () => {
     expect(articleHtml(fullSite(), [], SITE, SPRING)).toBe('');
     expect(absoluteHref('#kiln', SITE, SPRING)).toBe(`${SPRING}#kiln`);
