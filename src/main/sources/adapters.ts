@@ -259,18 +259,15 @@ const graphql: SourceAdapter = {
     const headers = filledMap(config.headers, secrets);
     const paging = config.pagination?.type === 'cursor' ? config.pagination : null;
     const cursorSteps = paging ? (pathSteps(paging.cursorPath) ?? []) : [];
-    // What holds the cursor; for a Relay connection's pageInfo, the connection is the one paged, and holds the records.
-    // Any other cursor is at least one of the same field under data (`data.posts.meta.next` for `data.posts.items`).
+    // What holds the cursor, and for a Relay connection's pageInfo, the connection it pages.
     const info = cursorSteps.slice(0, -1);
     const field = String(cursorSteps[cursorSteps.length - 1] ?? '');
     const relay = paging && info[info.length - 1] === 'pageInfo' ? info.slice(0, -1) : null;
-    const owner = relay ?? cursorSteps.slice(0, Math.min(2, cursorSteps.length - 1));
     const out: unknown[] = [];
     // A cursor the settings start from is one already read.
     const seen = new Set<string>();
     const start = paging ? variables[paging.param] : undefined;
-    const started = typeof start === 'string' || typeof start === 'number';
-    if (started) seen.add(JSON.stringify(start));
+    if (typeof start === 'string' || typeof start === 'number') seen.add(JSON.stringify(start));
     let cursor: string | number | null = null;
     // With no itemsPath, the list the first reply has first is the one every page is read from.
     let inferred: (string | number)[] | null = null;
@@ -287,13 +284,14 @@ const graphql: SourceAdapter = {
         throw new AdapterError('failed', `the GraphQL server answered with an error${typeof first === 'string' ? `: ${first.slice(0, 200_000)}` : ''}`);
       }
       const list = config.itemsPath ? (pathSteps(config.itemsPath) ?? []) : (inferred ??= firstList(r.body));
-      // A cursor of a connection the records are not in would read the same records page after page.
-      if (paging && !startsWith(list, owner)) throw new AdapterError('invalid', `the cursor at ${paging.cursorPath} pages a connection the records at ${joined(list)} are not in`);
+      // The cursor is the connection's that holds the records' list (its pageInfo, its own fields, an edge): one of another
+      // connection would read the same records page after page, or end with them.
+      if (paging && !startsWith(cursorSteps, list.slice(0, -1))) throw new AdapterError('invalid', `the cursor at ${paging.cursorPath} pages a connection the records at ${joined(list)} are not in`);
       const page = listAt(r.body, joined(list), config.itemsPath ?? joined(list));
       gather(out, page);
       // A connection that says it has more than one request read, after or before it, is not the whole of the source: at
       // any level above its list, the reply's data itself included, and with no itemsPath any list under data. The one
-      // paged goes on to its next page, so only a page before its first is left unread.
+      // paged goes on to its next page, so only a page before its first (a read backwards, or from a cursor) is left unread.
       const levels = list.map((_, n) => list.slice(0, n + 1));
       if (!config.itemsPath) {
         const data = readPath(r.body, 'data');
@@ -302,16 +300,17 @@ const graphql: SourceAdapter = {
       const more = (at: (string | number)[]) => {
         const v = readPath(r.body, joined(at));
         const pageInfo = v && typeof v === 'object' ? readPath(v, 'pageInfo') : undefined;
-        if (relay && joined(at) === joined(relay)) return !started && cursor === null && readPath(pageInfo, 'hasPreviousPage') === true;
+        if (relay && joined(at) === joined(relay)) return cursor === null && readPath(pageInfo, 'hasPreviousPage') === true;
         return readPath(pageInfo, 'hasNextPage') === true || readPath(pageInfo, 'hasPreviousPage') === true;
       };
       if (levels.some(more)) throw new AdapterError('too-large', paging ? `the GraphQL reply has a connection with more pages than its cursor at ${paging.cursorPath} reads forwards` : 'the GraphQL reply has more pages than one query reads: page it by cursor, or ask for every record at once');
       if (!paging) return out;
       // A query asks for every field it names, so a page of records with no cursor at all is one asked for by another
-      // name (an alias): reading on would take one page for all of them. A page with no records may have nowhere to put one.
+      // name (an alias): reading on would take one page for all of them. A page with no records may have nowhere to put one
+      // (no edge), unless what holds it says there is more.
       const holder = info.length ? readPath(r.body, joined(info)) : r.body;
       if (!holder || typeof holder !== 'object' || !Object.hasOwn(holder, field)) {
-        if (!page.length) return out;
+        if (!page.length && readPath(holder, 'hasNextPage') !== true) return out;
         throw new AdapterError('invalid', `the GraphQL reply has no cursor at ${paging.cursorPath}`);
       }
       // Relay's last page still names its end cursor: the hasNextPage beside it saying there is none ends the read.

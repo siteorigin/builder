@@ -274,6 +274,9 @@ describe('a GraphQL source', () => {
       // The last group's posts are not all the posts.
       const groups = await relay([['p1']], (reply) => ({ data: { group: { pageInfo: { hasNextPage: false, hasPreviousPage: true }, posts: reply.data.posts } } }));
       expect(await run({ adapter: 'graphql', config: { url: groups.origin, graphql: query, itemsPath: 'data.group.posts.nodes', pagination: { ...paged, cursorPath: 'data.group.posts.pageInfo.endCursor' } } })).toMatchObject({ ok: false, code: 'too-large' });
+      // Read from a cursor the settings give, the records before it are not read either.
+      const from = await relay([['p1'], ['p2']], (reply) => ((reply.data.posts.pageInfo.hasPreviousPage = true), reply));
+      expect(await run({ adapter: 'graphql', config: { url: from.origin, graphql: query, variables: { after: 'c0' }, itemsPath: 'data.posts.nodes', pagination: paged } })).toMatchObject({ ok: false, code: 'too-large' });
     });
 
     it('ends when the cursor does, for a server that gives no hasNextPage', async () => {
@@ -322,6 +325,12 @@ describe('a GraphQL source', () => {
       // A connection around the paged one that has more is still a part left unread.
       const nested = await relay([['p1']], (reply) => ({ data: { feed: { pageInfo: { hasNextPage: true }, posts: reply.data.posts } } }));
       expect(await failure(nested, { itemsPath: 'data.feed.posts.nodes', pagination: { ...paged, cursorPath: 'data.feed.posts.pageInfo.endCursor' } })).toMatchObject({ ok: false, code: 'too-large' });
+      // A page with no records and no cursor, whose pageInfo says there is more.
+      const emptied = await relay([['p1'], ['p2']], (reply, n) => (n === 1 ? { data: { posts: { nodes: [], pageInfo: { hasNextPage: true } } } } : reply));
+      expect(await failure(emptied)).toMatchObject({ ok: false, code: 'invalid', detail: 'the GraphQL reply has no cursor at data.posts.pageInfo.endCursor' });
+      // A sibling connection's cursor ends with that connection, not the records' (GitHub's issues beside its pull requests).
+      const sibling = await relay([['p1'], ['p2']], (reply) => ({ data: { repo: { issues: { nodes: reply.data.posts.nodes, pageInfo: { more: true } }, pulls: { paging: { hasNextPage: false, endCursor: 'x' } } } } }));
+      expect(await failure(sibling, { itemsPath: 'data.repo.issues.nodes', pagination: { ...paged, cursorPath: 'data.repo.pulls.paging.endCursor' } })).toMatchObject({ ok: false, code: 'invalid', detail: 'the cursor at data.repo.pulls.paging.endCursor pages a connection the records at data.repo.issues.nodes are not in' });
       // A cursor of a connection the records are not in, its pageInfo by any name, would read the same records again.
       const other = await relay([['p1'], ['p2']], (reply) => ({ data: { ...reply.data, tags: { paging: { hasNextPage: false, endCursor: 't1' } } } }));
       expect(await failure(other, { pagination: { ...paged, cursorPath: 'data.tags.paging.endCursor' } })).toMatchObject({ ok: false, code: 'invalid', detail: 'the cursor at data.tags.paging.endCursor pages a connection the records at data.posts.nodes are not in' });
