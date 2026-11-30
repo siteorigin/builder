@@ -72,6 +72,7 @@ import { richTextToMarkdown, toRichText } from '@shared/richtext';
 import { RichTextField } from '../components/RichTextField';
 import { ContentLanguageContext, contentLanguageOf } from '../lib/content-language';
 import type { EditOperation } from '@shared/ops';
+import { isCarouselTrack } from '@generator/card-links';
 import { effectiveTokens, isDraftPage } from '@generator/index';
 import { staticHtmlReason, staticHtmlVerdict, staticPageModule } from '@generator/static-pages';
 import { codePartImage, type UnlinkedButton } from '@generator/checks';
@@ -1726,6 +1727,27 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
 }
 
 /** Says which properties a code component's own code marks important, which styles set here cannot beat. */
+/** Whether the Inspector offers a container the Carousel switch: a bulleted list, or any element left with the mark, so it can be taken off. */
+const carouselOffered = (node: GraphNode): node is ElementNode => node.kind === 'element' && (node.tag === 'ul' || node.carousel !== undefined);
+
+/** Makes a bulleted list a carousel (`ElementNode.carousel`). */
+function CarouselSwitch({ state, owner, node }: { state: ProjectState; owner: OwnerRef; node: ElementNode }) {
+  // Any mark shows as on, so a damaged one (`false` or text in a hand-edited document) can be taken off too.
+  const on = node.carousel !== undefined;
+  // Turning it off is always open; turning it on is not while the list is itself a link.
+  const blocked = !on && !isCarouselTrack({ ...node, carousel: true });
+  return (
+    <SwitchRow
+      checked={on}
+      disabled={blocked}
+      label="Carousel"
+      hint={blocked ? 'Only a bulleted list (ul) that is not itself a link or opens something when clicked can be a carousel.' : undefined}
+      info="The list scrolls sideways a slide at a time, with Previous and Next buttons when its slides don’t all fit. Use a Horizontal stack layout that doesn’t wrap, or leave Layout unset: any other layout keeps its own arrangement."
+      onChange={(v) => void applyOps([{ type: 'node.setContent', owner, nodeId: node.id, field: 'carousel', value: v }], forLabel(state, v ? 'Turn on carousel' : 'Turn off carousel', refTo(owner, node.id)))}
+    />
+  );
+}
+
 /**
  * Marks a container as an interaction group (a card): hovering it, or focus inside it, shows the group states of the
  * elements inside it.
@@ -2557,6 +2579,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
         {node.kind === 'element' && (
           <>
             {!isBinding(node.tag) && <TagField state={state} owner={owner} node={node} onChange={(v) => content('tag', v)} />}
+            {carouselOffered(node) && <CarouselSwitch state={state} owner={owner} node={node} />}
             <GroupSwitch owner={owner} node={node} />
             <p className="faint insp-note">
               A container with {node.children.length} item{node.children.length === 1 ? '' : 's'}. With it selected, add elements inside it from Insert.
@@ -2782,7 +2805,7 @@ function DesignContentSection({ state, def, node }: { state: ProjectState; def: 
   const tag = designTag(def, node);
   // A tag each placement chooses, through whatever property: it can be made the design's own again.
   const tagBinding = (node.kind === 'element' || (node.kind === 'text' && !node.rich)) && isBinding(node.tag) && '$prop' in node.tag ? node.tag : null;
-  if (!fields.length && !tag && !tagBinding && node.kind !== 'divider') return null;
+  if (!fields.length && !tag && !tagBinding && node.kind !== 'divider' && !carouselOffered(node)) return null;
   const kind = elementKind(node).name;
   const set = (f: DesignContent, label: string) => (v: unknown, edit?: PendingEdit) => void applyWith(edit, [designContentOp(def, node.id, f.field, v)], label, `${def.id}:${node.id}:${f.field}`);
   // The node in its design, for History: "Heading in the Pricing card design".
@@ -2799,6 +2822,7 @@ function DesignContentSection({ state, def, node }: { state: ProjectState; def: 
       {tag?.source === 'design' && <TagField state={state} owner={{ kind: 'component', id: def.id }} node={tag.node} onChange={(v) => setTag(v)} hint={sources.size > 1 ? 'Same in every placement.' : undefined} />}
       {tag?.source === 'default' && <DefaultField state={state} def={def} prop={tag.prop} schema={tag.schema} label="Default tag" onChange={setTag} />}
       {tagBinding && <TagBindingControl key={`${tagBinding.$prop}:${tagBinding.field ?? ''}`} def={def} node={node} binding={tagBinding} />}
+      {carouselOffered(node) && <CarouselSwitch state={state} owner={{ kind: 'component', id: def.id }} node={node} />}
       {node.kind === 'divider' && (
         <DividerShapeFields
           node={node}

@@ -86,7 +86,7 @@ import { ICONS } from '@shared/icons';
 import { unknownIconMessage } from '@shared/icon-suggest';
 import { resolveFontStack } from '@catalogue/fonts';
 import { codeTakesBlocks, designHasMedia, effectiveTokens, generateStandaloneComponent, isDraftPage, variantProp, CUSTOM_DIR } from '@generator/index';
-import { slotsInsideCards } from '@generator/card-links';
+import { isCarouselTrack, slotsInsideCards } from '@generator/card-links';
 import { chosenUses, imageUses, variantBackgrounds } from './image-uses';
 import { isPictureAsset } from '@shared/background-image';
 import { NO_SHELL_IDS, labelKeyFor, pageIds, type CheckParts } from '@generator/checks';
@@ -2535,13 +2535,13 @@ function unwrapProblem(state: ProjectState, def: ComponentDefinition | undefined
   if (n.kind === 'repeat') return `${name} shows what it holds once per list item, so it can’t be ungrouped.`;
   if (n.kind !== 'element') return `${name} holds nothing to ungroup. Pick a Stack, Row, Grid or Container.`;
   if (!n.children.length) return `${name} is empty, so there is nothing to ungroup. Delete it instead.`;
+  if (n.carousel) return `${name} is a carousel, so it can’t be ungrouped. Turn the carousel off first.`;
   if (isBinding(n.tag)) return `${name} takes its tag from a property, so it can’t be ungrouped.`;
   if (n.tag !== 'div') return `${name} is a ${n.tag} element, which gives what it holds its meaning, so it can’t be ungrouped. Change its tag to div first.`;
   if (n.link !== undefined || n.action !== undefined) return `${name} is a link or opens something when clicked, so it can’t be ungrouped. Remove its link first.`;
   if (n.when !== undefined || n.unless !== undefined) return `${name} shows only under a condition, which what it holds would lose, so it can’t be ungrouped. Remove the condition first.`;
   if (n.anchor) return `Links can jump to ${name} by its anchor “${n.anchor}”, so it can’t be ungrouped. Remove the anchor first.`;
   if (n.ariaLabel !== undefined) return `${name} has an accessible name, so it can’t be ungrouped. Remove it first.`;
-  if (n.carousel) return `${name} is a carousel, so it can’t be ungrouped.`;
   // What it holds would follow an outer group, or none, instead of this one.
   if (n.interactionGroup) return `${name} is an interaction group, whose hover and focus the elements inside it respond to, so it can’t be ungrouped. Turn the group off first.`;
   if (n.appear) return `${name} has an entrance effect, which what it holds would lose, so it can’t be ungrouped. Remove the effect first.`;
@@ -3352,6 +3352,17 @@ function nodeSetContent(state: ProjectState, op: Op<'node.setContent'>): OpResul
       if (typeof v !== 'boolean') fail('interactionGroup is true or false.');
       if (v) node.interactionGroup = true;
       else delete node.interactionGroup;
+      return {};
+    }
+    case 'carousel': {
+      if (typeof v !== 'boolean') fail('carousel is true or false.');
+      // Turned off wherever the mark is, so one a retagged or hand-edited node was left with can be cleared.
+      if (!v) {
+        delete (node as { carousel?: unknown }).carousel;
+        return {};
+      }
+      if (node.kind !== 'element' || !isCarouselTrack({ ...node, carousel: true })) fail('Only a bulleted list (ul) that is not itself a link can be a carousel.');
+      node.carousel = true;
       return {};
     }
     case 'collapseEmpty': {
