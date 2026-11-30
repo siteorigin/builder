@@ -179,12 +179,18 @@ describe('Strapi Blocks', () => {
 
 describe('what the CMSs send', () => {
   it('keeps a Strapi Blocks link where the site sends it, making only a file’s address whole', () => {
-    const flat = flattenStrapi({ body: [{ type: 'paragraph', children: [{ type: 'link', url: '/about', children: [{ type: 'text', text: 'About' }] }] }], cover: { url: '/uploads/a.jpg' } }, 'https://cms.example') as {
-      body: Array<{ children: Array<{ url: string }> }>;
-      cover: { url: string };
-    };
+    const flat = flattenStrapi(
+      { body: [{ type: 'paragraph', children: [{ type: 'link', url: '/about', children: [{ type: 'text', text: 'About' }] }] }], cover: { url: '/uploads/a.jpg' }, cta: { type: 'link', url: '/files/menu.pdf' } },
+      'https://cms.example'
+    ) as { body: Array<{ children: Array<{ url: string }> }>; cover: { url: string }; cta: { url: string } };
     expect(flat.body[0].children[0].url).toBe('/about');
     expect(flat.cover.url).toBe('https://cms.example/uploads/a.jpg');
+    // A component that is no Blocks link (no words in it) is a file's address as before.
+    expect(flat.cta.url).toBe('https://cms.example/files/menu.pdf');
+    // With no page of the site to read it from, the relative link keeps its words and is counted.
+    const read: LinkRead = { dropped: 0 };
+    expect(strapiBlocks(flat.body, read)).toEqual([{ type: 'p', spans: [{ text: 'About' }] }]);
+    expect(read.dropped).toBe(1);
   });
 
   it('gives a Sanity picture named by its asset its address on Sanity’s CDN', () => {
@@ -194,6 +200,10 @@ describe('what the CMSs send', () => {
     ) as { mainImage: { asset: { url: string } }; body: Array<{ asset: { url?: string } }> };
     expect(doc.mainImage.asset.url).toBe('https://cdn.sanity.io/images/p1/production/abc123-800x600.jpg');
     expect(doc.body.map((b) => b.asset.url)).toEqual(['https://cdn.sanity.io/images/p1/production/def456-10x20.png', undefined, 'https://given.example/a.jpg']);
+    // A detail named "__proto__" stays one of the document's own.
+    const odd = sanityImageUrls(JSON.parse('{"__proto__": {"x": 1}, "title": "A"}'), { projectId: 'p1', dataset: 'production' }) as object;
+    expect(Object.hasOwn(odd, '__proto__')).toBe(true);
+    expect(Object.getPrototypeOf(odd)).toBe(Object.prototype);
   });
 
   it('gives a WordPress post’s terms by grouping, its own included, and what Yoast tells search engines', () => {

@@ -358,8 +358,8 @@ const SANITY_IMAGE = /^image-([A-Za-z0-9]+)-(\d+x\d+)-([a-z0-9]+)$/;
 export function sanityImageUrls(v: unknown, config: SourceConfig, depth = 0): unknown {
   if (depth > 32 || !v || typeof v !== 'object') return v;
   if (Array.isArray(v)) return v.map((x) => sanityImageUrls(x, config, depth + 1));
-  const out: Record<string, unknown> = {};
-  for (const [k, x] of Object.entries(v)) out[k] = sanityImageUrls(x, config, depth + 1);
+  // Own keys whatever they are named: a "__proto__" in the reply stays one of the document's details.
+  const out: Record<string, unknown> = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, sanityImageUrls(x, config, depth + 1)]));
   const asset = out.asset as { _ref?: unknown; url?: unknown } | undefined;
   const m = asset && typeof asset === 'object' && !Array.isArray(asset) && asset.url === undefined && typeof asset._ref === 'string' ? SANITY_IMAGE.exec(asset._ref) : null;
   if (m) out.asset = { ...asset, url: `https://cdn.sanity.io/images/${encodeURIComponent(config.projectId ?? '')}/${encodeURIComponent(config.dataset ?? '')}/${m[1]}-${m[2]}.${m[3]}` };
@@ -401,8 +401,9 @@ export function flattenStrapi(v: unknown, origin: string, depth = 0): unknown {
     return flattenStrapi({ ...rest, ...(attributes as Record<string, unknown>) }, origin, depth + 1);
   }
   const out: Record<string, unknown> = {};
-  // A link in Blocks text goes where it goes on the site, never to the CMS's own server: only a file's address is made whole.
-  const file = o.type !== 'link';
+  // A link in Blocks text (a `link` node holding its words) goes where it goes on the site, never to the CMS's own
+  // server: only a file's address is made whole. A relative one has no page here to be read from, so it keeps its words.
+  const file = !(o.type === 'link' && Array.isArray(o.children));
   for (const [k, x] of Object.entries(o)) out[k] = file && k === 'url' && typeof x === 'string' && x.startsWith('/') && !x.startsWith('//') ? `${origin}${x}` : flattenStrapi(x, origin, depth + 1);
   return out;
 }

@@ -146,7 +146,7 @@ export const WRITE_SOURCE_ARGS = z
           .array(z.object({ taxonomyId: z.string().min(1).max(60).describe('A grouping of the collection, from its taxonomies.'), path }).strict())
           .max(MAX_MAPPED_VALUES)
           .optional()
-          .describe('Groupings, each read at its path: a term\'s ID or name, a list of them, or the source\'s term objects (by slug, id, name or title). Every term must already be one of the grouping\'s.')
+          .describe('Groupings, each read at its path: a term\'s ID or name, a list of them, or the source\'s term objects (by slug, name or title; never the source\'s own id). Every term must already be one of the grouping\'s.')
       })
       .strict()
       .optional()
