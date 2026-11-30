@@ -172,7 +172,7 @@ const LONE_SHORTCODES = new Set(['gallery', 'video', 'audio', 'playlist', 'embed
  * every other shortcode is removed (the text it wraps stays) and named in the report. A word in square brackets that
  * is no shortcode ("[sic]") stays as written.
  */
-export function readShortcodes(html: string, report: HtmlReport, gallery?: GalleryPictures): string {
+export function readShortcodes(html: string, report: HtmlReport, gallery?: GalleryPictures, budget = { left: MAX_POST_GALLERY_PICTURES }): string {
   if (!html.includes('[')) return html;
   // Names that close somewhere are shortcodes, as are the usual lone ones and plugin names (with _ or -).
   const closing = new Set([...html.matchAll(/\[\/([a-z][a-z0-9_-]{0,40})\]/gi)].map((m) => m[1].toLowerCase()));
@@ -193,8 +193,7 @@ export function readShortcodes(html: string, report: HtmlReport, gallery?: Galle
     report.embedLinks++;
     return `<p><a href="${url}">${url}</a></p>`;
   });
-  // How many more gallery pictures this post may show.
-  const budget = { left: MAX_POST_GALLERY_PICTURES };
+  // How many more gallery pictures this post may show (`budget`, shared by the pieces of one post's text).
   // Attributes never hold a bracket, and each part is either quoted or not, so a shortcode left open is given up on at
   // the next bracket: one pass, whatever the post holds. A gallery's pictures are written in that same pass, so nothing
   // they say (a description with "[audio]" in it) is read as a shortcode.
@@ -725,6 +724,16 @@ export function htmlToRichText(html: string, opts: ReadHtmlOptions, report: Html
       return tableAsParagraphs(b);
     })
   );
+}
+
+/**
+ * A piece of a WordPress post's HTML as htmlToRichText reads it before its markup (#2154): its shortcodes read outside
+ * its code, then, with `paragraphs`, its paragraphs written. Each piece is made ready so once, and the pieces are then
+ * read together with neither.
+ */
+export function wordpressHtml(html: string, report: HtmlReport, gallery: GalleryPictures | undefined, paragraphs: boolean, budget?: { left: number }): string {
+  const read = outsideCode(html, (t) => readShortcodes(t, report, gallery, budget));
+  return paragraphs ? autop(read) : read;
 }
 
 /** `fn` applied to the parts of `html` outside its code (`<pre>` and `<code>`), which stays as written. */

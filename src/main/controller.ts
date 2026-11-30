@@ -92,7 +92,7 @@ import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
 import { createAgentEndpoints, staticExportEndpoints } from './project/agent-endpoints';
 import type { AgentLibrary, AuthorSave } from '@agent/orchestrator';
-import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, selectPlan, type PostImportPlan } from './posts-import/plan';
+import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, selectPlan, widgetPictures, type PostImportPlan } from './posts-import/plan';
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
 import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable } from '@shared/record-table';
 import { csvText } from '@shared/csv';
@@ -5570,7 +5570,7 @@ export class Controller {
         // The posts and pages each picture is shown in, so a picture that can't be added says where it is missing.
         const shownIn = (key: string) => [
           ...plan.posts.filter((p) => p.featured === key || p.body.some((b) => isImageBlock(b) && b.assetId === key)).map((p) => p.title),
-          ...plan.pages.filter((p) => !p.existing && (p.socialImage === key || p.sections.some((x) => x.some((b) => isImageBlock(b) && b.assetId === key)))).map((p) => p.title)
+          ...plan.pages.filter((p) => !p.existing && (p.socialImage === key || p.sections.some((x) => x.some((b) => isImageBlock(b) && b.assetId === key)) || widgetPictures(p).includes(key))).map((p) => p.title)
         ];
         for (const m of plan.media) {
           if (!open()) return closed;
