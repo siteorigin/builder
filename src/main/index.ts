@@ -830,6 +830,15 @@ function registerIpc() {
     const r = await dialog.showOpenDialog(win!, { title, defaultPath, properties: ['openDirectory', 'createDirectory'] });
     return r.canceled ? null : r.filePaths[0];
   });
+  handle('dialogs:chooseTableFile', async () => {
+    const r = await dialog.showOpenDialog(win!, {
+      title: 'Choose a spreadsheet of rows',
+      buttonLabel: 'Read',
+      properties: ['openFile'],
+      filters: [{ name: 'CSV, TSV or Markdown', extensions: ['csv', 'tsv', 'txt', 'md'] }]
+    });
+    return r.canceled || !r.filePaths[0] ? { ok: false } : readTableFile(r.filePaths[0]);
+  });
   handle('dialogs:defaultProjectsFolder', () => suggestedProjectsFolder());
   handle('projects:recents', () => recents(), { anytime: true });
   handle('projects:removeRecent', (dir: string) => removeRecent(dir));

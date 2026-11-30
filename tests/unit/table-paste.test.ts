@@ -1,0 +1,67 @@
+/** Rows pasted or read from a file for a table to import (issue #2193). */
+import { describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { csvFileFormat, MAX_PASTE_CHARS, pasteFormat, readPastedRows } from '@shared/table-paste';
+import { readTableFile } from '../../src/main/text-file';
+
+const rows = (text: string, format?: Parameters<typeof readPastedRows>[1]) => {
+  const r = readPastedRows(text, format);
+  if (!r.ok) throw new Error(r.message);
+  return r.rows;
+};
+
+describe('reading pasted rows', () => {
+  it('reads spreadsheet cells by their tabs, quoted ones whole, and keeps empty trailing cells', () => {
+    expect(pasteFormat('a\tb\n')).toBe('tab');
+    expect(rows('Dish\tPrice\tNote\r\n"Soup\nof the day"\t£5, or £7 large\t\r\n\r\n\t\t\r\n')).toEqual([['Dish', 'Price', 'Note'], ['Soup of the day', '£5, or £7 large', '']]);
+    expect(rows('"Say ""hi"""\tx')).toEqual([['Say "hi"', 'x']]);
+    // A quote a spreadsheet copied as it is never stops the rest being read.
+    expect(rows('"Best" seller\t£5')).toEqual([['"Best" seller', '£5']]);
+  });
+
+  it('takes commas or semicolons only when every row splits alike, so prose stays one column', () => {
+    expect(pasteFormat('Day,Time\nMonday,10:00')).toBe('comma');
+    expect(pasteFormat('Day;Price\nMonday;1,50')).toBe('semicolon');
+    expect(rows('Day,"Time, local"\nMonday,10:00')).toEqual([['Day', 'Time, local'], ['Monday', '10:00']]);
+    expect(rows('Bread, butter and jam\nTea\nCoffee')).toEqual([['Bread, butter and jam'], ['Tea'], ['Coffee']]);
+    expect(rows('One, two')).toEqual([['One, two']]);
+    expect(rows('One, two', 'comma')).toEqual([['One', 'two']]);
+  });
+
+  it('reads a Markdown table without its delimiter line, keeping escaped pipes and marks as words', () => {
+    const table = '| Plan | Price |\n| :--- | ---: |\n| **Basic** | £5 \\| month |\n| Pro |  |';
+    expect(pasteFormat(table)).toBe('markdown');
+    expect(rows(table)).toEqual([['Plan', 'Price'], ['**Basic**', '£5 | month'], ['Pro', '']]);
+  });
+
+  it('says why a file’s rows can’t be read, and stops at the number asked for', () => {
+    expect(readPastedRows('a,"b\nc,d', 'comma')).toMatchObject({ ok: false });
+    expect(readPastedRows('x'.repeat(MAX_PASTE_CHARS + 1))).toMatchObject({ ok: false });
+    const r = readPastedRows('1\n2\n3\n4', 'lines', 2);
+    expect(r.ok && r.rows).toEqual([['1'], ['2']]);
+  });
+
+  it('reads a .csv by the separator its first row shows', () => {
+    expect(csvFileFormat('a;b\n1;2')).toBe('semicolon');
+    expect(csvFileFormat('a,b')).toBe('comma');
+  });
+
+  it('reads a chosen file as UTF-8 or UTF-16, and says why another can’t be read', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'table-file-'));
+    try {
+      const file = (name: string, bytes: string | Buffer) => {
+        writeFileSync(join(dir, name), bytes);
+        return join(dir, name);
+      };
+      expect(await readTableFile(file('a.csv', '﻿Day,Price\n'))).toEqual({ ok: true, name: 'a.csv', text: 'Day,Price\n' });
+      expect(await readTableFile(file('b.txt', Buffer.from('﻿é\tb', 'utf16le')))).toEqual({ ok: true, name: 'b.txt', text: 'é\tb' });
+      expect(await readTableFile(file('c.csv', Buffer.from([0x63, 0xe9, 0x0a])))).toMatchObject({ ok: false, message: expect.stringContaining('UTF-8') });
+      expect(await readTableFile(file('d.csv', 'x'.repeat(MAX_PASTE_CHARS + 1)))).toMatchObject({ ok: false, message: expect.stringContaining('larger than') });
+      expect(await readTableFile(join(dir, 'gone.csv'))).toMatchObject({ ok: false, message: expect.stringContaining('no longer there') });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

@@ -14,7 +14,7 @@ import { catalogueComponent, getTheme, searchCatalogue } from '@catalogue/index'
 import { applyOperations } from '@engine/apply';
 import { EngineError } from '@engine/tree';
 import { normalizePropSchema } from '@engine/schema';
-import { TABLE_LIMITS, editTable, normalizeTable as normalizeWith, type TableEdit } from '@engine/table';
+import { TABLE_LIMITS, editTable, normalizeTable as normalizeWith, tableSeen, type TableEdit } from '@engine/table';
 import { tableCell } from '@engine/values';
 import { cellWords } from '@shared/table-cells';
 import { validateState } from '@engine/validate';
@@ -276,6 +276,95 @@ describe('table edits by ID', () => {
     expect(validateOperation({ type: 'instance.editTable', owner: { kind: 'page', id: 'p' }, nodeId: 'n', prop: 'table', action: 'explode' }).ok).toBe(false);
     expect(validateOperation({ type: 'instance.editTable', owner: { kind: 'page', id: 'p' }, nodeId: 'n', prop: 'table', action: 'insertRow', cells: ['a'] }).ok).toBe(true);
     expect(validateOperation({ type: 'instance.editTable', owner: { kind: 'page', id: 'p' }, nodeId: 'n', prop: 'table', action: 'moveRow', rowId: 'row_1', index: -1 }).ok).toBe(false);
+  });
+});
+
+describe('duplicating and importing rows', () => {
+  const step = (e: TableEdit, from: TableValue = TIMETABLE) => editStep(from, e, 'Table').value;
+  const grid = (t: TableValue) => t.rows.map((r) => t.columns.map((c) => cellWords(r.cells[c.id])));
+  const names = (t: TableValue) => t.columns.map((c) => c.label);
+
+  it('copies a row right after itself, with its own ID and the same cells', () => {
+    const linked: TableValue = { ...TIMETABLE, rows: [{ id: 'row_1', cells: { ...TIMETABLE.rows[0].cells, col_workshop: [{ text: 'Wheel', strong: true }] } }, TIMETABLE.rows[1]] };
+    const r = editStep(linked, { action: 'duplicateRow', rowId: 'row_1' }, 'Table');
+    expect(r.value.rows.map((x) => x.id)).toEqual(['row_1', r.rowId, 'row_2']);
+    expect(r.rowId).not.toBe('row_1');
+    expect(r.value.rows[1].cells).toEqual(r.value.rows[0].cells);
+    const full = { ...TIMETABLE, rows: Array.from({ length: TABLE_LIMITS.rows }, (_, i) => ({ id: `row_${i}`, cells: spanned({ col_day: 'x' }) })) };
+    expect(refused(() => step({ action: 'duplicateRow', rowId: 'row_0' }, full))).toContain(`at most ${TABLE_LIMITS.rows} rows`);
+    expect(refused(() => step({ action: 'duplicateRow', rowId: 'row_gone' }))).toContain('no row has the ID');
+  });
+
+  it('adds rows after its own as plain words, padding short ones and dropping blank cells past the last column', () => {
+    const r = editStep(TIMETABLE, { action: 'importRows', rows: [['Friday', '*Subject to change'], ['*optional*', '[Menu](/missing/)', '5* hotel', '', '']] }, 'Table');
+    expect(r.value.rows.slice(0, 3)).toEqual(TIMETABLE.rows);
+    expect(grid(r.value).slice(3)).toEqual([['Friday', '*Subject to change', ''], ['*optional*', '[Menu](/missing/)', '5* hotel']]);
+    expect(r.value.rows[4].cells.col_day).toEqual([{ text: '*optional*' }]);
+    expect(r.rowId).toBe(r.value.rows[3].id);
+    expect(new Set(r.value.rows.map((x) => x.id)).size).toBe(5);
+  });
+
+  it('adds under headers only when they name the columns in order', () => {
+    const rows = [['Friday', 'Raku', '17:00']];
+    expect(grid(step({ action: 'importRows', rows, headers: ['day', ' Workshop ', 'Start time', ''] }))).toHaveLength(4);
+    expect(refused(() => step({ action: 'importRows', rows, headers: ['Workshop', 'Day', 'Start time'] }))).toContain('choose Replace');
+    expect(refused(() => step({ action: 'importRows', rows: [['a', 'b', 'c', 'd']] }))).toContain('has 4 cells, but the table has 3 columns');
+  });
+
+  it('replaces the rows, keeping the columns unless headers name new ones', () => {
+    const kept = step({ action: 'importRows', mode: 'replace', rows: [['Friday', 'Raku']] });
+    expect(kept.columns).toEqual(TIMETABLE.columns);
+    expect(grid(kept)).toEqual([['Friday', 'Raku', '']]);
+    const aligned: TableValue = { ...TIMETABLE, columns: TIMETABLE.columns.map((c) => (c.id === 'col_time' ? { ...c, align: 'end' as const } : c)) };
+    const named = step({ action: 'importRows', mode: 'replace', headers: ['start time', 'Price'], rows: [['17:00', '£20']] }, aligned);
+    expect(named.columns[0]).toEqual({ id: 'col_time', label: 'start time', align: 'end' });
+    expect(named.columns[1]).toMatchObject({ label: 'Price' });
+    expect(Object.keys(named.rows[0].cells)).toEqual(named.columns.map((c) => c.id));
+    expect(grid(named)).toEqual([['17:00', '£20']]);
+    expect(names(step({ action: 'importRows', mode: 'replace', headers: ['A', 'B', 'C', 'D'], rows: [['1']] }))).toEqual(['A', 'B', 'C', 'D']);
+    expect(refused(() => step({ action: 'importRows', mode: 'replace', headers: ['Day', '', 'Price'], rows: [['1']] }))).toContain('every column needs a name');
+  });
+
+  it('takes nothing when the rows break a limit', () => {
+    const many = (n: number) => Array.from({ length: n }, () => ['x']);
+    expect(refused(() => step({ action: 'importRows', rows: many(TABLE_LIMITS.rows - 2) }))).toContain(`room for ${TABLE_LIMITS.rows - 3} more rows`);
+    expect(step({ action: 'importRows', mode: 'replace', rows: many(TABLE_LIMITS.rows) }).rows).toHaveLength(TABLE_LIMITS.rows);
+    expect(refused(() => step({ action: 'importRows', mode: 'replace', rows: many(TABLE_LIMITS.rows + 1) }))).toContain(`at most ${TABLE_LIMITS.rows} rows`);
+    expect(refused(() => step({ action: 'importRows', mode: 'replace', headers: Array.from({ length: 13 }, (_, i) => `c${i}`), rows: many(1) }))).toContain('at most 12 columns');
+    expect(refused(() => step({ action: 'importRows', rows: [['ok'], ['x'.repeat(TABLE_LIMITS.cell + 1)]] }))).toContain('imported row 2 → Day');
+    expect(refused(() => step({ action: 'importRows', rows: [] }))).toContain('no rows to import');
+  });
+
+  it('refuses rows lined up with a table that has since changed', () => {
+    const rows = [['Friday']];
+    const append = tableSeen(TIMETABLE, 'append');
+    const replace = tableSeen(TIMETABLE, 'replace');
+    const renamed = step({ action: 'renameColumn', columnId: 'col_day', value: 'Date' });
+    const grown = step({ action: 'insertRow', cells: ['Sunday'] });
+    expect(refused(() => step({ action: 'importRows', rows, seen: append }, renamed))).toContain('the table changed');
+    // A row added since is no matter when adding, but replacing would take away a row nobody saw.
+    expect(step({ action: 'importRows', rows, seen: append }, grown).rows).toHaveLength(5);
+    expect(refused(() => step({ action: 'importRows', mode: 'replace', rows, seen: replace }, grown))).toContain('the table changed');
+    expect(step({ action: 'importRows', mode: 'replace', rows, seen: replace }).rows).toHaveLength(1);
+  });
+
+  it('is one operation on the placement, accepted by the schema and told apart in a report', () => {
+    const { s, owner, nodeId } = withTable();
+    const columns = (s.components[(s.pages[owner.id].nodes[nodeId] as InstanceNode).definitionId].properties.table as { default: TableValue }).default.columns;
+    const op = edit(nodeId, owner, { action: 'importRows', mode: 'replace', rows: [columns.map(() => 'a'), columns.map(() => 'b')] });
+    expect(validateOperation(op).ok).toBe(true);
+    expect(validateOperation(edit(nodeId, owner, { action: 'duplicateRow', rowId: 'row_1' })).ok).toBe(true);
+    const r = applyOperations(s, [op]);
+    expect(tableOf(r.state, owner, nodeId).rows).toHaveLength(2);
+    expect(tableOf(r.state, owner, nodeId).columns).toEqual(columns);
+  });
+
+  it('is offered to a selection run as duplicating, not importing', () => {
+    const { s, owner, nodeId } = withTable();
+    const tool = selectionTools(s, { owner, nodeId })!.find((t) => t.name === 'edit_selected_table')!;
+    const actions = (tool.parameters as { properties: { action: { enum: string[] } } }).properties.action.enum;
+    expect(actions).toContain('duplicateRow');
+    expect(actions).not.toContain('importRows');
   });
 });
 

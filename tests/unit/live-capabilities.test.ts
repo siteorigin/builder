@@ -90,6 +90,7 @@ const HOST_ONLY_METHODS = [
   'app.openExternal',
   'dialogs.chooseFolder',
   'dialogs.chooseImages',
+  'dialogs.chooseTableFile',
   'projects.recents',
   'projects.open',
   'projects.close',
