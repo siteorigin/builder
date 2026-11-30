@@ -183,7 +183,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
   // Every post's file and slug first, so a post can link to one read after it.
   const byFile = new Map(read.map((r) => [r.f.rel.toLowerCase(), r.key]));
   // And by its name alone, as a generator's ref names a post from wherever its files are kept (`{{< ref "winter.md" >}}`,
-  // `{% post_url 2019-03-01-winter %}`): only a name one post has.
+  // `{% post_url 2019-03-01-winter %}`): only a name one post has. A bundle's `index.md` is named by its folder.
   const byStem = new Map<string, string | null>();
   for (const r of read) {
     const s = r.f.stem.toLowerCase();
@@ -213,6 +213,9 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     const report = emptyReport();
     const notes: string[] = notUtf8 ? ['It is not saved as UTF-8 text, so some of its letters may have come out wrong. Check its text, or save the file as UTF-8 and import it again.'] : [];
     if (fm.problems.length) notes.push(`Some of its settings could not be read (${fm.problems.slice(0, 3).join('; ')}).`);
+    const templates = readTemplates(fm.body);
+    report.embedLinks += templates.embedLinks;
+    notes.push(...templateNotes(templates));
     const links = linkNotes();
     /** Links named above whose words alone are kept, which the report's count then leaves out. */
     let namedLost = 0;
@@ -235,8 +238,11 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       // Another post of the folder, by its file.
       if (MARKDOWN.test(path)) {
         const segs = segmentsWithin(f.dir, path);
-        const stem = path.split('/').filter((s) => !/^_?index\.(md|markdown)$/i.test(s)).pop()?.replace(MARKDOWN, '').toLowerCase();
-        const post = (segs && byFile.get(segs.join('/').toLowerCase())) || (stem && byStem.get(stem));
+        // A ref is found by its post's name too; any other link by its path alone. A section's `_index.md` is no post.
+        const names = path.split('/').filter(Boolean);
+        if (/^index\.(md|markdown)$/i.test(names.at(-1) ?? '')) names.pop();
+        const stem = templates.refs.has(t) ? names.at(-1)?.replace(MARKDOWN, '').toLowerCase() : undefined;
+        const post = (segs && byFile.get(segs.join('/').toLowerCase())) || (stem && !stem.startsWith('_index') && byStem.get(stem));
         return post ? toPost(post) : gone();
       }
       const page = path.startsWith('/') ? pageLink(path, t, query, section, pages, newTab, links) : null;
@@ -246,7 +252,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       const post = last ? slugs.get(last) : undefined;
       return post ? toPost(post) : gone();
     };
-    let body = fm.body;
+    let body = templates.text;
     let title = text(fm.data.title);
     if (!title) {
       // A file without a title in its settings is titled by its first heading, which then leaves the text.
@@ -264,10 +270,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     let blocks: RichText;
     let unread = false;
     try {
-      const templates = readTemplates(body);
-      report.embedLinks += templates.embedLinks;
-      notes.push(...templateNotes(templates));
-      blocks = htmlToRichText(markdownToHtml(templates.text), { image: (img) => media.key(img.src, f.dir), link }, report);
+      blocks = htmlToRichText(markdownToHtml(body), { image: (img) => media.key(img.src, f.dir), link }, report);
     } catch (e) {
       blocks = [];
       unread = true;

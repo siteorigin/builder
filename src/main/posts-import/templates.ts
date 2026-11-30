@@ -20,6 +20,8 @@ export interface TemplateRead {
   figureLinks: number;
   /** Pictures of figures inside a list, a quote, a table or a paragraph, left out as their words alone. */
   figuresLeftOut: string[];
+  /** The addresses refs became: a post's file, found by its name alone when its path is not the folder's. */
+  refs: Set<string>;
 }
 
 const MAX_NAMED = 20;
@@ -28,30 +30,63 @@ const MAX_TAG = 4000;
 
 /** What a line of code starts with, after any quote and list markers around it. */
 const FENCE = /^((?:[ \t]*(?:>|[-*+](?=[ \t])|\d{1,9}[.)](?=[ \t])))*)[ \t]*(`{3,}|~{3,})(.*)$/;
+/** The quote markers a line starts with. */
+const QUOTES = /^(?:[ \t]*>)*/;
 /** How many quotes a line's markers put it in: a fence closes only in the quote it opened in. */
 const quoteDepth = (markers: string) => (markers.match(/>/g) ?? []).length;
-const HIGHLIGHT_OPEN = /^([ \t]*)(?:\{\{(?:<-?\s*highlight\b((?:"[^"\n]*"|`[^`\n]*`|[^"`\n])*?)\s*-?>|%-?\s*highlight\b((?:"[^"\n]*"|`[^`\n]*`|[^"`\n])*?)\s*-?%)\}\}|\{%-?\s*highlight\b([^%\n]*?)-?%\})/;
-const HIGHLIGHT_CLOSE = /\{\{(?:<-?\s*\/\s*highlight\s*-?>|%-?\s*\/\s*highlight\s*-?%)\}\}|\{%-?\s*endhighlight\s*-?%\}/;
+const LIST_ITEM = /^[ \t]{0,3}(?:[-*+]|\d{1,9}[.)])(?:[ \t]|$)/;
+/** A highlight pair's opening at a line's start, Hugo's or Liquid's, and each one's own closing. */
+const HUGO_HIGHLIGHT = /^([ \t]*)\{\{([<%])-?\s*highlight\b([^\n]*?)([>%])\}\}/;
+const LIQUID_HIGHLIGHT = /^([ \t]*)\{%-?\s*highlight\b([^%\n]*?)-?%\}/;
+const HUGO_HIGHLIGHT_CLOSE = /\{\{([<%])-?\s*\/\s*highlight\s*-?([>%])\}\}/;
+const LIQUID_HIGHLIGHT_CLOSE = /\{%-?\s*endhighlight\s*-?%\}/;
 
 /** Read the template tags of a Markdown post's body. */
 export function readTemplates(md: string): TemplateRead {
-  const read: TemplateRead = { text: '', removed: [], embedLinks: 0, figureLinks: 0, figuresLeftOut: [] };
+  const read: TemplateRead = { text: '', removed: [], embedLinks: 0, figureLinks: 0, figuresLeftOut: [], refs: new Set() };
+  // A post that uses Liquid's tags is read by Liquid, so its `{{ name }}` is a value the site filled in too.
+  const liquid = /\{%-?\s*[a-z]/.test(md);
   const lines = md.split('\n');
   const out: string[] = [];
   let prose: string[] = [];
   const flush = () => {
-    if (prose.length) out.push(inlineTags(prose.join('\n'), read));
+    if (prose.length) out.push(inlineTags(prose.join('\n'), read, liquid));
     prose = [];
   };
   let fence: { run: string; depth: number } | null = null;
+  // Whether a block indented four spaces may start here (after a blank line, outside a list), and whether one has.
+  let blank = true;
+  let inList = false;
+  let indented = false;
+  // A highlight of each kind that found no closing: none after it will either.
+  const unclosed = { hugo: false, liquid: false };
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     const f = FENCE.exec(line);
     if (fence) {
-      out.push(line);
-      if (f && f[2][0] === fence.run[0] && f[2].length >= fence.run.length && !f[3].trim() && quoteDepth(f[1]) === fence.depth) fence = null;
+      // A fence in a quote ends with the quote: at a blank line, or a line outside it.
+      if (fence.depth && quoteDepth(QUOTES.exec(line)![0]) < fence.depth) fence = null;
+      else {
+        out.push(line);
+        if (f && f[2][0] === fence.run[0] && f[2].length >= fence.run.length && !f[3].trim() && quoteDepth(f[1]) === fence.depth) fence = null;
+        continue;
+      }
+    }
+    if (!line.trim()) {
+      blank = true;
+      (indented ? out : prose).push(line);
       continue;
     }
+    if (/^ {4}|^\t/.test(line) && (indented || (blank && !inList))) {
+      flush();
+      indented = true;
+      blank = false;
+      out.push(line);
+      continue;
+    }
+    indented = false;
+    blank = false;
+    if (!/^[ \t]/.test(line)) inList = LIST_ITEM.test(line);
     // A backtick fence's info never holds a backtick.
     if (f && !(f[2][0] === '`' && f[3].includes('`'))) {
       flush();
@@ -59,9 +94,11 @@ export function readTemplates(md: string): TemplateRead {
       out.push(line);
       continue;
     }
-    const open = HIGHLIGHT_OPEN.exec(line);
-    if (open) {
-      const block = highlightBlock(lines, i, open);
+    const hugo = unclosed.hugo ? null : HUGO_HIGHLIGHT.exec(line);
+    const liq = hugo || unclosed.liquid ? null : LIQUID_HIGHLIGHT.exec(line);
+    const open = hugo ?? liq;
+    if (open && (!hugo || (hugo[2] === '<') === (hugo[4] === '>'))) {
+      const block = highlightBlock(lines, i, open, hugo ? HUGO_HIGHLIGHT_CLOSE : LIQUID_HIGHLIGHT_CLOSE, hugo ? hugo[3] : open[2]);
       if (block) {
         flush();
         out.push(block.text);
@@ -69,6 +106,7 @@ export function readTemplates(md: string): TemplateRead {
         if (block.rest.trim()) lines[i--] = block.rest;
         continue;
       }
+      unclosed[hugo ? 'hugo' : 'liquid'] = true;
     }
     prose.push(line);
   }
@@ -81,19 +119,22 @@ export function readTemplates(md: string): TemplateRead {
  * A highlight pair opened on line `at` as a fenced block of code in its language, its code as written; null when it
  * never closes. What follows the closing tag on its line is `rest`.
  */
-function highlightBlock(lines: string[], at: number, open: RegExpExecArray): { text: string; end: number; rest: string } | null {
-  const lang = /^\s*["'`]?([A-Za-z0-9_+#.-]{1,40})/.exec(open[2] ?? open[3] ?? open[4] ?? '')?.[1] ?? '';
+function highlightBlock(lines: string[], at: number, open: RegExpExecArray, closing: RegExp, args: string): { text: string; end: number; rest: string } | null {
+  const lang = /^\s*["'`]?([A-Za-z0-9_+#.-]{1,40})/.exec(args)?.[1] ?? '';
   const code: string[] = [];
   const after = lines[at].slice(open[0].length);
+  let longest = 2;
   for (let k = at; k < lines.length; k++) {
     const line = k === at ? after : lines[k];
-    const close = HIGHLIGHT_CLOSE.exec(line);
+    const close = closing.exec(line);
     const words = close ? line.slice(0, close.index) : line;
     // The line break after the opening tag, and the one before the closing tag, are no part of the code.
     // The code's own `&` stays one: the HTML it becomes reads a character reference in code as the character.
-    if (k > at ? !close || words.trim() : words.trim()) code.push(words.replace(/&/g, '&amp;'));
+    if (k > at ? !close || words.trim() : words.trim()) {
+      code.push(words.replace(/&/g, '&amp;'));
+      for (const run of words.match(/`+/g) ?? []) longest = Math.max(longest, run.length);
+    }
     if (!close) continue;
-    const longest = Math.max(2, ...code.map((l) => Math.max(0, ...(l.match(/`+/g) ?? []).map((r) => r.length))));
     const mark = '`'.repeat(longest + 1);
     const indent = open[1];
     return { text: [`${indent}${mark}${lang}`, ...code, `${indent}${mark}`].join('\n'), end: k, rest: line.slice(close.index + close[0].length) };
@@ -104,38 +145,95 @@ function highlightBlock(lines: string[], at: number, open: RegExpExecArray): { t
 /** Placeholders for text kept as written: never the post's own characters. */
 const KEEP = /\u0004(\d+)\u0004/g;
 
+/** Each pair of `open` and `close` (both global) in `t`, given to `fn` by what is between them; once one never closes, none after it does either. */
+function eachPair(t: string, open: RegExp, close: RegExp, fn: (inner: string, a: RegExpExecArray) => string): string {
+  let out = '';
+  let i = 0;
+  for (;;) {
+    open.lastIndex = i;
+    const a = open.exec(t);
+    if (!a) break;
+    close.lastIndex = a.index + a[0].length;
+    const b = close.exec(t);
+    if (!b) break;
+    out += t.slice(i, a.index) + fn(t.slice(a.index + a[0].length, b.index), a);
+    i = b.index + b[0].length;
+  }
+  return out + t.slice(i);
+}
+
+/** Each code span of a paragraph, kept: a run of backticks to the next run as long, within the paragraph. */
+function keepCode(t: string, keep: (s: string) => string): string {
+  return t
+    .split(/(\n[ \t]*\n)/)
+    .map((part) => {
+      if (!part.includes('`')) return part;
+      const runs = [...part.matchAll(/`+/g)].map((m) => ({ at: m.index, len: m[0].length }));
+      // The runs of each length, in order, and how far through them the search has gone.
+      const byLen = new Map<number, number[]>();
+      runs.forEach((r, k) => {
+        const list = byLen.get(r.len);
+        if (list) list.push(k);
+        else byLen.set(r.len, [k]);
+      });
+      const seen = new Map<number, number>();
+      let out = '';
+      let last = 0;
+      for (let k = 0; k < runs.length; ) {
+        const { at, len } = runs[k];
+        const list = byLen.get(len)!;
+        let p = seen.get(len) ?? 0;
+        while (p < list.length && list[p] <= k) p++;
+        seen.set(len, p);
+        if (p >= list.length) {
+          k++;
+          continue;
+        }
+        const j = list[p];
+        const end = runs[j].at + len;
+        out += part.slice(last, at) + keep(part.slice(at, end));
+        last = end;
+        k = j + 1;
+      }
+      return out + part.slice(last);
+    })
+    .join('');
+}
+
 /** The tags of a run of prose lines. */
-function inlineTags(text: string, read: TemplateRead): string {
+function inlineTags(text: string, read: TemplateRead, liquid: boolean): string {
   if (!/\{[{%]/.test(text)) return text;
   const kept: string[] = [];
   const keep = (s: string) => `\u0004${kept.push(s) - 1}\u0004`;
-  let t = text.replace(/\u0004/g, '');
-  // Code spans, within a paragraph, show their tags as written.
-  t = t.replace(/(?<!`)(`+)(?!`)((?:(?!\n[ \t]*\n)[\s\S]){1,2000}?)(?<!`)\1(?!`)/g, (m) => keep(m));
+  const restore = (s: string): string => s.replace(KEEP, (_m, k: string) => restore(kept[Number(k)]));
+  let t = keepCode(text.replace(/\u0004/g, ''), keep);
   // Liquid's raw text is the post's words as written; a comment is no part of them.
-  t = t.replace(/\{%-?\s*raw\s*-?%\}([\s\S]{0,20000}?)\{%-?\s*endraw\s*-?%\}/g, (_m, inner: string) => keep(inner));
-  t = t.replace(/\{%-?\s*comment\s*-?%\}[\s\S]{0,20000}?\{%-?\s*endcomment\s*-?%\}/g, '');
+  t = eachPair(t, /\{%-?\s*raw\s*-?%\}/g, /\{%-?\s*endraw\s*-?%\}/g, (inner) => keep(inner));
+  t = eachPair(t, /\{%-?\s*comment\s*-?%\}/g, /\{%-?\s*endcomment\s*-?%\}/g, () => '');
   t = t.replace(/\{%-?\s*#[^%]{0,2000}?-?%\}/g, '');
-  // Hugo's comments, and its escaped shortcodes, shown as the shortcode they write (`&lt;` so it is never a tag).
-  t = t.replace(/\{\{\/\*[\s\S]{0,4000}?\*\/\}\}/g, '');
-  t = t.replace(/\{\{([<%])\/\*([\s\S]{0,4000}?)\*\/([>%])\}\}/g, (_m, a: string, inner: string, b: string) => keep(`{{${a === '<' ? '&lt;' : a}${inner}${b === '>' ? '&gt;' : b}}}`));
+  // Hugo's comments, and its escaped shortcodes, shown as the shortcode they write (its `<` escaped, so never a tag).
+  t = eachPair(t, /\{\{\/\*/g, /\*\/\}\}/g, () => '');
+  t = eachPair(t, /\{\{<\/\*/g, /\*\/>\}\}/g, (inner) => keep(`{{\\<${inner}>}}`));
+  t = eachPair(t, /\{\{%\/\*/g, /\*\/%\}\}/g, (inner) => keep(`{{%${inner}%}}`));
   let out = '';
   let i = 0;
   while (i < t.length) {
     const at = t.indexOf('{', i);
     if (at < 0) break;
     out += t.slice(i, at);
-    const tag = readTag(t, at);
+    // An escaped brace is the post's own: Markdown shows it as written.
+    const tag = t[at - 1] === '\\' ? null : readTag(t, at);
     if (!tag) {
       out += '{';
       i = at + 1;
       continue;
     }
-    out += replaceTag(tag, t, at, read);
+    tag.args = restore(tag.args);
+    out += replaceTag(tag, t, at, read, liquid);
     i = tag.end;
   }
   out += t.slice(i);
-  return out.replace(KEEP, (_m, k: string) => kept[Number(k)]);
+  return restore(out);
 }
 
 interface Tag {
@@ -146,7 +244,13 @@ interface Tag {
   end: number;
 }
 
-/** The tag opening at `at`: `{{< … >}}`, `{{% … %}}`, `{% … %}` or `{{ … }}`, quotes in it read as quotes. */
+/** Where a tag's opening is: a tag never holds another. */
+const OPENING = /^\{\{[<%]|^\{%/;
+
+/**
+ * The tag opening at `at`: `{{< … >}}`, `{{% … %}}`, `{% … %}` or `{{ … }}`, quotes in it read as quotes. A tag never
+ * holds another's opening or a blank line, so one left open is given up on there and the text after it is read.
+ */
 function readTag(t: string, at: number): Tag | null {
   const head = /^\{\{([<%])-?\s*|^\{%-?\s*|^\{\{-?\s*/.exec(t.slice(at, at + 8));
   if (!head) return null;
@@ -157,13 +261,15 @@ function readTag(t: string, at: number): Tag | null {
   const limit = Math.min(t.length, at + MAX_TAG);
   for (let j = at + head[0].length; j < limit; j++) {
     const c = t[j];
+    if (c === '\n' && /^\n[ \t]*\n/.test(t.slice(j, j + 40))) return null;
     if (quote) {
       if (c === '\\' && quote === '"') j++;
       else if (c === quote) quote = '';
       continue;
     }
-    // Liquid's output is one line, and a tag never holds another's opening.
+    // Liquid's output is one line.
     if (kind === 'output' && (c === '\n' || c === '{')) return null;
+    if (c === '{' && OPENING.test(t.slice(j, j + 3))) return null;
     if (quotes.includes(c)) quote = c;
     else if (t.startsWith(close, j)) {
       let inner = t.slice(at + head[0].length, j).replace(/-$/, '').trim();
@@ -246,15 +352,18 @@ function refTarget(tag: Tag): string | null {
 }
 
 /** What tag `tag`, at `at` in `t`, becomes. */
-function replaceTag(tag: Tag, t: string, at: number, read: TemplateRead): string {
+function replaceTag(tag: Tag, t: string, at: number, read: TemplateRead, liquid: boolean): string {
   if (tag.kind === 'output') {
     const v = tag.args;
     // The site's own address before a path is the site's root: the path alone says where it goes.
     if (/^site\.(baseurl|url)$/.test(v)) return '';
-    const url = /^(["'])([^"']*)\1\s*\|\s*(?:relative_url|absolute_url)$/.exec(v);
+    // A site address made of a path (Jekyll's relative_url and absolute_url, Eleventy's url) is the path.
+    const url = /^(["'])([^"']*)\1\s*\|\s*(?:relative_url|absolute_url|url)$/.exec(v);
     if (url) return url[2];
-    // A variable of the generator's: no post of its own holds its value. Any other braces are the post's words.
-    if (/^(site|page|layout|include|paginator|jekyll|post|collection)\.[\w.[\]'"-]*(\s*\|[\s\S]*)?$/.test(v)) {
+    // A variable of the generator's: no post of its own holds its value. In a post that uses no Liquid, other braces
+    // are the post's words (Hugo shows `{{ .Params.x }}` in its content as written).
+    const variable = /^[A-Za-z_][\w-]*(?:\.[\w-]+|\[[^\]\n]{0,200}\])*(?:\s*\|[\s\S]*)?$/.test(v);
+    if (variable && (liquid || /^(site|page|layout|include|paginator|jekyll|post|collection)\./.test(v))) {
       note(read, tag);
       return '';
     }
@@ -267,7 +376,10 @@ function replaceTag(tag: Tag, t: string, at: number, read: TemplateRead): string
     }
     if ((tag.kind === 'hugo' && (tag.name === 'ref' || tag.name === 'relref')) || (tag.kind === 'liquid' && (tag.name === 'link' || tag.name === 'post_url'))) {
       const target = refTarget(tag);
-      if (target) return target;
+      if (target) {
+        read.refs.add(target);
+        return target;
+      }
     }
     const url = embedUrl(tag);
     if (url) {
@@ -291,9 +403,10 @@ function figure(tag: Tag, t: string, at: number, read: TemplateRead): string | n
   const alt = named.get('alt') ?? '';
   const caption = [named.get('title'), named.get('caption')].map((s) => s?.trim()).filter(Boolean).join(' — ');
   if (named.get('link')) read.figureLinks++;
-  const lineStart = t.lastIndexOf('\n', at - 1) + 1;
-  const lineEnd = t.indexOf('\n', tag.end);
-  const alone = !t.slice(lineStart, at).trim() && !t.slice(tag.end, lineEnd < 0 ? t.length : lineEnd).trim() && at === lineStart;
+  // On a line of its own: up to three spaces before it, as a paragraph may start, and nothing after it.
+  let start = at;
+  while (start > 0 && at - start < 3 && t[start - 1] === ' ') start--;
+  const alone = (start === 0 || t[start - 1] === '\n') && /^[ \t]*(?:\n|$)/.test(t.slice(tag.end, tag.end + 200));
   if (alone) return `\n<figure><img src="${escapeAttr(src)}" alt="${escapeAttr(alt)}">${caption ? `<figcaption>${escapeText(caption)}</figcaption>` : ''}</figure>\n`;
   if (read.figuresLeftOut.length < MAX_NAMED) read.figuresLeftOut.push(src);
   return escapeText([alt.trim(), caption].filter(Boolean).join(' — '));
