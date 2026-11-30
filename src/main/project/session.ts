@@ -3649,6 +3649,8 @@ export class ProjectSession extends EventEmitter {
       const abs = safeJoin(this.dir, path);
       this.seenOnDisk.delete(abs);
       let theirs = false;
+      /** Saved by someone else since the check above: not a path the next publication would find blocked again. */
+      let raced = false;
       // Checked again once the new file is ready, just before it takes the path: a file that changed since it was
       // looked at (saved by an editor meanwhile, say) is decided again on what is there now.
       const replace = async () => {
@@ -3667,6 +3669,7 @@ export class ProjectSession extends EventEmitter {
         }
         if (there !== null && ours(path, there)) return true;
         theirs = true;
+        raced = true;
         return false;
       };
       let written = false;
@@ -3687,7 +3690,7 @@ export class ProjectSession extends EventEmitter {
         } else delete nextFiles[path];
         this.conflicts.push({ path, reason: 'Generated file was edited outside SiteOrigin Builder. Restore it to resume generation.', kind: 'generated' });
         // Too late for this publication to keep pages from being served as plain HTML for it (above): owed to the next.
-        if (isSourceCode(path) && !pageModules.includes(path) && pageModules.some((m) => !kept.includes(m))) this.lateConflict = true;
+        if (raced && isSourceCode(path) && !pageModules.includes(path) && pageModules.some((m) => !kept.includes(m))) this.lateConflict = true;
         const variant = safeJoin(devRoot, path);
         await fs.rm(variant, { force: true });
         this.seenOnDisk.delete(variant);

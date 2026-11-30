@@ -3364,7 +3364,8 @@ export class Controller {
     // whether every one the app claims is owed a look (#2237): an edit made to one outside the app is named in Project
     // health as soon as it is saved, or the editor window is focused again, never only at the next save.
     let generatedNamed = new Set<string>();
-    let generatedOwed = false;
+    // Watches put back owe a look at every one too: what the ones they replace had been told went with them.
+    let generatedOwed = !!opts.owed;
     let generatedBlind = false;
     const look = async () => {
       if (!current() || this.aiBusy()) return;
@@ -3378,7 +3379,8 @@ export class Controller {
         if (!r.ok && r.message && r.message !== 'Busy') this.send('runtime:status', this.runtimeStatus());
       }
       // Looked at whatever became of the documents' look: generated files are the app's to compare, never to read in.
-      if (!current()) return;
+      // An AI request asked for meanwhile has the project first; what was named waits for the look after it.
+      if (!current() || this.aiBusy()) return;
       const files = generatedNamed;
       const all = generatedOwed || generatedBlind;
       generatedNamed = new Set();
@@ -3406,7 +3408,11 @@ export class Controller {
       if (current() && (named.size || owed || generatedNamed.size || generatedOwed)) lookSoon();
     };
     this.lookAtGenerated = () => {
-      if (current()) onGeneratedChange(null);
+      if (!current()) return;
+      // A watch that ended, or a folder that was not there to watch, is put back once it can be: the full look that
+      // owes covers the generated files too.
+      if ([...this.unwatched].some((rel) => existsSync(join(session.dir, rel)))) this.watchExternalChanges(session, { owed: true, look: true });
+      else onGeneratedChange(null);
     };
     const lookSoon = () => {
       if (this.watchTimer) clearTimeout(this.watchTimer);
@@ -3442,11 +3448,17 @@ export class Controller {
           this.unwatched.add(rel);
           continue;
         }
+        // A file rewritten in place by another program can leave the macOS watch of a whole tree silent: generated
+        // files are followed as the preview's copy follows them (watchStageSources), by the tree watch, which also
+        // looks at each file's stat every few seconds.
         const w = this.watchFolder(session, dir, (_e, f) => {
           // Told of a change without its name: the folder itself (which ends the watch, or comes under its own name),
           // or anything in it.
           if (!f || f === basename(dir)) {
-            if (f === '') unseen();
+            if (f === '') {
+              unseen();
+              this.unwatched.add(rel);
+            }
             if (generated) onGeneratedChange(null);
             if (documents) onChange(null);
             return;
@@ -3456,10 +3468,11 @@ export class Controller {
           if (accept(name)) onChange(`${rel}/${name}`);
           // Anything else is compared only when the app claims it; a folder named stands for every file in it.
           else if (generated) onGeneratedChange(`${rel}/${name}`);
-        });
+        }, generated && process.platform === 'darwin');
         // What it would have told of from now on is not known: looked at in full soon, and at every look after.
         w.on('error', () => {
           unseen();
+          this.unwatched.add(rel);
           if (generated) onGeneratedChange(null);
           if (documents) onChange(null);
         });
