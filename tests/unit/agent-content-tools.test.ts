@@ -129,7 +129,10 @@ describe('search_site_content', () => {
       { collectionId: 'posts', entryId: 'en_news', field: 'excerpt' },
       { collectionId: 'posts', entryId: 'en_news', field: 'body' }
     ]);
-    expect(hits.find((h) => h.label === 'Search description' && h.setting?.kind === 'page')).toMatchObject({ setting: { kind: 'page', pageId: state.site.homePageId, field: 'description' } });
+    // Home shows the site's default description, edited in Site details (#2160); About has a search description of its own.
+    expect(hits.find((h) => h.label === 'Default description' && h.setting)).toMatchObject({ setting: { kind: 'site', field: 'description' } });
+    const about = state.site.pageOrder.find((id) => state.pages[id].route === '/about/');
+    expect(hits.find((h) => h.label === 'Search description' && h.setting?.kind === 'page')).toMatchObject({ setting: { kind: 'page', pageId: about, field: 'description' } });
   });
 
   it('keeps a page of long matches inside one result, going on from the last it returned', async () => {
