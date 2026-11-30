@@ -631,7 +631,9 @@ export function StyleControls({
       const v = inRange(z, 'aspectRatio');
       return parseRatio(v !== undefined && readable(v) ? v : cascadedStyle(tiers, z, 'aspectRatio', readable));
     };
-    const has = (z: Size, keys: string[]) => tiers.some((t) => t.some((l) => [z, 'base' as const].some((sc) => keys.some((k) => l?.[sc]?.[k] !== undefined))));
+    // The rules that can reach a size: in a container width, that width's too.
+    const reach = (z: Size): StyleScope[] => (range ? [z, 'base', range] : [z, 'base']);
+    const has = (z: Size, keys: string[]) => tiers.some((t) => t.some((l) => reach(z).some((sc) => keys.some((k) => l?.[sc]?.[k] !== undefined))));
     // Among the sizes it reaches, one its ratio crops, so the pad has a crop to show.
     const sourceRatio = image?.width && image.height ? image.width / image.height : null;
     const crops = (z: Size) => {
@@ -651,7 +653,7 @@ export function StyleControls({
     const ratio = declaredAt(size) ?? measured;
     const fit = fitAt(size);
     // Custom CSS is written after these properties, so it can set the crop itself.
-    const custom = tiers.some((t) => t.some((l) => [size, 'base' as const].some((sc) => /\b(object-position|object-fit|aspect-ratio)\s*:/i.test(String(l?.[sc]?.customCss ?? '')))));
+    const custom = tiers.some((t) => t.some((l) => reach(size).some((sc) => /\b(object-position|object-fit|aspect-ratio)\s*:/i.test(String(l?.[sc]?.customCss ?? '')))));
     // What shows when nothing is set here: this element's value at this size when only its changes are listed
     // (Edit everywhere), its all-sizes value when a size is being edited, then whatever lies under it.
     // In a container width, what the row shows through there: the point a change to one axis keeps the other of.

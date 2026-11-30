@@ -120,6 +120,25 @@ function boxLayers(walk: Walk, frame: Frame, node: GraphNode): StyleLayer[] {
   return placed ? [...boxLayers(walk, outer!, placed), ...design, ...own] : [...design, ...own];
 }
 
+/** Whether a query container (`containerType: inline-size`) renders around a node, so its container width rules can apply. */
+function inQueryContainer(walk: Walk, frame: Frame, nodeId: string, depth = 0): boolean {
+  if (depth > MAX_DEPTH) return false;
+  const parent = findParent(frame.tree, nodeId);
+  if (!parent) return false;
+  // A design's root renders where its placement sits.
+  if (parent.parentId === null) return !!frame.outer && !!frame.placement && inQueryContainer(walk, frame.outer, frame.placement.id, depth + 1);
+  const node = nodeOf(frame.tree, parent.parentId);
+  if (!node) return false;
+  if (node.kind === 'element') {
+    const styles = cascadeStyles(boxLayers(walk, frame, node));
+    if ((['phone', 'tablet', 'desktop'] as const).some((size) => styles[size]?.containerType === 'inline-size')) return true;
+  }
+  // Content in a placement's slot renders inside whatever the placement's design puts around that slot.
+  const design = node.kind === 'instance' ? inside(walk, frame, node) : null;
+  if (design && Object.values(design.tree.nodes).some((n) => n.kind === 'slot' && n.slot === parent.slot && inQueryContainer(walk, design, n.id, depth + 1))) return true;
+  return inQueryContainer(walk, frame, node.id, depth + 1);
+}
+
 /** Whether the element that renders directly around a node is a grid at any of `sizes`. */
 function parentIsGrid(walk: Walk, frame: Frame, nodeId: string, sizes: ReadonlyArray<'phone' | 'tablet' | 'desktop'>, depth = 0, ranged = false): boolean {
   if (depth > MAX_DEPTH) return false;
@@ -134,9 +153,10 @@ function parentIsGrid(walk: Walk, frame: Frame, nodeId: string, sizes: ReadonlyA
   if (node.kind === 'element') {
     const layers = boxLayers(walk, frame, node);
     const styles = cascadeStyles(layers);
+    if (sizes.some((size) => styles[size]?.layout === 'grid')) return true;
     // Editing a container width: a parent that is a grid in some container width, at some screen size, may be one where
-    // this one's width holds.
-    return sizes.some((size) => styles[size]?.layout === 'grid' || (ranged && CONTAINER_SCOPES.some((c) => styleWinnerInRange(layers, size, c, 'layout')?.value === 'grid')));
+    // this one's width holds. Its container rules apply only inside a query container of its own.
+    return ranged && sizes.some((size) => CONTAINER_SCOPES.some((c) => styleWinnerInRange(layers, size, c, 'layout')?.value === 'grid')) && inQueryContainer(walk, frame, node.id);
   }
   // Repeats and slot outlets render no element of their own.
   if (node.kind === 'repeat' || node.kind === 'slot') return parentIsGrid(walk, frame, node.id, sizes, depth + 1, ranged);

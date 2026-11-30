@@ -19,6 +19,7 @@ import { incomingOrder } from '../../src/renderer/src/lib/insert-drop';
 import { SPACING_HANDLES, beaten, planHandle } from '../../src/renderer/src/lib/spacing-drag';
 import { captureStyle, planStylePaste } from '../../src/renderer/src/lib/style-copy';
 import { containerUnder, stateUnder } from '../../src/renderer/src/lib/style-source';
+import { isGridChild } from '../../src/renderer/src/lib/grid-child';
 import { insertOps } from '../../src/renderer/src/lib/insert-at';
 import { checkSvelteSource } from '../../src/main/codecheck';
 import { documentMarkdown } from '@generator/llms';
@@ -214,6 +215,24 @@ describe('what shows through in a container width the Inspector edits (#2339)', 
     // Within the design's own layer, its narrow hover beats its desktop hover.
     const both = { 'desktop:hover': { background: 'green' }, 'cq-narrow:hover': { background: 'blue' } };
     expect(stateUnder({ prop: 'background', scope: 'cq-narrow', state: 'hover', preview: 'desktop', styles: {}, inherited: both })).toEqual({ value: 'blue', from: 'design' });
+  });
+});
+
+describe('grid item controls in a container width (#2339)', () => {
+  it('count a parent that is a grid in a container width only inside a query container of its own', () => {
+    const site = containerSite();
+    const at = owner(site.s);
+    // The wide column is a grid for a narrow container, over its stack at every size.
+    let s = apply(site.s, [{ type: 'node.setStyle', owner: at, nodeId: 'n_main', scope: 'cq-narrow', property: 'layout', value: 'grid' }]);
+    const card = { owner: at, instancePath: [], nodeId: site.columns.mainCard.id };
+    expect(isGridChild(s, card, 'desktop')).toBe(false);
+    // The column's own container rules read a query container around the column, and the page grid is none.
+    expect(isGridChild(s, card, 'cq-narrow')).toBe(false);
+    s = apply(s, [{ type: 'node.setStyle', owner: at, nodeId: site.columns.grid.id, scope: 'base', property: 'containerType', value: 'inline-size' }]);
+    expect(isGridChild(s, card, 'cq-narrow')).toBe(true);
+    // A stronger stack in the same narrow rule's place never lets the grid show.
+    s = apply(s, [{ type: 'node.setStyle', owner: at, nodeId: 'n_main', scope: 'cq-narrow', property: 'layout', value: 'stack' }]);
+    expect(isGridChild(s, card, 'cq-narrow')).toBe(false);
   });
 });
 
