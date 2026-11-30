@@ -132,6 +132,8 @@ describe('finding a conversation', () => {
     // The title cut from the request is still its beginning, which is what lets the list show the request whole.
     expect(s.title.endsWith('…')).toBe(true);
     expect(cutFromRequest(s)).toBe(true);
+    // A name the author gave is theirs, even when it reads like a cut of the request.
+    expect(cutFromRequest({ ...s, named: true })).toBe(false);
     // A search finds the name shown, not the IDs behind it.
     expect(matchConversation(s, 'protected lanes')!.text).toBe(plain);
     expect(matchConversation(s, 'pg_8swgtvf1')).toBeNull();
@@ -143,6 +145,7 @@ describe('finding a conversation', () => {
     const text = `${mentionToken({ kind: 'collection', collectionId: 'posts', label: 'Policy Briefings' })}…`;
     const s = summarize({ id: 'a', title: autoTitle(plainMentions(text)), createdAt: at, messages: [{ id: '1', role: 'user', text, time: at }] } as Conversation);
     expect(s.title).toBe('@Policy Briefings…');
+    expect(s.prompts).toEqual(['@Policy Briefings…']);
     expect(cutFromRequest(s)).toBe(false);
   });
 
