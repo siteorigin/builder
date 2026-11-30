@@ -14,6 +14,8 @@ import { atomicWrite, safeJoin } from './fsutil';
 export type { EndpointDelete, EndpointWrite };
 
 const MANIFEST_PATH = 'siteorigin/generated-manifest.json';
+/** Where new endpoints are made: deleting one cleans up the folders it leaves empty below it, never the folder itself. */
+const API_FOLDER = 'src/routes/api';
 /** How deep below src/routes the list looks, and how many endpoints it lists at most. */
 const MAX_DEPTH = 12;
 export const MAX_LISTED = 500;
@@ -233,8 +235,8 @@ export async function createEndpoint(dir: string, route: string, language: Endpo
 
 /**
  * Delete an endpoint the author has open, only while it still holds the text whose hash is `expected` (one changed
- * meanwhile is a conflict, and nothing goes), then the folders it leaves empty on the way up to src/routes (kept): a
- * folder with anything else in it stays, as does anything reached through a link.
+ * meanwhile is a conflict, and nothing goes), then the folders below src/routes/api (kept) it leaves empty: a folder
+ * with anything else in it stays, as does anything reached through a link, and an endpoint elsewhere leaves its folders.
  */
 export async function deleteEndpoint(dir: string, file: string, expected: string, fence: (write: () => Promise<void>) => Promise<boolean>): Promise<EndpointDelete> {
   const no = await endpointRefusal(dir, file);
@@ -263,13 +265,15 @@ export async function deleteEndpoint(dir: string, file: string, expected: string
 }
 
 /**
- * The folders above `file` that are now empty, removed from the deepest up and stopping at the first that is not (or
- * is not a plain folder), never src/routes itself. Returns the folders removed, relative to the project.
+ * The folders above `file` below src/routes/api that are now empty, removed from the deepest up and stopping at the
+ * first that is not (or is not a plain folder), never src/routes/api itself. Returns the folders removed, relative to
+ * the project.
  */
 async function removeEmptyFolders(dir: string, file: string): Promise<string[]> {
   const removed: string[] = [];
+  if (!file.startsWith(API_FOLDER + '/')) return removed;
   const parts = file.split('/').slice(0, -1);
-  while (parts.length > 2) {
+  while (parts.length > API_FOLDER.split('/').length) {
     const rel = parts.join('/');
     if (lookPlainFolder(dir, rel) !== 'folder') break;
     try {

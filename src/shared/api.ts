@@ -701,6 +701,11 @@ export type ExportFormat = 'folder' | 'zip';
 export type EditorDestination =
   | { kind: 'form'; owner: OwnerRef; nodeId: string; setting: 'connection' | 'fieldKeys' | 'fieldChoices' | 'formName'; itemId?: string }
   | { kind: 'site'; field: 'name' | 'description' | 'baseUrl' | 'favicon' | 'socialImage' | 'identity' | 'language' | 'privacyConsent' | 'publisherUrl' | 'logo' | 'sameAs' | 'llmsTxt' | 'webmcp' | 'crawlerPolicy' | 'redirects' | 'search' | 'headCode' | 'verification' }
+  /**
+   * A section of Site styles that shows only with Developer mode (or, for Deployment, a site built as a Node.js server):
+   * reached by turning Developer mode on first when it is off (#2141).
+   */
+  | { kind: 'siteSection'; section: 'site-deployment' | 'site-endpoints' }
   /** A page's own setting, shown when the page itself is selected: Search & sharing, Structured data, Page, or Header & footer. */
   | { kind: 'pageSeo'; pageId: string; field: 'title' | 'description' | 'noindex' | 'canonical' | 'socialImage' | 'structuredData' | 'pageTitle' | 'route' | 'draft' | 'showHeader' | 'showFooter' }
   | { kind: 'entry'; collectionId: string; entryId: string; field: 'title' | 'excerpt' | 'seoTitle' | 'seoDescription' | 'canonical' | 'structuredType' | 'body'; picture?: number }
@@ -2243,6 +2248,8 @@ export interface BuilderApi {
     createEndpoint(route: string, language: EndpointLanguage, opening: string): Promise<EndpointWrite>;
     /** Delete an endpoint while it still holds what was read (`hash`), with the folders it leaves empty under src/routes. */
     deleteEndpoint(file: string, hash: string, opening: string): Promise<EndpointDelete>;
+    /** The routes of the project's own endpoints a static website's build would stop at (not always prerendered); with Developer mode off too (#2141). */
+    staticExportEndpoints(opening: string): Promise<{ ok: true; routes: string[]; complete: boolean } | { ok: false; message: string }>;
     /** Send one test request to the project's preview server, calling off any still under way. */
     sendEndpointRequest(req: EndpointRequest, opening: string): Promise<EndpointResponse>;
     /** Call off the test request under way. */

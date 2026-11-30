@@ -112,6 +112,7 @@ const api: BuilderApi = {
     saveEndpoint: invoke('project:saveEndpoint'),
     createEndpoint: invoke('project:createEndpoint'),
     deleteEndpoint: invoke('project:deleteEndpoint'),
+    staticExportEndpoints: invoke('project:staticExportEndpoints'),
     sendEndpointRequest: invoke('project:sendEndpointRequest'),
     stopEndpointRequest: invoke('project:stopEndpointRequest'),
     endpointEnvironment: invoke('project:endpointEnvironment'),

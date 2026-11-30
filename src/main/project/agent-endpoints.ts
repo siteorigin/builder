@@ -76,6 +76,43 @@ export function endpointSyntax(language: EndpointLanguage, text: string): Endpoi
   }
 }
 
+/**
+ * Whether an endpoint is always prerendered: it exports `const prerender = true` at the top level, which is the only way
+ * a +server file is (layouts' options do not reach it). Missing, false, 'auto', anything computed or re-exported, and
+ * text that does not parse all say no, so a static website's export is warned of it (#2141).
+ */
+export function endpointPrerenders(language: EndpointLanguage, text: string): boolean {
+  let body: unknown[];
+  try {
+    if (language === 'js') body = parseModule(text, { ecmaVersion: 'latest', sourceType: 'module' }).body;
+    else {
+      if (/<\/script/i.test(text)) return false;
+      body = (parse(`${scriptOpen(language)}${text}</script>`, { modern: true }).module?.content as { body?: unknown[] } | undefined)?.body ?? [];
+    }
+  } catch {
+    return false;
+  }
+  type Node = { type?: string; declaration?: Node | null; declarations?: Node[]; kind?: string; id?: Node; name?: string; init?: Node | null; value?: unknown; expression?: Node };
+  // `true as const` and `true satisfies boolean` are true too.
+  const literal = (n: Node | null | undefined): unknown => (n?.type === 'TSAsExpression' || n?.type === 'TSSatisfiesExpression' ? literal(n.expression) : n?.type === 'Literal' ? n.value : undefined);
+  return (body as Node[]).some((n) => n.type === 'ExportNamedDeclaration' && n.declaration?.type === 'VariableDeclaration' && n.declaration.kind === 'const' && !!n.declaration.declarations?.some((d) => d.id?.type === 'Identifier' && d.id.name === 'prerender' && literal(d.init) === true));
+}
+
+/**
+ * The routes of the project's own endpoints that a static website cannot build (#2141): every one not always
+ * prerendered (endpointPrerenders), one that cannot be read counted with them. `complete` is false when the list may
+ * be missing some (endpointInventory).
+ */
+export async function staticExportEndpoints(dir: string): Promise<{ routes: string[]; complete: boolean }> {
+  const { endpoints, complete } = await endpointInventory(dir);
+  const routes: string[] = [];
+  for (const ep of endpoints) {
+    const r = await readEndpoint(dir, ep.file);
+    if (!r.ok || !endpointPrerenders(ep.language, r.text)) routes.push(ep.route);
+  }
+  return { routes: [...new Set(routes)], complete };
+}
+
 /** What kind of answer a media type names, from a fixed list: never the endpoint's own words. */
 function mediaType(header: string | undefined): EndpointMediaType | null {
   if (header === undefined) return null;

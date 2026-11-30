@@ -224,7 +224,7 @@ describe('endpoints on disk', () => {
     expect(await createEndpoint(dir, '/api/cart', 'js', open)).toMatchObject({ ok: false, message: expect.stringContaining('(shop)') });
   });
 
-  it('deletes an endpoint while it holds what was read, with the folders it leaves empty up to src/routes (#2141)', async () => {
+  it('deletes an endpoint while it holds what was read, with the folders it leaves empty below src/routes/api (#2141)', async () => {
     const dir = temp();
     const file = 'src/routes/api/posts/latest/+server.ts';
     write(dir, file, 'one');
@@ -240,9 +240,13 @@ describe('endpoints on disk', () => {
     expect(existsSync(join(dir, 'src/routes/api/posts'))).toBe(false);
     expect(existsSync(join(dir, 'src/routes/api/search/+server.js'))).toBe(true);
     expect(await deleteEndpoint(dir, file, endpointHash('one'), open)).toMatchObject({ ok: false, conflict: true, message: expect.stringContaining('removed') });
-    // The last endpoint takes its now-empty folders with it, never src/routes.
-    expect(await deleteEndpoint(dir, 'src/routes/api/search/+server.js', endpointHash('two'), open)).toEqual({ ok: true, removed: ['src/routes/api/search', 'src/routes/api'] });
-    expect(existsSync(join(dir, 'src/routes'))).toBe(true);
+    // The last endpoint takes its now-empty folder with it, never src/routes/api.
+    expect(await deleteEndpoint(dir, 'src/routes/api/search/+server.js', endpointHash('two'), open)).toEqual({ ok: true, removed: ['src/routes/api/search'] });
+    expect(existsSync(join(dir, 'src/routes/api'))).toBe(true);
+    // One outside src/routes/api (in a group of its own) leaves its folders as they are.
+    write(dir, 'src/routes/(shop)/api/cart/+server.ts', 'cart');
+    expect(await deleteEndpoint(dir, 'src/routes/(shop)/api/cart/+server.ts', endpointHash('cart'), open)).toEqual({ ok: true, removed: [] });
+    expect(existsSync(join(dir, 'src/routes/(shop)/api/cart'))).toBe(true);
   });
 
   it('keeps a folder that holds anything else, and deletes nothing that is not the developer’s endpoint or is reached through a link', async () => {

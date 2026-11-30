@@ -1,6 +1,6 @@
 import type { ChatChangeView, EditorDestination, SiteStylesSection } from '@shared/api';
 import type { ElementRef, GraphNode, ProjectState } from '@shared/types';
-import { getState, inspectorFocusRequest, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
+import { getState, inspectorFocusRequest, saveSettings, setState, toast, type InspectorFocus, type PostTextAt } from '../store';
 import { claimDialogFocus, openSection } from '../components/ui';
 import { focusInspector } from './inspector-focus';
 import { isBinding } from '@shared/types';
@@ -90,6 +90,7 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
     requestAnimationFrame(() => openSection(section, { focus }));
     return;
   }
+  if (dest.kind === 'siteSection') return void openSiteSection(dest.section);
   if (dest.kind === 'colors') {
     setState({ modal: null });
     openSiteStyles();
@@ -145,6 +146,41 @@ export function openEditorDestination(dest: EditorDestination, sidebar: Destinat
   // The Inspector of the form takes the request: it opens Content (and a field's row) and focuses the setting once it shows.
   const at = field.itemId ? { itemId: field.itemId, field: field.field } : {};
   setState({ modal: null, selection: ref, rightTab: 'inspect', dockOpen: true, inspectorFocus: inspectorFocusRequest({ opening: snap.workspaceKey, owner, nodeId, prop: field.prop, ...at, label: field.label }) });
+}
+
+/** What each section reached by a `siteSection` destination is called, as its heading in Site styles says. */
+export const SITE_SECTION_NAMES: Record<Extract<EditorDestination, { kind: 'siteSection' }>['section'], string> = { 'site-deployment': 'Deployment', 'site-endpoints': 'API endpoints' };
+
+/**
+ * Whether Site styles shows `section` now (see SiteStyles): API endpoints with Developer mode on, Deployment then or
+ * for a site built as a Node.js server; neither for a guest in someone else's project.
+ */
+export function siteSectionShown(section: Extract<EditorDestination, { kind: 'siteSection' }>['section'], s = getState()): boolean {
+  if (s.remote.phase === 'admitted') return false;
+  if (s.settings?.developerMode) return true;
+  return section === 'site-deployment' && !!s.snapshot && runsOnNode(s.snapshot.state.site);
+}
+
+/**
+ * Open Deployment or API endpoints in Site styles (#2141), turning Developer mode on first when the section shows only
+ * with it. A guest is told the section is the host's; a setting that could not be saved is said, and nothing moves.
+ */
+async function openSiteSection(section: Extract<EditorDestination, { kind: 'siteSection' }>['section']) {
+  const s = getState();
+  if (s.remote.phase === 'admitted') return toast(`${SITE_SECTION_NAMES[section]} is set on the project’s own computer.`, 'info');
+  const opening = s.snapshot?.workspaceKey;
+  if (!siteSectionShown(section, s)) {
+    try {
+      await saveSettings({ developerMode: true });
+    } catch (e) {
+      return toast(`Developer mode could not be turned on: ${(e as Error).message}`, 'error');
+    }
+    // Another project opened while the setting saved: its Site styles is not where this was asked.
+    if (getState().snapshot?.workspaceKey !== opening) return;
+  }
+  setState({ modal: null });
+  openSiteStyles();
+  requestAnimationFrame(() => openSection(section));
 }
 
 /** The sidebar view shown beside a selected element. */

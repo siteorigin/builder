@@ -90,7 +90,7 @@ import { createAgentSources } from './sources/agent';
 import { holdsSecretValue, sourceFingerprint } from '@shared/sources';
 import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
-import { createAgentEndpoints } from './project/agent-endpoints';
+import { createAgentEndpoints, staticExportEndpoints } from './project/agent-endpoints';
 import type { AgentLibrary, AuthorSave } from '@agent/orchestrator';
 import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, selectPlan, type PostImportPlan } from './posts-import/plan';
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
@@ -6052,6 +6052,24 @@ export class Controller {
     if (!current()) return { message: 'No project is open.' };
     if (opts.write && s.readOnly) return { message: s.readOnly.reason };
     return { s };
+  }
+
+  /**
+   * The routes of the project's own endpoints a static website's build would stop at (#2141), for the Export dialog to
+   * warn of before it builds: asked with Developer mode off too, as it says no endpoint's code, and only in the opening
+   * the dialog was shown in. None for a site built as a Node.js server, which answers them.
+   */
+  async staticExportEndpoints(opening: unknown): Promise<{ ok: true; routes: string[]; complete: boolean } | { ok: false; message: string }> {
+    const s = this.session;
+    if (!s || this.closing || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'No project is open.' };
+    if (runsOnNode(s.state.site)) return { ok: true, routes: [], complete: true };
+    try {
+      const found = await staticExportEndpoints(s.dir);
+      if (this.session !== s) return { ok: false, message: 'No project is open.' };
+      return { ok: true, ...found };
+    } catch (e) {
+      return { ok: false, message: (e as Error).message };
+    }
   }
 
   /** The project's own API endpoints, by route. */

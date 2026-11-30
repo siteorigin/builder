@@ -161,6 +161,9 @@ export function guestReaches(dest: EditorDestination, role: GuestRole, state: Pr
     case 'site':
     case 'colors':
       return remoteRightTabs(role).has('styles');
+    // Deployment and API endpoints are the host's: never shown in the remote shell.
+    case 'siteSection':
+      return false;
     case 'pageSeo':
       return role !== 'copy-editor' && Object.hasOwn(state.pages, dest.pageId);
     case 'entry':

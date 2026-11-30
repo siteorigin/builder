@@ -252,6 +252,8 @@ export function destinationLabel(dest: EditorDestination): string {
       return 'Go to form';
     case 'site':
       return { name: 'Go to Site name', description: 'Go to Default description', baseUrl: 'Go to Public URL', favicon: 'Go to site icon', socialImage: 'Go to sharing image', identity: 'Go to Published by', language: 'Go to Languages', privacyConsent: 'Go to Privacy & cookies', publisherUrl: 'Go to publisher’s web address', logo: 'Go to logo', sameAs: 'Go to profiles', llmsTxt: 'Go to AI agents', webmcp: 'Go to WebMCP', crawlerPolicy: 'Go to Crawlers', redirects: 'Go to Redirects', search: 'Go to Site search', headCode: 'Go to Head code', verification: 'Go to Search engine verification' }[dest.field];
+    case 'siteSection':
+      return dest.section === 'site-deployment' ? 'Go to Deployment' : 'Go to API endpoints';
     case 'pageSeo':
       return dest.field === 'structuredData' ? 'Go to Structured data' : dest.field === 'pageTitle' ? 'Go to page title' : dest.field === 'canonical' ? 'Go to canonical URL' : 'Go to Search & sharing';
     case 'entry':

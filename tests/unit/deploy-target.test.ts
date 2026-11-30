@@ -144,10 +144,14 @@ describe('a build that stops at an endpoint', () => {
     expect(explainBuildFailure(starter(), { error: 'Something else broke', logs: ['  - src/routes/api/search'] }).message).not.toContain('Node.js server');
     expect(r.warnings[0]).toContain('export const prerender = true');
     expect(r.details).toContain(r.message);
+    // Each way on leads to where it is fixed, Deployment first (#2141).
+    expect(r.fixes).toEqual([{ kind: 'siteSection', section: 'site-deployment' }, { kind: 'siteSection', section: 'site-endpoints' }]);
   });
 
   it('is any other failure on a Node.js server, which builds them', () => {
-    expect(explainBuildFailure(run(starter(), { type: 'site.update', deployTarget: 'node' }), failed).message).not.toContain('Choose Node.js server');
+    const node = explainBuildFailure(run(starter(), { type: 'site.update', deployTarget: 'node' }), failed);
+    expect(node.message).not.toContain('Choose Node.js server');
+    expect(node.fixes ?? []).not.toContainEqual({ kind: 'siteSection', section: 'site-deployment' });
   });
 });
 

@@ -6,7 +6,7 @@
 import { EventEmitter } from 'node:events';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -101,6 +101,17 @@ describe('the Endpoints panel', () => {
     expect(await c.saveEndpoint('src/routes/+page.svelte', 'x', read.hash, opening)).toMatchObject({ ok: false });
   });
 
+  it('names the endpoints a static website would stop at, with Developer mode off too, and none for a Node.js server (#2141)', async () => {
+    await updateSettings({ developerMode: false });
+    const { c, dir, opening } = await opened();
+    mkdirSync(join(dir, 'src/routes/api/search'), { recursive: true });
+    writeFileSync(join(dir, 'src/routes/api/search/+server.js'), 'export function GET() { return new Response("x"); }');
+    expect(await c.staticExportEndpoints(opening)).toEqual({ ok: true, routes: ['/api/search'], complete: true });
+    expect(await c.staticExportEndpoints('another opening')).toEqual({ ok: false, message: 'No project is open.' });
+    expect((await c.apply({ operations: [{ type: 'site.update', deployTarget: 'node' }] })).ok).toBe(true);
+    expect(await c.staticExportEndpoints(opening)).toEqual({ ok: true, routes: [], complete: true });
+  });
+
   it('deletes an endpoint the author has open, with the folders it leaves empty (#2141)', async () => {
     await updateSettings({ developerMode: false });
     const { c, dir, opening } = await opened();
@@ -111,7 +122,7 @@ describe('the Endpoints panel', () => {
     const read = await c.readEndpoint(file, opening);
     if (!read.ok) throw new Error(read.message);
     expect(await c.deleteEndpoint(file, read.hash, 'another opening')).toEqual({ ok: false, message: 'No project is open.' });
-    expect(await c.deleteEndpoint(file, read.hash, opening)).toEqual({ ok: true, removed: ['src/routes/api/search', 'src/routes/api'] });
+    expect(await c.deleteEndpoint(file, read.hash, opening)).toEqual({ ok: true, removed: ['src/routes/api/search'] });
     expect(existsSync(join(dir, file))).toBe(false);
     expect(await c.listEndpoints(opening)).toEqual({ ok: true, endpoints: [] });
   });
