@@ -374,7 +374,7 @@ describe('a theme section set up on a page (#2148)', () => {
     const unique = applyOperations(s, [detach]);
     const copy = unique.state.components[unique.results[0].definitionId as string];
     expect(copy).toMatchObject({ kind: 'managed', owner: 'project' });
-    expect(copy.tree!.nodes[copy.tree!.rootIds[0]]).toMatchObject({ definitionId: configured.definitionId, props: { heading: 'Tours every Saturday' }, overrides: configured.overrides });
+    expect(copy.tree!.nodes[copy.tree!.rootIds[0]]).toMatchObject({ definitionId: configured.definitionId, props: { heading: 'Tours every Saturday' }, variants: { tone: 'muted' }, overrides: configured.overrides });
     expect(instancesOf(unique.state, def.id)).toHaveLength(1);
   });
 
@@ -384,7 +384,8 @@ describe('a theme section set up on a page (#2148)', () => {
     const s = applyOperations(get(), [{ type: 'instance.setProp', owner: page, nodeId, prop: 'items', value: [{ id: 'q1', question: 'Do you open on Sundays?', answer: 'From ten.' }, { id: 'q2', question: 'Is there parking?', answer: 'Behind the hall.' }] }]).state;
     const made = applyOperations(s, [{ type: 'component.createFromNode', owner: page, nodeId, name: 'Visitor FAQ' }]);
     const def = made.state.components[made.results[0].definitionId as string];
-    const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{ question: string; answer: string }>;
+    const items = (def.tree!.nodes[def.tree!.rootIds[0]] as InstanceNode).props.items as Array<{ id: string; question: string; answer: string }>;
+    expect(new Set(items.map((i) => i.id)).size).toBe(2);
     expect(items.map((i) => [i.question, i.answer])).toEqual([
       ['Do you open on Sundays?', 'From ten.'],
       ['Is there parking?', 'Behind the hall.']

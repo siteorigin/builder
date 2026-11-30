@@ -44,7 +44,7 @@ import {
 } from 'lucide-react';
 import type { CopyOnlyGrant } from '@shared/api';
 import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageValue, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema, StyleScope, StyleState, StyleValue, TextNode } from '@shared/types';
-import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, isEntryBinding, parseStyleScopeKey, styleScopeKey } from '@shared/types';
+import { DIVIDER_ICON, DIVIDER_SHAPES, isBinding, isCollectionLoop, isEntryBinding, isStateRef, parseStyleScopeKey, styleScopeKey } from '@shared/types';
 import { followNote } from '@shared/site-name';
 import { contentHiddenProps } from '@shared/hidden-fields';
 import { isShellPart, showsPart, type ShellPart } from '@shared/page-shell';
@@ -2929,17 +2929,19 @@ function NestedDesign({ state, def, node, placedDef }: { state: ProjectState; de
   const axes = axesOf(placedDef).filter(([, a]) => Object.keys(a.options).length > 1);
   if (!axes.length) return null;
   const chosen = selectedVariants(placedDef, node.variants);
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
   return (
     <Section title="Design" id="design" level={LEVEL} scope="Same in every placement">
       {axes.map(([axisId, axis]) => (
         <Field key={axisId} label={axis.label}>
-          {isBinding(chosen[axisId]) ? (
-            // Chosen by a property of this component: each placement picks it.
+          {typeof chosen[axisId] !== 'string' ? (
+            // Chosen by a property of this component, which each placement picks, or by its UI state (a monthly or
+            // yearly toggle): a fixed choice here would replace it.
             <select className="select" value="" disabled>
-              <option value="">Set by a property</option>
+              <option value="">{isStateRef(chosen[axisId]) ? 'Follows the component’s UI state' : 'Set by a property'}</option>
             </select>
           ) : (
-            <select className="select" value={String(chosen[axisId])} onChange={(e) => void applyOps([{ type: 'instance.setVariant', owner, nodeId: node.id, axis: axisId, variant: e.target.value }], `Change ${axis.label.toLowerCase()} of ${subjectWords(state, refTo(owner, node.id))}`)}>
+            <select className="select" value={String(chosen[axisId])} disabled={readOnly} onChange={(e) => void applyOps([{ type: 'instance.setVariant', owner, nodeId: node.id, axis: axisId, variant: e.target.value }], `Change ${axis.label.toLowerCase()} of ${subjectWords(state, refTo(owner, node.id))}`)}>
               {Object.entries(axis.options).map(([id, v]) => (
                 <option key={id} value={id}>
                   {v.label}
