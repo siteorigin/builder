@@ -2199,16 +2199,21 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
   };
   const thisItem = canStyleItem ? itemName(listItems[itemIndex], itemIndex) : '';
   // A picture the code crops chooses its focus on the picture itself (the selected item's, for a repeated one). The
-  // code's own rules are no style record, so nothing lies under the placement's (see FocusImage.codeBox).
+  // code's own rules are no style record, so nothing lies under the placement's; a release's code always crops its
+  // pictures to a shape of its own, which the canvas measures (see FocusImage.codeBox).
   const devUrl = useDevUrl();
   const pictureOf = codePartImage(def, partId);
-  const codeImage = (below: FocusImage['below']): FocusImage | undefined =>
+  const codeImage = (below: FocusImage['below'], note?: string): FocusImage | undefined =>
     pictureOf
       ? {
-          ...focusImage(state, devUrl, shownImage(state, selection, pictureOf), below, repeated && !itemId ? `Select one ${itemLabel} on the page to see its picture here.` : 'This picture can’t be shown here.'),
-          codeBox: true
+          ...focusImage(state, devUrl, shownImage(state, selection, pictureOf), below, itemList && !itemId ? `Select one ${itemLabel} on the page to see its picture here.` : 'This picture can’t be shown here.'),
+          // A copy Make unique took of a release section keeps the release's code, and its crops.
+          codeBox: def.owner === 'theme' || !!def.provenance?.forkedFrom,
+          ...(note ? { note } : {})
         }
       : undefined;
+  // The picture shown for every item is the selected one's, as the canvas draws it: under its own styles, if any.
+  const itemOwnNote = canStyleItem && countStyles(ownItemStyles) ? `${thisItem} has its own style, so its crop may differ.` : undefined;
   // Style reach, worded as a managed part's is.
   const styleReach = oneItem ? `this ${partName} only` : n === 1 ? `the 1 ${partName}` : `all ${n} ${partName}s`;
   const overrides = countStyles(oneItem ? ownItemStyles : inst.overrides?.[partId]);
@@ -2325,7 +2330,7 @@ function CodePartInspector({ state, selection, tokens }: { state: ProjectState; 
                 allowed={allowed}
                 grouped={partInInteractionGroup(def, partId, inGroupAt(state, owner, inst.id))}
                 tokens={tokens}
-                image={codeImage([])}
+                image={codeImage([], itemOwnNote)}
                 onSet={(property, value, expectedRevision, inState) =>
                   commitOps(
                     [{ type: 'node.setStyle', owner, nodeId: inst.id, partId, ...styleAt(scope, inState), property, value }],

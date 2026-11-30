@@ -325,7 +325,8 @@ export function partStyleControls(def: StyleControlsDef, partId: string): string
   const photoSection = partId === 'root' && release && CODE_PHOTO_SECTIONS.includes(def.componentId ?? '');
   // A release picture is cropped by its own code (object-fit: cover), so it also offers showing the whole picture.
   const fitted = release && image && partId !== 'root' ? after(list, 'aspectRatio', 'objectFit') : list;
-  const cropped = image ? after(fitted, fitted[fitted.indexOf('aspectRatio') + 1] === 'objectFit' ? 'objectFit' : 'aspectRatio', 'objectPosition') : fitted;
+  const ratioAt = fitted.indexOf('aspectRatio');
+  const cropped = image ? after(fitted, ratioAt >= 0 && fitted[ratioAt + 1] === 'objectFit' ? 'objectFit' : 'aspectRatio', 'objectPosition') : fitted;
   return node?.kind === 'element' || photoSection ? after(cropped, 'background', 'backgroundImage') : cropped;
 }
 

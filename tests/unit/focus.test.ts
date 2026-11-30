@@ -416,6 +416,8 @@ describe('the picture a release section\'s part shows', () => {
     ['hero.screenshot', 'media', { $prop: 'image' }],
     ['block.feature', 'image', { $prop: 'image' }],
     ['features.bento', 'cardImage', { $item: 'image' }],
+    // An image field of a group, read optionally (`featured?.image`).
+    ['features.bento', 'featuredImage', { $prop: 'featured', field: 'image' }],
     ['features.alternating', 'rowImage', { $item: 'image' }],
     // Shown through a thumbnail when the picture opens larger: still the item's own picture.
     ['media.gallery', 'image', { $item: 'image' }],
@@ -443,8 +445,21 @@ describe('the picture a release section\'s part shows', () => {
     expect(codePartImage({ ...hero, source: source.replace(tag, tag.replace('<SoImage', '<SoImage src="/x.jpg"')) }, 'media')).toBeNull();
     // A part whose name only starts the hook's (so_o?.mediaFrame) is not that part.
     expect(codePartImage({ ...hero, source: source.replace(tag, tag.replace('so_o?.media', 'so_o?.mediaFrame')) }, 'media')).toBeNull();
+    // Plain text naming the hook places no class; a picture that is the property only one way it goes could be another.
+    expect(codePartImage({ ...hero, source: source.replace(tag, tag.replace(/class=\{[^}]*\}/, 'class="so_o?.media"')) }, 'media')).toBeNull();
+    expect(codePartImage({ ...hero, source: source.replace(tag, tag.replace(/(\{image\}|image=\{image\})/, 'image={so_eager ? image : other}')) }, 'media')).toBeNull();
     // A managed design reads its pictures from its tree instead.
     expect(codePartImage({ ...hero, kind: 'managed' }, 'media')).toBeNull();
+  });
+
+  it('names no item field when another loop gives its items the same name', () => {
+    const gallery = defOf(fresh(), 'media.gallery');
+    const source = gallery.source!;
+    expect(codePartImage(gallery, 'image')).toEqual({ $item: 'image' });
+    // `item` is also another list's row somewhere else in the markup: which list a picture of `item.image` shows can't be told.
+    const shadowed = source.replace(/(<\/section>|<\/div>\s*$)/, '{#each other as item (item.id)}{item.id}{/each}$1');
+    expect(shadowed).not.toBe(source);
+    expect(codePartImage({ ...gallery, source: shadowed }, 'image')).toBeNull();
   });
 
   it('offers Image fit beside the focus on the cropped photography parts', () => {
@@ -455,6 +470,11 @@ describe('the picture a release section\'s part shows', () => {
       expect(offered.indexOf('objectFit'), componentId).toBe(offered.indexOf('aspectRatio') + 1);
       expect(offered.indexOf('objectPosition'), componentId).toBe(offered.indexOf('objectFit') + 1);
     }
+    expect(partStyleControls(defOf(s, 'content.media'), 'media')).toEqual(['aspectRatio', 'objectFit', 'objectPosition', 'radius']);
+    // A picture with no aspect ratio to crop to gains neither, even one that offers a fit.
+    const hero = defOf(s, 'hero.split');
+    const fitOnly = { ...hero.parts.media, styleControls: ['objectFit', 'radius'] };
+    expect(partStyleControls({ ...hero, parts: { ...hero.parts, media: fitOnly } }, 'media')).toEqual(['objectFit', 'radius']);
   });
 
   it('shows a whole gallery photo where the code crops it', () => {
