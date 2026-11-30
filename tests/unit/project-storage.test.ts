@@ -418,6 +418,32 @@ describe('project storage', () => {
     expect((await s.storageInfo()).kept).toEqual({ files: 0, bytes: 0 });
   });
 
+  it('reads a removed document again once it changes, though its size and modified time are as they were', async () => {
+    const { dir, s } = await make();
+    s.settleMs = 0;
+    const pdf = whole(dir, 'brochure', 'pdf', 'document', 'application/pdf');
+    await add(s, [pdf.asset], 'Import document');
+    await remove(s, [pdf.asset], 'Remove document');
+    await site(s, { name: 'Later' }, 'Later edit');
+    const path = join(dir, ASSETS, pdf.file);
+    const when = new Date(Math.floor(Date.now() / 1000) * 1000 - 60 * 60_000);
+    utimesSync(path, when, when);
+    await new Promise((r) => setTimeout(r, 20));
+    expect((await s.storageInfo()).kept).toEqual({ files: 1, bytes: 1000 });
+
+    // Rewritten by another app with other bytes of the same length, its modified time put back: the author's now.
+    writeFileSync(path, Buffer.alloc(1000, 'other'));
+    utimesSync(path, when, when);
+    expect(statSync(path).mtimeMs).toBe(when.getTime());
+    await new Promise((r) => setTimeout(r, 20));
+    const info = await s.storageInfo();
+    expect(info.kept).toEqual({ files: 0, bytes: 0 });
+    expect(info.reclaim).toBeNull();
+    s.historyByteLimit = 1;
+    await s.collectGarbage();
+    expect(has(dir, pdf.file)).toBe(true);
+  });
+
   it('sweeps a removed document the importer wrote once history lets it go, and leaves one whose bytes no longer match its name, or one a text document names', async () => {
     const { dir, s } = await make();
     const pdf = whole(dir, 'brochure', 'pdf', 'document', 'application/pdf');

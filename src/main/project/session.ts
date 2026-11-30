@@ -4895,7 +4895,7 @@ export class ProjectSession extends EventEmitter {
     try {
       if (safeJoin(this.dir, 'static/assets') !== dir || !(await fs.lstat(dir)).isDirectory()) return false;
       const st = await fs.lstat(join(dir, f.name));
-      return st.isFile() && st.ino === f.ino && st.size === f.bytes && st.mtimeMs === f.mtimeMs;
+      return st.isFile() && st.ino === f.ino && st.size === f.bytes && st.mtimeMs === f.mtimeMs && st.ctimeMs === f.ctimeMs;
     } catch {
       return false;
     }
@@ -4909,13 +4909,16 @@ export class ProjectSession extends EventEmitter {
     const stamp = `${f.ino}:${f.bytes}:${f.mtimeMs}:${f.ctimeMs}`;
     const known = this.wholeFiles.get(f.name);
     if (known?.stamp === stamp) return known.own;
+    const started = Date.now();
     const read = await hashFileAt(join(dir, f.name), () => undefined);
     if (typeof read !== 'object') return false;
-    // Only an answer about the very file the inventory saw counts, and is kept.
+    // Only an answer about the very file the inventory saw counts, and is kept only while its stat can be trusted to
+    // change with its bytes (not on a disk that keeps whole seconds, nor while it may still be being written).
     const st = await fs.lstat(join(dir, f.name)).catch(() => null);
     if (!st?.isFile() || `${st.ino}:${st.size}:${st.mtimeMs}:${st.ctimeMs}` !== stamp) return false;
     const own = read.hash.startsWith(f.token);
-    this.wholeFiles.set(f.name, { stamp, own });
+    const exact = await fs.lstat(join(dir, f.name), { bigint: true }).catch(() => null);
+    if (exact && statTrusted(exact, started, this.settleMs)) this.wholeFiles.set(f.name, { stamp, own });
     return own;
   }
   /** wroteWhole's answers, by file name, with the stat of the file each is about. */
@@ -5060,6 +5063,8 @@ export class ProjectSession extends EventEmitter {
     // A document, video or recording the library no longer lists is read for its hash: an author's own file never
     // counts. A sweep leaves one in its grace period unread, as it would leave it in place.
     const wrote = new Set<string>();
+    const names = new Set(files.map((f) => f.name));
+    for (const name of this.wholeFiles.keys()) if (!names.has(name)) this.wholeFiles.delete(name);
     for (const f of files) if (!listed(f) && IMPORTED_WHOLE_RE.test(f.name) && (mode === 'storage' || now - f.mtimeMs >= ASSET_GRACE_MS) && (await this.wroteWhole(dir, f))) wrote.add(f.name);
     const imported = (f: AssetFile) => IMPORTED_ASSET_RE.test(f.name) || wrote.has(f.name);
     const candidates = files.filter((f) => imported(f) && !listed(f));
