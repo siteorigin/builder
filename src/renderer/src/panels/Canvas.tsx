@@ -2,7 +2,7 @@ import './Canvas.css';
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { canvasFoot } from '../lib/canvas-foot';
 import { createPortal } from 'react-dom';
-import { ArrowDown, Repeat, ArrowLeft, ArrowRight, ArrowUp, Ban, BookmarkPlus, Box, Check, ChevronLeft, ChevronRight, CircleHelp, Download, LocateFixed, Component, Copy, Ellipsis, Eye, GripVertical, Image, Layers, LayoutTemplate, Link2, PanelRight, Pencil, Plus, Rows3, Sparkles, Square, Trash2, TriangleAlert, Type, Unlink, Users } from 'lucide-react';
+import { Lock, LockOpen, ArrowDown, Repeat, ArrowLeft, ArrowRight, ArrowUp, Ban, BookmarkPlus, Box, Check, ChevronLeft, ChevronRight, CircleHelp, Download, LocateFixed, Component, Copy, Ellipsis, Eye, GripVertical, Image, Layers, LayoutTemplate, Link2, PanelRight, Pencil, Plus, Rows3, Sparkles, Square, Trash2, TriangleAlert, Type, Unlink, Users } from 'lucide-react';
 import { findParent } from '@engine/tree';
 import { newId } from '@shared/ids';
 import { applyOps, commitOps } from '../store';
@@ -44,6 +44,7 @@ import { NEW_STUDIO, StudioLoads, studioSpec } from '../lib/studio';
 import { titleOnlyPage } from '../lib/page-start';
 import { CHIP_H, chipLeft } from '../lib/chip-place';
 import { askAiAbout, canvasTextLimit, canvasTooLargeReport, leaveLayout, writePageWithAi, canInlineEdit, canInlineEditCode, chromeCodeText, commitCodeText, commitText, dropAsset, dropAssetAt, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, insertHere, liveGroup, moveLayers, moveSelection, planOne, setMode, showsCodeText, showsInlineText, selectOnPage, structuralTarget, takeUnscrolled, ungroupLayers, wrapLayers, inspectElement } from '../lib/actions';
+import { lockCommand, selectionLock } from '../lib/locks';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
 import { wrapItems } from './WrapItems';
 import { styleCopyItems } from './StylePaste';
@@ -2196,6 +2197,7 @@ export function Canvas() {
           ? { owner: ref.owner, instancePath: ref.instancePath.slice(0, -1), nodeId: ref.instancePath[ref.instancePath.length - 1] }
           : null;
     const locked = !t || t.owner.kind === 'shell';
+    const lockCmd = mode === 'edit' ? lockCommand(state, ref) : null;
     const kept = definitionMode ? undefined : placedDefinition(state, t, devMode);
     const sib = siblings(state, t);
     const reorderable = !!sib && sib.count > 1;
@@ -2253,7 +2255,9 @@ export function Canvas() {
               ...(kept ? [{ label: 'Save to personal library', icon: <BookmarkPlus />, onSelect: live(ref, () => saveToLibrary(kept)) }, { label: 'Export component…', icon: <Download />, onSelect: live(ref, () => exportComponentFile(kept)) }] : []),
               ...(locked ? [] : [{ separator: true }, { label: 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: on(deleteSelection) }])
             ]
-          : [])
+          : []),
+        // Lock it against every change, or unlock it (#2404): inside a locked section, that section is unlocked by name.
+        ...(lockCmd ? [{ separator: true }, { label: lockCmd.label, icon: lockCmd.locked ? <LockOpen /> : <Lock />, onSelect: live(ref, () => lockCmd.run()) }] : [])
       ];
     if (trigger) return menu.openAt(trigger, items, `${name} actions`, { focusLast });
     // A right-click on the page: once the chip for the new selection has rendered, its More actions button
@@ -3563,7 +3567,7 @@ export function Canvas() {
   const chipShown = !!firstSel && !!selection;
   // A drag reads and previews the box at the canvas's screen size, so it has no handles while a container width is
   // being edited: that width's value shows wherever the element sits in a container that wide, not where it is dragged.
-  const spaceShown = selBoxes.length > 0 && spaceFor && !!state && !editing && !reorder && !insertDrop && !imageDrop && !resizing && !definitionMode && !snapshot?.aiBusy && !snapshot?.readOnly && !isContainerScope(styleScope);
+  const spaceShown = selBoxes.length > 0 && spaceFor && !!state && !editing && !reorder && !insertDrop && !imageDrop && !resizing && !definitionMode && !snapshot?.aiBusy && !snapshot?.readOnly && !isContainerScope(styleScope) && !selectionLock(state, selection);
   // The canvas's Add buttons (#387), on the box of the selection and of what is hovered, each only on a box the page
   // measured for it (one copy: a repeated item's place would be every item's). Below one section and above the next
   // are one place, drawn once, the selection's first. While a list is open, only its own button is drawn, where it was.
@@ -4451,6 +4455,10 @@ function SelectionChip({ box, frameWidth, name, icon, parent, repeats, repeatsLa
     [] // eslint-disable-line react-hooks/exhaustive-deps
   );
   const t = structuralTarget(selection);
+  const snapState = useStore((s) => s.snapshot?.state);
+  // Locked, or inside a locked section (#2404): the chip says so, and offers its Unlock.
+  const lockCmd = snapState && selection ? lockCommand(snapState, selection) : null;
+  const lock = lockCmd?.locked ? lockCmd : null;
   const top = -CHIP_H - 6;
   const left = chipLeft(box.left, w, frameWidth);
   const parentRef = selection?.instancePath.length ? { owner: selection.owner, instancePath: selection.instancePath.slice(0, -1), nodeId: selection.instancePath[selection.instancePath.length - 1] } : null;
@@ -4573,6 +4581,16 @@ function SelectionChip({ box, frameWidth, name, icon, parent, repeats, repeatsLa
             {!canPrev && <span id={`${whyId}-prev`} hidden>{prevWhy}</span>}
             {!canNext && <span id={`${whyId}-next`} hidden>{nextWhy}</span>}
           </span>
+        </>
+      )}
+      {lock && (
+        // Locked (#2404): said beside its name, with the one change it takes a click away.
+        <>
+          <span className="chip-sep" aria-hidden="true" />
+          <button className={`chip-text locked${compact ? ' icon-only' : ''}`} title={`${lock.label}: locked against changes`} aria-label={`Locked. ${lock.label}`} data-testid="chip-unlock" onClick={() => void lock.run()}>
+            <Lock />
+            {!compact && 'Unlock'}
+          </button>
         </>
       )}
       {(!compact || onReveal || inspectorHidden) && <span className="chip-sep" aria-hidden="true" />}

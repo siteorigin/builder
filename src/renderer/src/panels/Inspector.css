@@ -471,4 +471,9 @@
   .contact-mismatch-pair dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
   .contact-mismatch-pair dd + dt { margin-top: 4px; }
   .contact-mismatch .btn { max-width: 100%; height: auto; min-height: 26px; padding-block: 4px; white-space: normal; text-align: left; }
+  /* Locked (#2404): the way to unlock it above what it is, which shows as it stands and takes no input. */
+  .insp .insp-lock { margin: 10px 14px 0; background: var(--panel-2); }
+  .insp .insp-lock .btn { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; }
+  .insp .insp-lock .btn svg { margin-top: 0; }
+  .insp .insp-locked { opacity: 0.72; }
 }

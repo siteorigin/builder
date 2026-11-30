@@ -41,7 +41,9 @@ import {
   Download,
   Repeat,
   SearchCheck,
-  CheckCheck
+  CheckCheck,
+  Lock,
+  LockOpen
 } from 'lucide-react';
 import type { CopyOnlyGrant } from '@shared/api';
 import type { ComponentDefinition, DividerNode, ElementNode, ElementRef, GraphNode, ImageValue, InstanceNode, LinkValue, ListItem, ListProp, OwnerRef, PageDoc, ProjectState, PropSchema, ResponsiveStyles, ScalarPropSchema, StyleScope, StyleState, StyleValue, TextNode } from '@shared/types';
@@ -79,7 +81,8 @@ import { staticHtmlReason, staticHtmlVerdict, staticPageModule } from '@generato
 import { codePartImage, type UnlinkedButton } from '@generator/checks';
 import { catalogueComponent } from '@catalogue/index';
 import { formFieldSettingsHidden, formFieldsAsSent, formKeyNote, formServiceSetup, isFormDefinition, namesFormFields, offersFormChoices, type FormServiceSetup } from '@shared/form-contract';
-import { anchorCapable, codeImportantProps, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, instancesOf, itemLinkPairs, shellMenus } from '@engine/tree';
+import { anchorCapable, codeImportantProps, displayName, entranceCapable, codeTakesOverrides, designAppear, enclosingRepeatProp, instancesOf, itemLinkPairs, shellMenus } from '@engine/tree';
+import { lockCommand, selectionLock, type SelectionLock } from '../lib/locks';
 import type { TableEdit } from '@engine/table';
 import { stateActionRuns } from '@engine/schema';
 import { inferredRole, placementRole, type InsertRole } from '@engine/insert-role';
@@ -669,17 +672,41 @@ function InspectorBody() {
         <DefinitionOverview state={st} def={editingDef} nested />
       </div>
     );
+  // Locked, or inside a locked section (#2404): what it is shows, unchangeable, under the way to unlock it.
+  const lock = selectionLock(st, selection);
   return (
     <div className="panel-body insp" key={JSON.stringify(selection)}>
-      {definitionMode && selection.instancePath.length === 1 && r.def?.id === definitionMode.definitionId ? (
-        <DefinitionNodeInspector state={st} def={r.def} node={r.node} tokens={tokens} />
-      ) : !selection.instancePath.length && r.node.kind === 'instance' ? (
-        <InstanceInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
-      ) : selection.instancePath.length ? (
-        <PartInspector state={st} selection={selection} tokens={tokens} />
-      ) : (
-        <PrimitiveInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
-      )}
+      {lock && <LockNotice state={st} selection={selection} lock={lock} />}
+      <div className={lock ? 'insp-locked' : 'insp-open'} inert={!!lock || undefined}>
+        {definitionMode && selection.instancePath.length === 1 && r.def?.id === definitionMode.definitionId ? (
+          <DefinitionNodeInspector state={st} def={r.def} node={r.node} tokens={tokens} />
+        ) : !selection.instancePath.length && r.node.kind === 'instance' ? (
+          <InstanceInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
+        ) : selection.instancePath.length ? (
+          <PartInspector state={st} selection={selection} tokens={tokens} />
+        ) : (
+          <PrimitiveInspector state={st} owner={selection.owner} node={r.node} tokens={tokens} selection={selection} />
+        )}
+      </div>
+    </div>
+  );
+}
+
+/** Says the selection is locked (#2404), by its own lock or the section it sits in, with the one change it takes. */
+function LockNotice({ state, selection, lock }: { state: ProjectState; selection: ElementRef; lock: SelectionLock }) {
+  const cmd = lockCommand(state, selection);
+  const name = displayName(state, lock.node);
+  return (
+    <div className="scope-note info blocked-note insp-lock" role="status">
+      <Lock aria-hidden="true" />
+      <span>
+        {lock.own ? 'Locked: it can’t be changed, moved or deleted until it is unlocked.' : `Inside “${name}”, which is locked: nothing in it can be changed until it is unlocked.`}{' '}
+        {cmd?.locked && (
+          <button type="button" className="btn btn-sm insp-inline-btn" onClick={() => void cmd.run()}>
+            <LockOpen aria-hidden="true" /> {lock.own ? 'Unlock' : `Unlock “${name}”`}
+          </button>
+        )}
+      </span>
     </div>
   );
 }
@@ -990,6 +1017,12 @@ function wrapMenu(plan: ReturnType<typeof planLayers>, trail = true): MenuItem[]
     plan?.several ? groupCount(plan.group) : undefined
   );
   return items.length && trail ? [...items, { separator: true }] : items;
+}
+
+/** Lock the selection against every change (#2404); a locked one is unlocked from the notice above its fields. */
+function lockMenu(state: ProjectState, selection: ElementRef | null): MenuItem[] {
+  const cmd = lockCommand(state, selection);
+  return cmd && !cmd.locked ? [{ separator: true }, { label: 'Lock', icon: <Lock />, hint: 'Against changes', onSelect: () => void cmd.run() }] : [];
 }
 
 function groupedItems(plan: ReturnType<typeof planLayers>, title: string, own: MenuItem[], batch: MenuItem[]): MenuItem[] {
@@ -1383,7 +1416,8 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
           ]
         : []),
       { separator: true },
-      ...styleItems
+      ...styleItems,
+      ...lockMenu(state, selection)
     ],
     shell
       ? groupStyle
@@ -2483,7 +2517,7 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
   const items = groupedItems(
     plan,
     title,
-    [...(create ? [{ label: 'Create component…', icon: <Component />, onSelect: () => setState({ modal: { kind: 'create-component', ref: create } }) }, { separator: true }] : []), ...styleItems],
+    [...(create ? [{ label: 'Create component…', icon: <Component />, onSelect: () => setState({ modal: { kind: 'create-component', ref: create } }) }, { separator: true }] : []), ...styleItems, ...lockMenu(state, selection)],
     structural
       ? [
           ...(groupStyle.length ? [...groupStyle, { separator: true }] : []),

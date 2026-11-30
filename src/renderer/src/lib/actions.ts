@@ -51,6 +51,7 @@ import { aiRunning, projectBlock } from './blocked';
 import { copyEditableText, copyEditing, copyGrant } from './copy-only';
 import { contentMode } from './content-mode';
 import { CONTENT_MODE_UNLOCK } from '@shared/content-mode';
+import { saidLocked, selectionLock, structuralLockWhy } from './locks';
 
 export type { InsertSpec, Primitive } from './insert-search';
 
@@ -72,6 +73,8 @@ export function structuralTarget(ref: ElementRef | null, { state }: { state?: Pr
   const b = boundaryOf(st, ref);
   if (b.instancePath.length) return null;
   if (b.owner.kind === 'component' && st.components[b.owner.id]?.tree?.rootIds[0] === b.nodeId) return null;
+  // Locked content (#2404), what sits in it and what holds it stay where they are, as they are.
+  if (structuralLockWhy(st, b)) return null;
   return b;
 }
 
@@ -138,7 +141,7 @@ export async function deleteSelection() {
   const s = getState();
   const t = structuralTarget(s.selection);
   let snap = s.snapshot;
-  if (!t || !snap) return;
+  if (!t || !snap) return void saidLocked(s.selection);
   if (t.owner.kind === 'shell') return toast('The shared header and footer cannot be deleted. Hide either one on a page in its page settings instead.', 'error');
   const opening = snap.workspaceKey;
   const key = [opening, t.owner.kind, t.owner.id, t.nodeId].join('\n');
@@ -234,7 +237,8 @@ export async function deleteSelection() {
 export async function duplicateSelection() {
   const s = getState();
   const t = structuralTarget(s.selection);
-  if (!t || t.owner.kind === 'shell' || !s.snapshot) return;
+  if (!t) return void saidLocked(s.selection);
+  if (t.owner.kind === 'shell' || !s.snapshot) return;
   const r = await applyOps([{ type: 'node.duplicate', owner: t.owner, nodeId: t.nodeId }], editLabel(s.snapshot.state, 'Duplicate', t));
   const id = r?.[0]?.nodeId as string | undefined;
   if (id) setState({ selection: { owner: t.owner, instancePath: [], nodeId: id } });
@@ -269,7 +273,7 @@ export async function detachPlacement(ref: ElementRef | null = getState().select
 export async function moveSelection(dir: -1 | 1) {
   const s = getState();
   const t = structuralTarget(s.selection);
-  if (!t || !s.snapshot) return;
+  if (!t || !s.snapshot) return void saidLocked(s.selection);
   const tree = treeFor(s.snapshot.state, t.owner);
   if (!tree) return;
   const info = findParent(tree, t.nodeId);
@@ -361,6 +365,11 @@ function groupLabel(st: ProjectState, verb: string, g: Group, detail?: string): 
 function lockedGroup(st: ProjectState, g: Group): string | null {
   if (g.owner.kind === 'shell') return 'The shared header and footer cannot be moved, duplicated or deleted here. Hide either one on a page in its page settings instead.';
   if (g.owner.kind === 'component' && g.ids.includes(treeFor(st, g.owner)?.rootIds[0] ?? '')) return 'This is the component itself. Select layers inside it.';
+  // A locked layer (#2404), one inside one, or one holding one.
+  for (const id of g.ids) {
+    const why = structuralLockWhy(st, layerRef(g.owner, id));
+    if (why) return why;
+  }
   return null;
 }
 
@@ -1161,7 +1170,7 @@ export async function commitCodeText(t: CodeTextTarget, text: string | RichText,
 export function canInlineEditCode(t: CodeTextTarget | null | undefined): t is CodeTextTarget {
   const s = getState();
   // A live session's copy editor types on the page only into a page's own text (#1318); the rest is in the Inspector.
-  return !!t && !!s.snapshot && !copyGrant(s.snapshot) && !!codeTextIn(s.snapshot, t);
+  return !!t && !!s.snapshot && !copyGrant(s.snapshot) && !!codeTextIn(s.snapshot, t) && !selectionLock(s.snapshot.state, { owner: t.owner, instancePath: [], nodeId: t.nodeId });
 }
 
 /**
@@ -1189,6 +1198,8 @@ export function canInlineEdit(ref: ElementRef): boolean {
   const s = getState();
   if (!s.snapshot) return false;
   if (copyGrant(s.snapshot)) return !!copyEditing(s.snapshot) && copyEditableText(s.snapshot.state, ref);
+  // Locked content (#2404) is not typed into.
+  if (selectionLock(s.snapshot.state, ref)) return false;
   const target = inlineField(resolveRef(s.snapshot.state, ref).node);
   if (!target) return false;
   if (computedAt(s.snapshot.state, ref, target.value)) return false;

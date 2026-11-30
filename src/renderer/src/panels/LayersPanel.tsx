@@ -1,6 +1,6 @@
 import './LayersPanel.css';
 import { createContext, Fragment, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowUp, ArrowUpDown, BookmarkPlus, Box, Download, ChevronDown, ChevronRight, Columns3, Component, Copy, CornerDownRight, CornerLeftUp, Ellipsis, Eye, EyeOff, FileInput, FileText, Image, LayoutGrid, Link2, Minus, Monitor, PanelBottom, PanelRight, PanelTop, Pencil, Plus, Repeat, Rows3, Shapes, Smartphone, Sparkles, Split, Square, SquareDashed, Tablet, Trash2, Type, Unlink, X, LayoutTemplate } from 'lucide-react';
+import { Lock, LockOpen, ArrowDown, ArrowUp, ArrowUpDown, BookmarkPlus, Box, Download, ChevronDown, ChevronRight, Columns3, Component, Copy, CornerDownRight, CornerLeftUp, Ellipsis, Eye, EyeOff, FileInput, FileText, Image, LayoutGrid, Link2, Minus, Monitor, PanelBottom, PanelRight, PanelTop, Pencil, Plus, Repeat, Rows3, Shapes, Smartphone, Sparkles, Split, Square, SquareDashed, Tablet, Trash2, Type, Unlink, X, LayoutTemplate } from 'lucide-react';
 import type { EditOperation } from '@shared/ops';
 import type { ElementRef, GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types';
 import { refKey, sameRef, slotChildren, slotFallback } from '@shared/types';
@@ -14,6 +14,7 @@ import { MenuTriggers, rovingKeys, Segmented, useMenu, useRovingTabStop, type Me
 import { isImeComposing } from '../lib/ime';
 import { openInsertSearch } from '../lib/insert-focus';
 import { askAiAbout, asPlanned, deleteLayers, deleteSelection, detachable, detachPlacement, duplicateLayers, duplicateSelection, focusSelectedRow, groupCount, inspectElement, liveGroup, moveLayers, moveLayersInto, moveSelection, moveToPage, otherPages, planLayers, selectPage, ungroupLayers, wrapLayers, WRAP_NAMES, type LayersPlan } from '../lib/actions';
+import { lockCommand, structuralLockWhy, treeLocks } from '../lib/locks';
 import { exportComponentFile, placedDefinition, saveToLibrary } from '../lib/saved-components';
 import { withSeparator, wrapItems } from './WrapItems';
 import { copySelection, pasteFromMenu } from '../lib/clipboard';
@@ -614,7 +615,9 @@ export function LayersPanel() {
     const name = partDef && ref.partId ? partDef.parts[ref.partId]?.label ?? ref.partId : isDefRoot ? st.components[ref.owner.id]?.name ?? 'Component' : node ? layerLabel(st, node, ownerDef).label : 'Layer';
     // Shared header and footer rows are shared across pages: they are not moved, duplicated or deleted here.
     // The root of a component being edited is the component itself: it is not moved, copied or deleted here.
-    const editable = topLevel && ref.owner.kind !== 'shell' && !isDefRoot;
+    // A locked layer (#2404), one inside one and one holding one stay where they are, as they are.
+    const editable = topLevel && ref.owner.kind !== 'shell' && !isDefRoot && !structuralLockWhy(st, ref);
+    const lockCmd = lockCommand(st, ref);
     const here = editable && !ref.instancePath.length ? findParent(tree, ref.nodeId) : null;
     // "Move to…": the keyboard and menu equivalent of dragging a layer into another container or slot.
     const destinations = editable && !ref.instancePath.length && node ? moveDestinations(st, tree, ref.owner, [ref.nodeId]) : [];
@@ -678,7 +681,7 @@ export function LayersPanel() {
     const kept = definitionMode ? undefined : placedDefinition(st, ref, !!getState().settings?.developerMode);
     const items = [
       { heading: name },
-      ...(onRename ? [{ label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: onRename }] : []),
+      ...(onRename && !lockCmd?.locked ? [{ label: 'Rename', icon: <Pencil />, shortcut: 'F2', onSelect: onRename }] : []),
       { label: 'Inspect', icon: <PanelRight />, onSelect: () => inspectElement(ref) },
       // Never about a row that has gone while the menu was open: the chat would fall back to editing the whole page.
       { label: 'Edit with AI…', icon: <Sparkles />, shortcut: askAiHint(), onSelect: () => { const now = getState().snapshot?.state; if (now && refExists(now, ref)) askAiAbout(ref); } },
@@ -711,7 +714,9 @@ export function LayersPanel() {
         : // The component being edited everywhere takes a paste inside itself, though it is not copied or removed here.
           isDefRoot
           ? [{ separator: true }, ...copyPasteItems({ copy: null, paste: pasteAfter }), ...slotItems]
-          : [])
+          : []),
+      // Lock it against every change, or unlock it (#2404): inside a locked layer, that layer is unlocked by name.
+      ...(lockCmd ? [{ separator: true }, { label: lockCmd.label, icon: lockCmd.locked ? <LockOpen /> : <Lock />, onSelect: () => void lockCmd.run().then((ok) => ok && announce(`${lockCmd.locked ? 'Unlocked' : 'Locked'} ${name}`)) }] : [])
     ];
     // A row (treeitem) is not a menu button: open at the row and return focus to it, without marking it expanded.
     if (el instanceof HTMLElement && el.getAttribute('role') === 'treeitem') {
@@ -1193,7 +1198,10 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
   // on the canvas, where only this row still finds it.
   const conditions = ownerDef && definitionMode?.definitionId === owner.id ? describeConditions(ownerDef, n) : [];
   const title = [label.full, path.length ? `In ${path.join(' › ')}` : '', custom ? 'Made in this project' : '', sentence(vis.note), ...conditions].filter(Boolean).join('\n');
-  const draggable = owner.kind !== 'shell' && !isDefRoot;
+  // Locked (#2404), inside a locked layer, or holding one: it stays where it is, as it is.
+  const locks = treeLocks(tree);
+  const lockedHere = locks.locked.has(id);
+  const draggable = owner.kind !== 'shell' && !isDefRoot && !lockedHere && !locks.holds.has(id);
   const canToggleHidden = owner.kind !== 'shell' && !isDefRoot && hideable(state, n);
   // What the eye shows; what a click on it changes is planned when it is clicked.
   const eye = canToggleHidden ? eyeFace(vis.own, size) : null;
@@ -1205,6 +1213,7 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
   // Hidden here by its own size setting: the pressed eye carries the sizes, and no separate tag repeats it.
   const eyeTag = !!eye?.pressed && !!sizesTag && !vis.hiddenBy;
   const startRename = () => {
+    if (lockedHere) return;
     cancelRename.current = false;
     renameBase.current = { snap: getState().snapshot, shown: editName, name: n?.name ?? '', ai: aiActivity() };
     setRenaming(true);
@@ -1216,6 +1225,8 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
   const dropMove = (where: Drop['where']): EditOperation[] | null => {
     if (!dragging) return null;
     const moving = dragging.ids;
+    // Nothing is dropped into a locked layer, or anything inside one (#2404).
+    if (where === 'inside' || where === 'first' ? lockedHere : locks.locked.has(findParent(tree, id)?.parentId ?? '')) return null;
     if (where === 'inside' || where === 'first') {
       const slot = n.kind === 'instance' ? intoSlot : undefined;
       const list = n.kind === 'element' ? n.children : n.kind === 'instance' && slot ? slotChildren(n, slot) : n.kind === 'slot' ? slotFallback(n) : [];
@@ -1465,6 +1476,12 @@ function LayerRowBody({ state, owner, tree, id, depth, onMenu, path, parentId, i
         {sizesTag && !renaming && !eyeTag && (
           <span className={`layer-sizes${hidden ? ' here' : ''}`} aria-hidden="true" title={sentence(`hidden ${sizesText(vis.own.hiddenAt)}`)}>
             <SizesTag text={sizesTag} sizes={vis.own.hiddenAt} />
+          </span>
+        )}
+        {n.locked === true && !renaming && (
+          // Locked (#2404): its menu has Unlock.
+          <span className="layer-flag layer-lock" role="img" aria-label="Locked" title="Locked against changes: choose Unlock in its menu to change it">
+            <Lock aria-hidden="true" />
           </span>
         )}
         {conditions.length > 0 && !renaming && (
