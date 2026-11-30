@@ -1,38 +1,206 @@
 /**
  * A WordPress post's search settings as its SEO plugin kept them in the post's meta (#1514): Yoast SEO's first, then
  * Rank Math's, then SEOPress's, field by field. A value written with the plugin's placeholders (`%%title%% %%sep%%
- * %%sitename%%`) is filled in as the plugin filled it; the plugin's stock title is left out, since the post's page
- * shows its title and the site's name without one.
+ * %%sitename%%`) is filled in as the plugin filled it, from what the export holds about the item; the plugin's stock
+ * title is left out, since the post's page shows its title and the site's name without one.
  */
 import { checkCanonicalUrl } from '@shared/seo';
 import { childElements, childText, type XmlElement } from './xml';
 import { decodeEntities } from '@shared/html-entities';
-import type { SourceSeo } from './source';
+import type { SourceSeo, SourceTerm } from './source';
 
 /** The most characters of a search title or description read: the plan shortens what it keeps to the project's limits, and says so. */
 const META_CHARS = 4000;
 
-/**
- * Each plugin's meta keys, in the order they are read, and how it writes a placeholder: `%%title%%` (Yoast, SEOPress),
- * or `%title%` and `%date(F j, Y)%` (Rank Math, whose names are lowercase), so other text with percent signs stays text.
- */
-const PLUGINS = [
-  { title: '_yoast_wpseo_title', description: '_yoast_wpseo_metadesc', canonical: '_yoast_wpseo_canonical', token: /%%([a-z0-9_]+)%%/gi },
-  { title: 'rank_math_title', description: 'rank_math_description', canonical: 'rank_math_canonical_url', token: /%([a-z_]+)(?:\([^()%]*\))?%/g },
-  { title: '_seopress_titles_title', description: '_seopress_titles_desc', canonical: '_seopress_robots_canonical', token: /%%([a-z0-9_]+)%%/gi }
-] as const;
+/** What the export says about an item that a placeholder can stand for. Empty or null: the export doesn't say. */
+export interface SeoItem {
+  title: string;
+  /** The site's name. */
+  site: string;
+  /** The excerpt the author wrote, as plain text. */
+  excerpt: string;
+  /** Its excerpt is held back, as the plugins hold back a password-protected post's. */
+  protected: boolean;
+  categories: SourceTerm[];
+  tags: SourceTerm[];
+  /** The site's categories' slugs by their term IDs, which a primary category is kept as. */
+  categorySlugs: ReadonlyMap<string, string>;
+  /** Those slugs alone: which categories the export lists. */
+  listedSlugs: ReadonlySet<string>;
+  /** The days it was published and last changed (`2019-03-01`). */
+  date: string | null;
+  modified: string | null;
+  /** The author's display name. */
+  author: string;
+  /** The site's language (`en-US`), which dates are written in. */
+  language: string;
+}
 
-/** Placeholders the plugins write, by name: a post's title, the site's name, the separator, and the page number (none on a post's own page). */
-const TITLE_TOKENS = new Set(['title', 'post_title']);
-const SITE_TOKENS = new Set(['sitename', 'sitetitle', 'site_title']);
+/** What a placeholder can stand for, whatever a plugin calls it. */
+type Value = 'title' | 'site' | 'sep' | 'page' | 'excerpt' | 'shortExcerpt' | 'ownExcerpt' | 'categories' | 'category' | 'primary' | 'chosen' | 'tags' | 'tag' | 'date' | 'modified' | 'author';
+
+/** Placeholders all three plugins are read by: a post's title, the site's name, the separator, and the page number (none on a post's own page). */
+const COMMON: Record<string, Value> = { title: 'title', post_title: 'title', sitename: 'site', sitetitle: 'site', site_title: 'site', sep: 'sep', page: 'page' };
+
+/**
+ * Each plugin's meta keys, in the order they are read, how it writes a placeholder: `%%title%%` (Yoast, SEOPress),
+ * or `%title%` and `%date(F j, Y)%` (Rank Math, whose names are lowercase), so other text with percent signs stays text;
+ * and what its own placeholders stand for (a plugin's `category` is every category, or only one).
+ */
+const PLUGINS: ReadonlyArray<{ title: string; description: string; canonical: string; token: RegExp; names: Record<string, Value> }> = [
+  {
+    title: '_yoast_wpseo_title',
+    description: '_yoast_wpseo_metadesc',
+    canonical: '_yoast_wpseo_canonical',
+    token: /%%([a-z0-9_]+)%%/gi,
+    names: { excerpt: 'excerpt', excerpt_only: 'ownExcerpt', category: 'categories', primary_category: 'primary', tag: 'tags', date: 'date', modified: 'modified', name: 'author' }
+  },
+  {
+    title: 'rank_math_title',
+    description: 'rank_math_description',
+    canonical: 'rank_math_canonical_url',
+    token: /%([a-z_]+)(?:\(([^()%]*)\))?%/g,
+    names: { excerpt: 'excerpt', excerpt_only: 'ownExcerpt', category: 'category', categories: 'categories', tag: 'tag', tags: 'tags', date: 'date', modified: 'modified', name: 'author', post_author: 'author' }
+  },
+  {
+    title: '_seopress_titles_title',
+    description: '_seopress_titles_desc',
+    canonical: '_seopress_robots_canonical',
+    token: /%%([a-z0-9_]+)%%/gi,
+    names: { excerpt: 'shortExcerpt', post_excerpt: 'shortExcerpt', post_category: 'chosen', post_tag: 'tag', date: 'date', post_date: 'date', post_modified_date: 'modified', post_author: 'author' }
+  }
+];
 
 /** The separator a plugin puts between a post's title and the site's name unless its settings choose another. */
 const SEPARATOR = '-';
+
+/** The most words SEOPress takes of an excerpt. */
+const SEOPRESS_EXCERPT_WORDS = 50;
+
+/** The longest date format read: a date takes a few letters, and each costs time to write. */
+const FORMAT_CHARS = 60;
 
 /** A meta value as the plugin saved it, trimmed. */
 function metaText(item: XmlElement, key: string): string {
   const m = childElements(item, 'wp:postmeta').find((p) => childText(p, 'wp:meta_key') === key);
   return m ? childText(m, 'wp:meta_value').trim() : '';
+}
+
+/** The item's category the plugin's `key` meta marks as its primary one, if the item is in it. */
+function primaryCategory(item: XmlElement, key: string, about: SeoItem): SourceTerm | undefined {
+  const slug = about.categorySlugs.get(metaText(item, key));
+  return slug ? about.categories.find((c) => c.slug === slug) : undefined;
+}
+
+const ORDINALS = new Intl.PluralRules('en', { type: 'ordinal' });
+
+/** Date formatters by language and shape: making one costs far more than writing with it, and an export asks for many. */
+const FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+
+function dateFormatter(language: string, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${language} ${JSON.stringify(options)}`;
+  let made = FORMATTERS.get(key);
+  if (!made) {
+    const all: Intl.DateTimeFormatOptions = { ...options, timeZone: 'UTC', calendar: 'gregory', numberingSystem: 'latn' };
+    try {
+      made = new Intl.DateTimeFormat([language || 'en-US', 'en-US'], all);
+    } catch {
+      // A language tag that is none.
+      made = new Intl.DateTimeFormat('en-US', all);
+    }
+    // One export has one language and a few shapes: more than that is some other export's.
+    if (FORMATTERS.size >= 32) FORMATTERS.clear();
+    FORMATTERS.set(key, made);
+  }
+  return made;
+}
+
+/**
+ * `day` (`2019-03-01`) in the site's `language`: written out in full, or as a PHP date `format` says. Undefined for a
+ * format that asks for more than the day.
+ */
+function writeDay(day: string, language: string, format: string | undefined): string | undefined {
+  if (format && format.length > FORMAT_CHARS) return undefined;
+  const at = new Date(`${day}T00:00:00Z`);
+  const parts = (options: Intl.DateTimeFormatOptions) => dateFormatter(language, options);
+  const full = parts({ year: 'numeric', month: 'long', day: 'numeric' });
+  if (!format) return full.format(at);
+  const [year, month, date] = day.split('-');
+  /** A name as it reads beside the day, which in some languages is not how it reads alone. */
+  const named = (options: Intl.DateTimeFormatOptions, type: 'month' | 'weekday') => parts({ year: 'numeric', day: 'numeric', ...options }).formatToParts(at).find((p) => p.type === type)?.value ?? '';
+  const english = full.resolvedOptions().locale.startsWith('en');
+  const letters: Record<string, () => string> = {
+    d: () => date,
+    j: () => String(Number(date)),
+    S: () => (english ? ({ one: 'st', two: 'nd', few: 'rd' } as Record<string, string>)[ORDINALS.select(Number(date))] ?? 'th' : ''),
+    D: () => named({ month: 'long', weekday: 'short' }, 'weekday'),
+    l: () => named({ month: 'long', weekday: 'long' }, 'weekday'),
+    m: () => month,
+    n: () => String(Number(month)),
+    M: () => named({ month: 'short' }, 'month'),
+    F: () => named({ month: 'long' }, 'month'),
+    Y: () => year,
+    y: () => year.slice(2)
+  };
+  let out = '';
+  for (const [, escaped, c] of format.matchAll(/\\(.)|(.)/g)) {
+    if (escaped) out += escaped;
+    else if (Object.hasOwn(letters, c)) out += letters[c]();
+    else if (/[a-z]/i.test(c)) return undefined;
+    else out += c;
+  }
+  return out;
+}
+
+/** What `value` is for the item, or undefined when the export doesn't say. */
+function valueOf(value: Value, item: XmlElement, about: SeoItem, format: string | undefined): string | undefined {
+  const excerpt = about.protected ? undefined : about.excerpt;
+  const list = (terms: SourceTerm[]) => terms.map((t) => t.label).join(', ') || undefined;
+  /** The only category, which needs no marking as the primary one. */
+  const only = about.categories.length === 1 ? about.categories[0] : undefined;
+  // Options on a term placeholder (`%categories(limit=1)%`) say which terms to name: never name ones they leave out.
+  if (format !== undefined && (value === 'categories' || value === 'category' || value === 'tags' || value === 'tag')) return undefined;
+  switch (value) {
+    case 'title':
+      return about.title;
+    case 'site':
+      return about.site || undefined;
+    case 'sep':
+      return SEPARATOR;
+    case 'page':
+      return '';
+    // With no excerpt of its own, a plugin makes one from the text by rules of its settings: never a guess here.
+    case 'excerpt':
+      return excerpt || undefined;
+    case 'shortExcerpt':
+      return excerpt?.split(/\s+/).slice(0, SEOPRESS_EXCERPT_WORDS).join(' ') || undefined;
+    case 'ownExcerpt':
+      return excerpt;
+    case 'categories':
+      return list(about.categories);
+    case 'category':
+      return about.categories[0]?.label;
+    case 'primary':
+      return (only ?? primaryCategory(item, '_yoast_wpseo_primary_category', about))?.label;
+    case 'chosen': {
+      // A mark the export can't place (a Posts export lists no categories' IDs) is never guessed past. Where it lists
+      // every category the post is in, a mark naming none of them is stale, and the first stands.
+      const marked = metaText(item, '_seopress_robots_primary_cat');
+      if (!only && /^[1-9]\d*$/.test(marked) && !about.categorySlugs.has(marked) && !about.categories.every((c) => c.slug && about.listedSlugs.has(c.slug))) return undefined;
+      return (only ?? primaryCategory(item, '_seopress_robots_primary_cat', about) ?? about.categories[0])?.label;
+    }
+    case 'tags':
+      return list(about.tags);
+    case 'tag':
+      return about.tags[0]?.label;
+    case 'date':
+    case 'modified': {
+      const day = value === 'date' ? about.date : about.modified;
+      return day ? writeDay(day, about.language, format) : undefined;
+    }
+    case 'author':
+      return about.author || undefined;
+  }
 }
 
 type Filled = { text: string } | { stock: true } | { unknown: string };
@@ -42,17 +210,22 @@ type Filled = { text: string } | { stock: true } | { unknown: string };
  * placeholders filled in; or the placeholder that can't be; or, for a title, `stock` when it is only the post's title
  * and the site's name, as every page here is titled without one of its own.
  */
-function fill(raw: string, token: RegExp, title: string, site: string, isTitle: boolean): Filled {
+function fill(raw: string, plugin: (typeof PLUGINS)[number], item: XmlElement, about: SeoItem, isTitle: boolean): Filled {
   const text = decodeEntities(raw.slice(0, META_CHARS), true);
-  const names = [...text.matchAll(token)].map((m) => m[1].toLowerCase());
-  const unknown = names.find((n) => !TITLE_TOKENS.has(n) && !(SITE_TOKENS.has(n) && site) && n !== 'sep' && n !== 'page');
-  if (unknown) return { unknown };
-  const words = text.replace(token, '').replace(/[\s\-–—|·•:]+/g, '');
-  if (isTitle && !words && names.some((n) => TITLE_TOKENS.has(n)) && names.some((n) => SITE_TOKENS.has(n))) return { stock: true };
-  const filled = text.replace(token, (_m, name: string) => {
-    const n = name.toLowerCase();
-    return TITLE_TOKENS.has(n) ? title : SITE_TOKENS.has(n) ? site : n === 'sep' ? SEPARATOR : '';
-  });
+  const found = new Map<string, string>();
+  const used = new Set<Value>();
+  for (const [whole, name, format] of text.matchAll(plugin.token)) {
+    if (found.has(whole)) continue;
+    const key = name.toLowerCase();
+    const value = Object.hasOwn(plugin.names, key) ? plugin.names[key] : Object.hasOwn(COMMON, key) ? COMMON[key] : undefined;
+    const said = value ? valueOf(value, item, about, format) : undefined;
+    if (!value || said === undefined) return { unknown: key };
+    found.set(whole, said.slice(0, META_CHARS));
+    if (said) used.add(value);
+  }
+  const words = text.replace(plugin.token, '').replace(/[\s\-–—|·•:]+/g, '');
+  if (isTitle && !words && used.has('title') && used.has('site') && [...used].every((v) => v === 'title' || v === 'site' || v === 'sep')) return { stock: true };
+  const filled = text.replace(plugin.token, (whole) => found.get(whole) ?? '');
   // A placeholder used many times never makes more text than a value read.
   return { text: filled.replace(/\s+/g, ' ').trim().slice(0, META_CHARS) };
 }
@@ -84,11 +257,11 @@ function robots(item: XmlElement): { noindex?: boolean; conflict?: true } {
 }
 
 /**
- * The search settings `item`'s SEO plugin gave it, and notes on what was left out. `title` is the post's own, `site`
- * the site's name, and `ownLink` the post's address on the old site, which a canonical address naming it leaves to
+ * The search settings `item`'s SEO plugin gave it, and notes on what was left out. `about` is what the export says of
+ * the item, which fills the plugins' placeholders, and `ownLink` the post's address on the old site, which a canonical address naming it leaves to
  * the new site (each page tells search engines its own).
  */
-export function wordpressSeo(item: XmlElement, title: string, site: string, ownLink: string, siteOrigin: string | undefined): { seo?: SourceSeo; notes: string[] } {
+export function wordpressSeo(item: XmlElement, about: SeoItem, ownLink: string, siteOrigin: string | undefined): { seo?: SourceSeo; notes: string[] } {
   const seo: SourceSeo = {};
   const notes: string[] = [];
   for (const field of ['title', 'description'] as const) {
@@ -97,7 +270,7 @@ export function wordpressSeo(item: XmlElement, title: string, site: string, ownL
     for (const plugin of PLUGINS) {
       const raw = metaText(item, plugin[field]);
       if (!raw) continue;
-      const f = fill(raw, plugin.token, title, site, field === 'title');
+      const f = fill(raw, plugin, item, about, field === 'title');
       if ('stock' in f) break;
       if ('unknown' in f) {
         refused ??= `Its ${what} was left out: it uses the SEO plugin’s “${f.unknown}” placeholder, which the import can’t fill in.`;

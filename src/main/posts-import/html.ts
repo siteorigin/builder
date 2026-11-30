@@ -449,7 +449,8 @@ function parseHtml(html: string, report: HtmlReport, scan?: PostScan, post = fal
       const p = indexOfOpen(['p'], ['li', 'td', 'th', 'blockquote', 'div', 'figure']);
       if (p > 0) popTo(p);
     }
-    const sib = SIBLING_ENDS[tag];
+    // The tag is the export's own word: never a name every object has (`<constructor>`).
+    const sib = Object.hasOwn(SIBLING_ENDS, tag) ? SIBLING_ENDS[tag] : undefined;
     if (sib) {
       const at = indexOfOpen(sib.ends, sib.within);
       if (at > 0) popTo(at);

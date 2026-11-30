@@ -1,6 +1,6 @@
 /** A WordPress import brings each post's search settings from its SEO plugin's meta (#1514). */
 import { afterAll, describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ProjectState } from '@shared/types';
@@ -107,19 +107,15 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
     expect(source.posts.map((p) => p.seo)).toEqual([
       { description: 'All about Oats at Old & Grazing' },
       undefined,
-      { title: 'Growing Rye - Old & Grazing' },
-      { title: 'Spelt', description: 'Rank Math’s own words.' },
+      { title: 'Growing Rye - Old & Grazing', description: 'A short excerpt for Rye.' },
+      { title: 'Spelt', description: 'A short excerpt for Spelt.' },
       { title: 'Ancient Emmer', description: 'Emmer - Old & Grazing' },
-      { title: 'Add a folder to %PATH% for 100% of users' }
+      { title: 'Add a folder to %PATH% for 100% of users', description: 'Updated March 1, 2019' }
     ]);
-    expect(source.posts.map((p) => p.notes)).toEqual([
-      [],
-      [],
-      ['Its search description was left out: it uses the SEO plugin’s “excerpt” placeholder, which the import can’t fill in.'],
-      [],
-      [],
-      ['Its search description was left out: it uses the SEO plugin’s “date” placeholder, which the import can’t fill in.']
-    ]);
+    expect(source.posts.map((p) => p.notes)).toEqual([[], [], [], [], [], []]);
+    const unknown = await read(post(7, 'Teff', meta('_yoast_wpseo_metadesc', 'More at %%sitedesc%%')));
+    expect(unknown.posts[0].seo).toBeUndefined();
+    expect(unknown.posts[0].notes).toEqual(['Its search description was left out: it uses the SEO plugin’s “sitedesc” placeholder, which the import can’t fill in.']);
   });
 
   it('leaves a canonical address naming the post’s own old address to the new page, and says which ones stay on the old site or can’t be used', async () => {
@@ -190,5 +186,114 @@ describe('search settings from a WordPress SEO plugin (#1514)', () => {
     // The update did happen, and left the search settings alone.
     expect(findEntry(updated, id)!.entry.title).toBe('Oats, again');
     expect(findEntry(updated, id)!.entry.seo).toEqual({ title: 'Hand-written' });
+  });
+});
+
+describe('SEO template placeholders filled from the item (#2231)', () => {
+  const category = (slug: string, label: string) => `<category domain="category" nicename="${slug}"><![CDATA[${label}]]></category>`;
+  const tag = (slug: string, label: string) => `<category domain="post_tag" nicename="${slug}"><![CDATA[${label}]]></category>`;
+  const filed = [category('bread', 'Bread'), category('grain', 'Grain'), tag('rye', 'Rye'), tag('oat', 'Oat'), '<dc:creator>ada</dc:creator>', '<wp:post_modified>2020-12-22 09:00:00</wp:post_modified>'].join('');
+  /** An export in `language`, with an author and the categories' term IDs. */
+  function readSite(language: string, ...items: string[]) {
+    const file = wxr(items);
+    const terms = '<wp:category><wp:term_id>3</wp:term_id><wp:category_nicename>bread</wp:category_nicename></wp:category><wp:category><wp:term_id>4</wp:term_id><wp:category_nicename>grain</wp:category_nicename></wp:category>';
+    const author = '<wp:author><wp:author_login>ada</wp:author_login><wp:author_display_name><![CDATA[Ada Lovelace]]></wp:author_display_name></wp:author>';
+    writeFileSync(file, readFileSync(file, 'utf8').replace('<channel>', `<channel><language>${language}</language>${author}${terms}`));
+    return readWordPress(file, {}, undefined, undefined, true);
+  }
+
+  it('fills Yoast’s excerpt, terms, primary category, dates and author', async () => {
+    const source = await readSite(
+      'en-US',
+      post(1, 'Oats', filed, meta('_yoast_wpseo_primary_category', '4'), meta('_yoast_wpseo_title', '%%title%% in %%primary_category%% by %%name%%'), meta('_yoast_wpseo_metadesc', '%%excerpt%% %%category%%; %%tag%%; %%date%%; %%modified%%'))
+    );
+    expect(source.posts[0].seo).toEqual({ title: 'Oats in Grain by Ada Lovelace', description: 'A short excerpt for Oats. Bread, Grain; Rye, Oat; March 1, 2019; December 22, 2020' });
+    expect(source.posts[0].notes).toEqual([]);
+  });
+
+  it('takes the primary category by its ID, else SEOPress the first, and guesses neither from a mark it can’t read', async () => {
+    const source = await readSite(
+      'en-US',
+      post(1, 'Marked', filed, meta('_yoast_wpseo_primary_category', '3'), meta('_yoast_wpseo_metadesc', '%%primary_category%%')),
+      post(2, 'Unmarked', filed, meta('_seopress_titles_desc', '%%post_category%%')),
+      post(3, 'Unlisted', category('rye', 'Rye'), category('spelt', 'Spelt'), meta('_seopress_robots_primary_cat', '99'), meta('_seopress_titles_desc', '%%post_category%%')),
+      post(4, 'Only', category('oats', 'Oats'), meta('_yoast_wpseo_primary_category', '99'), meta('_yoast_wpseo_metadesc', '%%primary_category%%')),
+      post(5, 'Namesakes', category('bread', 'News'), category('grain', 'News'), meta('_yoast_wpseo_primary_category', '4'), meta('_yoast_wpseo_metadesc', '%%primary_category%%: %%category%%'))
+    );
+    expect(source.posts.map((p) => p.seo?.description)).toEqual(['Bread', 'Bread', undefined, 'Oats', 'News: News, News']);
+    expect(source.posts[4].categories.map((c) => c.label)).toEqual(['News']);
+  });
+
+  it('takes SEOPress’s first category past a stale mark where the export lists the post’s categories', async () => {
+    const source = await readSite('en-US', post(1, 'Stale', filed, meta('_seopress_robots_primary_cat', '99'), meta('_seopress_titles_desc', '%%post_category%%')));
+    expect(source.posts[0].seo).toEqual({ description: 'Bread' });
+  });
+
+  it('reads a page whose excerpt holds a tag named like a part of every object', async () => {
+    const page = post(1, 'Odd', meta('_yoast_wpseo_metadesc', '%%excerpt%%'))
+      .replace('<wp:post_type>post</wp:post_type>', '<wp:post_type>page</wp:post_type>')
+      .replace('A short excerpt for Odd.', '<constructor>Odd</constructor> words');
+    const source = await readSite('en-US', page);
+    expect(source.pages![0].seo).toEqual({ description: 'Odd words' });
+  });
+
+  it('never takes the words before a “more” marker for the excerpt a placeholder names', async () => {
+    const item = post(1, 'Teased', meta('_yoast_wpseo_metadesc', '%%excerpt%%'))
+      .replace(/<excerpt:encoded>.*<\/excerpt:encoded>/, '')
+      .replace('<p>Text of Teased.</p>', '<p>Teaser.</p><!--more--><p>Rest.</p>');
+    const source = await read(item);
+    expect([source.posts[0].excerpt, source.posts[0].seo]).toEqual(['Teaser.', undefined]);
+  });
+
+  it('leaves out a Rank Math field with term options or an overlong date format', async () => {
+    const source = await readSite('en-US', post(1, 'Options', filed, meta('rank_math_title', '%categories(limit=1)%'), meta('rank_math_description', `%date(${'F'.repeat(61)})%`)), post(2, 'Longest', meta('rank_math_title', `%date(${'-'.repeat(59)}Y)%`)));
+    expect(source.posts[0].seo).toBeUndefined();
+    expect(source.posts[0].notes).toHaveLength(2);
+    expect(source.posts[1].seo).toEqual({ title: `${'-'.repeat(59)}2019` });
+  });
+
+  it('gives Rank Math’s singular placeholders the first term, and writes a date as its format and the site’s language say', async () => {
+    const source = await readSite(
+      'en-US',
+      post(1, 'Rye', filed, meta('rank_math_title', '%category% %tag% %post_author% %date(Y-m-d)%'), meta('rank_math_description', '%categories%; %tags%; %date(D jS M y n)%; %modified(l, n/d \\a\\t F, jS)%'))
+    );
+    expect(source.posts[0].seo).toEqual({ title: 'Bread Rye Ada Lovelace 2019-03-01', description: 'Bread, Grain; Rye, Oat; Fri 1st Mar 19 3; Tuesday, 12/22 at December, 22nd' });
+    const french = await readSite('fr-FR', post(1, 'Seigle', meta('rank_math_title', '%date(j F Y)%'), meta('rank_math_description', 'Publié le %date%')));
+    expect(french.posts[0].seo).toEqual({ title: '1 mars 2019', description: 'Publié le 1 mars 2019' });
+  });
+
+  it('fills SEOPress’s placeholders on a page, with one category and tag and at most 50 words of excerpt', async () => {
+    const words = Array.from({ length: 60 }, (_, i) => `w${i}`).join(' ');
+    const page = post(1, 'About', filed, meta('_seopress_robots_primary_cat', '4'), meta('_seopress_titles_title', '%%post_category%% %%post_tag%% %%post_author%% %%post_date%% %%post_modified_date%%'), meta('_seopress_titles_desc', '%%post_excerpt%%'))
+      .replace('<wp:post_type>post</wp:post_type>', '<wp:post_type>page</wp:post_type>')
+      .replace('A short excerpt for About.', words);
+    const source = await readSite('en-US', page);
+    expect(source.pages![0].seo).toEqual({ title: 'Grain Rye Ada Lovelace March 1, 2019 December 22, 2020', description: words.split(' ').slice(0, 50).join(' ') });
+  });
+
+  it('leaves out a field whose value the export doesn’t say, never guessing it', async () => {
+    const bare = (id: number, ...metas: string[]) => post(id, 'Bare', ...metas).replace(/<excerpt:encoded>.*<\/excerpt:encoded>/, '');
+    const unfilled = ['%%excerpt%%', '%%category%%', '%%tag%%', '%%name%%', '%%modified%%'];
+    const source = await readSite(
+      'en-US',
+      ...unfilled.map((token, i) => bare(i + 1, '<dc:creator>nobody</dc:creator>', meta('_yoast_wpseo_metadesc', token))),
+      post(6, 'Two', filed, meta('_yoast_wpseo_metadesc', '%%primary_category%%')),
+      post(7, 'Time', meta('rank_math_description', '%date(H:i)%')),
+      post(8, 'Locked', '<wp:post_password>secret</wp:post_password>', meta('_yoast_wpseo_metadesc', '%%excerpt%%'))
+    );
+    expect(source.posts.map((p) => p.seo)).toEqual(Array(8).fill(undefined));
+    expect(source.posts.map((p) => p.notes.length)).toEqual(Array(8).fill(1));
+  });
+
+  it('names a post’s only category, and Uncategorized, and takes an empty excerpt_only as nothing', async () => {
+    const source = await readSite(
+      'en-US',
+      post(1, 'One', category('uncategorized', 'Uncategorized'), meta('_yoast_wpseo_title', '%%title%% %%sep%% %%sitename%% %%primary_category%%'), meta('_yoast_wpseo_metadesc', 'All about %%title%%. %%excerpt_only%%')).replace(/<excerpt:encoded>.*<\/excerpt:encoded>/, ''),
+      post(2, 'Stock', meta('_yoast_wpseo_title', '%%title%% %%sep%% %%sitename%% %%excerpt_only%%')).replace(/<excerpt:encoded>.*<\/excerpt:encoded>/, ''),
+      post(3, 'Own', meta('_yoast_wpseo_metadesc', '%%excerpt_only%%'))
+    );
+    expect(source.posts.map((p) => p.seo)).toEqual([{ title: 'One - Old & Grazing Uncategorized', description: 'All about One.' }, undefined, { description: 'A short excerpt for Own.' }]);
+    expect(source.posts.map((p) => p.notes)).toEqual([[], [], []]);
+    expect(source.posts[0].categories).toEqual([]);
   });
 });
