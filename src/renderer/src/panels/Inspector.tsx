@@ -2925,23 +2925,27 @@ function designTag(def: ComponentDefinition, node: GraphNode): { source: 'design
  * section made into a component keeps the choices it was placed with, and changes them here (#2148).
  */
 function NestedDesign({ state, def, node, placedDef }: { state: ProjectState; def: ComponentDefinition; node: InstanceNode; placedDef: ComponentDefinition }) {
+  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  // The project as these choices were read from it: a change made only to it, so a choice that has since come to follow
+  // a property or the component's UI state (a Redo, another window's edit) is never replaced unseen.
+  const revision = useStore((s) => s.snapshot?.revision);
   const owner: OwnerRef = { kind: 'component', id: def.id };
   const axes = axesOf(placedDef).filter(([, a]) => Object.keys(a.options).length > 1);
   if (!axes.length) return null;
   const chosen = selectedVariants(placedDef, node.variants);
-  const readOnly = useStore((s) => !!s.snapshot?.readOnly);
+  const followed = (v: unknown) => (isStateRef(v) ? 'Follows the component’s UI state' : isBinding(v) && '$item' in v ? 'Set by each list item' : 'Set by a property');
   return (
     <Section title="Design" id="design" level={LEVEL} scope="Same in every placement">
       {axes.map(([axisId, axis]) => (
         <Field key={axisId} label={axis.label}>
           {typeof chosen[axisId] !== 'string' ? (
-            // Chosen by a property of this component, which each placement picks, or by its UI state (a monthly or
-            // yearly toggle): a fixed choice here would replace it.
+            // Chosen by a property of this component, which each placement picks, by a list item, or by its UI state (a
+            // monthly or yearly toggle): a fixed choice here would replace it.
             <select className="select" value="" disabled>
-              <option value="">{isStateRef(chosen[axisId]) ? 'Follows the component’s UI state' : 'Set by a property'}</option>
+              <option value="">{followed(chosen[axisId])}</option>
             </select>
           ) : (
-            <select className="select" value={String(chosen[axisId])} disabled={readOnly} onChange={(e) => void applyOps([{ type: 'instance.setVariant', owner, nodeId: node.id, axis: axisId, variant: e.target.value }], `Change ${axis.label.toLowerCase()} of ${subjectWords(state, refTo(owner, node.id))}`)}>
+            <select className="select" value={String(chosen[axisId])} disabled={readOnly} onChange={(e) => void applyOps([{ type: 'instance.setVariant', owner, nodeId: node.id, axis: axisId, variant: e.target.value }], `Change ${axis.label.toLowerCase()} of ${subjectWords(state, refTo(owner, node.id))}`, undefined, revision)}>
               {Object.entries(axis.options).map(([id, v]) => (
                 <option key={id} value={id}>
                   {v.label}

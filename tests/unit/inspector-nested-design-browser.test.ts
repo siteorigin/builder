@@ -35,7 +35,9 @@ const ENTRY = [
   // An edit as the editor sees it: the project that changed arrives first, with the view kept to what it still has
   // (App.tsx, project:changed), and then the answer.
   // `window.delivery` turns the two around, or holds the answer back until `window.answer()`.
-  'window.engineApply = async ({ operations }) => {',
+  'window.engineApply = async (batch) => {',
+  '  const { operations } = batch;',
+  '  window.lastBatch = batch;',
   "  const r = applyOperations(useStore.getState().snapshot.state, operations);",
   "  const publish = () => { const s = useStore.getState(); flushSync(() => useStore.setState({ snapshot: { ...s.snapshot, revision: 2, state: r.state }, ...keepViewValid(r.state, s) })); };",
   "  if (window.delivery === 'reply-first') setTimeout(publish, 50);",
@@ -149,6 +151,8 @@ describe.skipIf(!browserInstalled)('the design choices of a section made into a 
     expect(await tone().isEnabled()).toBe(true);
     await tone().selectOption('muted');
     await expect.poll(toneNow).toBe('muted');
+    // Made only to the project the choice was read from (revision 1 here), so a later change to it is never replaced.
+    expect(await page.evaluate(() => (globalThis as unknown as { lastBatch: { expectedRevision?: number } }).lastBatch.expectedRevision)).toBe(1);
   });
 
   it('shows a tone that follows the component’s UI state, and never replaces it', async () => {
