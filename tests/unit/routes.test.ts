@@ -56,6 +56,27 @@ describe('normalizeRoute', () => {
   });
 });
 
+describe('Latin letters that do not decompose (#2210)', () => {
+  const LETTERS: [string, string][] = [['ß', 'ss'], ['ẞ', 'ss'], ['œ', 'oe'], ['Œ', 'oe'], ['æ', 'ae'], ['Æ', 'ae'], ['ǽ', 'ae'], ['ø', 'o'], ['Ø', 'o'], ['ǿ', 'o'], ['ł', 'l'], ['Ł', 'l'], ['đ', 'd'], ['Đ', 'd'], ['ð', 'd'], ['Ð', 'd'], ['þ', 'th'], ['Þ', 'th'], ['ħ', 'h'], ['Ħ', 'h'], ['ı', 'i']];
+
+  it('spells each of them in plain a–z, in titles and in typed addresses', () => {
+    for (const [letter, plain] of LETTERS) {
+      expect(slugify(`a${letter}b`), letter).toBe(`a${plain}b`);
+      expect(addressSlug(`a${letter}b`), letter).toBe(`a${plain}b`);
+      expect(normalizeRoute(`/a${letter}b/`), letter).toBe(`/a${plain}b/`);
+    }
+    expect(addressSlug('Œuvres & Café')).toBe('oeuvres-and-cafe');
+    expect(addressSlug('Gefäßchirurgie')).toBe('gefasschirurgie');
+    for (const typed of ['/fr/œuvres/', encodeURI('/fr/œuvres/')]) expect(normalizeRoute(typed), typed).toBe('/fr/oeuvres/');
+    expect(normalizeRoute('/Gefäßchirurgie/')).toBe('/gefasschirurgie/');
+    expect(validateRoute(normalizeRoute('/gefäßchirurgie/'))).toBeNull();
+  });
+
+  it('cuts after spelling them out, so a longer spelling stays within the limit', () => {
+    for (const slug of [slugify('ß'.repeat(60)), addressSlug('ß'.repeat(60))]) expect(slug).toBe('s'.repeat(60));
+  });
+});
+
 /** Titles in Latin script, whose addresses must stay exactly what they were before addresses took other scripts. */
 const LATIN_TITLES = ['OʼNeil & Sons', 'Rock ʼn Roll', 'AˇB', 'AˊB', 'Hawaiʻi', 'About Us', '  Café & Bar!  ', 'Oﬃce Hours', 'Crème Brûlée', 'Straße 12', 'Đà Nẵng', 'Liên hệ', 'Ｆｕｌｌ Ｗｉｄｔｈ', 'Q&A — 2026', 'İstanbul', 'Ærø', '---', `${'a'.repeat(59)} b`, 'b'.repeat(70)];
 

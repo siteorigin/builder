@@ -1173,11 +1173,14 @@ function claimRoute(state: ProjectState, route: string) {
  * address of this site: never another site's ("//host/", "https://"), a query, a section or a backslash, which
  * would name somewhere else once written as a route.
  */
-function typedSitePath(input: string, what: string): string {
+function typedSitePath(input: string, what: string, opts: { oldAddress?: boolean } = {}): string {
   const text = input.trim();
   if (!text.startsWith('/') || text.startsWith('//') || /[?#\\]|%2f|%5c/i.test(text)) fail(`${what} must be an address of this site starting with "/", such as /old-services/.`);
-  return normalizeRoute(text);
+  return normalizeRoute(text, opts);
 }
+
+/** The old address the author typed for a redirect: as typedSitePath, but with no letter spelled out (see normalizeRoute). */
+const typedOldPath = (input: string) => typedSitePath(input, 'The old address', { oldAddress: true });
 
 /** Where a redirect from `from` sends visitors, as `op` names it: exactly one page, collection entry or address. */
 function redirectTarget(state: ProjectState, op: Op<'redirect.add'> | Op<'redirect.update'>, from: string): Pick<SiteRedirect, 'pageId' | 'entryId' | 'to'> {
@@ -1223,7 +1226,7 @@ function refuseRedirectLoop(state: ProjectState, from: string) {
 
 /** Keep an old address working: an author's own redirect, refused at an address the site already has. */
 function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResult {
-  const from = typedSitePath(op.from, 'The old address');
+  const from = typedOldPath(op.from);
   if (from === '/') fail('The Home page address cannot send visitors elsewhere.');
   const err = redirectSourceProblem(from);
   if (err) fail(`${from}: ${err}`);
@@ -1256,7 +1259,7 @@ function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResult {
 function namedRedirect(state: ProjectState, input: string): number {
   const list: unknown = state.site.redirects;
   const exact = Array.isArray(list) ? list.findIndex((r) => r?.from === input.trim()) : -1;
-  const i = exact >= 0 ? exact : redirectIndex(state, typedSitePath(input, 'The old address'));
+  const i = exact >= 0 ? exact : redirectIndex(state, typedOldPath(input));
   if (i < 0) fail(`${input.trim()} is not an old address the site keeps.`);
   return i;
 }
@@ -1268,7 +1271,7 @@ function namedRedirect(state: ProjectState, input: string): number {
 function namedKeptAddress(state: ProjectState, input: string): SiteRedirect | undefined {
   const list: unknown = state.site.redirects;
   if (Array.isArray(list) && list.some((r) => r?.from === input.trim())) return undefined;
-  const from = typedSitePath(input, 'The old address');
+  const from = typedOldPath(input);
   return redirectIndex(state, from) < 0 ? keptPublishedAt(state, from) : undefined;
 }
 
