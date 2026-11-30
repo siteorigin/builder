@@ -104,7 +104,8 @@ import { ClickActionSection, OverlaySection, UiStateSection, overlayOffered } fr
 import { EntranceField, StaggerSwitch, appearSummary } from './EntranceControls';
 import { FormToolFields } from './FormToolFields';
 import { isWebMcpForm } from '@shared/webmcp';
-import { useStyleCopyItems } from './StylePaste';
+import { useGroupStyleItems, useStyleCopyItems } from './StylePaste';
+import { layerRef } from '../lib/layer-set';
 import { platformKeys, useCopyPasteItems, type CopyPasteActions } from './CopyPaste';
 import { copySelection, pasteFromMenu } from '../lib/clipboard';
 import type { FocusImage } from './FocusEditor';
@@ -1270,7 +1271,9 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
     return () => window.removeEventListener(SHOW_OWN_STYLE_EVENT, own);
   }, [node.id]);
   const reveal = useFieldReveal(selection);
-  const styleItems = useStyleCopyItems(selection);
+  // With other layers selected with it, Copy style stays this one's, and Paste style goes onto all of them (#2306).
+  const styleItems = useStyleCopyItems(selection, !!plan?.several);
+  const groupStyle = useGroupStyleItems(plan?.several ? plan.group.ids.map((id) => layerRef(plan.group.owner, id)) : null, plan?.several ? groupCount(plan.group) : '', (open) => asPlanned(plan, async () => open()));
   const clipboard = useCopyPasteItems(clipboardActions(owner, plan));
   const def = state.components[node.definitionId];
   // The part the Style section styles (see styledPart below).
@@ -1362,8 +1365,9 @@ function InstanceInspector({ state, owner, node, tokens, selection }: { state: P
       ...styleItems
     ],
     shell
-      ? []
+      ? groupStyle
       : [
+          ...(groupStyle.length ? [...groupStyle, { separator: true }] : []),
           ...wrapMenu(plan),
           ...clipboard,
           // With layers selected together in Layers, these act on all of them, as their shortcuts do, and say so.
@@ -2423,7 +2427,9 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
   const unlinked = node.kind === 'link' && unlinkedAt(state, owner, node.id).some((b) => !b.defNodeId);
   // A button with an anchor may be where another link goes: removing it would take that target away.
   const removable = !!t && owner.kind !== 'shell' && !node.anchor;
-  const styleItems = useStyleCopyItems(selection);
+  // With other layers selected with it, Copy style stays this one's, and Paste style goes onto all of them (#2306).
+  const styleItems = useStyleCopyItems(selection, !!plan?.several);
+  const groupStyle = useGroupStyleItems(plan?.several ? plan.group.ids.map((id) => layerRef(plan.group.owner, id)) : null, plan?.several ? groupCount(plan.group) : '', (open) => asPlanned(plan, async () => open()));
   const clipboard = useCopyPasteItems(clipboardActions(owner, plan));
   const structural = !!t && owner.kind !== 'shell';
   // Not while other layers are selected with this one: the menu's other commands act on them all.
@@ -2434,13 +2440,14 @@ function PrimitiveInspector({ state, owner, node, tokens, selection }: { state: 
     [...(create ? [{ label: 'Create component…', icon: <Component />, onSelect: () => setState({ modal: { kind: 'create-component', ref: create } }) }, { separator: true }] : []), ...styleItems],
     structural
       ? [
+          ...(groupStyle.length ? [...groupStyle, { separator: true }] : []),
           ...wrapMenu(plan),
           ...clipboard,
           // With layers selected together in Layers, these act on all of them, as their shortcuts do, and say so.
           { label: plan?.several ? `Duplicate ${groupCount(plan.group)}` : 'Duplicate', icon: <Copy />, shortcut: '⌘D', onSelect: asPlanned(plan, duplicateLayers) },
           { label: plan?.several ? `Delete ${groupCount(plan.group)}` : 'Delete', icon: <Trash2 />, shortcut: '⌫', danger: true, onSelect: asPlanned(plan, deleteLayers) }
         ]
-      : []
+      : groupStyle
   );
   return (
     <>

@@ -47,6 +47,12 @@ await win.getByRole('button', { name: /^More actions for / }).click();
 await win.getByRole('menuitem', { name: 'Copy style' }).click();
 await win.locator('.toast', { hasText: 'Copied the style of Split hero' }).waitFor();
 
+step('the canvas menu of another section offers Copy style and Paste style (#2306)');
+await studio.click({ button: 'right' });
+await win.getByRole('menuitem', { name: 'Copy style' }).waitFor();
+assert.ok(await win.getByRole('menuitem', { name: /Paste style…/ }).isEnabled(), 'Paste style is available on the canvas while a style is copied');
+await win.keyboard.press('Escape');
+
 step('paste it onto Content with image from its Layers menu');
 await win.locator('.list-item', { hasText: 'Content with image' }).first().click({ button: 'right' });
 await win.getByRole('menuitem', { name: /Paste style…/ }).click();
