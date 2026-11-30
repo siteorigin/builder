@@ -1,14 +1,15 @@
 import { _electron as electron } from 'playwright';
 import sharp from 'sharp';
 import { spawn } from 'node:child_process';
-import { closeSync, createWriteStream, mkdirSync, mkdtempSync, openSync, readSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, createWriteStream, mkdirSync, mkdtempSync, openSync, readSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, extname, join, resolve } from 'node:path';
 
 export const DEFAULT_WIDTH = 1920;
 export const DEFAULT_HEIGHT = 1080;
 export const DEFAULT_DPR = 2;
 export const DEFAULT_FPS = 30;
+const VALID_CODECS = new Set(['prores422lt', 'prores422hq', 'prores4444', 'h264']);
 
 // Daintree pointer geometry, scaled to crisp 36x45 CSS px (72x90 @ 2x) for 4K / mobile readability.
 const CURSOR_SVG_PATH = 'M2.5 1L17.5 13.5H9.5L14 22L11 23.5L6.5 15L2.5 19.5V1Z';
@@ -335,7 +336,7 @@ async function buildSpotlightOverlay(baseRgba, outW, outH, rectCss, dpr, isDark)
 
 export async function createScreencastDirector({
   outputPath,
-  shotsPath = outputPath.replace(/\.(mov|mp4)$/i, '-shots.json'),
+  shotsPath,
   width = DEFAULT_WIDTH,
   height = DEFAULT_HEIGHT,
   dpr = DEFAULT_DPR,
@@ -344,55 +345,90 @@ export async function createScreencastDirector({
   codec = 'prores422lt', // 'prores422lt' (.mov, DaVinci Resolve default) | 'prores422hq' | 'prores4444' | 'h264' (.mp4)
   crf = 12,
   jpegQuality = 98,
-  includeCursor = true
+  includeCursor = true,
+  includeSpotlights = true
 }) {
-  mkdirSync(dirname(outputPath), { recursive: true });
+  if (!outputPath || typeof outputPath !== 'string') {
+    throw new Error('createScreencastDirector requires a valid outputPath');
+  }
+  if (!VALID_CODECS.has(codec)) {
+    throw new Error(`Unsupported codec "${codec}". Expected one of: ${[...VALID_CODECS].join(', ')}`);
+  }
+  if (!(width > 0 && height > 0 && dpr > 0 && fps > 0)) {
+    throw new Error(`Invalid capture geometry/rate: ${width}x${height} @ ${dpr}x, ${fps} fps`);
+  }
+
+  const resolvedOutput = resolve(outputPath);
+  const resolvedShots = resolve(
+    shotsPath ??
+      (/\.(mov|mp4)$/i.test(resolvedOutput)
+        ? resolvedOutput.replace(/\.(mov|mp4)$/i, '-shots.json')
+        : `${resolvedOutput}-shots.json`)
+  );
+  if (resolvedShots === resolvedOutput) {
+    throw new Error(`shotsPath must differ from outputPath ("${resolvedOutput}")`);
+  }
+
+  mkdirSync(dirname(resolvedOutput), { recursive: true });
+  mkdirSync(dirname(resolvedShots), { recursive: true });
   const workDir = realpathSync(mkdtempSync(join(tmpdir(), 'so-screencast-')));
   const spoolPath = join(workDir, 'ui-frames.bin');
 
-  const app = await electron.launch({
-    args: ['.'],
-    env: {
-      ...process.env,
-      SITEORIGIN_HEADLESS: '1',
-      SITEORIGIN_USER_DATA: join(workDir, 'userdata'),
-      OPENAI_API_KEY: '',
-      ANTHROPIC_API_KEY: ''
-    }
-  });
+  let app = null;
+  let win = null;
+  let cdp = null;
+  try {
+    app = await electron.launch({
+      args: ['.'],
+      env: {
+        ...process.env,
+        SITEORIGIN_HEADLESS: '1',
+        SITEORIGIN_USER_DATA: join(workDir, 'userdata'),
+        OPENAI_API_KEY: '',
+        ANTHROPIC_API_KEY: ''
+      }
+    });
 
-  const win = await app.firstWindow();
+    win = await app.firstWindow();
+    const initPause = (ms) => win.waitForTimeout(ms);
+
+    await win.waitForSelector('.welcome');
+    await app.evaluate(
+      ({ BrowserWindow }, [w, h]) => {
+        const bw = BrowserWindow.getAllWindows()[0];
+        bw.unmaximize();
+        bw.setContentSize(w, h);
+      },
+      [width, height]
+    );
+    await initPause(450);
+
+    await win.evaluate((mode) => window.builder.app.setSettings({ appearance: mode }), appearance);
+    await win.emulateMedia({ colorScheme: appearance });
+    await win.reload();
+    await win.waitForSelector('.welcome');
+    await initPause(350);
+
+    cdp = await win.context().newCDPSession(win);
+    await cdp.send('Emulation.setDeviceMetricsOverride', {
+      width,
+      height,
+      deviceScaleFactor: dpr,
+      mobile: false
+    });
+  } catch (err) {
+    if (cdp) await cdp.detach().catch(() => {});
+    if (app) await app.close().catch(() => {});
+    rmSync(workDir, { recursive: true, force: true });
+    throw err;
+  }
+
   const pause = (ms) => win.waitForTimeout(ms);
 
-  await win.waitForSelector('.welcome');
-  await app.evaluate(
-    ({ BrowserWindow }, [w, h]) => {
-      const bw = BrowserWindow.getAllWindows()[0];
-      bw.unmaximize();
-      bw.setContentSize(w, h);
-    },
-    [width, height]
-  );
-  await pause(450);
-
-  await win.evaluate((mode) => window.builder.app.setSettings({ appearance: mode }), appearance);
-  await win.emulateMedia({ colorScheme: appearance });
-  await win.reload();
-  await win.waitForSelector('.welcome');
-  await pause(350);
-
-  const cdp = await win.context().newCDPSession(win);
-  await cdp.send('Emulation.setDeviceMetricsOverride', {
-    width,
-    height,
-    deviceScaleFactor: dpr,
-    mobile: false
-  });
-
-  // Single unified epoch-anchored monotonic clock (milliseconds since recording start)
+  // Explicit single-take lifecycle: 'idle' -> 'recording' -> 'stopped' -> 'closed'
+  let state = 'idle';
   let epochAnchorMs = 0;
   let perfAnchorMs = 0;
-  let recording = false;
   let spoolStream = null;
   let spoolOffset = 0;
   let spoolErr = null;
@@ -408,11 +444,25 @@ export async function createScreencastDirector({
   const cursorPos = { x: timeline.initialCursor.x, y: timeline.initialCursor.y };
   let activeSpotlight = null;
 
-  const nowMs = () => (recording ? performance.now() - perfAnchorMs : 0);
+  const nowMs = () => (state === 'recording' ? performance.now() - perfAnchorMs : 0);
+
+  function requireRecording(opName) {
+    if (state !== 'recording') {
+      throw new Error(
+        `${opName}() can only be called while recording (current state: "${state}"). Use d.win Playwright actions for preparation before startRecording().`
+      );
+    }
+  }
 
   function cue(label, box = null) {
-    if (!recording) return;
-    shots.push({ tSec: Number((nowMs() / 1000).toFixed(3)), label, box });
+    if (state !== 'recording') return;
+    const tMs = nowMs();
+    shots.push({
+      tSec: Number((tMs / 1000).toFixed(3)),
+      frame: Math.round((tMs / 1000) * fps),
+      label,
+      box
+    });
   }
 
   function appendSpoolFrame(buf, ptsMs) {
@@ -423,7 +473,22 @@ export async function createScreencastDirector({
     spoolStream.write(buf);
   }
 
+  const onScreencastFrame = ({ data, metadata, sessionId }) => {
+    cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
+    if (state !== 'recording') return;
+    const buf = Buffer.from(data, 'base64');
+    // CDP metadata.timestamp is epoch seconds; fall back to monotonic clock if absent
+    const ptsMs =
+      typeof metadata?.timestamp === 'number'
+        ? Math.max(0, metadata.timestamp * 1000 - epochAnchorMs)
+        : nowMs();
+    appendSpoolFrame(buf, ptsMs);
+  };
+
   async function startRecording({ initialCursor = [width * 0.40, height * 0.44] } = {}) {
+    if (state !== 'idle') {
+      throw new Error(`startRecording() can only be called once per director instance (current state: "${state}")`);
+    }
     timeline.initialCursor = { x: initialCursor[0], y: initialCursor[1] };
     cursorPos.x = initialCursor[0];
     cursorPos.y = initialCursor[1];
@@ -435,28 +500,17 @@ export async function createScreencastDirector({
     spoolOffset = 0;
     frameIndex.length = 0;
 
-    // Seed t=0 with a guaranteed clean 4K UI frame
+    // Seed t=0 with a guaranteed clean UI frame
     const firstShot = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: jpegQuality });
     const firstBuf = Buffer.from(firstShot.data, 'base64');
 
     // Anchor wall-clock epoch & monotonic clock right when recording starts
     epochAnchorMs = Date.now();
     perfAnchorMs = performance.now();
-    recording = true;
+    state = 'recording';
     appendSpoolFrame(firstBuf, 0);
 
-    cdp.on('Page.screencastFrame', ({ data, metadata, sessionId }) => {
-      cdp.send('Page.screencastFrameAck', { sessionId }).catch(() => {});
-      if (!recording) return;
-      const buf = Buffer.from(data, 'base64');
-      // CDP metadata.timestamp is epoch seconds; fall back to monotonic clock if absent
-      const ptsMs =
-        typeof metadata?.timestamp === 'number'
-          ? Math.max(0, metadata.timestamp * 1000 - epochAnchorMs)
-          : nowMs();
-      appendSpoolFrame(buf, ptsMs);
-    });
-
+    cdp.on('Page.screencastFrame', onScreencastFrame);
     await cdp.send('Page.startScreencast', {
       format: 'jpeg',
       quality: jpegQuality,
@@ -471,6 +525,7 @@ export async function createScreencastDirector({
    * 30fps rendering while also driving real Playwright mouse moves so genuine UI hover states work.
    */
   async function moveTo(targetX, targetY, { durationMs, targetWidth } = {}) {
+    requireRecording('moveTo');
     const dx = targetX - cursorPos.x;
     const dy = targetY - cursorPos.y;
     const dist = Math.sqrt(dx * dx + dy * dy);
@@ -504,10 +559,12 @@ export async function createScreencastDirector({
   }
 
   async function parkCursor(x, y, { durationMs } = {}) {
+    requireRecording('parkCursor');
     await moveTo(x, y, { durationMs });
   }
 
   async function parkOffLocator(locator, { side = 'right', gap = 56, durationMs } = {}) {
+    requireRecording('parkOffLocator');
     const box = await locator.boundingBox();
     if (!box) return;
     let tx = box.x + box.width + gap;
@@ -525,51 +582,53 @@ export async function createScreencastDirector({
     await moveTo(tx, ty, { durationMs });
   }
 
-  async function clickLocator(
+  /** Shared real-pointer click helper with post-settle target re-validation (works for main frame & iframes). */
+  async function clickTarget(
     locator,
     label,
-    { durationMs, offsetX = 0, offsetY = 0, settleBeforeClickMs = SETTLE_BEFORE_CLICK_MS } = {}
+    { durationMs, offsetX = 0, offsetY = 0, settleBeforeClickMs = SETTLE_BEFORE_CLICK_MS, xRatio = 0.5 } = {}
   ) {
+    requireRecording('clickLocator');
     const box = await locator.boundingBox();
     if (!box) throw new Error(`Locator missing bounding box for "${label}"`);
-    const tx = box.x + box.width / 2 + offsetX;
-    const ty = box.y + box.height / 2 + offsetY;
+    let tx = box.x + box.width * xRatio + offsetX;
+    let ty = box.y + box.height / 2 + offsetY;
     await moveTo(tx, ty, { durationMs, targetWidth: Math.min(box.width, box.height) });
 
     // Brief settle so viewers localize the target and see real :hover feedback before the press
     if (settleBeforeClickMs > 0) await pause(settleBeforeClickMs);
 
-    // Pause 80ms for the visual press-down to hit bottom, then fire real click & record exact click timestamp
+    // Re-validate geometry right before clicking in case hover/layout shifted the target
+    const latestBox = await locator.boundingBox();
+    if (!latestBox) throw new Error(`Target disappeared before click for "${label}"`);
+    const latestTx = latestBox.x + latestBox.width * xRatio + offsetX;
+    const latestTy = latestBox.y + latestBox.height / 2 + offsetY;
+    if (Math.hypot(latestTx - tx, latestTy - ty) > 2) {
+      await moveTo(latestTx, latestTy, { durationMs: 140, targetWidth: Math.min(latestBox.width, latestBox.height) });
+      tx = latestTx;
+      ty = latestTy;
+    }
+
+    // Pause 80ms for the visual press-down to hit bottom, then fire real pointer click & record timestamp
     await pause(PRESS_DOWN_MS);
     const clickMs = nowMs();
     timeline.clicks.push({ tMs: clickMs, x: tx, y: ty });
-    cue(label, box);
+    cue(label, latestBox);
     await win.mouse.click(tx, ty);
     await pause(RELEASE_UP_MS);
   }
 
-  async function clickIframeLocator(
-    locator,
-    label,
-    { durationMs, offsetX = 0, offsetY = 0, settleBeforeClickMs = SETTLE_BEFORE_CLICK_MS } = {}
-  ) {
-    const box = await locator.boundingBox();
-    if (!box) throw new Error(`Iframe locator missing bounding box for "${label}"`);
-    const tx = box.x + Math.min(box.width * 0.45, box.width / 2) + offsetX;
-    const ty = box.y + box.height / 2 + offsetY;
-    await moveTo(tx, ty, { durationMs, targetWidth: Math.min(box.width, box.height) });
+  async function clickLocator(locator, label, opts = {}) {
+    await clickTarget(locator, label, { ...opts, xRatio: 0.5 });
+  }
 
-    if (settleBeforeClickMs > 0) await pause(settleBeforeClickMs);
-
-    await pause(PRESS_DOWN_MS);
-    const clickMs = nowMs();
-    timeline.clicks.push({ tMs: clickMs, x: tx, y: ty });
-    cue(label, box);
-    await locator.dispatchEvent('click');
-    await pause(RELEASE_UP_MS);
+  /** Uses real main-frame pointer coordinates (Playwright boundingBox maps child frames to viewport coordinates). */
+  async function clickIframeLocator(locator, label, opts = {}) {
+    await clickTarget(locator, label, { ...opts, xRatio: 0.45 });
   }
 
   async function hoverLocator(locator, label, { durationMs, offsetX = 0, offsetY = 0 } = {}) {
+    requireRecording('hoverLocator');
     const box = await locator.boundingBox();
     if (!box) throw new Error(`Locator missing bounding box for "${label}"`);
     const tx = box.x + box.width / 2 + offsetX;
@@ -579,6 +638,7 @@ export async function createScreencastDirector({
   }
 
   async function spotlightLocator(locator, label = 'spotlight', { padding = 10 } = {}) {
+    requireRecording('spotlightLocator');
     const box = await locator.boundingBox();
     if (!box) throw new Error(`Spotlight locator missing bounding box for "${label}"`);
     const rx = Math.max(0, box.x - padding);
@@ -598,6 +658,7 @@ export async function createScreencastDirector({
   }
 
   async function dismissSpotlight() {
+    requireRecording('dismissSpotlight');
     if (activeSpotlight && activeSpotlight.endMs === null) {
       activeSpotlight.endMs = nowMs();
       activeSpotlight = null;
@@ -606,6 +667,7 @@ export async function createScreencastDirector({
   }
 
   async function typeHuman(text, cps = 12) {
+    requireRecording('typeHuman');
     const baseMean = 1000 / Math.max(1, cps);
     let prev = '';
     for (const ch of text) {
@@ -618,16 +680,28 @@ export async function createScreencastDirector({
   /**
    * Stop live UI capture, then deterministically render every integer frame n = 0..totalFrames-1
    * at exact mathematical time t = n / fps, compositing spotlight + ripples + sub-pixel cursor
-   * directly into ffmpeg rawvideo stdin with zero CPU timing sensitivity.
+   * directly into ffmpeg rawvideo stdin with atomic output finalization.
    */
   async function stopRecording() {
+    if (state !== 'recording') {
+      throw new Error(`stopRecording() requires an active recording (current state: "${state}")`);
+    }
+
+    // Capture a guaranteed final UI frame so the terminal visible state is never dropped in-flight
+    const finalPtsMs = nowMs();
+    const finalShot = await cdp.send('Page.captureScreenshot', { format: 'jpeg', quality: jpegQuality }).catch(() => null);
+    if (finalShot?.data) {
+      appendSpoolFrame(Buffer.from(finalShot.data, 'base64'), finalPtsMs);
+    }
+
     const durationMs = nowMs();
-    recording = false;
+    state = 'stopped';
+    cdp.off('Page.screencastFrame', onScreencastFrame);
     await cdp.send('Page.stopScreencast').catch(() => {});
 
     if (spoolStream) {
-      await new Promise((resolve, reject) => {
-        spoolStream.end((err) => (err ? reject(err) : resolve()));
+      await new Promise((resolveEnd, rejectEnd) => {
+        spoolStream.end((err) => (err ? rejectEnd(err) : resolveEnd()));
       });
     }
     if (spoolErr) throw spoolErr;
@@ -636,11 +710,12 @@ export async function createScreencastDirector({
     frameIndex.sort((a, b) => a.ptsMs - b.ptsMs);
     if (frameIndex.length === 0) throw new Error('No UI frames were captured');
 
-    // Measure max UI capture gap for diagnostics
+    // Measure max UI capture gap & final-frame age for diagnostics
     let maxUiGapMs = 0;
     for (let i = 1; i < frameIndex.length; i++) {
       maxUiGapMs = Math.max(maxUiGapMs, frameIndex[i].ptsMs - frameIndex[i - 1].ptsMs);
     }
+    const finalFrameAgeMs = Math.max(0, Math.round(durationMs - frameIndex[frameIndex.length - 1].ptsMs));
 
     const fd = openSync(spoolPath, 'r');
     const readSpoolBuf = (idx) => {
@@ -650,86 +725,124 @@ export async function createScreencastDirector({
       return b;
     };
 
-    // Inspect actual captured pixel dimensions from frame 0
-    const firstMeta = await sharp(readSpoolBuf(0)).metadata();
-    const outW = firstMeta.width || width * dpr;
-    const outH = firstMeta.height || height * dpr;
-    const scaleX = outW / width;
-    const scaleY = outH / height;
-    const isDark = appearance === 'dark';
+    const expectedW = Math.round(width * dpr);
+    const expectedH = Math.round(height * dpr);
+    const capturedRasters = new Set();
+    const ext = extname(resolvedOutput) || (codec === 'h264' ? '.mp4' : '.mov');
+    const tempOutputPath = `${resolvedOutput}.part${ext}`;
 
-    const encodeArgs =
-      codec === 'h264'
-        ? [
-            '-c:v', 'libx264',
-            '-crf', String(crf),
-            '-preset', 'medium',
-            '-g', String(fps),
-            '-bf', '0',
-            '-pix_fmt', 'yuv420p'
-          ]
-        : codec === 'prores4444'
-          ? [
-              '-c:v', 'prores_videotoolbox',
-              '-profile:v', '4',
-              '-allow_sw', '1',
-              '-pix_fmt', 'p410le',
-              '-vendor', 'apl0'
-            ]
-          : codec === 'prores422hq'
-            ? [
-                '-c:v', 'prores_videotoolbox',
-                '-profile:v', '3',
-                '-allow_sw', '1',
-                '-pix_fmt', 'p210le',
-                '-vendor', 'apl0'
-              ]
-            : [
-                // Default: Apple ProRes 422 LT (10-bit 4:2:2, all-intra, native DaVinci Resolve mezzanine)
-                '-c:v', 'prores_videotoolbox',
-                '-profile:v', '1',
-                '-allow_sw', '1',
-                '-pix_fmt', 'p210le',
-                '-vendor', 'apl0'
-              ];
-
-    const ffmpeg = spawn(
-      'ffmpeg',
-      [
-        '-y',
-        '-f', 'rawvideo',
-        '-pixel_format', 'rgba',
-        '-video_size', `${outW}x${outH}`,
-        '-framerate', String(fps),
-        '-i', 'pipe:0',
-        '-vf', 'scale=out_color_matrix=bt709:out_range=tv',
-        ...encodeArgs,
-        '-colorspace', 'bt709',
-        '-color_primaries', 'bt709',
-        '-color_trc', 'bt709',
-        '-color_range', 'tv',
-        '-movflags', '+faststart',
-        outputPath
-      ],
-      { stdio: ['pipe', 'ignore', 'pipe'] }
-    );
-    let stderr = '';
-    ffmpeg.stderr.on('data', (d) => { stderr += d.toString(); });
-    const ffmpegDone = new Promise((resolve, reject) => {
-      ffmpeg.on('close', (code) => (code === 0 ? resolve() : reject(new Error(`ffmpeg exited ${code}: ${stderr.slice(-500)}`))));
-      ffmpeg.on('error', reject);
-    });
-
-    const totalFrames = Math.max(1, Math.ceil((durationMs / 1000) * fps));
-    const frameBuf = Buffer.allocUnsafe(outW * outH * 4);
-    let uiCursor = 0;
-    let decodedUiIdx = -1;
-    let baseUiRgba = null;
-    let cachedSpotlightKey = '';
-    let cachedSpotlightRgba = null;
+    let ffmpeg = null;
+    let stdinErr = null;
+    let renderSucceeded = false;
 
     try {
+      // Inspect actual captured pixel dimensions from frame 0
+      const firstMeta = await sharp(readSpoolBuf(0)).metadata();
+      const outW = firstMeta.width || expectedW;
+      const outH = firstMeta.height || expectedH;
+      capturedRasters.add(`${outW}x${outH}`);
+      if (outW !== expectedW || outH !== expectedH) {
+        throw new Error(`Unexpected source raster ${outW}x${outH} (expected ${expectedW}x${expectedH})`);
+      }
+
+      const scaleX = outW / width;
+      const scaleY = outH / height;
+      const isDark = appearance === 'dark';
+
+      const encodeArgs =
+        codec === 'h264'
+          ? [
+              '-c:v', 'libx264',
+              '-crf', String(crf),
+              '-preset', 'medium',
+              '-g', String(fps),
+              '-bf', '0',
+              '-pix_fmt', 'yuv420p'
+            ]
+          : codec === 'prores4444'
+            ? [
+                '-c:v', 'prores_videotoolbox',
+                '-profile:v', '4',
+                '-allow_sw', '1',
+                '-pix_fmt', 'p410le',
+                '-vendor', 'apl0'
+              ]
+            : codec === 'prores422hq'
+              ? [
+                  '-c:v', 'prores_videotoolbox',
+                  '-profile:v', '3',
+                  '-allow_sw', '1',
+                  '-pix_fmt', 'p210le',
+                  '-vendor', 'apl0'
+                ]
+              : [
+                  // Default: Apple ProRes 422 LT (10-bit 4:2:2, all-intra, DaVinci Resolve mezzanine)
+                  '-c:v', 'prores_videotoolbox',
+                  '-profile:v', '1',
+                  '-allow_sw', '1',
+                  '-pix_fmt', 'p210le',
+                  '-vendor', 'apl0'
+                ];
+
+      ffmpeg = spawn(
+        'ffmpeg',
+        [
+          '-y',
+          '-f', 'rawvideo',
+          '-pixel_format', 'rgba',
+          '-video_size', `${outW}x${outH}`,
+          '-framerate', String(fps),
+          '-i', 'pipe:0',
+          '-vf', 'scale=out_color_matrix=bt709:out_range=tv',
+          ...encodeArgs,
+          '-colorspace', 'bt709',
+          '-color_primaries', 'bt709',
+          '-color_trc', 'bt709',
+          '-color_range', 'tv',
+          '-movflags', '+faststart',
+          tempOutputPath
+        ],
+        { stdio: ['pipe', 'ignore', 'pipe'] }
+      );
+      let stderr = '';
+      ffmpeg.stderr.on('data', (d) => { stderr += d.toString(); });
+      ffmpeg.stdin.on('error', (err) => { stdinErr = err; });
+      const ffmpegDone = new Promise((resolveDone, rejectDone) => {
+        ffmpeg.on('close', (code) =>
+          code === 0 ? resolveDone() : rejectDone(new Error(`ffmpeg exited ${code}: ${stderr.slice(-500)}`))
+        );
+        ffmpeg.on('error', rejectDone);
+      });
+
+      const waitForDrain = () =>
+        new Promise((resolveDrain, rejectDrain) => {
+          if (stdinErr) return rejectDrain(stdinErr);
+          const cleanup = () => {
+            ffmpeg.stdin.off('drain', onDrain);
+            ffmpeg.stdin.off('error', onErr);
+            ffmpeg.off('close', onClose);
+          };
+          const onDrain = () => { cleanup(); resolveDrain(); };
+          const onErr = (err) => { cleanup(); rejectDrain(err); };
+          const onClose = (code) => {
+            cleanup();
+            rejectDrain(new Error(`ffmpeg closed early (${code}) while draining stdin: ${stderr.slice(-300)}`));
+          };
+          ffmpeg.stdin.once('drain', onDrain);
+          ffmpeg.stdin.once('error', onErr);
+          ffmpeg.once('close', onClose);
+        });
+
+      const totalFrames = Math.max(1, Math.ceil((durationMs / 1000) * fps));
+      const frameBuf = Buffer.allocUnsafe(outW * outH * 4);
+      let uiCursor = 0;
+      let decodedUiIdx = -1;
+      let baseUiRgba = null;
+      let cachedSpotlightKey = '';
+      let cachedSpotlightRgba = null;
+
       for (let n = 0; n < totalFrames; n++) {
+        if (stdinErr) throw stdinErr;
         const tMs = (n / fps) * 1000;
 
         // Advance to newest UI frame with ptsMs <= tMs
@@ -738,11 +851,18 @@ export async function createScreencastDirector({
         }
 
         if (decodedUiIdx !== uiCursor) {
-          baseUiRgba = await sharp(readSpoolBuf(uiCursor))
-            .resize(outW, outH)
+          const decoded = await sharp(readSpoolBuf(uiCursor))
             .ensureAlpha()
             .raw()
-            .toBuffer();
+            .toBuffer({ resolveWithObject: true });
+          const rasterKey = `${decoded.info.width}x${decoded.info.height}`;
+          capturedRasters.add(rasterKey);
+          if (decoded.info.width !== outW || decoded.info.height !== outH) {
+            throw new Error(
+              `Captured UI frame ${uiCursor} raster changed to ${rasterKey} (expected ${outW}x${outH})`
+            );
+          }
+          baseUiRgba = decoded.data;
           decodedUiIdx = uiCursor;
           cachedSpotlightKey = '';
           cachedSpotlightRgba = null;
@@ -754,7 +874,7 @@ export async function createScreencastDirector({
         const overlay = evaluateOverlayState(timeline, tMs);
 
         // 1. Spotlight (cached blurred/masked layer per UI frame + rect, blended at exact fade alpha)
-        if (overlay.spotlight) {
+        if (includeSpotlights && overlay.spotlight) {
           const r = overlay.spotlight.rect;
           const spKey = `${decodedUiIdx}:${r.x},${r.y},${r.width},${r.height}`;
           if (cachedSpotlightKey !== spKey) {
@@ -776,40 +896,57 @@ export async function createScreencastDirector({
           blendTileOntoFrame(frameBuf, outW, outH, curTile.data, curTile.width, curTile.height, curTile.dstX, curTile.dstY, 1);
         }
 
-        // Write exact frame to ffmpeg stdin, awaiting backpressure cleanly (never drops or skips a frame)
+        // Write exact frame to ffmpeg stdin, awaiting backpressure safely against encoder failures
         if (!ffmpeg.stdin.write(frameBuf)) {
-          await new Promise((resolve) => ffmpeg.stdin.once('drain', resolve));
+          await waitForDrain();
         }
       }
+
+      ffmpeg.stdin.end();
+      await ffmpegDone;
+      renameSync(tempOutputPath, resolvedOutput);
+      renderSucceeded = true;
+
+      const meta = {
+        schemaVersion: 2,
+        width: outW,
+        height: outH,
+        logical: `${width}x${height}`,
+        dpr,
+        fps,
+        codec,
+        includeCursor,
+        includeSpotlights,
+        colorSpace: 'bt709',
+        durationSec: Number((totalFrames / fps).toFixed(2)),
+        totalFrames,
+        capturedUiFrames: frameIndex.length,
+        capturedRasters: [...capturedRasters],
+        maxUiGapMs: Math.round(maxUiGapMs),
+        finalFrameAgeMs,
+        shots,
+        timeline
+      };
+      writeFileSync(resolvedShots, JSON.stringify(meta, null, 2));
+      return meta;
     } finally {
       closeSync(fd);
+      if (!renderSucceeded) {
+        if (ffmpeg) {
+          ffmpeg.stdin?.destroy();
+          if (ffmpeg.exitCode === null) ffmpeg.kill('SIGKILL');
+        }
+        rmSync(tempOutputPath, { force: true });
+      }
     }
-
-    ffmpeg.stdin.end();
-    await ffmpegDone;
-
-    const meta = {
-      width: outW,
-      height: outH,
-      logical: `${width}x${height}`,
-      dpr,
-      fps,
-      codec,
-      includeCursor,
-      colorSpace: 'bt709',
-      durationSec: Number((totalFrames / fps).toFixed(2)),
-      totalFrames,
-      capturedUiFrames: frameIndex.length,
-      maxUiGapMs: Math.round(maxUiGapMs),
-      shots,
-      timeline
-    };
-    writeFileSync(shotsPath, JSON.stringify(meta, null, 2));
-    return meta;
   }
 
   async function close() {
-    recording = false;
+    if (state === 'closed') return;
+    state = 'closed';
+    cdp.off('Page.screencastFrame', onScreencastFrame);
+    await cdp.send('Page.stopScreencast').catch(() => {});
+    if (spoolStream && !spoolStream.destroyed) spoolStream.destroy();
     await app.close().catch(() => {});
     rmSync(workDir, { recursive: true, force: true });
   }

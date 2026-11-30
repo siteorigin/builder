@@ -1,77 +1,78 @@
 ---
 name: screencast
-description: Record consistent, smooth 30fps 4K (3840x2160) product screencasts of SiteOrigin Builder showing the full interface with CPU-independent deterministic cursor rendering (Fitts's law, cubic Bézier arcs with quintic smoothstep, tip-anchored press/ripple clicks, humanized typing) and spotlight highlighting, piped straight into ffmpeg with zero temporary image files left on disk. Use whenever recording demo clips, YouTube footage, or feature walkthroughs of SiteOrigin Builder.
+description: Record repeatable 4K 30fps product screencasts of SiteOrigin Builder for demos, feature walkthroughs, tutorials, and DaVinci Resolve editing. Prepare a controlled demo scene, drive the headless Electron app through scripts/director.mjs, verify the visible action and result, and validate the finished ProRes editing master before delivery.
 ---
 
 # SiteOrigin Builder Screencast Skill
 
-Records real, headless interactions of the built SiteOrigin Builder Electron app into silky-smooth **30 fps**, **4K (`3840×2160`)** (`1920×1080` logical @ `2x` integer DPR, 16:9) **Apple ProRes 422 LT (`.mov`)** editing masters for DaVinci Resolve. Shows the full 3-pane interface cleanly and uses **spotlight highlighting** (`spotlightLocator` / `dismissSpotlight`) instead of zooming when drawing attention to a panel or control.
+Records silent, headless editing footage of the built SiteOrigin Builder Electron app into **30 fps**, **4K (`3840×2160`)** (`1920×1080` logical @ `2x` integer DPR, 16:9) **Apple ProRes 422 LT (`.mov`)** masters for DaVinci Resolve, using `scripts/director.mjs`. Keeps the full 3-pane interface as the default framing and uses **spotlight highlighting** (`spotlightLocator` / `dismissSpotlight`) instead of automatic zooming.
 
-## Non-negotiable rules
+## Required constraints & project defaults
 
-1. **Zero leftover PNG/JPEG frames on disk.** `director.mjs` spools raw CDP JPEG frames into one temporary binary file in `workDir` during capture, composites every 30 fps output frame offline in memory straight into `ffmpeg` (`rawvideo`), and deletes `workDir` in `finally`. If you ever extract a verification frame with `ffmpeg`, write it to `.tmp/` and delete it immediately after inspecting it.
-2. **Consistent capture & encode settings across every video:**
-   - Logical viewport: `1920x1080`
-   - DPR: `2` (native 4K `3840x2160`, exact 16:9)
-   - Frame rate: `30 fps` (constant frame rate, all-intra mezzanine)
-   - Default codec (DaVinci Resolve master): **Apple ProRes 422 LT (`.mov`)** via `prores_videotoolbox -profile:v 1 -allow_sw 1 -pix_fmt p210le` (`yuv422p10le`, 10-bit 4:2:2 all-intra — preserves vertical chroma on crisp UI lines and prevents banding on spotlight blur fades, native Apple Silicon hardware encode/decode, instant Resolve scrubbing, ~2.5 GB/min). Optional presets: `codec: 'prores422hq'` / `'prores4444'` (`.mov`) or `codec: 'h264'` (`.mp4`, `libx264 -crf 12 -g 30 -bf 0`).
-   - Color pipeline: explicit SDR Rec.709 (`scale=out_color_matrix=bt709:out_range=tv`, `-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv`, `-movflags +faststart`) so UI whites and accent colors match DaVinci Resolve and QuickTime with zero gamma/matrix drift.
-   - Appearance: `light` by default (switch to `dark` only when demonstrating dark mode)
-   - Full interface framing: showcase the full editor window rather than zooming into tiny regions; use `spotlightLocator()` to highlight a panel or control when focus is needed, then `dismissSpotlight()` before moving on.
-   - Headless always (`SITEORIGIN_HEADLESS=1`, never steals focus or pops up windows).
-3. **Verify output location and free disk space before recording.** Never assume a fixed external volume or path is mounted, and never save rendered video files inside the Git repo or cloud-synced folders (e.g. Dropbox). Before recording, confirm the destination path with the user (if not already given) and check available free space on the target volume (`df -h <target-dir>`) against the expected clip length (~`2–2.5 GB/min` for 4K 30fps ProRes 422 LT).
+- **Zero leftover image frames on disk.** `director.mjs` spools CDP JPEG frames (`quality: 98`) into one temporary binary file in `workDir`, composites every 30 fps output frame offline in memory straight into `ffmpeg` (`rawvideo`), finalizes atomically via a `.part` rename, and deletes `workDir` in `finally`. Any temporary verification frame goes in `.tmp/` and is deleted immediately after inspection.
+- **Verify destination and free disk space before recording.** Never assume a fixed external volume is mounted, and never save rendered video files inside the Git repo or cloud-synced folders (e.g. Dropbox). Confirm the output path with the user (if not already given) and check free space (`df -h <target-dir>`) against the expected clip length (~`2–3.1 GB/min` for 4K 30p ProRes 422 LT).
+- **Default capture & encode profile:**
+  - Headless always (`SITEORIGIN_HEADLESS=1`, never steals focus or pops up windows).
+  - Logical viewport `1920x1080` at `dpr: 2` (`3840x2160` native 4K, verified per decoded frame).
+  - Constant `30 fps`, Light appearance by default (`dark` only when demonstrating dark mode).
+  - Default codec: **Apple ProRes 422 LT (`.mov`)** via `prores_videotoolbox -profile:v 1 -allow_sw 1 -pix_fmt p210le` (`yuv422p10le`, 10-bit 4:2:2 all-intra for Resolve). Optional validated presets: `'prores422hq'`, `'prores4444'` (`.mov`), or `'h264'` (`.mp4`, `libx264 -crf 12 -g 30 -bf 0`).
+  - Documented SDR Rec.709 pipeline (`scale=out_color_matrix=bt709:out_range=tv`, `-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv`, `-movflags +faststart`). Re-verify color in DaVinci Resolve whenever capture, FFmpeg, or delivery settings change.
+- **Clean vs composited plates:** `includeCursor: false` disables the cursor and click ripples; `includeSpotlights: false` disables spotlight overlays. Set both to `false` for a completely effect-free clean UI plate.
 
 ## Architecture (`scripts/director.mjs`)
 
-Import `createScreencastDirector` from `.agents/skills/screencast/scripts/director.mjs`. It uses a **CPU-independent offline compositing pipeline** so cursor glides, clicks, and spotlight fades never stutter even when Chromium, Vite, or React spikes CPU:
+1. **Clean UI capture:** CDP `Page.startScreencast` (`format: 'jpeg', quality: 98`) spools timestamped UI frames into one temp binary file while real Playwright pointer/keyboard events drive genuine hover and click states (including child `<iframe>` targets via viewport-mapped `win.mouse.click`).
+2. **Deterministic 30 fps overlay compositing (`stopRecording()`):** Samples authored overlays at exact mathematical `t = n / 30` (note: authored cursor/click/spotlight motion is deterministic at 30 fps, while actual app UI animation depends on captured renderer frames):
+   - Validates every decoded UI frame matches the expected `3840x2160` raster (fails instead of silently upscaling) and captures a final screenshot right before stopping so the terminal result state is never dropped.
+   - Composites `300ms` smoothstep spotlights, tip-anchored click ripples synced to the bottom of the `80ms` press, and the `36x45` CSS px (`72x90` @ 2x) dark-with-white-outline cursor with a libvips-blurred silhouette shadow that moves closer and tightens on press.
+3. **Frame-accurate `shots.json` sidecar (`schemaVersion: 2`):** Records `{ tSec, frame, label, box }` cues, full `timeline` (`initialCursor`, `moves`, `clicks`, `spotlights`), `capturedRasters`, `capturedUiFrames`, `maxUiGapMs`, and `finalFrameAgeMs`.
 
-1. **Clean UI capture (no DOM cursor or blur overhead):** CDP `Page.startScreencast` (`format: 'jpeg', quality: 96`) appends timestamped UI frames into a single temporary binary spool in `workDir` (deleted in `finally`) while real Playwright mouse events drive genuine hover/click states along the exact planned Bézier path.
-2. **Deterministic offline 30 fps render (`stopRecording()`):** For every integer frame `n = 0..totalFrames-1` at exact mathematical time `t = n / 30`:
-   - Selects the newest UI frame with `pts <= t` (decoded with `sharp` only when the UI frame changes).
-   - Composites Daintree-style **spotlight highlighting** (`spotlightLocator` / `dismissSpotlight`, `300ms` smoothstep fade, blurred/dimmed rounded-rect cutout).
-   - Composites expanding click ripples anchored to the click coordinates right at the bottom of the `80ms` press (simultaneous with the real UI click).
-   - Composites the high-visibility **`36x45` CSS px (`72x90` @ 2x) dark-with-white-outline cursor** with a libvips-blurred solid-black silhouette shadow that moves closer and tightens during press-down, along Fitts's-law cubic Bézier arcs with quintic `smootherstep` easing (`6u^5 - 15u^4 + 10u^3`), sub-pixel SVG placement, and tip-anchored press scale — piped as packed RGBA directly into `ffmpeg` (`-f rawvideo -pixel_format rgba -framerate 30`) with backpressure-safe `drain` handling.
-   - Optional `includeCursor: false` renders a clean cursor-free UI master while still exporting the full mathematical `timeline` (`initialCursor`, `moves`, `clicks`, `spotlights`) for post-production.
-3. **Automatic `shots.json` cue & timeline log:** Every `click*`, `hover*`, `spotlight*`, and `cue()` records `{ tSec, label, box }` alongside the full deterministic `timeline`, `colorSpace`, `totalFrames`, `capturedUiFrames`, and `maxUiGapMs` diagnostics.
+## Plan → Prepare → Record → Verify
 
-## Cursor & pacing mechanics
+1. **Plan (outcome contract):** Before writing a scene script, define: (a) starting state, (b) real user action, (c) observable result that proves it worked, (d) essential text/values that must be legible at the intended player size, and (e) clean exit state. Default to one clear outcome per clip.
+2. **Prepare (before `startRecording()`):**
+   - Rebuild the app (`npm run build`) if `out/` is stale.
+   - Use ordinary Playwright calls on `d.win` to load a clean disposable project, wait for fonts/images/preview hydration, and dismiss onboarding checklists, toasts, and unrelated chrome. Timed director helpers (`moveTo`, `click*`, `hover*`, `spotlight*`, `park*`, `typeHuman`) are **recording-only** and throw if called before `startRecording()`.
+   - Use one director instance per take and always wrap in `try / finally { await d.close(); }`.
+3. **Record (`Locate → move → settle → act → verify result → dwell`):**
+   - **Real input & target re-validation:** `clickLocator` and `clickIframeLocator` both move along a curved Bézier arc, pause `settleBeforeClickMs = 240` for target localization and `:hover` paint, re-check target geometry, press down (`80ms`), and dispatch a real `win.mouse.click`.
+   - **Dwell is audience hold, not readiness:** Always assert/wait for the visible UI result (`waitFor`, text/style check) *before* calling `dwell('state' | 'inspect' | 'dense' | ms)` (`900` / `1800` / `2800` ms starting points).
+   - **Cause-and-effect spotlight discipline:** Highlight a control while explaining the input, then call `dismissSpotlight()` *before* showing a preview result if the spotlight would blur or dim the preview. Never replace an active spotlight without dismissing it first.
+   - **One independent focus of attention:** Avoid moving the cursor during spotlight fades or unrelated panel transitions.
+   - **Clear & neutral parking:** Never leave the cursor tip covering text or controls being read; after any destructive click (delete/remove), move to a neutral spot (`parkCursor` / `parkOffLocator`) so the next row's hover or red delete button doesn't light up.
+   - **Caption safe-zone:** Keep active clicks, popovers, context menus, and spotlight targets above the bottom ~15% caption band.
+   - **Semantic cues:** Call `d.cue('action:...')` and `d.cue('result:...')` at observed milestones for frame-accurate editing markers.
+4. **Verify before delivery:**
+   - Run `ffprobe -v error -select_streams v:0 -count_frames -show_entries stream=codec_name,profile,width,height,pix_fmt,r_frame_rate,avg_frame_rate,nb_read_frames,color_space,color_transfer,color_primaries,color_range -show_entries format=duration,size -of json <output>` and verify dimensions, codec/profile, `nb_read_frames`, duration, and `bt709` tags.
+   - Check `capturedRasters` in `shots.json` confirms native `["3840x2160"]` capture (no silent downscale/upscale) and inspect `maxUiGapMs` / `finalFrameAgeMs`.
+   - Extract temporary verification frames at the intended player width (e.g. `640px` for mobile checks) into `.tmp/`, confirm essential text/controls and before/result states are readable and unobstructed, and delete `.tmp/` frames immediately.
+   - Confirm zero leftover PNG/JPEG files remain in the output folder or `.tmp/`.
 
-- **Arrive → brief settle → click:** `clickLocator` and `clickIframeLocator` default to `settleBeforeClickMs = 240` between cursor arrival and the `80ms` press-down so viewers localize the target and see genuine `:hover` feedback before the click fires.
-- **Sequential motion:** Never move the cursor while a spotlight fade (`300ms`) or major panel transition is running — `spotlightLocator()` and `dismissSpotlight()` await their fade so only one motion happens at a time.
-- **Clear & neutral parking:** Never leave the cursor tip covering text or controls being inspected, and after any destructive click (delete/remove) immediately move to a neutral spot (`parkCursor` / `parkOffLocator`) so the next row's hover or red delete action doesn't accidentally light up.
-- **Caption safe-zone:** Keep active clicks, popovers, context menus, and spotlight targets above the bottom ~15% caption band (scroll the canvas/panel up first if a target sits near the bottom edge).
-- **Clean state before capture:** Dismiss first-run dialogs, onboarding checklists, toasts, and any test/private paths before calling `startRecording()`.
-- **Standard dwell helpers:** Use `dwell('state')` (`900ms` after a simple state change), `dwell('inspect')` (`1800ms` on a key panel/dialog/result), or `dwell('dense')` (`2800ms` on dense views like SEO or Settings).
+## Minimal scene pattern
 
-## Quick workflow
+```js
+import { createScreencastDirector } from '../.agents/skills/screencast/scripts/director.mjs';
 
-1. **Build the app** if `out/` is stale:
-   ```bash
-   npm run build
-   ```
-2. **Write a short scene script** (temporary scripts go in `.tmp/` and are deleted afterwards):
-   ```js
-   import { createScreencastDirector } from '../.agents/skills/screencast/scripts/director.mjs';
+const d = await createScreencastDirector({
+  outputPath: '/path/to/local/video-output/clip.mov',
+  shotsPath: '/path/to/local/video-output/clip-shots.json',
+});
+try {
+  // 1. Prepare clean fixture state with d.win BEFORE startRecording()
+  await d.startRecording({ initialCursor: [780, 460] });
+  await d.dwell('state');
 
-   const d = await createScreencastDirector({
-     outputPath: '/path/to/local/video-output/clip.mov',
-     shotsPath: '/path/to/local/video-output/clip-shots.json',
-   });
-   try {
-     // Prepare clean project state BEFORE startRecording() (dismiss checklists/toasts)
-     await d.startRecording();
-     await d.dwell('state');
-     await d.clickLocator(d.win.locator('.dock-tab', { hasText: 'Site styles' }).first(), 'open-site-styles');
-     await d.dwell('state');
-     await d.spotlightLocator(d.win.locator('.dock'), 'highlight-site-styles', { padding: 8 });
-     await d.dwell('inspect');
-     await d.dismissSpotlight();
-     await d.stopRecording();
-   } finally {
-     await d.close(); // Always closes Electron and deletes temp workDir + spool
-   }
-   ```
-3. **Verify before finishing:**
-   - Run `ffprobe` to confirm `3840x2160`, `30/1` fps, `prores` (`LT` / `yuv422p10le`), `bt709` color tags, and expected `totalFrames` / duration.
-   - Optionally extract one temporary phone-width (`640px`) check frame into `.tmp/`, inspect legibility, and delete it immediately.
-   - Confirm zero temporary PNG/JPEG files remain in the output folder or `.tmp/`.
+  // 2. Act -> verify real visible result -> hold for viewer
+  await d.clickLocator(d.win.locator('.dock-tab', { hasText: 'Site styles' }).first(), 'open-site-styles');
+  await d.win.locator('.ss-color').first().waitFor({ state: 'visible', timeout: 5000 });
+  d.cue('result:site-styles-ready');
+  await d.dwell('state');
+
+  await d.spotlightLocator(d.win.locator('.dock').first(), 'highlight-site-styles', { padding: 8 });
+  await d.dwell('inspect');
+  await d.dismissSpotlight();
+  await d.stopRecording();
+} finally {
+  await d.close();
+}
+```
