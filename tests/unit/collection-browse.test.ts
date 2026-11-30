@@ -263,6 +263,22 @@ describe('the matching code', () => {
     expect(ids(h, { query: 'distressed' })).toEqual([]);
   });
 
+  it('matches words as site search does: ss as ß, and Japanese typed without spaces (#2213)', async () => {
+    const h = await helper();
+    const rows = [
+      { id: 'ch', text: 'Gefäßchirurgie, Bahnhofstraße' },
+      { id: 'ja', text: '小児科の診療時間とWeb予約' },
+      { id: 'de', text: 'Strasse' },
+      { id: 'hours', text: '内科の診療時間' }
+    ];
+    const found = (query: string) => h.browse(rows, controls, { ...none, query }, 'en').map((e) => e.id);
+    expect(found('Gefässchirurgie bahnhofstrasse')).toEqual(['ch']);
+    expect(found('straße')).toEqual(['ch', 'de']);
+    expect(found('診療時間予約')).toEqual(['ja']);
+    expect(found('小児科予約')).toEqual(['ja']);
+    expect(found('小児科駐車場')).toEqual([]);
+  });
+
   it('combines filters: any option picked within one, every filter across them', async () => {
     const h = await helper();
     expect(ids(h, { choices: { 'terms.region': ['north', 'south'] } })).toEqual(['en_cafe', 'en_quay', 'en_dune', 'en_harbour', 'en_cliff']);
