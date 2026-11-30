@@ -1,0 +1,75 @@
+import { describe, expect, it } from 'vitest';
+import type { ProjectState } from '@shared/types';
+import { createStarterState } from '@catalogue/starters';
+import { applyOperations } from '@engine/apply';
+import { contentTarget, findContent, planReplace, type ContentMatch } from '../../src/renderer/src/lib/find-content';
+
+const PHONE = '+47 22 55 01 90';
+
+/** A local business publishing the site, with every detail Published by keeps as text. */
+function business(): ProjectState {
+  const s = createStarterState('business', 'Quill Harbour', false);
+  return applyOperations(s, [
+    {
+      type: 'site.update',
+      identity: { kind: 'LocalBusiness', name: 'Quill Harbour AS', telephone: PHONE, email: 'post@quill.example', address: 'Akersgata 1, 0158 Oslo, Norway', openingHours: ['Mo-Fr 09:00-17:00', 'Sa 10:00-14:00'] }
+    }
+  ]).state;
+}
+
+const publishedBy = (ms: ContentMatch[]) => ms.filter((m) => m.field.setting?.kind === 'identity');
+const replaced = (s: ProjectState, ms: ContentMatch[], replacement: string) => {
+  const plan = planReplace(s, ms, replacement);
+  expect(plan.error).toBeUndefined();
+  return { plan, after: applyOperations(s, plan.operations).state };
+};
+
+describe('Find and replace in Published by (#2172)', () => {
+  it('finds each of the publisher’s details, named as Site details names them, and opens Published by', () => {
+    const s = business();
+    const found = (q: string) => publishedBy(findContent(s, q)).map((m) => [m.field.where, m.field.section, m.field.label, m.match]);
+    expect(found(PHONE)).toEqual([['Site details', 'Published by', 'Telephone', PHONE]]);
+    expect(found('quill.example')).toEqual([['Site details', 'Published by', 'Email', 'quill.example']]);
+    expect(found('Akersgata')).toEqual([['Site details', 'Published by', 'Address', 'Akersgata']]);
+    expect(found('Quill Harbour AS')).toEqual([['Site details', 'Published by', 'Name', 'Quill Harbour AS']]);
+    expect(found('09:00')).toEqual([['Site details', 'Published by', 'Opening hours', '09:00']]);
+    const [m] = publishedBy(findContent(s, PHONE));
+    expect(m.field.owner).toEqual({ kind: 'site', id: 'site' });
+    expect(m.field.destination).toEqual({ kind: 'site', field: 'identity' });
+    expect(m.blocked).toBeUndefined();
+    expect(contentTarget(s, m.field, null)).toBeNull();
+  });
+
+  it('replaces the telephone with everything else that shows it, so the structured data publishes the new number', () => {
+    const s = business();
+    const { plan, after } = replaced(s, findContent(s, PHONE), '+47 21 00 00 00');
+    expect(plan.operations[0]).toMatchObject({ type: 'site.update', identity: { telephone: '+47 21 00 00 00' } });
+    expect(plan.changes.filter((c) => !c.knockOn).map((c) => [c.field.label, c.before, c.after])).toContainEqual(['Telephone', PHONE, '+47 21 00 00 00']);
+    expect(after.site.identity?.telephone).toBe('+47 21 00 00 00');
+    expect(findContent(after, PHONE)).toEqual([]);
+  });
+
+  it('changes one opening period and keeps the others, and the address, email and name in one edit', () => {
+    const s = business();
+    const { plan, after } = replaced(s, publishedBy(findContent(s, '17:00')), '18:00');
+    expect(plan.operations).toEqual([{ type: 'site.update', identity: { openingHours: ['Mo-Fr 09:00-18:00', 'Sa 10:00-14:00'] } }]);
+    expect(after.site.identity?.openingHours).toEqual(['Mo-Fr 09:00-18:00', 'Sa 10:00-14:00']);
+    const both = replaced(s, publishedBy(findContent(s, 'Quill', { matchCase: true })), 'Tide');
+    expect(both.after.site.identity).toMatchObject({ name: 'Tide Harbour AS', email: 'post@quill.example' });
+    const words = replaced(s, publishedBy(findContent(s, 'quill', { matchCase: true })), 'tide');
+    expect(words.after.site.identity?.email).toBe('post@tide.example');
+  });
+
+  it('refuses a replacement Published by would refuse, before anything changes', () => {
+    const s = business();
+    expect(planReplace(s, publishedBy(findContent(s, '@')), ' at ')).toMatchObject({ operations: [], error: expect.stringMatching(/not an email address/) });
+    expect(planReplace(s, publishedBy(findContent(s, '09:00')), 'nine')).toMatchObject({ operations: [], error: expect.any(String) });
+    expect(planReplace(s, publishedBy(findContent(s, PHONE)), 'call us')).toMatchObject({ operations: [], error: expect.any(String) });
+  });
+
+  it('finds nothing in Published by when the site has no publisher details', () => {
+    const s = createStarterState('business', 'Quill Harbour', false);
+    delete s.site.identity;
+    expect(publishedBy(findContent(s, 'Quill'))).toEqual([]);
+  });
+});

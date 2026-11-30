@@ -46,7 +46,7 @@ export const REPLACE_TEXT_ARGS = z.object({
 });
 
 export const SEARCH_CONTENT_DESCRIPTION =
-  'Find words anywhere in the site, as written: its name and description, pages (sections, table cells, search settings), header, footer, collection layouts and entries, and link destinations. Use it rather than reading pages and entries one by one. Returns total and matches, each with id, the words around it and where: owner and nodeId with prop, itemId, field or rowId and columnId; entry; or setting. blocked: why it cannot be replaced. More: offset=nextOffset.';
+  'Find words anywhere in the site, as written: its name, description and publisher details (Published by), pages (sections, table cells, search settings), header, footer, collection layouts and entries, and link destinations. Use it rather than reading pages and entries one by one. Returns total and matches, each with id, the words around it and where: owner and nodeId with prop, itemId, field or rowId and columnId; entry; or setting. blocked: why it cannot be replaced. More: offset=nextOffset.';
 export const SEARCH_CONTENT_BRIEF = 'Find words across the site (pages, header, footer, tables, search settings, entries): each match with its id, where it is and the words around it. More: offset=nextOffset.';
 export const REPLACE_TEXT_DESCRIPTION =
   'Replace words wherever they appear in what this request may change, as one undoable step: text, rich text (formatting and links kept), lists, table cells, site and page settings, and entries. Matches as search_site_content does; includeLinks also changes destinations. Returns how many it replaced and where, and what it left alone, with why. Call it once, not once per page.';
@@ -111,6 +111,7 @@ export function runSearchContent(args: z.infer<typeof SEARCH_CONTENT_ARGS>, host
  * change never keeps one it may from being replaced.
  */
 function reachProbe(f: ContentField): EditOperation | null {
+  if (f.setting?.kind === 'identity') return { type: 'site.update', identity: { [f.setting.field]: f.setting.field === 'openingHours' ? [f.value] : f.value } } as EditOperation;
   if (f.setting) return f.setting.kind === 'site' ? ({ type: 'site.update', [f.setting.field]: f.value } as EditOperation) : ({ type: 'page.update', pageId: f.setting.pageId, [f.setting.field]: f.value } as EditOperation);
   if (f.entry) return { type: 'entry.update', collectionId: f.entry.collectionId, entryId: f.entry.entryId, title: 'x' } as EditOperation;
   const s = f.source;
@@ -148,7 +149,7 @@ function opTarget(op: EditOperation): string {
 
 function matchTarget(m: ContentMatch): string {
   const f = m.field;
-  if (f.setting) return f.setting.kind === 'site' ? 'site' : `page:${f.setting.pageId}`;
+  if (f.setting) return f.setting.kind === 'page' ? `page:${f.setting.pageId}` : 'site';
   if (f.entry) return `entry:${f.entry.collectionId}:${f.entry.entryId}`;
   const s = f.source;
   const node = `node:${f.owner.kind}:${f.owner.id}:${f.nodeId}`;
