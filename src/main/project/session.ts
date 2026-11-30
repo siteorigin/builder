@@ -6673,8 +6673,8 @@ export class ProjectSession extends EventEmitter {
     };
     if (reverter) return refuse(`It was already undone on its own by “${reverter.label}”. Undo that change to bring the turn back.`);
     if (!applied) return refuse('It is already undone.');
-    // A turn that also changed the site's API endpoints (#1974) is taken back whole, with Undo or from History.
-    if (entry.files && Object.keys(entry.files).length) return refuse('It also changed the site’s API endpoints, so it can only be undone whole: use Undo, or undo it in History.');
+    // A turn that also changed the site's API endpoint files (#1974) is taken back whole, with Undo or from History.
+    if (entry.files && Object.keys(entry.files).length) return refuse('It also changed the site’s API endpoints or the environment variables they read, so it can only be undone whole: use Undo, or undo it in History.');
     if (!versions) return refuse('History no longer holds what it changed.');
     const depends = later.filter((l) => l.relation === 'depends');
     if (depends.length) return refuse(`${depends.length === 1 ? 'A later change depends' : `${depends.length} later changes depend`} on it, so it can only be undone together with ${depends.length === 1 ? 'that change' : 'them'}.`);

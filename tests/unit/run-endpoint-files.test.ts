@@ -426,6 +426,6 @@ describe('an AI run’s endpoint files', () => {
     // Undone whole, it says so, and still names what it changed.
     expect((await s.undoGroup('run_files_only')).ok).toBe(true);
     expect(has(dir, LEAD)).toBe(false);
-    expect((await s.reviewAiEntry(id)).review).toMatchObject({ applied: false, changes: [{ owner: 'API endpoint /api/lead' }], revert: { ok: false, reason: 'It is already undone.' } });
+    expect((await s.reviewAiEntry(id)).review).toMatchObject({ applied: false, changes: [{ owner: 'API endpoint /api/lead', change: 'added' }], revert: { ok: false, reason: 'It is already undone.' } });
   });
 });
