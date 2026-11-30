@@ -976,7 +976,11 @@ export const OPERATION_SCHEMAS = {
         openingHours: z.array(z.string().max(IDENTITY_LIMITS.hoursTyped)).max(IDENTITY_LIMITS.hours).nullable().optional().describe('Local business only: periods such as "Mo-Fr 09:00-17:00" or "Mon-Fri 9am-5pm", kept as Schema.org writes them. Replaces the list.'),
         hoursNote: z.string().max(IDENTITY_LIMITS.hoursNote).nullable().optional().describe('Local business only: how its hours are said beyond the periods, such as "By appointment only" or "Closed public holidays". Shown with the hours, never in structured data.'),
         priceRange: z.string().max(IDENTITY_LIMITS.priceRange).nullable().optional().describe('Local business only, e.g. "$$".'),
-        geo: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).nullable().optional().describe('Local business only: its map position.')
+        geo: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).nullable().optional().describe('Local business only: its map position.'),
+        businessType: z.string().max(40).nullable().optional().describe('Local business Schema.org subtype, e.g. Restaurant.'),
+        servesCuisine: z.array(z.string().max(IDENTITY_LIMITS.cuisineLine)).max(IDENTITY_LIMITS.cuisines).nullable().optional(),
+        hasMenu: z.string().max(IDENTITY_LIMITS.url).nullable().optional(),
+        acceptsReservations: z.boolean().nullable().optional()
       })
       .nullable()
       .optional()

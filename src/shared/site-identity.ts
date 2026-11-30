@@ -11,14 +11,58 @@ export const ENTITY_KINDS: readonly EntityKind[] = ['Organization', 'LocalBusine
 export const ENTITY_KIND_LABELS: Record<EntityKind, string> = { Organization: 'Organization', LocalBusiness: 'Local business', Person: 'Person' };
 export const isEntityKind = (v: unknown): v is EntityKind => typeof v === 'string' && (ENTITY_KINDS as readonly string[]).includes(v);
 
+/**
+ * The Schema.org subtypes of LocalBusiness a local business can be, as [type, label, whether it serves food or drink].
+ * The ones with food take a cuisine, a menu and reservations.
+ */
+export const BUSINESS_TYPES = [
+  ['Restaurant', 'Restaurant', true],
+  ['CafeOrCoffeeShop', 'Cafe or coffee shop', true],
+  ['Bakery', 'Bakery', true],
+  ['BarOrPub', 'Bar or pub', true],
+  ['FastFoodRestaurant', 'Fast food restaurant', true],
+  ['IceCreamShop', 'Ice cream shop', true],
+  ['Brewery', 'Brewery', true],
+  ['Winery', 'Winery', true],
+  ['Distillery', 'Distillery', true],
+  ['FoodEstablishment', 'Other food or drink business', true],
+  ['LodgingBusiness', 'Lodging', false],
+  ['Hotel', 'Hotel', false],
+  ['BedAndBreakfast', 'Bed and breakfast', false],
+  ['BeautySalon', 'Beauty salon', false],
+  ['HairSalon', 'Hair salon', false],
+  ['DaySpa', 'Day spa', false],
+  ['HealthAndBeautyBusiness', 'Health and beauty', false],
+  ['MedicalBusiness', 'Medical business', false],
+  ['Dentist', 'Dentist', false],
+  ['Physician', 'Physician', false],
+  ['LegalService', 'Legal service', false],
+  ['AccountingService', 'Accounting service', false],
+  ['RealEstateAgent', 'Real estate agent', false],
+  ['HomeAndConstructionBusiness', 'Home and construction', false],
+  ['Electrician', 'Electrician', false],
+  ['Plumber', 'Plumber', false],
+  ['AutomotiveBusiness', 'Automotive business', false],
+  ['Store', 'Store', false],
+  ['SportsActivityLocation', 'Sports or fitness', false],
+  ['EntertainmentBusiness', 'Entertainment business', false]
+] as const;
+export type BusinessType = (typeof BUSINESS_TYPES)[number][0];
+/** The subtypes as a list a schema's enum takes. */
+export const BUSINESS_TYPE_IDS = BUSINESS_TYPES.map(([t]) => t) as unknown as [BusinessType, ...BusinessType[]];
+export const BUSINESS_TYPE_LABELS: Record<string, string> = Object.fromEntries(BUSINESS_TYPES.map(([t, label]) => [t, label]));
+export const isBusinessType = (v: unknown): v is BusinessType => typeof v === 'string' && Object.hasOwn(BUSINESS_TYPE_LABELS, v);
+/** Whether a subtype serves food or drink, and so takes a cuisine, a menu and reservations. */
+export const isFoodBusiness = (v: unknown): boolean => BUSINESS_TYPES.some(([t, , food]) => t === v && food);
+
 /** The most each identity field holds. */
-export const IDENTITY_LIMITS = { name: 120, url: 300, profiles: 20, twitterSite: 16, address: 300, telephone: 40, email: 254, hours: 14, hoursLine: 60, hoursTyped: 160, hoursNote: 120, areas: 20, areaLine: 100, priceRange: 40 } as const;
+export const IDENTITY_LIMITS = { cuisines: 10, cuisineLine: 60, name: 120, url: 300, profiles: 20, twitterSite: 16, address: 300, telephone: 40, email: 254, hours: 14, hoursLine: 60, hoursTyped: 160, hoursNote: 120, areas: 20, areaLine: 100, priceRange: 40 } as const;
 
 /** The identity fields, in the order Site details shows them. */
-export const IDENTITY_FIELDS = ['kind', 'name', 'url', 'logo', 'sameAs', 'twitterSite', 'address', 'telephone', 'email', 'areaServed', 'openingHours', 'hoursNote', 'priceRange', 'geo'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
+export const IDENTITY_FIELDS = ['kind', 'name', 'url', 'logo', 'sameAs', 'twitterSite', 'address', 'telephone', 'email', 'areaServed', 'openingHours', 'hoursNote', 'priceRange', 'geo', 'businessType', 'servesCuisine', 'hasMenu', 'acceptsReservations'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
 
 /** A change to the identity: a field given a value takes it; one given null, "" or an empty list is cleared. */
-export type IdentityPatch = { [K in keyof SiteIdentity]?: SiteIdentity[K] | null };
+export type IdentityPatch = { [K in keyof SiteIdentity]?: (K extends 'businessType' ? string : SiteIdentity[K]) | null };
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; message: string };
 const ok = <T>(value: T): Checked<T> => ({ ok: true, value });
@@ -395,6 +439,20 @@ export function checkAreaList(input: string | readonly unknown[]): Checked<strin
 /** One service area, on one line. */
 const checkArea = (value: string, what = 'The service area') => checkLine(value, IDENTITY_LIMITS.areaLine, what);
 
+/** What a food business serves, one per line or a list, each on one line and kept once, in order. */
+export function checkCuisineList(input: string | readonly unknown[]): Checked<string[]> {
+  if (typeof input !== 'string' && input.some((v) => typeof v !== 'string')) return no('Each cuisine is text, such as Italian.');
+  const lines = typeof input === 'string' ? input.split(/\r?\n/) : (input as string[]);
+  const out: string[] = [];
+  for (const [i, line] of lines.entries()) {
+    const c = checkLine(line, IDENTITY_LIMITS.cuisineLine, lines.length > 1 ? `The cuisine on line ${i + 1}` : 'The cuisine');
+    if (!c.ok) return c;
+    if (c.value && !out.includes(c.value)) out.push(c.value);
+  }
+  if (out.length > IDENTITY_LIMITS.cuisines) return no(`List at most ${IDENTITY_LIMITS.cuisines} cuisines.`);
+  return ok(out);
+}
+
 /** Short text on one line, up to `max` characters. */
 function checkLine(value: string, max: number, what: string): Checked<string> {
   const text = oneLine(value);
@@ -433,13 +491,23 @@ function checkField(key: keyof SiteIdentity, value: unknown, isImage: (id: strin
       return checkLine(text, IDENTITY_LIMITS.priceRange, 'The price range');
     case 'geo':
       return checkGeo(value);
+    case 'businessType':
+      return isBusinessType(value) ? ok(value) : no(`Choose one of the business types: ${BUSINESS_TYPES.map(([t]) => t).join(', ')}.`);
+    case 'servesCuisine':
+      return Array.isArray(value) ? checkCuisineList(value) : no('Cuisines are a list.');
+    case 'hasMenu':
+      return checkProfileUrl(text, 'The menu address');
+    case 'acceptsReservations':
+      return typeof value === 'boolean' ? ok(value) : no('Whether reservations are taken is yes or no.');
   }
 }
 
 const isEmpty = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && v.length === 0);
 
 /** What only a local business has: kept only while the identity is one, so nothing hidden comes back with a later switch. */
-export const BUSINESS_FIELDS = ['areaServed', 'openingHours', 'hoursNote', 'priceRange', 'geo'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
+export const BUSINESS_FIELDS = ['areaServed', 'openingHours', 'hoursNote', 'priceRange', 'geo', 'businessType', 'servesCuisine', 'hasMenu', 'acceptsReservations'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
+/** What only a food or drink business has: kept only while the business type serves food or drink. */
+export const FOOD_FIELDS = ['servesCuisine', 'hasMenu', 'acceptsReservations'] as const satisfies ReadonlyArray<keyof SiteIdentity>;
 
 /**
  * The identity once `patch` is applied to `current` (whatever was stored, even something edited into another shape
@@ -468,6 +536,12 @@ export function patchIdentity(current: unknown, patch: IdentityPatch | null, isI
     if (given.length) return no('Service areas, opening hours and their note, a price range and a map position are said of a local business: choose Local business as who publishes the site first.');
     // Choosing another kind clears them; an edit of another field, or the same kind again, leaves whatever is stored alone.
     if (next.kind !== was) for (const key of BUSINESS_FIELDS) delete next[key];
+  }
+  if (next.kind === 'LocalBusiness' && !isFoodBusiness(next.businessType)) {
+    const given = FOOD_FIELDS.filter((key) => Object.hasOwn(patch, key) && patch[key] !== undefined && !isEmpty(next[key]));
+    if (given.length) return no('A cuisine, a menu and reservations are said of a food or drink business: choose a type such as Restaurant or Cafe first.');
+    // Choosing a type that serves no food clears them; a patch of something else leaves what is stored alone.
+    if (Object.hasOwn(patch, 'businessType') || next.kind !== was) for (const key of FOOD_FIELDS) delete next[key];
   }
   return ok(Object.keys(next).length ? (next as SiteIdentity) : undefined);
 }
@@ -502,6 +576,12 @@ export interface Publisher {
   hoursNote?: string;
   priceRange?: string;
   geo?: { latitude: number; longitude: number };
+  /** The Schema.org subtype of a local business; absent: a plain local business. */
+  businessType?: BusinessType;
+  /** Said of a food or drink business only. */
+  servesCuisine: string[];
+  hasMenu?: string;
+  acceptsReservations?: boolean;
 }
 
 /** The usable value of one field as stored, if it has one. */
@@ -535,6 +615,8 @@ export function sitePublisher(site: SiteDoc, isImage: (id: string) => boolean): 
   const kind = usable<EntityKind>('kind', stored, isImage);
   const siteName = typeof site.name === 'string' ? oneLine(site.name) : '';
   const local = kind === 'LocalBusiness';
+  const businessType = local ? usable<BusinessType>('businessType', stored, isImage) : undefined;
+  const food = local && isFoodBusiness(businessType);
   const opt = <K extends keyof Publisher>(k: K, v: Publisher[K] | undefined): Partial<Publisher> => (v === undefined ? {} : ({ [k]: v } as Partial<Publisher>));
   return {
     kind: kind ?? 'Organization',
@@ -551,6 +633,10 @@ export function sitePublisher(site: SiteDoc, isImage: (id: string) => boolean): 
     openingHours: local ? usableList(stored.openingHours, checkOpeningHours).slice(0, IDENTITY_LIMITS.hours) : [],
     ...opt('hoursNote', local ? usable<string>('hoursNote', stored, isImage) : undefined),
     ...opt('priceRange', local ? usable<string>('priceRange', stored, isImage) : undefined),
-    ...opt('geo', local ? usable<{ latitude: number; longitude: number }>('geo', stored, isImage) : undefined)
+    ...opt('geo', local ? usable<{ latitude: number; longitude: number }>('geo', stored, isImage) : undefined),
+    ...opt('businessType', businessType),
+    servesCuisine: food ? usableList(stored.servesCuisine, (v) => checkLine(v, IDENTITY_LIMITS.cuisineLine, 'The cuisine')).slice(0, IDENTITY_LIMITS.cuisines) : [],
+    ...opt('hasMenu', food ? usable<string>('hasMenu', stored, isImage) : undefined),
+    ...opt('acceptsReservations', food ? usable<boolean>('acceptsReservations', stored, isImage) : undefined)
   };
 }

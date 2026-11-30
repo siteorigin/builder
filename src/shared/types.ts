@@ -1429,6 +1429,14 @@ export interface SiteIdentity {
   priceRange?: string;
   /** Where a local business is on a map. */
   geo?: { latitude: number; longitude: number };
+  /** A local business's Schema.org subtype ("Restaurant"); absent: a plain LocalBusiness. */
+  businessType?: import('./site-identity').BusinessType;
+  /** What a food or drink business serves ("Italian", "Pizza"), for a restaurant, cafe, bar or the like. */
+  servesCuisine?: string[];
+  /** The address of a food or drink business's menu (https://…). */
+  hasMenu?: string;
+  /** Whether a food or drink business takes reservations. */
+  acceptsReservations?: boolean;
 }
 
 /**

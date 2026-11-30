@@ -7,6 +7,7 @@
 import type { GraphNode, JsonValue, SeoGraph } from '@generator/seo-graph';
 import { isArticleDate } from '@shared/articles';
 import { PRODUCT_AVAILABILITY_LABELS } from '@shared/page-structured-data';
+import { BUSINESS_TYPES } from '@shared/site-identity';
 
 export interface SummaryRow {
   label: string;
@@ -51,7 +52,7 @@ export function writtenDate(value: string): string {
 }
 
 /** What each publisher type is called. */
-const PUBLISHERS: Record<string, string> = { Organization: 'an organization', LocalBusiness: 'a local business', Person: 'a person' };
+const PUBLISHERS: Record<string, string> = { Organization: 'an organization', LocalBusiness: 'a local business', Person: 'a person', ...Object.fromEntries(BUSINESS_TYPES.map(([t, label]) => [t, `a local business (${label.toLowerCase()})`])) };
 const PAGE_KINDS: Record<string, string> = { AboutPage: 'an About page', ContactPage: 'a Contact page', FAQPage: 'an FAQ page' };
 const AVAILABILITY = PRODUCT_AVAILABILITY_LABELS as Record<string, string>;
 
@@ -124,7 +125,11 @@ function publisherSection(node: GraphNode, text: Text): Section {
   const name = text(g.take('name'));
   g.row('Name', name);
   g.say('Home page', 'url');
-  g.row(type === 'Person' ? 'Photo' : 'Logo', addressOf(g.take(type === 'Person' ? 'image' : 'logo'), text));
+  const logo = addressOf(g.take(type === 'Person' ? 'image' : 'logo'), text);
+  g.row(type === 'Person' ? 'Photo' : 'Logo', logo);
+  // A local business's image is its logo again unless the site's sharing image stands in for one.
+  const picture = type === 'Person' ? '' : addressOf(g.take('image'), text);
+  if (picture && picture !== logo) g.row('Image', picture);
   const profiles = many(g.take('sameAs')).map(text);
   if (profiles.length) g.lists.push({ label: 'Profiles elsewhere', ordered: false, items: profiles.map((p) => ({ text: p })) });
   g.say('Address', 'address');
@@ -133,6 +138,10 @@ function publisherSection(node: GraphNode, text: Text): Section {
   g.say('Service area', 'areaServed');
   g.say('Opening hours', 'openingHours');
   g.say('Price range', 'priceRange');
+  g.say('Serves', 'servesCuisine');
+  g.say('Menu', 'hasMenu');
+  const reservations = g.take('acceptsReservations');
+  if (typeof reservations === 'boolean') g.row('Reservations', reservations ? 'Accepted' : 'Not accepted');
   const geo = g.take('geo');
   if (isObject(geo)) g.row('Map position', `${text(geo.latitude)}, ${text(geo.longitude)}`);
   return {
