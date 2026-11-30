@@ -412,6 +412,15 @@ export const draftChooseCards = (draft: SchemaDraft, on: boolean): Pick<SchemaDr
   cardFields: on ? draft.fields.filter((f) => isFactField(f.schema)).slice(0, RECORD_CARD_FACTS).map(rowKeyOf) : undefined
 });
 
+/**
+ * The draft with the row at `i` as edited. One that can no longer be a fact leaves the cards then and there, so what is
+ * saved never depends on what was ticked before it could be one again.
+ */
+export function draftFieldEdit(draft: SchemaDraft, i: number, row: FieldRow): Pick<SchemaDraft, 'fields' | 'cardFields'> {
+  const cardFields = isFactField(row.schema) ? draft.cardFields : draft.cardFields?.filter((k) => k !== rowKeyOf(row));
+  return { fields: draft.fields.map((f, j) => (j === i ? row : f)), cardFields };
+}
+
 /** The draft with one row put on the cards or taken off them; a full card takes no more. */
 export function draftCardChoice(draft: SchemaDraft, key: string, on: boolean): Pick<SchemaDraft, 'cardFields'> {
   const others = (draftCardFields(draft) ?? []).filter((k) => k !== key);
@@ -478,7 +487,7 @@ function schemaDraftAsSaved(collection: Collection): SchemaDraft {
     currency: typeof s.structuredData?.currency === 'string' ? s.structuredData.currency : '',
     byPublisher: s.structuredData?.byPublisher === true,
     factFields: structuredClone(s.structuredData?.fields && typeof s.structuredData.fields === 'object' ? s.structuredData.fields : {}),
-    ...(s.cardFields !== undefined ? { cardFields: chosenCardFields(s.fields, s.cardFields) } : {})
+    ...(s.cardFields !== undefined ? { cardFields: chosenCardFields(s.fields, s.cardFields).slice(0, RECORD_CARD_FACTS) } : {})
   };
 }
 

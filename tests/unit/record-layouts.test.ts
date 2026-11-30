@@ -14,6 +14,7 @@ import { generateProject, publishedState } from '@generator/index';
 import { entryNeighbours, materializeTemplate } from '@generator/entry-template';
 import { entryFieldValue } from '@shared/entry-fields';
 import { recordFacts } from '@shared/entry-feed';
+import { schemaDraftOf } from '../../src/renderer/src/lib/content';
 
 const run = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops).state;
 const site = (theme?: string) => createStarterState('business', 'Riverside Studio', false, theme);
@@ -403,6 +404,10 @@ describe('the facts chosen for a record’s card', () => {
     const page = generateProject(publishedState(s)).get('src/routes/studies/+page.svelte')!;
     expect(page).toContain('<dl class="so-archive__facts"><div><dt>{"Year"}</dt><dd>{"2025"}</dd></div></dl>');
     expect(page).not.toContain('Ben Okafor');
+    // Two held, chosen backwards: shown in the collection's order.
+    expect(labels(choose(s, ['year', 'completed']))).toEqual(['Completed', 'Year']);
+    const bare = generateProject(publishedState(choose(s, []))).get('src/routes/studies/+page.svelte')!;
+    expect(bare).not.toContain('so-archive__facts');
     // None chosen: the cards have no facts. null goes back to the first three each record holds.
     expect(labels(choose(s, []))).toEqual([]);
     s = choose(s, null);
@@ -417,8 +422,9 @@ describe('the facts chosen for a record’s card', () => {
     expect(() => choose(s, ['nope'])).toThrow(/"nope" is none of those/);
     expect(() => run(s, { type: 'collection.update', collectionId: 'studies', kind: 'editorial', cardFields: ['year'] } as EditOperation)).toThrow(/only a collection of records/);
     expect(() => run(s, { type: 'collection.create', collectionId: 'notes', cardFields: [] } as EditOperation)).toThrow(/only a collection of records/);
+    expect(choose(s, ['year', 'completed', 'client']).collections.studies.settings.cardFields).toEqual(['client', 'completed', 'year']);
     // Checked against what the same change makes of the fields.
-    const fields = structuredClone(s.collections.studies.settings.fields) as Record<string, Record<string, unknown>>;
+    const fields = structuredClone(s.collections.studies.settings.fields) as unknown as Record<string, Record<string, unknown>>;
     fields.credits.multiline = true;
     expect(() => run(s, { type: 'collection.update', collectionId: 'studies', fields, cardFields: ['credits'] } as EditOperation)).toThrow(/“Credits” is none of those/);
     s = run(s, { type: 'collection.create', collectionId: 'awards', kind: 'structured', fields: { year: { type: 'number', label: 'Year' } }, cardFields: ['year'] } as EditOperation);
@@ -442,11 +448,32 @@ describe('the facts chosen for a record’s card', () => {
     expect(Object.hasOwn(s.collections.studies.settings, 'cardFields')).toBe(false);
   });
 
+  it('shows none, rather than choosing again, once every chosen field is removed', () => {
+    const s = choose(studies(), ['client']);
+    const { client: _gone, ...fields } = s.collections.studies.settings.fields;
+    const after = run(s, { type: 'collection.update', collectionId: 'studies', fields } as unknown as EditOperation);
+    expect(after.collections.studies.settings.cardFields).toEqual([]);
+    expect(labels(after)).toEqual([]);
+  });
+
   it('says a hand-edited choice the website can’t use is damaged, and shows nothing that was not chosen', () => {
     const s = choose(studies(), ['year']);
     s.collections.studies.settings.cardFields = ['gone'];
     expect(validateState(s).filter((p) => p.code === 'COLLECTION_INVALID').map((p) => p.message)).toEqual([expect.stringMatching(/"gone" is none of those/)]);
     expect(labels(s)).toEqual([]);
+    // Whatever a hand edit puts there is diagnosed, never thrown.
+    for (const odd of ['year', null, [{ toString: null }], [7]]) {
+      s.collections.studies.settings.cardFields = odd as never;
+      expect(validateState(s).filter((p) => p.code === 'COLLECTION_INVALID'), JSON.stringify(odd)).toHaveLength(1);
+      expect(labels(s)).toEqual([]);
+    }
+  });
+
+  it('never fills a missing fact from past the third of a longer hand-edited choice', () => {
+    const s = studies();
+    s.collections.studies.settings.cardFields = ['client', 'credits', 'completed', 'year'];
+    expect(labels(s)).toEqual(['Credits', 'Completed']);
+    expect(schemaDraftOf(s.collections.studies).cardFields).toEqual(['client', 'credits', 'completed']);
   });
 });
 

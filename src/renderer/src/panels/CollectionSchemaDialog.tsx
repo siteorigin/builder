@@ -15,7 +15,7 @@ import { COLLECTION_FIELD_TYPES } from '@shared/types';
 import { RECORD_CARD_FACTS, isFactField } from '@shared/entry-feed';
 import { claimRefusals, commitOps, confirmDialog, getState, useStore } from '../store';
 import { ChoiceField, Field, Modal, SwitchRow, useMenu } from '../components/ui';
-import { FIELD_TYPE_LABELS, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldSchema, retypeField, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CollectionFieldType, type FieldRow, type SchemaDraft } from '../lib/content';
+import { FIELD_TYPE_LABELS, draftCardChoice, draftCardFields, draftChooseCards, draftEntryType, draftFactFields, draftFeedChoice, draftFieldEdit, draftInFeed, draftKindFeeds, draftMappedTypes, entryNoun, entryNounLower, newFieldSchema, retypeField, schemaDraftOf, schemaLosses, schemaUpdateOp, settleDraft, type CollectionFieldType, type FieldRow, type SchemaDraft } from '../lib/content';
 import { isImeComposing } from '../lib/ime';
 import './CollectionSchemaDialog.css';
 
@@ -62,7 +62,7 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
     const dir = (j === 0 && step === -1) || (j === fields.length - 1 && step === 1) ? (step === -1 ? 'down' : 'up') : step === -1 ? 'up' : 'down';
     requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-move="${CSS.escape(`${rowKey}:${dir}`)}"]`)?.focus());
   };
-  const setField = (i: number, row: FieldRow) => set({ fields: draft.fields.map((f, j) => (j === i ? row : f)) });
+  const setField = (i: number, row: FieldRow) => set(draftFieldEdit(draft, i, row));
   const collections = Object.values(state.collections)
     .map((c) => c.settings)
     .sort((a, b) => a.name.localeCompare(b.name));
@@ -258,8 +258,8 @@ export function CollectionSchemaDialog({ collectionId, onClose }: { collectionId
               label="Choose the facts on index cards"
               hint={
                 (cards
-                  ? `${cards.length} of at most ${RECORD_CARD_FACTS} chosen: tick “Show on index cards” on single-line text, number, choice, date or reference fields. A card leaves out one its record hasn’t filled in; with none ticked, cards show no facts.`
-                  : `Off, each card shows the first ${RECORD_CARD_FACTS} facts its record has filled in, in field order, so cards can differ.`) +
+                  ? `${cards.length} of at most ${RECORD_CARD_FACTS} chosen: tick “Show on index cards” on single-line text, number, choice, date or reference fields. A card leaves out one with nothing to show, and no other field takes its place; with none ticked, cards show no facts.`
+                  : `Off, each card shows the first ${RECORD_CARD_FACTS} facts its record has to show, in field order, so cards can differ.`) +
                 (collection.settings.archiveTemplate ? ' The index has its own design: this applies to the ready-made cards only.' : '')
               }
             />
@@ -536,7 +536,7 @@ function FieldSettings({
       )}
       {card && (
         <label className="cs-check">
-          <input type="checkbox" checked={card.shown} disabled={!card.shown && card.full} onChange={(e) => card.onChange(e.target.checked)} /> Show on index cards
+          <input type="checkbox" aria-label={`Show on index cards: ${s.label || 'Untitled field'}`} checked={card.shown} disabled={!card.shown && card.full} onChange={(e) => card.onChange(e.target.checked)} /> Show on index cards
         </label>
       )}
       {s.type === 'reference' &&

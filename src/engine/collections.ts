@@ -677,12 +677,12 @@ function cardFieldsOf(settings: CollectionDoc, input: readonly string[]): string
 /** Why a choice of card facts can't be the collection's, or null. */
 function cardFieldsProblem(s: CollectionDoc, input: unknown): string | null {
   if (collectionKind(s) !== 'structured') return 'only a collection of records chooses the facts on its cards.';
-  if (!Array.isArray(input) || input.length > RECORD_CARD_FACTS || new Set(input).size !== input.length) return `the facts on its cards are a list of at most ${RECORD_CARD_FACTS} fields, each once.`;
+  if (!Array.isArray(input) || !input.every((k) => typeof k === 'string') || input.length > RECORD_CARD_FACTS || new Set(input).size !== input.length) return `the facts on its cards are a list of at most ${RECORD_CARD_FACTS} fields, each once.`;
   const chosen = new Set(chosenCardFields(s.fields, input));
   const other = input.find((k) => !chosen.has(k));
   if (other === undefined) return null;
-  const field = typeof other === 'string' ? own(s.fields ?? {}, other) : undefined;
-  return `a card’s facts are single-line text, number, choice, date or reference fields, and ${field ? `“${field.label}”` : `"${String(other).slice(0, 80)}"`} is none of those.`;
+  const label = own(s.fields ?? {}, other)?.label;
+  return `a card’s facts are single-line text, number, choice, date or reference fields, and ${typeof label === 'string' ? `“${label}”` : `"${other.slice(0, 80)}"`} is none of those.`;
 }
 
 /**

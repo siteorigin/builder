@@ -505,6 +505,10 @@ describe('a structured collection with a reference and facts on its cards (#2228
     expect(bowls.facts).toEqual([{ label: 'Glaze', value: 'Celadon' }]);
     expect(bowls.text).toContain('Celadon');
     expect(bowls.text).not.toContain('Mei-Ling Zhou');
+    const two = run(s, { type: 'collection.update', collectionId: 'workshops', cardFields: ['glaze', 'instructor'] } as EditOperation);
+    const both = buildBrowseIndex(publishedState(two), 'workshops').find((r) => r.id === 'en_bowls')!;
+    expect(both.text).toContain('Celadon');
+    expect(both.text).toContain('Mei-Ling Zhou');
   });
 
   it('lets visitors filter by the entry a reference field names', () => {

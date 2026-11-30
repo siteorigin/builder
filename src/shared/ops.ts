@@ -323,7 +323,7 @@ export const COLLECTION_CARD_FIELDS = z
   .nullable()
   .optional()
   .describe(
-    `Records only: the facts its index's ready-made cards show, by the names of at most ${RECORD_CARD_FACTS} single-line text, number, enum, date or reference fields, shown in field order; one a record lacks is not replaced by another, and [] shows none. null (the default) shows the first ${RECORD_CARD_FACTS} each record holds.`
+    `Records only: the single-line text, number, enum, date or reference fields its ready-made index cards show, in field order; a missing one is not replaced. [] shows none; null goes back to automatic (the first ${RECORD_CARD_FACTS} each record has), the default. Left out of an update, the choice stays.`
   );
 
 const COLLECTION_SETTINGS = {

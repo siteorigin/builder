@@ -202,6 +202,9 @@ describe('define_collection', () => {
     const removed = await tool(h, 'define_collection', { action: 'update', collectionId: 'team', removeFields: ['level'] });
     expect(removed.content, JSON.stringify(removed.content)).toMatchObject({ ok: true, cardFields: ['role'] });
     expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'team', cardFields: ['level'] })).ok).toBe(false);
+    const none = await tool(h, 'define_collection', { action: 'update', collectionId: 'team', cardFields: [] });
+    expect(none.content, JSON.stringify(none.content)).toMatchObject({ ok: true, cardFields: [] });
+    expect(chosen()).toEqual([]);
     expect((await tool(h, 'define_collection', { action: 'update', collectionId: 'team', cardFields: null })).ok).toBe(true);
     expect(now().collections.team.settings.cardFields).toBeUndefined();
     expect(chosen()).toBeUndefined();

@@ -38,6 +38,7 @@ import {
   draftCardChoice,
   draftCardFields,
   draftChooseCards,
+  draftFieldEdit,
   schemaLosses,
   schemaUpdateOp,
   settleDraft,
@@ -215,6 +216,16 @@ describe('the facts on index cards, in the schema dialog', () => {
     expect(saved(s, lines)!.cardFields).toEqual(['done']);
     const more = { ...lines, ...draftCardChoice(lines, 'part', true) };
     expect(draftCardFields(more)).toEqual(['done', 'part']);
+    // The same edits in either order save the same: a row made several lines leaves the cards then, for good.
+    const retype = (d: SchemaDraft, multiline: true | undefined) => ({ ...d, ...draftFieldEdit(d, 1, { ...d.fields[1], schema: { ...d.fields[1].schema, multiline } as (typeof d.fields)[number]['schema'] }) });
+    expect(draft.fields[1].name).toBe('client');
+    expect(draftCardFields(retype(retype(draft, true), undefined))).toEqual(['credits', 'done']);
+    // Down to none and back up from none: an empty choice is saved as one.
+    const none = { ...draft, ...draftCardChoice({ ...lines, cardFields: ['done'] }, 'done', false) };
+    expect(saved(s, none)!.cardFields).toEqual([]);
+    expect(draftCardFields({ ...none, ...draftCardChoice(none, 'part', true) })).toEqual(['part']);
+    const last = { ...draft, cardFields: ['client'], fields: draft.fields.filter((f) => f.name !== 'client') };
+    expect(saved(s, last)!.cardFields).toEqual([]);
     expect(saved(s, { ...draft, name: 'Work' })).toEqual({ type: 'collection.update', collectionId: 'studies', name: 'Work' });
     expect(saved(s, { ...draft, kind: 'editorial' })).toEqual({ type: 'collection.update', collectionId: 'studies', kind: 'editorial' });
     expect(Object.hasOwn(run(s, [saved(s, { ...draft, kind: 'editorial' })!]).collections.studies.settings, 'cardFields')).toBe(false);

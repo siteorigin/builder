@@ -267,7 +267,8 @@ export function recordFacts(state: ProjectState, collection: Collection, entry: 
   const ctx: EntryReadContext = { state, collection, entry, neighbours: {} };
   const out: RecordFact[] = [];
   const { cardFields, fields } = collection.settings;
-  const chosen = cardFields === undefined ? undefined : new Set(chosenCardFields(fields, cardFields));
+  // Bounded before any value is read: a hand-edited longer choice never makes up for a missing fact with a fourth.
+  const chosen = cardFields === undefined ? undefined : new Set(chosenCardFields(fields, cardFields).slice(0, RECORD_CARD_FACTS));
   for (const [name, f] of Object.entries(fields ?? {})) {
     if (out.length >= max) break;
     if ((chosen && !chosen.has(name)) || !isFactField(f) || !entryFieldPresent(ctx, `field.${name}`, entryFieldValue(ctx, `field.${name}`, 'raw'))) continue;
