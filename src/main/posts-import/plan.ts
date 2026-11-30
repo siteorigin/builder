@@ -63,6 +63,8 @@ export interface PlannedPost {
   /** Its text links to entries of this import, so it is set once they all exist. */
   linksEntries: boolean;
   featured?: string;
+  /** What the featured picture shows, as the source describes it. */
+  featuredAlt?: string;
   /** The old address kept working for it. */
   redirectFrom?: string;
   /** The old address it had, when that one can't keep working (its note says why). */
@@ -736,6 +738,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
     if ([...p.categories, ...p.tags].some((t) => t.label.trim().length > 80)) notes.push('A category or tag name was shortened to 80 characters.');
     const linksEntries = body.some((b) => spanRuns(b).some((run) => run.some((s) => s.link?.type === 'entry')));
     let featured: string | undefined;
+    let featuredAlt: string | undefined;
     // A featured picture the export does not include leaves the one a post already here has.
     let keepFeatured = !!p.featuredLost;
     if (p.featured) {
@@ -743,6 +746,9 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       if (m?.path) {
         featured = m.key;
         used.add(m.key);
+        const alt = p.featuredAlt ? clip(p.featuredAlt.replace(/\s+/g, ' ').trim(), TEXT_LIMITS.imageAlt) : undefined;
+        if (alt?.cut) notes.push(`Its featured picture’s description was shortened to ${TEXT_LIMITS.imageAlt} characters.`);
+        if (alt?.text) featuredAlt = alt.text;
       } else {
         missing.push({ post: p.title, key: p.key, ref: m?.ref ?? p.featured, problem: m?.problem ?? 'it was not found' });
         notes.push(`Its featured picture (${m?.ref ?? p.featured}) was left out: ${m?.problem ?? 'it was not found'}.`);
@@ -804,6 +810,7 @@ export function planPostImport(state: ProjectState, source: ParsedSource, today 
       body,
       linksEntries,
       ...(featured ? { featured } : {}),
+      ...(featuredAlt ? { featuredAlt } : {}),
       ...(redirectFrom ? { redirectFrom } : {}),
       ...(lostAddress ? { lostAddress } : {}),
       ...(p.oldPath ? { oldPath: p.oldPath } : {}),
@@ -1462,7 +1469,7 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
       draft: p.draft,
       ...(p.author ? { author: p.author } : {}),
       ...(p.excerpt ? { excerpt: p.excerpt } : {}),
-      ...(featured ? { featuredImage: featured } : {}),
+      ...(featured ? { featuredImage: featured, ...(p.featuredAlt ? { featuredImageAlt: p.featuredAlt } : {}) } : {}),
       terms: p.terms,
       ...(p.linksEntries ? {} : { body: body(p) }),
       ...(p.seo?.title ? { seoTitle: p.seo.title } : {}),
@@ -1487,7 +1494,8 @@ export function planOperations(plan: PostImportPlan, assetIds: Map<string, strin
         ...(p.draft && !p.existing.draft ? { draft: true } : {}),
         author: p.author ?? null,
         excerpt: p.excerpt ?? null,
-        ...(featured ? { featuredImage: featured } : p.featured || p.keepFeatured ? {} : { featuredImage: null }),
+        // The source's description goes with its picture; one it doesn't describe goes back to the library's suggestion.
+        ...(featured ? { featuredImage: featured, featuredImageAlt: p.featuredAlt ?? null } : p.featured || p.keepFeatured ? {} : { featuredImage: null }),
         terms: p.terms,
         body: body(p)
       } as EditOperation);

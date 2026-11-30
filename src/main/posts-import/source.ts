@@ -69,6 +69,8 @@ export interface SourcePost {
   body: RichText;
   /** The featured picture's media key. */
   featured?: string;
+  /** What the featured picture shows, as the source describes it, on one line. */
+  featuredAlt?: string;
   /** It names a featured picture the export does not include, so none can be read for it. */
   featuredLost?: boolean;
   /** The address it had on the old site, when that was a path a static site can have. */

@@ -94,6 +94,10 @@ async function findPostsIn(root: string, at: string[], dir = join(root, ...at)):
 
 /** The longest title, name or label read: the plan shortens what it keeps, and says so. */
 const FIELD_CHARS = 1000;
+/** The frontmatter keys a post's featured picture is written under, the first that has one naming it. */
+const PICTURE_KEYS = ['image', 'featured_image', 'featuredimage', 'cover', 'thumbnail', 'hero', 'banner'];
+/** The keys its description is written under when none sits beside the picture's own key (`cover_alt`). */
+const ALT_KEYS = ['image_alt', 'featured_image_alt', 'alt'];
 const text = (v: FrontValue | undefined): string | undefined => {
   const t = typeof v === 'string' ? v.trim() : Array.isArray(v) ? v[0]?.trim() : undefined;
   return t ? t.slice(0, FIELD_CHARS) : undefined;
@@ -276,7 +280,10 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
     } catch {
       notes.push('Its excerpt could not be read, so it was left out.');
     }
-    const picture = text(fm.data.image) ?? text(fm.data.featured_image) ?? text(fm.data.featuredimage) ?? text(fm.data.cover) ?? text(fm.data.thumbnail) ?? text(fm.data.hero) ?? text(fm.data.banner);
+    const pictureKey = PICTURE_KEYS.find((k) => text(fm.data[k]));
+    const picture = pictureKey ? text(fm.data[pictureKey]) : undefined;
+    // Its description: the one written beside the key the picture came from, or else one the site's theme names.
+    const pictureAlt = picture ? [`${pictureKey}_alt`, ...ALT_KEYS].map((k) => text(fm.data[k])).find(Boolean)?.replace(/\s+/g, ' ') : undefined;
     const author = text(fm.data.author);
     add({
       key,
@@ -292,7 +299,7 @@ export async function readMarkdownFolder(root: string, pages: RichPages, emit?: 
       categories: termList(fm.data.categories ?? fm.data.category, true),
       tags: termList(fm.data.tags ?? fm.data.tag ?? fm.data.keywords, false),
       body: blocks,
-      ...(picture ? { featured: media.key(picture, f.dir) } : {}),
+      ...(picture ? { featured: media.key(picture, f.dir), ...(pictureAlt ? { featuredAlt: pictureAlt } : {}) } : {}),
       notes
     });
   }

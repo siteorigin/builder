@@ -38,6 +38,7 @@ import { readFrontmatter } from '../../src/main/posts-import/markdown';
 import { markdownToHtml } from '../../src/shared/markdown-html';
 import { readContained } from '../../src/main/posts-import/files';
 import { segmentsWithin } from '../../src/main/posts-import/media';
+import { TEXT_LIMITS } from '@shared/text-limits';
 import { POSTS_PER_BATCH, type ParsedSource, type SourcePost } from '../../src/main/posts-import/source';
 import { dropPlan, loadPlan, storePlan, sweepPlans } from '../../src/main/posts-import/review-store';
 
@@ -3030,5 +3031,79 @@ describe('Markdown posts dated ahead, and pictures left out for a reason (#2243)
       ['gone.jpg', true],
       ['https://example.com/w.jpg', false]
     ]);
+  });
+});
+
+describe('featured pictures’ descriptions and gallery captions (#2229)', () => {
+  const picture = (id: number, file: string, extra = '') =>
+    `<wp:post_id>${id}</wp:post_id><wp:post_type>attachment</wp:post_type><wp:attachment_url><![CDATA[https://old.example/wp-content/uploads/2020/01/${file}]]></wp:attachment_url>${extra}`;
+  const featured = (id: number) => meta('_thumbnail_id', String(id));
+  const exportWith = (items: string[]) => {
+    const path = wxr(items);
+    mkdirSync(join(path, '..', 'wp-content/uploads/2020/01'), { recursive: true });
+    for (const f of ['loaf.jpg', 'tart.jpg']) writeFileSync(join(path, '..', 'wp-content/uploads/2020/01', f), `picture ${f}`);
+    return path;
+  };
+
+  it('keeps a WordPress featured picture’s description on the entry, and a gallery picture’s caption', async () => {
+    const items = (loafAlt: string) => [
+      picture(5000, 'loaf.jpg', `${meta('_wp_attachment_image_alt', loafAlt)}<excerpt:encoded><![CDATA[Baked at <em>dawn</em> &amp; sold by &lt;noon&gt;]]></excerpt:encoded>`),
+      picture(5001, 'tart.jpg', '<excerpt:encoded><![CDATA[]]></excerpt:encoded>'),
+      item(1, { ...published, title: 'Loaf' }, 'Text\n\n[gallery ids="5000,5001"]') + featured(5000),
+      item(2, { ...published, title: 'Tart' }, 'Text') + featured(5001)
+    ];
+    const source = await readWordPress(exportWith(items('A loaf  on\na board')), {});
+    const [loaf, tart] = source.posts;
+    expect(loaf.featuredAlt).toBe('A loaf on a board');
+    expect(tart.featured).toBe('m2');
+    expect(tart.featuredAlt).toBeUndefined();
+    // The caption is the attachment's excerpt, as text: nothing in it is read as markup.
+    expect(loaf.body.slice(1)).toEqual([
+      { type: 'image', assetId: 'm1', alt: 'A loaf on a board', caption: 'Baked at dawn & sold by <noon>' },
+      { type: 'image', assetId: 'm2', alt: '' }
+    ]);
+    const { after: first } = commit(site(), source);
+    const entries = Object.values(first.collections.posts.entries);
+    expect(entries.map((e) => [e.title, e.featuredImageAlt])).toEqual([
+      ['Loaf', 'A loaf on a board'],
+      ['Tart', undefined]
+    ]);
+    // A later import brings the description the source has now.
+    const again = await readWordPress(exportWith(items('A rye loaf')), {}, undefined, knownPosts(first));
+    const { after } = commit(structuredClone(first), again, 'update');
+    expect(after.collections.posts.entries[entries[0].id].featuredImageAlt).toBe('A rye loaf');
+    expect(after.collections.posts.entries[entries[1].id].featuredImageAlt).toBeUndefined();
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  it('reads a Markdown post’s featured picture description from its frontmatter', async () => {
+    const md = (settings: string) => `---\n${settings}\ndate: 2020-01-01\n---\nText`;
+    const dir = mdFolder({
+      'a.md': md('title: Beside\ncover: a.jpg\ncover_alt: The cover\nimage_alt: Not this one'),
+      'b.md': md('title: Image alt\nimage: b.jpg\nimage_alt: "An image,   described"'),
+      'c.md': md('title: Featured alt\nfeatured_image: c.jpg\nfeatured_image_alt: Featured'),
+      'd.md': md('title: Plain alt\nthumbnail: d.jpg\nalt: Plain'),
+      'e.md': md('title: None\nimage: e.jpg'),
+      'f.md': md('title: No picture\nimage_alt: Nothing to describe'),
+      ...Object.fromEntries(['a', 'b', 'c', 'd', 'e'].map((n) => [`${n}.jpg`, 'jpg']))
+    });
+    const source = await readMarkdownFolder(dir, {});
+    expect(source.posts.map((p) => [p.title, p.featuredAlt])).toEqual([
+      ['Beside', 'The cover'],
+      ['Image alt', 'An image, described'],
+      ['Featured alt', 'Featured'],
+      ['Plain alt', 'Plain'],
+      ['None', undefined],
+      ['No picture', undefined]
+    ]);
+    const { after } = commit(site(), source);
+    expect(Object.values(after.collections.posts.entries).map((e) => e.featuredImageAlt)).toEqual(['The cover', 'An image, described', 'Featured', 'Plain', undefined, undefined]);
+  });
+
+  it('shortens a featured picture’s description to what an entry holds, and says so', async () => {
+    const source = await readMarkdownFolder(mdFolder({ 'a.md': `---\ntitle: Long\ndate: 2020-01-01\nimage: a.jpg\nimage_alt: ${'word '.repeat(100)}\n---\nText`, 'a.jpg': 'jpg' }), {});
+    const plan = planPostImport(site(), source, '2026-11-24');
+    expect(plan.posts[0].featuredAlt!.length).toBeLessThanOrEqual(TEXT_LIMITS.imageAlt);
+    expect(plan.posts[0].notes).toContain(`Its featured picture’s description was shortened to ${TEXT_LIMITS.imageAlt} characters.`);
   });
 });
