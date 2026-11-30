@@ -830,6 +830,9 @@ function planSections(
   return { slots, removed, kept };
 }
 
+/** What a page call says of a menu its author locked (#2404), which took no link. */
+const lockedMenuWarning = (menus: string[]) => `The ${menus.join(' and ')} is locked by the author, so no link was added to its menu. Tell the author they can unlock it in the editor.`;
+
 /**
  * A page call whose arguments did not parse still replaces the draft its page holds: a repair must not build on the
  * draft before it, which would apply what this call meant to change.
@@ -1289,7 +1292,22 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       memory.outdated?.delete(route);
       memory.replaced?.delete(route);
     }
-    return { ok: true, content: { ok: true, pageId, route, created: false, revision: host.revision(), ...(good.length ? { sections: placed() } : {}), ...lockedNote(), note: 'Nothing needed to change.' } };
+    const lockedMenus = Object.entries(nav).filter(([, s]) => s === 'locked').map(([k]) => k);
+    return {
+      ok: true,
+      content: {
+        ok: true,
+        pageId,
+        route,
+        created: false,
+        revision: host.revision(),
+        ...(good.length ? { sections: placed() } : {}),
+        ...(Object.keys(nav).length ? { navigation: nav } : {}),
+        ...lockedNote(),
+        ...(lockedMenus.length ? { warnings: [lockedMenuWarning(lockedMenus)] } : {}),
+        note: 'Nothing needed to change.'
+      }
+    };
   }
 
   const res = await host.apply(ops, host.revision(), createOp ? `Add page ${title}` : `Update ${title}`, callId, { navigation });
@@ -1339,7 +1357,7 @@ async function compileAndApply(rawArgs: UpsertArgs, host: ToolHost, callId: stri
       ? {
           warnings: [
             ...(fullNav.length ? [`The ${fullNav.join(' and ')} navigation is full, so no link was added.`] : []),
-            ...(lockedNav.length ? [`The ${lockedNav.join(' and ')} is locked by the author, so no link was added to its menu. Tell the author they can unlock it in the editor.`] : [])
+            ...(lockedNav.length ? [lockedMenuWarning(lockedNav)] : [])
           ]
         }
       : {})

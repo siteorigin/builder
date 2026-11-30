@@ -185,6 +185,9 @@ describe('what a lock keeps from changes made elsewhere (#2404)', () => {
     expect(Object.keys(run(locked, { type: 'page.create', title: 'Prices' }).pages)).toHaveLength(Object.keys(s.pages).length + 1);
     // Site styles are the whole site's: they still change.
     expect(() => run(locked, { type: 'token.set', tokenId: 'color.brand', value: '#123456' })).not.toThrow();
+    // So is a component's own design, edited everywhere, though a locked placement shows it.
+    const def = Object.values(s.components).find((d) => d.owner === 'project' && d.kind === 'managed' && d.tree?.rootIds.length);
+    if (def) expect(() => run(locked, { type: 'node.rename', owner: { kind: 'component', id: def.id }, nodeId: def.tree!.rootIds[0], name: 'Renamed' })).not.toThrow();
   });
 
   it('finds a locked node moved with what holds it, and reads the same content in any key order as the same', () => {
@@ -195,6 +198,11 @@ describe('what a lock keeps from changes made elsewhere (#2404)', () => {
     (p.nodes.n_section as InstanceNode).slots!.content = ['n_head'];
     (p.nodes.n_other as InstanceNode).slots = { content: ['n_stack'] };
     expect(lockedChange(s, moved)).toMatchObject({ nodeId: 'n_para' });
+    // Two locked sections trading places is a change of both.
+    const both = lock(lock(built(), 'n_section'), 'n_other');
+    const swapped = structuredClone(both);
+    home(swapped).rootIds.reverse();
+    expect(lockedChange(both, swapped)).toMatchObject({ nodeId: 'n_section' });
     const reordered = structuredClone(s);
     const para = home(reordered).nodes.n_para as unknown as Record<string, unknown>;
     home(reordered).nodes.n_para = Object.fromEntries(Object.entries(para).reverse()) as never;

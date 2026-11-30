@@ -2,6 +2,7 @@ import type { GraphNode, NodeTree, OwnerRef, ProjectState } from '@shared/types'
 import type { EditOperation } from '@shared/ops';
 import { shellLanguage, shellLanguageMark } from '@shared/shell-languages';
 import { childLists, displayName, fail, getTree } from './tree';
+import { peek, unread } from './draft';
 
 /**
  * Locked sections and elements (#2404): a node of a page or the shared header or footer its author protected. Nothing
@@ -191,22 +192,45 @@ function protectedView(tree: NodeTree | undefined, nodeId: string, up: Map<strin
     if (parent === null || seen.has(parent)) break;
     seen.add(parent);
   }
-  const ids: string[] = [];
+  // By ID, so the order a walk meets them in (a placement's slots) never matters.
+  const nodes: Record<string, unknown> = {};
   const walk = (id: string) => {
-    if (ids.includes(id) || !Object.hasOwn(tree.nodes, id)) return;
-    ids.push(id);
+    if (Object.hasOwn(nodes, id) || !Object.hasOwn(tree.nodes, id)) return;
+    nodes[id] = tree.nodes[id];
     for (const cl of childLists(tree.nodes[id])) cl.ids.forEach(walk);
   };
   walk(nodeId);
-  return stable({ chain, nodes: ids.map((id) => tree.nodes[id]) });
+  return stable({ chain, nodes });
 }
 
-/** The lockable trees of a project: the shared header and footer, and each page. */
-function lockableTrees(state: ProjectState): Array<{ owner: OwnerRef; tree: NodeTree }> {
+/** The locked nodes of a tree in the order the page shows them. */
+function lockOrder(tree: NodeTree | undefined): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const walk = (id: string) => {
+    if (!tree || seen.has(id) || !Object.hasOwn(tree.nodes, id)) return;
+    seen.add(id);
+    if (tree.nodes[id].locked === true) out.push(id);
+    for (const cl of childLists(tree.nodes[id])) cl.ids.forEach(walk);
+  };
+  tree?.rootIds.forEach(walk);
+  return out;
+}
+
+/**
+ * The lockable trees of a project, the shared header and footer and each page, read without copying them out of a
+ * batch's working copy (engine/draft.ts peek): a tree it never read is the state's own object.
+ */
+function lockableTrees(state: ProjectState): Array<{ owner: OwnerRef; tree: NodeTree; unread: boolean }> {
+  const root = state as unknown as Record<string, unknown>;
+  const site = peek(root, 'site') as ProjectState['site'];
+  const pages = peek(root, 'pages') as ProjectState['pages'];
+  const siteUnread = unread(root, 'site');
+  const pagesUnread = unread(root, 'pages');
   return [
-    { owner: { kind: 'shell', id: 'header' }, tree: state.site.shell.header },
-    { owner: { kind: 'shell', id: 'footer' }, tree: state.site.shell.footer },
-    ...Object.values(state.pages).map((p) => ({ owner: { kind: 'page', id: p.id } as OwnerRef, tree: p as NodeTree }))
+    { owner: { kind: 'shell', id: 'header' }, tree: site.shell.header, unread: siteUnread },
+    { owner: { kind: 'shell', id: 'footer' }, tree: site.shell.footer, unread: siteUnread },
+    ...Object.keys(pages).map((id) => ({ owner: { kind: 'page', id } as OwnerRef, tree: peek(pages, id) as NodeTree, unread: pagesUnread || unread(pages, id) }))
   ];
 }
 
@@ -225,36 +249,43 @@ const SITE_WIDE = new Set<EditOperation['type']>([
   'component.duplicate', 'component.fork', 'component.remove', 'component.setPropSchema', 'component.removePropSchema', 'component.orderProperties',
   'component.setPropDefault', 'component.setState', 'component.removeState', 'component.setPart', 'component.removePart', 'component.setVariant',
   'component.removeVariant', 'component.setSlot', 'component.removeSlot', 'component.containerToSlot',
+  // A collection's settings and a term's name are the site's (a renamed term keeps every list choosing what it chose).
+  'collection.update', 'collection.renameTerm',
   'site.update', 'brief.update', 'task.add', 'task.update', 'task.setDone', 'task.move', 'task.remove', 'task.clearCompleted'
 ]);
 
 /** The locked nodes of a project as an operation finds them, to tell afterwards whether it changed any (refuseLockedDrift). */
 export interface LockedViews {
-  views: Array<{ owner: OwnerRef; nodeId: string; name: string; view: string }>;
+  trees: Array<{ owner: OwnerRef; tree: NodeTree; unread: boolean; views: Array<{ node: GraphNode; view: string }> }>;
 }
 
-/** What `op` must leave of the locked nodes, or null when it is a site-wide change or the project has no locks. */
+/**
+ * What `op` must leave of the locked nodes, or null when it is a site-wide change or the project has no locks. An edit
+ * of a component's own design is one: it reaches every placement, as its contract edits do.
+ */
 export function lockedViews(state: ProjectState, op: EditOperation): LockedViews | null {
-  if (SITE_WIDE.has(op.type)) return null;
-  const views: LockedViews['views'] = [];
-  for (const { owner, tree } of lockableTrees(state)) {
+  if (SITE_WIDE.has(op.type) || ('owner' in op && (op.owner as OwnerRef | undefined)?.kind === 'component' && !('toOwner' in op))) return null;
+  const trees: LockedViews['trees'] = [];
+  for (const { owner, tree, unread } of lockableTrees(state)) {
     if (!hasLocks(tree)) continue;
     const up = parentMap(tree);
-    for (const n of Object.values(tree.nodes)) if (n.locked === true) views.push({ owner, nodeId: n.id, name: displayName(state, n), view: protectedView(tree, n.id, up)! });
+    const views = Object.values(tree.nodes).flatMap((n) => (n.locked === true ? [{ node: n, view: protectedView(tree, n.id, up)! }] : []));
+    trees.push({ owner, tree, unread, views });
   }
-  return views.length ? { views } : null;
+  return trees.length ? { trees } : null;
 }
 
 /** Refuse an operation that changed, moved or removed a locked node as a consequence of what it was asked to do. */
 export function refuseLockedDrift(state: ProjectState, before: LockedViews): void {
-  for (const { owner, nodeId, name, view } of before.views) {
-    let tree: NodeTree | undefined;
-    try {
-      tree = getTree(state, owner);
-    } catch {
-      tree = undefined;
-    }
-    if (protectedView(tree, nodeId) !== view) fail(`This would change “${name}”, which is locked. Unlock it first.`, { owner, nodeId, locked: true });
+  const now = new Map(lockableTrees(state).map((t) => [`${t.owner.kind}:${t.owner.id}`, t]));
+  for (const { owner, tree, unread, views } of before.trees) {
+    const at = now.get(`${owner.kind}:${owner.id}`);
+    // A tree no one has read from the batch's working copy, before or since, is the state's own: nothing in it changed.
+    if (unread && at?.unread && at.tree === tree) continue;
+    const after = at?.tree;
+    const up = after && parentMap(after);
+    for (const { node, view } of views)
+      if (protectedView(after, node.id, up) !== view) fail(`This would change “${displayName(state, node)}”, which is locked. Unlock it first.`, { owner, nodeId: node.id, locked: true });
   }
 }
 
@@ -277,11 +308,13 @@ export function lockedChange(before: ProjectState, after: ProjectState): { owner
     if (a === b || (!hasLocks(a) && !hasLocks(b))) continue;
     const locked = new Set<string>();
     for (const t of [a, b]) for (const n of Object.values(t?.nodes ?? {})) if (n.locked === true) locked.add(n.id);
-    for (const id of locked) {
-      if (protectedView(a, id) === protectedView(b, id)) continue;
-      const n = (a && Object.hasOwn(a.nodes, id) ? a.nodes[id] : undefined) ?? b!.nodes[id];
-      return { owner, nodeId: id, name: displayName(before, n) };
-    }
+    const named = (id: string) => ({ owner, nodeId: id, name: displayName(before, (a && Object.hasOwn(a.nodes, id) ? a.nodes[id] : undefined) ?? b!.nodes[id]) });
+    for (const id of locked) if (protectedView(a, id) !== protectedView(b, id)) return named(id);
+    // Nor do locked nodes trade places with each other.
+    const was = lockOrder(a);
+    const is = lockOrder(b);
+    const moved = was.find((id, i) => is[i] !== id);
+    if (moved) return named(moved);
   }
   return null;
 }
