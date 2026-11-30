@@ -74,7 +74,7 @@ describe('the page and redirect tools a small model is offered', () => {
   it('offers the site and page settings in the macro tools to a focused run alone (#1950)', () => {
     const state = createStarterState('business', 'Riverside Studio', false);
     const props = (r: ReturnType<typeof toolsForRun>, name: string) => Object.keys((r.tools.find((t) => t.name === name)!.parameters as { properties: Record<string, unknown> }).properties);
-    const settings = { update_site_brand: ['colorScheme', 'regenerateDarkPalette', 'favicon', 'direction', 'headerMenuOrder', 'languageSelector', 'notFoundHeading'], update_site_seo: ['favicon', 'search'], upsert_page_with_sections: ['showHeader', 'showFooter', 'searchHidden', 'preferStaticHtml'] };
+    const settings = { update_site_brand: ['colorScheme', 'regenerateDarkPalette', 'favicon', 'direction', 'headerMenuOrder', 'notFoundHeading'], update_site_seo: ['favicon', 'search'], upsert_page_with_sections: ['showHeader', 'showFooter', 'searchHidden', 'preferStaticHtml'] };
     const small = toolsForRun({ state, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false });
     // A large model sends them as operations, so its window keeps the room for reads.
     const large = toolsForRun({ state, selection: null, capabilities: native, codeEnabled: true, definitionOps: true });
@@ -86,6 +86,26 @@ describe('the page and redirect tools a small model is offered', () => {
     expect(small.tools.find((t) => t.name === 'update_site_brand')!.description).toContain('colorScheme');
     expect(large.tools.find((t) => t.name === 'update_site_brand')!.description).not.toContain('colorScheme');
     expect(large.tools.find((t) => t.name === 'update_site_seo')!.description).not.toContain('favicon');
+  });
+
+  it("offers a focused run the visitors' language selector only once it has pages to show on, or is on (#1868)", () => {
+    const state = createStarterState('business', 'Riverside Studio', false);
+    const offered = (s: ProjectState) => Object.keys((toolsForRun({ state: s, selection: null, capabilities: constrained, codeEnabled: false, definitionOps: false }).tools.find((t) => t.name === 'update_site_brand')!.parameters as { properties: Record<string, unknown> }).properties).includes('languageSelector');
+    // A single-language site has no page it would show on, so its window keeps the room.
+    expect(offered(state)).toBe(false);
+    const [home, about] = Object.values(state.pages);
+    // One page in a translation group links nothing yet.
+    const alone = structuredClone(state);
+    alone.pages[home.id] = { ...home, translationGroup: 'g1' };
+    expect(offered(alone)).toBe(false);
+    const linked = structuredClone(alone);
+    linked.pages[about.id] = { ...about, language: 'fr', translationGroup: 'g1' };
+    expect(offered(linked)).toBe(true);
+    // Once on, it is offered so it can be turned off again.
+    expect(offered({ ...state, site: { ...state.site, languageSelector: true } })).toBe(true);
+    // A large model sets it with site.update.
+    const large = toolsForRun({ state: linked, selection: null, capabilities: native, codeEnabled: true, definitionOps: true });
+    expect(Object.keys((large.tools.find((t) => t.name === 'update_site_brand')!.parameters as { properties: Record<string, unknown> }).properties)).not.toContain('languageSelector');
   });
 });
 

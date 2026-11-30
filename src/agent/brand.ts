@@ -20,7 +20,7 @@ import { normalizeLink } from '@engine/values';
 import { dialString } from '@shared/contact-links';
 import { checkEmail, checkTelephone } from '@shared/site-identity';
 import { detailPlaces } from '@engine/business-details';
-import { isLanguageCode, siteLanguage } from '@shared/languages';
+import { isLanguageCode, siteLanguage, translationGroup } from '@shared/languages';
 import { NOT_FOUND_LIMITS, NOT_FOUND_TEXT_KEYS, ownVisitorText, ownVisitorTextFor } from '@shared/visitor-text';
 import { checkPublicUrl } from '@shared/public-url';
 import { BRAND_PROP, COPYRIGHT_PROP, TAGLINE_PROP, brandLabel, brandPlacements, followsSiteDescription, followsSiteName, siteNameText, taglinePlacements } from '@shared/site-name';
@@ -68,13 +68,30 @@ export const BRAND_DESCRIPTION =
 
 /** A focused run's description, with the site settings its tool also sets (#1950). */
 export const BRAND_FOCUSED_DESCRIPTION =
-  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, and the type scale (the size of every heading and text style at once), the site\'s public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu\'s order, the visitors\' language selector on pages with linked translations (languageSelector) and the not-found page\'s wording. Send only what changes. Fonts must be installed; an error lists the choices.';
+  'Update the site brand in one call: the theme (the whole design; content is kept), the site name, tagline and contact details everywhere they appear (site settings, header, footer; a header or footer name or copyright line the author wrote themselves is kept), the brand color with its derived colors (paletteMood re-colors the whole site from it), fonts, and the type scale (the size of every heading and text style at once), the site\'s public address, language, text direction and link preview image, whether visitors get a dark palette (colorScheme), the favicon, the header menu\'s order and the not-found page\'s wording. Send only what changes. Fonts must be installed; an error lists the choices.';
 
 export const BRAND_BRIEF = 'Switch the theme (the whole design; content stays), set the site name, tagline and contact details everywhere they appear, the brand color with its derived colors (paletteMood re-colors the whole site from it, or from the current brand; an accentColor sent stays), installed fonts, the type scale (every heading and text size at once), the site address, language, text direction and link preview image, the dark palette (colorScheme; regenerateDarkPalette remakes its colors), favicon, header menu order and not-found page wording. Send only what changes.';
 
 /** The themes a site can switch to: every installed pack but its own theme and development fixtures. */
 export function brandThemes(state: Pick<ProjectState, 'site'>) {
   return listThemes().filter((t) => !t.devOnly && t.id !== state.site.themeId);
+}
+
+/**
+ * Whether a focused run's tool offers the visitors' language selector: while it is on, or once two pages are linked
+ * translations, the only pages it shows on (generator/language-selector.ts). Elsewhere it would show nothing, so a
+ * single-language site's window keeps the room.
+ */
+export function offersLanguageSelector(state: Pick<ProjectState, 'site' | 'pages'>): boolean {
+  if (state.site.languageSelector === true) return true;
+  const groups = new Set<string>();
+  for (const page of Object.values(state.pages)) {
+    const group = page && translationGroup(page);
+    if (!group) continue;
+    if (groups.has(group)) return true;
+    groups.add(group);
+  }
+  return false;
 }
 
 /** The tool's schema; the dark palette and site settings only in a focused run's (see BRAND_DESCRIPTION). */
@@ -121,7 +138,7 @@ export function brandToolSchema(state: ProjectState, focused = false): JsonSchem
             favicon: { type: 'string', maxLength: 200, description: 'Browser tab icon assetId. "" removes it.' },
             direction: { type: 'string', enum: ['auto', 'ltr', 'rtl'], description: 'auto follows the language.' },
             headerMenuOrder: { type: 'string', enum: ['own', 'follow'], description: 'follow: page links keep the page order.' },
-            languageSelector: { type: 'boolean', description: 'A bar above the header on pages with linked translations, leading to each published version.' },
+            ...(offersLanguageSelector(state) ? { languageSelector: { type: 'boolean', description: 'A bar above the header on pages with linked translations, leading to each published version.' } } : {}),
             notFoundHeading: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundHeading, description: 'Not-found page wording, in the site language; "" restores a default.' },
             notFoundMessage: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundMessage },
             notFoundLinkLabel: { type: 'string', maxLength: NOT_FOUND_LIMITS.notFoundLinkLabel }
