@@ -491,6 +491,30 @@ describe('publishing straight to a host', () => {
   });
 });
 
+describe('what the Publish dialog is told of Netlify (#2500)', () => {
+  it('names who the token belongs to, never a name holding the token', async () => {
+    const { c, host } = await site();
+    const accounts = [{ id: 'team_books', name: 'Bookshop team' }];
+    host.adapter.verifyToken = async () => ({ accounts, user: 'Sam Example' });
+    host.adapter.listSites = async () => ({ accounts, sites: [], user: 'Sam Example' });
+    expect(await c.hostingConnect('netlify', TOKEN)).toMatchObject({ ok: true, user: 'Sam Example' });
+    expect(await c.hostingListSites('netlify')).toMatchObject({ ok: true, user: 'Sam Example' });
+    host.adapter.listSites = async () => ({ accounts, sites: [], user: `Sam ${TOKEN}` });
+    expect(JSON.stringify(await c.hostingListSites('netlify'))).not.toContain(TOKEN);
+  });
+
+  it('says to turn on Netlify’s form detection when a published page has a form for Netlify Forms, and only then', async () => {
+    const { c, dir } = await bound();
+    const detection = (r: Awaited<ReturnType<typeof publish>>) => (r.ok ? r.warnings.filter((w) => /form detection/.test(w)) : [r.message]);
+    expect(detection(await publish(c, 'without'))).toEqual([]);
+    mkdirSync(join(dir, 'static'), { recursive: true });
+    writeFileSync(join(dir, 'static/enquiry.html'), '<!doctype html><title>Enquiry</title><form name="enquiry" method="POST" data-netlify="true"><input name="email"></form>');
+    const r = await publish(c, 'with');
+    expect(detection(r)).toEqual([expect.stringMatching(/Turn on form detection under Forms/)]);
+    expect(r.ok && r.notes.filter((n) => /form detection/.test(n.message))).toHaveLength(1);
+  });
+});
+
 describe('publishing to Cloudflare Pages through the controller (#2494)', () => {
   const CF_TOKEN = 'cfut_Q7m2Xv9Lk4Rb8Nw3Hc6Tz1Jp5Fd0Gs8Ya';
   const ACCOUNT = '9a7806061c88ada191ed06f989cc3dac';

@@ -109,10 +109,10 @@ export interface HostingProviderAdapter {
    * a capability claimed without them, or for a kind or way of publishing the provider has none of, is not offered.
    */
   readonly capabilities: HostingCapabilities;
-  /** Check `token` with the provider, and the accounts or teams it reaches; throws `auth-rejected` when it refuses it. */
-  verifyToken(token: string, signal?: AbortSignal): Promise<{ accounts: HostingAccount[] }>;
+  /** Check `token` with the provider, and the accounts or teams it reaches; throws `auth-rejected` when it refuses it. `user`: who it belongs to. */
+  verifyToken(token: string, signal?: AbortSignal): Promise<{ accounts: HostingAccount[]; user?: string }>;
   /** The accounts `token` reaches, every one of them even without sites, and their sites of every kind it can publish to. */
-  listSites(token: string, signal?: AbortSignal): Promise<{ accounts: HostingAccount[]; sites: HostingSite[] }>;
+  listSites(token: string, signal?: AbortSignal): Promise<{ accounts: HostingAccount[]; sites: HostingSite[]; user?: string }>;
   /**
    * Make a target of `kind` in account `accountId` named `name`; without a name, one the provider chooses (or `invalid`
    * when it needs one).

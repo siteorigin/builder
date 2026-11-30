@@ -12,6 +12,7 @@ import { Segmented } from '../components/ui';
 import { settleEdits } from '../lib/leave';
 import { afterEditsSettle } from '../lib/pending';
 import { BuildDetails } from './BuildDetails';
+import { NetlifyPanel } from './NetlifyPanel';
 
 /** What a host's own controls are given: its connection, the project's target when it is at this host, and the ways to change them. */
 export interface HostPanelProps {
@@ -24,13 +25,15 @@ export interface HostPanelProps {
   refresh(): void;
   /** Choose the site the project publishes to (null: none), for the project the dialog was opened on. */
   setTarget(target: HostingTarget | null): Promise<HostingBindingResult>;
+  /** Say whether the host refused the saved token: a publish there waits until it is replaced, rather than build for nothing. */
+  setRefused(refused: boolean): void;
 }
 
 /**
  * Each host's own controls, by host: connecting it, and choosing its account and site (#2499, #2500, #2501). A host with
  * none here yet is listed with its connection, and a site already chosen for it still publishes.
  */
-export const HOST_PANELS: Partial<Record<HostingProviderId, ComponentType<HostPanelProps>>> = {};
+export const HOST_PANELS: Partial<Record<HostingProviderId, ComponentType<HostPanelProps>>> = { netlify: NetlifyPanel };
 
 let runs = 0;
 /** A new publish's ID: its stages are said with it, and it is called off by it. */
@@ -95,6 +98,9 @@ export interface HostingState {
   cancel(): void;
   refresh(): void;
   setTarget(target: HostingTarget | null): Promise<HostingBindingResult>;
+  /** The hosts that refused their saved token, as their own controls found. */
+  refused: readonly HostingProviderId[];
+  setRefused(provider: HostingProviderId, refused: boolean): void;
 }
 
 /**
@@ -112,6 +118,10 @@ export function useHostingPublish(opening: string | undefined): HostingState {
   const [stopping, setStopping] = useState(false);
   const [finalizing, setFinalizing] = useState(false);
   const [outcome, setOutcome] = useState<(PublishOutcome & { report: string }) | null>(null);
+  // Targets being chosen: no publish starts meanwhile, which would go to the site being replaced.
+  const [choosing, setChoosing] = useState(0);
+  const [refused, setRefusedHosts] = useState<readonly HostingProviderId[]>([]);
+  const setRefused = useCallback((provider: HostingProviderId, is: boolean) => setRefusedHosts((now) => (now.includes(provider) === is ? now : is ? [...now, provider] : now.filter((p) => p !== provider))), []);
   const job = useRef<PublishJob | null>(null);
   // Each read's number: an answer to one asked before a later read, a target chosen since, or another project, is dropped.
   const reads = useRef(0);
@@ -144,6 +154,7 @@ export function useHostingPublish(opening: string | undefined): HostingState {
     setConnections(null);
     setBinding(null);
     setProblem('');
+    setRefusedHosts([]);
     refresh();
     return () => void reads.current++;
   }, [opening, refresh]);
@@ -183,17 +194,22 @@ export function useHostingPublish(opening: string | undefined): HostingState {
 
   const setTarget = useCallback(async (target: HostingTarget | null): Promise<HostingBindingResult> => {
     const at = live.current;
-    const r = await api.project.hostingSetBinding(target);
-    if (r.ok && live.current === at) {
-      setBinding(r.binding);
-      // Read again, in place of any read still on its way, which would bring the target as it was.
-      refresh();
+    setChoosing((n) => n + 1);
+    try {
+      const r = await api.project.hostingSetBinding(target);
+      if (r.ok && live.current === at) {
+        setBinding(r.binding);
+        // Read again, in place of any read still on its way, which would bring the target as it was.
+        refresh();
+      }
+      return r;
+    } finally {
+      setChoosing((n) => n - 1);
     }
-    return r;
   }, []);
 
   const bound = binding ? connections?.find((c) => c.provider === binding.provider) : undefined;
-  const publishable = !!binding && !!bound?.available && bound.connected && binding.mode === 'static' && hostingCan(bound.capabilities, binding.kind, 'static');
+  const publishable = !!binding && !choosing && !!bound?.available && bound.connected && !refused.includes(binding.provider) && binding.mode === 'static' && hostingCan(bound.capabilities, binding.kind, 'static');
 
   const publish = useCallback(
     async ({ published, ready }: { published: () => string[] | undefined; ready: () => Promise<boolean> }) => {
@@ -286,7 +302,7 @@ export function useHostingPublish(opening: string | undefined): HostingState {
       .catch(again);
   }, []);
 
-  return { connections, binding, publishable, problem, busy, host, progress, stopping, finalizing, outcome, publish, cancel, refresh, setTarget };
+  return { connections, binding, publishable, problem, busy, host, progress, stopping, finalizing, outcome, publish, cancel, refresh, setTarget, refused, setRefused };
 }
 
 /** When a publish went live, for a line: "today at 10:42", or "on 14 Sept 2026 at 10:42". */
@@ -415,7 +431,7 @@ export function PublishPanel({ hosting, node, unavailable, describedBy, locked, 
               <strong id={`${targetId}-title`}>
                 Publishes to {binding.siteName} on {label}
               </strong>
-              <span id={`${targetId}-state`}>{!bound?.available ? `Publishing to ${label} isn’t available in this version.` : !bound.connected ? `Connect ${label} below to publish to this site.` : !takesStatic ? 'This site was chosen for a full site with server code. Choose a site for the static website to publish it from here.' : binding.receipt ? `Last published ${publishedOn(binding.receipt.publishedAt)}, revision ${binding.receipt.revision}.` : 'Not published from this project yet.'}</span>
+              <span id={`${targetId}-state`}>{!bound?.available ? `Publishing to ${label} isn’t available in this version.` : !bound.connected ? `Connect ${label} below to publish to this site.` : hosting.refused.includes(binding.provider) ? `${label} refused the saved token. Replace it below to publish to this site.` : !takesStatic ? 'This site was chosen for a full site with server code. Choose a site for the static website to publish it from here.' : binding.receipt ? `Last published ${publishedOn(binding.receipt.publishedAt)}, revision ${binding.receipt.revision}.` : 'Not published from this project yet.'}</span>
             </span>
             <button ref={publishRef} type="button" className="btn btn-primary publish-go" aria-disabled={locked || unavailable || !hosting.publishable || undefined} aria-describedby={[`${targetId}-state`, ...describedBy].join(' ')} onClick={onPublish}>
               {hosting.busy ? 'Publishing…' : 'Publish'}
@@ -434,7 +450,17 @@ export function PublishPanel({ hosting, node, unavailable, describedBy, locked, 
         </div>
         <div className="publish-host" data-testid="publish-host" data-host={shown}>
           {Panel && shownConnection ? (
-            <Panel connection={shownConnection} binding={binding?.provider === shown ? binding : null} disabled={locked} refresh={hosting.refresh} setTarget={hosting.setTarget} />
+            <Panel
+              connection={shownConnection}
+              binding={binding?.provider === shown ? binding : null}
+              disabled={locked}
+              refresh={() => {
+                setChosen(shown);
+                hosting.refresh();
+              }}
+              setTarget={hosting.setTarget}
+              setRefused={(is) => hosting.setRefused(shown, is)}
+            />
           ) : (
             <p className="publish-host-status">
               <strong>{HOSTING_PROVIDER_LABELS[shown]}</strong> <span>{!connections ? 'Checking the connection…' : shownConnection?.connected ? 'Connected.' : 'Not connected.'}</span> <span className="faint">Connecting {HOSTING_PROVIDER_LABELS[shown]} and choosing its site from here isn’t available in this version yet.</span>
