@@ -8,8 +8,8 @@ import type { ContentField, ContentMatch } from './find-content';
 
 /**
  * Find and replace for a live session's guest (#2189): which matches its role lets it change. A match outside the role
- * (the site's details, a collection's entries, a design, or for a copy editor anything but the words and pictures on a
- * page, the header or the footer) is held, unticked, with why, so it never goes to the host in a batch the host refuses whole. The host checks
+ * (the site's details, a design, or for a copy editor anything but the words and pictures on a page, the header or the
+ * footer, a page's search text, and an entry's words: #2187) is held, unticked, with why, so it never goes to the host in a batch the host refuses whole. The host checks
  * every batch again; this only keeps the editor from offering what it would refuse.
  */
 
@@ -33,7 +33,12 @@ function fieldOperation(f: ContentField): EditOperation | null {
     if (st.kind === 'site') return { type: 'site.update', [st.field]: f.value } as EditOperation;
     return { type: 'site.update', identity: { [st.field]: f.value } } as EditOperation;
   }
-  if (f.entry) return { type: 'entry.update', collectionId: f.entry.collectionId, entryId: f.entry.entryId } as EditOperation;
+  if (f.entry) {
+    // The detail of the entry it changes, so a role's checks read which one (#2187).
+    const { collectionId, entryId, field, valueName } = f.entry;
+    const fields = field === 'value' ? { values: { [valueName ?? '']: f.value } } : { [field === 'seoDescription' ? 'description' : field]: f.value };
+    return { type: 'entry.update', collectionId, entryId, ...fields } as EditOperation;
+  }
   const s = f.source;
   const owner = f.owner;
   if (!s || owner.kind === 'site' || owner.kind === 'entry') return null;
