@@ -101,21 +101,28 @@ const SPECIFIERS = /\b(?:from|import)\s*\(?\s*(['"`])((?:(?!\1)[^\n])*)\1/g;
 
 /**
  * Where, in a field region holding the choices group, the group's answer is named: the one field name between the group's
- * opening and its close, directly inside the loop over its choices (opened once before it, not closed or nested
- * between). Null when the group is written any other way. Comments are blanked first, so one quoting the loop counts
- * for nothing.
+ * opening and its close, directly inside the loop over its choices: opened once before it with nothing opened or closed
+ * between, and closed by that loop's own `{/each}` once whatever opens after it is closed. Null when the group is written
+ * any other way. Comments and quoted text are blanked first, so a loop or block quoted in either counts for nothing.
  */
 function answerAt(text: string): number | null {
-  const plain = text.replace(/<!--[\s\S]*?-->/g, (c) => ' '.repeat(c.length));
-  const start = plain.indexOf(CHOICES_OPEN);
+  const plain = text.replace(/<!--[\s\S]*?-->|(["'`])(?:(?!\1)[^\\\n]|\\.)*\1/g, (c) => ' '.repeat(c.length));
+  // The group's opening is found as written (its class is quoted); blanking keeps every offset where it was.
+  const start = text.indexOf(CHOICES_OPEN);
   const end = plain.indexOf('</fieldset>', start);
   if (start < 0 || end < 0) return null;
   const group = plain.slice(start, end);
   const names = [...group.matchAll(FIELD_NAME)];
-  if (names.length !== 1 || count(group, CHOICES_LOOP) !== 1) return null;
-  const between = group.slice(group.indexOf(CHOICES_LOOP) + CHOICES_LOOP.length, names[0].index);
-  if (group.indexOf(CHOICES_LOOP) > names[0].index! || /\{[#/:]/.test(between)) return null;
-  return start + names[0].index!;
+  const loop = group.indexOf(CHOICES_LOOP);
+  if (names.length !== 1 || count(group, CHOICES_LOOP) !== 1 || loop < 0 || loop > names[0].index!) return null;
+  if (/\{[#/:]/.test(group.slice(loop + CHOICES_LOOP.length, names[0].index))) return null;
+  // After the name, the first block closed that was not opened after it must be the loop's.
+  let depth = 0;
+  for (const tag of group.slice(names[0].index!).matchAll(/\{([#/:])(\w+)/g)) {
+    if (tag[1] === '#') depth++;
+    else if (tag[1] === '/' && depth-- === 0) return tag[2] === 'each' ? start + names[0].index! : null;
+  }
+  return null;
 }
 
 /** Where each of the field regions is in the markup, as [start, end) pairs in order; null unless each is there once. */

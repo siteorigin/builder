@@ -201,6 +201,11 @@ describe('the contact form’s code', () => {
     const renamed = FORM_SOURCE_FOR_TESTS.replace(/\{#each choicesOf\(field\) as choice, j \(choice\.key\)\}([\s\S]*?)\{\/each\}/, (_m, body: string) => `<!-- {#each choicesOf(field) as choice, j (choice.key)} -->{#each choicesOf(field) as option, j (option.key)}${body.replaceAll('choice.', 'option.')}{/each}`);
     expect(renamed).not.toBe(FORM_SOURCE_FOR_TESTS);
     expect(adaptFormSource(renamed)).toBeNull();
+    // Nor quoted in an expression, with the answer outside any loop; a block only quoted beside a real loop is harmless.
+    const quoted = FORM_SOURCE_FOR_TESTS.replace(/\{#each choicesOf\(field\) as choice, j \(choice\.key\)\}([\s\S]*?)\{\/each\}/, (_m, body: string) => `{#if field}{@const option = { key: 'a', value: 'a', label: 'A', id: '' }}<span data-x={"{#each choicesOf(field) as choice, j (choice.key)}"}></span>${body.replaceAll('choice.', 'option.')}{/if}`);
+    expect(quoted).not.toBe(FORM_SOURCE_FOR_TESTS);
+    expect(adaptFormSource(quoted)).toBeNull();
+    expect(adaptFormSource(FORM_SOURCE_FOR_TESTS.replace('<label class="so-form__option">', '<label class="so-form__option" data-example={"{#if example}"}>'))).not.toBeNull();
     // A file beside it, however it is imported, would not be beside the copy.
     expect(changed("import { visitorText } from '../runtime/visitor-text.js';", "import { visitorText } from './visitor-text.js';")).toBeNull();
     expect(changed("import { visitorText } from '../runtime/visitor-text.js';", "import { visitorText } from'./visitor-text.js';")).toBeNull();
