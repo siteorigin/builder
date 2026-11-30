@@ -60,11 +60,10 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
   const [token, setToken] = useState('');
   const [tried, setTried] = useState(false);
   const outcomeRef = useRef<HTMLDivElement>(null);
-  // The author asked to stop the publish under way: one whose edits are still being saved is then never asked for.
-  const stopAsked = useRef(false);
-  // Whether the publish under way was asked of the main process yet, and how one still waiting on its edits is ended at once.
-  const publishAsked = useRef(false);
-  const endWaiting = useRef<(() => void) | null>(null);
+  // The publish under way, each its own: whether the author asked to stop it (one whose edits are still being saved is
+  // then never asked for, even once another has started), whether it was asked of the main process, and how one still
+  // waiting on its edits is ended at once.
+  const attempt = useRef<{ stopped: boolean; asked: boolean; end: () => void } | null>(null);
   // An answer for a project no longer open is never shown.
   const key = useRef(workspaceKey);
   key.current = workspaceKey;
@@ -147,12 +146,12 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     const shown = remote;
     const dialog = getState().modal;
     onBusy('publish');
-    stopAsked.current = false;
-    publishAsked.current = false;
     say(null);
     const STOPPED_EARLY: GitRemoteFailure = { ok: false, code: 'cancelled', message: 'Publishing was stopped, so nothing was sent.' };
     // Stopped while the edits are still being saved: the section is free again at once, and the publish never asked for.
-    const waiting = new Promise<'stopped'>((resolve) => (endWaiting.current = () => resolve('stopped')));
+    const mine = { stopped: false, asked: false, end: () => undefined as void };
+    attempt.current = mine;
+    const waiting = new Promise<'stopped'>((resolve) => (mine.end = () => resolve('stopped')));
     try {
       // What is still being typed is saved first, so what is published is what is on screen.
       const settled = afterEditsSettle(
@@ -160,8 +159,8 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
         async () => {
           if (!opening || getState().snapshot?.workspaceKey !== opening || getState().modal !== dialog) return null;
           // Stopped while the edits were saved: never asked for.
-          if (stopAsked.current) return STOPPED_EARLY;
-          publishAsked.current = true;
+          if (mine.stopped) return STOPPED_EARLY;
+          mine.asked = true;
           return api.project.gitRemotePublish({ bindingId: shown.bindingId, opening });
         }
       );
@@ -190,7 +189,7 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
     } catch {
       if (key.current === opening) say({ tone: 'danger', message: 'The website could not be published.' });
     } finally {
-      endWaiting.current = null;
+      if (attempt.current === mine) attempt.current = null;
       onBusy(null);
     }
   };
@@ -202,9 +201,11 @@ export function GitPublish({ workspaceKey, readOnly, blocked, otherBusy, busy, o
   }, [busy]);
   const stop = () => {
     if (busy !== 'publish' || stopping) return;
-    stopAsked.current = true;
+    const current = attempt.current;
+    if (!current) return;
+    current.stopped = true;
     setStopping(true);
-    if (!publishAsked.current) return endWaiting.current?.();
+    if (!current.asked) return current.end();
     void api.project.gitRemoteCancel().catch(() => setStopping(false));
   };
   if (stopper) stopper.current = stop;

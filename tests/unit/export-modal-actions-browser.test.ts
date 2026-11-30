@@ -1305,9 +1305,12 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     // Free again at once, though the edits are still being saved.
     await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Publishing was stopped, so nothing was sent.');
     expect(await page.locator('.export-card').first().getAttribute('aria-disabled')).not.toBe('true');
+    // Published again before those edits land: only this publish is asked for, never the one stopped.
+    await section.getByRole('button', { name: 'Publish', exact: true }).click();
     await held.evaluate((f: () => void) => f());
-    await page.waitForTimeout(100);
-    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish' || c[0] === 'cancel')).toEqual([]);
+    await expect.poll(() => section.getByTestId('git-publish-outcome').innerText()).toContain('Published to “main”');
+    expect((await page.evaluate<unknown[][]>('window.__calls')).filter((c) => c[0] === 'publish' || c[0] === 'cancel')).toHaveLength(1);
+    await page.evaluate(`window.__calls = window.__calls.filter((c) => c[0] !== 'publish')`);
 
     // Publishing waits for the edits still being saved, then asks for the connection shown.
     const release = await page.evaluateHandle('window.__holdEdits()');

@@ -342,9 +342,20 @@ export async function compareRemote(repo: Pick<Repo, 'source' | 'exists'>, targe
   if (!(await repo.exists())) return { relation: tip ? 'diverged' : 'absent', tip, local: null };
   const { gitdir, files, tip: local } = await repo.source(PUBLISH_BRANCH);
   if (!tip) return { relation: 'absent', tip, local };
-  if (!local) return { relation: 'diverged', tip, local };
-  const history = await checkLineage(readOnly(gitdir, files, t.ref), gitdir, local, null, {});
-  return { relation: tip === local ? 'current' : history.includes(tip) ? 'behind' : 'diverged', tip, local };
+  const view = readOnly(gitdir, files, t.ref);
+  const cache = {};
+  const history = local ? await checkLineage(view, gitdir, local, null, cache) : [];
+  if (tip === local) return { relation: 'current', tip, local };
+  if (history.includes(tip)) return { relation: 'behind', tip, local };
+  // A publication made here that the publication's branch has since moved away from (one published to another branch
+  // in between, which starts a history of its own): the host's branch is still this project's, and a publication
+  // follows it (commitPublication's `after`). The app never brings a commit in from a host, so one here, a publication's
+  // all the way back, was made here.
+  const ours = await checkLineage(view, gitdir, tip, null, cache).then(
+    () => true,
+    () => false
+  );
+  return { relation: ours ? 'behind' : 'diverged', tip, local };
 }
 
 /**

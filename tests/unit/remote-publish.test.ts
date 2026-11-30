@@ -582,6 +582,34 @@ describe.skipIf(!HOST_AVAILABLE && !process.env.CI)('what a publish to a Git rep
     expect(await c.repository(dir).resolveRef(PUBLISH_BRANCH)).toBe(second.commit);
   });
 
+  it('goes back to a branch it published to before, after publishing to another, as this project’s own', async () => {
+    const h = await host();
+    const dir = await project();
+    const { c } = await open(dir, h.ca);
+    const to = async (branch: string) => {
+      const connected = await c.gitRemoteConnect({ url: h.url, username: USER, token: TOKEN, branch });
+      if (!connected.ok || !connected.remote) throw new Error('not connected');
+      return connected.remote.bindingId;
+    };
+    const publishTo = async (bindingId: string) => {
+      const r = await c.gitRemotePublish({ opening: c.snapshot()!.workspaceKey, bindingId });
+      if (!r.ok) throw new Error(r.message);
+      return r;
+    };
+    const first = await publishTo(await to('main'));
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: c.snapshot()!.state.site.homePageId, title: 'Pages preview' }] })).ok).toBe(true);
+    const pages = await publishTo(await to('gh-pages'));
+    // The publication's branch here started again at gh-pages's commit, which does not follow main's.
+    expect(await c.repository(dir).resolveRef(PUBLISH_BRANCH)).toBe(pages.commit);
+    expect(h.git(['rev-list', 'refs/heads/gh-pages']).trim()).toBe(pages.commit);
+    expect((await c.apply({ operations: [{ type: 'page.update', pageId: c.snapshot()!.state.site.homePageId, title: 'Welcome back' }] })).ok).toBe(true);
+    const main = await to('main');
+    expect(await c.gitRemoteCheck(main)).toEqual({ ok: true, relation: 'behind', tip: first.commit });
+    const again = await publishTo(main);
+    expect(again).toMatchObject({ uploaded: true });
+    expect(h.git(['rev-list', 'refs/heads/main']).trim().split('\n')).toEqual([again.commit, first.commit]);
+  });
+
   it('stops before preparing anything when the branch holds history of its own or the host refuses the credential', async () => {
     const h = await host();
     readmeAt(h, 'refs/heads/main');
