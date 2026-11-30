@@ -395,7 +395,9 @@ export function pastedArticle(html: string, state: ProjectState, preview: string
  * from a Markdown editor), the formatting its marks stand for. Plain text that is not Markdown holds none.
  */
 export function pastedClipboard(html: string, plain: string, state: ProjectState, preview: string | null = null): RichText {
-  return pastedArticle(html || pastedMarkdownHtml(plain), state, preview);
+  if (html) return pastedArticle(html, state, preview);
+  // A list of tasks is a check list, as the writer draws one (the words the copy holds are escaped, never a list).
+  return pastedArticle(pastedMarkdownHtml(plain).replaceAll('<ul class="so-task-list">', `<ul class="${CHECK_CLASS}">`), state, preview);
 }
 
 /**

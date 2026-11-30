@@ -5,7 +5,7 @@ import { appMenuTemplate, offersDeveloperItems, type AppMenuActions } from '../.
 const PLATFORMS = ['darwin', 'win32', 'linux'] as const;
 type Mock = ReturnType<typeof vi.fn>;
 const actions = (): AppMenuActions & { command: Mock; openLink: Mock; about: Mock; copyBuildDetails: Mock; showLog: Mock } =>
-  ({ command: vi.fn(), history: () => () => undefined, openLink: vi.fn(), about: vi.fn(), copyBuildDetails: vi.fn(), showLog: vi.fn(), openNotices: vi.fn() }) as never;
+  ({ command: vi.fn(), history: () => () => undefined, pastePlain: () => undefined, openLink: vi.fn(), about: vi.fn(), copyBuildDetails: vi.fn(), showLog: vi.fn(), openNotices: vi.fn() }) as never;
 const menu = (p: NodeJS.Platform, label: string, developer = false, a = actions()) =>
   appMenuTemplate(p, { projectOpen: true, developer }, a).find((m) => m.label === label)?.submenu as MenuItemConstructorOptions[] | undefined;
 const click = (item: MenuItemConstructorOptions | undefined) => (item!.click as () => void)();
@@ -82,5 +82,15 @@ describe('the application menu (#810)', () => {
       [{ packaged: false, automated: true, developerMode: true }, true]
     ] as const;
     for (const [launch, developer] of cases) expect(offersDeveloperItems(launch), JSON.stringify(launch)).toBe(developer);
+  });
+
+  it('routes Paste and Match Style on macOS through the app, so the Posts writer keeps Markdown marks as written (#2220)', () => {
+    const pastePlain = vi.fn();
+    const item = menu('darwin', 'Edit', false, { ...actions(), pastePlain })?.find((i) => i.id === 'edit-paste-plain');
+    expect(item).toMatchObject({ label: 'Paste and Match Style', accelerator: 'Option+Shift+Command+V' });
+    expect(item?.role).toBeUndefined();
+    click(item);
+    expect(pastePlain).toHaveBeenCalledTimes(1);
+    for (const p of ['win32', 'linux'] as const) expect(menu(p, 'Edit')?.some((i) => i.id === 'edit-paste-plain' || i.role === 'pasteAndMatchStyle'), p).toBe(false);
   });
 });

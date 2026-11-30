@@ -11,6 +11,7 @@ import { FormRoutingHost } from './components/FormRoutingHost';
 import { forgetComponentThumbs } from './components/ComponentThumb';
 import { focusedSurface, forwardedKeyRuns, forwardedVisitorStep, menuHistoryOwner, type HistoryContext } from './lib/history';
 import { runWriterHistory } from './lib/post-draft';
+import { pasteAndMatchStyle } from './lib/plain-paste';
 import { closeProject, endEditingHold, forgetKeptDrafts, prepareToLeave, projectClosed } from './lib/leave';
 import { RenderFailure, renderFailed } from './components/RenderFailure';
 import { keepViewValid } from './lib/model';
@@ -216,6 +217,7 @@ export function App() {
         lastMenuCommand = id;
         window.dispatchEvent(new CustomEvent('builder-command', { detail: cmd }));
       }),
+      api.on('menu:paste-plain', () => pasteAndMatchStyle()),
       // Edit → Undo and Redo, and their keys when nothing on the page took them: a text field (a dialog's too,
       // so this runs before the editor's dialog guard) keeps its own history, the editor undoes the project.
       api.on('menu:history', ({ action, fromKey }) => {

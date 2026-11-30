@@ -28,6 +28,7 @@ import { assetArrived, reviewImport } from '../lib/import-review';
 import { appliesLanded, registerFlush, trackApply, type ApplyOutcome } from '../lib/pending';
 import { PostDraft, setOpenWriter, setWriterHistory, type DraftProblem, type DraftSaveOutcome } from '../lib/post-draft';
 import { setTypedAheadField } from '../lib/typed-ahead';
+import { setPlainPaste } from '../lib/plain-paste';
 import { articleProblem, blockAtCaret, blockAtPoint, caretIn, codeAtCaret, codeEnter, enterShortcut, figureElement, fillFigure, indentItem, insertFigure, insertRule, insertTable, outdentItem, pastedClipboard, pasteArticle, placeCaret, readArticle, renderArticle, revealWords, scrollToSelection, setBlock, spaceShortcut, tableTab, toggleCode, toggleList, type ArticleBlockTag, type ArticleCaret, type ArticleListKind } from '../lib/post-dom';
 import { MAX_POST_TITLE, futureDateWarning, futurePublishChoice, futurePublishQuestion, listedCollection, postAt } from '../lib/posts';
 import { PostTermFields } from './PostTerms';
@@ -639,13 +640,29 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     }
   };
   commandRef.current = command;
-  /** The clipboard's words alone, at the selection, while the text still has the focus. */
+  /**
+   * Paste and Match Style: the clipboard's words as written, Markdown marks and all, where the selection was. Nothing
+   * goes in when the text lost the focus or the selection moved while the clipboard was read.
+   */
   const pastePlain = () => {
-    void api.edit.plainText().then((text) => {
-      const el = root.current;
-      if (text && el && el.contains(document.activeElement)) command(() => document.execCommand('insertText', false, text));
-    });
+    const el = root.current;
+    const sel = document.getSelection();
+    if (!el || !el.contains(document.activeElement) || !sel?.rangeCount) return false;
+    const was = sel.getRangeAt(0).cloneRange();
+    void api.edit.plainText().then(
+      (text) => {
+        const now = document.getSelection();
+        const at = now?.rangeCount ? now.getRangeAt(0) : null;
+        const same = at && at.startContainer === was.startContainer && at.startOffset === was.startOffset && at.endContainer === was.endContainer && at.endOffset === was.endOffset;
+        if (text && same && root.current === el && el.contains(document.activeElement)) command(() => document.execCommand('insertText', false, text));
+      },
+      () => undefined
+    );
+    return true;
   };
+  const pastePlainRef = useRef(pastePlain);
+  pastePlainRef.current = pastePlain;
+  useEffect(() => setPlainPaste(() => pastePlainRef.current()), []);
   /**
    * Just made, and opened (#1394): straight into the text, or the first field of a record without any (the title is
    * already written), where what was typed while it was made goes in, as typed. False when it had nowhere to go.
@@ -983,9 +1000,9 @@ function PostEditor({ post, hidden }: { post: PostRef; hidden: boolean }) {
     if (mod && !e.shiftKey && !e.altKey && k === 'i') return void (e.preventDefault(), command(() => document.execCommand('italic')));
     if (mod && !e.shiftKey && !e.altKey && k === 'k') return void (e.preventDefault(), e.stopPropagation(), openLink());
     if (mod && e.shiftKey && !e.altKey && k === 'c') return void (e.preventDefault(), command(() => void toggleCode(root.current!)));
-    // Paste and Match Style (Shift+Cmd+V, or with Option as the Edit menu has it; Ctrl+Shift+V elsewhere): the clipboard's
-    // words as written, Markdown marks and all.
-    if (mod && e.shiftKey && (k === 'v' || e.code === 'KeyV')) return void (e.preventDefault(), e.stopPropagation(), pastePlain());
+    // Paste and Match Style by its keys (Shift+Cmd+V, Ctrl+Shift+V off macOS); the Edit menu's Option+Shift+Cmd+V comes
+    // here through the menu (lib/plain-paste.ts).
+    if (mod && e.shiftKey && !e.altKey && k === 'v') return void (e.preventDefault(), e.stopPropagation(), pastePlain());
     const el = root.current;
     if (!el || mod || e.altKey) return;
     // Enter in a block of code is a new line (or, on its empty last line, a paragraph after it); in a paragraph of only

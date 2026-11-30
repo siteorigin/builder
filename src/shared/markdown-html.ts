@@ -185,6 +185,15 @@ function readLink(text: string, at: number, refs: Refs, closes: Map<number, numb
   return { label, href, end: j + 1 + (ref ? ref[0].length : 0) };
 }
 
+/**
+ * A table's line of dashes under its first row: cells of dashes (a colon at either end), parted by pipes. Read cell by
+ * cell, so a long line that is nearly one is read once.
+ */
+function isTableRule(line: string): boolean {
+  const cells = line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|');
+  return cells.every((c) => /^:?-+:?$/.test(c.trim()));
+}
+
 interface ListItem {
   ordered: boolean;
   lines: string[];
@@ -329,7 +338,7 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
       continue;
     }
     // A table: a row of cells, then a line of dashes.
-    if (line.includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{1,}:?\s*(\|\s*:?-{1,}:?\s*)*\|?\s*$/.test(lines[i + 1]) && lines[i + 1].includes('-')) {
+    if (line.includes('|') && i + 1 < lines.length && isTableRule(lines[i + 1])) {
       endPara();
       const rows: string[] = [line];
       i += 2;
@@ -360,41 +369,51 @@ export function markdownToHtml(md: string, depth = 0, refs: Refs = new Map(), bu
   return out.join('\n');
 }
 
-/** The longest plain text read as Markdown when pasted: past this it goes in as written. */
-const MAX_PASTED_MARKDOWN = 1_000_000;
+/**
+ * The longest plain text read as Markdown when pasted (twice what a post holds): past this, or with a run of spaces
+ * longer than any draft has, it goes in as written, so reading it never holds the writer up.
+ */
+const MAX_PASTED_MARKDOWN = 300_000;
+const LONG_SPACE = /[ \t]{200}/;
 const LIST_LINE = /^ {0,12}(?:[-*+]|\d{1,9}[.)])[ \t]+\S/;
-const TABLE_RULE = /^ {0,3}\|? *:?-+:? *(?:\| *:?-+:? *)*\|? *$/;
+const TASK_LINE = /^ {0,12}[-*+][ \t]+\[[ xX]\][ \t]+\S/;
 const FENCE_LINE = /^ {0,3}(?:`{3,}|~{3,})/;
-/** Marks around words, each opening and closing on one line: bold, italic, code, a struck word and a link or picture. */
+/**
+ * Marks around words, each opening and closing on one line: bold, italic, code, a struck word, a link or picture and
+ * an address in angle brackets. Marks touching a word or a dot are no marks (`snake_case`, `__init__.py`).
+ */
 const INLINE_MARKS = [
-  /\*\*[^\s*](?:[^*\n]{0,1000}?[^\s*])?\*\*/,
-  // Not touching a dot, as a file's name is (`__init__.py`).
-  /(?<![\w.])__[^\s_](?:[^_\n]{0,1000}?[^\s_])?__(?![\w.])/,
-  /(?<![*\w])\*[^\s*](?:[^*\n]{0,1000}?[^\s*])?\*(?![*\w])/,
-  /`[^`\n]{1,1000}`/,
-  /~~[^\s~](?:[^~\n]{0,1000}?[^\s~])?~~/,
-  /\[[^\]\n]{1,1000}\]\([^\s()]{1,2100}(?:[ \t]+"[^"\n]{0,1000}")?\)/
+  /\*\*[^\s*](?:[^*\n]{0,200}?[^\s*])?\*\*/,
+  /(?<![\w.])__[^\s_](?:[^_\n]{0,200}?[^\s_])?__(?!\w|\.\w)/,
+  /(?<![*\w])\*[^\s*](?:[^*\n]{0,200}?[^\s*])?\*(?![*\w])/,
+  /(?<![\w.])_[^\s_](?:[^_\n]{0,200}?[^\s_])?_(?!\w|\.\w)/,
+  /`[^`\n]{1,200}`/,
+  /~~[^\s~](?:[^~\n]{0,200}?[^\s~])?~~/,
+  /\[[^\]\n]{1,200}\]\([^\s()]{1,2100}(?:[ \t]+"[^"\n]{0,200}")?\)/,
+  /<(?:https?|mailto):[^\s<>]{1,2100}>/i
 ];
 
 /**
  * Whether plain text is written in Markdown, as a draft copied from a Markdown editor is: a heading, a fenced block of
- * code, a table, a list of two items or more, a quote, or words marked bold, italic, as code, struck or linked. Prose
- * with a lone mark in it (`snake_case`, `5 * 3`, an address) is not.
+ * code, a table, a list of two items or more (or one task), a quote, a link's reference, or words marked bold, italic,
+ * as code, struck or linked. Prose with a lone mark in it (`snake_case`, `5 * 3`, `>50%`, an address) is not.
  */
 export function looksLikeMarkdown(text: string): boolean {
-  if (!text || text.length > MAX_PASTED_MARKDOWN) return false;
+  if (!text || text.length > MAX_PASTED_MARKDOWN || LONG_SPACE.test(text)) return false;
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   let fences = 0;
   let items = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (FENCE_LINE.test(line) && ++fences >= 2) return true;
-    if (/^ {0,3}#{1,6}[ \t]+\S/.test(line) || /^ {0,3}>[ \t]?\S/.test(line)) return true;
+    if (/^ {0,3}#{1,6}[ \t]+\S/.test(line) || /^ {0,3}>[ \t]+\S/.test(line) || TASK_LINE.test(line)) return true;
+    if (/^ {0,3}\[[^\]\n]{1,200}\]:[ \t]*\S/.test(line) || (i > 0 && lines[i - 1].trim() && /^ {0,3}={3,}[ \t]*$/.test(line))) return true;
     if (LIST_LINE.test(line) && ++items >= 2) return true;
-    if (line.includes('|') && i + 1 < lines.length && lines[i + 1].includes('|') && lines[i + 1].includes('-') && TABLE_RULE.test(lines[i + 1])) return true;
+    if (line.includes('|') && i + 1 < lines.length && lines[i + 1].includes('|') && isTableRule(lines[i + 1])) return true;
   }
-  // Escaped marks are the writer's own characters, never Markdown's, and a bare address's are the address's.
-  const words = text.replace(/\\[!-/:-@[-`{-~]/g, '').replace(/(?<![(<\w])(?:https?:\/\/|www\.)[^\s<>]+/gi, ' ');
+  // Escaped marks are the writer's own characters, never Markdown's, and a bare address's are the address's (one a
+  // link goes to, or in angle brackets, is Markdown's).
+  const words = text.replace(/\\[!-/:-@[-`{-~]/g, '').replace(/(?<!\w|\]\(|<)(?:https?:\/\/|www\.)[^\s<>`[\]]+/gi, ' ');
   return INLINE_MARKS.some((re) => re.test(words));
 }
 

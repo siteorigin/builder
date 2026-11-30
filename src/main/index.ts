@@ -921,6 +921,7 @@ function registerIpc() {
   handle('edit:redo', () => win?.webContents.redo());
   // The clipboard's words alone, for the post writer's Paste and Match Style.
   handle('edit:plainText', () => clipboard.readText());
+  handle('edit:pasteAndMatchStyle', () => win?.webContents.pasteAndMatchStyle());
   // A request still running holds History, even once its changes are kept while it captures a review edition (#1984).
   const aiHolds = (direction: 'undo' | 'redo') => ({ ok: false, revision: controller.session?.revision ?? 0, error: { code: 'BUSY' as const, message: `Stop the AI before ${direction === 'undo' ? 'undoing' : 'redoing'}.`, recoverable: true } });
   // A guest's step goes back only as the author confirmed it: the opening, and the step's id and revision (#2192).
@@ -1790,8 +1791,12 @@ function buildMenu() {
     if (!headless && (!win || focused !== win)) return;
     controller.send('menu:history', { action, fromKey: menuKeyCopy(event, process.platform === 'darwin') });
   };
+  const pastePlain = (_item: MenuItem, focused: BaseWindow | undefined) => {
+    if (headless || (win && focused === win)) controller.send('menu:paste-plain');
+    else BrowserWindow.getFocusedWindow()?.webContents.pasteAndMatchStyle();
+  };
   const options = { projectOpen: controller.openingKey !== null, remoteActive: controller.remote.active, developer: offersDeveloperItems({ packaged: app.isPackaged, automated, developerMode: developerModeOn }) };
-  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, options, { command: chooseCommand, history, openLink: openMenuLink, about: showAbout, copyBuildDetails, showLog, openNotices })));
+  Menu.setApplicationMenu(Menu.buildFromTemplate(appMenuTemplate(process.platform, options, { command: chooseCommand, history, pastePlain, openLink: openMenuLink, about: showAbout, copyBuildDetails, showLog, openNotices })));
   hideMenuBar();
 }
 

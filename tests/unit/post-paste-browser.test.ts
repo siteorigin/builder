@@ -275,6 +275,13 @@ if (a) {
     expect(body).toEqual([{ type: 'p', spans: [{ text: 'Hello a ' }, { text: 'bold', strong: true }, { text: ' step world' }] }]);
   });
 
+  it('reads a list of tasks pasted as Markdown as a check list, and keeps the spaces either side of marked words (#2220)', async () => {
+    const tasks = await paste('<p><br></p>', '', 0, undefined, '- [x] Shipped\n- [ ] Publish');
+    expect(tasks.body).toEqual([{ type: 'check', items: [[{ text: 'Shipped' }], [{ text: 'Publish' }]] }]);
+    const spaced = await paste('<p>Helloworld</p>', '', 5, undefined, ' a **bold** step ');
+    expect(spaced.body).toEqual([{ type: 'p', spans: [{ text: 'Hello a ' }, { text: 'bold', strong: true }, { text: ' step world' }] }]);
+  });
+
   it('leaves plain text that is not Markdown, and HTML written in Markdown, as the words they are (#2220)', async () => {
     for (const plain of ['snake_case_name and 5 * 3 * 2', 'Visit https://example.com/a_b or mail me@example.com', '- just one dash', 'line one\nline two', '<p>Some <b>HTML</b></p>', '\\*\\*not bold\\*\\*']) {
       const { ok, html } = await paste('<p>ab</p>', '', 1, undefined, plain);
