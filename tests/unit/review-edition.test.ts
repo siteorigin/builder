@@ -693,6 +693,7 @@ describe('capturing a draft collection entry (#2327)', () => {
     expect((await c.apply({ operations: [{ type: 'entry.update', collectionId: 'posts', entryId: 'en_opening', body: ['Open.'] }] })).ok).toBe(true);
     const next = join(temp('out'), 'review');
     const built = await c.stageReviewBuild(next);
+    expect(built).toMatchObject({ ok: true });
     expect(built.ok && built.pages?.map((p) => p.route)).not.toContain('/blog/summer-hours/');
     expect(existsSync(join(next, 'blog/summer-hours/index.html'))).toBe(false);
   });
