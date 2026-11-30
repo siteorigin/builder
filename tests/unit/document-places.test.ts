@@ -16,11 +16,13 @@ interface Place {
   count: number;
   go?: () => void;
   fixed?: true;
+  synced?: true;
 }
 const load = (path: string) => import(/* @vite-ignore */ path);
 let placesOf: (state: ProjectState, assetId: string) => Place[];
+let linkChanges: (places: Place[]) => { editable: boolean; synced: boolean };
 beforeAll(async () => {
-  ({ placesOf } = await load('../../src/renderer/src/panels/AssetsPanel'));
+  ({ placesOf, linkChanges } = await load('../../src/renderer/src/panels/AssetsPanel'));
 });
 
 const pdf: AssetRecord = { id: 'a_menu', name: 'Menu', file: 'static/assets/menu-1a2b3c4d.pdf', mime: 'application/pdf', bytes: 10, hash: 'hash-menu', kind: 'document', createdAt: '2026-01-01T00:00:00.000Z' };
@@ -37,7 +39,7 @@ function journal() {
         schemaVersion: 1,
         id: 'posts',
         name: 'Journal',
-        fields: { download: { type: 'link', label: 'Download', default: { ...link } } }
+        fields: { download: { type: 'link', label: 'Download', default: { ...link } }, note: { type: 'richtext', label: 'Note', default: [] } }
       },
       entries: {
         en_text: entry('en_text', 'Spring menu', {
@@ -49,6 +51,10 @@ function journal() {
         }),
         en_field: entry('en_field', 'Autumn menu', { draft: true, values: { download: { ...link } } })
       }
+    },
+    team: {
+      settings: { schemaVersion: 1, id: 'team', name: 'Team', fields: { note: { type: 'richtext', label: 'Note', default: [] } } },
+      entries: { en_chef: entry('en_chef', 'Chef', { values: { note: [{ type: 'p', spans: [linked('my menu')] }] } }) }
     }
   } as unknown as ProjectState['collections'];
   return state;
@@ -62,7 +68,8 @@ describe('where a document is linked from', () => {
       [
         ['post', 'Journal default', 'Download: starting link for new entries', 1, false],
         ['post', 'Autumn menu', 'Download', 1, true],
-        ['post', 'Spring menu', 'In the text', 3, true]
+        ['post', 'Spring menu', 'In the text', 3, true],
+        ['post', 'Chef', 'Note', 1, true]
       ].sort()
     );
     expect(places.reduce((n, p) => n + p.count, 0)).toBe(assetUsages(state)[pdf.id]);
@@ -73,18 +80,41 @@ describe('where a document is linked from', () => {
     opened.length = 0;
     places.find((p) => p.where === 'Autumn menu')!.go!();
     places.find((p) => p.where === 'Spring menu')!.go!();
+    places.find((p) => p.where === 'Chef')!.go!();
     expect(opened).toEqual([
       ['posts', 'en_field'],
-      ['posts', 'en_text']
+      ['posts', 'en_text'],
+      ['team', 'en_chef']
     ]);
   });
 
-  // The panel offers "change it above" only when no row is without `go` or `fixed`.
-  it('marks the places that open but can’t be changed: text holding a download, and a synced entry', () => {
-    const fixed = (state: ProjectState) => Object.fromEntries(placesOf(state, pdf.id).filter((p) => p.go).map((p) => [p.where, !!p.fixed]));
-    expect(fixed(journal())).toEqual({ 'Autumn menu': false, 'Spring menu': true });
-    const synced = journal();
-    synced.collections.posts.settings.sourceId = 'src_journal';
-    expect(fixed(synced)).toEqual({ 'Autumn menu': true, 'Spring menu': true });
+  it('offers "change it above" only when every place can be changed from its row', () => {
+    const places = placesOf(journal(), pdf.id);
+    const only = (...where: string[]) => linkChanges(places.filter((p) => where.includes(p.where)));
+    expect(only('Autumn menu', 'Chef')).toEqual({ editable: true, synced: false });
+    // The writer can't edit text holding a download; a field's default has no editor; nothing listed is nothing to change.
+    expect(only('Autumn menu', 'Spring menu')).toEqual({ editable: false, synced: false });
+    expect(only('Autumn menu', 'Journal default')).toEqual({ editable: false, synced: false });
+    expect(only()).toEqual({ editable: false, synced: false });
+  });
+
+  it('knows a synced entry keeps the links from being changed or moved', () => {
+    const state = journal();
+    const next: AssetRecord = { ...pdf, id: 'a_next', file: 'static/assets/menu-5e6f7a8b.pdf', hash: 'hash-next' };
+    state.assets.assets[next.id] = next;
+    state.collections.posts.settings.sourceId = 'src_journal';
+    const places = placesOf(state, pdf.id);
+    expect(places.filter((p) => p.synced).map((p) => p.where).sort()).toEqual(['Autumn menu', 'Spring menu']);
+    expect(linkChanges(places)).toEqual({ editable: false, synced: true });
+    expect(() => applyOperations(state, [{ type: 'asset.replace', assetId: pdf.id, withAssetId: next.id }])).toThrow(/synced from an external source/);
+  });
+
+  it('moves the links the rows list, in defaults, fields and text', () => {
+    const state = journal();
+    state.assets.assets.a_next = { ...pdf, id: 'a_next', file: 'static/assets/menu-5e6f7a8b.pdf', hash: 'hash-next' };
+    const moved = applyOperations(state, [{ type: 'asset.replace', assetId: pdf.id, withAssetId: 'a_next' }]).state;
+    expect(placesOf(moved, pdf.id)).toEqual([]);
+    expect(placesOf(moved, 'a_next').reduce((n, p) => n + p.count, 0)).toBe(assetUsages(state)[pdf.id]);
+    expect(assetUsages(moved).a_next).toBe(assetUsages(state)[pdf.id]);
   });
 });

@@ -365,8 +365,7 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
             const expanded = open === a.id;
             // Links never move to a document whose own file is missing: they would go nowhere too.
             const others = docs.filter((d) => d.id !== a.id && !missingOf.get(d.id)?.original);
-            // Whether every link can be changed from here: a theme component's own link is shown but not opened.
-            const editable = expanded && used > 0 && placesOf(state, a.id).every((p) => p.go && !p.fixed);
+            const { editable, synced } = linkChanges(expanded && used > 0 ? placesOf(state, a.id) : []);
             return (
               <li key={a.id} className={`doc-item${expanded ? ' open' : ''}`} data-document={a.id}>
                 <button
@@ -447,7 +446,7 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
                           )}
                         </div>
                       )}
-                      {used > 0 && others.length > 0 && (
+                      {used > 0 && others.length > 0 && !synced && (
                         <div className="doc-move" role="group" aria-labelledby={`doc-move-label-${a.id}`}>
                           <label className="field-label" id={`doc-move-label-${a.id}`} htmlFor={`doc-move-${a.id}`}>
                             {words.moveTo(used)}
@@ -472,7 +471,7 @@ function FileList({ kind, state, docs, usage, missingOf, reveal, onRevealed, onA
                       {/* A linked document is never removed, so no link is left going nowhere: no dead button, just the way to free it. */}
                       {used ? (
                         <p className="asset-why">
-                          {words.keep(used, others.length > 0, editable)}
+                          {synced ? `A synced entry uses this ${words.noun}. To remove it, change that entry at its source, or detach the collection first.` : words.keep(used, others.length > 0, editable)}
                         </p>
                       ) : (
                         // Apart from the rest, past its own divider: the one action that takes the document away.
@@ -538,6 +537,16 @@ interface Place {
   go?: () => void;
   /** It can be opened, but its link can't be changed there. */
   fixed?: true;
+  /** In a synced entry: no change made here, a move of every link included, is accepted. */
+  synced?: true;
+}
+
+/**
+ * What the places a file is used allow: whether every one of them can be changed from its row (a theme component's own
+ * link is shown but not opened), and whether a synced entry holds one, which keeps every link from being moved.
+ */
+export function linkChanges(places: readonly Place[]): { editable: boolean; synced: boolean } {
+  return { editable: places.length > 0 && places.every((p) => p.go && !p.fixed), synced: places.some((p) => p.synced) };
 }
 
 /** Said when a component's design was to be shown and it can no longer be changed here (removed meanwhile). */
@@ -678,8 +687,9 @@ export function placesOf(state: ProjectState, assetId: string): Place[] {
         continue;
       }
       // A synced entry is changed at its source, and the writer shows, but can't edit, text holding a download.
-      const fixed = isReadOnlyCollection(collection) || (!v.field && articleProblem(entry.body) !== null);
-      out.push({ key: `entry/${collectionId}/${entry.id}/${v.name ?? ''}`, icon: 'post', where: entry.title || entry.id, what: v.field?.label ?? 'In the text', count: c, go: () => void openPost(collectionId, entry.id), ...(fixed ? { fixed: true as const } : {}) });
+      const synced = isReadOnlyCollection(collection);
+      const fixed = synced || (!v.field && articleProblem(entry.body) !== null);
+      out.push({ key: `entry/${collectionId}/${entry.id}/${v.name ?? ''}`, icon: 'post', where: entry.title || entry.id, what: v.field?.label ?? 'In the text', count: c, go: () => void openPost(collectionId, entry.id), ...(fixed ? { fixed: true as const } : {}), ...(synced ? { synced: true as const } : {}) });
     }
   }
   if (state.site.favicon === assetId) out.push({ key: 'favicon', icon: 'site', where: 'Site', what: 'Browser tab icon', count: 1, go: openSiteStyles });
