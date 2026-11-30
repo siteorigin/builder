@@ -420,7 +420,11 @@ export function PagesPanel() {
     if (!focusedNow || !list || (document.activeElement && document.activeElement !== document.body)) return;
     const row = (id: string) => list.querySelector<HTMLElement>(`[data-page="${id}"]`);
     if (row(focusedNow)) return;
-    ancestorsOf(place, focusedNow).map(row).find(Boolean)?.focus();
+    // Once the list has settled: the page open is brought straight back out of a fold (above), and keeps focus.
+    requestAnimationFrame(() => {
+      if (document.activeElement && document.activeElement !== document.body) return;
+      [focusedNow, ...ancestorsOf(place, focusedNow)].map(row).find(Boolean)?.focus();
+    });
   });
   // When the current page changes (from here, the toolbar, the canvas or the command menu), its row is
   // brought into view without taking focus; scrolling the list by hand in between is left alone.
@@ -609,9 +613,10 @@ export function PagesPanel() {
     // The header menu keeps its own order: once the project shows the move, the move says what it did to the menu.
     if (r.workspaceKey === opening && getState().snapshot?.workspaceKey === opening) setLastMove({ pageId: id, pages, opening, revision: r.revision, order: o });
     const after = outline(st, o);
-    // A page put under a folded one (Move under) is shown where it landed.
-    unfoldTo(id, after);
     const section = after.get(id)?.parent;
+    // A page put under a folded one (Move under) is shown where it landed. Any other move keeps its section, and a
+    // fold made while it saved stands.
+    if (section !== place.get(id)?.parent) unfoldTo(id, after);
     const level = o.filter((x) => after.get(x)?.parent === section && (after.get(x)?.depth ?? 0) === (after.get(id)?.depth ?? 0));
     setAnnounce(`${st.pages[id].title} ${how}, ${level.indexOf(id) + 1} of ${level.length} ${section ? `in ${st.pages[section].title}` : 'at the top level'}`);
     requestAnimationFrame(() => {

@@ -47,7 +47,9 @@ const BRIDGE = `
         const order = args[0].operations.find((o) => o.type === 'page.reorder').pageIds;
         return { snapshot: { ...s.snapshot, revision, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: order } } } };
       });
-      return Promise.resolve({ ok: true, revision, results: [] });
+      const saved = { ok: true, revision, results: [] };
+      // A test may hold the answer back, to act while the save is still on its way.
+      return window.holdSave ? new Promise((answer) => (window.answerSave = () => answer(saved))) : Promise.resolve(saved);
     }
   });
   window.builder = any('');
@@ -250,6 +252,35 @@ describe.skipIf(!browserInstalled)('folding subpages in Pages (#2538)', { timeou
       await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Journal'))}: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], route: '/about/journal/' } }, site: { ...s.snapshot.state.site, pageOrder: ${json(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Journal', 'Contact'].map(idOf))} } } } }))`);
       await expect.poll(() => focused(page)).toBe('About');
       expect(await titles(page)).toEqual(ABOUT_FOLDED.filter((t) => t !== 'Journal'));
+    }));
+
+  it('keeps focus on the page open when a change moves it into a folded page and it is shown there', () =>
+    withPanel(async (page) => {
+      await go(page, 'Journal');
+      await row(page, 'About').locator('.page-fold').click();
+      await row(page, 'Journal').focus();
+      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, pages: { ...s.snapshot.state.pages, ${json(idOf('Journal'))}: { ...s.snapshot.state.pages[${json(idOf('Journal'))}], route: '/about/journal/' } }, site: { ...s.snapshot.state.site, pageOrder: ${json(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Journal', 'Contact'].map(idOf))} } } } }))`);
+      await row(page, 'Journal').waitFor();
+      await page.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+      expect(await focused(page)).toBe('Journal');
+    }));
+
+  it('keeps a fold made while a move saves, and opens the fold a page is moved under', () =>
+    withPanel(async (page) => {
+      const settled = () => page.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))`);
+      await page.evaluate(`window.holdSave = true`);
+      await row(page, 'Hannah').focus();
+      await page.keyboard.press('Control+Shift+ArrowDown');
+      await row(page, 'About').locator('.page-fold').click();
+      await page.evaluate(`window.holdSave = false; window.answerSave()`);
+      await settled();
+      expect(await titles(page)).toEqual(ABOUT_FOLDED);
+      // Marcus listed apart from About, after Journal: Move under puts it back, and About opens to show it.
+      await page.evaluate(`window.store.setState((s) => ({ snapshot: { ...s.snapshot, state: { ...s.snapshot.state, site: { ...s.snapshot.state.site, pageOrder: ${json(['Home', 'About', 'Hannah', 'Diary', 'Contact', 'Journal', 'Marcus'].map(idOf))} } } } }))`);
+      await row(page, 'Marcus').focus();
+      await page.keyboard.press('Shift+F10');
+      await page.getByRole('menuitem', { name: 'Move under About' }).click();
+      await expect.poll(() => titles(page)).toEqual(['Home', 'About', 'Hannah', 'Diary', 'Marcus', 'Contact', 'Journal']);
     }));
 
   it('folds from the row’s options, and a click on the row just before still opens its page', () =>
