@@ -515,6 +515,19 @@ describe('what the schema dialog says entries are for search engines (#1913)', (
     expect(() => run(shop(), [schemaUpdateOp(c, { ...draft, entryType: 'Product', currency: 'uſd' })!])).toThrow(/not a currency code/);
   });
 
+  it('saves that the publisher offers the entries while a type the dialog shows names it in a role', () => {
+    const c = shop().collections.shop;
+    const draft = schemaDraftOf(c);
+    expect(draft.byPublisher).toBe(false);
+    const op = schemaUpdateOp(c, { ...draft, entryType: 'Service', byPublisher: true })!;
+    expect(op.structuredData).toEqual({ type: 'Service', byPublisher: true });
+    const saved = run(shop(), [op]);
+    expect(schemaDraftOf(saved.collections.shop).byPublisher).toBe(true);
+    expect(schemaUpdateOp(saved.collections.shop, schemaDraftOf(saved.collections.shop))).toBeNull();
+    // A person has no such role, so the dialog doesn't show the choice and nothing is saved of it.
+    expect(schemaUpdateOp(c, { ...draft, entryType: 'Person', byPublisher: true })!.structuredData).toEqual({ type: 'Person' });
+  });
+
   it('maps the fields of a type an entry is set to, and drops a fact whose field is removed', () => {
     let s = run(shop(), [
       { type: 'collection.update', collectionId: 'shop', structuredData: { type: 'Product', fields: { Product: { price: 'cost' }, Event: { startDate: 'starts' } } } } as EditOperation,
