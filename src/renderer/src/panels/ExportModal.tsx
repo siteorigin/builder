@@ -5,7 +5,7 @@ import { ChevronRight, CircleAlert, CircleCheck, Cloud, Copy, FolderCode, Globe,
 import { describeDraftLink, expiredHeaderNotices, publicationIds, publicationPlan, type DraftLink } from '@generator/checks';
 import type { PageDoc, ProjectState } from '@shared/types';
 import type { SiteEntry } from '@shared/collections';
-import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportNotesConsent, type ExportProgress, type ExportResult, type ExportStage, type RecentExport } from '@shared/api';
+import { BUILD_FAILED_UNPLACED, EXPORT_CANCELLED, type Diagnostic, type EditorDestination, type ExportBrowserCheck, type ExportFormat, type ExportLayoutTarget, type ExportNote, type ExportNotesConsent, type ExportProgress, type ExportResult, type ExportStage, type RecentExport, type UnexportedChanges } from '@shared/api';
 import { api, editRunStatus, getState, keepSamples, setState, toast, useStore, type State } from '../store';
 import { Modal, Segmented, Spinner, SwitchRow, openSection } from '../components/ui';
 import { goToShellPart, openAsset, pageOutOfSight, selectPage, openLayout, showArchiveLayout } from '../lib/actions';
@@ -20,6 +20,7 @@ import { publishedState } from '@generator/index';
 import { destinationForDiagnostic, destinationLabel, entryTextDestination, noteState } from '../lib/destinations';
 import { todayArticleDate } from '@shared/articles';
 import { showProjectTasks } from '../lib/project-tasks';
+import { unexportedSentences } from '../lib/unexported';
 import { openEditorDestination, SITE_SECTION_NAMES, siteSectionShown } from '../lib/open-destination';
 import { browserCheckByHand, browserCheckHeadline, browserCheckOpen, dialogFixLines, failedExportLayout, failedExportPage, editableExtrasText, healthNotes, healthNotesText, nothingToFix, pagesSummaryText, sampleContactsLine, sampleItemsText, uncheckedAddresses, type FixLine, type HealthNotes } from '../lib/export-summary';
 import { auditForHealth } from '../lib/seo-health';
@@ -120,11 +121,45 @@ function openDraftLink(l: DraftLink) {
   setTimeout(() => openSection('content'), 50);
 }
 
+/**
+ * The website changes its last export from this computer left out (#2137): when and where that export went, and what
+ * changed since. Information, not a fault: Saved says the project is saved, this says the website files are older.
+ */
+function UnexportedNote({ changes, again }: { changes: UnexportedChanges; again: boolean }) {
+  const { changed, removed } = unexportedSentences(changes);
+  return (
+    <div className="scope-note info export-unexported" data-testid="export-unexported">
+      <Info aria-hidden />
+      <span className="export-note-body">
+        <strong>Website changes not exported yet</strong>
+        <span>
+          The last website export was <time dateTime={changes.exportedAt}>{exportedOn(changes.exportedAt)}</time>
+          {changes.format === 'zip' ? ', as a ZIP file' : ''}, to:
+        </span>
+        <ExportPath path={changes.path} compact />
+        {changed && <span data-testid="export-unexported-changed">{changed}</span>}
+        {removed && <span data-testid="export-unexported-removed">{removed}</span>}
+        {again && <span>Export the website again to include them.</span>}
+      </span>
+    </div>
+  );
+}
+
+/** When an earlier export finished, for a sentence: "today at 10:42", or "on 14 Sept 2026 at 10:42". */
+function exportedOn(iso: string): string {
+  const d = new Date(iso);
+  const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return d.toDateString() === new Date().toDateString() ? `today at ${time}` : `on ${d.toLocaleDateString([], { year: 'numeric', month: 'short', day: 'numeric' })} at ${time}`;
+}
+
 /** When an export finished: the time today, or the date and time on an earlier day. */
 function finishedAt(iso: string): string {
   const d = new Date(iso);
   const time = d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  return d.toDateString() === new Date().toDateString() ? time : `${d.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`;
+  const now = new Date();
+  if (d.toDateString() === now.toDateString()) return time;
+  // An export kept from an earlier year says which (#2137).
+  return `${d.toLocaleDateString([], { month: 'short', day: 'numeric', ...(d.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) })}, ${time}`;
 }
 
 /**
@@ -702,6 +737,8 @@ export function ExportModal() {
   const conflictText = missingCode && !deletedCode && !conflicts ? missingCode : deletedCode ? `The file of the code component “${deletedCode}” was deleted outside SiteOrigin Builder. Put it back or remove the component in Project health first.` : 'A project file changed outside SiteOrigin Builder. Resolve it in Project health first.';
   // Kept by the project, not this dialog: closing and reopening it still shows what was handed off.
   const recent = useStore((s) => s.snapshot?.recentExports ?? NO_EXPORTS);
+  // What the website has that its last export from this computer left out (#2137), kept across openings.
+  const unexported = useStore((s) => s.snapshot?.unexported ?? null);
   const state = useStore((s) => s.snapshot?.state);
   // What the website export publishes, worked out the way the export itself does.
   const plan = useMemo(() => (state ? publicationPlan(state) : null), [state]);
@@ -1057,7 +1094,8 @@ export function ExportModal() {
                 <span>
                   <time dateTime={e.exportedAt}>{finishedAt(e.exportedAt)}</time> · revision {e.revision}
                   {e.privateNotes && ' · includes private notes'}
-                  {e.laterEdits && ' · later edits missing'}
+                  {/* Said of the website as it is now, never of what happened while an export was built: Undo can clear it. */}
+                  {e.kind === 'site' && unexported && e.path === unexported.path && e.exportedAt === unexported.exportedAt && ' · newer changes not exported'}
                 </span>
               </div>
               <ExportPath path={e.path} id={`export-history-path-${i}`} compact={!latest} />
@@ -1362,10 +1400,15 @@ export function ExportModal() {
           </div>
         )}
         {succeeded ? (
-          history
+          <>
+            {/* An editable-project export, or an edit saved since a website export's receipt (which says one saved during it). */}
+            {unexported && !shown!.laterEdits && <UnexportedNote changes={unexported} again={!readOnly} />}
+            {history}
+          </>
         ) : (
           <>
             {!shown && !busy && <p className="export-intro">Host it anywhere or hand it to a developer. It runs without SiteOrigin Builder.</p>}
+            {unexported && <UnexportedNote changes={unexported} again={!readOnly} />}
             {/* A state, not a fault: read-only or the AI at work, said as every dialog says it; `availability` announces the change. */}
             {readOnly ? (
               <BlockedNote block={readOnlyBlock({ readOnly: { reason: readOnlyReason } })!} id="export-blocked-read-only" live={false} className="export-blocker" />

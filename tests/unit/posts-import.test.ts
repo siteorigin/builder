@@ -31,7 +31,7 @@ import { redirectRecords, resolveRedirects } from '@shared/redirects';
 import { findEntry } from '@shared/collections';
 import { readWordPress, wordpressDay } from '../../src/main/posts-import/wxr';
 import { readMarkdownFolder } from '../../src/main/posts-import/folder';
-import { checkPlan, importedPageId, knownPosts, planOperations, planPostImport, selectPlan } from '../../src/main/posts-import/plan';
+import { checkPlan, importedPageId, knownPosts, planOperations, planPostImport, selectPlan, readerPages } from '../../src/main/posts-import/plan';
 import { todayArticleDate } from '../../src/shared/articles';
 import { NOT_IN_FOLDER } from '../../src/shared/api';
 import { postImportPreview } from '../../src/main/posts-import/preview';
@@ -2562,7 +2562,7 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const p = at(state, route)!;
     return p.rootIds.map((id) => p.nodes[id]).map((n) => (n.kind === 'instance' ? [state.components[n.definitionId].componentId, n.props.heading ?? null, Array.isArray(n.props.body) ? text(n.props.body as RichText) : null] : [n.kind]));
   };
-  const read = (file: string, s: ProjectState) => readWordPress(file, pages(s), undefined, knownPosts(s), true);
+  const read = (file: string, s: ProjectState) => readWordPress(file, readerPages(s), undefined, knownPosts(s), true);
   const isListBlockLike = (b: RichText[number]): b is Extract<RichText[number], { items: unknown }> => 'items' in b;
 
   it('brings the issue’s pages in at their old addresses, and a post’s link to one goes to it', async () => {
@@ -2678,6 +2678,134 @@ describe('importing a WordPress export’s pages (#1847)', () => {
     const preview = postImportPreview('r', plan);
     expect(preview.pageAddresses).toEqual({ kept: 2, pending: 0, lost: 4 });
     expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+  });
+
+  const ordered = (id: number, title: string, slug: string, parent: number, order: number, link = `https://old.example/${slug}/`) =>
+    page(id, { ...live(title, slug, link), 'wp:post_parent': String(parent), 'wp:menu_order': String(order) }, `<p>${title}.</p>`);
+  const titles = (state: ProjectState) => state.site.pageOrder.map((id) => state.pages[id].title);
+
+  it('lists new pages by WordPress’s menu order, each directly before the pages inside it (#2155)', async () => {
+    const s = createStarterState('blank', 'Plumbing', false);
+    const file = wxr([
+      ordered(31, 'Drains', 'drains', 30, 2, 'https://old.example/services/drains/'),
+      ordered(40, 'Contact', 'contact', 0, 9),
+      ordered(32, 'Emergency', 'emergency', 30, -1, 'https://old.example/services/emergency/'),
+      ordered(30, 'Services', 'services', 0, 2),
+      ordered(50, 'About', 'about', 0, 1),
+      // Beside one another with the same order: as the export lists them.
+      ordered(61, 'Zinc', 'zinc', 0, 9),
+      // Its parent is not in the export: it is beside the others.
+      ordered(70, 'Orphan', 'orphan', 999, 0),
+      // Two that put each other inside one another still come in.
+      ordered(80, 'Loop one', 'loop-one', 81, 20),
+      ordered(81, 'Loop two', 'loop-two', 80, 21)
+    ]);
+    const { after } = commit(s, await read(file, s));
+    expect(titles(after)).toEqual(['Home', 'Orphan', 'About', 'Services', 'Emergency', 'Drains', 'Contact', 'Zinc', 'Loop one', 'Loop two']);
+
+    // A later export's new page inside one already here goes at the end of its section; the author's order stands.
+    const moved = applyOperations(after, [{ type: 'page.reorder', pageIds: [...after.site.pageOrder].sort((a, b) => after.pages[a].title.localeCompare(after.pages[b].title)) }]).state;
+    const services = at(moved, '/services/')!.id;
+    const rest = moved.site.pageOrder.filter((id) => !moved.pages[id].route.startsWith('/services/'));
+    const block = [services, at(moved, '/services/drains/')!.id, at(moved, '/services/emergency/')!.id];
+    const arranged = applyOperations(moved, [{ type: 'page.reorder', pageIds: [rest[0], ...block, ...rest.slice(1)] }]).state;
+    const later = wxr([ordered(30, 'Services', 'services', 0, 2), ordered(34, 'Taps', 'taps', 30, 5, 'https://old.example/services/taps/'), ordered(33, 'Boilers', 'boilers', 30, 1, 'https://old.example/services/boilers/')]);
+    for (const existing of ['skip', 'update'] as const) {
+      const again = commit(arranged, await read(later, arranged), existing).after;
+      const expected = titles(arranged);
+      expected.splice(expected.indexOf('Emergency') + 1, 0, 'Boilers', 'Taps');
+      expect(titles(again)).toEqual(expected);
+    }
+  });
+
+  it('puts new pages under ones already here at the end of their sections, whether or not the export names them (#2155)', async () => {
+    const s = createStarterState('blank', 'Plumbing', false);
+    const under = (slug: string) => `https://old.example/${slug}/`;
+    const { after } = commit(s, await read(wxr([ordered(30, 'Services', 'services', 0, 1), ordered(31, 'Heating', 'heating', 30, 1, under('services/heating')), ordered(40, 'Contact', 'contact', 0, 2)]), s));
+    // Neither parent is in the later export, and the deeper page comes first by menu order.
+    const later = wxr([ordered(32, 'Boilers', 'boilers', 31, 1, under('services/heating/boilers')), ordered(33, 'Taps', 'taps', 30, 2, under('services/taps'))]);
+    expect(titles(commit(after, await read(later, after)).after)).toEqual(['Home', 'Services', 'Heating', 'Boilers', 'Taps', 'Contact']);
+    // Addresses that don't nest would split the section, so those go last, in their order.
+    const flat = wxr([ordered(36, 'Sinks', 'sinks', 30, 2), ordered(35, 'Showers', 'showers', 30, 1)]);
+    expect(titles(commit(after, await read(flat, after)).after)).toEqual(['Home', 'Services', 'Heating', 'Contact', 'Showers', 'Sinks']);
+  });
+
+  const front = (body = '<p>Welcome to the plumbers.</p>', extra: Record<string, string> = {}) =>
+    page(10, { ...live('Welcome', 'home', 'https://old.example/'), ...extra }, body);
+
+  it('puts the old front page on Home when asked, and knows it again in a later import (#2155)', async () => {
+    const s = createStarterState('blank', 'Plumbing', false);
+    const file = wxr([front(), page(11, live('About', 'about', 'https://old.example/about/'), '<p><a href="/?page_id=10">Start</a>.</p>')]);
+    // Offered, and not taken unless chosen.
+    const asked = planPostImport(s, await read(file, s), '2026-11-24');
+    expect(asked.frontPage).toEqual({ title: 'Welcome', into: false, sections: 0 });
+    expect(asked.pages.map((p) => p.route)).toEqual(['/home/', '/about/']);
+
+    const home = s.site.homePageId;
+    const plan = planPostImport(s, await read(file, s), '2026-11-24', { frontPage: 'home' });
+    expect(plan.frontPage).toEqual({ title: 'Welcome', into: true, sections: 0 });
+    expect(plan.pages.map((p) => [p.pageId === home, p.route, p.redirectFrom])).toEqual([[true, '/', undefined], [false, '/about/', undefined]]);
+    const after = applyOperations(s, planOperations(plan, new Map())).state;
+    expect(Object.values(after.pages).map((p) => p.route).sort()).toEqual(['/', '/about/']);
+    expect(after.pages[home].title).toBe('Welcome');
+    expect(sectionsOf(after, '/')).toEqual([['intro.page', 'Welcome', null], ['content.text', '', ['Welcome to the plumbers.']]]);
+    expect(at(after, '/about/')!.nodes.n_wptext1).toMatchObject({ props: { body: [{ spans: [{ link: { type: 'page', target: home } }, { text: '.' }] }] } });
+    expect(validateState(after).filter((d) => d.severity === 'error')).toEqual([]);
+    expect(applyOperations(after, [{ type: 'page.duplicate', pageId: home }]).state.pages).toSatisfy((all: ProjectState['pages']) => Object.values(all).filter((p) => p.importedFrom).length === 1);
+
+    // The same export again: Home is that page, left as it is or updated, never a second one.
+    const again = planPostImport(after, await read(file, after), '2026-11-24', { frontPage: 'home' });
+    expect(again.frontPage).toBeUndefined();
+    expect(again.pages.map((p) => [p.pageId === home, !!p.existing])).toEqual([[true, true], [false, true]]);
+    expect(selectPlan(again, 'skip').pages).toEqual([]);
+    const changed = wxr([front('<p>New words.</p>')]);
+    const updated = commit(after, await read(changed, after), 'update').after;
+    expect(Object.keys(updated.pages)).toEqual(Object.keys(after.pages));
+    expect(sectionsOf(updated, '/')).toEqual([['intro.page', 'Welcome', null], ['content.text', '', ['New words.']]]);
+    // A later export without it still links to Home by its ID.
+    const only = await read(wxr([page(12, live('Visit', 'visit', 'https://old.example/visit/'), '<p><a href="/?page_id=10">Start</a>.</p>')]), after);
+    expect(only.pages![0].body).toMatchObject([{ spans: [{ link: { type: 'page', target: home } }, { text: '.' }] }]);
+  });
+
+  it('adds the old front page below the sections Home already has, removing none (#2155)', async () => {
+    const s = site();
+    const home = s.pages[s.site.homePageId];
+    const file = wxr([front()]);
+    const plan = planPostImport(s, await read(file, s), '2026-11-24', { frontPage: 'home' });
+    expect(plan.frontPage).toEqual({ title: 'Welcome', into: true, sections: home.rootIds.length });
+    expect(plan.pages[0].notes).toContain(`It was the old website’s front page, so it goes into the Home page. Its text is added below the ${home.rootIds.length} sections Home has already.`);
+    const after = applyOperations(s, planOperations(plan, new Map())).state;
+    expect(after.pages[home.id].rootIds).toEqual([...home.rootIds, 'n_wptext1']);
+    expect(Object.keys(after.pages)).toEqual(Object.keys(s.pages));
+  });
+
+  it('resets on Home what the old front page’s search settings reset, and is not offered over an import’s sections (#2155)', async () => {
+    const blank = createStarterState('blank', 'Plumbing', false);
+    const home = blank.site.homePageId;
+    const s = applyOperations(blank, [{ type: 'page.update', pageId: home, noindex: true }]).state;
+    const file = wxr([page(10, live('Welcome', 'home', 'https://old.example/'), `<p>Hello.</p>`) + meta('_yoast_wpseo_meta-robots-noindex', '2')]);
+    const plan = planPostImport(s, await read(file, s), '2026-11-24', { frontPage: 'home' });
+    expect(applyOperations(s, planOperations(plan, new Map())).state.pages[home].seo.noindex).toBeUndefined();
+
+    const held = applyOperations(blank, [{ type: 'node.insert', newNodeId: 'n_wptext1', owner: { kind: 'page', id: home }, componentId: 'content.text', props: {} }]).state;
+    expect(planPostImport(held, await read(wxr([front()]), held), '2026-11-24', { frontPage: 'home' }).frontPage).toBeUndefined();
+  });
+
+  it('gives Home’s introduction no empty value for a field its design requires (#2155)', async () => {
+    const s = createStarterState('blank', 'Plumbing', false);
+    const withIntro = applyOperations(s, [{ type: 'node.insert', owner: { kind: 'page', id: s.site.homePageId }, componentId: 'intro.page', props: {}, newNodeId: 'n_intro' }, { type: 'node.remove', owner: { kind: 'page', id: s.site.homePageId }, nodeId: 'n_intro' }]).state;
+    Object.values(withIntro.components).find((c) => c.componentId === 'intro.page')!.properties.eyebrow.required = true;
+    const plan = planPostImport(withIntro, await read(wxr([front()]), withIntro), '2026-11-24', { frontPage: 'home' });
+    expect(plan.pages[0].intoHome!.intro).toEqual({ heading: 'Welcome', lead: '' });
+    expect(sectionsOf(applyOperations(withIntro, planOperations(plan, new Map())).state, '/')[0]).toEqual(['intro.page', 'Welcome', null]);
+  });
+
+  it('keeps a front page that is a draft off Home, as a page of its own (#2155)', async () => {
+    const s = createStarterState('blank', 'Plumbing', false);
+    const file = wxr([front('<p>Secret.</p>', { 'wp:status': 'private' })]);
+    const plan = planPostImport(s, await read(file, s), '2026-11-24', { frontPage: 'home' });
+    expect(plan.frontPage).toBeUndefined();
+    expect(plan.pages.map((p) => [p.pageId === s.site.homePageId, p.draft])).toEqual([[false, true]]);
   });
 
   it('keeps only the old site’s own front page with Home on a website published in a folder (#2279)', async () => {

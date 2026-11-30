@@ -218,14 +218,20 @@ export const isLibraryImage = (state: ProjectState) => (id: string) => {
  */
 function publisherNode(state: ProjectState, root: string, ids: GraphIds): GraphNode {
   const who = sitePublisher(state.site, isLibraryImage(state));
-  const logo = who.logo ? `${root}${state.assets.assets[who.logo].file.replace(/^static\//, '')}` : undefined;
+  const fileUrl = (id: string) => `${root}${state.assets.assets[id].file.replace(/^static\//, '')}`;
+  const logo = who.logo ? fileUrl(who.logo) : undefined;
+  // A local business is pictured by its logo, else the site's sharing image: Google asks for an image on one.
+  const site = state.site.socialImage;
+  const imageId = who.logo ?? (typeof site === 'string' && isLibraryImage(state)(site) ? site : undefined);
+  const picture = who.kind === 'LocalBusiness' && imageId ? fileUrl(imageId) : undefined;
   const one = (list: string[]) => (list.length === 1 ? list[0] : list.length ? list : undefined);
   return {
-    '@type': who.kind,
+    '@type': who.businessType ?? who.kind,
     '@id': ids.publisher,
     ...opt('name', seoText(who.name)),
     url: who.url ?? root,
     ...opt(who.kind === 'Person' ? 'image' : 'logo', logo ? { '@type': 'ImageObject', url: logo } : undefined),
+    ...opt('image', picture ? { '@type': 'ImageObject', url: picture } : undefined),
     ...opt('sameAs', one(who.sameAs)),
     ...opt('address', who.address),
     ...opt('telephone', who.telephone),
@@ -233,7 +239,10 @@ function publisherNode(state: ProjectState, root: string, ids: GraphIds): GraphN
     ...opt('areaServed', one(who.areaServed)),
     ...opt('openingHours', one(who.openingHours)),
     ...opt('priceRange', who.priceRange),
-    ...opt('geo', who.geo ? { '@type': 'GeoCoordinates', latitude: who.geo.latitude, longitude: who.geo.longitude } : undefined)
+    ...opt('geo', who.geo ? { '@type': 'GeoCoordinates', latitude: who.geo.latitude, longitude: who.geo.longitude } : undefined),
+    ...opt('servesCuisine', one(who.servesCuisine)),
+    ...opt('hasMenu', who.hasMenu),
+    ...opt('acceptsReservations', who.acceptsReservations)
   };
 }
 

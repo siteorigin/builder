@@ -209,6 +209,9 @@
   .toolbar:not([data-tier='full']) .segmented[aria-label='Mode'] svg { width: 16px; height: 16px; }
   .toolbar .segmented[aria-label='Preview width'] [aria-label='Phone'] svg { width: 14px; height: 14px; }
   .toolbar .export-btn { height: 28px; margin-left: 2px; padding: 0 12px 0 10px; }
+  /* Website changes the last export left out (#2137): a quiet mark on Export, not a warning. Saved still says the save. */
+  .toolbar .export-btn { position: relative; }
+  .toolbar .export-unexported-dot { position: absolute; top: 4px; right: 4px; width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 0 1.5px var(--accent); }
   /* On the bar's centre line wherever a row is taller than the tray (a wrapped row of the overflow toolbar). */
   .toolbar .segmented { align-self: center; }
 

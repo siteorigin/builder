@@ -9,6 +9,10 @@
  * site (`to`). Such an address can be another old address, so one redirect can lead through others (a chain), back to
  * itself (a loop), or to an address nothing has. A chain is followed to its end, so every old address sends visitors
  * straight to where they will land; a loop, and an address that leads nowhere, sends them nowhere and is left out.
+ *
+ * An address of the site is looked up by its path alone (splitRedirectTarget): a query or section after it goes with
+ * the visitor. Along a chain the last query named wins, and so does the last section, and one temporary redirect makes
+ * the whole way temporary.
  */
 import { archivePages } from './archives';
 import { isDraftEntry, keptPublishedAddresses, siteEntries, type SiteEntry } from './collections';
@@ -22,9 +26,11 @@ export const VIA_SHOWN = 10;
  * An old address kept working, with the address visitors end up at and what is there: a page, a collection entry the
  * site has a page for, or (neither) a page of a collection's archive. `rule` is the redirect as the documents keep it,
  * `via` the first old addresses a chain passes through on the way, in order (at most VIA_SHOWN), and `hops` how many it
- * passes through in all.
+ * passes through in all. `to` is the address without the query (`query`, "?…" or "") and section (`hash`, "#…" or "")
+ * an address of the site sends visitors on with; another site's `to` is whole. `temporary` is true when the redirect,
+ * or any it leads through, is.
  */
-export type LiveRedirect = { from: string; to: string; title: string; rule: SiteRedirect; via: string[]; hops: number } & (
+export type LiveRedirect = { from: string; to: string; query: string; hash: string; temporary: boolean; title: string; rule: SiteRedirect; via: string[]; hops: number } & (
   | { page: PageDoc; entry?: undefined }
   | { entry: SiteEntry; page?: undefined }
   | { page?: undefined; entry?: undefined }
@@ -41,7 +47,7 @@ export type RedirectProblem =
   | { kind: 'loop'; from: string; cycle: string[] }
   | { kind: 'missing'; from: string; to: string }
   | { kind: 'invalid'; from: string }
-  | { kind: 'chain'; from: string; via: string[]; hops: number; to: string };
+  | { kind: 'chain'; from: string; via: string[]; hops: number; to: string; temporary?: true };
 
 /**
  * A loop of old addresses as it reads from `from`, back round to where it started ("/a/ → /b/ → /a/"): starting at
@@ -59,7 +65,52 @@ export function loopText(cycle: string[], from: string): string {
  */
 export function redirectTargetProblem(to: string): string | null {
   if (isExternalRedirect(to)) return externalRedirectProblem(to);
-  return routeTargetProblem(to);
+  const { path, query, hash } = splitRedirectTarget(to);
+  return routeTargetProblem(path) ?? suffixProblem(query, hash);
+}
+
+/**
+ * An address of the site a redirect sends visitors to, in its parts: the path, which names what is there, then the
+ * query ("?…") and the section ("#…") that go with the visitor, each "" when it has none. Another site's address is
+ * whole in `path`.
+ */
+export function splitRedirectTarget(to: string): { path: string; query: string; hash: string } {
+  if (isExternalRedirect(to)) return { path: to, query: '', hash: '' };
+  const [, path, query = '', hash = ''] = /^([^?#]*)(\?[^#]*)?(#[\s\S]*)?$/.exec(to)!;
+  return { path, query, hash };
+}
+
+/** What a redirect sends visitors to without its query and section, in lowercase: the address it leads to, as looked up. */
+export const redirectTargetKey = (to: string): string => splitRedirectTarget(to).path.toLowerCase();
+
+/** A query and section as a browser sends them: letters of other alphabets escaped, escapes already there kept. */
+export function encodedSuffix(query: string, hash: string): string {
+  if (!query && !hash) return '';
+  const url = new URL(`https://x.invalid/${query}${hash}`);
+  return url.search + url.hash;
+}
+
+/**
+ * Why a query and section cannot follow an address of this site, or null: held to what another site's address may
+ * hold, since a host writes them into the same rule.
+ */
+function suffixProblem(query: string, hash: string): string | null {
+  if (!query && !hash) return null;
+  if (query === '?') return 'Nothing follows the “?”. Write the query after it, such as ?term=annual, or remove it.';
+  if (hash === '#') return 'Nothing follows the “#”. Write the section’s name after it, such as #pricing, or remove it.';
+  const rest = query + hash;
+  if (/[\s\u0000-\u001f\u007f\\<>"'`]/.test(rest)) return 'What follows “?” or “#” cannot hold spaces, quotes, “<”, “>” or backslashes. Write a space as %20.';
+  if (/%(?![0-9a-f]{2})/i.test(rest)) return 'A “%” after “?” or “#” must start an escape, such as %20. Write a percent sign as %25.';
+  let decoded = rest;
+  try {
+    decoded = decodeURIComponent(rest);
+  } catch {
+    return 'What follows “?” or “#” has an escape that spells no character.';
+  }
+  if (/[:*()$]/.test(rest + decoded)) return 'What follows “?” or “#” cannot hold ":", "*", "(", ")" or "$", which the website’s host reads as part of a rule.';
+  // Each on its own: along a chain one redirect's query joins another's section (see publishedState), which must pass too.
+  if ([encodedSuffix(query, ''), encodedSuffix('', hash)].some((part) => new TextEncoder().encode(part).length > MAX_EXTERNAL_BYTES)) return 'The query or section is too long. Shorten it.';
+  return null;
 }
 
 /** The longest external address a redirect may send visitors to, as kept: short enough for a host's rule (Cloudflare Pages ignores a line over 1000 characters). */
@@ -144,10 +195,21 @@ export const MAX_SOURCE_BYTES = 512;
 
 /** Where a redirect leads, followed to the end. */
 type Outcome =
-  | { ok: true; to: string; title: string; via: string[]; hops: number; page?: PageDoc; entry?: SiteEntry }
+  | { ok: true; to: string; query: string; hash: string; temporary: boolean; title: string; via: string[]; hops: number; page?: PageDoc; entry?: SiteEntry }
   | { ok: false; kind: 'self' | 'invalid' }
   | { ok: false; kind: 'loop'; cycle: string[] }
   | { ok: false; kind: 'missing'; to: string };
+
+/**
+ * What a visitor carries from `rule`, an old address that leads on to another, to the end `end`: the query and section
+ * named last, and temporary if any step is. Another site's address keeps only its own.
+ */
+function carried(rule: SiteRedirect, end: { to: string; query: string; hash: string; temporary: boolean }) {
+  const temporary = end.temporary || rule.temporary === true;
+  if (isExternalRedirect(end.to)) return { temporary };
+  const own = splitRedirectTarget(rule.to!);
+  return { temporary, query: end.query || own.query, hash: end.hash || own.hash };
+}
 
 /** A redirect as the documents keep it, if it names an old address and exactly one place it leads to. */
 export function redirectRecord(item: unknown): SiteRedirect | null {
@@ -219,28 +281,31 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
   /** Where one redirect leads by itself: somewhere, nowhere, or on to another old address (`next`). */
   const step = (key: string): Outcome | { next: string } => {
     const r = rules.get(key)!;
-    if (r.pageId !== undefined) return { ok: true, to: state.pages[r.pageId].route, title: state.pages[r.pageId].title, via: [], hops: 0, page: state.pages[r.pageId] };
+    const own = { query: '', hash: '', temporary: r.temporary === true, via: [], hops: 0 };
+    if (r.pageId !== undefined) return { ok: true, ...own, to: state.pages[r.pageId].route, title: state.pages[r.pageId].title, page: state.pages[r.pageId] };
     if (r.entryId !== undefined) {
       const entry = entryById.get(r.entryId)!;
-      return { ok: true, to: entry.route, title: entry.entry.title, via: [], hops: 0, entry };
+      return { ok: true, ...own, to: entry.route, title: entry.entry.title, entry };
     }
     const to = r.to!;
     if (redirectTargetProblem(to)) return { ok: false, kind: 'invalid' };
     // Another site's address is the end: nothing here can lead on from it.
-    if (isExternalRedirect(to)) return { ok: true, to, title: to, via: [], hops: 0 };
-    const at = to.toLowerCase();
+    if (isExternalRedirect(to)) return { ok: true, ...own, to, title: to };
+    const { path, query, hash } = splitRedirectTarget(to);
+    Object.assign(own, { query, hash });
+    const at = path.toLowerCase();
     if (at === key) return { ok: false, kind: 'self' };
     const page = pageAt.get(at);
     const entry = entryAt.get(at);
     // A draft at an archive page's address is kept back, and the archive page is what the website has there.
     const archive = (page && !draftPage(page)) || (entry && !isDraftEntry(entry.entry)) ? undefined : archiveAt(at);
-    if (page && !(archive && draftPage(page))) return { ok: true, to: page.route, title: page.title, via: [], hops: 0, page };
-    if (entry && !(archive && isDraftEntry(entry.entry))) return { ok: true, to: entry.route, title: entry.entry.title, via: [], hops: 0, entry };
-    if (archive) return { ok: true, to: archive.route, title: archive.title, via: [], hops: 0 };
+    if (page && !(archive && draftPage(page))) return { ok: true, ...own, to: page.route, title: page.title, page };
+    if (entry && !(archive && isDraftEntry(entry.entry))) return { ok: true, ...own, to: entry.route, title: entry.entry.title, entry };
+    if (archive) return { ok: true, ...own, to: archive.route, title: archive.title };
     if (rules.has(at)) return { next: at };
     // The website has nothing at a draft's address: a redirect ending there is left out with it (see publishedState).
     const draft = draftAt.get(at);
-    return draft ? { ok: true, to: draft.route, title: draft.title, via: [], hops: 0, page: draft } : { ok: false, kind: 'missing', to };
+    return draft ? { ok: true, ...own, to: draft.route, title: draft.title, page: draft } : { ok: false, kind: 'missing', to };
   };
   const outcomes = new Map<string, Outcome>();
   const from = (key: string) => rules.get(key)!.from;
@@ -278,9 +343,10 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
     // Back along the walk: each one goes where the next one does, through it.
     for (let i = walk.length - 1; i >= 0; i--) {
       const hop = from(key);
-      // Only the first few are named, so a chain however long takes as little room per address.
-      end = end.ok ? { ...end, via: [hop, ...end.via.slice(0, VIA_SHOWN - 1)], hops: end.hops + 1 } : end.kind === 'loop' || end.kind === 'missing' ? end : end.kind === 'self' ? { ok: false, kind: 'loop', cycle: [hop] } : { ok: false, kind: 'missing', to: rules.get(key)!.to! };
+      const next = rules.get(key)!;
       key = walk[i];
+      // Only the first few are named, so a chain however long takes as little room per address.
+      end = end.ok ? { ...end, ...carried(rules.get(key)!, end), via: [hop, ...end.via.slice(0, VIA_SHOWN - 1)], hops: end.hops + 1 } : end.kind === 'loop' || end.kind === 'missing' ? end : end.kind === 'self' ? { ok: false, kind: 'loop', cycle: [hop] } : { ok: false, kind: 'missing', to: next.to! };
       outcomes.set(key, end);
     }
     return end;
@@ -294,8 +360,8 @@ export function resolveRedirects(state: ProjectState, view: RedirectView = 'prev
       problems.push(o.kind === 'loop' ? { kind: 'loop', from: source, cycle: o.cycle } : o.kind === 'missing' ? { kind: 'missing', from: source, to: o.to } : { kind: o.kind, from: source });
       continue;
     }
-    if (o.hops) problems.push({ kind: 'chain', from: source, via: o.via, hops: o.hops, to: o.to });
-    const base = { from: source, to: o.to, title: o.title, rule, via: o.via, hops: o.hops };
+    if (o.hops) problems.push({ kind: 'chain', from: source, via: o.via, hops: o.hops, to: o.to + o.query + o.hash, ...(o.temporary ? { temporary: true as const } : {}) });
+    const base = { from: source, to: o.to, query: o.query, hash: o.hash, temporary: o.temporary, title: o.title, rule, via: o.via, hops: o.hops };
     live.push(o.page ? { ...base, page: o.page } : o.entry ? { ...base, entry: o.entry } : base);
   }
   return { live, problems };

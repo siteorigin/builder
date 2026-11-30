@@ -10,6 +10,7 @@
  */
 import { decodeEntities } from '@shared/html-entities';
 import { parseVideoUrl } from '@shared/video';
+import type { RichText } from '@shared/types';
 
 /** The deepest a serialized value or layout is read, and the most values one holds. */
 const MAX_DEPTH = 48;
@@ -18,14 +19,14 @@ const MAX_VALUES = 200_000;
 export const MAX_LAYOUT_WIDGETS = 400;
 const MAX_LAYOUT_DEPTH = 4;
 /** The most items one widget's list brings (features, panels, testimonials, columns). */
-const MAX_ITEMS = 60;
+export const MAX_ITEMS = 60;
 /** The longest plain field read: a title, a label, an address. */
-const FIELD_CHARS = 2000;
+export const FIELD_CHARS = 2000;
 /** The longest rich field read: an editor's text. */
 const RICH_CHARS = 2_000_000;
 
-type Value = string | number | boolean | null | Value[] | { [key: string]: Value };
-type Obj = { [key: string]: Value };
+export type Value = string | number | boolean | null | Value[] | { [key: string]: Value };
+export type Obj = { [key: string]: Value };
 
 // ---------------------------------------------------------------------------
 // PHP's serialized form
@@ -161,17 +162,17 @@ function unserialize(text: string, lenient: boolean): Value | undefined {
 // Reading values
 // ---------------------------------------------------------------------------
 
-const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
-const obj = (v: unknown): Obj => (isObj(v) ? v : {});
+export const isObj = (v: unknown): v is Obj => !!v && typeof v === 'object' && !Array.isArray(v);
+export const obj = (v: unknown): Obj => (isObj(v) ? v : {});
 /** A list, whether written as one or as an object keyed by number (as PHP and Page Builder's JSON both do). */
-const list = (v: unknown): Value[] => (Array.isArray(v) ? v : isObj(v) ? Object.values(v) : []);
+export const list = (v: unknown): Value[] => (Array.isArray(v) ? v : isObj(v) ? Object.values(v) : []);
 /** A plain field: text or a number, on one line, its entities read. */
-const plain = (v: unknown, max = FIELD_CHARS): string => (typeof v === 'string' ? decodeEntities(v.slice(0, max * 4), true).replace(/\s+/g, ' ').trim().slice(0, max) : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
+export const plain = (v: unknown, max = FIELD_CHARS): string => (typeof v === 'string' ? decodeEntities(v.slice(0, max * 4), true).replace(/\s+/g, ' ').trim().slice(0, max) : typeof v === 'number' && Number.isFinite(v) ? String(v) : '');
 /** A rich field: HTML as written. */
-const rich = (v: unknown): string => (typeof v === 'string' ? v.slice(0, RICH_CHARS) : '');
-const truthy = (v: unknown): boolean => v === true || v === 1 || v === '1' || v === 'on' || v === 'true';
+export const rich = (v: unknown): string => (typeof v === 'string' ? v.slice(0, RICH_CHARS) : '');
+export const truthy = (v: unknown): boolean => v === true || v === 1 || v === '1' || v === 'on' || v === 'true';
 /** An attachment ID a media field names. */
-const attachment = (v: unknown): string => {
+export const attachment = (v: unknown): string => {
   const s = typeof v === 'number' ? String(v) : typeof v === 'string' ? v.trim() : '';
   return /^[1-9]\d{0,19}$/.test(s) ? s : '';
 };
@@ -212,12 +213,20 @@ export type SoWidget =
   | { kind: 'button'; button: SoButton }
   | { kind: 'cta'; title: string; sub: string; button: SoButton | null }
   | { kind: 'hero'; frames: Array<{ html: string; buttons: SoButton[]; picture: SoPicture | null }> }
-  | { kind: 'features'; title: string; items: Array<{ title: string; html: string; more: SoButton | null; picture: SoPicture | null }> }
-  | { kind: 'accordion'; title: string; items: Array<{ title: string; html: string }> }
+  /**
+   * `pictures`: each item shows its picture, as a picture beside its words rather than an icon. `titleLinks`: each item's
+   * link is its title's (#2491), never a link of its own under its words.
+   */
+  | { kind: 'features'; title: string; items: Array<{ title: string; html: string; more: SoButton | null; picture: SoPicture | null }>; pictures?: true; titleLinks?: true }
+  /** `tabs`: shown as tabs on the old site, each panel's title its tab's label (#2491). */
+  | { kind: 'accordion'; title: string; items: Array<{ title: string; html: string }>; tabs?: true }
   | { kind: 'testimonials'; title: string; items: Array<{ name: string; role: string; html: string; picture: SoPicture | null; href: string }> }
   | { kind: 'prices'; title: string; columns: Array<{ title: string; sub: string; price: string; per: string; featured: boolean; features: string[]; button: SoButton | null }> }
-  | { kind: 'image'; title: string; picture: SoPicture; href: string; newTab: boolean }
+  /** `caption`: its own; `libraryCaption`: its picture's in the media library, which the export lists (#2491). */
+  | { kind: 'image'; title: string; picture: SoPicture; href: string; newTab: boolean; caption?: string; libraryCaption?: true }
   | { kind: 'video'; title: string; url: string; file: string }
+  /** A line across the text (#2491). */
+  | { kind: 'rule' }
   /** A widget the import can't bring: its class, as WordPress named it. */
   | { kind: 'unsupported'; name: string }
   /** Where the widgets past the most a layout brings were left out. */
@@ -556,13 +565,13 @@ export function pageBuilderParts(content: string, panelsMeta: string | undefined
 // ---------------------------------------------------------------------------
 
 /** Text as HTML: never markup, nor a shortcode the post's reader would read (its brackets written as entities). */
-const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\[/g, '&#91;').replace(/\]/g, '&#93;');
+export const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\[/g, '&#91;').replace(/\]/g, '&#93;');
 const BUTTONS = /\[\s*buttons\s*\]/gi;
 const anchor = (b: SoButton) => `<a href="${esc(b.href)}"${b.newTab ? ' target="_blank"' : ''}>${esc(b.label || b.href)}</a>`;
 const heading = (level: number, text: string) => (text ? `<h${level}>${esc(text)}</h${level}>` : '');
 
 /** How the HTML of a widget names a picture: its file's address, or null when the export lists no such picture. */
-export type PictureSource = (p: SoPicture) => { src: string; alt: string } | null;
+export type PictureSource = (p: SoPicture) => { src: string; alt: string; caption?: string } | null;
 
 /**
  * A widget as HTML for a post's text (#2154), which the post's own reader then reads as it reads the rest: headings,
@@ -594,7 +603,17 @@ export function widgetHtml(w: SoWidget, src: PictureSource, autop: (html: string
         })
         .join('');
     case 'features':
-      return heading(2, w.title) + w.items.map((f) => heading(3, f.title) + text(f.html) + (f.more ? `<p>${anchor(f.more)}</p>` : '')).join('');
+      return (
+        heading(2, w.title) +
+        w.items
+          .map((f) => {
+            const linked = w.titleLinks && f.more?.href && f.title;
+            const title = linked ? `<h3>${anchor({ ...f.more!, label: f.title })}</h3>` : heading(3, f.title);
+            const shown = w.pictures ? img(f.picture) : '';
+            return (shown ? `<p>${shown}</p>` : '') + title + text(f.html) + (f.more && !linked ? `<p>${anchor(f.more)}</p>` : '');
+          })
+          .join('')
+      );
     case 'accordion':
       return heading(2, w.title) + w.items.map((p) => heading(3, p.title) + text(p.html)).join('');
     case 'testimonials':
@@ -609,13 +628,17 @@ export function widgetHtml(w: SoWidget, src: PictureSource, autop: (html: string
     case 'image': {
       const shown = img(w.picture);
       if (!shown) return '';
-      return heading(3, w.title) + `<p>${w.href ? `<a href="${esc(w.href)}"${w.newTab ? ' target="_blank"' : ''}>${shown}</a>` : shown}</p>`;
+      const linked = w.href ? `<a href="${esc(w.href)}"${w.newTab ? ' target="_blank"' : ''}>${shown}</a>` : shown;
+      const caption = w.caption || (w.libraryCaption ? (src(w.picture)?.caption ?? '') : '');
+      return heading(3, w.title) + (caption ? `<figure>${linked}<figcaption>${esc(caption)}</figcaption></figure>` : `<p>${linked}</p>`);
     }
     case 'video': {
       // Its own file when the export lists it, else its address.
       const url = (w.file ? (src({ id: w.file, url: '', alt: '' })?.src ?? '') : '') || w.url;
       return url ? `<p><a href="${esc(url)}">${esc(w.title || url)}</a></p>` : '';
     }
+    case 'rule':
+      return '<hr>';
     case 'unsupported':
     case 'more':
       return '';
@@ -651,10 +674,15 @@ export interface SectionReader<L> {
   link: (href: string, newTab: boolean) => L | null;
   /** HTML as plain text, on one line. */
   plain: (html: string) => string;
+  /** HTML as a section's rich text (#2491), its links read as `link` reads them; null when it holds what a section can't. */
+  rich?: (html: string) => RichText | null;
 }
 
 /** The most items a section of each list takes in the site's own design: a widget with more fills more sections. */
-const SECTION_ITEMS = { features: 12, faq: 30, testimonials: 12, plans: 6 };
+const SECTION_ITEMS = { features: 12, rows: 6, faq: 30, testimonials: 12, plans: 6 };
+
+/** Whether HTML holds a link, a picture (a gallery's too) or a footnote, which a section's plain words would lose. */
+const linksOrPictures = (html: string) => /<a\s|<img\b|\[gallery\b|\bdata-fn\b|<!--\s*wp:footnotes\b/i.test(html);
 
 const chunks = <T>(items: T[], size: number): T[][] => {
   const out: T[][] = [];
@@ -699,6 +727,19 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
       return out.length ? out : null;
     }
     case 'features':
+      // Pictures beside words, row by row (#2491).
+      if (w.pictures)
+        return chunks(w.items, SECTION_ITEMS.rows).map((items, i) => ({
+          componentId: 'features.alternating',
+          props: {
+            heading: i ? '' : w.title,
+            // Its pictures on alternate sides, as the section shows them.
+            items: items.map((f, j) => {
+              const image = r.image(f.picture);
+              return { title: f.title, text: r.plain(f.html), ...(image ? { image } : {}), side: j % 2 ? 'start' : 'end', ...(f.more ? action({ ...f.more, label: f.more.label || f.title }, 'linkLabel', 'link') : {}) };
+            })
+          }
+        }));
       return chunks(w.items, SECTION_ITEMS.features).map((items, i) => ({
         componentId: 'features.grid',
         props: {
@@ -707,9 +748,15 @@ export function widgetSections<L>(w: SoWidget, r: SectionReader<L>): SoSection[]
         }
       }));
     case 'accordion': {
-      // A question needs its answer, and an answer its question, as the site's list of them shows them.
+      // Tabs as tabs (#2491): each with its label, its text kept whole.
+      if (w.tabs && r.rich && w.items.length >= 2 && w.items.length <= 6 && w.items.every((p) => p.title)) {
+        const copies = w.items.map((p) => r.rich!(p.html));
+        if (copies.every((c): c is RichText => !!c && c.length > 0)) return [{ componentId: 'tabs.showcase', props: { heading: w.title, tabs: w.items.map((p, i) => ({ label: p.title, copy: copies[i] })) } }];
+      }
+      // A question needs its answer, and an answer its question, as the site's list of them shows them; an answer's links
+      // and pictures, which its plain words would lose, keep it in the page's text.
       const items = w.items.map((p) => ({ question: p.title, answer: r.plain(p.html) }));
-      if (items.some((p) => !p.question || !p.answer)) return null;
+      if (items.some((p) => !p.question || !p.answer) || w.items.some((p) => linksOrPictures(p.html))) return null;
       return chunks(items, SECTION_ITEMS.faq).map((list, i) => ({ componentId: 'faq.list', props: { heading: i ? '' : w.title, items: list, structuredData: false } }));
     }
     case 'testimonials': {

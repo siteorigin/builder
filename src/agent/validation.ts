@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { splitRedirectTarget } from '@shared/redirects';
 import type { OwnerRef, ProjectState } from '@shared/types';
 import type { Diagnostic } from '@engine/validate';
 import { isReusabilityWarning } from '@engine/reusability';
@@ -134,7 +135,7 @@ function routeInventory(state: ProjectState) {
     if (r.kind === 'page') out.push({ route: r.route, kind: 'page', pageId: r.pageId, ...(draftPage(r.pageId) ? { draft: true } : {}) });
     else if (r.kind === 'redirect') {
       // A redirect to an address names the page there, when one has it.
-      const to = r.pageId === undefined && r.entryId === undefined ? pageIdFor(state, r.to) : null;
+      const to = r.pageId === undefined && r.entryId === undefined ? pageIdFor(state, splitRedirectTarget(r.to!).path) : null;
       out.push({ route: r.route, kind: 'redirect', ...(r.pageId !== undefined ? { pageId: r.pageId } : r.entryId !== undefined ? { entryId: r.entryId } : { to: r.to, ...(to ? { pageId: to } : {}) }) });
     } else if (r.kind === 'collection') out.push({ route: r.route, kind: 'collection', collectionId: r.collectionId });
     else {

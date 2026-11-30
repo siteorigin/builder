@@ -1201,6 +1201,11 @@ export interface PageDoc extends NodeTree {
    * It is the sitemap's last-modified date for the page. Absent on pages stored before it existed: no date is made up.
    */
   updatedAt?: string;
+  /**
+   * The Home page, filled by a WordPress import with the old site's front page: the ID that WordPress page would
+   * otherwise have been imported as, so a later import of the site knows this page as it.
+   */
+  importedFrom?: string;
 }
 
 /**
@@ -1429,6 +1434,14 @@ export interface SiteIdentity {
   priceRange?: string;
   /** Where a local business is on a map. */
   geo?: { latitude: number; longitude: number };
+  /** A local business's Schema.org subtype ("Restaurant"); absent: a plain LocalBusiness. */
+  businessType?: import('./site-identity').BusinessType;
+  /** What a food or drink business serves ("Italian", "Pizza"), for a restaurant, cafe, bar or the like. */
+  servesCuisine?: string[];
+  /** The address of a food or drink business's menu (https://…). */
+  hasMenu?: string;
+  /** Whether a food or drink business takes reservations. */
+  acceptsReservations?: boolean;
 }
 
 /**
@@ -1437,8 +1450,11 @@ export interface SiteIdentity {
  * one the author added, rather than one a move recorded. `archiveOf` marks one a collection's move recorded for a page
  * of its archive (its index, a later page, a category's), by the collection's ID: the collection's later moves send
  * it on to the page's new address, and the collection takes the address back when it returns there (#1548).
+ *
+ * `to` may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). `temporary` marks one that is
+ * only for now (HTTP 302), which browsers and search engines do not remember; without it a redirect is permanent (301).
  */
-export type SiteRedirect = { from: string; custom?: true; archiveOf?: string } & (
+export type SiteRedirect = { from: string; custom?: true; temporary?: true; archiveOf?: string } & (
   | { pageId: string; entryId?: never; to?: never }
   | { entryId: string; pageId?: never; to?: never }
   | { to: string; pageId?: never; entryId?: never }

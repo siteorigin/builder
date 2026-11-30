@@ -250,6 +250,12 @@ describe('the site identity site.update saves', () => {
     expect(checkHeld(run(s, profiles), [name], base).kind).toBe('apply');
     expect(checkHeld(run(s, { type: 'site.update', identity: null }), [name], base).kind).toBe('changed');
     expect(checkHeld(run(s, { type: 'site.update', identity: { kind: 'Person' } }), [name], base).kind).toBe('changed');
+    // A held menu belongs to a food or drink type: another one of those is no conflict, one that serves no food is.
+    const eatery = run(s, { type: 'site.update', identity: { businessType: 'Restaurant' } });
+    const menu: EditOperation = { type: 'site.update', identity: { hasMenu: 'https://example.com/menu' } };
+    const menuBase = readFields(eatery, [menu])!.map((r) => (r.found ? r.value : undefined));
+    expect(checkHeld(run(eatery, { type: 'site.update', identity: { businessType: 'CafeOrCoffeeShop' } }), [menu], menuBase).kind).toBe('apply');
+    expect(checkHeld(run(eatery, { type: 'site.update', identity: { businessType: 'Dentist' } }), [menu], menuBase).kind).toBe('changed');
     // With no identity yet, the AI saving a profile gives the name no one else to belong to.
     const bare = readFields(state, [name])!.map((r) => (r.found ? r.value : undefined));
     expect(checkHeld(run(state, profiles), [name], bare).kind).toBe('apply');
@@ -297,6 +303,41 @@ describe('the site identity in a project session', () => {
 describe('the publisher in the connected graph', () => {
   const homeGraph = (s: ProjectState, contributors: GraphContributor[] = []) => buildSeoGraph(s, createSeoResolver(s), { kind: 'page', pageId: s.site.homePageId }, contributors)!;
 
+  it('says a local business\'s subtype, hospitality details and image (#2282)', () => {
+    const { state } = site();
+    const s = business(state);
+    const home = { kind: 'page', pageId: s.site.homePageId } as const;
+    const publisher = (st: ProjectState) => documentGraph(st, home)!['@graph'][0];
+    // A restaurant is a Restaurant with what it serves; the ID keeps the local business fragment.
+    const eatery = run(s, { type: 'site.update', identity: { businessType: 'Restaurant', servesCuisine: ['Italian', 'Pizza', 'Italian'], hasMenu: 'https://example.com/menu.pdf', acceptsReservations: false } });
+    expect(publisher(eatery)).toMatchObject({ '@type': 'Restaurant', '@id': `${ROOT}#localbusiness`, servesCuisine: ['Italian', 'Pizza'], hasMenu: 'https://example.com/menu.pdf', acceptsReservations: false });
+    // A subtype that serves no food clears the hospitality details and refuses them.
+    const dentist = run(eatery, { type: 'site.update', identity: { businessType: 'Dentist' } });
+    expect(dentist.site.identity).not.toHaveProperty('servesCuisine');
+    expect(publisher(dentist)).toMatchObject({ '@type': 'Dentist' });
+    expect(publisher(dentist)).not.toHaveProperty('hasMenu');
+    expect(refusal(dentist, { type: 'site.update', identity: { servesCuisine: ['Italian'] } })).toMatch(/food or drink/);
+    // A hand-edited menu on a plain business stays through an unrelated save.
+    const loose = { ...s, site: { ...s.site, identity: { ...s.site.identity, hasMenu: 'https://example.com/menu' } } } as unknown as ProjectState;
+    expect(run(loose, { type: 'site.update', identity: { name: 'Other' } }).site.identity).toHaveProperty('hasMenu');
+    // Another kind clears the subtype; a type nobody offers is refused.
+    expect(run(eatery, { type: 'site.update', identity: { kind: 'Organization' } }).site.identity).not.toHaveProperty('businessType');
+    expect(refusal(s, { type: 'site.update', identity: { businessType: 'Spaceport' as never } })).toBeTruthy();
+    // A hand-edited subtype or food detail on a plain business is left out of the website.
+    const edited = { ...s, site: { ...s.site, identity: { ...s.site.identity, servesCuisine: ['Italian'], businessType: 'Nope' } } } as unknown as ProjectState;
+    expect(publisher(edited)).toMatchObject({ '@type': 'LocalBusiness' });
+    expect(publisher(edited)).not.toHaveProperty('servesCuisine');
+    // Without a logo the image is the site's sharing image; with neither, none.
+    const noLogo = { ...run(s, { type: 'site.update', identity: { logo: null } }) };
+    noLogo.site = { ...noLogo.site, socialImage: undefined };
+    expect(publisher(noLogo)).not.toHaveProperty('image');
+    const shared = { ...noLogo, site: { ...noLogo.site, socialImage: s.site.identity!.logo } } as ProjectState;
+    expect(publisher(shared)).toMatchObject({ image: { '@type': 'ImageObject', url: `${ROOT}assets/img_logo-1a2b3c4d.png` } });
+    expect(publisher(shared)).not.toHaveProperty('logo');
+    // An organization takes no image from the sharing image.
+    expect(publisher(run(shared, { type: 'site.update', identity: { kind: 'Organization' } }))).not.toHaveProperty('image');
+  });
+
   it('names the publisher by its kind, with everything the identity says of it, and the website and Home page refer to it', () => {
     const { state } = site();
     const s = business(state);
@@ -308,6 +349,7 @@ describe('the publisher in the connected graph', () => {
       name: 'Riverside Studio Ltd',
       url: ROOT,
       logo: { '@type': 'ImageObject', url: `${ROOT}assets/img_logo-1a2b3c4d.png` },
+      image: { '@type': 'ImageObject', url: `${ROOT}assets/img_logo-1a2b3c4d.png` },
       sameAs: PROFILES,
       address: '1 River Road, Millbrook',
       telephone: '+27 21 555 0134',

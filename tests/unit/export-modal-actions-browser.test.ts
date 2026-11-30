@@ -33,7 +33,7 @@ const ENTRY = [
   `import { useStore } from ${renderer('store')};`,
   // The project, made here with the theme packs loaded (tests/unit/setup.ts), as a snapshot brings it.
   'const state = window.__project;',
-  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, diagnostics: [] } }));",
+  "flushSync(() => useStore.setState({ screen: 'editor', modal: { kind: 'export' }, keptSamples: [], snapshot: { state, revision: 1, workspaceKey: 'w1', conflicts: [], recentExports: window.__recent, unexported: window.__unexported, diagnostics: [] } }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h(ExportModal)));",
   // What the dialog hands over to, for a test to read: the dialog itself stays drawn.
   'useStore.subscribe((s) => void ((window.__modal = s.modal), (window.__rightTab = s.rightTab), (window.__post = s.post && { ...s.post, tab: s.leftTab, view: s.postView })));',
@@ -304,7 +304,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     return state;
   })();
 
-  const open = async (width: number, height: number, { quiet = false, bridge = BRIDGE, state, recent }: { quiet?: boolean; bridge?: string; state?: ProjectState; recent?: object[] } = {}) => {
+  const open = async (width: number, height: number, { quiet = false, bridge = BRIDGE, state, recent, unexported }: { quiet?: boolean; bridge?: string; state?: ProjectState; recent?: object[]; unexported?: object | null } = {}) => {
     page = await (await browser.newContext({ viewport: { width, height }, reducedMotion: 'reduce' })).newPage();
     errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -313,7 +313,7 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
       if (path === '/app.js') return route.fulfill({ contentType: 'text/javascript; charset=utf-8', body: (quiet ? quietBuilt : built).script });
       if (path === '/app.css') return route.fulfill({ contentType: 'text/css; charset=utf-8', body: (quiet ? quietBuilt : built).styles });
       if (path === '/ui-font.woff2') return route.fulfill({ contentType: 'font/woff2', body: UI_FONT });
-      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css">${UI_FONT_CSS}<body><div id="root"></div><script>${bridge}window.__project = ${state ? JSON.stringify(state).replace(/</g, '\\u003c') : quiet ? quietProject : project}; window.__recent = ${recent ? JSON.stringify(recent).replace(/</g, '\\u003c') : quiet ? history : '[]'};</script><script src="/app.js"></script>` });
+      return route.fulfill({ contentType: 'text/html; charset=utf-8', body: `<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/app.css">${UI_FONT_CSS}<body><div id="root"></div><script>${bridge}window.__project = ${state ? JSON.stringify(state).replace(/</g, '\\u003c') : quiet ? quietProject : project}; window.__recent = ${recent ? JSON.stringify(recent).replace(/</g, '\\u003c') : quiet ? history : '[]'}; window.__unexported = ${unexported !== undefined ? JSON.stringify(unexported).replace(/</g, '\\u003c') : 'undefined'};</script><script src="/app.js"></script>` });
     });
     await page.goto(`${SITE}/`);
     await page.locator('.export-card').first().waitFor();
@@ -632,6 +632,39 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     expect(await box.isChecked()).toBe(true);
   });
 
+  it('says which website changes its last export left out, when and where it went, and marks that export (#2137)', async () => {
+    const exportedAt = '2026-09-14T10:42:00.000Z';
+    // An editable project exported since, the website export the changes are compared with, and an older one at another folder.
+    const recent = [
+      { kind: 'source', format: 'folder', path: '/exports/test-studio-source', exportedAt: '2026-09-15T09:00:00.000Z', revision: 5, notes: [] },
+      { kind: 'site', format: 'folder', path: '/exports/test-studio-site', exportedAt, revision: 3, notes: [] },
+      { kind: 'site', format: 'folder', path: '/exports/test-studio-old', exportedAt: '2026-08-01T10:42:00.000Z', revision: 1, notes: [], laterEdits: true }
+    ];
+    const unexported = { exportedAt, path: '/exports/test-studio-site', format: 'folder', pages: [{ id: 'pg_home', title: 'Home' }, { id: 'pg_sale', title: 'Spring sale', removed: true }], entries: [], shared: [{ kind: 'header' }] };
+    await open(1480, 920, { quiet: true, recent, unexported });
+    const note = page.getByTestId('export-unexported');
+    expect(await note.locator('strong').first().innerText()).toBe('Website changes not exported yet');
+    expect(await note.locator('time').getAttribute('dateTime')).toBe(exportedAt);
+    expect(await note.locator('.export-path').getAttribute('title')).toBe('/exports/test-studio-site');
+    expect(await page.getByTestId('export-unexported-changed').innerText()).toBe('Changed since then: “Home” and the header.');
+    expect(await page.getByTestId('export-unexported-removed').innerText()).toBe('Removed since then: “Spring sale”.');
+    expect(await note.innerText()).toContain('Export the website again to include them.');
+    // Information, not a fault: both exports can still be started, and the export it compares with says so.
+    expect(await note.getAttribute('class')).toMatch(/\binfo\b/);
+    expect(await inReach()).toEqual([true, true]);
+    const heads = await page.locator('.export-history-head').allInnerTexts();
+    expect(heads.map((h) => /newer changes not exported/.test(h))).toEqual([false, true, false]);
+    // What was edited while an older export was built is no comparison with the website now.
+    expect(heads.some((h) => /later edits missing/.test(h))).toBe(false);
+    expect(await page.locator('.export-card[aria-disabled="true"]').count()).toBe(0);
+  });
+
+  it('says nothing of unexported changes when the website has none (#2137)', async () => {
+    await open(1480, 920, { quiet: true, recent: [{ kind: 'site', format: 'folder', path: '/exports/site', exportedAt: '2026-09-14T10:42:00.000Z', revision: 3, notes: [], laterEdits: true }], unexported: null });
+    expect(await page.getByTestId('export-unexported').count()).toBe(0);
+    expect(await page.locator('.export-history-head').first().innerText()).not.toMatch(/not exported|missing/);
+  });
+
   it('shows no task reminder once every task is done (#2315)', async () => {
     const blank = createStarterState('blank', 'Test Studio', false);
     const state: ProjectState = { ...blank, tasks: { schemaVersion: 1, items: [{ id: 'task_aaaa', title: 'Done one', done: true }] } };
@@ -814,9 +847,10 @@ describe.skipIf(!browserInstalled)('Export dialog actions (#1112)', { timeout: 6
     const start = createStarterState('blank', 'Test Studio', false);
     const published = applyOperations(start, [{ type: 'page.create', pageId: 'pg_later', title: 'Later page', route: '/later/' }]).state;
     expect(publicationIds(publicationPlan(published))).toContain('pg_later');
-    await open(1100, 700, { quiet: true, bridge: LATER_BRIDGE, recent: [earlier], state: start });
-    // Recent exports keeps saying it of an export made earlier.
-    expect(await page.locator('.export-history-head').first().innerText()).toMatch(/revision 2 · later edits missing/);
+    const unexported = { exportedAt: earlier.exportedAt, path: earlier.path, format: 'folder', pages: [{ id: start.site.homePageId, title: 'Home' }], entries: [], shared: [] };
+    await open(1100, 700, { quiet: true, bridge: LATER_BRIDGE, recent: [earlier], state: start, unexported });
+    // Recent exports says of the last website export what it is missing now (#2137), not what was edited while it was built.
+    expect(await page.locator('.export-history-head').first().innerText()).toMatch(/revision 2 · newer changes not exported$/);
     await page.locator('.export-card:not(.secondary)').click();
     const later = page.getByTestId('export-later-edits');
     await later.waitFor();

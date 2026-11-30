@@ -327,22 +327,25 @@ describe('recent exports', () => {
     expect(c.snapshot()!.recentExports.map((e) => e.previewUrl)).toEqual([three, two]);
   });
 
-  it('stops every proof and forgets the exports when the project closes; the next opening starts empty', async () => {
+  it('stops every proof when the project closes; the next opening lists the export without one (#2137)', async () => {
     const { c, dir } = await openProject();
     const internals = c as unknown as Internals;
     const url = await internals.previews.serve(site('Proof'));
-    internals.recordExport(c.session, { kind: 'site', format: 'folder', path: temp('out'), revision: 1, exportedAt: new Date().toISOString(), previewUrl: url });
+    const out = temp('out');
+    const exportedAt = new Date().toISOString();
+    internals.recordExport(c.session, { kind: 'site', format: 'folder', path: out, revision: 1, exportedAt, previewUrl: url });
     expect(c.snapshot()!.recentExports).toHaveLength(1);
     const stale = c.session;
     await c.close();
     expect(await refused(url)).toBe('ECONNREFUSED');
     expect((await c.trustAndOpen(dir)).ok).toBe(true);
     await vi.waitFor(() => expect(c.snapshot()).not.toBeNull());
-    expect(c.snapshot()!.recentExports).toEqual([]);
+    const kept = [{ kind: 'site', format: 'folder', path: out, revision: 1, exportedAt }];
+    expect(c.snapshot()!.recentExports).toEqual(kept);
     // An export of the closed opening that finishes late is neither listed nor left serving.
     const late = await internals.previews.serve(site('Late'));
     internals.recordExport(stale, { kind: 'site', format: 'folder', path: temp('late'), revision: 1, exportedAt: new Date().toISOString(), previewUrl: late });
-    expect(c.snapshot()!.recentExports).toEqual([]);
+    expect(c.snapshot()!.recentExports).toEqual(kept);
     expect(await refused(late)).toBe('ECONNREFUSED');
     expect(existsSync(dir)).toBe(true);
   });

@@ -480,6 +480,11 @@ export interface ProjectSnapshot {
   recentExports: RecentExport[];
   /** How each external source's last syncs in the editor went (#1859), by source ID: kept on this computer, never in the project. */
   sourceSyncStatus?: Record<string, SourceSyncStatus>;
+  /**
+   * What a visitor of the website would get that its last export from this computer left out (#2137), with when and
+   * where that export went. Absent before the website's first export; null while nothing has changed since.
+   */
+  unexported?: UnexportedChanges | null;
   /** What the last website export measured of each page's first visit (#1488), and whether the project changed since. */
   performance?: PerformanceStatus | null;
   /** Named versions of the site saved in this project. */
@@ -863,6 +868,24 @@ export interface RecentExport {
   laterEdits?: true;
   /** What the browser check left to do on this website, as ExportResult's, updated as its pages are checked again. */
   browserCheck?: ExportBrowserCheck;
+}
+
+/** A part of the website shared by its pages: its header, footer, settings, styles, library, or a component or collection's own settings. */
+export type UnexportedSharedPart = { kind: 'header' | 'footer' | 'site' | 'styles' | 'media' } | { kind: 'component' | 'collection'; id: string; name: string };
+
+/**
+ * What changed in the website since it was last exported from this computer (#2137): the published pages and entries,
+ * by title as they read now (or as they did, once gone from the website), and the parts their pages share. Drafts, the
+ * brief and the to-do list are never in it.
+ */
+export interface UnexportedChanges {
+  /** The last website export: when it finished (ISO 8601), the folder or ZIP file it wrote, and which. */
+  exportedAt: string;
+  path: string;
+  format: ExportFormat;
+  pages: Array<{ id: string; title: string; added?: true; removed?: true }>;
+  entries: Array<{ id: string; title: string; collectionId: string; added?: true; removed?: true }>;
+  shared: UnexportedSharedPart[];
 }
 
 // ---------------------------------------------------------------------------
@@ -1601,6 +1624,11 @@ export interface PostImportPreview {
   /** A WordPress export's ordinary pages (#1847), each becoming a page of the site; those imported before are skipped or updated with the posts. */
   pages: PostImportPreviewPage[];
   /**
+   * The old site's front page, when it can fill the Home page rather than be a page of its own (#2155): whether this
+   * review does, and how many sections Home has already, which stay. The author chooses with refreshPostImport.
+   */
+  frontPage?: { title: string; into: boolean; sections: number };
+  /**
    * The new pages' old addresses: how many keep working (at the page itself, or sending visitors to it), of those how
    * many only once their page is published, and how many can't (each page's note says why).
    */
@@ -2185,7 +2213,7 @@ export interface BuilderApi {
      * With `download`, the pictures review `id` offered to download for that way of importing the posts already here
      * are downloaded from the old site first (#2131): the only way an import asks the web for anything.
      */
-    refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting): Promise<PostImportReviewResult>;
+    refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome?: boolean): Promise<PostImportReviewResult>;
     /** Import the posts of review `id`, as one change, while the project is still as it was reviewed. */
     commitPostImport(id: string, opening: string, addToNavigation: boolean, existing?: PostImportExisting): Promise<PostImportResult>;
     /** Forget review `id`: nothing of it is imported. */

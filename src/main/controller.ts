@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, nativeTheme, shell, type OpenDialogOptions, type WebContents } from 'electron';
+import { overlongHostRules, overlongRuleMessage } from '@generator/host-redirects';
 import { markdownMirrorRoute } from '@shared/llms';
 import { forgetOwnIntegrations, rememberOwnIntegrations } from '@shared/integrations';
 import { PREVIEW_PROJECT_STYLES } from '@shared/component-preview';
@@ -9,7 +10,7 @@ import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, extname, isAbsolute, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, randomUUID } from 'node:crypto';
-import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
+import type { AiTurnReview, CollectionCsvResult, RecordFileResult, ComponentExportResult, ConflictChoice, ComponentImportResult, SavedComponent, SavedInsertPlace, SavedInsertResult, SavedRenameResult, SaveToLibraryResult, PostImportExisting, PostImportKind, PostImportResult, PostImportReviewResult, CreateProjectOptions, DuplicateProjectOptions, DuplicateProjectResult, ExportBrowserCheck, ExportCheckedPage, ExportFormat, ExportNote, ExportNotesChoice, ExportNotesConsent, ExportResult, ExportStage, FileText, FontFileData, ImportChoices, ImportReview, ImportReviewRow, LocalWorkspaceState, ProjectSnapshot, SavedAltReview, ProgressEvent, RecentExport, UnexportedChanges, RecheckExportResult, RestoreVersionResult, RuntimeState, StorageInfo, VersionReview, WebCopyPlan, WebsiteTools, ProjectPackages } from '@shared/api';
 import { validateOperation, type ApplyResult, type EditBatch, type EditOperation } from '@shared/ops';
 import { formRoutingReview } from '@engine/form-routing';
 import type { AltReview, AssetRecord, ElementRef, FontCategory, FontSource, ProjectState, PublishedDoc, SourceDoc } from '@shared/types';
@@ -25,8 +26,9 @@ import { applyOperations, sourceHash } from '@engine/apply';
 import { searchSocketNote, websiteFormNotes, type Diagnostic } from '@engine/validate';
 import { exportedCounts } from '../renderer/src/lib/export-summary';
 import { heldSummary } from '../renderer/src/lib/held';
-import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, isDraftPage, nodeRedirectLocation, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
-import { laterWebsiteEdits } from './later-edits';
+import { basePath, generateManagedComponent, generatePage, defFile, liveRedirects, isDraftPage, nodeRedirectAnswer, notFoundLanguageSections, publishedState, siteEntries } from '@generator/index';
+import { laterWebsiteEdits, unexportedChanges, websitePrint } from './later-edits';
+import { EXPORT_HISTORY_FILE, keptExports, readExportHistory, writeExportHistory, type ExportHistory, type WebsiteBaseline } from './export-history';
 import { archivePages } from '@shared/archives';
 import { NOT_FOUND_FILE } from '@shared/not-found';
 import { placeholderImageCount } from '@generator/checks';
@@ -60,6 +62,7 @@ import { DEPLOY_BINDING_ID_RE, publicHttpsUrl, readDeployBinding, writeDeployBin
 import { HostingError, type HostingProviders } from './hosting/provider';
 import { createNetlifyAdapter } from './hosting/netlify';
 import { createVercelAdapter } from './hosting/vercel';
+import { createCloudflarePagesAdapter } from './hosting/cloudflare';
 import { deployBuilt, hostingStageOf } from './hosting/publish';
 import {
   HOSTING_CANCELLED,
@@ -95,7 +98,7 @@ import type { SourceToolHost } from '@agent/source-tools';
 import type { EndpointToolHost } from '@agent/endpoint-tools';
 import { createAgentEndpoints, staticExportEndpoints } from './project/agent-endpoints';
 import type { AgentLibrary, AuthorSave } from '@agent/orchestrator';
-import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, selectPlan, widgetPictures, type PostImportPlan } from './posts-import/plan';
+import { checkPlan, knownPosts, planOperations, planPostImport, postImportTargetProblem, readerPages, selectPlan, widgetPictures, type PostImportPlan } from './posts-import/plan';
 import { collectionSheet, recordImportTargetProblem } from '@engine/record-import';
 import { MAX_RECORD_FILE_BYTES, RecordFileError, readRecordTable } from '@shared/record-table';
 import { csvText } from '@shared/csv';
@@ -607,29 +610,31 @@ function traceSentNow(channel: string, payload: unknown) {
 type OpenResult = { ok: boolean; message?: string; needsTrust?: TrustRequest; nearby?: NearbyProject; damaged?: DamagedProject };
 
 /**
- * The first old address the Node.js server built from `live`, served at `origin`, does not answer with a permanent
- * redirect (HTTP 301) to where it leads now, as generateRedirectModule has it, with what it answered instead. Each is
- * asked as a bookmark has it and with a query, which a move within the site keeps. Null when every one answers, or the
- * check is called off.
+ * The first old address the Node.js server built from `live`, served at `origin`, does not answer with its redirect
+ * (HTTP 301, or 302 for a temporary one) to where it leads now, as generateRedirectModule has it, with what it
+ * answered instead. Each is asked as a bookmark has it and with a query, which a move within the site keeps unless the
+ * redirect names its own. Null when every one answers, or the check is called off.
  */
-export async function unredirectedAddress(live: ProjectState, origin: string, signal?: AbortSignal): Promise<{ from: string; to: string; answer: string } | null> {
+export async function unredirectedAddress(live: ProjectState, origin: string, signal?: AbortSignal): Promise<{ from: string; to: string; temporary: boolean; answer: string } | null> {
   const mount = basePath(live);
-  for (const { from, to } of liveRedirects(live)) {
-    const location = nodeRedirectLocation(live, to);
+  for (const r of liveRedirects(live)) {
+    const { from, temporary } = r;
+    const status = temporary ? 302 : 301;
     for (const query of ['', '?siteorigin-check=1']) {
-      const expected = location + (isExternalRedirect(to) ? '' : query);
+      const expected = nodeRedirectAnswer(live, r, query);
       let answer: string;
       try {
         const res = await fetch(origin + mount + routeUrl(from) + query, { redirect: 'manual', signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
         await res.body?.cancel();
         const got = res.headers.get('location');
-        if (res.status === 301 && got === expected) continue;
-        answer = res.status !== 301 ? `HTTP ${res.status}` : got === location ? `a redirect to ${location} without the query` : `a redirect to ${got ?? 'nowhere'}`;
+        if (res.status === status && got === expected) continue;
+        const bare = nodeRedirectAnswer(live, r, '');
+        answer = res.status !== status ? `HTTP ${res.status}` : got === bare && bare !== expected ? `a redirect to ${bare} without the query` : `a redirect to ${got ?? 'nowhere'}`;
       } catch (e) {
         if (signal?.aborted) return null;
         answer = `no answer (${e instanceof Error ? e.message : String(e)})`;
       }
-      return { from, to: location, answer };
+      return { from, to: nodeRedirectAnswer(live, r, ''), temporary, answer };
     }
   }
   return null;
@@ -930,8 +935,16 @@ export class Controller {
   private zipOpens: Promise<unknown> = Promise.resolve();
   /** Previews of the open project's exported websites, one per export. */
   private previews = new StaticPreviews();
-  /** What the open project exported since it was opened, newest first. */
+  /** What the open project exported, newest first: those of earlier openings as its `.siteorigin/export-history.json` keeps them (#2137). */
   private recentExports: RecentExport[] = [];
+  /** The open project's website as it was last delivered from this computer (#2137), which what changed since is compared with. */
+  private websiteBaseline: WebsiteBaseline | null = null;
+  /** What changed since websiteBaseline, last worked out: for the project and baseline it was worked out for. */
+  private unexportedFor: { state: ProjectState; baseline: WebsiteBaseline; changes: UnexportedChanges | null } | null = null;
+  /** Openings whose export history file was there but could not be read: never written over. */
+  private exportHistoryUnread = new WeakSet<ProjectSession>();
+  /** The history is written one at a time, in the order it changed, so the file always ends as the last one left it. */
+  private exportHistoryWrites: Promise<unknown> = Promise.resolve();
   /** How the open project's sources' syncs last went (#1859), as its `.siteorigin/source-sync.json` keeps them. */
   private sourceSyncStatus: Record<string, SourceSyncStatus> = {};
   /**
@@ -1237,6 +1250,7 @@ export class Controller {
       localState: this.localState,
       workspaceKey: this.workspaceKey ?? '',
       recentExports: this.recentExports,
+      ...(this.websiteBaseline ? { unexported: this.unexported(s) } : {}),
       sourceSyncStatus: this.sourceSyncStatus,
       performance: this.performanceStatus(),
       saveFailure: s.saveFailure,
@@ -2135,6 +2149,9 @@ export class Controller {
       const read = await readSourceSyncStatus(session.local(SOURCE_SYNC_FILE));
       if (read.unread) this.syncStatusUnread.add(session);
       const syncStatus = read.statuses;
+      // And its exports from this computer (#2137), so its first snapshot lists them and says what changed since.
+      const kept = await readExportHistory(session.local(EXPORT_HISTORY_FILE));
+      if (kept.unread) this.exportHistoryUnread.add(session);
       const way = await this.makeWay(since).catch((e: Error) => ({ ok: false, message: `The open project could not be closed: ${e.message}` }));
       trace('open', way.ok ? 'attaching' : `not attached: ${way.message ?? 'the project open now stays'}`);
       if (!way.ok) {
@@ -2144,7 +2161,7 @@ export class Controller {
         return way;
       }
       handed = true;
-      this.attachOpened(session, workspace, shown, syncStatus);
+      this.attachOpened(session, workspace, shown, syncStatus, kept.history);
     } finally {
       if (!handed) shown();
     }
@@ -2155,10 +2172,10 @@ export class Controller {
   }
 
   /** Attach a session opened by openTrusted, closing it again, and saying so, should that fail. */
-  private attachOpened(session: ProjectSession, workspace: LocalWorkspaceState, shown: () => void, syncStatus: Record<string, SourceSyncStatus>) {
+  private attachOpened(session: ProjectSession, workspace: LocalWorkspaceState, shown: () => void, syncStatus: Record<string, SourceSyncStatus>, history?: ExportHistory) {
     // Attached in the same turn as the switch (attach makes it the open project before it waits on anything), so no
     // other switch can come between the two.
-    void this.attach(session, workspace, null, shown, syncStatus).catch(async (e) => {
+    void this.attach(session, workspace, null, shown, syncStatus, history).catch(async (e) => {
       trace('open', `attaching failed: ${traced(e)}`);
       await this.dropEarly(session);
       if (this.session === session) await this.close();
@@ -2264,10 +2281,10 @@ export class Controller {
    * Make `session` the open project, with its own workspace state installed in the same step. With `runtimeError` the
    * preview is not started: the project opens showing that error, and Try again starts it.
    */
-  private async attach(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null = null, shown?: () => void, syncStatus: Record<string, SourceSyncStatus> = {}) {
+  private async attach(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null = null, shown?: () => void, syncStatus: Record<string, SourceSyncStatus> = {}, history?: ExportHistory) {
     const attaching = perf.span('controller.attach');
     try {
-      await this.attachShown(session, workspace, runtimeError, syncStatus);
+      await this.attachShown(session, workspace, runtimeError, syncStatus, history);
     } finally {
       // The opening's publication goes on once the editor has the project, or once attaching has failed.
       shown?.();
@@ -2279,7 +2296,7 @@ export class Controller {
   }
 
   /** attach, up to the editor's first snapshot of the project. */
-  private async attachShown(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null, syncStatus: Record<string, SourceSyncStatus> = {}) {
+  private async attachShown(session: ProjectSession, workspace: LocalWorkspaceState, runtimeError: RuntimeState | null, syncStatus: Record<string, SourceSyncStatus> = {}, history?: ExportHistory) {
     // The handover that closed the open project for this one ends here, as this one becomes the open project.
     this.handingOver = false;
     // A new opening lists only its own exports, even if an earlier one was never closed.
@@ -2287,6 +2304,11 @@ export class Controller {
     this.copiesFailed.clear();
     this.session = session;
     this.sourceSyncStatus = syncStatus;
+    // Its exports from this computer, kept by earlier openings: their folders and ZIP files can be shown again.
+    this.recentExports = history?.exports ?? [];
+    this.websiteBaseline = history?.website ?? null;
+    for (const e of this.recentExports) this.exportPaths.add(e.path);
+    if (this.websiteBaseline) this.exportPaths.add(this.websiteBaseline.path);
     this.syncStatusOf = { session: new WeakRef(session), statuses: syncStatus };
     this.keptPage = null;
     // In place before the first snapshot, so the editor opens with it.
@@ -3966,6 +3988,8 @@ export class Controller {
       await this.dropEarly(s);
       await liveEnded;
       await checksEnded;
+      // Its export history is written in full while this app still holds the folder (#2137).
+      await this.exportHistoryWrites;
       await s.close();
       // Its entry in Recent projects leaves with the name it has now, whichever way it was left: back to Welcome or
       // for another project. A list that cannot be saved never stops the close.
@@ -5391,7 +5415,7 @@ export class Controller {
    * and put the new review in its place once it is ready. Until then review `id` is still the one under review: one
    * that can't be read leaves it so, and one canceled or replaced meanwhile is no one's.
    */
-  async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting): Promise<PostImportReviewResult> {
+  async refreshPostImport(id: string, opening: string, postTypes: string[], download?: PostImportExisting, intoHome = false): Promise<PostImportReviewResult> {
     const s = this.session;
     const pending = this.postImport;
     if (!pending || pending.id !== id) return { ok: false, message: 'This import was already finished or canceled. Choose Import posts again.' };
@@ -5411,7 +5435,7 @@ export class Controller {
     // Read again, it is never imported as it was: the author is choosing other types (#2132).
     pending.refreshing = true;
     try {
-      return await this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) });
+      return await this.planReview(s, opening, pending.read, postTypes, () => generation === this.postReviews && this.postImport === pending, { from: pending, ...(urls ? { download: urls } : {}) }, intoHome);
     } finally {
       pending.refreshing = false;
     }
@@ -5429,14 +5453,16 @@ export class Controller {
     postTypes: string[] | undefined,
     current: () => boolean,
     /** A review read again: the one it replaces, whose downloaded pictures it keeps, and the addresses to download first. */
-    again?: { from: PendingPostImport; download?: string[] }
+    again?: { from: PendingPostImport; download?: string[] },
+    /** The old site's front page goes on the Home page (#2155). */
+    intoHome = false
   ): Promise<PostImportReviewResult> {
     const closed = { ok: false as const, message: 'The project was closed before the posts could be read.' };
     const review = perf.span('posts.review', { kind });
     try {
       // The pages the reader links to and the project the plan is made against are the same revision of it.
       const revision = s.revision;
-      const pages = Object.fromEntries(Object.values(s.state.pages).map((p) => [p.id, { id: p.id, route: p.route }]));
+      const pages = readerPages(s.state);
       let source: ParsedSource;
       const read = perf.span('posts.read', { kind });
       try {
@@ -5489,7 +5515,7 @@ export class Controller {
       // The read is this review's alone: its posts' text goes as the plan takes it in. A plan that can be imported
       // waits on disk, not in memory, and is put there before the engine checks it, so the copy kept and the engine's
       // copies of every post are never in memory at once; one that can't needs only its reason.
-      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false, collectionId });
+      const plan = planPostImport(s.state, source, undefined, { consume: true, check: false, collectionId, ...(intoHome ? { frontPage: 'home' as const } : {}) });
       const id = randomUUID();
       let stored: StoredPlan | null = null;
       if (!plan.problems.length) {
@@ -7177,6 +7203,7 @@ export class Controller {
       // A Site search the published site shows that would ask SearchSocket with no address that works (#1903).
       const searchFails = searchSocketNote(snap.state);
       if (searchFails) notes.push(searchFails);
+      warn(...overlongHostRules(live).map(overlongRuleMessage));
       warn(...(clean ? [] : draftSourceNotes(snap.state)), ...sectionLinkWarnings(live), ...blankPageWarnings(live), ...unlinkedButtonWarnings(live), ...unlinkedMenuLinkWarnings(live), ...emptySectionWarnings(live), ...formNameWarnings(live), ...runtimeFontWarnings(live));
       // The library files only drafts use, which a build of the handoff would publish from static/ (#1450): held apart
       // just before it is delivered, once everything said about the copy's files has looked at them where they are.
@@ -7777,8 +7804,8 @@ export class Controller {
   // Publishing straight to a hosting provider (#2492)
   // -------------------------------------------------------------------------
 
-  /** The providers' adapters (main/hosting/provider.ts), as each provider's lands; tests give fakes. */
-  hostingProviders: HostingProviders = { vercel: createVercelAdapter(), netlify: createNetlifyAdapter() };
+  /** The providers' adapters (main/hosting/provider.ts), one for each provider the app can publish to; tests give fakes. */
+  hostingProviders: HostingProviders = { vercel: createVercelAdapter(), netlify: createNetlifyAdapter(), cloudflare: createCloudflarePagesAdapter() };
 
   /** The providers' API tokens: the user's own file in the app's data folder, never a project. */
   hostingCredentials: HostingCredentialStore = createHostingCredentialStore(() => join(app.getPath('userData'), HOSTING_CREDENTIALS_FILE));
@@ -8469,6 +8496,7 @@ export class Controller {
     const warn = (...messages: string[]) => void notes.push(...messages.map((message) => ({ message })));
     const warnings = () => notes.map((n) => n.message);
     if (snap.unsaved) warn(snap.unsaved);
+    warn(...overlongHostRules(live).map(overlongRuleMessage));
     // Every built file is read once, as it is cleaned (the images the build brought in from somewhere other than the
     // cleaned sources: a package, generated code). What the checks below need of each is noted then, from the file as
     // the build wrote it; they still decide in their own order, and read what the pass did not see.
@@ -8543,7 +8571,7 @@ export class Controller {
     // Old addresses kept working are pages of their own on a static host: each must be there to send visitors on. A
     // Node.js server answers each with a permanent redirect instead (generateRedirectModule), which a prerendered
     // page there would take the place of; the server's own answer is checked once it runs (openBuiltPages).
-    for (const { from } of liveRedirects(live)) {
+    for (const { from, temporary } of liveRedirects(live)) {
       // A file's old address has no page: nothing may be there, or it would answer in place of the redirect.
       if (isFileAddress(from)) {
         if (fileAtAddress(publicRoots, from)) return { ok: false, message: `The website has its own file at ${from}, an old address that should send visitors on. Remove or rename the file in static/, or remove the redirect, then export again.`, warnings: warnings() };
@@ -8553,7 +8581,7 @@ export class Controller {
       const shadow = shadowing(from);
       if (shadow) return shadowStop(from, shadow);
       if (node) {
-        if (existsSync(file)) return { ok: false, message: `The build has a page at ${from}, an old address the Node.js server should answer with a permanent redirect. Remove what puts the page there, then export again.`, warnings: warnings() };
+        if (existsSync(file)) return { ok: false, message: `The build has a page at ${from}, an old address the Node.js server should answer with a ${temporary ? 'temporary' : 'permanent'} redirect. Remove what puts the page there, then export again.`, warnings: warnings() };
         continue;
       }
       if (!existsSync(file)) return { ok: false, message: `The build is missing ${from}, an old address that should send visitors on.`, warnings: warnings() };
@@ -8658,6 +8686,9 @@ export class Controller {
     const hosting = node ? nodeServerHostNote() : notFoundHostNote(basePath(state), redirectHost(live.site), notFoundLanguageSections(state).map((section) => section.route), rootFiles);
     const exportedAt = new Date().toISOString();
     this.exportPaths.add(dest);
+    // The website at dest is now the one built from `state`: what changes since is not exported yet (#2137). Kept as
+    // soon as it is delivered, before anything else waits, so a later export delivered first is never taken back.
+    this.keepWebsiteBaseline(s, { exportedAt, path: dest, format, revision, print: websitePrint(state) });
     await this.notePublished(s, live, warn);
     await this.listExported(s, snap.milestone, warn);
     if (format === 'zip' || node) {
@@ -8717,7 +8748,7 @@ export class Controller {
       // Each old address a Node.js server answers with a permanent redirect, not with a page (generateRedirectModule).
       const unredirected = node ? await unredirectedAddress(live, new URL(served.url).origin, job.signal) : null;
       if (gone()) return {};
-      if (unredirected) return { stop: { message: `The website’s Node.js server answers ${unredirected.from}, an old address, with ${unredirected.answer} instead of a permanent redirect to ${unredirected.to}. Move or remove what answers there (an API endpoint or a server hook of the project’s own), then export again.`, warnings: [], details: '' } };
+      if (unredirected) return { stop: { message: `The website’s Node.js server answers ${unredirected.from}, an old address, with ${unredirected.answer} instead of a ${unredirected.temporary ? 'temporary' : 'permanent'} redirect to ${unredirected.to}. Move or remove what answers there (an API endpoint or a server hook of the project’s own), then export again.`, warnings: [], details: '' } };
       // How many have been opened so far, said as each finishes; one left unopened (out of time, or another failed) is not.
       let done = 0;
       parent?.stage({ phase: 'browser', done, total: pages.length });
@@ -8992,8 +9023,45 @@ export class Controller {
       if (old.browserCheck && this.recheck?.id === old.browserCheck.id) this.recheck.job.abort();
     }
     this.recentExports = [record, ...this.recentExports.filter((old) => old.path !== record.path)];
+    this.saveExportHistory(s);
     this.broadcast();
     return true;
+  }
+
+  /**
+   * Keep the website delivered to `baseline.path` as the open project's last website export (#2137), in this opening
+   * and its export history. Nothing for a project that closed while it was delivered: the next opening reads the file.
+   */
+  private keepWebsiteBaseline(s: ProjectSession, baseline: WebsiteBaseline) {
+    if (this.session !== s) return;
+    this.websiteBaseline = baseline;
+    this.saveExportHistory(s);
+  }
+
+  /**
+   * Write the open project's export history (#2137) as it is now, after any write before it, while this app still owns
+   * the project. A history that cannot be written is still shown in this opening; one that could not be read is never
+   * written over, nor is a read-only opening's.
+   */
+  private saveExportHistory(s: ProjectSession) {
+    if (this.session !== s || s.readOnly || this.exportHistoryUnread.has(s)) return;
+    const history: ExportHistory = { exports: keptExports(this.recentExports), ...(this.websiteBaseline ? { website: this.websiteBaseline } : {}) };
+    this.exportHistoryWrites = this.exportHistoryWrites.then(() => s.whileOwner(() => writeExportHistory(s.local(EXPORT_HISTORY_FILE), history))).catch(() => false);
+  }
+
+  /**
+   * What a visitor of the website would get that its last export from this computer left out (#2137): null while
+   * nothing has changed since. Worked out once for each change of the project, from the parts that changed.
+   */
+  private unexported(s: ProjectSession): UnexportedChanges | null {
+    const baseline = this.websiteBaseline;
+    if (!baseline) return null;
+    const known = this.unexportedFor;
+    if (known && known.state === s.state && known.baseline === baseline) return known.changes;
+    const found = unexportedChanges(baseline.print, websitePrint(s.state));
+    const changes = found && { exportedAt: baseline.exportedAt, path: baseline.path, format: baseline.format, ...found };
+    this.unexportedFor = { state: s.state, baseline, changes };
+    return changes;
   }
 
   /** Stop every exported-website preview and forget the exports: they belonged to the project that made them. */
@@ -9007,6 +9075,8 @@ export class Controller {
     // The closed project's self-hosted analytics addresses are its own: the next project's builds remember theirs.
     forgetOwnIntegrations();
     this.recentExports = [];
+    this.websiteBaseline = null;
+    this.unexportedFor = null;
     // A test request to the project's endpoints is the project's too.
     this.endpointRequest?.abort();
   }

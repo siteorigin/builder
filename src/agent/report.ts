@@ -432,7 +432,8 @@ export function describeOps(ops: EditOperation[], before: ProjectState, after: P
         const from = typeof res.from === 'string' ? res.from : op.from;
         // Said as it was kept: the address as routes spell it, and nothing about whether anything is there yet.
         const target = op.pageId !== undefined ? quoted(after.pages[op.pageId]?.title ?? op.pageId) : op.entryId !== undefined ? quoted(findEntry(after, op.entryId)?.entry.title ?? findEntry(before, op.entryId)?.entry.title ?? op.entryId) : (res.to ?? op.to ?? '');
-        return plain(op, `${op.type === 'redirect.add' ? 'Added a redirect from' : 'Changed the redirect from'} ${from} to ${target}`, redirects);
+        const kind = res.temporary ? ' (temporary, 302)' : op.temporary === false ? ' (permanent, 301)' : '';
+        return plain(op, `${op.type === 'redirect.add' ? 'Added a redirect from' : 'Changed the redirect from'} ${from} to ${target}${kind}`, redirects);
       }
       case 'redirect.remove':
         return plain(op, `Removed the redirect from ${typeof res.from === 'string' ? res.from : op.from}`, redirects);

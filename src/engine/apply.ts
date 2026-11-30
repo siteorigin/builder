@@ -67,7 +67,7 @@ import { feedRowFields } from '@shared/entry-feed';
 import { POSTS_COLLECTION_ID, archiveRouteOwner, collectionKind, collectionRouteOwner, findEntry, hasArchivePages, keptPublishedAddresses, siteEntries } from '@shared/collections';
 import { defaultLayout, installLayoutComponents, isDefaultLayout } from './collection-layouts';
 import { collectionIndexRoutes } from '@shared/archives';
-import { externalRedirectProblem, isExternalRedirect, libraryFileAt, loopText, normalizeExternalRedirect, redirectSourceProblem, redirectTargetProblem, resolveRedirects } from '@shared/redirects';
+import { externalRedirectProblem, isExternalRedirect, libraryFileAt, loopText, normalizeExternalRedirect, redirectSourceProblem, redirectTargetKey, redirectTargetProblem, resolveRedirects, splitRedirectTarget } from '@shared/redirects';
 import { type AddressOwner, publishedOwnerAt, wasPublishedFor, withDroppedAddress } from '@shared/published';
 import { planPageAddress } from '@shared/page-address';
 import { finishSourceSync, sourceRemove, sourceUpsert, type SourceSyncGrant } from './sources';
@@ -1234,13 +1234,15 @@ function claimRoute(state: ProjectState, route: string) {
 // ---------------------------------------------------------------------------
 
 /**
- * An address the author typed for a redirect, as routes are kept ("/Old Services" is "/old-services/"). Only an
- * address of this site: never another site's ("//host/", "https://"), a query, a section or a backslash, which
- * would name somewhere else once written as a route.
+ * An address the author typed for a redirect, as routes are kept ("/Old Services" is "/old-services/"). Only a path
+ * of this site: never another site's ("//host/", "https://"), a query, a section or a backslash, which would name
+ * somewhere else once written as a route. A destination's query and section are split off first (redirectTarget).
  */
 function typedSitePath(input: string, what: string, opts: { oldAddress?: boolean } = {}): string {
   const text = input.trim();
-  if (!text.startsWith('/') || text.startsWith('//') || /[?#\\]|%2f|%5c/i.test(text)) fail(`${what} must be an address of this site starting with "/", such as /old-services/.`);
+  if (!text.startsWith('/') || text.startsWith('//')) fail(`${what} must be an address of this site starting with "/", such as /old-services/.`);
+  if (/[?#]/.test(text)) fail(`${what} cannot hold a query (“?”) or a section (“#”): write only the path, such as /old-services/.`);
+  if (/\\|%2f|%5c/i.test(text)) fail(`${what} cannot hold a backslash, or a “/” written as an escape. Separate its parts with “/”.`);
   return normalizeRoute(text, opts);
 }
 
@@ -1278,10 +1280,12 @@ function redirectTarget(state: ProjectState, op: Op<'redirect.add'> | Op<'redire
     return { to: kept };
   }
   if (/^[a-z][a-z0-9+.-]*:/i.test(typed)) fail(`${typed}: Another site’s address must start with https://, such as https://shop.example.com/.`);
-  const to = typedSitePath(op.to!, 'Where it goes');
+  const { path, query, hash } = splitRedirectTarget(typed);
+  const route = typedSitePath(path, 'Where it goes');
+  const to = route + query + hash;
   const err = redirectTargetProblem(to);
   if (err) fail(`${to}: ${err}`);
-  if (to.toLowerCase() === from.toLowerCase()) fail(`${from} cannot send visitors to itself. Choose another address.`);
+  if (route.toLowerCase() === from.toLowerCase()) fail(`${from} cannot send visitors to itself. Choose another address.`);
   return { to };
 }
 
@@ -1317,12 +1321,13 @@ function redirectAdd(state: ProjectState, op: Op<'redirect.add'>): OpResult {
   let archiveOf: { archiveOf: string } | undefined;
   if (op.archiveOf !== undefined) {
     const c = own(state.collections, op.archiveOf) ?? fail('The collection whose archive the old address leads to does not exist.');
-    if (target.to === undefined || !isArchiveAddressOf(c, target.to)) fail(`${target.to ?? 'That'} is not an address of the ${c.settings.name} collection's archive pages.`);
+    if (target.to === undefined || !isArchiveAddressOf(c, splitRedirectTarget(target.to).path)) fail(`${target.to ?? 'That'} is not an address of the ${c.settings.name} collection's archive pages.`);
     archiveOf = { archiveOf: c.settings.id };
   }
-  state.site.redirects = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), { from, custom: true, ...target, ...archiveOf } as SiteRedirect];
+  const temporary = op.temporary ? { temporary: true as const } : {};
+  state.site.redirects = [...(Array.isArray(state.site.redirects) ? state.site.redirects : []), { from, custom: true, ...target, ...temporary, ...archiveOf } as SiteRedirect];
   if (!archiveOf) refuseRedirectLoop(state, from);
-  return { from, ...target };
+  return { from, ...target, ...temporary };
 }
 
 /**
@@ -1361,11 +1366,13 @@ function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, entriesA
   // An imported address inside its collection's archive folders still belongs to that archive.
   const owner = was.archiveOf === undefined ? undefined : archiveRouteOwner(state, was.from);
   const ownFolder = owner?.kind === 'collection' && owner.collectionId === was.archiveOf;
-  if (ownFolder && (target.to === undefined || !isArchiveAddressOf(state.collections[owner.collectionId], target.to))) {
+  if (ownFolder && (target.to === undefined || !isArchiveAddressOf(state.collections[owner.collectionId], splitRedirectTarget(target.to).path))) {
     fail(`${was.from} is inside the collection's archive folders. Choose an address in that archive, or remove the redirect.`);
   }
-  const archiveOf = was.archiveOf !== undefined && target.to !== undefined && (target.to === was.to || ownFolder) ? { archiveOf: was.archiveOf } : {};
-  state.site.redirects![i] = { from: was.from, ...(was.custom ? { custom: true } : {}), ...target, ...archiveOf } as SiteRedirect;
+  const sameArchivePage = target.to !== undefined && was.to !== undefined && redirectTargetKey(target.to) === redirectTargetKey(was.to);
+  const archiveOf = was.archiveOf !== undefined && target.to !== undefined && (sameArchivePage || ownFolder) ? { archiveOf: was.archiveOf } : {};
+  const temporary = (op.temporary ?? was.temporary) ? { temporary: true as const } : {};
+  state.site.redirects![i] = { from: was.from, ...(was.custom ? { custom: true } : {}), ...target, ...temporary, ...archiveOf } as SiteRedirect;
   // Sent somewhere else, it never goes back to the page an export delivered it for, should this redirect go later.
   const recorded = publishedOwnerAt(state, was.from);
   const same = recorded && ('pageId' in recorded ? target.pageId === recorded.pageId : target.entryId === recorded.entryId);
@@ -1374,7 +1381,7 @@ function redirectUpdate(state: ProjectState, op: Op<'redirect.update'>, entriesA
   if (target.entryId === undefined) forgetEntryAddress(entriesAtStart, was.from);
   else entriesAtStart?.set(was.from.toLowerCase(), { entryId: target.entryId, old: true });
   refuseRedirectLoop(state, was.from);
-  return { from: was.from, ...target };
+  return { from: was.from, ...target, ...temporary };
 }
 
 /** An address the batch began with as an old address of an entry's, forgotten as one: it keeps nothing for it later. */
@@ -1603,6 +1610,7 @@ function pageUpdate(state: ProjectState, op: Op<'page.update'>, ctx: ApplyContex
   }
   // A draft published takes over an old address kept where it is now (one it moved to has been taken over already).
   if (wasDraft && !isDraftPage(state, page)) claimRoute(state, page.route);
+  if (op.importedFrom !== undefined) page.importedFrom = op.importedFrom;
   if (op.navLabel !== undefined) page.navLabel = op.navLabel || undefined;
   // A page whose search settings were written by hand as something else starts them afresh before any is set, so what
   // this edit saves there (its structured data, and a search setting beside it) keeps.
@@ -1943,6 +1951,8 @@ function pageDuplicate(state: ProjectState, op: Op<'page.duplicate'>): OpResult 
   const page: PageDoc = { ...clone(src), id, title, route: autoRoute(state, title, 'page', undefined, routeFolder(src.route) ?? '/'), rootIds: [], nodes: {} };
   // A copy is in the same language until it is translated: it is nobody's translation yet.
   delete page.translationGroup;
+  // Nor is it the page a WordPress import filled: a later import updates the original.
+  delete page.importedFrom;
   // Its own browser title and canonical URL say which page it is, so the copy starts without them, as a copied post
   // does: a kept canonical URL would tell search engines the copy is the original. A navigation label names the
   // original's title, so a copy under another title starts without it too.

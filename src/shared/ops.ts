@@ -464,7 +464,7 @@ const REDIRECT_PATH_MAX = 2000;
 const REDIRECT_TARGET = {
   pageId: z.string().optional().describe('A page, by ID: the redirect follows it to wherever it moves.'),
   entryId: z.string().optional().describe('A collection entry (a post), by ID: the redirect follows it to wherever it moves.'),
-  to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.')
+  to: z.string().max(REDIRECT_PATH_MAX).optional().describe('Another address of the site, as a route ("/services/", or "/" for Home): whatever has it then. It may end in a query and a section ("/pricing/?term=annual", "/docs/#sign-in"). Or another site\u2019s full https:// address ("https://shop.example.com/"), for a store or booking page that moved elsewhere.')
 };
 
 /**
@@ -528,7 +528,8 @@ export const OPERATION_SCHEMAS = {
     ...ARTICLE_FIELDS,
     article: z.literal(false).optional().describe('false makes a dated article an ordinary page again: its date, byline and excerpt are removed and News lists no longer show it.'),
     newsHidden: z.boolean().optional().describe('Articles only. true leaves this article out of every News list while the page stays published; false lists it again.'),
-    structuredData: STRUCTURED_DATA_PATCH.optional().describe('What the page is for search engines: one of the publisher\'s own services, products or events, with its facts. Only from facts the author gave or the page shows, never invented. Only the fields given change; "" clears one.')
+    structuredData: STRUCTURED_DATA_PATCH.optional().describe('What the page is for search engines: one of the publisher\'s own services, products or events, with its facts. Only from facts the author gave or the page shows, never invented. Only the fields given change; "" clears one.'),
+    importedFrom: z.string().regex(/^pg_wp[0-9a-f]{24}$/).optional().describe('Internal: the WordPress page a posts import filled this page with.')
   }),
   'page.duplicate': z.object({ type: z.literal('page.duplicate'), pageId: z.string(), title: z.string().optional(), draft: z.boolean().optional() }),
   'page.reorder': z.object({ type: z.literal('page.reorder'), pageIds: z.array(z.string()) }),
@@ -976,7 +977,11 @@ export const OPERATION_SCHEMAS = {
         openingHours: z.array(z.string().max(IDENTITY_LIMITS.hoursTyped)).max(IDENTITY_LIMITS.hours).nullable().optional().describe('Local business only: periods such as "Mo-Fr 09:00-17:00" or "Mon-Fri 9am-5pm", kept as Schema.org writes them. Replaces the list.'),
         hoursNote: z.string().max(IDENTITY_LIMITS.hoursNote).nullable().optional().describe('Local business only: how its hours are said beyond the periods, such as "By appointment only" or "Closed public holidays". Shown with the hours, never in structured data.'),
         priceRange: z.string().max(IDENTITY_LIMITS.priceRange).nullable().optional().describe('Local business only, e.g. "$$".'),
-        geo: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).nullable().optional().describe('Local business only: its map position.')
+        geo: z.object({ latitude: z.number().min(-90).max(90), longitude: z.number().min(-180).max(180) }).nullable().optional().describe('Local business only: its map position.'),
+        businessType: z.string().max(40).nullable().optional().describe('Local business Schema.org subtype, e.g. Restaurant.'),
+        servesCuisine: z.array(z.string().max(IDENTITY_LIMITS.cuisineLine)).max(IDENTITY_LIMITS.cuisines).nullable().optional(),
+        hasMenu: z.string().max(IDENTITY_LIMITS.url).nullable().optional(),
+        acceptsReservations: z.boolean().nullable().optional()
       })
       .nullable()
       .optional()
@@ -987,18 +992,20 @@ export const OPERATION_SCHEMAS = {
       type: z.literal('redirect.add'),
       from: z.string().max(REDIRECT_PATH_MAX).describe('The old address, as a route such as "/old-services/", or an old file\'s, such as "/about.html" or "/s/brochure.pdf" (kept exactly as written).'),
       ...REDIRECT_TARGET,
+      temporary: z.boolean().optional().describe('true for one that is only for now (HTTP 302), which browsers and search engines do not remember; otherwise it is permanent (HTTP 301).'),
       archiveOf: z
         .string()
         .max(60)
         .optional()
         .describe('With `to`, a collection (by ID) whose archive page `to` is (its index, a later page, or a category\'s or tag\'s archive): the redirect then follows the collection when it moves, even while that page has nothing to list yet.')
     })
-    .describe('Keep an old address working: visitors and search engines are sent on with a permanent redirect (HTTP 301). Give exactly one of pageId, entryId or to.'),
+    .describe('Keep an old address working: visitors and search engines are sent on with a permanent redirect (HTTP 301), or a temporary one (302). Give exactly one of pageId, entryId or to.'),
   'redirect.update': z
     .object({
       type: z.literal('redirect.update'),
       from: z.string().max(REDIRECT_PATH_MAX).describe('The old address of a redirect the site keeps.'),
-      ...REDIRECT_TARGET
+      ...REDIRECT_TARGET,
+      temporary: z.boolean().optional().describe('true makes it temporary (HTTP 302), false permanent (301); omitted, it stays as it was.')
     })
     .describe('Send an old address somewhere else. Give exactly one of pageId, entryId or to; it replaces where it went.'),
   'shell.localize': z

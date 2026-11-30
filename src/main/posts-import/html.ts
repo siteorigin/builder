@@ -165,7 +165,7 @@ function eachPair(text: string, open: RegExp, close: RegExp, fn: (whole: string)
 }
 
 /** Shortcodes WordPress and its common plugins write without a closing tag. */
-const LONE_SHORTCODES = new Set(['gallery', 'video', 'audio', 'playlist', 'embed', 'contact-form', 'contact-form-7', 'gravityform', 'wpforms', 'ninja_form', 'instagram-feed', 'mc4wp_form']);
+export const LONE_SHORTCODES = new Set(['gallery', 'video', 'audio', 'playlist', 'embed', 'contact-form', 'contact-form-7', 'gravityform', 'wpforms', 'ninja_form', 'instagram-feed', 'mc4wp_form']);
 
 /**
  * WordPress shortcodes: [caption] around a picture becomes a figure with its caption, [embed] becomes its address, and

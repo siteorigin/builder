@@ -38,14 +38,15 @@ export const MANAGE_REDIRECTS_ARGS = z
     from: z.string().min(1).max(PATH_MAX).describe('The old address, as a route such as "/old-services/", or an old file\'s, such as "/about.html" or "/s/brochure.pdf" (kept exactly as written).'),
     pageId: page('add or update: the page it sends visitors to (ID or route); it follows the page when it moves.').optional(),
     entryId: z.string().min(1).max(40).optional().describe('add or update: or a collection entry (en_…) it sends visitors to.'),
-    to: z.string().min(1).max(PATH_MAX).optional().describe('add or update: or another address of the site ("/services/", "/" for Home).')
+    to: z.string().min(1).max(PATH_MAX).optional().describe('add or update: or another address of the site ("/services/", "/" for Home), with any query or section ("/pricing/?term=annual", "/docs/#sign-in").'),
+    temporary: z.boolean().optional().describe('add or update: true for a temporary redirect (302), false for a permanent one (301). Omitted, add is permanent and update keeps what it was.')
   })
   .strict();
 export type ManageRedirectsArgs = z.infer<typeof MANAGE_REDIRECTS_ARGS>;
 
 export const MANAGE_REDIRECTS_DESCRIPTION =
-  'Keep an old address of the site working, sending visitors and search engines on with a permanent redirect (add), send one somewhere else (update), or stop keeping one (remove, with only from). add and update name exactly one of pageId, entryId or to. Moving a page already keeps its old address working; deleting one does not.';
-export const MANAGE_REDIRECTS_BRIEF = 'Redirect an old address: add or update with exactly one of pageId, entryId or to; remove with only from.';
+  'Keep an old address of the site working, sending visitors and search engines on with a permanent redirect, or a temporary one (add), send one somewhere else (update), or stop keeping one (remove, with only from). add and update name exactly one of pageId, entryId or to. Moving a page already keeps its old address working; deleting one does not.';
+export const MANAGE_REDIRECTS_BRIEF = 'Redirect an old address: add or update with exactly one of pageId, entryId or to, and temporary for a 302; remove with only from.';
 
 export const MANAGE_PAGES_ARGS = z
   .object({
@@ -94,12 +95,13 @@ export async function runManageRedirects(args: ManageRedirectsArgs, host: ToolHo
   let op: EditOperation;
   if (args.action === 'remove') {
     for (const k of targets) issues.push({ field: k, message: 'remove takes only from' });
+    if (args.temporary !== undefined) issues.push({ field: 'temporary', message: 'remove takes only from' });
     op = { type: 'redirect.remove', from: args.from };
   } else {
     if (targets.length !== 1) issues.push({ field: targets[1] ?? 'to', message: `${args.action} names exactly one of pageId, entryId or to` });
     const pageId = args.pageId !== undefined ? pageIdFor(state, args.pageId) : undefined;
     if (pageId === null) issues.push({ field: 'pageId', message: `there is no page "${args.pageId}". Pages: ${pagesListed(host)}` });
-    op = { type: args.action === 'add' ? 'redirect.add' : 'redirect.update', from: args.from, ...(pageId ? { pageId } : {}), ...(args.entryId !== undefined ? { entryId: args.entryId } : {}), ...(args.to !== undefined ? { to: args.to } : {}) };
+    op = { type: args.action === 'add' ? 'redirect.add' : 'redirect.update', from: args.from, ...(pageId ? { pageId } : {}), ...(args.entryId !== undefined ? { entryId: args.entryId } : {}), ...(args.to !== undefined ? { to: args.to } : {}), ...(args.temporary !== undefined ? { temporary: args.temporary } : {}) };
   }
   if (issues.length) return fieldError(issues, 'Nothing was applied.');
   const label = args.action === 'add' ? `Redirect ${args.from}` : args.action === 'update' ? `Change the redirect from ${args.from}` : `Remove the redirect from ${args.from}`;

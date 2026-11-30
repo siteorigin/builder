@@ -50,7 +50,7 @@ import { checkPublicUrl, publicUrl } from '@shared/public-url';
 import { isLanguageCode, siteDirection, siteLanguage, siteLanguageProblem } from '@shared/languages';
 import { carrySiteName, siteDescriptionNote, siteNameNote, siteNameText } from '@shared/site-name';
 import { publisherDetailNotes, type BusinessDetail } from '@engine/business-details';
-import { ENTITY_KIND_LABELS, ENTITY_KINDS, IDENTITY_LIMITS, checkCoordinates, checkAreaList, checkEmail, checkHoursList, checkProfileUrl, checkProfiles, checkTelephone, checkTwitterHandle, coordinatesText, isEntityKind, type Checked, type IdentityPatch } from '@shared/site-identity';
+import { BUSINESS_TYPES, ENTITY_KIND_LABELS, ENTITY_KINDS, IDENTITY_LIMITS, checkCoordinates, checkCuisineList, checkAreaList, checkEmail, checkHoursList, checkProfileUrl, checkProfiles, checkTelephone, checkTwitterHandle, coordinatesText, isBusinessType, isEntityKind, isFoodBusiness, type Checked, type IdentityPatch } from '@shared/site-identity';
 import './SiteStyles.css';
 
 /**
@@ -658,7 +658,7 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
       </div>
       <Field
         label="Published by"
-        hint={kind === 'LocalBusiness' && (identity.areaServed || identity.openingHours || identity.hoursNote || identity.priceRange || identity.geo) ? 'Another kind clears service areas, hours, prices and map position' : undefined}
+        hint={kind === 'LocalBusiness' && (identity.areaServed || identity.openingHours || identity.hoursNote || identity.priceRange || identity.geo || identity.businessType) ? 'Another kind clears service areas, hours, prices and map position' : undefined}
         info="Who search engines and AI answer engines are told the site belongs to."
       >
         <select id="site-identity-kind" className="select" value={kind} onChange={(e) => onPatch({ kind: isEntityKind(e.target.value) ? e.target.value : null })}>
@@ -738,6 +738,56 @@ function IdentityFields({ state, workspaceKey, onPatch }: { state: ProjectState;
           <Field label="Hours note" info={['Shown with the opening hours, or on its own for a business with no fixed hours, such as By appointment only. Search engines read only the periods.', shownAt('openingHours')].filter(Boolean).join(' ')}>
             <DraftInput id="site-identity-hours-note" placeholder="By appointment only" value={textOf(identity.hoursNote)} limit={IDENTITY_LIMITS.hoursNote} quietCount onCommit={(v) => onPatch({ hoursNote: v.trim() || null })} />
           </Field>
+          <Field label="Business type" info="The Schema.org type search engines are told it is, such as Restaurant or Dentist.">
+            <select id="site-identity-business-type" className="select" value={isBusinessType(identity.businessType) ? identity.businessType : ''} onChange={(e) => onPatch({ businessType: isBusinessType(e.target.value) ? e.target.value : null })}>
+              <option value="">Local business (general)</option>
+              {BUSINESS_TYPES.map(([type, label]) => (
+                <option key={type} value={type}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {isFoodBusiness(identity.businessType) && (
+            <>
+              <CheckedField
+                key={key('cuisine')}
+                id="site-identity-cuisine"
+                label="Cuisine"
+                hint="One per line"
+                placeholder="Italian"
+                value={linesOf(identity.servesCuisine)}
+                multiline
+                rows={2}
+                check={(v) => refusalOf(checkCuisineList(v))}
+                unusable={unusable}
+                onCommit={(v) => commitChecked(checkCuisineList(v), (servesCuisine) => onPatch({ servesCuisine }))}
+              />
+              <CheckedField
+                key={key('menu')}
+                id="site-identity-menu"
+                label="Menu"
+                info="The address of the page or file with the menu."
+                value={identity.hasMenu}
+                placeholder="https://"
+                check={(v) => refusalOf(checkProfileUrl(v, 'The menu address'))}
+                unusable={unusable}
+                onCommit={(v) => commitChecked(checkProfileUrl(v, 'The menu address'), (hasMenu) => onPatch({ hasMenu: hasMenu || null }))}
+              />
+              <Field label="Reservations">
+                <select
+                  id="site-identity-reservations"
+                  className="select"
+                  value={typeof identity.acceptsReservations === 'boolean' ? String(identity.acceptsReservations) : ''}
+                  onChange={(e) => onPatch({ acceptsReservations: e.target.value === '' ? null : e.target.value === 'true' })}
+                >
+                  <option value="">Not said</option>
+                  <option value="true">Accepted</option>
+                  <option value="false">Not accepted</option>
+                </select>
+              </Field>
+            </>
+          )}
           <Field label="Price range">
             <DraftInput id="site-identity-price" placeholder="$$ or R100–R400" value={textOf(identity.priceRange)} limit={IDENTITY_LIMITS.priceRange} quietCount onCommit={(v) => onPatch({ priceRange: v.trim() || null })} />
           </Field>
