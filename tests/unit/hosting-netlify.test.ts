@@ -516,6 +516,42 @@ describe('Netlify: deploying', () => {
     }
   });
 
+  it('says where a confirmed deployment is served when Netlify leaves its address out', async () => {
+    // Confirmed in the answer to asking for it, with no address, and the site cannot be asked: its netlify.app address.
+    const net = fakeNetlify();
+    const stop = new AbortController();
+    net.intercept = (r) =>
+      r.method === 'POST' && r.path.endsWith('/deploys') ? { status: 200, json: { id: 'dpl_7', name: 'bookshop', state: 'ready', required: [], published_at: '2026-11-30T10:00:00Z' } } : r.path === '/sites/site_1' ? { status: 503 } : undefined;
+    const req = request(filesOf({ 'index.html': 'x' }).files, { signal: stop.signal, onProgress: () => stop.abort() });
+    expect(await adapter(net).a.deployFiles(TOKEN, req)).toEqual({ deployId: 'dpl_7', url: 'https://bookshop.netlify.app/' });
+
+    // Confirmed only in the answer to calling it off, with no address: the site's, asked for.
+    const late = fakeNetlify();
+    late.processPolls = 1000;
+    late.cancelReply = { status: 201, json: { id: 'dpl_1', state: 'ready', published_at: '2026-11-30T10:00:00Z' } };
+    const stop2 = new AbortController();
+    const run = adapter(late).a.deployFiles(TOKEN, request(filesOf({ 'index.html': 'x' }).files, { signal: stop2.signal }));
+    await new Promise((r) => setTimeout(r, 20));
+    stop2.abort();
+    expect(await run).toEqual({ deployId: 'dpl_1', url: 'https://books.example/' });
+  });
+
+  it('says a run called off as called off, though its deadline passes while a read ends', async () => {
+    const net = fakeNetlify();
+    const stop = new AbortController();
+    let release!: () => void;
+    let readStarted!: () => void;
+    const started = new Promise<void>((r) => (readStarted = r));
+    const { files } = filesOf({ 'a.html': 'a', 'b.html': 'b' });
+    files[0] = { ...files[0]!, read: () => new Promise<Buffer>((resolve) => (readStarted(), (release = () => resolve(Buffer.from('a'))))) };
+    const run = adapter(net, { concurrency: 1, deployMs: 60 }).a.deployFiles(TOKEN, request(files, { signal: stop.signal }));
+    await started;
+    stop.abort();
+    await new Promise((r) => setTimeout(r, 100));
+    release();
+    expect(await failing(run)).toMatchObject({ code: 'cancelled' });
+  });
+
   it('calls off before anything is sent, and mid-upload once every read under way ends', async () => {
     const net = fakeNetlify();
     const stop = new AbortController();

@@ -99,6 +99,9 @@ class Stopped extends Error {
   }
 }
 
+/** Which stopped a run first: its signal's reason is the first of its signals to abort (the deadline's is a Stopped). */
+const stoppedBy = (signal: AbortSignal): 'caller' | 'deadline' => (signal.reason instanceof Stopped ? signal.reason.by : 'caller');
+
 /** What happened to a request, for a deployment to know whether Netlify may have what it sent. */
 interface Track {
   /** Sent at least once. */
@@ -115,8 +118,6 @@ interface CallOptions {
   bytes?: Buffer;
   /** The caller's signal (and deadline): it stops the call, and waiting to try again. */
   signal?: AbortSignal;
-  /** Raised when the deadline, not the caller, stopped the call. */
-  deadline?: AbortSignal;
   timeoutMs: number;
   /** How many times the call is made at most. Only a refusal for too many requests is retried with `once429`. */
   attempts: number;
@@ -196,6 +197,8 @@ interface Deploy {
   required: unknown;
   publishedAt: string | null;
   sslUrl: string | null;
+  /** The site's own netlify.app address, from the site's name, which serves it whatever its domain. */
+  defaultUrl: string | null;
   errorMessage: string | null;
 }
 
@@ -207,6 +210,7 @@ const deployOf = (v: unknown): Deploy | null => {
     required: v.required,
     publishedAt: typeof v.published_at === 'string' && !Number.isNaN(Date.parse(v.published_at)) ? v.published_at : null,
     sslUrl: httpsUrl(v.ssl_url) ?? httpsUrl(v.url),
+    defaultUrl: typeof v.name === 'string' && NETLIFY_SITE_NAME_RE.test(v.name) ? `https://${v.name}.netlify.app/` : null,
     errorMessage: str(v.error_message)
   };
 };
@@ -239,7 +243,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     let rateLimited = 0;
     for (;;) {
       attempt++;
-      const stopped = () => (opts.signal?.aborted ? new Stopped(opts.deadline?.aborted ? 'deadline' : 'caller') : null);
+      const stopped = () => (opts.signal?.aborted ? new Stopped(stoppedBy(opts.signal)) : null);
       const before = stopped();
       if (before) throw before;
       const timeout = AbortSignal.timeout(opts.timeoutMs);
@@ -417,7 +421,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     const deadline = new AbortController();
     const timer = setTimeout(() => deadline.abort(new Stopped('deadline')), deployMs);
     const signal = AbortSignal.any([caller, deadline.signal]);
-    const base: Run = { signal, deadline: deadline.signal, timeoutMs: requestMs, attempts: 3 };
+    const base: Run = { signal, timeoutMs: requestMs, attempts: 3 };
     try {
       // 1. Ask for the deployment, naming every file by its SHA1. Once sent, it is never asked for again: a lost answer
       //    may mean Netlify has it, and with nothing to upload it goes live at once.
@@ -517,7 +521,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
       };
       await Promise.all(Array.from({ length: Math.min(concurrency, queue.length) }, worker));
       if (failed !== null) throw failed;
-      if (base.signal.aborted && !confirmed(current)) throw new Stopped(base.deadline.aborted ? 'deadline' : 'caller');
+      if (base.signal.aborted && !confirmed(current)) throw new Stopped(stoppedBy(base.signal));
 
       // 4. Wait until it is ready, and is what the site serves.
       while (current.state !== 'ready') {
@@ -528,7 +532,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
         if (current.publishedAt) return { deployId, url: current.sslUrl ?? (await siteUrl(token, siteId, base)) ?? '' };
         const site = await call(token, `/sites/${siteId}`, base);
         const live = isRecord(site) && isRecord(site.published_deploy) ? site.published_deploy : null;
-        if (live?.id === deployId) return { deployId, url: current.sslUrl ?? (isRecord(site) ? (httpsUrl(site.ssl_url) ?? httpsUrl(site.url)) : null) ?? '' };
+        if (live?.id === deployId) return { deployId, url: current.sslUrl ?? (isRecord(site) ? (httpsUrl(site.ssl_url) ?? httpsUrl(site.url)) : null) ?? current.defaultUrl ?? '' };
         if (live?.locked === true)
           throw new Final('failed', 'Netlify has the new version, but publishing is locked on this site, so it is not live. Publish it from the site’s deploys at Netlify, or unlock auto publishing, then publish again.');
         current = await poll();
@@ -536,11 +540,19 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
     } catch (e) {
       if (e instanceof Final) throw new HostingError(e.code, e.message);
       // Confirmed live before it was stopped: kept, with the site's address asked for apart from the stopped run.
-      if (confirmed(current)) return { deployId, url: current.sslUrl ?? (await siteUrl(token, siteId, { timeoutMs: cleanupMs, attempts: 1 }).catch(() => null)) ?? '' };
-      // What stopped it first: the deadline, or the author, as it was when it stopped.
-      const by = e instanceof Stopped ? e.by : base.signal.aborted ? (base.deadline.aborted ? 'deadline' : 'caller') : null;
-      return await settle(token, deployId, e, diffed && [...needed.values()].some((t) => !t.done && !t.ambiguous), by);
+      if (confirmed(current)) return { deployId, url: await liveUrl(token, siteId, current) };
+      // What stopped it first: the deadline, or the author.
+      const by = e instanceof Stopped ? e.by : base.signal.aborted ? stoppedBy(base.signal) : null;
+      return await settle(token, siteId, deployId, e, diffed && [...needed.values()].some((t) => !t.done && !t.ambiguous), by);
     }
+  }
+
+  /**
+   * Where a deployment Netlify confirmed live is served: its own address, else the site's, asked for apart from the
+   * stopped run, else the site's own netlify.app address. Empty only when Netlify said none of them.
+   */
+  async function liveUrl(token: string, siteId: string, d: Deploy): Promise<string> {
+    return d.sslUrl ?? (await siteUrl(token, siteId, { timeoutMs: cleanupMs, attempts: 2 }).catch(() => null)) ?? d.defaultUrl ?? '';
   }
 
   async function siteUrl(token: string, siteId: string, base: CallOptions): Promise<string | null> {
@@ -554,15 +566,17 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
    * was refused outright) or Netlify says it called it off, and as `outcome-unknown` otherwise. Returned after all when
    * Netlify says it went live meanwhile.
    */
-  async function settle(token: string, deployId: string, e: unknown, cannotGoLive: boolean, by: 'caller' | 'deadline' | null): Promise<DeployOutcome> {
+  async function settle(token: string, siteId: string, deployId: string, e: unknown, cannotGoLive: boolean, by: 'caller' | 'deadline' | null): Promise<DeployOutcome> {
     let calledOff = false;
+    let live: Deploy | null = null;
     try {
       const d = deployOf(await call(token, `/deploys/${encodeURIComponent(deployId)}/cancel`, { method: 'POST', timeoutMs: cleanupMs, attempts: 1 }));
-      if (d && d.id === deployId && d.state === 'ready' && d.publishedAt && d.sslUrl) return { deployId, url: d.sslUrl };
+      if (d && d.id === deployId && d.state === 'ready' && d.publishedAt) live = d;
       calledOff = !!d && d.id === deployId && d.state !== 'ready' && !d.publishedAt;
     } catch {
       // Best effort: a call-off that fails decides nothing.
     }
+    if (live) return { deployId, url: await liveUrl(token, siteId, live) };
     if (!cannotGoLive && !calledOff) throw unknownOutcome();
     if (by === 'caller') throw new HostingError('cancelled', CALLED_OFF);
     if (by === 'deadline') throw new HostingError('failed', MESSAGES.deployTooLong);
@@ -571,7 +585,7 @@ export function createNetlifyAdapter(options: NetlifyAdapterOptions = {}): Hosti
 }
 
 /** Run options every request of one deployment shares. */
-type Run = CallOptions & { signal: AbortSignal; deadline: AbortSignal };
+type Run = CallOptions & { signal: AbortSignal };
 
 /** Netlify's definite answer about a deployment it has: nothing to call off, and nothing went live. */
 class Final extends HostingError {}
