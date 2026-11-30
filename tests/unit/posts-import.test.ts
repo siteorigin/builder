@@ -1169,8 +1169,8 @@ describe('reading a WordPress export: statuses, dates and links', () => {
     const term = (slug: string, label: string) => `<category domain="post_tag" nicename="${slug}"><![CDATA[${label}]]></category>`;
     const post = item(1, { title: 'Studio', link: 'https://old.example/2020/1/', 'wp:status': 'publish', 'wp:post_date': '2020-01-01 00:00:00' }, '<p>No links.</p>') + term('%c5%93uvres', 'Œuvres') + term('oeuvres', 'Oeuvres plain');
     const plan = planPostImport(s, await readWordPress(wxr([post]), pages(s)), '2026-11-24');
-    // The real /tag/oeuvres/ goes to its own tag, and the other is named as lost.
-    expect(plan.archiveRedirects).toEqual([{ from: '/tag/oeuvres/', to: '/blog/tag/oeuvres/' }]);
+    // The real /tag/oeuvres/ goes to its own tag (numbered, "Œuvres" having taken the plain ID), and the other is lost.
+    expect(plan.archiveRedirects).toEqual([{ from: '/tag/oeuvres/', to: '/blog/tag/oeuvres-2/' }]);
     expect(plan.archiveRedirectsLost.map((l) => l.from)).toEqual(['/tag/œuvres/']);
   });
 
