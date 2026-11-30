@@ -12,6 +12,9 @@ import { publicUrl } from '@shared/public-url';
 import { BRIEF_FILE } from '@shared/brief';
 import { isNotFoundTextKey } from '@shared/visitor-text';
 import { TASKS_FILE } from '@shared/tasks';
+import { NOTE_CHANGE_SCHEMA } from '@shared/live/notes';
+import { endpointRoute, isApiEndpointFile } from '@shared/endpoints';
+import { ENV_DECLARATIONS_FILE, ENV_NAMES_FILE } from '@shared/endpoint-env';
 import { CUSTOM_SOURCE_RE, DOC_DIR, MANIFEST_FILE, collectionDocPath, collectionPathOf, componentDocPath, entryDocPath, sourcePathOf } from './documents';
 
 /** A document's two versions: absent (null) when the step added or deleted it. Each is the parsed document. */
@@ -296,6 +299,38 @@ export function stepChanges(docs: DocVersions[], state: ProjectState): StepChang
     out.push(...list.slice(0, MAX_PER_DOC));
     if (list.length > MAX_PER_DOC) out.push({ owner: list[0].owner, property: 'Other changes', change: 'changed', detail: `${list.length - MAX_PER_DOC} more` });
   }
+  return out;
+}
+
+/**
+ * What a History step did besides its documents: the project files an AI run wrote (#1974), each named by what it is,
+ * an endpoint by its route; and the pinned notes it pinned, resolved or reopened (#2000), counted the way the to-do
+ * list is, in the direction the step makes them (`notesBack`: a step that takes a turn back takes them back).
+ */
+export function sideChanges(step: { files?: Record<string, { before: string | null; after: string | null }>; notes?: unknown; notesBack?: true }): StepChange[] {
+  const out: StepChange[] = [];
+  for (const [path, f] of Object.entries(step.files ?? {})) {
+    if (!f || f.before === f.after) continue;
+    const change = f.before === null ? 'added' : f.after === null ? 'removed' : 'changed';
+    if (isApiEndpointFile(path)) out.push({ owner: `API endpoint ${endpointRoute(path)}`, property: 'Code', change });
+    else if (path === ENV_NAMES_FILE) out.push({ owner: 'Environment variables', property: 'Names', change });
+    else if (path === ENV_DECLARATIONS_FILE) out.push({ owner: 'Environment variables', property: 'Declarations', change });
+    else out.push({ owner: path, property: 'File', change });
+  }
+  const notes = (Array.isArray(step.notes) ? step.notes : []).flatMap((c) => {
+    const r = NOTE_CHANGE_SCHEMA.safeParse(c);
+    return r.success ? [r.data] : [];
+  });
+  const back = step.notesBack === true;
+  const owner = 'Pinned notes';
+  const count = (n: number) => (n === 1 ? '1 note' : `${n} notes`);
+  const pinned = notes.filter((c) => c.kind === 'pin').length;
+  // A resolve taken back reopens the note, and a reopen taken back resolves it.
+  const resolved = notes.filter((c) => c.kind === 'resolve' && c.resolved !== back).length;
+  const reopened = notes.filter((c) => c.kind === 'resolve' && c.resolved === back).length;
+  if (pinned) out.push({ owner, property: pinned === 1 ? 'Note' : count(pinned), change: back ? 'removed' : 'added' });
+  if (resolved) out.push({ owner, property: 'Resolved', change: 'changed', detail: `${count(resolved)} resolved` });
+  if (reopened) out.push({ owner, property: 'Resolved', change: 'changed', detail: `${count(reopened)} reopened` });
   return out;
 }
 
