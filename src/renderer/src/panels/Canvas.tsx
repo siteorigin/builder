@@ -2196,7 +2196,8 @@ export function Canvas() {
     // Wrap the element in a Stack, Row or Grid, or ungroup it, where it is: the same as Layers and the inspector.
     const wraps = locked ? [] : wrapItems(planOne(t), { wrap: (k) => on(() => wrapLayers(k))(), ungroup: on(() => ungroupLayers()) });
     // Copy style and Paste style for what the menu names, a section, part or element: the same as Layers and the inspector.
-    const styleItems = styleCopyItems(ref);
+    // A menu left open while the element went (the AI, the files on disk) copies nothing and opens no review for it.
+    const styleItems = styleCopyItems(ref).map((it) => (it.onSelect ? { ...it, onSelect: live(ref, it.onSelect) } : it));
     const items = [
         { heading: name },
         ...(editable ? [{ label: 'Edit text', icon: <Pencil />, onSelect: editText }] : []),

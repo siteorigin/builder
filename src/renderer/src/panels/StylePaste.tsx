@@ -14,6 +14,9 @@ import { chosenReach } from '../lib/item-reach';
 import { CONTAINER_SCOPES, isContainerScope, styleScopeKey, type StyleState } from '@shared/types';
 import { allSizesReach } from '../lib/style-source';
 import { isRemoteOpening } from '../lib/remote-snapshot';
+import { contentMode } from '../lib/content-mode';
+import { treeFor } from '../lib/model';
+import { findParent } from '@engine/tree';
 import { LIVE_BATCH_MAX_OPERATIONS } from '@shared/live/capabilities';
 import { describeStyleValue, isStyleLink, styleLabel, styleSwatch } from './StyleControls';
 
@@ -34,7 +37,8 @@ const listJoin = (items: string[]) => (items.length < 2 ? items.join('') : `${it
 
 function itemsFor(ref: ElementRef, snap: ProjectSnapshot | null, stored: State['styleCopy'], editingDesign: boolean, copyOnly = false): MenuItem[] {
   // Edit everywhere styles a component's design, for every placement: a paste there would be a different edit.
-  if (!snap || editingDesign || !styleSelection(snap.state, ref)) return [];
+  // Content mode (#2403) protects the design, styles included: nothing to copy or paste there.
+  if (!snap || editingDesign || contentMode(snap) || !styleSelection(snap.state, ref)) return [];
   const copyItem: MenuItem = { label: 'Copy style', icon: <Paintbrush />, onSelect: () => copyStyle(ref) };
   return copyOnly ? [copyItem] : [copyItem, pasteItem([ref], snap, stored)];
 }
@@ -76,7 +80,7 @@ export function useStyleCopyItems(ref: ElementRef, copyOnly = false): MenuItem[]
  * wraps opening the review (the menu's check that the same layers are still selected).
  */
 function groupItems(refs: ElementRef[] | null, label: string, snap: ProjectSnapshot | null, stored: State['styleCopy'], editingDesign: boolean, guard?: (open: () => void) => () => void): MenuItem[] {
-  if (!refs || refs.length < 2 || !snap || editingDesign) return [];
+  if (!refs || refs.length < 2 || !snap || editingDesign || contentMode(snap)) return [];
   const taking = refs.filter((r) => styleSelection(snap.state, r)).length;
   if (!taking) return [];
   const item = pasteItem(refs, snap, stored, label, guard);
@@ -244,7 +248,14 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
   // card back doesn't make a review nobody is reading pressable again.
   const bound = useRef<string | null>(null);
   const ended = useRef<'lost' | 'moved' | null>(null);
-  const reachNow = allThere ? JSON.stringify(destinations.map((d) => [d!.repeat?.kind, d!.targets[0]?.itemId, d!.repeat?.oneByOne])) : null;
+  // Several layers were reviewed as the ones selected together: one moved out of their list since (into another grid,
+  // say, where a placement style means something else) ends the review as well.
+  const listOf = (ref: ElementRef) => {
+    const tree = state ? treeFor(state, ref.owner) : undefined;
+    const at = tree ? findParent(tree, ref.nodeId) : null;
+    return at ? [at.parentId, at.slot ?? null] : null;
+  };
+  const reachNow = allThere ? JSON.stringify(destinations.map((d, i) => [d!.repeat?.kind, d!.targets[0]?.itemId, d!.repeat?.oneByOne, ...(several ? [listOf(targets[i])] : [])])) : null;
   if (bound.current === null && reachNow !== null) bound.current = reachNow;
   if (bound.current !== null && !ended.current) ended.current = reachNow === null ? 'lost' : reachNow !== bound.current ? 'moved' : null;
   const moved = ended.current !== null;
@@ -259,8 +270,10 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
   const readOnly = !!snap?.readOnly;
   const aiBusy = !!snap?.aiBusy;
   // A guest's edit in a live session carries at most so many operations: one paste onto many layers can carry more.
+  // Content mode turned on while the review is open: the project would refuse the paste, so it says why instead.
+  const designProtected = contentMode(snap);
   const overLimit = isRemoteOpening(opening) && operations.length > LIVE_BATCH_MAX_OPERATIONS;
-  const canPaste = !!plans && operations.length > 0 && !overLimit && !moved && !busy && !readOnly && !aiBusy;
+  const canPaste = !!plans && operations.length > 0 && !designProtected && !overLimit && !moved && !busy && !readOnly && !aiBusy;
   const close = () => !busy && setState({ modal: null });
   const show = (r: PasteRow, v: StyleValue) => (Object.hasOwn(STYLE_PROP_MAP, r.property) ? describeStyleValue(STYLE_PROP_MAP[r.property], v, tokens) : String(v));
   const paste = async () => {
@@ -280,7 +293,8 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
     // and which cards kept values of their own over it.
     // Onto several layers: the ones it changed, by name while that reads easily.
     if (several) {
-      const changed = plans.flatMap((p) => (p.operations.length && p.destination ? [p.destination.label] : []));
+      // Named as the review named them, so two of the same name are told apart.
+      const changed = parts.flatMap((p) => (p.plan.operations.length ? [p.name] : []));
       return toast(`Pasted the style of ${copy.label} onto ${changed.length > 3 ? `${changed.length} of the ${label ?? `${targets.length} selected`}` : listJoin(changed)}.`, 'info', undoAction(done));
     }
     const r = destination.repeat;
@@ -479,7 +493,7 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
   const projectHold = useProjectBlock('paste');
   const hold = changing.length ? projectHold : null;
   const heldId = useId();
-  const blocked = hold ?? (overLimit ? { icon: <Info aria-hidden="true" />, text: `Too many changes for one edit in a live session. Leave some out${several ? ' or select fewer layers' : ''}.` } : destination && !changing.length ? { icon: <Info aria-hidden="true" />, text: listed.length ? 'Choose at least one style to paste.' : empty } : null);
+  const blocked = hold ?? (designProtected ? { icon: <Info aria-hidden="true" />, text: 'Styles are protected in Content mode.' } : overLimit ? { icon: <Info aria-hidden="true" />, text: `Too many changes for one edit in a live session. Leave some out${several ? ' or select fewer layers' : ''}.` } : destination && !changing.length ? { icon: <Info aria-hidden="true" />, text: listed.length ? 'Choose at least one style to paste.' : empty } : null);
   const showSkipped = skippedOpen ?? !listed.length;
   // The copy is gone, or the selection takes no style now: there is nothing to review, only the reason and a way out.
   const gone = !copy
@@ -487,7 +501,9 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
     : !destination || ended.current === 'lost'
       ? 'This selection can no longer take styles. Close this and choose another selection.'
       : moved
-        ? `Which ${destination.repeat?.itemLabel ?? 'item'}s this paste reaches has changed since it opened. Close this and choose Paste style again.`
+        ? several
+          ? 'The layers selected have changed place since this opened. Close this and choose Paste style again.'
+          : `Which ${destination.repeat?.itemLabel ?? 'item'}s this paste reaches has changed since it opened. Close this and choose Paste style again.`
         : null;
   // One live region for the whole dialog, so a screen reader hears why Paste style stops (or starts) being available.
   const announced = gone ?? (blocked ? blocked.text : status);
@@ -618,7 +634,8 @@ export function PasteStyleModal({ targets, label, opening }: { targets: ElementR
                     );
                   })
                 : null}
-              {listed.length > 0 && same.length > 0 && (
+              {/* Onto several, the layers that already match are named even when nothing changes on the others. */}
+              {(listed.length > 0 || several) && same.length > 0 && (
                 <p className="paste-same">
                   <CircleCheck aria-hidden="true" />
                   <span>Already the same: {sameText}.</span>

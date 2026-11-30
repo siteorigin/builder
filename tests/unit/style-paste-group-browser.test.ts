@@ -33,7 +33,10 @@ const ENTRY = [
   "const Modals = () => { const m = useStore((s) => s.modal); return m && m.kind === 'paste-style' ? h(PasteStyleModal, { targets: m.refs, label: m.label, opening: m.opening }) : null; };",
   "flushSync(() => useStore.setState({ screen: 'editor', mode: 'edit', leftTab: 'layers', layersView: 'layers', pageId: state.site.homePageId, snapshot: { state, revision: 1, workspaceKey: 'w1' }, selection: null }));",
   "flushSync(() => createRoot(document.getElementById('root')).render(h('div', null, h('div', { className: 'side-panel-view' }, h(LayersPanel)), h(Modals))));",
-  'window.store = useStore;'
+  'window.store = useStore;',
+  // A change to the project landing while the review is open (the AI, a live host): the next snapshot.
+  `import { applyOperations } from ${JSON.stringify(resolve('src/engine/apply'))};`,
+  'window.change = (ops, manifest) => { const snap = useStore.getState().snapshot; const next = applyOperations(snap.state, ops).state; useStore.setState({ snapshot: { ...snap, state: manifest ? { ...next, manifest: { ...next.manifest, ...manifest } } : next, revision: snap.revision + 1 } }); };'
 ].join('\n');
 
 /** The preload bridge: every call answers nothing, but each edit sent is recorded, and lands. */
@@ -86,10 +89,11 @@ function fixture() {
   const media = find(s, 'content.media').id;
   const set = (nodeId: string, scope: 'base' | 'desktop', value: string): EditOperation => ({ type: 'node.setStyle', owner, nodeId, partId: 'root', scope, property: 'paddingBlock', value });
   // Duplicated first, so only the original has the desktop padding of its own.
-  s = applyOperations(s, [set(hero, 'base', '72px'), { type: 'node.duplicate', owner, nodeId: media }, set(media, 'desktop', '96px')]).state;
+  // And an empty layout section at the end, for a layer to be moved into.
+  s = applyOperations(s, [set(hero, 'base', '72px'), { type: 'node.duplicate', owner, nodeId: media }, set(media, 'desktop', '96px'), { type: 'node.insert', owner, parentId: null, componentId: 'layout.section' }]).state;
   const roots = s.pages[homeId].rootIds;
   const copy = roots[roots.indexOf(media) + 1];
-  return { state: s, hero, media, copy };
+  return { state: s, hero, media, copy, holder: roots[roots.length - 1] };
 }
 
 describe.skipIf(!browserInstalled)('Paste style onto layers selected together (#2306)', { timeout: 60_000 }, () => {
@@ -97,7 +101,7 @@ describe.skipIf(!browserInstalled)('Paste style onto layers selected together (#
   let script: string;
   let page: Page;
   let errors: string[];
-  const { state, hero, media, copy } = fixture();
+  const { state, hero, media, copy, holder } = fixture();
   const json = (v: unknown) => JSON.stringify(v).replace(/</g, '\\u003c');
   const project = json(state);
   const packs = json([getTheme(state.site.themeId)]);
@@ -179,6 +183,36 @@ describe.skipIf(!browserInstalled)('Paste style onto layers selected together (#
     // Only the second layer's padding: at all sizes, and nothing on the first.
     expect(padding.map((o) => [o.nodeId, o.scope, o.value])).toEqual([[copy, 'base', '72px']]);
     expect(edit.expectedRevision).toBe(1);
+    // The notice names the one it changed as the review did, telling the two apart.
+    await expect.poll(() => page.evaluate<string[]>('window.store.getState().toasts.map((t) => t.text)')).toContain('Pasted the style of Split hero onto Content with image (2 of 2).');
+  });
+
+  it('ends the review when one of the layers moves out of their list while it is open', async () => {
+    await copyThenPick();
+    await page.locator('.layers-picked-actions').click();
+    await item(/^Paste style…/).click();
+    const dialog = page.getByRole('dialog', { name: 'Paste style' });
+    await dialog.getByRole('button', { name: /^Paste \d+ styles?$/ }).waitFor();
+    await page.evaluate(`window.change([{ type: 'node.move', owner: { kind: 'page', id: '${state.site.homePageId}' }, nodeId: '${copy}', parentId: '${holder}', slot: 'content', index: 0 }])`);
+    await dialog.locator('.paste-gone', { hasText: 'The layers selected have changed place since this opened.' }).waitFor();
+    expect(await dialog.getByRole('button', { name: /^Paste/ }).count()).toBe(0);
+    expect(await applied()).toEqual([]);
+  });
+
+  it('offers no style items in Content mode, and holds a review opened before it was turned on', async () => {
+    await copyThenPick();
+    await page.locator('.layers-picked-actions').click();
+    await item(/^Paste style…/).click();
+    const dialog = page.getByRole('dialog', { name: 'Paste style' });
+    const paste = dialog.getByRole('button', { name: /^Paste \d+ styles?$/ });
+    await paste.waitFor();
+    await page.evaluate(`window.change([], { editingMode: 'content' })`);
+    await dialog.locator('.paste-foot-note', { hasText: 'Styles are protected in Content mode.' }).waitFor();
+    expect(await paste.isDisabled()).toBe(true);
+    await dialog.getByRole('button', { name: 'Cancel' }).click();
+    await row(hero).click({ button: 'right' });
+    await item('Inspect').waitFor();
+    expect((await menuLabels()).some((l) => /^(Copy|Paste) style/.test(l))).toBe(false);
   });
 
   it('pastes onto every layer selected together in one edit', async () => {
