@@ -85,7 +85,8 @@ import { listEditLabel } from '../lib/list-editor';
 import { contentLabel, editLabel, fieldLabel, forLabel, refTo, styleLabel, styleWords, subjectWords } from '../lib/edit-label';
 import { applyOps, applyWith, claimRefusals, commitOps, getState, renamePage, setState, toast, undoAction, useStore, type InspectorFocus, type PendingEdit } from '../store';
 import { isRequiredRefusal } from '@shared/required';
-import { DraftInput, Field, FieldHome, InfoTip, LockedFields, openSection, Section, Segmented, SwitchRow, useMenu, type MenuItem } from '../components/ui';
+import { DraftInput, Field, FieldHome, InfoTip, LockedFields, openSection, Section as PanelSection, Segmented, SwitchRow, useMenu, type MenuItem } from '../components/ui';
+import { contentMode } from '../lib/content-mode';
 import { copyEditablePropsOf, copyEditableText, copyGrant } from '../lib/copy-only';
 import { StructuredDataFields, structuredSummary } from '../components/StructuredDataFields';
 import { TEXT_LIMITS } from '@shared/text-limits';
@@ -140,6 +141,17 @@ import { loopMembers } from '@engine/collection-sources';
 import { sampleEntries } from '../lib/template-view';
 import { MAX_PROPERTIES, isHeadingLevel, newStyleProperty, placementOrder, variantStylable, type StyleTarget } from '../lib/component-contract';
 import { useAskAiKeys } from '../lib/ask-ai-key';
+
+/**
+ * The Inspector's sections that change only the site's design (its styles, a design's choices, columns, a page's
+ * header and footer and language, a placement's component and advanced settings): Content mode (#2403) leaves them out.
+ */
+const DESIGN_SECTIONS: ReadonlySet<string> = new Set(['style', 'prim-style', 'part-style', 'def-style', 'design', 'columns', 'page-shell', 'page-language', 'component', 'advanced', 'prim-advanced']);
+
+function Section(props: Parameters<typeof PanelSection>[0]) {
+  const hidden = useStore((s) => !!props.id && DESIGN_SECTIONS.has(props.id) && contentMode(s.snapshot));
+  return hidden ? null : <PanelSection {...props} />;
+}
 
 type Tokens = ReturnType<typeof effectiveTokens>;
 type Tone = 'local' | 'shared' | 'definition';

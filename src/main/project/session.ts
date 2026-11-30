@@ -38,6 +38,7 @@ import { publicationPlan } from '@generator/checks';
 import { adviceValidation, blocksSaving, coreValidation, diagnosticKey, introducedDiagnostics, joinValidation, stopsExportOnly, validateState, type CoreValidation, type Diagnostic } from '@engine/validate';
 import { withoutKeptSamples } from '@engine/sample-content';
 import { developerModeRefusal } from '@engine/developer-mode';
+import { contentModeOn, contentModeRefusal, CONTENT_MODE_UNLOCK } from '@engine/content-mode';
 import { findMissingAssetFiles, IMPORTED_MEDIA_FILE, IMPORTED_WHOLE_FILE } from './asset-files';
 import { DRAFT_ASSETS_DIR, keptDraftAssetsNote, restoreDraftAssets } from './draft-assets';
 import type { MissingAssetFiles } from '@shared/api';
@@ -470,6 +471,11 @@ export interface HistoryEntry {
    */
   notes?: NoteChange[];
   notesBack?: true;
+  /**
+   * Saved while the project was in Content mode (#2403), so it passed Content mode's check: only such a step is taken
+   * back or put back while Content mode is on. One made before it was turned on may be the design it protects.
+   */
+  contentMode?: true;
 }
 
 /**
@@ -772,6 +778,8 @@ export interface CommitOptions {
    * anything is written: a refusal then leaves the project, its files and History as they were, with no failed save.
    */
   guard?: (next: ProjectState | null) => ToolError | null;
+  /** The change passed Content mode's check (#2403): its History step says so (HistoryEntry.contentMode). */
+  contentMode?: boolean;
 }
 
 /** How a change is saved (ProjectSession.persist). */
@@ -1873,6 +1881,8 @@ export class ProjectSession extends EventEmitter {
       // A file not in conflict (settled meanwhile, by a second click or a reload, or never listed) is refused, never
       // reported as settled: the dialog says so rather than telling of a choice that was never made.
       if (!conflict) return { ok: false, message: 'That file is no longer in conflict.' };
+      // Each changes the site's components and what is placed on its pages, which Content mode (#2403) protects.
+      if ((choice === 'convert' || choice === 'remove') && contentModeOn(this.state)) return { ok: false, message: `${choice === 'convert' ? 'Turning a design into a code component' : 'Removing a component and its placements'} changes the site’s design. ${CONTENT_MODE_UNLOCK}` };
       if (choice === 'convert') return this.convertEditedLocked(conflict, opts);
       if (choice === 'remove') return this.removeDeletedCodeLocked(conflict);
       // A code component's file kept deleted would leave the component with no code (#1540): it is removed instead.
@@ -4001,6 +4011,28 @@ export class ProjectSession extends EventEmitter {
     });
   }
 
+  /**
+   * Turn Content mode (#2403) on or off: how this working copy opens for editing, kept in its manifest. Saved outside
+   * History, so no Undo turns it on or off, and never while the AI works (its checkpoint holds the manifest as it was).
+   */
+  setEditingMode(mode: 'full' | 'content'): Promise<ApplyResult> {
+    return this.serialize(async () => {
+      if (this.activeRun) return { ok: false, revision: this.revision, error: { code: 'BUSY', message: 'Stop the AI before changing Content mode.', recoverable: true } };
+      const blocked = await this.writeBlocked();
+      if (blocked) return blocked;
+      if (contentModeOn(this.state) === (mode === 'content')) return { ok: true, revision: this.revision };
+      const { editingMode: _was, ...manifest } = this.state.manifest;
+      void _was;
+      try {
+        await this.persist({ ...this.state, manifest: mode === 'content' ? { ...manifest, editingMode: 'content' } : manifest }, { label: mode === 'content' ? 'Turn on Content mode' : 'Unlock design editing', history: false, source: 'user' });
+      } catch (e) {
+        if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
+        throw e;
+      }
+      return { ok: true, revision: this.revision };
+    });
+  }
+
   /** Commands run one at a time, each (unless it only reads) holding the lock generation's claim throughout. */
   private serialize<T>(fn: () => Promise<T>, writes = true): Promise<T> {
     const run = writes ? () => this.fenced(fn) : fn;
@@ -4110,6 +4142,10 @@ export class ProjectSession extends EventEmitter {
         ops.push(v.op);
       }
       decoding();
+      // Content mode (#2403) lets through only the site's content, from every way into the project. A sync writes its
+      // collection's entries alone (sourceSyncRefusal), which is content.
+      const protectedDesign = opts.sourceSync ? null : contentModeRefusal(this.state, ops);
+      if (protectedDesign) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: protectedDesign.message, recoverable: true } };
       // A batch saved as steps is the editor's own, with a key for each of its operations, made at the revision it was
       // checked at. Only entries' fields are saved so: each step must be one the project would take alone, and a step of
       // other code could be one no check sees (code put back by the step after it is never compiled).
@@ -4436,7 +4472,9 @@ export class ProjectSession extends EventEmitter {
           ...(rebaseRun ? { rebaseRun, coalesceKey: undefined } : {}),
           // One step is saved as any edit is; several each get theirs (CommitOptions.steps).
           ...(stepStates ? { stepStates, coalesceKey: undefined } : steps ? { steps: undefined, coalesceKey: steps[0] } : {}),
-          wholeProject: !!opts.sourceSync || ops.some((o) => o.type === 'theme.refresh' || o.type === 'theme.apply' || readsWholeProject(o, this.state))
+          wholeProject: !!opts.sourceSync || ops.some((o) => o.type === 'theme.refresh' || o.type === 'theme.apply' || readsWholeProject(o, this.state)),
+          // Checked above, or a sync's entries alone.
+          contentMode: contentModeOn(this.state)
         });
       } catch (e) {
         if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
@@ -4655,7 +4693,9 @@ export class ProjectSession extends EventEmitter {
     // Only a change that carries on from where the last step left its documents: one made in between without a step of
     // its own (a sync) would otherwise be taken back with them.
     const joins = !!last && Object.entries(docs).every(([path, d]) => !last.docs[path] || last.docs[path].after === d.before);
-    if (opts.coalesceKey && last?.coalesceKey === opts.coalesceKey && Date.now() - Date.parse(last.time) < 4000 && joins) {
+    // A step of Content mode's never joins one made outside it (HistoryEntry.contentMode).
+    const contentMode = !!opts.contentMode;
+    if (opts.coalesceKey && last?.coalesceKey === opts.coalesceKey && Date.now() - Date.parse(last.time) < 4000 && joins && !!last.contentMode === contentMode) {
       id = last.id;
       for (const [path, d] of Object.entries(docs)) {
         if (last.docs[path]) last.docs[path].after = d.after;
@@ -4683,7 +4723,8 @@ export class ProjectSession extends EventEmitter {
         ...(opts.restore ? { restore: true as const } : {}),
         ...(opts.synced?.length ? { synced: [...opts.synced].sort() } : {}),
         ...(opts.notes?.length ? { notes: opts.notes } : {}),
-        ...(opts.notes?.length && opts.notesBack ? { notesBack: true as const } : {})
+        ...(opts.notes?.length && opts.notesBack ? { notesBack: true as const } : {}),
+        ...(contentMode ? { contentMode: true as const } : {})
       });
     }
     return id;
@@ -5887,6 +5928,8 @@ export class ProjectSession extends EventEmitter {
 
   /** restoreVersion's work, run inside serialize once nothing stops a restore. */
   private async restoreNow(id: string, expectedRevision: number, reviewed?: { files: string[]; replaced: string[]; others?: string[] }, stopped?: () => boolean): Promise<RestoreVersionResult> {
+    // A saved version holds the site's design as it was: Content mode (#2403) never puts that back.
+    if (contentModeOn(this.state)) return { ok: false, message: `Restoring a saved version brings back its design too. ${CONTENT_MODE_UNLOCK}` };
     {
       const v = this.versions.versions.find((x) => x.id === id);
       if (!v) return { ok: false, message: 'That saved version is no longer there.' };
@@ -6194,6 +6237,9 @@ export class ProjectSession extends EventEmitter {
     const expect = direction === 'undo' ? 'after' : 'before';
     const target = direction === 'undo' ? 'before' : 'after';
     const what = steps.length === 1 ? `"${steps[0].label}"` : `${steps.length} changes`;
+    // Content mode (#2403) moves only through steps made in it: one from before may be the design it protects.
+    const designStep = contentModeOn(this.state) ? steps.find((e) => !e.contentMode) : undefined;
+    if (designStep) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: `Cannot ${direction} "${designStep.label}": it was made before Content mode was turned on. ${CONTENT_MODE_UNLOCK}`, recoverable: true } };
     // Build the target state from documents, an entry at a time.
     const docs = new Map(this.docs);
     for (const entry of steps) {
@@ -6442,6 +6488,8 @@ export class ProjectSession extends EventEmitter {
 
   /** Put back what an older, still applied history entry removed from a page, keeping every later change (see undoEntry). */
   private async restoreOnItsOwn(entry: HistoryEntry, at: number): Promise<ApplyResult> {
+    // Content mode (#2403) puts back only what was removed in it, as Undo does (travel).
+    if (contentModeOn(this.state) && !entry.contentMode) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: `Cannot undo “${entry.label}”: it was made before Content mode was turned on. ${CONTENT_MODE_UNLOCK}`, recoverable: true } };
     const refuse = (why?: string): ApplyResult => ({
       ok: false,
       revision: this.revision,
@@ -6503,7 +6551,7 @@ export class ProjectSession extends EventEmitter {
     if (introduced.length) return refuse(introduced.map((x) => x.message).join(' '));
     let ev: SessionEvent;
     try {
-      ev = await this.persist(next, { label: `Restore ${displayName(next, put.tree.nodes[put.rootId])}`, source: 'user' });
+      ev = await this.persist(next, { label: `Restore ${displayName(next, put.tree.nodes[put.rootId])}`, source: 'user', contentMode: !!entry.contentMode });
     } catch (e) {
       if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
       throw e;
@@ -6541,6 +6589,8 @@ export class ProjectSession extends EventEmitter {
       const r = await this.aiTurnReview(entryId);
       if ('error' in r) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: r.error, recoverable: false } };
       const { review, next, entry } = r;
+      // Content mode (#2403) takes back only a turn made in it, as Undo does (travel).
+      if (contentModeOn(this.state) && !entry.contentMode) return { ok: false, revision: this.revision, error: { code: 'SCOPE_MISMATCH', message: `Cannot undo “${entry.label}”: it was made before Content mode was turned on. ${CONTENT_MODE_UNLOCK}`, recoverable: true } };
       if (!review.revert.ok || !next) return { ok: false, revision: this.revision, error: { code: 'CONFLICT', message: review.revert.ok ? 'This turn can’t be undone on its own.' : review.revert.reason, recoverable: false } };
       // As in travel: an edit made outside the app that has not been loaded yet would slip past the checks.
       const unloaded = await this.unloadedEdit(new Set(Object.keys(entry.docs)));
@@ -6550,7 +6600,7 @@ export class ProjectSession extends EventEmitter {
       let ev: SessionEvent;
       try {
         // Taking back what the turn's own sync wrote, which taking this back puts back again.
-        ev = await this.persist(next, { label: `Undo AI turn: ${entry.label.replace(/^AI(?: \(partial\))?: /, '')}`, source: 'user', revertsRunId: entry.runId, ...(entry.synced?.length ? { synced: entry.synced } : {}), ...(notes.length ? { notes: entry.notes, notesBack: true as const, notesPending: notes } : {}) });
+        ev = await this.persist(next, { label: `Undo AI turn: ${entry.label.replace(/^AI(?: \(partial\))?: /, '')}`, source: 'user', revertsRunId: entry.runId, contentMode: !!entry.contentMode, ...(entry.synced?.length ? { synced: entry.synced } : {}), ...(notes.length ? { notes: entry.notes, notesBack: true as const, notesPending: notes } : {}) });
       } catch (e) {
         if (e instanceof DiskConflictError) return { ok: false, revision: this.revision, error: this.diskConflict(e) };
         throw e;
@@ -7049,7 +7099,7 @@ export class ProjectSession extends EventEmitter {
       // The pinned notes the run changed (#2000) are its step's too, made once it is kept: a run that changed only them
       // still has a step, so its turn can be undone.
       const pending = notes.length ? [{ id: pendingId(), changes: notes, direction: 'forward' as const }] : [];
-      const planned = Object.keys(changed).length || Object.keys(files).length || notes.length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, ...(guest ? { guestName: guest.name, guestGrant: guest.grant } : {}), ...(synced.length ? { synced } : {}), ...(notes.length ? { notes, notesPending: pending } : {}) }, this.revision, files) : null;
+      const planned = Object.keys(changed).length || Object.keys(files).length || notes.length ? this.planHistory(changed, { label, source: 'ai', runId: run.id, contentMode: contentModeOn(this.state), ...(guest ? { guestName: guest.name, guestGrant: guest.grant } : {}), ...(synced.length ? { synced } : {}), ...(notes.length ? { notes, notesPending: pending } : {}) }, this.revision, files) : null;
       if (stillWanted && !stillWanted()) throw new Error('Canceled');
       // From here a failure is settled by reopening: recovery either finishes the run or restores its checkpoint.
       this.activeRun = null;

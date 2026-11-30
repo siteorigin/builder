@@ -2034,6 +2034,18 @@ export class Controller {
     return this.openTrusted(s.dir, { force: s.readOnly.lockToken ?? NO_LOCK });
   }
 
+  /**
+   * Turn Content mode (#2403) on or off for the project `opening` names, never another opened since. A guardrail the
+   * author can always take off: unlocking needs no more than asking.
+   */
+  async setEditingMode(opening: unknown, mode: unknown): Promise<{ ok: boolean; message?: string }> {
+    const s = this.session;
+    if (!s || typeof opening !== 'string' || opening !== this.workspaceKey) return { ok: false, message: 'The project was closed, so nothing was changed.' };
+    if (mode !== 'full' && mode !== 'content') return { ok: false, message: 'That editing mode is not one a project can have.' };
+    const r = await s.setEditingMode(mode);
+    return r.ok ? { ok: true } : { ok: false, message: r.error?.message ?? 'Content mode could not be changed.' };
+  }
+
   /** Both versions of a file in conflict, for the author to compare before choosing. */
   async compareConflict(path: string): Promise<{ ok: boolean; builder?: FileText; disk?: FileText; attempted?: FileText; message?: string }> {
     const s = this.session;

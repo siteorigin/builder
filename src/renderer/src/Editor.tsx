@@ -1,7 +1,7 @@
 import './Editor.css';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { EXTERNAL_SOURCE_REFUSED, type TrustRequest } from '@shared/api';
-import { Check, Component, NotebookPen, Sparkles, SlidersHorizontal, Palette, SquareDashed } from 'lucide-react';
+import { Check, Component, LockOpen, NotebookPen, ShieldCheck, Sparkles, SlidersHorizontal, Palette, SquareDashed } from 'lucide-react';
 import { instancesOf } from '@engine/tree';
 import { openDialogs, openMenus, Tabs, useMenu, useWindowWidth, type MenuItem } from './components/ui';
 import { api, applyOps, dismissToast, toastWithId, errorText, getState, leaveSeoView, projectHistory, RIGHT_TABS, saveLocal, setState, toast, useStore, type LeftTab, type RightTab } from './store';
@@ -56,6 +56,7 @@ import { PANEL_DEFAULTS, PANEL_LIMITS, RAIL_WIDTH, compactSidePanels, fitPanels,
 import { closeProject, endEditingHold, saveNow } from './lib/leave';
 import { shortcutLabel } from './lib/shortcut-keys';
 import { isAskAiKey } from './lib/ask-ai-key';
+import { contentMode, setContentMode } from './lib/content-mode';
 import { admittedRemote, confirmLeaveLive, isRemoteShell, LOCAL_PROJECT_COMMANDS, REMOTE_MODALS, remoteLeftTabs, remoteRightTabs, remoteRunStatus, showsRemote } from './lib/remote-session';
 import { RemoteChat } from './panels/RemoteChat';
 import { timedPanel } from './lib/perf-panels';
@@ -450,9 +451,11 @@ export function Editor() {
   const templateModeOn = useStore((s) => !!s.templateMode);
   const editMode = useStore((s) => s.mode === 'edit');
   const modal = remoteShell && storedModal && !REMOTE_MODALS.has(storedModal.kind) ? null : storedModal;
-  const leftTabs = remoteShell ? LEFT_TABS.filter((t) => remoteLeft.has(t.id)) : LEFT_TABS;
-  const stylesRail = !remoteShell || remoteTabs.has('styles');
-  const rightTabs = remoteShell ? RIGHT_TABS.filter((t) => remoteTabs.has(t)) : RIGHT_TABS;
+  // Content mode (#2403) protects the site's design: nothing to insert, and no Site styles.
+  const contentOn = useStore((s) => contentMode(s.snapshot));
+  const leftTabs = remoteShell ? LEFT_TABS.filter((t) => remoteLeft.has(t.id)) : contentOn ? LEFT_TABS.filter((t) => t.id !== 'insert') : LEFT_TABS;
+  const stylesRail = (!remoteShell || remoteTabs.has('styles')) && !contentOn;
+  const rightTabs = remoteShell ? RIGHT_TABS.filter((t) => remoteTabs.has(t)) : contentOn ? RIGHT_TABS.filter((t) => t !== 'styles') : RIGHT_TABS;
   // A view or dialog of the host's alone, asked for some other way (a command, a shortcut), gives way at once.
   useEffect(() => {
     if (!remoteShell) return;
@@ -466,6 +469,16 @@ export function Editor() {
     if (s.definitionMode) setState({ definitionMode: null });
     if (s.templateMode && s.mode === 'edit') setState({ templateMode: null });
   }, [remoteShell, remoteTabs, remoteLeft, leftTab, rightTab, storedModal, definitionModeOn, templateModeOn, editMode]);
+  // So do the views that only change the design in Content mode, however they were asked for: a design edited
+  // everywhere and a collection's layout are left too.
+  useEffect(() => {
+    if (!contentOn) return;
+    const s = getState();
+    if (s.leftTab === 'insert') setState({ leftTab: 'pages' });
+    if (s.rightTab === 'styles') setState({ rightTab: 'inspect' });
+    if (s.definitionMode) setState({ definitionMode: null });
+    if (s.templateMode && s.mode === 'edit') setState({ templateMode: null });
+  }, [contentOn, leftTab, rightTab, definitionModeOn, templateModeOn, editMode]);
   const dockOpen = useStore((s) => s.dockOpen);
   const windowWidth = useWindowWidth();
   const onePanel = compactSidePanels(windowWidth);
@@ -875,6 +888,19 @@ export function Editor() {
           </button>
           {/* Studio's preview choices take a row of their own under the name and the way out. */}
           {studio && studied && <StudioControls def={studied} />}
+        </div>
+      )}
+      {contentOn && !defining && (
+        <div className="mode-band content-mode" role="region" aria-label="Content mode">
+          <p className="mode-band-text">
+            <ShieldCheck aria-hidden="true" />
+            <strong>Content mode</strong>
+            <span>The site’s design is protected. Edit its words, pictures, SEO and posts.</span>
+          </p>
+          <button className="btn btn-sm mode-band-studio" title="Change the site’s styles, sections and layout again" onClick={() => void setContentMode(false)}>
+            <LockOpen aria-hidden="true" />
+            Unlock design editing
+          </button>
         </div>
       )}
       <span className="sr-only" role="status">

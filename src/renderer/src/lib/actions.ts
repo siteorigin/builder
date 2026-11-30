@@ -48,6 +48,7 @@ import { admittedRemote, aiHandoffOffered, guestAiWaits, isRemoteShell } from '.
 import type { SlotTarget } from './slot-target';
 import { aiRunning, projectBlock } from './blocked';
 import { copyEditableText, copyEditing, copyGrant } from './copy-only';
+import { contentMode } from './content-mode';
 
 export type { InsertSpec, Primitive } from './insert-search';
 
@@ -63,6 +64,8 @@ export function currentOwner(): OwnerRef | null {
 export function structuralTarget(ref: ElementRef | null, { state }: { state?: ProjectState } = {}): ElementRef | null {
   // A slot of a placement is a place to put content, never the placement to move, duplicate or remove.
   if (!ref || ref.slot !== undefined) return null;
+  // Content mode (#2403) moves, duplicates and removes nothing: how the site is arranged is protected.
+  if (contentMode(getState().snapshot)) return null;
   const st = state ?? getState().snapshot!.state;
   const b = boundaryOf(st, ref);
   if (b.instancePath.length) return null;

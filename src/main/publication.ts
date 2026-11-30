@@ -121,8 +121,10 @@ export function treeOid(files: ReadonlyArray<{ path: string; oid: Oid; executabl
  */
 export function publicationState(state: ProjectState): ProjectState {
   // The author's own name for this copy, and the addresses earlier exports delivered, are the project's, not the site's.
-  const { workingCopyName: _workingCopyName, ...manifest } = state.manifest;
+  // So is how this working copy opens for editing (Content mode, #2403).
+  const { workingCopyName: _workingCopyName, editingMode: _editingMode, ...manifest } = state.manifest;
   void _workingCopyName;
+  void _editingMode;
   const live = publishedState(state);
   // A reference field naming an entry kept back names none: the entry is not in the publication.
   const shown = new Set(Object.values(live.collections ?? {}).flatMap((c) => Object.keys(c.entries)));

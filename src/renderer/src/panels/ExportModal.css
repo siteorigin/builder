@@ -15,6 +15,7 @@
     .modal-foot > .export-choice .export-card { padding: 12px; gap: 10px; }
     .modal-foot > .export-choice { display: grid; grid-template-columns: 1fr 1fr; }
     .modal-foot > .export-choice > .export-choice-head { grid-column: 1 / -1; }
+    .modal-foot > .export-choice > .export-content-mode { grid-column: 1 / -1; }
   }
   /* The two exports lead the footer, on a row of their own, so they stay in view while the body scrolls. They keep the
      dialog's own surface, which their card states are drawn for. */
@@ -104,6 +105,8 @@
 
   /* The choice: its heading and the format it applies to, then the two exports, each starting on click. */
   .export-choice { display: flex; flex-direction: column; gap: 8px; }
+  /* Content mode (#2403), beside the editable project it travels with. */
+  .export-content-mode { padding: 2px 2px 0; }
   .export-choice-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
   .export-choice-head h3 { margin: 0; font-size: 13px; font-weight: 600; color: var(--text); }
   .export-format { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }

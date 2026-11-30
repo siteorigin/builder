@@ -38,7 +38,7 @@ export interface LiveProjectSnapshot {
  * was synced from, which can name a file anywhere on the host's computer.
  */
 export type LiveProjectState = Omit<ProjectState, 'brief' | 'tasks' | 'sources' | 'manifest' | 'components' | 'collections' | 'assets'> & {
-  manifest: Omit<ProjectManifest, 'workingCopyName'>;
+  manifest: Omit<ProjectManifest, 'workingCopyName' | 'editingMode'>;
   components: Record<string, Omit<ComponentDefinition, 'sourcePath' | 'source'>>;
   collections: Record<string, Omit<Collection, 'entries'> & { entries: Record<string, Omit<EntryDoc, 'source' | 'imported'>> }>;
   assets: Omit<AssetsDoc, 'assets'> & { assets: Record<string, Omit<AssetRecord, 'originalName' | 'edit'>> };
@@ -225,7 +225,8 @@ const shareCollection = (c: Collection): LiveProjectState['collections'][string]
  */
 export function liveSnapshot(source: LiveSnapshotSource, hostPaths: readonly string[]): LiveProjectSnapshot {
   const { brief: _brief, tasks: _tasks, sources: _sources, manifest, components, collections, assets, ...documents } = source.state;
-  const { workingCopyName: _name, ...sharedManifest } = manifest;
+  // The host's own Content mode (#2403) is the host's: its check refuses a guest's design edits all the same.
+  const { workingCopyName: _name, editingMode: _mode, ...sharedManifest } = manifest;
   const state: LiveProjectState = {
     ...documents,
     manifest: sharedManifest,

@@ -17,7 +17,7 @@ export const COPY_EDITOR_OPERATIONS = ['node.setContent', 'instance.setProp'] as
 const MAX_VALUE_DEPTH = 8;
 
 /** Whether a value carries a binding (`$prop`, `$item`, `$entry`, `$state`, `$query`...) anywhere in it. */
-function carriesBinding(value: unknown, depth = 0): boolean {
+export function carriesBinding(value: unknown, depth = 0): boolean {
   if (!value || typeof value !== 'object') return false;
   if (depth > MAX_VALUE_DEPTH) return true;
   if (Array.isArray(value)) return value.some((v) => carriesBinding(v, depth + 1));

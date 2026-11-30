@@ -1,0 +1,152 @@
+/**
+ * Content mode (#2403): a project-level setting (ProjectManifest.editingMode) that protects a site's design while its
+ * content stays editable, for a client handed the project. It lets through the words, pictures and links on the pages
+ * and in the shared header and footer, a page's title and search details, a dated article's details, the posts of a
+ * collection (written, published, removed, ordered), new pictures in the library and the project's private brief and
+ * to-do list; it refuses everything that shapes
+ * the site: its styles and theme, what is on a page and how it is arranged, the header and footer's structure,
+ * designs, collections' settings and layouts, addresses, redirects and the site's own settings.
+ *
+ * A guardrail against accidental change, never a lock: Unlock design editing turns it off. One check for every batch
+ * the project saves (ProjectSession.apply), so a change refused in the Inspector is refused however it arrives.
+ */
+import type { EditOperation } from '@shared/ops';
+import type { ProjectManifest, ProjectState, PropSchema } from '@shared/types';
+import { isBinding } from '@shared/types';
+import { ENTRY_QUERY_PROPS } from '@shared/entry-feed';
+import { carriesBinding } from '@shared/live/copy-editor';
+import { formDestinationLookup } from './form-destinations';
+import { getTree } from './tree';
+
+/** Whether a project is in Content mode. */
+export const contentModeOn = (state: { manifest: Pick<ProjectManifest, 'editingMode'> } | null | undefined): boolean => state?.manifest.editingMode === 'content';
+
+/** What a refusal adds, so the author knows how to make the change anyway. */
+export const CONTENT_MODE_UNLOCK = 'Content mode protects the site’s design: unlock design editing to change it.';
+
+/** A page's own details a client may change: its title, menu label, search details and a dated article's details. */
+const PAGE_FIELDS: ReadonlySet<string> = new Set([
+  'type',
+  'pageId',
+  'title',
+  'navLabel',
+  'seoTitle',
+  'description',
+  'noindex',
+  'searchHidden',
+  'socialImage',
+  'canonical',
+  'updatedAt',
+  'structuredData',
+  'articleDate',
+  'byline',
+  'excerpt'
+]);
+
+/** What an element shows that is content: its words, its picture, where it links and how it is read aloud. */
+const NODE_CONTENT_FIELDS: ReadonlySet<string> = new Set(['text', 'label', 'image', 'link', 'ariaLabel']);
+
+/** The kinds of value a placement's property may hold to be content: text, rich text, a picture or a link. */
+const CONTENT_PROP_TYPES: ReadonlySet<PropSchema['type']> = new Set(['string', 'richtext', 'image', 'link']);
+
+/** The library's details a client may change: a picture's name and descriptions. */
+const ASSET_FIELDS: ReadonlySet<string> = new Set(['type', 'assetId', 'name', 'description', 'altSuggestion']);
+
+const own = <T>(record: Record<string, T> | undefined, key: string): T | undefined => (record && Object.hasOwn(record, key) ? record[key] : undefined);
+
+/**
+ * Whether a link value still goes somewhere. Taking a destination away is more than content: a container with none is
+ * no longer a card, and a page list leaves out a card that links nowhere.
+ */
+const keepsLink = (value: unknown): boolean => !!value && typeof value === 'object' && !Array.isArray(value) && typeof (value as { type?: unknown }).type === 'string' && (value as { type: string }).type !== 'none';
+
+const LINK_KEPT = 'A link can go somewhere else, but taking it away changes how the page is arranged.';
+const DESIGN = 'That changes the site’s design.';
+const STRUCTURE = 'That changes how the site is arranged.';
+
+/**
+ * Why Content mode refuses this operation in the project as it is, or null when it is content. `formDestination`
+ * answers whether a property decides where a contact form sends, which is never content.
+ */
+function operationProblem(state: ProjectState, op: EditOperation, formDestination: (definitionId: string, prop: string) => boolean): string | null {
+  switch (op.type) {
+    case 'page.update': {
+      const field = Object.keys(op).find((k) => !PAGE_FIELDS.has(k));
+      if (field === 'route') return 'A page’s address is part of how the site is arranged.';
+      if (field === 'draft') return 'Publishing or unpublishing a page changes how the site is arranged.';
+      return field ? STRUCTURE : null;
+    }
+    case 'node.setContent': {
+      if (op.owner.kind !== 'page' && op.owner.kind !== 'shell') return DESIGN;
+      if (!NODE_CONTENT_FIELDS.has(op.field)) return DESIGN;
+      if (op.field === 'link' && !keepsLink(op.value)) return LINK_KEPT;
+      return carriesBinding(op.value) ? STRUCTURE : null;
+    }
+    case 'instance.setProp': {
+      if (op.owner.kind !== 'page' && op.owner.kind !== 'shell') return DESIGN;
+      let node;
+      try {
+        node = own(getTree(state, op.owner).nodes, op.nodeId);
+      } catch {
+        return STRUCTURE;
+      }
+      const def = node?.kind === 'instance' ? own(state.components, node.definitionId) : undefined;
+      const schema = def ? own(def.properties, op.prop) : undefined;
+      if (!node || node.kind !== 'instance' || !def || !schema) return STRUCTURE;
+      // One field of a list's item or of an object, or the whole value of a plain property: never a whole list or object.
+      const target: PropSchema | undefined =
+        op.itemId !== undefined
+          ? schema.type === 'list' && op.field !== undefined
+            ? own(schema.fields, op.field)
+            : undefined
+          : op.field !== undefined
+            ? schema.type === 'object'
+              ? own(schema.fields, op.field)
+              : undefined
+            : schema;
+      if (!target || !CONTENT_PROP_TYPES.has(target.type)) return `“${(schema.label || op.prop).slice(0, 60)}” is part of the design.`;
+      if (target.type === 'link' && !keepsLink(op.value)) return LINK_KEPT;
+      if (isBinding(own(node.props, op.prop)) || carriesBinding(op.value)) return 'That content comes from elsewhere.';
+      if (formDestination(def.id, op.prop)) return 'Where a contact form sends its messages is part of the site’s setup.';
+      // A list filled from a collection chooses its entries by these.
+      if ((ENTRY_QUERY_PROPS as readonly string[]).includes(op.prop) && Object.values(def.properties).some((p) => p.type === 'list' && p.feed === 'entries')) return STRUCTURE;
+      return null;
+    }
+    case 'entry.create':
+      // An old address kept working, or a record of where a post came from, is the site's setup.
+      return op.redirectFrom !== undefined || op.imported !== undefined ? STRUCTURE : null;
+    case 'entry.update':
+    case 'entry.reorder':
+    case 'entry.remove':
+    // The project's private brief and to-do list never reach the site.
+    case 'brief.update':
+    case 'task.add':
+    case 'task.update':
+    case 'task.setDone':
+    case 'task.move':
+    case 'task.remove':
+    case 'task.clearCompleted':
+      return null;
+    case 'asset.add':
+      return op.asset.kind === 'font' || op.asset.font !== undefined || op.asset.fontSource !== undefined ? 'Fonts are part of the site’s design.' : null;
+    case 'asset.update':
+      return Object.keys(op).every((k) => ASSET_FIELDS.has(k)) ? null : 'Fonts are part of the site’s design.';
+    default:
+      return op.type.startsWith('token.') || op.type.startsWith('theme.') || op.type === 'node.setStyle' || op.type === 'node.resetStyles' ? DESIGN : STRUCTURE;
+  }
+}
+
+/**
+ * Why Content mode refuses a batch, naming the first operation refused, or null when the project is not in Content
+ * mode or every operation is content. Pure: checked against the project the batch starts from, since nothing it lets
+ * through adds an element or a design another operation of the batch could then reach.
+ */
+export function contentModeRefusal(state: ProjectState, operations: readonly EditOperation[]): { message: string; operationIndex: number } | null {
+  if (!contentModeOn(state)) return null;
+  const formDestination = formDestinationLookup(state);
+  for (const [operationIndex, op] of operations.entries()) {
+    const problem = operationProblem(state, op, formDestination);
+    if (problem) return { message: `${problem} ${CONTENT_MODE_UNLOCK}`, operationIndex };
+  }
+  return null;
+}
