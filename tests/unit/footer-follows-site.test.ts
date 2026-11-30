@@ -10,6 +10,7 @@ import { applyOperations } from '@engine/apply';
 import { shellMenu } from '@engine/tree';
 import { followNote, followsSiteDescription, siteDescriptionNote } from '@shared/site-name';
 import { visibleReach } from '@agent/preview-check';
+import { pageSharing } from '@shared/sharing';
 
 const apply = (s: ProjectState, ...ops: EditOperation[]) => applyOperations(s, ops);
 const run = (s: ProjectState, ...ops: EditOperation[]) => apply(s, ...ops).state;
@@ -129,8 +130,9 @@ describe('the footer’s tagline and the site’s description', () => {
     const next = run(s, { type: 'site.update', name: 'Marlow & Daughters', description: 'Furniture repair and restoration in Marlow.' });
     expect(tagline(next)).toBe('Furniture repair and restoration in Marlow.');
     expect(footer(next).props.siteName).toBe('Marlow & Daughters');
-    // The Home page's own search description is its own: the site's default is what changed.
-    expect(next.pages[home].seo.description).toBe(s.pages[home].seo.description);
+    // The Home page has no search description of its own, so it shows the site's new default (#2160).
+    expect(next.pages[home].seo.description).toBeUndefined();
+    expect(pageSharing(next, next.pages[home]).description).toBe('Furniture repair and restoration in Marlow.');
     expect(followNote(next, footer(next), 'tagline')).toMatchObject({ follows: true });
     expect(siteDescriptionNote(next)).toBe('The footer’s tagline shows it too.');
   });

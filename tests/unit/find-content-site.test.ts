@@ -26,7 +26,6 @@ describe('site details and search settings (#1494)', () => {
     expect(settings).toEqual([
       ['Site details', 'Site details', 'Site name'],
       ['Site details', 'Site details', 'Default description'],
-      ['Home', 'Search & sharing', 'Search description'],
       ['About', 'Search & sharing', 'Search description'],
       ['Contact', 'Search & sharing', 'Search description']
     ]);
@@ -47,11 +46,12 @@ describe('site details and search settings (#1494)', () => {
     const { plan, after } = replaced(s, findContent(s, NAME), 'Saltmarsh Studio');
     // The rename goes first, so the header given the new name is not taken for a label of the author's own.
     expect(plan.operations[0]).toEqual({ type: 'site.update', name: 'Saltmarsh Studio', description: s.site.description.replace(NAME, 'Saltmarsh Studio') });
-    expect(plan.operations.filter((o) => o.type === 'page.update').map((o) => o.type === 'page.update' && o.pageId)).toEqual(['Home', 'About', 'Contact'].map((t) => s.site.pageOrder.find((id) => s.pages[id].title === t)));
+    expect(plan.operations.filter((o) => o.type === 'page.update').map((o) => o.type === 'page.update' && o.pageId)).toEqual(['About', 'Contact'].map((t) => s.site.pageOrder.find((id) => s.pages[id].title === t)));
     expect(plan.changes.filter((c) => c.knockOn)).toEqual([]);
     expect(plan.notice).toBeUndefined();
     expect(after.site.name).toBe('Saltmarsh Studio');
-    for (const route of ['/', '/about/']) expect(pageAt(after, route).seo.description).toBe(pageAt(s, route).seo.description!.replaceAll(NAME, 'Saltmarsh Studio'));
+    expect(pageAt(after, '/').seo.description).toBeUndefined();
+    expect(pageAt(after, '/about/').seo.description).toBe(pageAt(s, '/about/').seo.description!.replaceAll(NAME, 'Saltmarsh Studio'));
     expect(pageAt(after, '/contact/').seo.description).toBe(pageAt(s, '/contact/').seo.description!.replace(NAME, 'Saltmarsh Studio'));
     expect(stored(after, NAME)).toBe(0);
     expect(findContent(after, NAME)).toEqual([]);

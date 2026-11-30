@@ -420,10 +420,10 @@ describe('the Business starter’s copy and photos', () => {
     expect(copy.some((d) => d.message.startsWith('Footer: Footer’s Tagline'))).toBe(true);
     // Not the site's own name, its menus or its copyright line.
     expect(copy.filter((d) => ['siteName', 'links', 'copyright'].includes((placeOf(d) as { prop?: string }).prop ?? ''))).toEqual([]);
-    // The site's description and each page's search description.
+    // The site's description and each page's own search description: Home has none, and shows the site's (#2160).
     expect(copy.filter((d) => placeOf(d)?.kind === 'site' || placeOf(d)?.kind === 'pageSeo').map((d) => placeOf(d))).toEqual([
       { kind: 'site', field: 'description' },
-      ...s.site.pageOrder.map((pageId) => ({ kind: 'pageSeo', pageId, field: 'description' }))
+      ...s.site.pageOrder.filter((pageId) => pageId !== s.site.homePageId).map((pageId) => ({ kind: 'pageSeo', pageId, field: 'description' }))
     ]);
     expect(destinationForDiagnostic(s, copy.find((d) => placeOf(d)?.kind === 'site')!)).toEqual({ kind: 'site', field: 'description' });
     // Every photo it places: the hero's, the studio's, the gallery's three and the team's three portraits.
@@ -487,7 +487,7 @@ describe('the Business starter’s copy and photos', () => {
     const contact = s.site.pageOrder[2];
     s = run(s, { type: 'page.update', pageId: about, description: 'Meet the team behind Birch & Co.' }, { type: 'page.update', pageId: contact, description: 'Contact us today.' });
     const pages = samples(s, 'SAMPLE_STARTER_COPY').flatMap((d) => (placeOf(d)?.kind === 'pageSeo' ? [(placeOf(d) as { pageId: string }).pageId] : []));
-    expect(pages).toEqual([s.site.homePageId]);
+    expect(pages).toEqual([]);
     // Nor in a project the starter did not make, whatever it is called.
     const blank = createStarterState('blank', 'Alder Studio', false);
     expect(samples(run(blank, { type: 'site.update', description: 'Alder Studio is an independent interior design studio creating calm, practical homes and small workplaces.' }))).toEqual([]);

@@ -190,7 +190,7 @@ export function createStarterState(starter: StarterId, siteName: string, withSam
   if (starter === 'showcase') {
     s.site.description = `${siteName} shows every component of the ${getTheme(s.site.themeId).name} theme with its defaults, a page for each kind.`;
     const site = buildShowcase(s, home, withSampleImages ? STARTER_ASSETS : null);
-    s.pages[home] = page(home, 'Home', '/', site.homeNodes, { description: s.site.description });
+    s.pages[home] = page(home, 'Home', '/', site.homeNodes);
     for (const p of site.pages) s.pages[p.id] = p;
     s.site.homePageId = home;
     s.site.pageOrder = [home, ...site.pages.map((p) => p.id)];
@@ -266,7 +266,7 @@ export function createStarterState(starter: StarterId, siteName: string, withSam
       secondaryLabel: ''
     })
   ];
-  s.pages[home] = page(home, 'Home', '/', homeNodes, { description: s.site.description });
+  s.pages[home] = page(home, 'Home', '/', homeNodes);
 
   const aboutNodes: GraphNode[] = [
     inst(s, 'intro.page', { eyebrow: 'About', heading: 'A small studio with a long view', lead: `${siteName} was founded to make good design straightforward, personal and affordable.` }),
